@@ -110,6 +110,7 @@ class ConversationState:
                     merged_section[key] = value
 
         normalize_engineer_confirmation(self.merged_mapping)
+        self._refresh_site_aliases()
 
         # Recalculate unresolved from the accumulated merged_mapping.
         # Using result.unresolved directly would reflect only the latest turn
@@ -154,6 +155,10 @@ class ConversationState:
             ``True`` when all fields in ``_CRITICAL_READY_FIELDS``
             have non-``None`` values in ``merged_mapping``.
         """
+        from src.ai.rag.brief_contract import _site_area_conflict
+
+        if _site_area_conflict(self.merged_mapping) is not None:
+            return False
         for section, key in _CRITICAL_READY_FIELDS:
             section_data = self.merged_mapping.get(section, {})
             if section_data.get(key) is None:
@@ -265,11 +270,18 @@ class ConversationState:
             "เพื่อยืนยันการแก้ไข"
         )
 
+    def _refresh_site_aliases(self) -> None:
+        from src.ai.rag.brief_contract import _derive_site_aliases
+
+        site = self.merged_mapping.setdefault("site", {})
+        site.update(_derive_site_aliases(site))
+
     def _recalculate_after_correction(self) -> None:
         """Recalculate unresolved fields and is_ready after applying a correction."""
         from src.ai.rag.brief_contract import _unresolved_fields
 
         normalize_engineer_confirmation(self.merged_mapping)
+        self._refresh_site_aliases()
         self.unresolved = _unresolved_fields(self.merged_mapping)
         self.is_ready = self._check_ready()
 

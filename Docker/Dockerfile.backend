@@ -65,6 +65,7 @@ COPY src/backend/app/assets/fonts/ ./app/assets/fonts/
 
 # Copy AI/RAG modules (backend imports src.ai.*)
 COPY src/ai/ ./src/ai/
+COPY src/shared/utils/site_dimensions.py ./src/shared/utils/site_dimensions.py
 
 # Non-root user for security (home dir required for pythainlp corpus cache)
 RUN addgroup --system --gid 1001 app && \

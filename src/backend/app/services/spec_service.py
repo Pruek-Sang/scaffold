@@ -27,6 +27,8 @@ from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
 from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
 from app.services.brief_materialization import materialize_brief_to_rooms
+from app.services.calculators.stair_geometry import StairGeometryInputError
+from app.services.site_spec_fields import SITE_FIELD_ALIASES, SiteInputError, resolve_site_numeric_leaf
 
 
 # ── Deep merge helper ───────────────────────────────────────────────────
@@ -62,25 +64,25 @@ def deep_merge(base: dict[str, Any], edits: dict[str, Any]) -> dict[str, Any]:
 def reconcile_site_dimension_edits(
     spec_json: dict[str, Any], edits: dict[str, Any]
 ) -> None:
-    """Keep Brief dimension aliases aligned with explicit revision inputs."""
+    """Validate edited numeric groups before atomically aligning their aliases."""
     site = spec_json.get("site")
     if not isinstance(site, dict):
         return
-    for canonical, alias in (
-        ("plot_width_m", "lot_width"),
-        ("plot_depth_m", "lot_depth"),
-    ):
-        changed = [key for key in (canonical, alias) if f"site.{key}" in edits]
+    updates: dict[str, Any] = {}
+    for field, aliases in SITE_FIELD_ALIASES.items():
+        changed = [key for key in aliases if f"site.{key}" in edits]
         if not changed:
             continue
-        if len(changed) == 2 and site[canonical] != site[alias]:
+        try:
+            resolved = resolve_site_numeric_leaf({"site": {key: site[key] for key in changed}}, field)
+        except ValueError as error:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Conflicting site dimension aliases: {canonical} and {alias}",
-            )
-        value = site[changed[0]]
-        site[canonical] = copy.deepcopy(value)
-        site[alias] = copy.deepcopy(value)
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(error),
+            ) from error
+        value = site[resolved[0] if resolved is not None else changed[0]]
+        updates.update({key: copy.deepcopy(value) for key in aliases})
+    site.update(updates)
 
 
 # ── Service class ───────────────────────────────────────────────────────
@@ -104,6 +106,7 @@ class SpecService:
         self,
         project_id: uuid.UUID,
         current_user: User,
+        _defer_commit: bool = False,
         **kwargs: Any,
     ) -> ProjectSpec:
         """Create a new spec version.
@@ -121,6 +124,8 @@ class SpecService:
         Args:
             project_id: Target project UUID.
             current_user: The authenticated user creating the spec.
+            _defer_commit: Internal revision path; caller must commit after
+                          materialization and emit SPEC_CREATED after commit.
             **kwargs: Additional fields for the new ProjectSpec (e.g.
                       ``spec_json``, ``source_type``, ``source_message_id``).
 
@@ -150,19 +155,23 @@ class SpecService:
                     **kwargs,
                 )
                 self.db.add(spec)
-                await self.db.commit()
+                if _defer_commit:
+                    await self.db.flush()
+                else:
+                    await self.db.commit()
                 await self.db.refresh(spec)
             except IntegrityError:
                 await self.db.rollback()
                 continue
 
             # Step 5: Emit event
-            await EventBus.emit(SPEC_CREATED, {
-                "spec_id": str(spec.id),
-                "project_id": str(project_id),
-                "version": version,
-                "created_by": str(current_user.id),
-            })
+            if not _defer_commit:
+                await EventBus.emit(SPEC_CREATED, {
+                    "spec_id": str(spec.id),
+                    "project_id": str(project_id),
+                    "version": version,
+                    "created_by": str(current_user.id),
+                })
             return spec
 
         raise HTTPException(
@@ -321,20 +330,38 @@ class SpecService:
         )
 
         # Create new version via existing create_spec logic (atomic version mgmt)
-        new_spec = await self.create_spec(
-            project_id=project_id,
-            current_user=current_user,
-            spec_json=new_spec_json,
-            source_type="inline_edit",
-        )
-        materialization_summary = await materialize_brief_to_rooms(
-            db=self.db,
-            project=project,
-            project_spec=new_spec,
-            source_mapping_run_id=None,
-        )
-        await self.db.commit()
+        # A new version and its geometry are one transaction. In particular,
+        # a nonfitting stair must not publish a spec paired with old geometry.
+        try:
+            new_spec = await self.create_spec(
+                project_id=project_id,
+                current_user=current_user,
+                _defer_commit=True,
+                spec_json=new_spec_json,
+                source_type="inline_edit",
+            )
+            materialization_summary = await materialize_brief_to_rooms(
+                db=self.db,
+                project=project,
+                project_spec=new_spec,
+                source_mapping_run_id=None,
+            )
+            await self.db.commit()
+        except SiteInputError as exc:
+            await self.db.rollback()
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=exc.detail) from exc
+        except StairGeometryInputError as exc:
+            await self.db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail) from exc
+        except Exception:
+            await self.db.rollback()
+            raise
         await self.db.refresh(new_spec)
+
+        await EventBus.emit(SPEC_CREATED, {
+            "spec_id": str(new_spec.id), "project_id": str(project_id),
+            "version": new_spec.version, "created_by": str(current_user.id),
+        })
 
         # Emit SPEC_REVISED event
         await EventBus.emit(SPEC_REVISED, {

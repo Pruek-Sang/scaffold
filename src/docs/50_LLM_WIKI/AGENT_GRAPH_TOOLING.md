@@ -1,5 +1,19 @@
 # Agent Graph Tooling
 
+## Canonical Phase28I Refresh - 2026-10-13
+
+Use D:/Linux_Work/SCAFFOLD_canvas_detail for current work. The latest indices
+replace older caches at the same canonical paths; there is only one current
+graph entry point per tool. Historical reports are not alternate current graphs.
+Read CAD_DOCUMENT_SKILL_ROUTING.md from AGENTS.
+Run codegraph status/sync after edits; build docs graph/Graphify/BM25 after
+final document edits, and check source hashes rather than timestamps alone.
+Local agent BM25 is scratch/agent_context_rag/index/bm25_index.json; it is not
+the deployed product RAG. Do not synchronize production embeddings/DB here.
+
+IngeCAD v0.6.6 has a separate pinned source-only reference and policy;
+no runtime imports and no automatic LOD350 or CAD acceptance claim.
+
 Purpose: give Cipher, Antigravity, Codex, and reviewers the same local context map before they answer, plan, or edit. This is agent accuracy infrastructure, not a SCAFFOLD product feature.
 
 ## Installed Layers
@@ -44,6 +58,40 @@ Generated files under `src/docs/50_LLM_WIKI/generated/` are skipped to avoid sel
 
 ## CodeGraph
 
+### Current Checkout - Authoritative Root
+
+Current source is D:/Linux_Work/SCAFFOLD_canvas_detail, including dirty files,
+not HEAD alone. D:/Linux_Work/SCAFFOLD is a different checkout: its old index
+must not answer current Phase28I questions. Do not copy a SQLite CodeGraph
+database or document graph between different roots and relabel it current.
+The root index can include vendor references and destination-only preserved
+files. Git ignore rules exclude `.tmp/`, `scratch/local-tools/`, raw temporary
+upstream clones and `scratch/checkout-sync-*/` backups so package/backup sources
+do not inflate the root graph.
+
+2026-10-27 discovery: incremental sync reported up-to-date but could not find
+the new CI helper `audit_reports`. Full index then exposed4418generated
+dependency/cache files under scratch/tooling in the graph. Root .gitignore
+now excludes scratch/tooling/ only; scratch/ci/ remains included. Full re-index
+is required after this correction; verify the symbol AND zero indexed tooling
+files,not just the status message. The first polluted index was stopped as an
+owned process and is not an accepted current graph. No tooling files deleted.
+
+Use the separate pinned IngeTrazo index for upstream-only queries:
+
+```powershell
+Set-Location -LiteralPath D:\Linux_Work\SCAFFOLD_canvas_detail
+codegraph index . --force --quiet
+codegraph status .
+codegraph index src/shared/third_party/ingetrazo_2d/upstream --force --quiet
+codegraph query Composicion -p src/shared/third_party/ingetrazo_2d/upstream
+```
+
+See `src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md` for scope/license.
+The2026-10-04 repository-sync report is historical evidence only.
+CodeGraph and deterministic Graphify seed generation are navigation aids,
+not CAD, formula, live or native acceptance verdicts.
+
 CLI install:
 
 ```powershell
@@ -53,6 +101,7 @@ npm install -g @colbymchenry/codegraph
 Local repo index:
 
 ```powershell
+Set-Location -LiteralPath D:\Linux_Work\SCAFFOLD_canvas_detail
 codegraph init .
 codegraph status .
 codegraph sync .
@@ -61,9 +110,9 @@ codegraph sync .
 Useful commands:
 
 ```powershell
-codegraph context "Brief to document export pipeline" -p . -n 30 -c 5
-codegraph affected src/backend/app/services/exports.py -p . --json
-codegraph query "ExportService" -p .
+codegraph context "Brief to document export pipeline" -p D:\Linux_Work\SCAFFOLD_canvas_detail -n 30 -c 5
+codegraph affected src/backend/app/services/exports.py -p D:\Linux_Work\SCAFFOLD_canvas_detail --json
+codegraph query "ExportService" -p D:\Linux_Work\SCAFFOLD_canvas_detail
 ```
 
 Codex MCP config:
@@ -137,6 +186,11 @@ py -3 -m pip show graphifyy
 ```
 
 ## Required Agent Flow
+
+First verify the tool's project/root equals the canonical worktree. If an MCP
+server is attached to another checkout, use the explicit-root CLI instead.
+The docs graph JSON root and BM25 root/source hashes must agree with the task.
+Regenerate in place; do not retain old graphs as an equal-priority entry point.
 
 Before answering or implementing non-trivial SCAFFOLD work:
 

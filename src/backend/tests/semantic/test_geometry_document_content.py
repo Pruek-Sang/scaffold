@@ -516,9 +516,10 @@ class TestX3SitePlanPDF:
         meta_text = " ".join(str(v) for v in meta.values())
         assert "SCAFFOLD" in meta_text
 
-        # A3 landscape
+        # Preserve1:50 and fit the canonical16x20m site on standard A1.
         for page in reader.pages:
             w = float(page.mediabox.width)
             h = float(page.mediabox.height)
-            assert abs(w - 1190.55) < 1.0
-            assert abs(h - 841.89) < 1.0
+            assert abs(w - 841.0*72/25.4) < 1.0
+            assert abs(h - 594.0*72/25.4) < 1.0
+            assert "SCALE 1:50" in page.extract_text()

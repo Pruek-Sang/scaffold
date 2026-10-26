@@ -1,0 +1,150 @@
+# Phase28I Native Ink / Scale Follow-up
+
+## Current Status - 2026-10-21
+
+Read PHASE28I_NATIVE_OWNER_REVIEW_20261021.md first. This document retains the
+initial failed inspection below as history, not the current implementation state.
+Exact owner diagnosis and corrected actual-file6RED/1PASS precede narrow repairs.
+Earlier owner replay6PASS/1FAIL was not differential corruption proof while the
+intact native baseline was RED. Strict controls now require intact PASS before
+mutation: latest3PASS4FAIL72.03s,0errors/skips. A-201/P-201/P-202 covered checks
+pass, but full native metrology still FAILS
+on actual HIDDEN fragments. Original E-201-Z02 applicability contradiction is
+repaired by separate overhead coverage, not by suppressing the check.
+Frozen retained289PASS; actual API first cohort2FAIL1PASS; focused213PASS3FAIL
+(curved RCP convention2 plus native HIDDEN1). No native refresh/deploy/whole Goal
+PASS. Source/scale/font/budget guards unchanged. Same-source serial API follow-up
+also reproduces E-20164s exhaustion in its first case; competing CPU is NOT an
+established sole cause. Keep all raw failures and finish causality/root repair.
+
+## Initial Inspection - Before Owner Diagnosis And Repair
+
+Actual downloaded2floor API source, not a partial drawing:
+scratch/report-fixed-paper-power-source-cohort-20261020/api/test_phase28i_report_actual_co1/package.zip.
+Native open/AUDIT/save/reopen/plot4files43pages succeeds. Comprehensive actual
+native inspection FAIL/exit1:
+scratch/report-fixed-paper-native-scale-and-ink-20261020.json.
+At this initial inspection no production repair had been made. Do not claim regression or
+pre-existence without byte-bound before/after evidence. Goal ACTIVE.
+
+## NAT1 - A-201 Dimension 2700 / Wall Or Grid Collision
+
+Drafting score80, readability0;dimension_geometry_collision_count1,example2700.
+Confirmed detector: cad_rendered_drafting_gate._model_metrics constructs real
+wall/grid segments and tests actual dimension-text bounds against them around
+lines2131-2151. Source producer/handle and exact crossed segment are NOT yet
+resolved. Next: bind the specific DIMENSION/text and wall/grid handles to source
+coordinates and paper transform; add real-source Unit/API/native RED before
+changing dimension placement. Acceptance: source measured value/endpoints and
+scale unchanged; readable numeral avoids the actual wall/grid ink; old valid
+views unchanged. Never edit2700 to an unrelated number or hide the dimension.
+
+## NAT2 - P-202 Printable Name Extent
+
+Score60, composition/readability0;paper_clipped_entity_count1:
+TEXT Hallway Floor 2 bounds(371.0,203.08152101400933,410.8545697131421,206.99212808539025).
+This extends beyond the declared right printable bound410mm by0.854569713mm;
+it does not alone prove clipping at the physical420mm paper edge. Bind actual
+native image/cell/usable-area contract before a producer change; do not conflate
+declared printable overflow with confirmed missing PDF glyphs.
+
+Source label-placement owner still requires exact tracing in
+discipline_dxf_package/sanitary_annotation_layout; no guessed function/room case.
+Acceptance: actual source room name/area readable and within the declared paper
+reservation at unchanged geometry/scale/height, no blanket wider printable area.
+P-202 has one approved perpendicular leader crossing and zero shared/parallel
+overlaps. That crossing is only a warning, NOT the cause of the failure.
+
+## NAT3 - E-201-Z02 Independent Stair Metrology Incomplete
+
+cad_native_scale_proof._native_wall_measurement around lines185-195 rejects
+insufficient independent stair-axis constraints after clipping source edges.
+The checker uses actual native vectors, no scale fitting; E-201-Z02 error is
+CAD_NATIVE_MODEL_INVENTORY. It is not proof the viewport scale is wrong.
+
+Next: record source stair segments, viewport crop, native clip edges, candidate
+axis coverage and matching residuals; establish whether this is missing/incorrect
+geometry or an unprovable crop. Source-bound additional geometry/view evidence
+is required. Do not add dummy lines, remove an axis test, increase tolerance or
+set PASS/NOT_APPLICABLE merely because scale bars/walls pass.
+Acceptance: independent source-to-native geometric constraints establish actual
+scale on the required axes at the unchanged exact declared ratio; retain wrong-
+scale/translated/clipped geometry negative controls and every source stair part.
+
+## Gate Boundaries
+
+A/P/S native scale reports PASS their currently measured paths; E report FAIL.
+Native sanitary schedule and panel numeric-cell reports PASS checked fields.
+All-sheet drafting FAIL from NAT1/NAT2. This is not per-sheet Ref80/content/
+engineering approval. Add portable provenance-bound RED fixtures/tests after
+resolving exact producer owners. No deploy/CI/cloud/live PASS or waiver.
+
+## Exact Owner Diagnosis - Before Production Repair
+
+Evidence: scratch/report-native-owners-20261020.json, generated by
+scratch/diagnose_phase28i_native_owners.py from the unchanged downloaded source
+and actual native PDF. This supersedes the unresolved-owner statements above.
+
+NAT1: A-201 DIMENSION handle2A8, dim_id room-2-width, value2700 has text right
+4101.701134 versus wall20A at x4200:98.298866 model mm, below150mm required by
+the actual1:150 viewport (corrected against raw DXF, not prior handoff prose).
+It is a clearance failure, not demonstrated glyph
+intersection. discipline_dxf_package._reflow_sheet_annotations drops the
+paper-derived clearance for floor plans when calling
+_move_room_dimensions_outside_adjacent_rooms; that function defaults to50mm.
+Repair: separate text and device clearances, pass actual scale-derived text
+clearance for floor/power views, preserve endpoints/value and bounded search.
+Acceptance: replay actual A-201 source; independent real text bounds must clear
+wall/grid at1mm paper, with unchanged dimension geometry and declared scale.
+
+NAT2: P-202 TEXT62D Hallway Floor 2 uses actual Standard/txt3mm font width
+39.854569713mm, exceeding the printable right edge by0.854569713mm. Producer
+_draw_sanitary_paper_callouts omits measured widths when invoking the shared
+allocator, admitting labels with its legacy approximate width instead.
+Repair: provide widths measured from the exact emitted font, with reserved
+margin, through the existing finite allocator; retain source positions, font
+size, viewport scale and usable-area contract. Top/bottom reservations already
+exist in the actual policy. Acceptance: reconstruct actual callout inputs and
+rerun the real allocator/router; every emitted name stays within printable
+bounds. No room-name special casing, text contraction or enlarged margins.
+
+NAT3: E-201-Z02 has only A-STAIR-OVERHEAD-F1-PWRZONE02, containing3 real lines
+with paper lengths44,20,20mm and both independent directions. The scheduler in
+cad_native_scale_proof.build_native_scale_report requests STAIR for any active
+A-STAIR layer, while _native_wall_measurement explicitly rejects OVERHEAD when
+selecting STAIR. This contradictory applicability discards every real edge.
+Repair: independently schedule and measure STAIR and STAIR_OVERHEAD inventories;
+normal-only selection must not stand in for overhead. This ADDS overhead
+coverage, not a NOT_APPLICABLE waiver. Keep independent-axis checks and0.05mm
+tolerance. Acceptance: actual20page native E PDF/source pass both applicable
+inventories; deleting/translating/scaling actual overhead source must fail.
+
+Before production changes, create byte-exact compressed actual-file fixtures
+with SHA256/provenance, then retain genuine failing assertions for all3owners.
+Offline replay is not a new native plot or Cloud verification. Fresh actual API,
+native plots, broad regression and exact-SHA CI/cloud/live remain required.
+
+### Executed RED And First Repair Findings
+
+Portable fixture893896bytes SHA256
+be6c73a0815333d66315fe13378ef865d1b63cc12edfef6130a6bbb77873152a
+contains unchanged actual files,20page native E PDF and4lineage IDs. Initial
+test incorrectly expected A-2011:100; that failure is test setup, NOT product
+RED. Corrected from manifest and actual viewport1:150 BEFORE production edits.
+scratch/report-native-owner-red-corrected-20261020.log/XML:6FAIL1PASS21.50s,
+all6actual assertion failures, P-201 retained control. No core replacements.
+
+First narrow repairs:3FAIL4PASS24.73s. Actual overhead erase/move/scale controls
+now detect failures, but full20page proof finds native HIDDEN fragments rather
+than whole solid edges. Must measure actual source dash pattern and coverage,
+not merge gaps without evidence, relax0.05mm or ignore these views.
+
+Actual A-201 candidate tracing shows all12fixed300mm lane choices conflict;
+the chosen source position has1wall conflict while a wall-clear outside lane
+has2other ink conflicts. Scale-derived text clearance alone cannot repair that.
+Use actual glyph span plus2paper buffers to space the same bounded12candidates,
+as already done for power; retain source endpoints/values. Trace tool:
+scratch/diagnose_phase28i_dimension_candidates.py. P-202 exact widths correctly
+reject its side rail, but legacy horizontal placement locks name to anchor-X,
+so a valid existing top/bottom band still reports overflow. Enable the existing
+ordered measured horizontal reflow for sanitary; no new budget or hiding.

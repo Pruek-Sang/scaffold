@@ -370,15 +370,16 @@ class TestX3SitePlan:
             "X3 must include source_status in metadata"
         )
 
-    def test_x3_pdf_is_a3_landscape(self) -> None:
-        """X3 must be A3 landscape."""
+    def test_x3_pdf_uses_fitting_standard_sheet_at_declared_scale(self) -> None:
+        """The canonical16x20m site needs A1, not clipped A3, at unchanged1:50."""
         content = _generate_pdf(SitePlanGenerator, _build_input())
         reader = PdfReader(BytesIO(content))
         for page in reader.pages:
             w = float(page.mediabox.width)
             h = float(page.mediabox.height)
-            assert abs(w - 1190.55) < 1.0
-            assert abs(h - 841.89) < 1.0
+            assert abs(w - 841.0*72/25.4) < 1.0
+            assert abs(h - 594.0*72/25.4) < 1.0
+            assert "SCALE 1:50" in page.extract_text()
 
     def test_x3_has_title_block_and_audit_tag(self) -> None:
         """X3 must have SCAFFOLD audit tag in PDF metadata."""
@@ -574,34 +575,53 @@ class TestA2Elevation:
 class TestE3LightingRCP:
     """E3 Lighting RCP — NOW IMPLEMENTED (LightingRCPGenerator)."""
 
+    @staticmethod
+    def _input() -> GeneratorInput:
+        # The shared fixture has one polygon, an unsourced kitchen and orphan floor IDs.
+        # Use only its declared polygon for this ceiling-only diagnostic; reject the
+        # original fixture separately rather than inventing the missing room shape.
+        spec = _load_fixture()
+        spec["floors"] = spec["floors"][:1]
+        spec["rooms"] = spec["rooms"][:1]
+        floor_id = spec["floors"][0]["id"]
+        for row in [*spec["rooms"], *spec["room_boundary_vertices"]]:
+            row["floor_id"] = floor_id
+        return _build_input(spec)
+
+    def test_e3_rejects_orphan_floor_lineage_in_old_fixture(self) -> None:
+        from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+        with pytest.raises(ValueError, match="RCP_ROOM_FLOOR_NEEDS_DATA"):
+            _generate_pdf(LightingRCPGenerator, _build_input())
+
     def test_e3_lighting_rcp_exists(self) -> None:
         """E3 must produce a valid PDF."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        content = _generate_pdf(LightingRCPGenerator, _build_input())
+        content = _generate_pdf(LightingRCPGenerator, self._input())
         assert content[:5] == b"%PDF-", "E3 must produce valid PDF header"
         assert len(content) > 1000, f"E3 PDF too small ({len(content)} bytes)"
 
     def test_e3_has_room_labels(self) -> None:
         """E3 must show room labels."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        content = _generate_pdf(LightingRCPGenerator, _build_input())
+        content = _generate_pdf(LightingRCPGenerator, self._input())
         text = _extract_text(content).lower()
         assert "living" in text or "room" in text, "E3 must show room labels"
 
-    def test_e3_has_fixture_symbols(self) -> None:
-        """E3 must show lighting fixture symbols."""
+    def test_e3_does_not_invent_fixture_symbols(self) -> None:
+        """A room-only input must not be claimed as an actual fixture inventory."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        content = _generate_pdf(LightingRCPGenerator, _build_input())
+        import pymupdf
+        content = _generate_pdf(LightingRCPGenerator, self._input())
         text = _extract_text(content)
-        # Fixtures labeled as F1, F2, etc. or "fixture"
-        assert "f1" in text.lower() or "fixture" in text.lower() or "light" in text.lower(), (
-            "E3 must show fixture symbols/labels"
-        )
+        assert " ".join(text.split()).count("LIGHTING PLACEMENT NEEDS DATA") == 1
+        with pymupdf.open(stream=content, filetype="pdf") as document:
+            assert not any(path["fill"] == pytest.approx((.95, .85, .2), abs=.001)
+                           for page in document for path in page.get_drawings())
 
     def test_e3_pdf_is_a3_landscape(self) -> None:
         """E3 must be A3 landscape."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        content = _generate_pdf(LightingRCPGenerator, _build_input())
+        content = _generate_pdf(LightingRCPGenerator, self._input())
         reader = PdfReader(BytesIO(content))
         for page in reader.pages:
             w = float(page.mediabox.width)
@@ -612,7 +632,7 @@ class TestE3LightingRCP:
     def test_e3_has_source_status(self) -> None:
         """E3 must include source_status in metadata."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        gen_input = _build_input()
+        gen_input = self._input()
         gen = LightingRCPGenerator()
         result = asyncio.run(gen.generate(gen_input))
         assert "source_status" in result.metadata

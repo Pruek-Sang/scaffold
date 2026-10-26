@@ -683,7 +683,9 @@ export interface CanvasDataDTO {
       | "mixed_atomic_room_units"
       | "incomplete"
       | "empty";
-    circulation_status: "complete" | "incomplete" | "empty";
+    circulation_status: "complete" | "incomplete" | "empty" | "needs_data";
+    public_access_status?: "complete" | "incomplete" | "empty" | "needs_data";
+    public_access_blocked_room_ids?: string[];
     circulation_room_count: number;
     circulation_connected_room_count: number;
     circulation_component_count: number;

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Iterable
 
@@ -106,12 +107,24 @@ def _map_electrical_devices(
         if circuit_id:
             existing_by_circuit.setdefault(circuit_id, []).append(device)
 
+    for circuit in circuits:
+        if not existing_by_circuit.get(circuit.circuit_id):
+            restored = _calculated_site_projection(input_data, composition, circuit, model_hash)
+            if restored:
+                existing_by_circuit[circuit.circuit_id] = restored
+
     mapped: list[DXFDeviceInput] = []
     circuit_counts_by_room: dict[tuple[int, str], int] = {}
+    room_keys_by_circuit: dict[str, list[str]] = {}
     for circuit in circuits:
+        quantity = _calculated_dedicated_quantity(circuit)
+        rooms = list(dict.fromkeys(circuit.room_ids or [""]))
+        room_keys_by_circuit[circuit.circuit_id] = (
+            [rooms[index % len(rooms)] for index in range(quantity)] if quantity is not None else rooms
+        )
         if existing_by_circuit.get(circuit.circuit_id):
             continue
-        for room_key in circuit.room_ids or [""]:
+        for room_key in room_keys_by_circuit[circuit.circuit_id]:
             key = (circuit.floor_number, room_key)
             circuit_counts_by_room[key] = circuit_counts_by_room.get(key, 0) + 1
 
@@ -133,13 +146,51 @@ def _map_electrical_devices(
         }
         existing = existing_by_circuit.get(circuit.circuit_id, [])
         if existing:
+            quantity = _calculated_dedicated_quantity(circuit)
+            if quantity is not None:
+                actual = sum(device.device_type == _device_type(circuit) for device in existing)
+                if actual != quantity:
+                    raise ValueError(
+                        f"CAD_SOURCE_QUANTITY_MISMATCH: circuit {circuit.circuit_id} {_device_type(circuit)} "
+                        f"expected={quantity} actual={actual}; regenerate the calculation-owned drawing projection"
+                    )
             for device in existing:
+                physical_floor = circuit.floor_number
+                if device.properties.get("stair_shaft_id"):
+                    rows = input_data.calc_results.get("electrical", {}).get("circuits", [])
+                    matching = [row for row in rows if row.get("circuit_id") == circuit.circuit_id]
+                    group = matching[0].get("stair_lighting_group") if len(matching) == 1 else None
+                    if (not group or device.room_id is not None
+                            or device.properties.get("control_group_id") != group.get("control_group_id")
+                            or device.properties.get("stair_shaft_id") != group.get("stair_shaft_id")
+                            or device.properties.get("stair_geometry_sha256") != group.get("stair_geometry_sha256")
+                            or circuit.floor_number != group.get("owner_floor_number")):
+                        raise ValueError(f"CAD_STAIR_SOURCE_SCOPE_CONFLICT: {device.id}")
+                    locations = [row for row in group["floor_locations"]
+                                 if row["floor_number"] == device.floor_number
+                                 and row["landing_id"] == device.properties.get("landing_id")]
+                    anchor_name = {"light": "light_anchor_m", "switch": "switch_anchor_m"}.get(device.device_type)
+                    if len(locations) != 1 or anchor_name is None:
+                        raise ValueError(f"CAD_STAIR_PHYSICAL_FLOOR_CONFLICT: {device.id}")
+                    anchor = locations[0][anchor_name]
+                    if (not math.isclose(device.x_mm, anchor["x_m"] * 1000, abs_tol=.001)
+                            or not math.isclose(device.y_mm, anchor["y_m"] * 1000, abs_tol=.001)):
+                        raise ValueError(f"CAD_STAIR_SOURCE_POSITION_CONFLICT: {device.id}")
+                    physical_floor = device.floor_number
+                projected_ref = source_ref
+                if (device.source_ref.get("source_table") == source_ref["source_table"]
+                        and device.source_ref.get("source_id") == circuit.circuit_id
+                        and device.source_ref.get("placement_basis") == "deterministic_room_inset"):
+                    projected_ref = {**source_ref, "source_status": "derived_preliminary",
+                                     "placement_basis": "deterministic_room_inset",
+                                     "room_id": device.room_id or None}
+                persisted_ref = _original_persisted_source_ref(device.source_ref, projected_ref)
                 mapped.append(
                     replace(
                         device,
                         label=device.label or circuit.circuit_id,
-                        floor_number=circuit.floor_number,
-                        source_status=circuit.source_status,
+                        floor_number=physical_floor,
+                        source_status=projected_ref["source_status"],
                         circuit_id=circuit.circuit_id,
                         circuit_no=circuit.circuit_no,
                         phase=circuit.phase,
@@ -163,12 +214,16 @@ def _map_electrical_devices(
                         voltage_drop_pct=circuit.voltage_drop_pct,
                         rcd_type=circuit.rcd_type,
                         requires_rcd=circuit.requires_rcd,
-                        source_ref={**device.source_ref, **source_ref},
+                        source_ref={**projected_ref, **({"persisted_source_ref": persisted_ref}
+                                                   if persisted_ref else {})},
                     )
                 )
             continue
 
-        for room_key in circuit.room_ids or [""]:
+        instance_index_by_room: dict[str, int] = {}
+        for room_key in room_keys_by_circuit[circuit.circuit_id]:
+            instance_index = instance_index_by_room.get(room_key, 0)
+            instance_index_by_room[room_key] = instance_index + 1
             key = (circuit.floor_number, room_key)
             circuit_index = circuit_index_by_room.get(key, 0)
             circuit_index_by_room[key] = circuit_index + 1
@@ -184,7 +239,8 @@ def _map_electrical_devices(
                     id=_semantic_uuid(
                         input_data.design_run_id,
                         "electrical-device",
-                        f"{circuit.circuit_id}:{room_key or 'floor'}",
+                        f"{circuit.circuit_id}:{room_key or 'floor'}"
+                        + (f":instance-{instance_index + 1}" if instance_index else ""),
                     ),
                     device_type=_device_type(circuit),
                     mounting=(
@@ -245,6 +301,61 @@ def _map_electrical_devices(
             str(device.id),
         ),
     )
+
+
+def _calculated_site_projection(
+    input_data: GeneratorInput,
+    composition: DXFCompositionInput,
+    circuit: ElectricalCircuitModel,
+    model_hash: str,
+) -> list[DXFDeviceInput]:
+    """Restore missing site projections from frozen locations, never a room grid."""
+    quantity = _calculated_dedicated_quantity(circuit)
+    if quantity is None:
+        return []
+    rows = [row for row in _discipline_rows(input_data, "electrical", "circuits")
+            if isinstance(row, dict) and str(row.get("circuit_id")) == circuit.circuit_id]
+    if not any("spatial_placements" in row for row in rows):
+        return []
+    if len(rows) != 1:
+        raise ValueError(f"CAD_SOURCE_SPATIAL_SOURCE_AMBIGUOUS: {circuit.circuit_id}")
+    raw = rows[0]
+    locations = raw["spatial_placements"]
+    if not isinstance(locations, list) or any(not isinstance(row, dict) for row in locations):
+        raise ValueError(f"CAD_SOURCE_SPATIAL_SOURCE_INVALID: {circuit.circuit_id}")
+    if len(locations) != quantity or raw.get("quantity") != quantity:
+        raise ValueError(f"CAD_SOURCE_SPATIAL_QUANTITY_MISMATCH: {circuit.circuit_id}")
+    for location in locations:
+        for key in ("x_m", "y_m"):
+            value = location.get(key)
+            try:
+                valid = not isinstance(value, bool) and math.isfinite(float(value))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"CAD_SOURCE_SPATIAL_POSITION_INVALID: {circuit.circuit_id}.{key}") from exc
+            if not valid:
+                raise ValueError(f"CAD_SOURCE_SPATIAL_POSITION_INVALID: {circuit.circuit_id}.{key}")
+
+    from app.services.electrical_placement_model import build_electrical_placement_model
+
+    placement = build_electrical_placement_model(
+        design_run_id=input_data.design_run_id, circuits=[raw],
+        rooms=input_data.rooms, source_model_hash=model_hash,
+    )
+    if placement.issues or len(placement.placements) != quantity:
+        raise ValueError(f"CAD_SOURCE_SPATIAL_PROJECTION_INCOMPLETE: {circuit.circuit_id}: {placement.issues}")
+    floors = {str(floor.floor_id): floor.floor_number for floor in composition.floors}
+    restored = []
+    for draft in placement.placements:
+        if floors.get(draft.floor_id) != circuit.floor_number:
+            raise ValueError(f"CAD_SOURCE_SPATIAL_FLOOR_MISMATCH: {circuit.circuit_id}: {draft.floor_id}")
+        restored.append(DXFDeviceInput(
+            id=draft.id, device_type=draft.device_type, mounting=draft.mounting,
+            x_mm=draft.x_m * 1000.0, y_mm=draft.y_m * 1000.0,
+            label=draft.label, floor_number=circuit.floor_number, room_id=draft.room_id,
+            source_status=draft.source_status, circuit_id=circuit.circuit_id,
+            properties=deepcopy(draft.properties),
+        ))
+    return restored
 
 
 def _map_solar_topology_devices(
@@ -329,6 +440,9 @@ def _map_sanitary_fixtures(
     mapped: list[DXFFixtureInput] = []
     for fixture in model_fixtures:
         existing = existing_by_semantic_id.get(fixture.fixture_id)
+        if (existing is not None and existing.catalog_ref and fixture.catalog_ref
+                and str(existing.catalog_ref) != fixture.catalog_ref):
+            raise ValueError(f"Sanitary fixture {fixture.fixture_id} has conflicting catalog sources")
         source_ref = {
             "source_table": "scaffold.sanitary_route_model",
             "source_id": fixture.fixture_id,
@@ -337,9 +451,10 @@ def _map_sanitary_fixtures(
             "source_status": fixture.source_status,
             "source_model_hash": model_hash,
             "calculation_source_ref": dict(fixture.source_ref),
+            "presentation_source": dict(fixture.presentation),
         }
         if existing is not None:
-            persisted_ref = dict(existing.source_ref)
+            persisted_ref = _original_persisted_source_ref(existing.source_ref, source_ref)
             mapped.append(
                 replace(
                     existing,
@@ -356,10 +471,10 @@ def _map_sanitary_fixtures(
                     wsfu=float(fixture.wsfu),
                     slope_label=fixture.slope_label,
                     source_status=fixture.source_status,
-                    source_ref={
-                        **source_ref,
-                        "persisted_source_ref": persisted_ref,
-                    },
+                    presentation=dict(fixture.presentation),
+                    catalog_ref=fixture.catalog_ref or existing.catalog_ref,
+                    source_ref={**source_ref, **({"persisted_source_ref": persisted_ref}
+                                                if persisted_ref is not None else {})},
                 )
             )
             continue
@@ -383,7 +498,10 @@ def _map_sanitary_fixtures(
                 wsfu=float(fixture.wsfu),
                 slope_label=fixture.slope_label,
                 source_status=fixture.source_status,
+                presentation=dict(fixture.presentation),
+                rotation_deg=float(fixture.presentation.get("rotation_deg", 0.0)),
                 source_ref=source_ref,
+                catalog_ref=fixture.catalog_ref,
             )
         )
     return sorted(mapped, key=lambda fixture: (fixture.floor_number or 0, fixture.fixture_id or ""))
@@ -415,14 +533,16 @@ def _map_sanitary_routes(
         source_ref = {
             "source_table": "scaffold.sanitary_route_model",
             "source_id": segment.segment_id,
-            "source_field": "segments.system_class/points/diameter/slope/fixture_id",
+            "source_field": "segments.system_class/points/elevations_m/diameter/slope/fixture_id",
             "display_id": segment.display_id,
             "source_status": segment.source_status,
             "source_model_hash": model_hash,
             "calculation_source_ref": dict(segment.source_ref),
         }
         if existing is not None:
-            source_ref["persisted_source_ref"] = dict(existing.source_ref)
+            persisted_ref = _original_persisted_source_ref(existing.source_ref, source_ref)
+            if persisted_ref is not None:
+                source_ref["persisted_source_ref"] = persisted_ref
         mapped.append(
             DXFRouteInput(
                 route_id=route_id,
@@ -441,7 +561,8 @@ def _map_sanitary_routes(
                         ),
                         "x_mm": point[0] * 1000.0,
                         "y_mm": point[1] * 1000.0,
-                        "z_mm": 0.0,
+                        **({"z_mm": segment.elevations_m[index] * 1000.0}
+                           if segment.elevations_m and segment.elevations_m[index] is not None else {}),
                     }
                     for index, point in enumerate(segment.points)
                 ],
@@ -538,6 +659,38 @@ def _device_type(circuit: ElectricalCircuitModel) -> str:
         if keyword in text:
             return device_type
     return "electrical_load"
+
+
+def _original_persisted_source_ref(prior: dict[str, Any], current: dict[str, Any]) -> dict[str, Any] | None:
+    """Remove only identical projection wrappers; retain actual source history."""
+    seen = set()
+    while {key: value for key, value in prior.items() if key != "persisted_source_ref"} == current:
+        if id(prior) in seen:
+            raise ValueError("CAD_SOURCE_PROVENANCE_CYCLE: repeated projection reference")
+        seen.add(id(prior))
+        if "persisted_source_ref" not in prior:
+            return None
+        parent = prior["persisted_source_ref"]
+        if not isinstance(parent, dict):
+            raise ValueError("CAD_SOURCE_PROVENANCE_INVALID: persisted source reference must be an object")
+        prior = parent
+    return dict(prior)
+
+
+def _calculated_dedicated_quantity(circuit: ElectricalCircuitModel) -> int | None:
+    """Served rooms do not multiply a calculated physical equipment count."""
+    if _device_type(circuit) not in {"pump", "motor", "water_heater", "air_conditioner", "ev_charger"}:
+        return None
+    raw = circuit.source_ref.get("quantity")
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = math.nan
+    if isinstance(raw, bool) or not math.isfinite(value) or value < 1 or not value.is_integer():
+        raise ValueError(f"CAD_SOURCE_QUANTITY_INVALID: circuit {circuit.circuit_id} requires a positive whole count")
+    return int(value)
 
 
 def _semantic_uuid(run_id: uuid.UUID, entity_type: str, semantic_id: str) -> uuid.UUID:

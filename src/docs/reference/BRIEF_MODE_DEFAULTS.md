@@ -75,14 +75,30 @@
 
 | Key | Default | Unit | Type | Subcat | Standard | Article | Applicability | Confidence | Notes (TH) | Eng Only |
 |-----|---------|------|------|--------|----------|---------|---------------|------------|------------|----------|
-| `architecture.stair.width_min` | 900 | mm | int | stairs | พ.ร.บ.ควบคุมอาคาร 2522 | กฎกระทรวง ฉ.55 ข้อ 14 | always | high | บันไดบ้านพักอาศัยกว้างไม่น้อยกว่า 90cm | false |
-| `architecture.stair.rise_max` | 200 | mm | int | stairs | พ.ร.บ.ควบคุมอาคาร 2522 | กฎกระทรวง ฉ.55 ข้อ 14 | always | high | ความสูงลูกตั้งไม่เกิน 20cm | false |
-| `architecture.stair.tread_min` | 220 | mm | int | stairs | พ.ร.บ.ควบคุมอาคาร 2522 | กฎกระทรวง ฉ.55 ข้อ 14 | always | high | ความกว้างลูกนอนไม่น้อยกว่า 22cm | false |
-| `architecture.stair.headroom_min` | 1900 | mm | int | stairs | พ.ร.บ.ควบคุมอาคาร 2522 | กฎกระทรวง ฉ.55 ข้อ 14 | always | high | ความสูงโปร่งไม่น้อยกว่า 1.90m | false |
-| `architecture.stair.railing_height` | 900 | mm | int | stairs | พ.ร.บ.ควบคุมอาคาร 2522 | กฎกระทรวง ฉ.55 ข้อ 14 | always | high | ราวบันไดสูงไม่น้อยกว่า 90cm | false |
-| `architecture.stair.rise_default` | 175 | mm | int | stairs | วสท. 1008 | §4 | always | medium | ลูกตั้ง 17.5cm — ค่า common practice สบาย | false |
-| `architecture.stair.tread_default` | 260 | mm | int | stairs | วสท. 1008 | §4 | always | medium | ลูกนอน 26cm — ค่า common practice สบาย | false |
-| `architecture.stair.width_default` | 1000 | mm | int | stairs | ทั่วไป | — | always | medium | บันไดกว้าง 1.0m สะดวก | false |
+| `architecture.stair.width_min` | 800 | mm | int | stairs | กฎกระทรวง ฉ.55 (2543) | ข้อ 23 | residential; applicability review required | inspected authority | ความกว้างสุทธิตามข้อ 23; ไม่ใช่ระยะรวมผนัง/ราว | false |
+| `architecture.stair.rise_max` | 200 | mm | int | stairs | กฎกระทรวง ฉ.55 (2543) | ข้อ 23 | residential; applicability review required | inspected authority | ความสูงลูกตั้งไม่เกิน 20cm | false |
+| `architecture.stair.tread_min` | 220 | mm | int | stairs | กฎกระทรวง ฉ.55 (2543) | ข้อ 23 | residential; applicability review required | inspected authority | ลูกนอนสุทธิหลังหักส่วนเหลื่อม | false |
+| `architecture.stair.headroom_min` | 1900 | mm | int | stairs | กฎกระทรวง ฉ.55 (2543) | ข้อ 23 | residential; applicability review required | inspected authority | ต้องวัดจาก geometry เหนือขั้น/ชานพักจริง; ค่า default ไม่ใช่ผลตรวจผ่าน | false |
+| `architecture.stair.railing_height` | 900 | mm | int | stairs | preliminary design choice | profile v1 | preliminary centreline only | needs engineer review | ไม่ใช่ข้อกำหนดราวกันตกที่ตรวจยืนยันแล้ว | false |
+| `architecture.stair.rise_default` | 175 | mm | int | stairs | preliminary design choice | profile v1 | residential preliminary solver | medium | ค่าเป้าหมาย; ลูกตั้งจริงเท่ากันทุกขั้นและหารจากระดับชั้นจริง | false |
+| `architecture.stair.tread_default` | 260 | mm | int | stairs | preliminary design choice | profile v1 | residential preliminary solver | medium | ลูกนอนสุทธิที่เลือก ไม่อ้างเป็นข้อบังคับ วสท. | false |
+| `architecture.stair.width_default` | 1000 | mm | int | stairs | preliminary design choice | profile v1 | residential preliminary solver | medium | ความกว้างสุทธิที่เลือก ไม่ใช่ความกว้างขั้นต่ำตามกฎหมาย | false |
+
+Authority correction (2026-10-08): the inspected [BMA compilation, PDF p.5,
+clause 23](https://webportal.bangkok.go.th/public/user_files_editor/95/ITA2566/O4/CI/ci-11.pdf)
+also limits each flight's vertical rise to 3m and requires access/landing
+dimensions at least the stair clear width. Clause 14 concerns sign supports,
+not stairs. This correction is not a complete current local-permit/legal
+assessment. Historical migration/seed metadata is NOT silently rewritten or
+claimed migrated by this document edit.
+
+The preliminary U-stair source uses
+`SCAFFOLD-RESIDENTIAL-PRELIMINARY-STAIR/1` in
+`app/services/calculators/stair_geometry.py`, not unverified historical
+catalog citations. It records actual treads/risers/landings, source provenance
+and unresolved headroom/guard/structure/finish/access gaps. A 900mm rail
+centreline is not a designed guard assembly. Do not derive timber patterns,
+structural thickness, material quantities or BOQ from that line.
 
 ### 1.5 Roof
 

@@ -22,6 +22,7 @@ from app.services.generators.base import (
     GeneratorInput,
     required_generator_lineage,
 )
+from app.services.generators.stair_presentation import StairSurfaceError, validate_stair_surfaces
 
 
 SCHEMA = "scaffold.drawing_set_model/1"
@@ -152,7 +153,7 @@ def build_drawing_set_model(
 
     composition_payload = _canonical_composition_payload(composition)
     source_status = _composition_source_status(composition)
-    source_map = _build_source_map(composition, lineage)
+    source_map = _build_source_map(composition_payload, lineage)
     model_hash = drawing_set_semantic_hash(
         schema=SCHEMA,
         source_status=source_status,
@@ -270,6 +271,7 @@ def _validate_composition(
         "roof_planes": len(composition.roof.planes) if composition.roof else 0,
         "footings": len(composition.footings.footings) if composition.footings else 0,
         "section_lines": len(composition.section_lines),
+        "stair_shafts": len(composition.stair_sources),
     }
     if composition.floor_count != len(floors):
         issues.append(
@@ -368,7 +370,119 @@ def _validate_composition(
     _validate_mep_parity(input_data, composition, issues, counts)
     _validate_site_roof_and_footings(composition, all_wall_ids, issues)
     _validate_section_lines(composition, issues)
+    _validate_stair_shafts(input_data, composition, issues)
+    from app.services.generators.ceiling_finish_model import validate_ceiling_finishes
+
+    validate_ceiling_finishes(composition.floors, spec_id=input_data.spec_id, spec_json=input_data.spec_json)
     return issues, counts
+
+
+def _stair_sort_key(row: dict[str, Any]) -> tuple[float, float, str, float, float, str]:
+    # Validation accepts numeric transport strings; sort by value without changing source bytes.
+    return (float(row["bottom_floor_number"]), float(row["top_floor_number"]), _text(row["shaft_label"]),
+            float(row["x_mm"]), float(row["y_mm"]), _text(row["id"]))
+
+
+def _validate_stair_shafts(
+    input_data: GeneratorInput,
+    composition: DXFCompositionInput,
+    issues: list[DrawingSetIssue],
+) -> None:
+    stairs = composition.stair_sources
+    if composition.stair_shafts and composition.stair_shaft is not None:
+        if _jsonable(composition.stair_shaft) not in [_jsonable(row) for row in stairs]:
+            issues.append(_error("stair_legacy_mismatch", "dxf_composition.stair_shaft",
+                                 "legacy stair must match one complete plural source, not a different design"))
+    floors = {floor.floor_number: floor for floor in composition.floors}
+    seen: set[str] = set()
+    for index, row in enumerate(stairs):
+        path = f"dxf_composition.stair_shafts[{index}]"
+        if not isinstance(row, dict):
+            issues.append(_error("invalid_stair_source", path, "stair source must be a mapping"))
+            continue
+        stair_id = _text(row.get("id"))
+        if not stair_id or stair_id in seen:
+            issues.append(_error("duplicate_stair_id" if stair_id else "missing_stair_id",
+                                 path, "stair requires a unique source ID", stair_id))
+        seen.add(stair_id)
+        if not _text(row.get("shaft_label")):
+            issues.append(_error("missing_stair_label", path, "source shaft label is required", stair_id))
+        ref = _source_ref(row)
+        if ref.get("source_table") != "bim.stair_shafts" or _text(ref.get("source_id")) != stair_id:
+            issues.append(_error("stair_source_identity_mismatch", path,
+                                 "stair must reference its actual bim.stair_shafts row", stair_id))
+        if ref.get("source_spec_id") is not None and str(ref["source_spec_id"]) != str(input_data.spec_id):
+            issues.append(_error("stair_source_spec_mismatch", path,
+                                 "stair references a different selected spec", stair_id))
+        raw_dimensions = [row.get(key) for key in ("x_mm", "y_mm", "width_mm", "length_mm")]
+        dimensions = [_optional_number(value) for value in raw_dimensions]
+        if (any(isinstance(value, bool) for value in raw_dimensions)
+                or any(value is None for value in dimensions)
+                or any(value is not None and value <= 0 for value in dimensions[2:])):
+            issues.append(_error("invalid_stair_geometry", path,
+                                 "x/y must be finite mm; width/length must be finite positive mm", stair_id))
+            continue
+        raw_levels = [row.get(key) for key in ("bottom_floor_number", "top_floor_number")]
+        levels = [_optional_number(value) for value in raw_levels]
+        if (any(isinstance(value, bool) for value in raw_levels)
+                or any(value is None or not value.is_integer() for value in levels)):
+            issues.append(_error("invalid_stair_floor_range", path,
+                                 "bottom/top floor numbers must be integral source floors", stair_id))
+            continue
+        bottom, top = (int(value) for value in levels)
+        if top <= bottom or any(number not in floors for number in range(bottom, top + 1)):
+            issues.append(_error("invalid_stair_floor_range", path,
+                                 "stair must connect existing contiguous floors from bottom to top", stair_id))
+            continue
+        if _text(row.get("floor_id")) != str(floors[bottom].floor_id):
+            issues.append(_error("stair_floor_identity_mismatch", path,
+                                 "floor_id must be the actual bottom-floor ID", stair_id))
+        x, y, width, length = dimensions
+        corners = [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
+        for number in range(bottom, top + 1):
+            footprint = _points(floors[number].footprint)
+            if footprint and not _stair_footprint_fits(corners, footprint):
+                issues.append(_error("stair_outside_floor_footprint", path,
+                                     f"shaft footprint extends outside served floor {number}", stair_id))
+        try:
+            surface_source = validate_stair_surfaces(
+                row, bottom_level_mm=floors[bottom].level_z_mm,
+                top_level_mm=floors[top].level_z_mm,
+            )
+        except StairSurfaceError as exc:
+            issues.append(_error("invalid_stair_surface_source", f"{path}.properties.stair_geometry",
+                                 str(exc), stair_id))
+            continue
+        # Valid surfaces still do not prove access, slab cuts, or headroom.
+        issues.append(DrawingSetIssue(
+            code="stair_coordination_source_gap" if surface_source else "stair_flight_source_gap",
+            severity="warning", source_path=f"{path}.properties",
+            message=("Stair surfaces are validated; access, slab void, section, guard/finish and headroom remain unresolved."
+                     if surface_source else
+                     "Shaft source is preserved; flights, landings, treads and headroom are not yet validated or rendered."),
+            entity_id=stair_id,
+        ))
+
+
+def _stair_footprint_fits(
+    corners: list[tuple[float, float]], footprint: list[tuple[float, float]],
+) -> bool:
+    if any(not _point_in_polygon_or_boundary(point, footprint) for point in corners):
+        return False
+    min_x, min_y = corners[0]
+    max_x, max_y = corners[2]
+    # All four corners can fit while a concave facade notch cuts the shaft.
+    if any(min_x < x < max_x and min_y < y < max_y for x, y in footprint):
+        return False
+
+    def cross(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    for a, b in zip(corners, [*corners[1:], corners[0]], strict=True):
+        for c, d in zip(footprint, [*footprint[1:], footprint[0]], strict=True):
+            if cross(a, b, c) * cross(a, b, d) < 0 and cross(c, d, a) * cross(c, d, b) < 0:
+                return False
+    return True
 
 
 def _validate_floor(
@@ -679,6 +793,47 @@ def _validate_mep_parity(
         else:
             topology_payload = topology.to_payload()
             topology_hash = str(topology_payload["model_hash"])
+            # Independently compare calculated counts with physical instances.
+            # Circuit-ID set parity alone admits one pump cloned into every
+            # served room, even when the calculation and BOQ count only one.
+            primary_types = {"pump": "pump", "motor": "motor", "heater": "water_heater",
+                             "water_heater": "water_heater", "ac": "air_conditioner",
+                             "air_conditioner": "air_conditioner", "ev": "ev_charger",
+                             "ev_charger": "ev_charger"}
+            for index, raw in enumerate(electrical_rows, 1):
+                kind = primary_types.get(str(raw.get("load_type") or raw.get("type") or "").lower())
+                if kind is None:
+                    continue
+                reference = raw.get("source_ref")
+                reference = reference if isinstance(reference, dict) else {}
+                quantity = raw.get("quantity", reference.get("quantity"))
+                if quantity is None:
+                    continue
+                circuit_id = str(raw.get("circuit_id") or f"C-{index:02d}")
+                try:
+                    numeric = float(quantity)
+                except (ValueError, TypeError):
+                    numeric = math.nan
+                if isinstance(quantity, bool) or not math.isfinite(numeric) or numeric < 1 or not numeric.is_integer():
+                    issues.append(_error("electrical_dedicated_quantity_invalid",
+                                         f"calc_results.electrical.circuits[{index - 1}].quantity",
+                                         f"{circuit_id} requires a positive whole equipment count"))
+                    continue
+                expected = int(numeric)
+                source_quantity = reference.get("quantity", expected)
+                try:
+                    source_numeric = float(source_quantity)
+                except (ValueError, TypeError):
+                    source_numeric = math.nan
+                if isinstance(source_quantity, bool) or not math.isfinite(source_numeric) or source_numeric != numeric:
+                    issues.append(_error("electrical_quantity_source_conflict",
+                                         f"calc_results.electrical.circuits[{index - 1}].source_ref.quantity",
+                                         f"{circuit_id} calculation quantity disagrees with its source reference"))
+                actual = sum(str(device.circuit_id) == circuit_id and device.device_type == kind
+                             for device in composition.devices)
+                if actual != expected:
+                    issues.append(_error("electrical_dedicated_quantity_mismatch", "dxf_composition.devices",
+                                         f"{circuit_id} {kind} expected={expected} actual={actual}"))
             expected_ids = {circuit.circuit_id for circuit in topology.circuits}
             actual_ids = {
                 str(device.circuit_id)
@@ -862,6 +1017,44 @@ def _validate_mep_parity(
                 label="sanitary route",
                 issues=issues,
             )
+            routes_by_id = {str(route.source_route_id or route.route_id): route
+                            for route in composition.routes}
+            for segment in route_model.segments:
+                route = routes_by_id.get(segment.segment_id)
+                if route is None:
+                    continue
+                expected = [
+                    (x*1000., y*1000., segment.elevations_m[index]*1000.
+                     if segment.elevations_m and segment.elevations_m[index] is not None else None)
+                    for index, (x, y) in enumerate(segment.points)
+                ]
+                mismatches = []
+                if len(route.vertices) != len(expected):
+                    mismatches.append(f"vertex count {len(route.vertices)} != {len(expected)}")
+                for index, (vertex, xyz) in enumerate(zip(route.vertices, expected, strict=False)):
+                    if not isinstance(vertex, dict):
+                        mismatches.append(f"vertex[{index}] malformed")
+                        continue
+                    for axis, wanted in zip(("x_mm", "y_mm", "z_mm"), xyz, strict=True):
+                        actual = vertex.get(axis)
+                        if wanted is None:
+                            if actual is not None:
+                                mismatches.append(f"vertex[{index}].{axis}: source missing, got {actual!r}")
+                            continue
+                        try:
+                            actual_number = float(actual)
+                        except (TypeError, ValueError, OverflowError):
+                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual!r}")
+                            continue
+                        if (isinstance(actual, bool) or not math.isfinite(actual_number)
+                                or not math.isclose(actual_number, wanted, rel_tol=0., abs_tol=1e-6)):
+                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual!r}")
+                if mismatches:
+                    issues.append(_error(
+                        "sanitary_route_coordinate_parity", "dxf_composition.routes",
+                        "ordered X/Y/Z vertices differ from sanitary source; " + "; ".join(mismatches),
+                        segment.segment_id,
+                    ))
             for collection_name, entities in (
                 ("fixtures", composition.fixtures),
                 ("routes", composition.routes),
@@ -971,7 +1164,8 @@ def _validate_routes(
         elif any(
             math.isclose(start[0], end[0], abs_tol=1e-9)
             and math.isclose(start[1], end[1], abs_tol=1e-9)
-            for start, end in zip(points, points[1:], strict=False)
+            and not _route_has_vertical_span(route.vertices, index)
+            for index, (start, end) in enumerate(zip(points, points[1:], strict=False))
         ):
             issues.append(_error("zero_length_route_segment", path, "route contains a zero-length segment", semantic_id))
         if route.floor_number is not None and route.floor_number not in floor_numbers:
@@ -1126,6 +1320,13 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
         payload.get("section_lines", []),
         key=lambda row: str(row.get("section_id") or ""),
     )
+    stairs = sorted(_jsonable(composition.stair_sources), key=_stair_sort_key)
+    if stairs:
+        payload["stair_shafts"] = stairs
+        payload["stair_shaft"] = stairs[0]
+    else:
+        # Empty additive transport must not invalidate existing frozen model hashes.
+        payload.pop("stair_shafts", None)
     if isinstance(payload.get("roof"), dict):
         payload["roof"]["planes"] = sorted(payload["roof"].get("planes", []), key=_entity_sort_key)
     if isinstance(payload.get("footings"), dict):
@@ -1152,34 +1353,37 @@ def _device_semantic_sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def _build_source_map(
-    composition: DXFCompositionInput,
+    composition: dict[str, Any],
     lineage: dict[str, str],
 ) -> dict[str, Any]:
+    """Bind paths to the serialized model, never to its pre-sort input order."""
     entries: list[dict[str, Any]] = []
-    for floor_index, floor in enumerate(sorted(composition.floors, key=lambda row: row.floor_number)):
+    source_status = composition["source_status"]
+    for floor_index, floor in enumerate(composition["floors"]):
         floor_path = f"dxf_composition.floors[{floor_index}]"
-        entries.append(_source_entry("floor", str(floor.floor_id), floor_path, composition.source_status, {}))
+        entries.append(_source_entry("floor", str(floor["floor_id"]), floor_path, source_status, {}))
         for collection_name, entity_type, collection in (
-            ("rooms", "room", floor.rooms),
-            ("wall_segments", "wall", floor.wall_segments),
-            ("openings", "opening", floor.openings),
+            ("rooms", "room", floor["rooms"]),
+            ("wall_segments", "wall", floor["wall_segments"]),
+            ("openings", "opening", floor["openings"]),
         ):
             for index, entity in enumerate(collection):
                 path = f"{floor_path}.{collection_name}[{index}]"
-                entity_id = _text(_value(entity, "id")) or f"floor-{floor.floor_number}-{entity_type}-{index + 1}"
+                entity_id = _text(_value(entity, "id")) or f"floor-{floor['floor_number']}-{entity_type}-{index + 1}"
                 entries.append(
                     _source_entry(
                         entity_type,
                         entity_id,
                         path,
-                        _entity_source_status(entity, composition.source_status),
+                        _entity_source_status(entity, source_status),
                         _source_ref(entity),
                     )
                 )
     source_collections: tuple[tuple[str, str, Sequence[Any], str], ...] = (
-        ("devices", "electrical_device", composition.devices, "id"),
-        ("fixtures", "sanitary_fixture", composition.fixtures, "fixture_id"),
-        ("routes", "sanitary_route", composition.routes, "source_route_id"),
+        ("devices", "electrical_device", composition.get("devices", []), "id"),
+        ("fixtures", "sanitary_fixture", composition.get("fixtures", []), "fixture_id"),
+        ("routes", "sanitary_route", composition.get("routes", []), "source_route_id"),
+        ("stair_shafts", "stair_shaft", composition.get("stair_shafts", []), "id"),
     )
     for collection_name, entity_type, source_collection, id_key in source_collections:
         for index, entity in enumerate(source_collection):
@@ -1189,18 +1393,18 @@ def _build_source_map(
                     entity_type,
                     entity_id,
                     f"dxf_composition.{collection_name}[{index}]",
-                    _entity_source_status(entity, composition.source_status),
+                    _entity_source_status(entity, source_status),
                     _source_ref(entity),
                 )
             )
-    for index, section in enumerate(composition.section_lines):
+    for index, section in enumerate(composition.get("section_lines", [])):
         entries.append(
             _source_entry(
                 "section_line",
-                section.section_id,
+                section["section_id"],
                 f"dxf_composition.section_lines[{index}]",
-                section.source_status,
-                section.source_ref,
+                section["source_status"],
+                section["source_ref"],
             )
         )
     return {
@@ -1229,6 +1433,9 @@ def _source_entry(
 
 def _composition_source_status(composition: DXFCompositionInput) -> str:
     statuses = [composition.source_status]
+    if composition.stair_sources:
+        # Footprint handoff alone is not a verified stair/vertical-circulation design.
+        statuses.append("needs_data")
     for floor in composition.floors:
         statuses.extend(_entity_source_status(row, composition.source_status) for row in floor.rooms)
         statuses.extend(_entity_source_status(row, composition.source_status) for row in floor.wall_segments)
@@ -1349,6 +1556,17 @@ def _route_points(raw: Iterable[Any]) -> list[tuple[float, float]]:
     return _points(raw)
 
 
+def _route_has_vertical_span(vertices: Sequence[dict[str, Any]], index: int) -> bool:
+    try:
+        first, second = vertices[index]["z_mm"], vertices[index+1]["z_mm"]
+        start, end = float(first), float(second)
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError):
+        return False
+    return (not isinstance(first, bool) and not isinstance(second, bool)
+            and math.isfinite(start) and math.isfinite(end)
+            and not math.isclose(start, end, rel_tol=0., abs_tol=1e-9))
+
+
 def _polygon_area(points: Sequence[tuple[float, float]]) -> float:
     if len(points) < 3:
         return 0.0
@@ -1391,7 +1609,7 @@ def _optional_number(value: Any) -> float | None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 

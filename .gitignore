@@ -85,3 +85,14 @@ scratch/agent_context_rag/cache/
 *.faiss
 *.joblib
 *.pkl
+
+# === Local tools, temporary virtualenvs and checkout safety backups ===
+.tmp/
+scratch/local-tools/
+scratch/tooling/
+scratch/phase28i-publish-candidate*/
+src/backend/scratch/*.xml
+scratch/checkout-sync-*/
+scratch/upstream-ingetrazo-*/
+scratch/ingecad-v066-source-*/
+scratch/measurement-before-helper-*/

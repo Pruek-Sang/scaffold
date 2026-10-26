@@ -1,5 +1,1457 @@
 # SCAFFOLD — Agent Constitution
 
+## Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27
+
+Goal ACTIVE;full original Ref80/exact-scale/value/bathroom B1-B10 retained.
+Read PHASE28I_WET_DIMENSION_CROP_RCA_20261026.md and
+PHASE28I_E201_ROUTING_THROUGHPUT_RCA_20261027.md in src/docs/outputs.
+P702 real producer1RED exposed stale crop metadata after viewport recentering.
+Renderer now emits actual frame bounds and retains original source bounds;
+no truth/rendered gate exemption,source/geometry/value/scale change.
+Final18targetedPASS27.30s;related729PASS57.47s,0error/skip;counts overlap.
+Same immutable source full regeneration truthPASS;wet P701/P702 critical0,
+four owned dimensions at1:25. ZIP
+ab0aa9f35f164dc94f77e3e0a06c67d83fbbe9e177073bfaf394981895cc5aee.
+Fresh frozen-source native39 A8/E21/P8/S2 PASS physical scale/drafting/tables;
+RCP26arc legsPASS;P702 image inspected;12font sessions released/file+registry unchanged.
+1176inputs unchanged through replay/tests/native/readers;freeze
+dfd209e9185a6e7867e1d33d5b63eac936b35d4dd37f20a1c03806da4cac8242.
+This is FROZEN REGENERATION,not new API/Cloud. Last real API/serial64s FAILs
+remain;later same-source capture run succeeded and captured NO exception.
+No router optimization or stable-throughput PASS. Old failing ZIP/native
+kept separately;no latest-gallery replacement with diagnostic images.
+8hosted-shard lane implemented;local protocol33PASS and actual14CAD smoke
+cases across8groupsPASS. Full1366CAD/4API collection partition complete,
+NOT full execution. Actual collect-only receipts rejected as execution.
+Actionlint/Ruff pass;1181inputs unchanged through runtime/collection checks.
+Read PHASE28I_CAD_SHARD_REVIEW_20261027.md. Current-SHA hosted run OPEN.
+NEXT review/commit coherent runtime/tests/fixtures/harness before push/dispatch;
+no blanket stage of inherited dirty tree,no old299a94b relabeled latest.
+After-exception request capture helper ready;no tracing/budget increase.
+Full API/regression/old-run hashes/rotations/Ref80/B1-B10/exact-SHA CI/Cloud/live
+OPEN. No new source push/deploy. Human CAD edit/business correctness DEFERRED.
+
+## Previous E201-Z01 Admission / Frozen Export Checkpoint - 2026-10-26
+
+Goal ACTIVE,full original Ref80/exact-scale/value/bathroom B1-B10 retained.
+Read PHASE28I_E201Z01_RAIL_ADMISSION_RCA_20261026.md and sanitary sweep RCA.
+Exact actual E201-Z01 1:50 allocation captured:25labels/27fixed text boxes.
+Greedy admission missed feasible allocation. Bounded deterministic seed-side
+fallback keeps original costs/geometry/text/guards;2real capture RED ->2PASS.
+Broad1305tests:1292PASS13FAIL812.90s;NOT green. Named old12FAIL comparison:
+11common,old rotated-RCP no longer fails,2new names (dimension prohibition and
+house matrix leader metric). No causal/regression waiver. Dimension/media
+test conflicts with approved B2/A2 contract;strengthened per-sheet owner/value/
+media/scale checks now targeted1PASS22.60s. Full suite not rerun afterwards.
+Exact failed API source now LOCAL frozen replay full ZIP/truthPASS/source
+unchanged;ZIPf2cda3e5dce1cd2a1bcbdb37460480d902e8cfb44d5fd579ac1a0df9ab7fca3c.
+1163inputs unchanged;freeze d3a792f9bdcf052d88364e9fd9884d1362bc74a3c7e654b1df41f98168bf1b46.
+Independent ZIP source sweep42pairs/0conflicts and8owned detail dimensionsPASS.
+This is NOT new API/download/native/Cloud proof. Actual API repeat,current
+native/all remaining failures/old-run hash compatibility/S5protected mutations/
+full Ref80/bathroom B1-B10/CI/exact-SHA Cloud/live remain OPEN.
+No deploy/upload or scope reduction. Human edit/business correctness DEFERRED.
+
+## Previous Sanitary Placement / Electrical API Rail FAIL - 2026-10-26
+
+Goal ACTIVE,full original Ref80/exact-scale/value/bathroom B1-B10 unchanged.
+Read PHASE28I_SANITARY_DOOR_SWEEP_RCA_20261026.md latest terminal checkpoint.
+Calculator now owns preliminary positions using frozen door/room/profile
+policy,OR-Tools/Shapely;no fixture resize or CAD-only shift. Actual2source
+positive tests pass,including unchanged500x700WC/no old door-sector collision.
+Shared profile moved to services/sanitary_fixture_profile.py to avoid renderer
+import cycle. OR-Tools9.12 affine Abs defect independently diagnosed and
+avoided via explicit zero-offset delta;no library patch or budget increase.
+Related112PASS17.25s;CAD-related856PASS49.12s. Not complete S2-S6 acceptance.
+Actual API after local PG port repair:1FAIL58.52s,Generate400 E400001.
+Failing sourceID72c84867-e63c-5e0d-b058-ad5a95521cc1 is a RECEPTACLE,
+not sanitary fixture;shared rail reports no collision-free callout position.
+Do not infer causality/regression from WC placement until exact-source RCA.
+1161inputs verified unchanged;freeze536c50bfa79e65d2e7f420e761fd0c4b0d62303dd53e2e61d53c6ccdaa19bd5c.
+Download/current native/scale/live NOT EXECUTED. Previous2DB connection errors
+are infrastructure errors,not product RED. All raw logs and actual source kept.
+No deploy/upload/remote DB changes. S5geometry mutations/protected sources,
+actual sweep/export/native and old-run hash compatibility remain OPEN.
+Human CAD edit/business correctness DEFERRED,not PASS. Self-review only.
+
+## Previous Sanitary Spatial Failure - 2026-10-26
+
+Goal ACTIVE,full original scope/bathroom B1-B10 unchanged.
+Read PHASE28I_SANITARY_DOOR_SWEEP_RCA_20261026.md S1-S6 and dimension RCA.
+Actual native P703 door/WC interference confirmed in source:42pairs,1FAIL;
+actual contour overlap55666.07mm2,not only bounding-box overlap.
+Root:room-relative fallback fixture anchors persist without frozen door/swing
+spatial input. Repair upstream source placement,not CAD-only symbol movement.
+Require frozen spatial contract,deterministic preliminary packing,locked-source
+preservation,recalculated routes/hashes/persistence and actual API/native proof.
+S1 geometry basis now frozen as sanitary_spatial_source/1 with actual owners,
+metre coordinates and independent deep copies;5real snapshot RED then final
+local110PASS5.54s. Profile/policy and planner consumption still OPEN;collision
+NOT_FIXED. Newly reconstructed basis hashes change;old-run compatibility and
+fresh API/native/Cloud must be checked,not inferred from previous results.
+No source shift/size reduction/hidden fixture to fake acceptance. NOT_FIXED.
+Dimension ownership/1:25style repaired;local replay truthPASS/native44generic
+PASS but P702 upside-down3000 exposed orientation gap. Orientation unit RED
+then7PASS and related790PASS43.91s;new native verification still OPEN.
+Prior API6/native screenshots predate orientation fix;do not relabel as current.
+Full Ref80/exact-scale/value/CI/Cloud/live and other original gaps remain OPEN.
+No deploy/upload. Human CAD edit/business correctness DEFERRED,not PASS.
+
+## Previous Wet-Room Detail Dimensions - 2026-10-25
+
+Goal ACTIVE,full original scope and bathroom B1-B10 unchanged.
+Read PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md.
+Actual API source audit:4wet-room detail sheets omitted both room dimensions
+because overview A-DIMS suppression also affected detail selection.
+Real DXF2RED ->2PASS;restore original owned dim_id/entities only,no overview
+change. Actual four-room selection nowPASS;related785PASS35.93s.
+Fresh full frozen-source regeneration now being checked;selection PASS is NOT
+delivered/native dimension acceptance. Crops/text/native/source-map still open.
+Prior API6/native44 are historical before this renderer change,not current proof.
+No deploy or scope reduction. Full Ref80/exact-scale/value/CI/Cloud remain open.
+
+## Previous Protected Incoming Aperture / API6 - 2026-10-25
+
+Goal ACTIVE;full original scope and bathroom B1-B10 unchanged.
+Confirmed root:incoming shared doors were omitted from protected-room source
+constraints and opening refresh. Real incoming-door RED preceded repair.
+Preserve actual world aperture span/identity/metadata;rebase only local host
+offset. No neighbor lock,scale/font/value waiver or negative-test shortcut.
+Focused13PASS;affected1775PASS223.53s,0errors/skips.
+Fresh actual API/DB/Generate/Download6PASS472.68s,exit0;1155runtime inputs
+verified unchanged. Evidence:scratch/protected-incoming-six-api-20261025.log/xml;
+freeze cf75b1e8bdff8968f417bc705760142beeabe4e004e8526060ff37f1cfa90068.
+Read PHASE28I_PROTECTED_WALL_VARIANT_RCA_20261025.md and
+PHASE28I_PROTECTED_INCOMING_APERTURE_REVIEW_20261025.md.
+Prior native38 predates this source repair,not current native/Cloud proof.
+Incoming invalid-source mutations,current native-all,Ref80,bathroom B1-B10,
+finish-grid/capacity/calculator/mapper/CI/exact-SHA Cloud/live remain OPEN.
+No push/deploy/upload. Human edit/business correctness DEFERRED,not PASS.
+
+## Previous Parallel Root Fix And Native38 - 2026-10-25
+
+Goal ACTIVE,full original plus bathroom B1-B10. Read
+PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md,
+PHASE28I_SANITARY_REPORT_INK_RCA_20261025.md and
+PHASE28I_LINEAGE_PARALLEL_INK_REVIEW_20261025.md.
+R1 extent root:graphic provenance POINT and stale north;named normal-code
+XRECORD/final-ink north fix. Retained report glyph overlap and primary BW pipe
+distinction repaired. Parallel root:dynamic leaders were solid rectangles,
+sealing source anchors although perpendicular crossings approved. New separate
+parallel-only constraints keep fixed ink/strict defaults/all final guards/caps.
+Real minimal4RED2PASS and actual13request RED -> PASS;expanded38controlsPASS.
+Final affected1765PASS1FAIL272.26s,0errors/skips,1155inputs verified unchanged.
+Remaining FAIL is protected-wall Brief rematerialization,not sanitary routing.
+Next MUST isolate explicit initial left/right,actual protected source/structured
+error;no lock/source/clarification waiver and no random retry counted as repair.
+Exact failed onefloor source now full local ZIP/truthPASS0eed225bf1665358c0693c5c814dc92cc627eb6dca6d5b11ec2652b82f9205b7.
+Native same ZIP38primary pages A8/E21/P7/S2 AUDIT0/0;scale/drafting/schedules
+PASS,RCP26arc legsPASS. Genuine local export ID,NOT fresh API/Cloud proof.
+Legacy1floor native metadata readbackPASS1record;legacy plot OPEN:canonical-ID
+harness rejects old layout names. Earlier real6API4PASS2FAIL remains historical.
+New Obsidian38image gallery explicitly FROZEN_SOURCE_REPLAY;old comments kept.
+Bathroom32component register planning ONLY,B1-B10 not delivered. Full Ref80/
+source/value/exact-scale/finish-grid/capacity/calculator/mapper/all native/full
+API/CI/exact-SHA Cloud/live remain OPEN. No deploy/upload/remote DB changes;
+human CAD editing/business correctness DEFERRED,not PASS. No external reviewers.
+
+## Previous Sanitary Crop Label Ownership - 2026-10-25
+
+Goal ACTIVE,full original plus bathroom B1-B10. Read
+PHASE28I_SANITARY_CROP_LABEL_RCA_20261025.md. V1 root confirmed on actual old
+source:raw fixture text selected by its own bounds despite owner outside crop.
+General complete-fixture ownership fix,RED4FAIL2PASS then related1026PASS73.92s.
+Exact old frozen source regenerated truthPASS,composition unchanged,fixture13/
+route40 retained;shower/FD still on P201/P211/P702. Fixed ZIP7d3a7ca0519d02ad276a5d4d388c87b6a6c8b3d33866cd6e29b51598e93c428f.
+Native same replay44primary pages AUDIT0/0,scale/drafting/schedulesPASS,RCP21
+arc legsPASS;1151inputs verified unchanged after native. This is FROZEN SOURCE
+REPLAY,NOT a new API/Cloud export. Obsidian P212 before/after note has exact
+actual native images. Prior latest API gallery predates this fix;do not relabel.
+V1 observed cohort repaired,not universal rotated/crop acceptance. Next add
+rotated/source-presentation controls and fresh full API/regression before deploy.
+Full Ref80/exact-scale/value/bathroom B1-B10/finish-grid/capacity/calculator/
+mapper/extra2legacy native/all native/CI/exact-SHA Cloud/live remain OPEN.
+No deploy/upload/remote DB changes. Human edit/business correctness DEFERRED.
+
+## Previous Serialized Finish Truth / Actual Native Checkpoint - 2026-10-25
+
+Goal ACTIVE,full original plus bathroom B1-B10. New reader-owned delivered-DXF
+finish schedule gate:real9RED then9PASS;combined CAD truth/source754PASS66.44s.
+One stale A3 expectation corrected to previously approved linked A2/1:100,
+with stricter exact scale/allowed-scales assertions;production paper unchanged.
+Fresh actual expanded2floor4bed3bath API1PASS145.20s,including downloaded bytes
+matching persisted DB/source,Canvas,power/RCP/truth. NOT all6API cases rerun.
+Same ZIP45f9c1eeff36a83d0d438ad84ebf8553f294dadfe64a4117fd74c0a3a87d706d
+native4primary files44pages AUDIT0/0/open-save-reopen-plot;generic scale/text/
+panel/sanitary schedulesPASS,RCP21arc legsPASS. Extra2legacy DXFs not native.
+1150inputs verified unchanged after API/native before status docs;see freeze
+ceiling-finish-expanded-api-runtime-freeze-20261025.json. New verified44image
+vault gallery and Latest link;old comments retained. Current actual project
+has no finish source,so this does not certify real supplied-finish native ink.
+Previous934PASS predates new serialized gate;full affected rerun still required.
+Read latest legacy fixture RCA/review packet. Grid mutation/cropped source/P212,
+calculator3FAIL6ERROR/prior mapper12FAIL/bathroom B1-B10/Ref80/full native-all/
+exact-scale-value/CI/exact-SHA Cloud/live OPEN. No deploy/upload/remote DB change.
+Human edit/business correctness DEFERRED,not PASS. Self-review only.
+
+
+## Current Finish Source And PDF Conflict Checkpoint - 2026-10-25
+
+Goal ACTIVE,full original scope plus bathroom B1-B10. Supersedes historical
+779PASS2FAIL status below. Explicit frozen architecture.ceiling_finishes now
+feeds shared CAD/PDF source validation,clipped grids and readable schedules;
+missing data remains a named gap,no inferred finish or approval. PDF duplicate
+Room finish override reproduced3FAIL,then root merge guard;focused58PASS.
+Fresh affected32module934cases934PASS179.07s,exit0,0errors/skips.1150source/
+dependency inputs verified unchanged;receipt ceiling-finish-pdf-conflict-final-
+related-regression-20261025.log/xml and matching runtime-freeze JSON in scratch.
+Read PHASE28I_LEGACY_TRACE_FIXTURE_RCA_20261025.md F7/latest checkpoint.
+Production changed:prior actual6API/native44 are historical,NOT proof of this
+revision. Two interrupted DB-unavailable/recovering runs are not passes.
+Calculator3FAIL6ERROR/prior mapper12FAIL/V1P212/full Ref80/exact-scale/value/
+new bathroom B1-B10/native-all/CI/exact-SHA Cloud/live remain OPEN. Next prove
+serialized finish tamper detection and actual new native/API outputs;do not
+substitute local934PASS for those gates. No deployment/upload/remote DB changes.
+Human CAD edit/business correctness DEFERRED,not PASS. Self-review only.
+
+
+## Current Legacy Trace / RCP Finish Dependency - 2026-10-25
+
+Goal ACTIVE,full original plus bathroom B1-B10. Read current
+PHASE28I_LEGACY_TRACE_FIXTURE_RCA_20261025.md F1-F7 and review packet.
+Declared unit adapters repaired;independent8PASS/real generator3PASS/RuffPASS.
+Fresh28module781cases779PASS2FAIL146.01s,0errors/skips. Original36Room-ID
+blockers traversed;34pass,2positive B oracle tests now reveal unconditional
+legacy RCP ceiling-finish needs_data. No production guard/source/status waiver.
+Next F7:authoritative per-Room finish source contract/shared consumers with RED,
+absent/invalid sources remain explicit gaps,never invent finish/grid values.
+Runtime1148named inputs unchanged during test. Production bytes unchanged;
+prior actual6API/native44 proof remains historical same-engine,not newly rerun.
+Calculators3FAIL6ERROR/prior mapper12FAIL/V1/P212/new bathroom B1-B10/full Ref80/
+value/scale/native-all/exact-SHA CI/Cloud/live OPEN. No push/deploy/upload.
+Human edit/business correctness DEFERRED. New bathroom detail/3D still PLANNED.
+
+## Current Shared Frame / Actual Expanded Export - 2026-10-25
+
+Goal ACTIVE,full original+new bathroom B1-B10 scope. Read
+src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md and review packet.
+Source-owned stair visual frame shared by PDF/DXF,room/dimension geometry and
+ink-fit guard unchanged.11focusedPASS5.23s;fresh actual6API PASS784.79s including
+protected4bed3bath expanded source/Generate/Download/DB bytes/Canvas/truth.
+Native expanded primary4files44pages AUDIT0/0/plot,generic scale/text/schedules
+PASS,RCP21arc legsPASS. New44image Obsidian gallery/old comments preserved.
+Extra2legacy floor DXFs not separately native-plotted;no full Ref80/Cloud PASS.
+Broader773cases737PASS36FAIL221.87s:all36stop at RCP_ROOM_ID_CONFLICT because
+unchanged old factories omit room IDs. Guard unchanged before outline/frame.
+Read PHASE28I_LEGACY_TRACE_FIXTURE_RCA_20261025.md F1-F6 before fixture repair;
+no guard removal/skips/fake IDs/unsupported hosts. Current calculators603PASS
+3FAIL6ERROR16.94s still RED(private-transit frozen source and placement adapter).
+Long traces retained. Prior mapper12FAIL unrerun.14owned API cohorts read-only
+cleanup all projects/runs/specs/floors/rooms0. Runtime1146inputs verified unchanged
+before final status docs. Full regression/Ref80/value/scale/CI/exact-SHA Cloud/
+live OPEN,no push/deploy/Actions upload/product RAG mutation. Human edit/business
+correctness DEFERRED. Bathroom ref expansion PLANNED,not implemented. Self-review.
+
+## Current Sanitary Reference Expansion - 2026-10-25
+
+Goal ACTIVE,full scope. New user-authorized bathroom CAD detail +source-bound
+3D presentation/table contract:B1-B10 in
+src/docs/outputs/PHASE28I_BATHROOM_REFERENCE_DETAIL_ADDENDUM_20261025.md.
+Two exact user images pinned under src/docs/references/phase28i-sanitary-20261025/.
+PLANNED,not implemented/accepted;5logical CAD groups preserve existing P IDs.
+No Ref dimensions/quantities/prices or unmodeled accessories imported as truth.
+Bathroom3D authorization is narrow,not general deferred3D/LOD350 activation.
+Current repair:owned-ring30controls +sanitary20controls50PASS9.19s. Exact
+pre-outline router SHA reproduces WC/shower failure,not a new ring regression.
+After sanitary landing recipe,original actual frozen source full export/truth
+PASS147.797s,not a persisted API download/native/Cloud PASS. Fresh API RED23.45s
+earlier at legacy paired floor-plan frame:actual stair outside room-only bounds.
+Read PHASE28I_SANITARY_LANDING_RCA_20261025.md and
+PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md. New framing tests2FAIL1PASS5.49s;
+no framing production fix yet. Prior six API5PASS1FAIL predates sanitary repair.
+Full regression/native/Ref80/exact scale/value/CI/Cloud/live OPEN. No deploy.
+Human edit/business correctness DEFERRED;new presentation/table work authorized.
+Self-review only,no font Registry repair repeat or unrelated worktree revert.
+
+## Current Hallway Source / Overview Checkpoint - 2026-10-25
+
+Goal ACTIVE,full scope. Human authorizes disclosed UNOWNED draft hallway
+length design for expanded NEW Briefs,not locked/explicit geometry changes.
+Read src/docs/outputs/PHASE28I_HALLWAY_SOURCE_DESIGN_RCA_20261024.md and packet.
+Bounded centimeter-domain source design in final existing profile slot,exact
+spec-bound replay,unchanged source locks/stair/scale/budgets. Actual RED found
+door fit using a distant reserved span past real contact;clipped usable gap
+now fixes actual left/right replay. Final related664PASS102.94s,0errors/skips.
+UP/DN actual landing-contained ink avoidance +linked A2/1:100 overviews,
+unchanged1:50 details. E201 static UP blocker traversed,but actual NEW API
+still FAIL98.04s at E202-Z02:leader from own ring edge turns through own ring.
+Router request/candidate/search needs outward-departure ownership constraint;
+do NOT remove post-route guard or change physical points/clearances/budgets.
+Original6API5PASS1FAIL424.34s is PRE presentation repair,not current full PASS.
+Final1140named source/test/dependency inventory d12f1cbe6dea2b02f9f1a7bfe9498a1fa8b9d2180344e62b8f454210e829900f
+verified unchanged after execution,before status docs. Current calculator
+9.20s603PASS3FAIL6ERROR before door repair;prior mapper12FAIL still open/unrerun.
+No new native/download/gallery because new package fails. Preserve old comments/
+images as historical. Full Ref80/value/scale/whole-regression/exact-SHA actual
+CI/Cloud/live OPEN,no push/deploy/Actions upload/remote DB/product RAG mutation.
+Human edit/business correctness DEFERRED. Self-review only. No font repair repeat.
+
+
+## Current Atomic Protected Source Checkpoint - 2026-10-24
+
+Goal ACTIVE,full scope. Read
+src/docs/outputs/PHASE28I_PROTECTED_LAYOUT_SOURCE_RCA_20261024.md and packet.
+Actual atomic Room/vertex/wall/opening locks and saved stair pose now constrain
+joint/one-floor solvers;retained real door forest/host spans/exposure preserved.
+Known profile reuse/neutral-origin sketch sizing/conditional spec provenance
+repaired.26selected source+legacy controls PASS15.31s. Final actual5API PASS
+337.60s;fresh native4files41pages AUDIT0/0,generic scale/text/schedules/RCP PASS.
+Broad326PASS1FAIL37.31s remains RED:changed4bed/3bath program still cannot fit
+allowed profiles under exact source. Question pending:may UNOWNED hallway grow
+openly or require clarification? No new hallway rule/no relaxed lock/scale/test.
+Same-spec legacy rewrite regression caught/fixed;old receipts preserved,new
+full exports/native truly reran on final1137named source inputs. New41page
+vault gallery preserves all old comments. Whole calculators603PASS3FAIL6ERROR
+7.97s/prior mapper12FAIL remain OPEN. S7 actual frozen-input adapter RCA next,
+not overwrite historical fixture/paint corridors. Full Ref80/value/scale/
+exact-SHA CI/Cloud/live retained. No deploy/human edit/business correctness PASS.
+
+## Current No-Site Sketch / Protected Replay OPEN - 2026-10-24
+
+Goal ACTIVE,full original scope. Read
+src/docs/outputs/PHASE28I_STAIR_SKETCH_RECONCILIATION_RCA_20261024.md and packet.
+No-site actual source joint layout now retains original dimensions,real public
+landing contact/host passages,explicit sketch-only disclosure,no invented lot.
+Two stale source adapters repaired;positive program update uses consistent
+declared lot;original infeasible50sq.wah/2car source retained as negative.
+Fresh actual5API PASS352.94s;native4files41pages AUDIT0/0,generic scale/text/
+schedules/RCP18arcs PASS. New41page vault snapshot/old comments preserved.
+Broad303PASS2FAIL23.87s remains RED:protected DIFFERENT-spec and new SAME-spec
+replay. Actual4x5m Living Room/original profile/stair3375,11575.1mm source proves
+default stair reset,NOT compact profile loss in that reproduction. Joint solver
+still lacks fixed actual Room coordinates. Next load actual protected source/
+stair pose into solver;do not skip locks or merely reclassify old test failure.
+Whole calculators603PASS3FAIL6ERROR8.85s;prior mapper12FAIL/unrerun. Full original
+Ref80/value/scale/exact-SHA CI/Cloud/live OPEN. No deploy/human edit/business
+correctness PASS. No source/test edits during execution;no font Registry repeat.
+
+## Current Source-Hosted Stair Access Checkpoint - 2026-10-24
+
+Goal ACTIVE,full original scope. Read
+src/docs/outputs/PHASE28I_STAIR_HOSTED_ACCESS_RCA_20261024.md and review packet.
+Actual public Room host passages now source-owned1000mm/full2800mm source host
+height in captured2floor case;real shaft/landing/Floor/hash,not fake exterior door.
+Actual12API PASS375.78s;snapshot42controls PASS;native4files41pages AUDIT0/0,
+generic physical scale/text/schedules and shared RCP18arcs PASS. LOCAL only.
+Broad correct-DB291PASS5FAIL24.51s stays RED:2stale test source adapters,
+infeasible program/site,protected NEW-spec reconciliation,no-site sketch contact.
+Read exact traces/RCA before edits;do not mislabel room-rule assertion as area
+failure or protected different-spec test as same-spec replay. Fix dependencies
+with real RED,retain exact source locks/geometry/scale and existing budgets.
+No whole-space walkability/Ref80/LOD350/Goal acceptance. S6/S7/S8 and old
+calculators3FAIL6ERROR/mapper12FAIL/exact-SHA CI/Cloud/live remain OPEN.
+Current41page hosted-access vault gallery preserves old comments;no deploy.
+Human edit/business correctness DEFERRED. No font Registry repair repeated.
+
+## Current Stair Contact / Native Crop Checkpoint - 2026-10-24
+
+Goal ACTIVE,full original scope. Read
+src/docs/outputs/PHASE28I_STAIR_APPROACH_LAYOUT_RCA_20261024.md.
+Joint site source gives1000mm public landing contact on both floors;not an open
+wall/door or walkability approval.176selected PASS13.43s;actual10API PASS411.10s.
+Fresh native4files41pages AUDIT0/0,generic scale/text/schedules and RCP18arcs PASS.
+Actual DN clipping repaired without hiding/shrinking text or changing scale.
+Original failures preserved. Next actual hosted stair access opening/source
+destination and no-site sketch coordination,not painted CAD gaps/fake Room.
+Whole calculators603PASS3FAIL6ERROR;prior mapper12FAIL/full Ref80/exact-SHA
+CI/Cloud/live remain OPEN. Human edit/business correctness DEFERRED. No deploy.
+Current41page vault gallery supersedes earlier checkpoints,not user comments.
+
+## Current Public Layout Source Repair - 2026-10-24
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_PUBLIC_LAYOUT_SOURCE_RCA_20261024.md.
+Actual public room placement/door repair now4API PASS22.89s and3full CAD exports
+PASS377.09s after roomless power crop repair.107selected controls PASS. Source
+dimensions/locks/disclosed profiles/budgets retained;no fake corridor/Room/edge.
+Native4files39pages AUDIT0/0 roundtrip/plot;RCP18arcs PASS,BUT generic native
+FAIL E202Z02 insufficient independent stair-overhead axes. Actual landing contact
+still0mm vs1000mm width,gaps1700/3220.1mm. Broad mapper267PASS12FAIL896.78s;
+calculators603PASS3FAIL6setupERROR retained. No full regression/native/Ref80/
+CI/Cloud/live closure or deployment. New actual39page vault snapshot linked from
+Latest Snapshot;old comments/bytes preserved. Next stair approach and remaining
+regression/native root causes,not evidence-only completion. No font registry repeat.
+
+## Current Public Circulation Evidence OPEN - 2026-10-24
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_PUBLIC_CIRCULATION_RCA_20261024.md.
+CAD manifest/Canvas now share public door-graph checks,exact blocked Room IDs
+and missing-root needs_data. NOT repaired layout/physical stair access.
+89selected backend PASS;frontend167/type/lint/build PASS. Whole calculators
+603PASS3FAIL6setupERROR8.83s,exit1. Original3access failures stay enabled.
+Fresh actual3export confirmation3PASS324.19s,exit0;independent ZIP/Canvas and
+full truth/Power/RCP checked. First cohort3FAIL306.07s retained:test metadata
+location error,not product RED. Actual access API3FAIL1PASS20.42s remains.
+Next source layout/door constraints,not painted corridors/false graph edges.
+No budget increase/registry repair/push/deploy. Full original native/Ref80/
+regression/exact-SHA CI/Cloud/live scope retained.
+
+## Current Stair Runtime / Full Export OPEN - 2026-10-24
+
+Current explicit-owner repair supersedes2PASS1FAIL checkpoint below. Fresh actual
+full API3PASS520.53s,exit0,all3cases Run/Generate/Download/truth/Power/RCP checked.
+See src/docs/outputs/PHASE28I_EXPLICIT_LOAD_OWNERSHIP_RCA_20261024.md. Broad
+calculators587PASS3FAIL6setupERROR,not zero-regression/full release. Utility/
+private-room access and old stair-source adapter remain OPEN;native/Ref80/Cloud
+still required. Goal ACTIVE,no deployment.
+
+Latest full API cohort2PASS1FAIL331.84s,exit1:one-floor and two-floor actual
+Generate/download/truth/Power/RCP pass;canonical-basic Run Design fails owner
+resolution for explicit AC loads. Full log/JUnit/receipt:
+scratch/stair-full-export-three-cases-20261024. Not native/Cloud/full Goal PASS.
+Do not fabricate Room association;next explicit-load source ownership RCA.
+
+Goal ACTIVE. Supersedes older source-only checkpoint statements below. Stair
+engine, source-owned placement, frozen-source materialization and physical-floor
+export now integrated. Actual API through RCP ink/controls/PDF checked locally;
+full-suite/native/Ref80/CI/Cloud remain OPEN. Read current24Oct entries in
+src/docs/outputs/PHASE28I_STAIR_CONTROL_SOURCE_RCA_20261023.md.
+26existing source/leader tests PASS;actual API4PASS before latest scope changes.
+New actual scope-negative case PASS14.46s;paper continuation case PASS17.08s.
+Full CAD export initially FAIL unregistered E-ANNO,then FAIL E101 static leader.
+Registered E-TEXT and existing measured paper-note recipe now used;full rerun
+must decide remaining blocker. Partial render/component PASS is not full export.
+Standalone PDF paper retries only explicit layout-capacity errors;never source
+errors. Previous independent scale/text audit applies only to captured artifact.
+Stair context,physical links,negative ownership coverage,full regression/native/
+Cloud and current graph/vault refresh remain tracked. No push/deploy yet.
+
+
+## Current Stair Source Component / Runtime Hook OPEN - 2026-10-23
+
+Goal ACTIVE,NOT COMPLETE. Read src/docs/outputs/PHASE28I_STAIR_CONTROL_SOURCE_RCA_20261023.md.
+ST4 source foundation now implemented:actual validated floor-access landings,
+source floor/project/spec/geometry hash,deterministic contained light/switch
+anchors and frozen policy;not installed wiring/lux/host approval. Shared pure
+stair_surface_source validator extracted verbatim;old renderer imports remain.
+All9definitions/entire normalized prefix unchanged. Fresh-process import avoids
+generator/ezdxf initialization after own RED.225selected PASS294.98s,0errors/skips.
+Broader pre-extraction371PASS15FAIL882.79s retained,not zero-regression/waived.
+Actual API source/spatial2PASS but original stair4FAIL22.73s;fresh inventory
+unit6FAIL2PASS1.62s. Component is NOT hooked into engine/placement/persistence/
+mapper/RCP yet,so actual generated/persisted stair lights remain missing.
+Next coupled source loads + common circuit/served-floor scope + placement +
+RCP projection. Mapper also overwrites device floor with circuit origin;must
+preserve actual physical floor under validated scope,not disable guards.
+Independent audit:6captured owned projects/rows absent. Existing named backend
+delta basis policy + renderer import extraction;new helper/shared validator.
+No new migration/remote DB/native/images/push/deploy/Actions upload. Full suites/
+Ref80/scale/value/exact-SHA CI/Cloud/live OPEN. Deferred tasks not PASS. Refresh
+canonical agent graphs/BM25 after final docs,not product RAG. Do NOT close ST1/
+ST2/ST3/ST5/ST6 or overall Goal from this source-component PASS.
+
+
+
+## Current Native Font Session Checkpoint - 2026-10-23
+
+Goal ACTIVE,NOT COMPLETE. Read src/docs/outputs/PHASE28I_NATIVE_FONT_RECURRENCE_RCA_20261023.md.
+Same exact old/current electrical sources,host/harness/version: baseline FAIL,
+existing Arial session resource loaded PASS,removed FAIL again. Not pump-source
+regression or proof of absent registry. Bounded native child preparation now
+loads/removes ONLY existing Regular resource;no install/registry/fontmap/source
+mutation. Actual repaired2x19electrical pages AUDIT0/0/shared RCP font+16arcs
+per case PASS;6command receipts show exact release and unchanged file/keys.
+Real lifecycle success/error checked. CI lifecycle step/ordering test added;
+actual test receipts/failures in RCA,not a claimed remote execution. Native
+harness56631886b5f891138be72876205b5e1dd3c0542bec6b790727db5a11fca76f9d.
+E201 actual replotted Living Room now one readable ArialMT line;no all-room/
+leader/Ref80 closure inferred. This does NOT permanently fix arbitrary GUI
+sessions or prove service/Session0/Cloud parity. Full A/P/S/native/full suites,
+stair/source/routing/value/Ref80/exact-SHA CI/Cloud/live remain OPEN. No new
+API/DB/push/deploy/Actions upload. Human edit/business correctness DEFERRED.
+Refresh canonical CodeGraph/docs graph/agent BM25 after final docs,not product RAG.
+
+
+## Current Exterior Pump / Native Font Checkpoint - 2026-10-23
+
+Goal ACTIVE,NOT COMPLETE. Read src/docs/outputs/PHASE28I_ELECTRICAL_SPATIAL_SOURCE_RCA_20261023.md,
+Current Pump / Native Checkpoint. Pump engine now derives site-owned preliminary
+anchors from frozen geometry/policy;route targets no longer invent membership.
+Actual floor/NULL room persists and exports without "None" string. Explicit room
+selection/count/W/VA preserved. Own real API RED first. Final1107freeze74102343950a95853d37b24adf78621962370a342f69e677d7d6858d29dc7ad2:
+171controls PASS34.80s +6actual API/semantic PASS23.71s,exits0/0,0errors/skips.
+Broader6PASS2FAIL retained;positive migration fixture corrected via public inputs,
+legacy50sqwah/12x16A-to-G still FAIL before design,not waived. No full-suite pass.
+Fresh actual1P CAD/XLSX/SLD +4file42page AutoCAD AUDIT0/0;generic scale/numeric
+PASS42,BUT exact RCP font FAIL E101/E102 Arial-ItalicMT.16curve legs retained.
+HKCU registration/hash and GDI Regular present;do NOT repeat old font repair.
+Next compare known-good old source on same host before repair. E201 room label
+looks crowded;needs native reread,no fullRef80 claim. Stair source/control,
+other roomless intents/full regression/CI/exact-SHA Cloud remain OPEN. No new
+migration,remote DB,push/deploy/upload. Human edit/business correctness deferred.
+Refresh canonical agent graphs/BM25 after final docs,not product RAG/DB.
+
+## Current Electrical Spatial Source Checkpoint - 2026-10-23
+
+Goal ACTIVE, NOT COMPLETE. Read src/docs/outputs/PHASE28I_ELECTRICAL_SPATIAL_SOURCE_RCA_20261023.md.
+Own actual source RED5FAIL2PASS; hash/source contract RED3FAIL1PASS and1API FAIL;
+actual3table NOT NULL write RED2API FAIL precede repairs. ES1 source-freeze
+dependency now locally checked: basis after architecture; same copied spatial
+source forwarded to calculator; actual stairs/site changes affect hash, not run ID.
+LOCAL DB_GAP_CONFIRMED: typed roomless electrical ownership. Migration030 ONLY
+optional room on3tables; existing floor/FKs retained, no data rewrite/fake Room.
+Final1104freeze e0d52b85bfca8735b3ebad26e2b6ca3272ae628d7d2dcb48f5093759f7e87e35
+unchanged:114controls PASS4.55s; actual API4PASS1FAIL22.53s,0errors/skips,exits0/1.
+Real writes/up-down/refused-lossy-down/9FK controls pass; actual pump remains indoor.
+Earlier147PASS3FAIL match3saved panel/HVAC failures. Earlier default1P real
+CAD/XLSX/SLD PASS117.28s belongs PRE-schema freeze, not fresh native/Cloud.
+Stair inventory/control4API FAIL and pump membership/placement/export OPEN.
+Next fix general frozen-source placement/materializer/export/RCP owners together,
+not renderer-only coordinates or nullable-schema-as-completion.16captured local
+test projects/runs/rooms/electrical rows absent independently. No remote DB,
+push/deploy/upload/native/gallery churn. Full suites/Ref80/scale/value/native/
+exact-SHA CI/Cloud/live still required. Human CAD edit/business correctness
+DEFERRED,not PASS. Refresh agent graphs/BM25 after docs,not product RAG/DB.
+
+## Current Scale Audit Role And Label Checkpoint - 2026-10-23
+
+Goal ACTIVE,NOT COMPLETE. Read src/docs/outputs/PHASE28I_SCALE_AUDIT_VIEWPORT_RCA_20261022.md.
+SCALE-AUD-1 locally checked:real viewport roles plus plotted title SCALE;
+extra/wrong/missing/off/nonfinite/hidden/duplicate controls fail explicitly.
+Own genuine RED retained. Final982selected PASS184.27s,exit0,0errors/skips,
+durable result scratch/scale-audit-regression-confirm-20261023-result.json.
+Additional4whole-layout controls:49focused PASS25.28s,exit0,0errors/skips;
+scope overlaps982. Final1101freeze253fcbd4cb0ac5309e1461d0d9f6a343edac9a4f785438197644d6f0fab9c3da
+verified unchanged;only4new unit controls+status versus broad cohort,no validator/product delta.
+Named1101freeze828d47c5265ef68281c80716d2a9219e7fc63d231954467b3946877dae5f1b61
+verified before/after.0product writer/dependency delta. Fresh25-row scale
+LOCAL_ONLY,not all25PASS/Ref80/Cloud/Goal. No new native/API run or image churn.
+Remaining20broad observations/full suites/source/metadata/document display and
+exact-SHA CI/Cloud/live OPEN. Runner API0;no push/deploy/upload/configuration.
+Next EL-SPATIAL-1:roomless pump/stair source requires own real schema/persistence/
+geometry RCA+RED before migration. No fake room or renderer-only fix. Human CAD
+editing/business correctness DEFERRED,not PASS. Refresh graphs/agent BM25 after
+final docs,not product RAG/DB. Preserve all old RED/native/source case evidence.
+
+## Previous AC Source, Panel Identity And Viewport Checkpoint - 2026-10-22
+
+Goal ACTIVE, NOT COMPLETE. Read
+src/docs/outputs/PHASE28I_AC_CONDITIONING_SOURCE_REVIEW_20261022.md and its RCA.
+Default preliminary AC now exactly5eligible report rooms; explicit kitchen
+quantity/power/IDs preserved. HVAC policy frozen in basis; JSON-key transport
+hash stable,duplicates/nonfinite rejected. Not the old sanitary-hash RCA.
+Expanded1883PASS24FAIL and7PASS1API FAIL retained,not a green full baseline.
+Own panel/viewport RED12FAIL2PASS plus2empty-inventory FAIL precede repairs.
+Measured print-safe whole-ID columns,unchanged numeric tracks/font;invalid
+viewport returns blocking diagnostic,not division by zero/fallback scale.
+Final named1098freeze bb42a6da64b64f2305e19d8b40aeafef7328d35b2fa657f6b31df4b44abf414e:
+937selected PASS190.81s +5actual API PASS423.37s,0errors/skips,exits0/0.
+Fresh actual API native3cases4files each42/42/40pages,AUDIT0/0,generic physical
+scale/numeric and shared RCP regular-font/16arc-leg checks per case PASS locally.
+84new default1P/3P vault images/short titles preserve earlier project comments.
+16captured owned local projects/runs/rooms absent by independent read-only check.
+Four original viewport failures rechecked PASS;other20observations remain OPEN,
+not a fresh20FAIL run. Pump/stair/access/routing/dimension/SLD and full suites,
+Ref80/source/metadata/document display and exact-SHA CI/Cloud/live remain OPEN.
+Runner API0/runners[];no guessed cause,configuration,push,deploy or Actions upload.
+Approved HKCU-only Arial repair not repeated/widened. Human CAD editing DEFERRED;
+independent business correctness discussion deferred,not PASS. Refresh canonical
+graphs/agent BM25 after final docs,never product RAG/DB. Do not deploy known FAIL.
+
+## Previous Full-Suite Readiness Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. Read
+src/docs/outputs/PHASE28I_FULL_SUITE_RCA_20261021.md before continuing.
+Approved HKCU Arial repair/native proofs below remain scoped and unchanged.
+Fresh full unit:929PASS7FAIL1057.33s; actual integration88PASS33FAIL1395.39s,
+exits1/1,0errors/skips. Full tracebacks retained; NOT release ready.
+Frontend166tests/type/lint/build and backend Ruff PASS, not live UI acceptance.
+Original1077source/dependency bytes verified unchanged for listed paths only;
+inventory omitted post-test readers/deploy. Genuine4FAIL precedes harness fix.
+Narrow106PASS3.27s after ONLY2legacy unit fixtures+freeze inventory repair,
+1new4case source-owner test;0production delta/dependency change. Original
+50sqwah+12x16conflict preserved as negative controls, not silently reconciled.
+New1094source freeze729e63fd02afb4849304b033856616347ffa8635fdb4b633231267b2067aba0a.
+Not a full-suite rerun/green; seventh unit diagnostic and33API cases stay OPEN.
+FS-A through FS-M in the RCA map all33cases to original report acceptance:
+source pump/implicit AC, room/stair access, stair light IDs/controls, P glyph/
+mono distinctions,4orientation WCS,roof FK/gaps,SLD text/solar limits,main/branch
+roles,parking portal,feasibility and2legacy API fixtures. Own RCA/RED per repair.
+3full actual power/RCP exports PASS;84captured owned project IDs absent after
+cleanup. Neither supersedes failures or proves all uncaptured resource cleanup.
+No push/deploy/Actions upload. Native runner registry empty as last checked.
+Cloud font/exact-SHA/CI/live,Ref80/source/metadata/document display remain OPEN.
+Human CAD editing DEFERRED; business correctness discussion deferred, not PASS.
+Refresh canonical graphs/agent BM25 after final docs, never product RAG/DB.
+
+## Previous Native RCP CI / Regular Font Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. Read src/docs/outputs/PHASE28I_RCP_NATIVE_CI_REVIEW_20261021.md
+and PHASE28I_RCP_NATIVE_CI_RCA_20261021.md before continuing.
+Shared native font/glyph/arc proof now blocks builder and anti-forgery replay;
+both CI environments install pinned dependencies. Genuine real-file RED first.
+Salted matching ties exposed separate RED; integer graph-kind keys give exact
+four-hash-seed replay, preserving global one-to-one matching and0.05mm tolerance.
+User APPROVED HKCU-only Arial repair: backup,109->110user values, one existing
+font resource loaded; other user values/HKLM/system font bytes unchanged.
+Fresh SAME-source native4files each39+43pages AUDIT0/0; full generic/scale/
+numeric/font/curve and shared-builder LOCAL replays PASS.11RCP pages ArialMT,
+42arc legs,48full name/ref pairs+21compact refs,0checked device-glyph overlaps.
+New82 Regular Font vault images/short titles preserve old comments/failed proof.
+Final1077freeze67e03720636d777b1e6519424d25182a46899cce2f75286f184ef5c620f0aa80:
+1052selected PASS307.85s+3realAPI PASS377.83s,0errors/skips,exits0/0.
+Independent3ZIP/20power/20RCP/68control instances/4corruptions/3owned cleanup0.
+Only new native proof production owner versus C5 reader; no engineering writer,
+coordinate/value/scale delta. Verified source before this later status-doc edit.
+Native82 uses original C5 API ZIPs; final3API are separate lineages, not newly
+native-plotted. Do not merge IDs or call these local results Cloud acceptance.
+Windows native runner readiness must be re-established; latest registry empty.
+No new exact-SHA remote CI/deploy. Check current runner account/session first.
+Cloud font-metric parity, full Ref80/source/program/WCS/hash/metadata/document
+display/full repository+frontend suites and exact-SHA CI/cloud/live remain OPEN.
+Human CAD edit DEFERRED; business-document correctness discussion deferred,
+complete available number/material/quantity/unit display still required.
+Refresh canonical CodeGraph/DocGraph/agent BM25 after final docs, not product RAG.
+
+## Historical C5 Source / Native Font Host Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. Read src/docs/outputs/PHASE28I_RCP_C5_REVIEW_20261021.md
+and PHASE28I_RCP_C5_FONT_BOUNDARY_RCA_20261021.md before further repair.
+C5a true bulged/ARC collision + closing edges LOCAL_CHECKED; explicit regular
+source metadata present.4FAIL2PASS precedes repair, extra ARC/closing2FAIL kept.
+Frozen1063source33494abb58f1a0fad8ead7ad2c7c872395addbd7fffccc9257546c436e1838c9:
+1335PASS702.77s; realAPI2FAIL1PASS354.87s because new font reader wrongly required
+model text on legitimate paper-only R03/R08. Actual6source-backed paper fields
+are present. Added2genuine reader RED; include Paper Space, not arbitrary text.
+Retry1064sourcef8d0eb0e7f7d8bfd1aa2b68796ae67b3937c77c68da397831f4ab646835775fe:
+753PASS64.79s+3realAPI PASS389.17s,0errors/skips,exits0/0; independently ZERO
+production delta versus1335baseline. Not the same frozen test-reader bytes.
+Independent3ZIP/20power/20RCP/68control instances/4corruptions/3owned cleanup0.
+Additional exact-owned failed+successful6project cleanup READ ONLY confirms0left.
+Fresh native4files each39one-floor/43two-floor: AUDIT0/0, generic all82
+drafting/scale/schedule/panel checks PASS. Actual R06 full names readable, no
+overlap. Strong combined native verdict FAIL: all11RCP pages use Arial-ItalicMT,
+not declared Regular;42source arc legs match,48name/ref pairs+21compact refs,
+zero checked device-glyph overlaps. Do NOT accept Italic to turn tests green.
+Controlled real-source subset diagnostics reject lowercase/absolute filename
+workarounds; invalid Arial Regular family falls back. No host paths shipped.
+Read-only Windows font registry has0arial.ttf registrations although regular
+file exists and Bold/Italic registered. Causal repair still unproven. Awaiting
+user approval to restore ONLY current-user registration with backup; no registry
+write or font-file replacement done. No completion/block/paused claim.
+Both new82-image C5 vault galleries bind combined FAIL and preserve old comments.
+Source/dependencies1064files verified after native before this status update.
+Next: approved host font repair + new native exact-face proof; shared CI font/
+arc promotion and actual Cloud font-metric parity. Docker explicitly bundles
+Sarabun assets only; running Cloud font inventory NOT verified. Do not assume.
+Full source/program/WCS/hash/Ref80/full suite/metadata/documentDP2-DP6 and
+exact-SHA CI/cloud/live stay OPEN. No push/deploy/Actions upload.
+Human CAD edit DEFERRED; business-document correctness discussion deferred,
+complete number/material/quantity/unit display still required. Refresh canonical
+CodeGraph/DocGraph/agent BM25 after final docs, never product RAG/DB.
+
+## Historical RCP Curve / Native C5 Checkpoint - 2026-10-21
+
+C5 detailed RCA: src/docs/outputs/PHASE28I_RCP_C5_FONT_BOUNDARY_RCA_20261021.md.
+Actual4FAIL2PASS precedes regular-family metadata and true-curve boundary repair.
+Extra ARC/closing-edge controls exposed2FAIL7PASS; corrected751PASS59.16s.
+Native before-fix receipt still FAIL on font mismatch/wrapped names. Full new
+cohort/API/native verification pending; do not call C5 or Goal complete yet.
+
+Goal ACTIVE, NOT COMPLETE. Read RCP_CURVE_REPAIR_RCA_20261021.md and
+RCP_CURVE_REPAIR_REVIEW_20261021.md under src/docs/outputs before further edits.
+RCP C1-C3 LOCAL_CHECKED: actual2FAIL4PASS and12FAIL1PASS precede editable
+source-room-contained dashed arcs; aliases/room/duplicate validation and true
+curved-ink consumers. Preserve anchors/pairs/circuits/values/cables/scales/budgets.
+Frozen1061source b88db3fbdf00a2a027f81435b249bc346e8b67a0e705497038d9195dee96b309:
+1157selected regression PASS370.92s,3real API PASS372.36s, exits0/0,0errors/skips.
+Independent3ZIP/20power/20RCP namespaces/68control instances;4corruptions rejected,
+3owned projects absent. Supplemental legacy architectural169PASS323.16s, exit0.
+Fresh native two-floor4files43pages full PASS. One-floor4files39pages AUDIT0/0,
+scale/schedule/panel PASS, overall FAIL: E-101-R06 readability0; actual names
+L-C-01-5/L-C-01-4 visibly overlap. No whole CAD/native/Ref80/Goal PASS or deploy.
+Next RCP C5: differential RED for remaining RCP-specific raw-polyline-chord
+boundary reader; independently measure native MTEXT glyph/wrapping/bounds and
+source-equivalent ID/order admission before root repair. Do not shrink fonts,
+hide labels, alter source coordinates/scale or suppress readability.
+Strict native arc42legs PASS with3actual-stroke negative controls per source;
+initial16FAIL and6FAIL measurement receipts retained. Same-subpath cubic joins
+and full fixed-source dash/geometry one-to-one ownership, tolerance0.05mm kept.
+New82native PNGs/short titles in separate vault RCP Curves Two-Floor/One-Floor
+snapshots; one-floor inventory honestly FAIL, old images/comments preserved.
+Source/dependencies reverified1061files after native, before this status edit.
+C5/full source/program/WCS/hash/Ref80/full suite/metadata/documentDP2-DP6 and
+exact-SHA CI/cloud/live remain OPEN. No push/deploy/Actions upload.
+Human CAD edit DEFERRED; business-document correctness discussion deferred,
+but complete number/material/quantity/unit display remains required.
+Refresh canonical CodeGraph/DocGraph/agent BM25; not default checkout or product RAG.
+
+## Historical Native Dash Metrology Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. D1-D4 LOCAL_PROVEN checked native scope; read
+src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md and RCA companion.
+Actual native RED10FAIL1PASS precedes source-pattern/A-aligned dash matching.
+Source full extent/pattern drives expected intervals, no fitted geometry,
+silent gap filling, source-ID special case, N/A or0.05mm tolerance waiver.
+Real short stair edges ADD constraints; both-axis checks remain unchanged.
+49focused actual-native/fragment/source/frame/crop controls PASS59.13s.
+Frozen1057source0792d4142a251f4fdbe861e2094a987a4619fa7acf76f6374abed34ad159691b:
+1100unit/service/native/render-contractPASS329.08s,3real API PASS358.23s,
+exits0/0,0errors/skips. Independent3ZIP/20power sheets/4corruptions/3owned-project
+cleanup exit0. Only native scale proof/helper production delta, no drawing writer.
+Actual same-byte two-floor native43PASS, old81errors->0; constraints1169->1383,
+no old inventories/axes/handles/expected lengths removed. Paper bars/walls/cells
+unchanged. Retained one-floor39PASS and ENTIRE control JSON identical.
+Source/DWG/PDF/PNG/AUDIT logs hash-bound; not new renders/new-project native/Cloud.
+Source/dependencies reverified1057files after audits before this later status edit.
+Curved RCP2 remains a genuine drawing gap: RCP_CONTROL add_line in
+dxf_architectural_views.draw_reflected_ceiling_view; separate RCA/RED next.
+Source/program/WCS/hash/C1-C4/Ref80/full suite/metadata paper scope/documentDP2-DP6
+and exact-SHA CI/cloud/live remain OPEN. No push/deploy/Actions upload.
+Human CAD editing DEFERRED. Business-document correctness discussion deferred,
+but complete number/material/quantity/unit display and CAD correctness required.
+Refresh canonical CodeGraph/Doc Graph/agent-local RAG, not default checkout.
+
+## Historical RCP Text Accounting Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. T1-T4 local checked scope is now proven; read
+src/docs/outputs/PHASE28I_RCP_TEXT_ACCOUNTING_REVIEW_20261021.md and RCA companion.
+Collected16FAIL10PASS38.69s precedes semantic RCP device/room ID+field counting.
+No arbitrary text/title/legend admission, zero-text/scale/target/collision waiver.
+Corrected26PASS75.48s with intact positive baselines before every corruption.
+Frozen1054source516dc9be37658a53437a7dfb9b22192ca441a9be93d13358f6fd5346a9da453d:
+1051unit/service/render-contractPASS340.51s,3real API PASS492.85s,0errors/skips.
+Independent3ZIP/20power sheets/4corruptions/3owned-project cleanup exit0.
+Initial cleanup audit WinError1225 preserved; reopened exact existing local PG16
+cluster/database55439, no reset, then full audit exit0. Not a Neon/Cloud outage.
+Same-byte actual39page native reinspection PASS/exit0, all scale/cell reports and
+other model/pixel metrics unchanged; only two text inventories corrected.
+R03/R05 each6source-backed paper labels/readability100. Not a new render or
+native verification of newly created projects. Old failed receipts stay intact.
+Source/dependencies1054files reverified before this later authority update.
+Gate885d8324318f18f965fbe34cc842e0255b5d350e018dd8662c08d9b8156a2b4f.
+Older two-floor81overhead/HIDDEN failures, strict native controls/curved RCP2,
+source/program/WCS/hash/C1-C4/Ref80/full-suite/documentDP2-DP6/metadata paper scope
+and exact-SHA CI/cloud/live remain OPEN. No push/deploy/Actions upload.
+Human CAD edit DEFERRED; business-document correctness discussion deferred, but
+document display completeness and CAD correctness remain required.
+Use and refresh canonical CodeGraph/Doc Graph/agent-local RAG, not default index.
+
+## Historical Routing Ink / Actual API Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. Read PHASE28I_ROUTING_INK_REVIEW_20261021.md
+and PHASE28I_ROUTING_ONEFLOOR_RCA_20261021.md under src/docs/outputs/.
+This supersedes the older E-201 generation-failure checkpoint below, not its
+retained historical evidence. Full-generator baseline1PASS was NOT RED;
+deterministic actual work guard1FAIL1PASS preceded the narrow exact-ink index.
+No budget, scale, font, source coordinate, engineering value or A* domain waiver.
+Actual transformed-path62520equivalence controls; expensive circle checks
+790078->19202 on identical7815paths, not whole-export latency proof.
+Frozen1052source de55c8a47d473d2941a965fbc7eab67ec023d8646d8928756ec2d13febea75ba:
+314unit/servicePASS186.52s plus3real API PASS412.64s, zero errors/skips, exits0.
+Independent3ZIP/20power-sheet/source/scale/label/critical checks,4corruptions
+rejected and3owned projects absent from real DB; audit exit0. Not full regression.
+Native fresh one-floor4files39pages open/AUDIT/save/reopen/plot0found/0fixed.
+All39scale checks and checked native schedule/panel cells PASS; full native FAIL,
+exit1: E-101-R03/R05 readability score0 because domain text inventory counted0,
+despite labels visible in plot. Investigate source-backed RCP annotation accounting;
+do not omit labels, waive text_count or call them unreadable without diagnosis.
+New39-image one-floor snapshot is separate from earlier43-image two-floor notes.
+Older two-floor native81overhead/HIDDEN errors and strict baseline controls,
+curved RCP2, original source/program/WCS/hash/C1-C4/Ref80/full regression,
+documentDP2-DP6 and exact-SHA CI/cloud/live remain OPEN. Package-level A3 default
+versus actual E-201 A2 metadata scope also needs consumer audit, not scale guessing.
+No push/deploy/Actions upload. Human CAD editing DEFERRED, not PASS.
+Authority status updates follow the frozen cohort; do not claim every current
+authority-doc byte belongs to that1052source freeze. Production router held fixed.
+Use canonical CodeGraph/Doc Graph/agent-local RAG; refresh after final docs edits.
+
+## Historical Native Owner / Graph Checkpoint - 2026-10-21
+
+Goal ACTIVE, NOT COMPLETE. Read src/docs/outputs/PHASE28I_NATIVE_OWNER_REVIEW_20261021.md
+and PHASE28I_NATIVE_INK_FOLLOWUP_20261020.md before the next repair.
+E-201 unchanged-source RCA/ordered acceptance tasks are now in
+src/docs/outputs/PHASE28I_ROUTING_ONEFLOOR_RCA_20261021.md (R1-R4).
+Capture actual parameters; retain the passing full-generator baseline and prove
+deterministic measured-work RED before repair. Retain all budgets and gates.
+CAD complete AND correct; non-CAD documents display all available numbers/
+materials/quantities/units, independent business-document correctness deferred.
+Actual owner6RED1PASS precedes repairs; A-201 actual1:150, not guessed1:100.
+Scale-derived dimension clearance/finite glyph-span lanes and sanitary exact-font
+width/horizontal reflow preserve source values/coordinates/fonts/scales/budgets.
+Focused213PASS3FAIL: curved RCP convention2 plus native overhead1. Retained289PASS.
+Frozen1048source actual API first2FAIL1PASS465.98s, serial1FAIL2PASS545.80s;
+same manifest d3c594dac936070663c19d2ba1a1eb5f70cb9e93a27d281ce46c91d917a247c9.
+One-floor E-201 still64s path-expansion exhaustion; no extra budget/CPU excuse.
+Two-floor/Basic complete real ZIPs. Fresh native two-floor4files43pages AUDIT0/0;
+drafting PASS0errors,43paper-bar checks PASS, schedule/panel cells PASS checked
+fields only. Full native FAIL:81overhead/HIDDEN/applicability/axis errors A15/E48/P18.
+No scale tolerance/axis waiver. Strict negative controls now require intact
+positive baseline; earlier green negatives are NOT differential proof while it is RED.
+New43native images/short descriptions in separate21Oct vault note, not Cloud,
+not relabelled old project, no old comments overwritten. Native/Ref80/all source/
+original C1-C4/program/WCS/hash and DP2-DP6/full regression/exact-SHA CI/cloud/live
+remain OPEN. No push/deploy/Actions upload. Human CAD edit DEFERRED.
+Use canonical CodeGraph + Doc Graph + agent-local RAG before each scoped repair;
+refresh/verify final hashes after edits; graph freshness is not runtime approval.
+Frozen runs predate this authority-doc update and stricter test-only guard;
+production bytes held unchanged. See review for exact raw logs and boundaries.
+
+## Current Fixed-Text / Native CAD Checkpoint - 2026-10-20
+
+Previous goal turn PROGRESS; Goal ACTIVE, NOT COMPLETE. Latest CAD correctness /
+document-display scope below stays authoritative. Read
+src/docs/outputs/PHASE28I_FIXED_PAPER_INK_REVIEW_20261020.md and
+PHASE28I_NATIVE_INK_FOLLOWUP_20261020.md before further repairs.
+Fixed label admission now sees occupied paper text; measured full-label11mm
+pitch/staircase/source anchors/fonts/scale/24plans/3.8M/64s budgets retained.
+Genuine16RED ->16PASS; extended26+retained controls320PASS45.49s.
+Frozen1046source:289retainedPASS45.13s, actual complete CAD3API PASS378.49s;
+193architecture/RCP PASS316.38s; source reverified unchanged afterwards.
+Independent3ZIPs/20power sheets: no fixed-paper label collision; forced N-overlap
+caught on every sheet. Wire/source/scale readback8overviews,49branch occurrences,
+3owned projects absent. Previous one-floor E-201-Z03 generation block resolved
+locally; not proof every report/CAD requirement is correct.
+Native actual2floor API4files43pages (A9/E20/P12/S preliminary2) open/AUDIT/save/
+reopen/plot clean. Comprehensive native inspector STILL FAIL/exit1: A-2012700
+wall/grid collision;P-202 Hallway name0.85457mm beyond declared printable edge;
+E-201-Z02 insufficient independent stair-axis metrology. No scale tolerance or
+predicate waived; not all native/Ref80 accepted. Native panel/sanitary schedule
+cell checks PASS their checked fields only. Existing broad/site/program/WCS/hash
+and document DP2-DP6/full regression/exact-SHA CI/cloud/live remain OPEN.
+43actual native images copied with hashes into NEW Obsidian artifact snapshot;
+old comments/primary Latest snapshot untouched, not relabelled as Cloud output.
+No push/deploy/Actions upload. Human CAD edit DEFERRED, not PASS.
+
+## Latest User Scope - CAD Correct; Documents Display Complete - 2026-10-20
+
+This supersedes the blanket document deferral below. CAD MUST be complete and
+correct, including source engineering/geometry/scale/detail/readability and
+Ref80/native/exact-SHA CI/cloud/live. Non-CAD PDF/Excel/BOQ work now includes
+complete display of available calculation results, numbers, units, materials
+and quantities in actual preview AND downloaded files. Independent business-
+document engineering correctness, template redesign and new reference selection
+remain DEFERRED_USER_DISCUSSION, not PASS. Do not defer shared defects affecting
+CAD, fabricate missing values, skip tests or treat display parity as safety.
+Read src/docs/outputs/PHASE28I_CAD_AND_DOCUMENT_DISPLAY_SCOPE_20261020.md:
+DP1-DP6 distinguish writer/consumer/UI/formula-result/material/page coverage.
+DP1 writer repair LOCAL_PROVEN after genuine RED:14unit+2actualAPI PASS;
+16actual CAD/XLSX pairs reopened,12before/after engineering/value/style cases,
+4actual consumers pass,4owned projects absent. Built-frontend2FAIL remains
+DP2/DP3: continuation/rows/totals inaccessible. See
+PHASE28I_PANEL_EMPTY_HEADER_REVIEW_20261020.md. No full display/CAD/deploy PASS.
+Fix report omissions through RCA/real RED/root repair/readback, preserving source
+values/run identity and every required row/sheet/page. Track CAD correctness and
+document presentation separately. Goal NOT COMPLETE; no unverified deploy claim.
+
+## Current Wire-Minimum / CAD-Only Checkpoint - 2026-10-20
+
+Supersedes the older measurement/wire status below. Goal NOT COMPLETE.
+Latest user instruction remains CAD and underlying calculations first;
+PDF/Excel/BOQ redesign/example selection DEFERRED_USER_DISCUSSION, not PASS.
+Read src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md and
+PHASE28I_CAD_REGRESSION_TRIAGE_20261020.md before the next repair.
+Four-module source minimum repair follows actual84RED plus existing4RED;
+latest focused92PASS. Frozen1045source cohort verified unchanged:
+wire_unit361PASS1FAIL; unit202PASS; architecture193PASS; annotation294PASS;
+actualAPI10PASS; original11PASS2FAIL; compatibility97PASS2FAIL.
+Total1168PASS5FAIL,0errors/skips, overall exit1, no suppressed failures.
+Independent scratch/report-wire-minimum-verified-final-20261020/receipt.json:
+3actual downloaded ZIPs,54branch occurrences,10overview sheets/10dimensions;
+source minimum/evidence/topology/glyph wire/PE/conduit/drop and scale readback
+pass;23owned projects absent;3actual old wrong-wire ZIPs rejected.
+Reader first failed on an old missing evidence field; source-first ordering
+fixed without dropping any check. Integrity exit0 is NOT release acceptance.
+E-201 fixed N/name collision remains8focused RED without producer repair.
+Broad12CAD/quality failures still need controlled causality/repair;6exploratory
+PDF connection setup errors retained, not proof of a Neon/Supabase outage.
+Original finite-profile/protected-WCS issues, historical sanitary hash,
+all-sheet numerical/Ref80/native/exact-SHA CI/cloud/live remain OPEN.
+No push/deploy/upload or new native snapshot. Human CAD edit DEFERRED.
+
+## User Sequencing Amendment - CAD First - 2026-10-20
+
+Latest direct instruction: finish CAD and its underlying calculations first.
+PDF/Excel/BOQ redesign and selecting new open-source document examples are
+DEFERRED_USER_DISCUSSION, not PASS and not deleted from future work. Do not
+expand business-document production work in this CAD round. Shared calculation/
+evidence code consumed by CAD remains in scope; necessary read-only compatibility
+checks do not constitute a document redesign. Preserve exact scale, source
+numbers/geometry, readable text, Ref80, regression and CAD native/CI/cloud/live
+criteria. Goal stays ACTIVE; no false whole-program/document closure.
+
+## Current Measurement / Source-Domain Checkpoint - 2026-10-20
+
+Supersedes checkpoint status below; Goal ACTIVE and full scope unchanged.
+Read src/docs/outputs/PHASE28I_MEASUREMENT_DOMAIN_REVIEW_PACKET_20261020.md
+and PHASE28I_ROUTED_WIRE_MINIMUM_RCA_20261020.md before further repairs.
+E-101 vertical measurement text root repaired after genuine10FAIL3PASS, then
+13PASS; endpoints/values/font/source/scale/routing budgets unchanged.
+Power light_switch layer now follows resolved semantic type; ceiling_light
+joins the narrow luminaire exclusions, switches/unknowns remain mandatory.
+Optional source None no longer becomes literal None text. Genuine12FAIL and
+additional12FAIL preceded repair;12PASS includes actual erased-light/Power-switch
+controls. Broad unchanged architectural3FAIL now passes in193-test cohort.
+Fresh1044source cohort stable:unit202PASS52.23s; architecture193PASS320.97s;
+annotation294PASS43.12s; actualAPI9PASS145.00s; original11PASS2FAIL394.52s;
+compatibility97PASS2FAIL13.34s.0errors/skips; retained failures NOT suppressed.
+Legacy architecture/compatibility injected controls are not blanket no-mock proof.
+Independent scratch/report-measurement-domain-verified-20261020/receipt.json
+reopens3actual downloaded ZIPs, checks source glyphs/optional fields, real
+dimension lines, printed/viewport/scale-bar ratios and exact-owned cleanup.
+Audit exit0 is integrity only; release FAIL. Software E-101 render inspected,
+NOT Native CAD and not a Latest Snapshot replacement. No push/deploy/upload.
+Original onefloor E-201-Z03 continuation, finite-profile7m-front and4bed2bath2car
+program expectations, protected-room fixed-WCS repacking remain RED/OPEN.
+E-201 zero-replacement replay FAIL102.875s identifies Receptacle outlet name
+overlapping fixed PAPER north label N while fitting its rail. Read
+PHASE28I_POWER_NORTH_LABEL_RCA_20261020.md: N1-N4 fixed-text-aware label admission
+RED/repair, not wire routing or a waived collision check. Focused RED still OPEN.
+IMPORTANT engineering block: actual API source16circuits has1.5mm2 wire against
+its own declared2.5mm2 minimum. Existing real-engine report tests reconfirm
+4FAIL1.87s (0errors/skips): enrichment drops the lower bound; evidence gate does
+not reject it. This is existing R16-E601/E602 scope, NOT a new external legal
+minimum claim. No engineering producer/evidence-gate repair yet. Prioritize W1-W5
+RCA/RED -> generic source repair -> fresh cross-document verification; do not
+overwrite CAD numbers or treat source/byte parity as engineering correctness.
+Legacy power readback helper's fourth-alias oracle coverage also needs RED/repair.
+Full36report/business/PDF/XLSX/BOQ/prices/Ref80/surfaces/compass/native/exact-SHA
+CI/Cloud/live and historical sanitary hash remain OPEN. Human CAD edit DEFERRED.
+
+## Current Compact-Source Checkpoint - 2026-10-20
+
+Goal ACTIVE; full scope unchanged. Read
+src/docs/outputs/PHASE28I_SITE_LAYOUT_BOUNDS_20261019.md.
+User-approved explicit default-only compact profiles now materialize original50
+sqwah10x20m without reducing sourced2m sides/front3/rear2 or changing counts,
+parking/stairs/explicit dimensions. Original profile first; only proven
+infeasibility permits finite versioned fallback, not timeout or arbitrary errors.
+Actual room rows/Assumption API/frozen Run source_assumptions carry dimensions,
+profile and review basis. Original2floor known room inventory93.26m2/ground53m2,
+not complete slab/building approval. Full wall faces/roof bounds independently read.
+X3 wrong default4m setbacks repaired from boundary source after actual1PDF+8unit
+RED; fractional label rounding repaired after its own1PDF RED. Same source rules
+reach snapshot/directDB; conflicts/invalid declarations reject, no tolerance
+widening. Current177unit PASS; corrected actualAPI8PASS1FAIL72.85s. Original13
+tests unchanged:10PASS3FAIL260.76s; compatibility98PASS1FAIL12.84s (legacy coverage
+includes injected controls, NOT blanket no-mock acceptance). No errors/skips in
+these completed cohorts. Prior wrong-argument test/9DB connection errors are
+instrumentation/infra, not product RED; raw logs retained. Owned localDB restarted
+only after verifying no listener; no Neon/Supabase or Cloud modification.
+1042files stable per cohort; only named-argument test correction between cohorts.
+Independent receipt scratch/report-compact-source-verified-20261020/receipt.json:
+4actual sources, room/calculation parity, physical1:50 setback lines/labels,
+previous wrong4m PDF rejected, floor-aware25fixture/system XY paths,88owned
+project IDs absent. Integrity exit0 is NOT release PASS. Metadata edits follow.
+Canonical-basic fullCAD ZIP/power readback passes; other two exports remain RED:
+E-101 vertical dimension text14.50m covers switch anchor (owner confirmed;
+4326expansions, not routing-budget exhaustion); E-201-Z03 needs continuation.
+Original7m-front and1floor4bed2bath2car/50sqwah impossible-program expectations
+remain RED, not silent shrink. A prior confirmed-room overlap is not resolved by
+a later passing UUID variant; fixed-room constraints still need stable RED/repair.
+Complete wall/non-room surfaces, compass, X3 typography/titleblock/road label,
+all-document assumption display/business quantities/prices/full-suite/Ref80/
+native/exact-SHA CI/Cloud/live remain OPEN. Human CAD editing DEFERRED.
+No push/deploy/Actions upload; no overall CAD/X3/engineering acceptance.
+
+## Current Ground-Coverage Checkpoint - 2026-10-19
+
+Goal ACTIVE; approved RCA/RED-per-dependency sequence; full scope unchanged.
+Read src/docs/outputs/PHASE28I_SOURCE_FOOTPRINT_MODEL_20261019.md.
+X3 unordered mixed-floor fill repaired to source-owned ground ROOM COVERAGE,
+not a complete building/slab envelope. Actual exterior walls remain unclosed;
+wall/non-room surface gaps remain visible in PDF/metadata (needs_data).
+Snapshot/directDB readers preserve floor/room/boundary/wall IDs and share typed
+regions/holes/components. Invalid ownership/rings fail closed; no hull/bbox,
+stair reservation fill, coordinate/scale/font/engineering/budget changes.
+Genuine13unit RED + added2PDF RED and actual API/UI malformed-file RED precede
+topology fix. Two separate UI blockers repaired after their own RED: absent X3
+card and optional-export manifest omission (generic registered-contract binding).
+Latest15unit PASS/API2FAIL5PASS; actual production-built UI1PASS16.0s proves
+Generate/Preview/Download same bytes/hash and source geometry at true1:50.
+39document checks,33manifest/Phase27,59frontend compatibility PASS. Annotation
+289PASS60.15s/actual fullCAD3API PASS427.22s;20power sheets and3A-ARCH roads
+reopened. Compatibility194+74PASS includes legacy injected controls, not blanket
+no-mock acceptance; validation27PASS/API2FAIL8PASS30.92s. No errors/skips.
+Independent receipt scratch/report-source-footprint-verified-20261019/receipt.json:
+66.5m2 known ground rooms, altered-source/upper-floor/shrunk-PDF controls,
+33recorded owned projects absent.1033source hashes stable per cohort; subsequent
+checkpoint/docs/index edits explicit. Audit exit0 is integrity, NOT Goal PASS.
+Building-setback/roof-lot remain RED. Complete floor/wall/stair surfaces, compass,
+X3 titleblock/footer/road-label layout, full36report/business/full-suite/native/
+Ref80/exact-SHA CI/Cloud/live remain OPEN. Human CAD edit DEFERRED, not PASS.
+No migration/push/deploy/Actions upload; no overall X3 or construction approval.
+
+## Previous Frontage Checkpoint - 2026-10-19
+
+Goal ACTIVE; approved RCA/RED-per-dependency sequence, full scope unchanged.
+Read src/docs/outputs/PHASE28I_SITE_FRONTAGE_REPAIR_20261019.md and prior site
+validation/static-feedback packets. Three producer files repair outgoing
+frontage flags, snapshot/direct-DB PDF road fallback (unknown width staysNone),
+single ink per road and X3 true depth/fitting paper at unchanged1:50. Fresh
+create/revise source and actual X3 metadataA1/50 proved; source coordinates,
+plot/room/device/engineering values/fonts/routing budgets unchanged.
+Genuine corrected4unit/9API RED and added2unit/2download number/page RED preceded
+their fixes. Latest8unit PASS/API2FAIL10PASS46.83s; original building-setback/
+roof-lot failures still RED. Validation27PASS/API2FAIL8PASS; legacy194+74PASS
+includes injected controls, not all no-mock acceptance.39retained document
+checks PASS. Annotation289PASS40.21s/actual fullCAD3API PASS386.19s;3A-ARCH
+files have1source road each,20power sheets reopened;91recorded projects absent.
+Actual visual inspection + independent retained-download checker newly confirms
+X3_FOOTPRINT_TOPOLOGY RED in4actual PDF/source pairs (source ring crossing6,8m);
+also invalid in6pre-repair sources. This is NOT fixed or full Unit/API/E2E
+coverage. Do not claim X3 usable because road/scale checks pass. Add source-owned
+floor/region rings/holes/components; never bbox/convex-hull away missing geometry.
+Original36report rows plus this blocking dependency/full-suite/business/native/
+Ref80/exact-SHA CI/Cloud/live remain OPEN. Original1:100oracle and mistargeted
+legacy test-edit failures are instrumentation, NOT product RED; traces retained,
+unrelatedA6/A7 restored, final diff X3-only.1025source hashes stable per cohort;
+later metadata/test-only/doc changes explicit. No migration/push/deploy/Actions
+upload. Human actual CAD edit DEFERRED, not PASS. Audit exit0 is integrity only.
+
+## Previous Source-Truth Checkpoint - 2026-10-19
+
+Goal ACTIVE; approved RCA/RED-per-dependency sequence, full scope unchanged.
+Read src/docs/outputs/PHASE28I_SITE_CONSTRAINT_VALIDATION_20261019.md, preceding
+SITE_ALIAS_REPAIR and STATIC_POWER_FEEDBACK packets. Explicit area conflicts
+now require clarification; no setback clamp, nonpositive envelope rejected
+before writes; corrected aliases/readiness and pending-confirmation generation
+guard repaired. Actual revision422/9-table rollback and feasible7m source proved.
+Latest27unit PASS; actual site API3FAIL7PASS31.31s,0errors/skips, exits0/1.
+Frontage/building-setback/roof-lot containment remain RED. Previous5unit site
+failures now pass. Compatibility194+74PASS includes old injected controls, NOT
+blanket no-mock acceptance. Annotation289PASS44.18s/full actual CAD3API PASS406.06s,
+20power sheets rechecked;74distinct recorded owned projects absent across runs.
+Original5API fixture errors are NOT product RED; genuine12unit RED preceded
+repair, corrected API8assertion RED is RETROSPECTIVE exact-old-source replay.
+Additional overflow2unit/1JSON500 RED repaired. Missing shared module in BOTH
+Docker layouts:2genuine import RED->2PASS after exact-module COPY; isolated
+Python layout/value/deletion checks are NOT actual Linux/container/Cloud proof.
+1021CAD/1022final-site source freezes stable during tests; later checkpoint-doc
+edits explicit. No migration/renderer/font/scale/budget override. Historical
+timeout stability/sanitary hash/all other report/business/full-suite/native/
+Ref80/exact-SHA CI/Cloud/live remain OPEN. No push/deploy/Actions upload.
+Human actual CAD edit DEFERRED, not PASS. Audit exit0 means integrity, not closure.
+
+## Approved Dependency Sequencing - 2026-10-19
+
+Direct user approval: fix a blocking dependency after its own documented RCA
+and genuine RED, then execute downstream checks. This supersedes older wording
+requiring the entire36row baseline before ANY production repair; it does not
+waive any issue, safety/scale/source criterion, regression, native/live or release
+gate. No mock/suppression/special-case fix. Keep unexecuted downstream checks OPEN.
+Static landing feedback has actual RED in PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md;
+its bounded root repair may now proceed under original3.8M/64s/24plan caps.
+
+## Static Landing Feedback RED - 2026-10-19
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md.
+Unpatched replay captures20actual E-201-Z05 requests; source/endpoint clear but
+compulsory4mm landing_start lies inside fixed ink. Exact blocker owner UNKNOWN.
+New actual-source unit1FAIL4PASS3.27s,0errors/skips; typed reflow feedback absent,
+working/independent-clearance/invalid/sheet-budget controls pass.1016source hashes
+unchanged; no production repair. First outer-only capture/importer error is
+instrumentation, not product RED. Prior actual API2PASS1FAIL remains separate.
+Keep3.8M/64s/24plans, all text/source/clearance; no blanket ValueError retries.
+Full36baseline/caller/path-budget/legal-relayout/native/Cloud/business gates
+OPEN. No push/deploy/Actions upload; human CAD edit DEFERRED, Goal not complete.
+
+## Current Power Export Checkpoint - 2026-10-19
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_POWER_EXPORT_RED_20261019.md.
+Actual unit289PASS44.65s/API2PASS1FAIL378.14s,0errors/skips. Two downloaded
+ZIPs/all14power sheets retain source devices/names/links and measured1:100
+overviews/1:50details; no native/Ref80/safety approval. Canonical-basic now
+fails E-201-Z05,R-C-07-5,static-path ValueError bypassing existing typed joint
+reflow. Retained frozen Basic separately fails64s; original3.8M/64s/24plans stay.
+Two initial test-oracle mistakes preserved/corrected, not product RED. Reaudit
+checks1014unchanged sources,4actual-file reader controls,8owned projects absent.
+Old frozen report sanitary hash mismatch is not explained by fresh passes.
+Full36baseline/production repair/full regression/exact-SHA CI/Cloud/native and
+business documents remain OPEN. No push/deploy/Actions upload; human CAD edit
+DEFERRED. Test static failure feedback without retrying invalid source/budget,
+moving devices, shrinking text or weakening clearance. Existing25row gate stays.
+
+## Parking Portal / UUID Entry RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_PARKING_ACCESS_RED_20261018.md.
+Actual unit2FAIL6PASS/API1FAIL1PASS,0errors/skips: depicted1700mm car body versus
+900mm optimistic nominal portal bottleneck; UUID-only inputs change exterior
+entry Living->Parking without moving geometry. Source-order/door/body/readers
+and explicit unwalled-boundary input control pass, NOT real vehicle/swept access.
+Old31opening tests use stable uuid5 IDs and omit these predicates; their PASS
+does not prove vehicle access or semantic determinism.1013source hashes unchanged;
+8actual DXFs reopened;6owned projects absent. Intermediate UUID evidence-write
+error retained as instrumentation, not engineering RED. R16-A201-3 PARTIAL_RED.
+Required repair must source vehicle/entry/road intent, preserve explicit geometry,
+handle open bays and separate pedestrian/vehicle access, and choose semantic/
+geometric/site-based tie breaks rather than UUIDs. No fixed3000mm or car shrink.
+Selected vehicle/profile, frame-height, street/turning/swept path and persisted
+API/native/Cloud invariance still OPEN. Full36baseline incomplete.
+No production repair/push/deploy/Actions upload; human actual CAD edit DEFERRED.
+
+
+## Roof View Source Coordination RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_ROOF_VIEWS_RED_20261018.md.
+Actual unit2FAIL8PASS/API2FAIL,0errors/skips: existing roof structure/footprint/
+soffit source limitations absent from4elevations and2sections. Independent roof
+XYZ/fascia/finite-cut and3geometry+3visibility reader controls pass, NOT bearing.
+1011source hashes unchanged;12actual DXFs+3altered control copies reopened;
+2owned projects absent. Source side fascia reaches5800wall-top in projection,
+so a universal200mm visible-gap claim is not reproduced; support remains unproven.
+R16-A401/A501 PARTIAL_RED for disclosure only. Required work: preserve visible
+source-owned limitations and independently resolve physical host/bearing/roof/
+wall/slab assemblies; warning text alone cannot close the original physical issue.
+No invented columns, eave lowering or fascia-as-beam claims. Component nominal
+1:50 note checks do NOT prove final viewport/paper/native scale/readability.
+Full36baseline/production repair/full regression/exact-SHA CI/Cloud remain OPEN.
+No production source change/push/deploy/Actions upload; human CAD edit DEFERRED.
+
+
+## Pump Main / Branch Role RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_PUMP_ROLE_RED_20261018.md.
+Actual unit9FAIL5PASS/API3FAIL,0errors/skips: original main25/branch20 and
+explicit32/20,32/25 lose main at calculator; model/PDF Main supply prints branch.
+Source fixture/flow/tank/power and2deleted-cell controls pass, not pipe sizing.
+Old numeric tests compared branch on both sides: retained sanitary56PASS/API2PASS
+cannot detect this role defect.1009source hashes unchanged;17actual RED PDFs
+reopened,6owned projects absent; retained2PDFs/2owned projects independently checked.
+Initial quantity-reader KeyErrors were test instrumentation, logs retained.
+R16-PUMP-2 PARTIAL_RED. Required repair: normalize old/nested inputs with provenance,
+retain separate main/branch/riser in calculator/ledgers/all consumers; main nominal
+must equal source, never hardcode25/32 or enlarge fixture branches to fix the label.
+Actual ID/catalog/material/class, velocity authority, pressure/losses/head/curve
+remain OPEN; requested nominal values and preliminary20m head are NOT approved.
+Full36baseline incomplete; no production repair/push/deploy/Actions upload.
+Human actual CAD edit DEFERRED; original scale/truth/business/Cloud gates stay.
+
+
+
+## Solar Source Warning RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_SOLAR_SLD_RED_20261018.md.
+Actual unit2FAIL9PASS/API2FAIL1PASS,0errors/skips: ready and installed retain
+roof/string/MPPT warnings in source/metadata but omit all3from actual PDF pages.
+None/target energy/panel/intent/raw+persisted BOQ and5reader controls pass, NOT
+approved PV capacity/manufacturer/utility/roof safety.1007source hashes unchanged;
+14actual PDFs+3altered reader-control copies reopened;12owned projects absent.
+Two intermediate font-control failures were test instrumentation, logs retained,
+not product RED. Prior SLD rerun unchanged4FAIL5PASS/API2FAIL;11PDFs reopened.
+R16-E601-2 PARTIAL_RED: actual usable roof, selected string/inverter/service/
+protection/utility and wrong-source AC eligibility remain OPEN. Required repair
+must expose every existing source limitation with readable>=2.5mm declared cap
+height, preserve none/ready/installed and all quantities, then prove actual
+downloads/native/live; never invent ratings or resize PV to a report constant.
+Full36baseline incomplete; no production repair/push/deploy/Actions upload.
+Human actual CAD edit DEFERRED; original source/scale/business/Cloud gates stay.
+
+## Roof Host Identity Transport RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_ROOF_HOST_RED_20261018.md.
+Actual unit2FAIL5PASS/API2FAIL,0errors/skips: existing RoofPlane.floor_id survives
+immutable snapshot hydration but is omitted by export plane mapping, for null
+and explicit actual-floor input states. Actual roof face/edge/area/dimension
+controls and3wrong-host/missing/duplicate reader controls pass. Explicit FK
+association is an owned test-DB input variation, NOT pure UI, historical input,
+production fix or engineer/bearing approval.1005source hashes unchanged;6actual
+DXFs reopened; full fresh sources/snapshots bound;4owned projects absent.
+R16-A301-1 PARTIAL_RED; actual per-storey host regions, supports/load path and
+section/roof/wall XYZ still OPEN. Preserve null as unknown, never guess columns
+or lower eaves to hide a gap. No DB migration inferred from this existing field.
+Full36baseline incomplete; no production repair/push/deploy/Actions upload.
+Human actual CAD editing stays DEFERRED; original scale/truth/document gates stay.
+
+## Four-Direction Site / Facade RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_ORIENTATION_RED_20261018.md.
+Definitive actual unit4FAIL9PASS/API4FAIL,0errors/skips: actual access-containing
+road normal is180deg opposite declared FRONT for N/E/S/W. Real north/title/
+emitted-wall XYZ/baseline/site numbers and5corruption controls pass. Runtime
+orientation propagates correctly using canonical site.front_orientation;
+initial site.orientation API variations were invalid test setup, NOT proof of
+requested-direction RED or a product mapper bug. Original logs/audit failure
+retained.1003source hashes unchanged;17actual DXFs reopened; full fresh source/
+revised spec/runtime values bound;12exact-owned projects across3runs absent.
+R16-A101-2 PARTIAL_RED. Shared frontage/layout/entrance/road/setback/facade frame
+needs coordination, not arrow-only reversal or cosmetic title swap. Final
+package WCS/native scale/all facade/hidden-line/roof support still OPEN.
+Full36baseline incomplete; no production repair/push/deploy/Actions upload.
+Human actual CAD editing DEFERRED; all earlier engineering/document gates stay.
+
+## Sourced Stair Approach RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_STAIR_APPROACH_RED_20261018.md.
+Actual unit2FAIL6PASS/API2FAIL,0errors/skips: lower/upper floor_access landings
+have0source nonprivate surface contact versus1000mm source-profile width;
+nearest gaps2000/4684.8266mm. Stair source-edge/arrow/label ink and isolated bbox/
+rigid-translation reader controls pass, NOT full physical route/native approval.
+Room-only circulation and reserved shaft do not source the missing corridor.
+Do not fill with building bbox or guess a porch/doorway. Legitimate future
+source-backed non-room floor regions must be supported, not forced into rooms.
+1001source hashes unchanged;6actual DXFs reopened; complete fresh API source
+hashes/IDs checked and4owned projects absent. R16-A201-1 now PARTIAL_RED; upper
+physical source gap supplements existing private-transit RED. Wall/door/obstacle/
+headroom/street/vehicle/full-path gates remain OPEN. Full36baseline incomplete;
+no production repairs/push/deploy/Actions upload; human CAD edit DEFERRED.
+
+## RCP Control Convention RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_RCP_CONTROL_CONVENTION_RED_20261018.md.
+New actual unit2FAIL4PASS/API1FAIL1PASS,0errors/skips:17source-matched links
+are LINE with zero chord departure, not the requested curves. Effective BYLAYER
+dash[.5,.25]/0.18mm already passes; initial solid hypothesis contradicted, no
+fabricated dash RED. Two entity/layer sensitivity controls retain actual IDs/
+anchors.999source hashes matched;8actual DXFs reopened,4owned projects absent.
+Prior RCP8unit/2API rerun unchanged2FAIL6PASS/1FAIL1PASS and numeric collisions
+remain. Geometric curvature/pattern checks are NOT native printed dash/scale,
+physical cables or three-way/stair approval. SLD checkpoint below remains.
+Full36baseline/production repairs/full regression/exact-SHA CI/Cloud OPEN.
+No production code change/push/deploy/Actions uploads; human CAD edit DEFERRED.
+
+## Actual SLD PDF RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_SLD_PDF_RED_20261018.md.
+Actual unit4FAIL5PASS and real API2FAIL,0errors/skips, exits1/1. Both phases
+retain21circuits and all17detail fields; numeric parity is not safety approval.
+All408measured principal/detail spans per API PDF have embedded-font declared
+cap height1.1853mm versus2.5mm minimum;20of21printed branch starts do not join
+their actual phase bus ink. This is schematic PDF evidence, NOT installed
+wiring/current E-601 CAD/native proof. Independent audit reopened11actual PDFs,
+checked998unchanged source files and6exact-owned projects absent. Initial
+None-width oracle error and earlier limited-ID text check remain historical.
+Require actual bus taps/ports, readable principal/detail text and pagination
+without hiding circuits, changing values or treating crossings as junctions.
+Full36baseline, production repair, full regression and exact-SHA CI/Cloud remain
+OPEN. Human actual CAD editing DEFERRED; no push/deploy/Actions upload.
+
+## Panel Consumer And Actual Documents UI RED - 2026-10-18
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_PANEL_CONSUMER_UI_RED_20261018.md.
+Actual source/CAD/XLSX retain21circuits; parity/layout/sensitivity controls pass,
+NOT safety/eligibility approval. Installed reader1P rejects empty inlineStrA14;
+3P parses but actual web preview exposes only4of21circuits/no continuation or
+totals. Unit1FAIL11PASS, real API1FAIL1PASS and production-built Documents UI
+2FAIL,0errors/skips. UI variation uses real API phase revision/design, not a
+claimed pure-UI setup. Actual downloads=Blob=manifest. Both XLSX summaries lack
+cached formula values; parser, preview paging/truncation and caching are separate
+issues.14actual CAD/workbook pairs reopened;9owned projects/3browser users absent.
+996source freezes bound; initial NumPy-bool evidence error is NOT product RED.
+Required fix: compatible blank-cell serialization + observable parser errors,
+all-source worksheet/column access and verified formula-result display, retaining
+formulas/centred readable cells and no invented physical ways. No repair starts
+before full36baseline gate; no production change/push/deploy/Cloud acceptance.
+
+## RCP RED And User PDF Recovery Checkpoint - 2026-10-18
+
+Goal ACTIVE after explicit continuation; earlier paused observation is history.
+Read src/docs/outputs/PHASE28I_RCP_RED_20261018.md: unit2FAIL6PASS and actual
+API1FAIL1PASS, no errors/skips. Vertical dimension lines cross their own numeric
+text bounds on both floors; values match source. Exact17control edges and four
+reader corruption controls pass, NOT physical wiring/stair/native acceptance.
+Six actual DXFs reopened,990source hashes unchanged before docs edits; four
+owned projects absent. R16-E101102-2 now PARTIAL_RED, full36baseline incomplete.
+User now confirms web PDF opens/downloads again: USER_REPORTED_RECOVERED /
+INTERMITTENT_CAUSE_UNKNOWN, not a code-fix or historical/Cloud PASS. Retain all
+PDF/CI regression gates, no need to force the user to reproduce. No production
+repair/push/deploy this checkpoint; human CAD edit remains DEFERRED.
+
+Same-day A-301 continuation: read src/docs/outputs/PHASE28I_ROOF_RED_20261018.md.
+Roof unit1FAIL5PASS and real API1FAIL1PASS, no errors/skips:13.08m own-line/text
+bbox collision. Actual frozen face/edge/area/dimension controls plus four reader
+corruption controls pass, NOT host/support design or native paper acceptance.
+Eight actual DXFs reopened,992source hashes unchanged, two owned projects
+absent. Actual RCP/roof zoom images inspected, no canonical house replacement.
+No production engineering repair/full36baseline/CI/Cloud/deploy completion.
+
+## CAD / Documents / Second-Brain Entry Points
+
+- New web PDF incident checkpoint2026-10-18 (human report17Oct): read
+  `src/docs/outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md`.
+  Add R17-PDF-1/2 andR17-REG-1 to original33R16rows,36tracked rows total.
+  Actual local dev6PASS and production-build6PASS,22PDFpages each, independent
+  parse/hash/resize/ink/reopen;6owned accounts/projects absent per run. New CI
+  gate module2FAIL6PASS exposes absent post-deploy commands, not runtime cause.
+  Public viewer/worker match local built bytes; other runtime/old-file/user-URL
+  identity and actual Cloud execution UNKNOWN. Incident NOT_REPRODUCED, CAD
+  download UNTESTED. No production viewer/download fix/deploy or full Goal PASS.
+
+- Latest sanitary assertion baseline2026-10-17: read
+  `src/docs/outputs/PHASE28I_SANITARY_RED_20261017.md`.
+  Current writer own-label overlap, reader same-owner exemption and CW/DR
+  monochrome identity reproduced: unit8FAIL9PASS; real API P component2FAIL,
+  0errors/skips.986source hashes matched;4owned projects independently absent.
+  Retained26ordinary routes+3P401risers and8serialized DXF scale controls pass
+  only their bounded scope. Not full exported/native CAD, hydraulic safety,
+  full33baseline, production repair, CI/Cloud/deploy or Goal PASS.
+
+- Latest architectural baseline2026-10-16: read
+  `src/docs/outputs/PHASE28I_ARCHITECTURAL_RED_20261016.md`.
+  Recorded-source andfresh real API counter/door sweep tests both assertion RED.
+  Source7cases1FAIL6PASS; API3cases1FAIL2PASS. Dimension numeric/endpoint/block
+  text controls and4reader corruption controls PASS, not paper/native proof.
+  Ten saved partial DXFs reopened;983source hashes matched;3owned projects
+  independently absent.33-row coverage register updated. No full baseline,
+  engineering production repair, whole CAD/native/Cloud/CI/deploy or Goal PASS.
+
+- Latest stair/report coverage checkpoint2026-10-16: read
+  `src/docs/outputs/PHASE28I_STAIR_RED_AND_ISSUE_COVERAGE_20261016.md`.
+  Four new real-placement unit RED +four real API/PostgreSQL RED expose absent
+  stair lights/control targets on both floors. Two bedroom/bathroom one-light
+  controls PASS. Full source module17cases15FAIL2PASS;981source hashes matched;
+  four exact-owned projects independently absent after cleanup. Complete33-row
+  coverage inventory is written, execution remains partial. No production fix,
+  new CAD/native/browser, CI/Cloud/deploy or Goal PASS in this continuation.
+
+- Latest real-browser checkpoint2026-10-16: read
+  `src/docs/outputs/PHASE28I_REAL_BROWSER_RED_20261016.md` first.
+  Actual UI login/Brief/Run/normal Konva gives1assertion-RED case (5source/
+  layout predicates), not a shim.5of6room-name/area bounds overlap. Same UI
+  generates/previews2distinct PUMP pages and downloads exact Blob/hash bytes;
+  not all-document/safety/Cloud PASS. CI wiring golden guard1FAIL: new browser
+  command not yet invoked by post-deploy job.980source hashes matched during
+  final run;6owned browser accounts/projects independently verified deleted.
+  Prior26unit+10API baseline remains. Full33baseline, root repairs, CI/Cloud/
+  native/regression/historical-hash/business gates OPEN; human edit DEFERRED.
+
+- Latest site/PUMP baseline2026-10-16: read
+  `src/docs/outputs/PHASE28I_SITE_PUMP_BASELINE_20261016.md` first.
+  Combined28unit/12API cases:26+10assertion FAIL,4bounded controls PASS,
+  0errors/skips; pre/post977-source-file freeze matched.20new owned projects
+  independently deleted. Explicit lot50sqwah becomes runtime80 from alias loss;
+  setback value/provenance/clamp, duplicate frontage and roof over-lot defects
+  reproduced. NEW real API PUMP PDF generated/downloaded/rendered;8numeric
+  rows/page bounds pass, actual-ID/pressure/curve and complete document checks
+  remain OPEN. Full33baseline/E2E/production repair/CI/Cloud/deploy OPEN.
+  Older11+6RED checkpoint below is superseded, not36new unique issues.
+
+- Current RED checkpoint2026-10-16: read
+  `src/docs/outputs/PHASE28I_REPORT_RED_BASELINE_20261016.md` first.
+  Actual11unit +6real API/PostgreSQL assertion failures,0errors/skips, exit1;
+  wire minimum/pump membership/implicit AC/private-room transit reproduced.
+  All15owned projects independently verified deleted. No production repair,
+  full baseline/E2E/CI/Cloud/deploy. User confirms original PUMP PDF unavailable:
+  NEW actual product PDF + explicit assumptions required, historical identity
+  remains NOT_REPRODUCED, never guessed safety PASS. Goal ACTIVE; sequential
+  report-wide gates and remaining33issue criteria unchanged. Older unrun/source
+  checkpoints below are historical. Human CAD editing remains DEFERRED.
+
+- Source RCA continuation2026-10-16: read
+  `src/docs/outputs/PHASE28I_REPORT_SOURCE_RCA_20261016.md`.
+  Geometry enrichment drops declared wire minimums (16retained circuits) and
+  converts routing fallback rooms into pump membership. Source access defects
+  confirmed;17room-local control edges and actual native pipes contradict two
+  blanket report inferences. Exact PUMP PDF/authority/remaining RCA still OPEN.
+  Goal tool now ACTIVE after user continuation; keep sequential red-first gates.
+
+- STOP protocol2026-10-16 supersedes "optimize planner next": read
+  `src/docs/outputs/PHASE28I_REPORT_20261016_ROOT_CAUSE_PLAN.md` first.
+  Original16-item Obsidian report is mapped to33measurable issue rows plus
+  existing export/hash/document blockers. Context/RCA/new RED gates must
+  precede production changes; no reviewers/subagents/core mocks/fake green.
+  Exact PUMP PDF/source and several causal edges are still OPEN.
+  Earlier Goal tool state usageLimited; now ACTIVE, not completed. Prior289local
+  annotation checks are not report acceptance; Basic generation still fails.
+
+- Latest2026-10-16: A2/true100 per-sheet producer/native/live consumer contract
+  implemented;1220local tests PASS110.07s, no skips. Native retained wet-core
+  dimension fix c8fdc9b0 passes46pages/all scale/table/drafting checks. Basic A2
+  complete export STILL FAILS joint-planner64second cap even serial,117.875s,
+ 970565/3800000states. No complete Basic ZIP or A2 native proof. Read newest
+  28I-PLAN and PHASE28I_A2_OVERVIEW_REVIEW_20261016.md. Keep budget/clearance/
+  source unchanged; optimize planner next. No push/deploy/Goal/global PASS.
+
+- Newest human decision2026-10-16: Basic E-201 uses a larger physical sheet
+  and true1:100, retaining0.5mm overview-circle clearance. A2 landscape for
+  linked power overviews that cannot fit A3 at1:100; A3/default and1:50 details
+  unchanged. Actual plot/media/native/Cloud consumers need the same contract.
+  Read newest28I-PLAN; implementation in progress, older pending-choice notes
+  below are history. Wet-core dimension fix frozen export c8fdc9b0 truth PASS;
+  current broad/native/API/deploy/live and historical exact sanitary RCA OPEN.
+
+- Latest2026-10-16 verification:1004regression checks PASS; complete frozen
+  wet-core ZIP current-reader truth845PASS; AutoCAD46pages opened/audited/plotted.
+  Scale/table numbers PASS but E-201 dimension3000 intersects source wall and
+  native drafting remains FAIL. Basic0.397562mm circle gap awaits human choice.
+  Full current API matrix/Solar/cloud/live and exact sanitary RCA remain OPEN.
+  Read newest28I-PLAN/RCP density review; no deploy/global PASS or new clearance
+  permission. Do not replace canonical vault house images with this variant.
+
+- Current2026-10-16 detail-density continuation:1001current regression checks
+  PASS; preceding actual4case API matrix1PASS3FAIL. Basic1:150 cannot preserve
+  0.5mm gap (maximum0.397562mm), pending human scale/sheet-versus-buffer choice.
+  Wet-core E-201 now completes; its43label detail needs source-zone splitting,
+  implemented and undergoing complete replay. Read latest28I-PLAN and RCP
+  density review. No source/scale/clearance changes beyond explicit approval.
+
+- Human approval2026-10-16:0.5mm buffer ONLY around schematic overview circles;
+  actual radii/positions/scale/numbers unchanged. Text/rectangles and detail
+  routing retain1mm. Test real DXF distances, no ink/shared-trunk bypasses.
+  Read latest28I-PLAN and PHASE28I_RCP_DENSITY_REVIEW_20261016.md. Work remains
+  ACTIVE/NEEDS_EVIDENCE, not deployed/native/global PASS.
+
+- Current2026-10-16 bounded CAD scope and sanitary order evidence:
+  `src/docs/outputs/PHASE28I_SANITARY_ORDER_REVIEW_20261016.md`.
+  Order-only annotation/hash defect reproduced;52sanitary tests,2artifact
+  parity controls and1actual complete-source API case PASS. Historical exact
+  hash RCA and3density variants remain OPEN; no deploy/global PASS. Human CAD
+  editing is user-DEFERRED, not PASS. Goal resumed after paused amendment.
+
+- Latest2026-10-15 variation/native-coverage checkpoint:872annotation/truth tests,
+  144electrical model tests and4generator variations PASS. Native variation2
+  scale remains FAIL on two sparse-source zones; do not waive both-axis proof.
+  Fixed Excel script's chunk-descriptor/zero-page3P false green; native coverage
+  now1P3pages/3P5pages. Current frozen API-source native40PASS, only E201/E202
+  images changed. Read PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md;
+  all broader live/human/business/cost gates remain OPEN.
+
+- Latest2026-10-15 E local-bank checkpoint: original4placement failures fixed;
+  866tests PASS, same-ZIP corrected room consumer PASS, fresh native40checks
+  PASS. Six power images updated in existing vault notes; other34PNG hashes
+  unchanged. Read PHASE28I_LOCAL_SOURCE_BANKS_REVIEW_20261015.md. Full Goal/
+  live/human/business-document/cost gates remain OPEN. Older counts below
+  are historical, not current failures. No push/deploy/phase/LOD350 PASS.
+
+- Current2026-10-15 P joint-leader checkpoint: local native40drafting/scale/table
+  checks PASS, source proof JSON unchanged. Four E local-bank tests still FAIL;
+  do not infer visible staircase/Ref80/live/phase closure from native PASS.
+  Read PHASE28I_SANITARY_JOINT_LEADER_REVIEW_20261015.md and newest28I-PLAN.
+
+- Human clarification2026-10-15: protect dimension/scale numerals from leaders;
+  allow separated banks and leave already-readable top/bottom layouts alone.
+  Read the newest28I-PLAN amendment before applying staircase rules globally.
+
+- Latest human correction2026-10-15: names and landings must visibly step in
+  local groups near source regions (S__18317318.jpg), not tiny offsets on far
+  viewport rails. Four new actual-DXF regression cases currently FAIL; read
+  the newest28I-PLAN amendment. Do not confuse line clearance with name pitch.
+
+- Latest human amendment2026-10-14 requires ordered staircase external leader
+  banks with physical paper ink separation. Perpendicular crossings are allowed,
+  shared/crowded parallel spans are not. Read the newest Goal/28I-PLAN amendment;
+  prior local native PASS does not prove this newly added criterion.
+
+- Read `src/docs/50_LLM_WIKI/CAD_DOCUMENT_SKILL_ROUTING.md` for the mandatory
+  task-to-skill links (CAD, graphs, Canvas, PDF, XLSX, live tests and native UI).
+- Read `src/docs/50_LLM_WIKI/AGENT_GRAPH_TOOLING.md` and `CONTEXT_ROUTER.md`;
+  refresh stale CodeGraph/docs graph/local agent RAG against the canonical
+  dirty worktree, not a different checkout or HEAD alone.
+  Latest graphs replace old caches in place. Check the reported root is
+  D:/Linux_Work/SCAFFOLD_canvas_detail for Phase28I; reject another checkout's
+  index and historical graph reports as current context.
+- Read `src/docs/policies/INGECAD_066_REFERENCE_POLICY.md` and its pinned
+  manifest before using IngeCAD reference material. This is deferred follow-up,
+  not a runtime dependency, an IngeTrazo replacement or LOD350 certification.
+- Latest human instruction2026-10-13 for Phase28I: Artesia tests and self-reviews;
+  do not call Claude, GLM, separate ChatGPT reviewers or subagents. Keep all
+  source, regression, native/live, evidence and acceptance gates unchanged.
+- Human amendment2026-10-14 permits minor annotation-leader crossings and
+  imperfect cosmetic alignment if names stay readable and targets unambiguous.
+  Read the amendment in28I-PLAN/Goal before changing producer or test contracts.
+  Wire connectivity, source names/values, scale, unreadable text and wrong
+  anchors remain hard failures; native/live evidence is not waived.
+
+
 > **อ่านไฟล์นี้ก่อนเริ่มทำงานใดๆ** — Cipher + SubAgents ต้องปฏิบัติตามกฎทุกข้อ
 
 ---
@@ -22,6 +1474,12 @@
 | **Docker (Build Configs)** | `Docker/` | `Dockerfile.*`, `nginx.conf` |
 | **Docker Compose (Dev Orchestration)** | Project root | `docker-compose.yml` |
 | **Shared Libraries / Utils** | `src/shared/` | Common types, helpers, constants |
+
+IngeTrazo reference adoption and missing product capabilities are tracked in
+`src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md`, section
+`File Policy: SCAFFOLD Capability Gaps` (GAP-IG-01 through GAP-IG-08).
+Read it with Phase 28I plan section 6.7. Imported reference files are not
+implemented features; keep deferred capabilities separate from active work.
 
 ---
 
@@ -118,6 +1576,15 @@ D:\Linux_Work\SCAFFOLD\
 ---
 
 ## 🚫 Forbidden
+
+### IngeTrazo 2D Reference Policy
+
+- A pinned IngeTrazo 2D reference snapshot is stored at `src/shared/third_party/ingetrazo_2d/`.
+- Read `src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md` and the snapshot's `UPSTREAM_MANIFEST.json` before using it.
+- Preserve upstream GPL-3.0-or-later notices, copyright, LICENSE and exact source bytes. This vendored reference is an explicit exception to ordinary document placement: upstream documentation stays beside upstream code for provenance.
+- The snapshot is reference material, not an activated SCAFFOLD runtime dependency. Direct incorporation or distribution must satisfy the upstream license and be reviewed separately.
+- Upstream model units are metres; SCAFFOLD CAD model units are millimetres. Do not import scale, prices, engineering values or project geometry as product truth.
+- 3D models/exporters remain deferred. Mixed model/viewport support is marked `SHARED_REFERENCE` in the manifest; its presence does not enable 3D features.
 
 - ❌ ห้ามสร้างเอกสารนอก `src/docs/`
 - ❌ ห้ามสร้าง test/utility scripts นอก `scratch/`

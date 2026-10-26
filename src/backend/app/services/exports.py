@@ -25,8 +25,10 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import uuid
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
@@ -64,6 +66,7 @@ from app.services.generators import (
     LoadCombinationGenerator,
 )
 from app.services.generators.drawing_conventions import safe_float
+from app.services.generators.base import source_feature_flag
 from app.services.design_runs import get_calc_results_for_run
 from app.services.document_quality_contracts import (
     contract_payload_for_document,
@@ -507,7 +510,7 @@ def _map_dxf_composition(
                 "openings": [],
             },
         )
-        floor_map[f_id]["rooms"].append(r)
+        floor_map[f_id]["rooms"].append(deepcopy(r))
 
     # Group room boundary vertices
     room_verts_map: dict[Any, list[dict[str, Any]]] = {}
@@ -681,7 +684,7 @@ def _map_dxf_composition(
                     if circuit is not None and circuit.connected_load_va is not None
                     else None
                 ),
-                room_id=str(dev.room_id),
+                room_id=str(dev.room_id) if dev.room_id is not None else None,
                 host_wall_segment_id=(
                     str(dev.host_wall_segment_id)
                     if dev.host_wall_segment_id is not None
@@ -730,6 +733,7 @@ def _map_dxf_composition(
                 ),
                 catalog_ref=getattr(fixture, "catalog_ref", None),
                 supply_type=getattr(fixture, "supply_type", None),
+                presentation=dict(properties.get("presentation") or {}),
                 drain_size_mm=(
                     float(fixture.drain_size_mm)
                     if fixture.drain_size_mm is not None
@@ -777,7 +781,7 @@ def _map_dxf_composition(
                 "role": str(getattr(vertex, "role", "") or "turn"),
                 "x_mm": float(vertex.x_m) * 1000.0,
                 "y_mm": float(vertex.y_m) * 1000.0,
-                "z_mm": float(vertex.z_m or 0.0) * 1000.0,
+                **({"z_mm": float(vertex.z_m) * 1000.0} if vertex.z_m is not None else {}),
             }
             for vertex in route_vertices
         ]
@@ -882,7 +886,7 @@ def _map_dxf_composition(
                 ),
                 "x_mm": float(point["x_m"]) * 1000.0,
                 "y_mm": float(point["y_m"]) * 1000.0,
-                "z_mm": float(point.get("z_m", 0.0)) * 1000.0,
+                **({"z_mm": float(point["z_m"]) * 1000.0} if point.get("z_m") is not None else {}),
             }
             for index, point in enumerate(valid_points)
         ]
@@ -1078,7 +1082,8 @@ def _map_dxf_composition(
         )
     for plane in geom_data.get("roof_planes", []):
         verts = sorted(roof_verts_map.get(plane.id, []), key=lambda x: x["order"])
-        properties = dict(getattr(plane, "properties", None) or {})
+        # Keep solved faces and trim independent of mutable rows and sibling exports.
+        properties = deepcopy(getattr(plane, "properties", None) or {})
         roof_planes.append(
             {
                 "id": plane.id,
@@ -1160,6 +1165,8 @@ def _map_dxf_composition(
         for section in geom_data.get("section_lines", [])
     ]
 
+    stairs = _map_dxf_stair_shafts(design_run, geom_data.get("stair_shafts", []))
+
     # Check source data completeness
     has_geom = (
         len(geom_data.get("room_boundary_vertices", [])) > 0
@@ -1175,6 +1182,7 @@ def _map_dxf_composition(
         or len(geom_data.get("site_boundary_vertices", [])) > 0
         or len(geom_data.get("roof_planes", [])) > 0
         or len(geom_data.get("section_lines", [])) > 0
+        or bool(stairs)
     )
     # Source status: "verified" requires dim_id XDATA + locked DIMSTYLE + dim_source_map.
     # Until Batch D completes full source data population, maximum honest value is
@@ -1189,11 +1197,15 @@ def _map_dxf_composition(
         spec_json = design_run.spec_json
     profile = spec_json.get("profile", "simple_house")
 
+    from app.services.generators.ceiling_finish_model import bind_spec_ceiling_finishes
+
+    bind_spec_ceiling_finishes(floors_input, spec_json, spec_id=design_run.spec_id)
+
     return DXFCompositionInput(
         building_id=building_id,
         profile=profile,
         floor_count=len(floors_input),
-        stair_shaft=None,
+        stair_shaft=deepcopy(stairs[0]) if stairs else None,
         riser_zones=[],
         source_status=source_status,
         floors=floors_input,
@@ -1204,7 +1216,63 @@ def _map_dxf_composition(
         roof=roof,
         footings=footings,
         section_lines=section_lines,
+        stair_shafts=stairs,
     )
+
+
+def _map_dxf_stair_shafts(design_run: DesignRun, rows: Sequence[Any]) -> list[dict[str, Any]]:
+    """Carry frozen shaft geometry, never synthesize flights or design dimensions."""
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        source_id = str(row.id)
+        prefix = f"Stair {source_id}"
+        if str(row.project_id) != str(design_run.project_id):
+            raise ValueError(f"{prefix}: project_id is outside the selected project")
+        spec_id = getattr(row, "source_spec_id", None)
+        if spec_id is not None and str(spec_id) != str(design_run.spec_id):
+            raise ValueError(f"{prefix}: source_spec_id is outside the selected spec")
+        dimensions: dict[str, float] = {}
+        for key in ("x_m", "y_m", "width_m", "length_m"):
+            raw = getattr(row, key, None)
+            try:
+                number = float(raw) if not isinstance(raw, bool) else math.nan
+            except (TypeError, ValueError, OverflowError):
+                number = math.nan
+            if not math.isfinite(number) or (key in {"width_m", "length_m"} and number <= 0):
+                raise ValueError(f"{prefix}: {key} requires a finite source value"
+                                 + (" greater than zero" if key in {"width_m", "length_m"} else ""))
+            millimetres = number * 1000.0
+            if not math.isfinite(millimetres):
+                raise ValueError(f"{prefix}: {key} overflows millimetre coordinates")
+            dimensions[key.replace("_m", "_mm")] = millimetres
+        levels: dict[str, int] = {}
+        for key in ("bottom_floor_number", "top_floor_number"):
+            raw = getattr(row, key, None)
+            try:
+                number = float(raw) if not isinstance(raw, bool) else math.nan
+            except (TypeError, ValueError, OverflowError):
+                number = math.nan
+            if not math.isfinite(number) or not number.is_integer() or number < 1:
+                raise ValueError(f"{prefix}: {key} requires a positive integral source floor")
+            levels[key] = int(number)
+        if levels["top_floor_number"] <= levels["bottom_floor_number"]:
+            raise ValueError(f"{prefix}: top_floor_number must exceed bottom_floor_number")
+        result.append({
+            "id": source_id, "floor_id": str(row.floor_id), "shaft_label": row.shaft_label,
+            **levels, **dimensions, "properties": deepcopy(row.properties or {}),
+            "source_status": str(getattr(row, "status", None) or "needs_data"),
+            "source": str(getattr(row, "source", None) or "unknown"),
+            "source_ref": {
+                "source_table": "bim.stair_shafts", "source_id": source_id,
+                "source_field": "floor_id/bottom_floor_number/top_floor_number/x_m/y_m/width_m/length_m/properties",
+                "source_spec_id": str(spec_id) if spec_id is not None else None,
+                "design_run_id": str(row.design_run_id) if row.design_run_id is not None else None,
+            },
+        })
+    return sorted(result, key=lambda item: (
+        item["bottom_floor_number"], item["top_floor_number"], item["shaft_label"],
+        item["x_mm"], item["y_mm"], item["id"],
+    ))
 
 
 def _source_value(value: Any, default: Any = None) -> Any:
@@ -1251,6 +1319,7 @@ def _geometry_payload_from_loaded_rows(
         floors_by_number.setdefault(
             floor_number,
             {
+                "id": str(room.get("floor_id")) if room.get("floor_id") is not None else None,
                 "floor_number": floor_number,
                 "name": room.get("floor_name") or f"Floor {floor_number}",
                 "properties": {
@@ -1280,10 +1349,15 @@ def _geometry_payload_from_loaded_rows(
     ]
     payload: dict[str, Any] = {
         "floors": list(floors_by_number.values()),
+        "rooms": [{"id": str(room["id"]), "floor_id": str(room["floor_id"])}
+                  for room in rooms_list],
         "room_boundary_vertices": [
             {
+                "id": str(v.id),
+                "floor_id": str(v.floor_id),
                 "room_id": str(v.room_id),
                 "vertex_order": v.vertex_order,
+                "is_arc_midpoint": bool(getattr(v, "is_arc_midpoint", False)),
                 "x_m": float(v.x_m),
                 "y_m": float(v.y_m),
             }
@@ -1291,6 +1365,9 @@ def _geometry_payload_from_loaded_rows(
         ],
         "wall_segments": [
             {
+                "id": str(w.id),
+                "floor_id": str(w.floor_id),
+                "room_id": str(w.room_id) if getattr(w, "room_id", None) is not None else None,
                 "start_x_m": float(w.start_x_m),
                 "start_y_m": float(w.start_y_m),
                 "end_x_m": float(w.end_x_m),
@@ -1324,6 +1401,7 @@ def _geometry_payload_from_loaded_rows(
             {
                 "id": str(rp.id),
                 "plane_label": rp.plane_label,
+                "roof_type_code": rp.roof_type_code,
                 "slope_deg": float(rp.slope_deg),
                 "slope_direction_deg": float(rp.slope_direction_deg),
                 "ridge_elevation_m": float(rp.ridge_elevation_m),
@@ -1659,8 +1737,8 @@ def _build_generator_input(
         rooms=rooms_list,
         calc_results=calc_results_dict,
         boq_items=boq_items_list,
-        has_solar=spec_json.get("has_solar", False),
-        has_ev=spec_json.get("has_ev", False),
+        has_solar=source_feature_flag(spec_json.get("has_solar", False), field_name="has_solar"),
+        has_ev=source_feature_flag(spec_json.get("has_ev", False), field_name="has_ev"),
         spec_json=spec_json,
         dxf_composition=dxf_comp,
         geometry_data=geo,

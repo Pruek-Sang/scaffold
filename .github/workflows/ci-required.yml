@@ -760,7 +760,29 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
       - name: Run generator + semantic tests
-        run: pytest tests/generators tests/semantic -v --tb=short
+        run: >-
+          pytest tests/generators tests/semantic
+          tests/services/test_phase27_electrical_models.py
+          tests/services/test_sanitary_annotation_layout.py
+          tests/services/test_phase28i_cad_truth_contracts.py
+          tests/unit/test_electrical_placement_model.py
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_dimension_keeps_native_device_source_clear
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_horizontal_landing_reaches_a_real_wide_name_glyph
+          tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_horizontal_landings_clear_neighboring_measured_glyphs
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit
+          tests/services/test_phase28_mep_dxf_mapper.py::test_viewport_fit_reserves_actual_a3_information_band
+          tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_overview_reserves_real_title_and_warning_ink_before_scale
+          tests/services/test_phase28_mep_dxf_mapper.py::test_power_footer_legend_uses_reserved_band_not_information_height
+          tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_projection_consumes_calculated_quantity_once
+          tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_projection_rejects_snapshot_quantity_mismatch
+          tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance
+          tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count
+          tests/services/test_phase28_mep_dxf_mapper.py::test_repeated_projection_reference_preserves_external_source_without_nesting
+          tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_projection_preserves_unrelated_architectural_furniture
+          -v --tb=short
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test

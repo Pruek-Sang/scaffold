@@ -53,6 +53,11 @@ EXPLICIT_ENGINEER_YES_TH = (
 )
 
 COMPLETE_OWNER_BRIEF = (
+    "2 floor house 3 bedrooms 2 bathrooms land 48 sq.wah width 12 m "
+    "depth 16 m facing north north aligns with front budget 2.5 million "
+    "4 people parking 1 car architecture electrical sanitary structural BOQ"
+)
+CONFLICTING_OWNER_BRIEF = (
     "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m "
     "depth 16 m facing north north aligns with front budget 2.5 million "
     "4 people parking 1 car architecture electrical sanitary structural BOQ"
@@ -184,12 +189,13 @@ class TestBug1CorrectionMerge:
 
 
 class TestBug1FollowUpSource:
-    def test_followups_do_not_reask_answered_fields(self) -> None:
+    @pytest.mark.parametrize("area_sqw", [48, 50], ids=["consistent", "conflicting"])
+    def test_followups_do_not_reask_answered_fields(self, area_sqw: int) -> None:
         state = create_initial_state(uuid.uuid4())
         advance_turn(
             state,
             map_brief_text(
-                "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. "
+                f"บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน {area_sqw} ตร.ว. "
                 "หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือ อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน"
             ),
             "full brief",
@@ -199,7 +205,13 @@ class TestBug1FollowUpSource:
             state, map_brief_text("ให้ engineer ยืนยันทีหลัง"), "ให้ engineer ยืนยันทีหลัง"
         )
         questions = _follow_up_questions(state.unresolved)
-        assert all("หน้ากว้าง" not in q for q in questions), questions  # plot_width not re-asked
+        expected = (["site_area_consistency"] if area_sqw == 50 else []) + ["north_direction"]
+        assert state.unresolved == expected
+        assert questions == _follow_up_questions(expected)
+        assert "plot_width" not in state.unresolved and "plot_depth" not in state.unresolved
+        assert state.merged_mapping["site"]["plot_width_m"] == 12.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert state.merged_mapping["site"]["land_area_sqw"] == area_sqw
         assert all("engineer" not in q.lower() for q in questions), questions  # ack honoured
 
 
@@ -291,7 +303,7 @@ class TestBug3EngineerAck:
         """
         state = create_initial_state(uuid.uuid4())
         prompt = (
-            "บ้านพักอาศัย 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. "
+            "บ้านพักอาศัย 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 48 ตร.ว. "
             "หน้ากว้าง 12 ม. ลึก 16 ม. หันหน้าทิศเหนือ "
             "ทิศเหนือตรงกับหน้าบ้าน งบประมาณ 2.5 ล้านบาท อยู่ 4 คน "
             "จอดรถ 1 คัน ต้องการแบบสถาปัตย์ ไฟฟ้า ประปา โครงสร้าง "
@@ -300,6 +312,7 @@ class TestBug3EngineerAck:
         advance_turn(state, map_brief_text(prompt), prompt)
         assert state.merged_mapping["site"]["plot_width_m"] == 12.0
         assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert state.merged_mapping["site"]["land_area_sqw"] == 48.0
         assert state.merged_mapping["site"]["lot_dimension_status"] == "user_provided"
         assert "engineer_default_confirmation" in state.unresolved
 
@@ -338,6 +351,26 @@ class TestBug3EngineerAck:
         assert state.merged_mapping["site"]["plot_width_m"] == 12.0
         assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
         assert state.unresolved == []
+
+    @pytest.mark.parametrize("answer", [YES_TH, NO_TH], ids=["yes", "no"])
+    def test_bare_answer_never_resolves_conflicting_site_area(self, answer: str) -> None:
+        state = create_initial_state(uuid.uuid4())
+        advance_turn(state, map_brief_text(CONFLICTING_OWNER_BRIEF), CONFLICTING_OWNER_BRIEF)
+        before = dict(state.merged_mapping["site"])
+        assert state.unresolved == ["site_area_consistency", "engineer_default_confirmation"]
+
+        outcome = advance_turn(state, map_brief_text(answer), answer)
+
+        assert outcome.turn_intent == "ambiguous_followup_short_answer"
+        assert outcome.response_override is not None
+        assert outcome.correction_proposed is False and state.pending_correction is None
+        assert state.merged_mapping["site"] == before
+        assert state.merged_mapping["site"]["land_area_sqw"] == 50.0
+        assert state.merged_mapping["site"]["plot_width_m"] == 12.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 16.0
+        assert state.merged_mapping["engineering"]["engineer_confirmation_status"] is None
+        assert state.unresolved == ["site_area_consistency", "engineer_default_confirmation"]
+        assert state.is_ready is False
 
     def test_bare_yes_with_multiple_unresolved_does_not_guess_engineer_target(self) -> None:
         state = create_initial_state(uuid.uuid4())
@@ -474,12 +507,13 @@ class TestUnresolvedClassGuard:
     no resolver, this test goes red.
     """
 
-    def test_complete_mapping_has_no_unresolved(self) -> None:
+    @pytest.mark.parametrize("area_sqw", [48.0, 50.0], ids=["consistent", "conflicting"])
+    def test_complete_mapping_has_no_unresolved(self, area_sqw: float) -> None:
         complete = {
             "site": {
                 "plot_width_m": 12.0,
                 "plot_depth_m": 16.0,
-                "land_area_sqw": 50.0,
+                "land_area_sqw": area_sqw,
                 "front_orientation": "north",
                 "north_direction": 0.0,
             },
@@ -493,19 +527,25 @@ class TestUnresolvedClassGuard:
                 "engineer_confirmation_status": "accepted",
             },
         }
-        assert _unresolved_fields(complete) == []
+        assert _unresolved_fields(complete) == ([] if area_sqw == 48.0 else ["site_area_consistency"])
+        assert complete["site"]["land_area_sqw"] == area_sqw
+        assert (complete["site"]["plot_width_m"], complete["site"]["plot_depth_m"]) == (12.0, 16.0)
 
-    def test_full_brief_text_converges_to_empty_unresolved(self) -> None:
-        """A complete brief that also answers north + engineer must converge."""
+    @pytest.mark.parametrize("area_sqw", [48, 50], ids=["consistent", "conflicting"])
+    def test_full_brief_text_converges_to_empty_unresolved(self, area_sqw: int) -> None:
+        """North and engineer replies do not reconcile contradictory dimensions."""
         state = create_initial_state(uuid.uuid4())
         advance_turn(
             state,
             map_brief_text(
-                "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. "
+                f"บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน {area_sqw} ตร.ว. "
                 "หน้ากว้าง 12 ม. ลึก 16 ม. ทิศเหนือตรงกับหน้าบ้าน "
                 "อยู่ 4 คน จอดรถ 1 คัน งบ 2.5 ล้าน ให้ engineer ยืนยันทีหลัง"
             ),
             "complete brief + north + engineer",
         )
-        assert state.unresolved == [], state.unresolved
-        assert state.is_ready is True
+        assert state.unresolved == ([] if area_sqw == 48 else ["site_area_consistency"])
+        assert state.is_ready is (area_sqw == 48)
+        assert state.merged_mapping["site"]["land_area_sqw"] == area_sqw
+        assert (state.merged_mapping["site"]["plot_width_m"],
+                state.merged_mapping["site"]["plot_depth_m"]) == (12.0, 16.0)

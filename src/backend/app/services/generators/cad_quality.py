@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import zipfile
 from io import BytesIO, StringIO
@@ -20,7 +21,13 @@ from app.services.generators.cross_artifact_verifier import cross_artifact_verif
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
 )
+from app.services.generators.electrical_model_proof import (
+    check_electrical_topology_proof as _check_electrical_topology_proof,
+    check_panel_schedule_proof,
+    check_rendered_panel_source,
+)
 from app.services.generators.drawing_set_model import drawing_set_semantic_hash
+from app.services.generators.stair_plan_proof import check_stair_plan_ink
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
     LEGACY_LAYER_NAMES,
@@ -169,15 +176,15 @@ def _electrical_insert_port(
         return None
     if not (
         _near(float(insert.dxf.get("rotation", 0.0)), 0.0)
-        and _near(float(insert.dxf.get("xscale", 1.0)), 1.0)
-        and _near(float(insert.dxf.get("yscale", 1.0)), 1.0)
+        and float(insert.dxf.get("xscale", 1.0)) > 0.0
+        and _near(float(insert.dxf.get("xscale", 1.0)),
+                  float(insert.dxf.get("yscale", 1.0)))
     ):
         return None
-    origin = insert.dxf.insert
-    return (
-        float(origin.x) + port.x * DXF_SYMBOL_UNIT_MM,
-        float(origin.y) + port.y * DXF_SYMBOL_UNIT_MM,
+    point = insert.matrix44().transform(
+        (port.x * DXF_SYMBOL_UNIT_MM, port.y * DXF_SYMBOL_UNIT_MM, 0.0)
     )
+    return float(point.x), float(point.y)
 
 
 def _check_electrical_sld_bytes(
@@ -357,6 +364,71 @@ def _check_electrical_sld_bytes(
             f"Floor {floor_number}: E-SLD connection failures: {connection_errors}"
         )
     return checks, errors
+
+
+def _dimension_graphics_errors(
+    document: Any, label: str, *, scales: dict[str, float] | None = None, default_scale: float | None = None,
+) -> list[str]:
+    """Read cached numerical ink independently of DIMENSION definition points."""
+    errors: list[str] = []
+    for dimension in document.modelspace().query("DIMENSION"):
+        identity = _extract_dim_id_from_xdata(dimension) or dimension.dxf.handle
+        context = f"CAD_DIMENSION_GRAPHICS: {label}/{identity}"
+        try:
+            style = dimension.get_dim_style()
+            settings = style.dxf.all_existing_dxf_attribs()
+            settings.update(dimension.get_acad_dstyle(style))
+            text_style = settings.get("dimtxsty")
+            if not text_style or text_style not in document.styles:
+                errors.append(f"{context}: unresolved numerical text style")
+            block = document.blocks.get(dimension.dxf.get("geometry", ""))
+            if block is None:
+                errors.append(f"{context}: missing cached geometry block")
+                continue
+            texts = [part for part in block if part.dxftype() in {"TEXT", "MTEXT"}]
+            if len(texts) != 1:
+                errors.append(f"{context}: expected one numerical label, found {len(texts)}")
+                continue
+            part = texts[0]
+            text = part.plain_text().strip()
+            sheet = _extract_xdata_value(dimension, "cad_sheet_id") or ""
+            scale = (scales or {}).get(sheet, default_scale)
+            if sheet and sheet in document.layouts:
+                for viewport in document.layout(sheet).query("VIEWPORT"):
+                    if (int(viewport.dxf.id) > 1 and int(viewport.dxf.status) > 0
+                            and dimension.dxf.layer.casefold() in {name.casefold() for name in viewport.frozen_layers}):
+                        errors.append(f"{context}: dimension layer frozen in {sheet}")
+            if scale is not None:
+                height = float(part.dxf.get("char_height" if part.dxftype() == "MTEXT" else "height", 0))
+                if not math.isfinite(height) or height / scale < 2.5 - 1e-6:
+                    errors.append(f"{context}: numerical text below 2.5 paper mm at 1:{scale:g}")
+                if not math.isclose(float(settings.get("dimscale", 1)), scale, abs_tol=1e-6):
+                    errors.append(f"{context}: DIMSTYLE scale differs from viewport 1:{scale:g}")
+            number = re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text)
+            # Current plan dimensions use decimal millimetres, not manual overrides.
+            if (dimension.dimtype not in {0, 1} or settings.get("dimlunit", 2) != 2
+                    or settings.get("dimpost", "") or dimension.dxf.get("text", "<>") not in {"", "<>"}):
+                errors.append(f"{context}: unproven dimension format/override")
+                continue
+            expected = float(dimension.get_measurement()) * float(settings.get("dimlfac", 1))
+            increment = float(settings.get("dimrnd", 0))
+            if increment > 0:
+                expected = round(expected / increment) * increment
+            decimals = int(settings.get("dimdec", 2))
+            if (not math.isfinite(expected) or number is None
+                    or abs(float(text) - expected) > 0.5 * 10.0 ** -decimals + 1e-6):
+                errors.append(f"{context}: cached label {text!r} differs from measured {expected:g} mm")
+            for ink in (dimension, part):
+                layer_name = ink.dxf.layer
+                if layer_name == "0":
+                    layer_name = dimension.dxf.layer
+                layer = document.layers.get(layer_name)
+                if (ink.dxf.get("invisible", 0) or layer.is_off() or layer.is_frozen()
+                        or not layer.dxf.plot or ink.dxf.get("true_color") == 0xFFFFFF):
+                    errors.append(f"{context}: hidden numerical ink on {layer_name}")
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            errors.append(f"{context}: unable to verify numerical ink: {exc}")
+    return errors
 
 
 def _read_dxf_dimension_measurements(
@@ -701,6 +773,17 @@ def _check_floor_dxf_contract(
         errors.append(
             f"Floor {floor_number}: undefined DIMSTYLE references {undefined_dimstyles}"
         )
+
+    try:
+        graphics_scale = float(str(floor_entry["drawing_scale"]).split(":")[1])
+        if not math.isfinite(graphics_scale) or graphics_scale <= 0:
+            raise ValueError("nonpositive/nonfinite scale")
+    except (KeyError, IndexError, TypeError, ValueError):
+        graphics_scale = None
+    graphics_errors = _dimension_graphics_errors(doc, f"Floor {floor_number}", default_scale=graphics_scale)
+    checks.append({"check": "dimension_cached_numerical_ink", "floor": floor_number,
+                   "pass": not graphics_errors, "errors": graphics_errors})
+    errors.extend(graphics_errors)
 
     try:
         layout = doc.layout("Layout1")
@@ -1136,101 +1219,6 @@ def _check_floor_dxf_contract(
     return checks, errors
 
 
-def _check_electrical_topology_proof(
-    manifest: dict[str, Any],
-    bundle: dict[str, bytes],
-) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[str]]:
-    registry = manifest.get("electrical_topology")
-    if registry is None:
-        return None, [], []
-    if not isinstance(registry, dict):
-        return (
-            None,
-            [{"check": "electrical_topology_registry", "pass": False}],
-            ["Electrical topology proof registry must be an object"],
-        )
-
-    checks: list[dict[str, Any]] = []
-    errors: list[str] = []
-    proof_path = str(registry.get("proof") or "")
-    proof_bytes = bundle.get(proof_path)
-    proof_exists = bool(proof_path and proof_bytes is not None)
-    checks.append(
-        {
-            "check": "electrical_topology_proof_exists",
-            "path": proof_path,
-            "pass": proof_exists,
-        }
-    )
-    if not proof_exists or proof_bytes is None:
-        return None, checks, ["Electrical topology proof is missing from ZIP"]
-
-    actual_sha = hashlib.sha256(proof_bytes).hexdigest()
-    hash_ok = actual_sha == str(registry.get("sha256") or "")
-    checks.append(
-        {
-            "check": "electrical_topology_proof_hash",
-            "pass": hash_ok,
-        }
-    )
-    if not hash_ok:
-        errors.append("Electrical topology proof hash mismatch")
-    try:
-        payload = json.loads(proof_bytes)
-    except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
-        checks.append({"check": "electrical_topology_proof_json", "pass": False})
-        errors.append(f"Electrical topology proof is invalid JSON: {exc}")
-        return None, checks, errors
-    if not isinstance(payload, dict):
-        checks.append({"check": "electrical_topology_proof_json", "pass": False})
-        errors.append("Electrical topology proof payload must be an object")
-        return None, checks, errors
-    checks.append({"check": "electrical_topology_proof_json", "pass": True})
-
-    hash_payload = dict(payload)
-    supplied_model_hash = str(hash_payload.pop("model_hash", ""))
-    hash_payload.pop("counts", None)
-    recomputed_model_hash = hashlib.sha256(
-        json.dumps(
-            hash_payload,
-            sort_keys=True,
-            default=str,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    model_hash_ok = (
-        bool(supplied_model_hash)
-        and supplied_model_hash == recomputed_model_hash
-        and supplied_model_hash == str(registry.get("model_hash") or "")
-    )
-    checks.append(
-        {
-            "check": "electrical_topology_model_hash",
-            "pass": model_hash_ok,
-        }
-    )
-    if not model_hash_ok:
-        errors.append("Electrical topology semantic model hash mismatch")
-
-    devices = payload.get("devices")
-    connections = payload.get("connections")
-    counts_ok = (
-        isinstance(devices, list)
-        and isinstance(connections, list)
-        and len(devices) == int(registry.get("device_count") or -1)
-        and len(connections) == int(registry.get("connection_count") or -1)
-    )
-    checks.append(
-        {
-            "check": "electrical_topology_counts",
-            "pass": counts_ok,
-        }
-    )
-    if not counts_ok:
-        errors.append("Electrical topology device/connection counts mismatch")
-    return payload, checks, errors
-
-
 def verify_dxf_zip_quality(
     zip_bytes: bytes,
     *,
@@ -1293,6 +1281,22 @@ def verify_dxf_zip_quality(
     )
     checks.extend(topology_checks)
     errors.extend(topology_errors)
+    _panel, panel_checks, panel_errors = check_panel_schedule_proof(manifest, bundle, electrical_topology)
+    checks.extend(panel_checks)
+    errors.extend(panel_errors)
+    if _panel is not None:
+        import ezdxf
+        content = bundle.get("E-ELECTRICAL.dxf")
+        if content is None:
+            visible_panel_errors = ["Panel source exists but the electrical discipline DXF is missing"]
+        else:
+            try:
+                panel_document = ezdxf.read(StringIO(content.decode("utf-8", errors="strict")))
+                visible_panel_errors = check_rendered_panel_source(panel_document, _panel)
+            except (ezdxf.DXFError, ValueError, UnicodeDecodeError) as exc:
+                visible_panel_errors = [f"Unable to verify rendered panel source: {exc}"]
+        checks.append({"check": "panel_visible_source_parity", "pass": not visible_panel_errors})
+        errors.extend(visible_panel_errors)
 
     scorecard_checks, scorecard_errors = _check_sheet_scorecard_proof(
         manifest,
@@ -1300,6 +1304,39 @@ def verify_dxf_zip_quality(
     )
     checks.extend(scorecard_checks)
     errors.extend(scorecard_errors)
+
+    import ezdxf
+
+    for discipline in (manifest.get("cad_package_contract") or {}).get("discipline_files", []):
+        name = discipline.get("file_name", "")
+        try:
+            document = ezdxf.read(StringIO(bundle[name].decode("utf-8", errors="strict")))
+            scales = {row["sheet_id"]: float(row["viewport_scale"].split(":")[1])
+                      for row in discipline.get("sheets", [])}
+            graphics_errors = _dimension_graphics_errors(document, name, scales=scales)
+            for sheet in discipline.get("sheets", []):
+                if sheet.get("model_kind") != "floor_plan":
+                    continue
+                source_floor = next(row for row in manifest.get("floors", [])
+                                    if row["floor_number"] == sheet["floor_number"])
+                expected, source_errors = _read_dxf_dimension_measurements(
+                    bundle[source_floor["dxf_file"]], sheet["floor_number"])
+                graphics_errors.extend(source_errors)
+                dimensions = [e for e in document.modelspace().query("DIMENSION")
+                              if _extract_xdata_value(e, "cad_sheet_id") == sheet["sheet_id"]]
+                actual = {_extract_dim_id_from_xdata(e): float(e.get_measurement()) for e in dimensions}
+                if not expected or actual.keys() != expected.keys() or len(actual) != len(dimensions):
+                    graphics_errors.append(f"CAD_DIMENSION_GRAPHICS: {name}/{sheet['sheet_id']}: "
+                                           "missing/duplicate/unexpected source dimension IDs")
+                for identity, measured in actual.items():
+                    if identity in expected and not _near(measured, expected[identity]):
+                        graphics_errors.append(f"CAD_DIMENSION_GRAPHICS: {name}/{sheet['sheet_id']}/{identity}: "
+                                               f"projected {measured} mm differs from source {expected[identity]} mm")
+        except (ezdxf.DXFError, KeyError, IndexError, StopIteration, TypeError, ValueError, UnicodeDecodeError) as exc:
+            graphics_errors = [f"CAD_DIMENSION_GRAPHICS: {name}: unable to read delivered DXF: {exc}"]
+        checks.append({"check": "dimension_cached_numerical_ink", "file": name,
+                       "pass": not graphics_errors, "errors": graphics_errors})
+        errors.extend(graphics_errors)
 
     for floor in manifest.get("floors", []):
         status = floor.get("source_status", "")
@@ -1570,24 +1607,25 @@ def _check_sheet_scorecard_proof(
     if not count_ok:
         errors.append("Drawing sheet scorecard count does not match manifest")
 
-    local_pass = embedded.get("local_verdict") == "PASS"
+    local_pass = recomputed.get("local_verdict") == "PASS"
     checks.append(
         {
             "check": "drawing_sheet_scorecard_local_contract",
             "pass": local_pass,
             "failed_sheets": [
                 scorecard.get("layout_name")
-                for scorecard in embedded.get("scorecards", [])
+                for scorecard in recomputed.get("scorecards", [])
                 if scorecard.get("local_verdict") != "PASS"
             ],
+            "failed_sheet_details": recomputed.get("failure_details", []),
         }
     )
     if auxiliary_sheet_count > 0 and not local_pass:
         errors.extend(
             str(message)
-            for message in embedded.get("errors", [])
+            for message in recomputed.get("errors", [])
         )
-        if not embedded.get("errors"):
+        if not recomputed.get("errors"):
             errors.append("Drawing sheet scorecard local contract did not pass")
     return checks, errors
 
@@ -1712,6 +1750,38 @@ def _check_drawing_set_proofs(
             errors.append("Drawing set validation proof differs from model payload")
         if source_map is not None and model.get("source_map") != source_map:
             errors.append("Drawing set source map proof differs from model payload")
+        composition = model.get("composition") or {}
+        shafts = composition.get("stair_shafts") or ([composition["stair_shaft"]] if composition.get("stair_shaft") else [])
+        if any((shaft.get("properties") or {}).get("stair_geometry") is not None for shaft in shafts):
+            import ezdxf
+
+            stair_errors = []
+            try:
+                for floor in manifest.get("floors", []):
+                    document = ezdxf.read(StringIO(bundle[floor["dxf_file"]].decode("utf-8", errors="strict")))
+                    stair_errors.extend(check_stair_plan_ink(
+                        document, shafts, floor_number=int(floor["floor_number"]),
+                        scale=float(floor["drawing_scale"].split(":")[1]),
+                    ))
+                registry = manifest.get("cad_package_contract") or {}
+                rotation = float((registry.get("coordinate_system") or {}).get("building_rotation_deg", 0))
+                for discipline in registry.get("discipline_files", []):
+                    document = ezdxf.read(StringIO(bundle[discipline["file_name"]].decode("utf-8", errors="strict")))
+                    for sheet in discipline.get("sheets", []):
+                        if sheet.get("model_kind") not in {"floor_plan", "power_plan", "sanitary_plan"}:
+                            continue
+                        stair_errors.extend(check_stair_plan_ink(
+                            document, shafts, floor_number=int(sheet["floor_number"]),
+                            scale=float(sheet["viewport_scale"].split(":")[1]),
+                            sheet_id=sheet["sheet_id"], rotation_deg=rotation,
+                            translation=tuple(sheet["presentation_bay_translation_mm"]),
+                            active_layers=set(sheet["active_layers"]),
+                        ))
+            except (ezdxf.DXFError, KeyError, TypeError, ValueError, UnicodeDecodeError) as exc:
+                stair_errors.append(f"CAD_STAIR_PLAN: unable to verify delivered geometry: {exc}")
+            checks.append({"check": "stair_visible_source_parity", "pass": not stair_errors,
+                           "errors": stair_errors})
+            errors.extend(stair_errors)
 
     if validation is not None:
         status = validation.get("status")
@@ -1739,4 +1809,65 @@ def _check_drawing_set_proofs(
         )
         if not count_ok:
             errors.append("Drawing set source map is incomplete")
+        target_errors = _drawing_source_target_errors(model, entries)
+        checks.append({"check": "drawing_set_source_map_targets", "pass": not target_errors,
+                       "errors": target_errors})
+        errors.extend(target_errors)
     return checks, errors
+
+
+def _drawing_source_target_errors(model: dict | None, entries: object) -> list[str]:
+    """Independently bind delivered map paths to delivered instance IDs."""
+    composition = model.get("composition") if isinstance(model, dict) else None
+    if not isinstance(composition, dict) or not isinstance(entries, list):
+        return ["Drawing set source map targets require a model and entry list"]
+    expected: dict[str, tuple[str, str]] = {}
+
+    def add_rows(prefix: str, rows: object, kind: str, id_keys: tuple[str, ...], fallback: str = "") -> None:
+        if not isinstance(rows, list):
+            raise ValueError(f"{prefix} must be a list")
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise ValueError(f"{prefix}[{index}] must be a mapping")
+            identity = next((str(row[key]) for key in id_keys if row.get(key)), "")
+            if not identity:
+                identity = f"{fallback or kind}-{index + 1}"
+            expected[f"{prefix}[{index}]"] = (kind, identity)
+
+    try:
+        floors = composition.get("floors", [])
+        if not isinstance(floors, list):
+            raise ValueError("floors must be a list")
+        for index, floor in enumerate(floors):
+            if not isinstance(floor, dict):
+                raise ValueError(f"floors[{index}] must be a mapping")
+            prefix = f"dxf_composition.floors[{index}]"
+            expected[prefix] = ("floor", str(floor.get("floor_id") or ""))
+            for collection, kind in (("rooms", "room"), ("wall_segments", "wall"), ("openings", "opening")):
+                add_rows(f"{prefix}.{collection}", floor.get(collection, []), kind, ("id",),
+                         f"floor-{floor.get('floor_number')}-{kind}")
+        for collection, kind, keys in (
+            ("devices", "electrical_device", ("id", "route_id")),
+            ("fixtures", "sanitary_fixture", ("fixture_id", "route_id")),
+            ("routes", "sanitary_route", ("source_route_id", "route_id")),
+            ("stair_shafts", "stair_shaft", ("id", "route_id")),
+            ("section_lines", "section_line", ("section_id",)),
+        ):
+            add_rows(f"dxf_composition.{collection}", composition.get(collection, []), kind, keys)
+    except (TypeError, ValueError) as exc:
+        return [f"Drawing set source map target inventory invalid: {exc}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            errors.append(f"Drawing set source map target entry {index} is not a mapping")
+            continue
+        path = str(entry.get("source_path") or "")
+        actual = (str(entry.get("entity_type") or ""), str(entry.get("entity_id") or ""))
+        if path in seen or expected.get(path) != actual:
+            errors.append(f"Drawing set source map target {path}: expected {expected.get(path)}, got {actual}"
+                          + (" (duplicate path)" if path in seen else ""))
+        seen.add(path)
+    for path in sorted(expected.keys() - seen):
+        errors.append(f"Drawing set source map target missing: {path} / {expected[path]}")
+    return errors

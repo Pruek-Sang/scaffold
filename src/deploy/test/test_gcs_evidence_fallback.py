@@ -1,10 +1,13 @@
-"""Tests for the GitHub-artifact-only GCS evidence fallback transport."""
+"""Tests for bounded GCS-primary CD evidence and legacy stored schema compatibility."""
 
 from __future__ import annotations
 
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -64,8 +67,71 @@ def test_cd_evidence_budget_covers_all_upload_producers() -> None:
         for job in jobs.values()
         for step in job.get("steps", [])
     )
-    assert upload_count == len(job_steps)
+    assert upload_count == 0, "CD evidence must not duplicate payloads in Actions storage"
     assert sum(caps) == 200 * 1024 * 1024
+    for job_name, (_, route_id) in job_steps.items():
+        steps = {step.get("id"): step for step in jobs[job_name]["steps"]}
+        assert "upload-outcome" not in steps[route_id]["with"]
+        assert not steps[route_id].get("continue-on-error", False)
+        early = steps["reserve-evidence-budget"]
+        assert early["uses"] == "./.github/actions/reserve-evidence-budget"
+        for field in ("reservation-prefix", "reservation-id", "max-run-bytes", "monthly-reservation-bytes"):
+            assert early["with"][field] == steps[route_id]["with"][field]
+        assert steps[route_id]["with"]["budget-outcome"] == "${{ steps.reserve-evidence-budget.outcome }}"
+        ordered = jobs[job_name]["steps"]
+        early_index = ordered.index(early)
+        expensive_names = ("Live file-open artifact proof", "Download deployed file-open evidence",
+                           "Setup Node.js for live E2E", "Install frontend dependencies")
+        matching = [index for index, step in enumerate(ordered) if step.get("name") in expensive_names]
+        assert matching and early_index < min(matching), job_name
+        if job_name == "post-deploy-live-file-open":
+            assert early["with"]["python-version"] == "3.12", "Keep file-open parser runtime unchanged"
+    consumers = [step for job in jobs.values() for step in job.get("steps", [])
+                 if step.get("uses") == "./.github/actions/download-evidence-fallback"]
+    assert len(consumers) == 5  # Native source plus four final aggregator inputs.
+    for step in consumers:
+        assert "needs." in step["with"]["transport"]
+        assert "needs." in step["with"]["object-prefix"]
+
+
+@pytest.mark.parametrize("enabled,preflight,budget,success", [
+    ("true", "success", "success", True), ("false", "success", "success", False),
+    ("true", "failure", "success", False), ("true", "skipped", "success", False),
+    ("true", "cancelled", "success", False), ("", "success", "success", False),
+    ("true", "success", "failure", False), ("true", "success", "skipped", False),
+    ("true", "success", "cancelled", False),
+])
+def test_primary_route_runs_real_shell_and_fails_closed(tmp_path, enabled, preflight, budget, success):
+    root = Path(__file__).parents[3]
+    action = yaml.safe_load((root / ".github/actions/upload-evidence-fallback/action.yml").read_text())
+    route = next(step for step in action["runs"]["steps"] if step.get("id") == "route")
+    bash = shutil.which("bash")
+    git_bash = Path("C:/Program Files/Git/bin/bash.exe")
+    if os.name == "nt" and git_bash.exists():
+        bash = str(git_bash)
+    assert bash, "Bash is required to execute the actual composite routing contract"
+    output = tmp_path / "route-output.txt"
+    env = {**os.environ, "ENABLED": enabled, "PREFLIGHT_OUTCOME": preflight,
+           "BUDGET_OUTCOME": budget,
+           "OBJECT_PREFIX": "proof/sha/run/attempt/job", "GITHUB_OUTPUT": output.as_posix()}
+    result = subprocess.run([bash, "-c", route["run"]], env=env, capture_output=True, text=True)
+    assert (result.returncode == 0) is success, result.stdout + result.stderr
+    if success:
+        assert output.read_text().splitlines() == [
+            "transport=gcs", "object_prefix=proof/sha/run/attempt/job"]
+    else:
+        assert "::error::" in result.stdout
+        assert not output.exists(), "Failed preflight/disabled GCS must publish no usable route"
+
+
+def test_primary_consumer_has_no_actions_storage_backdoor():
+    root = Path(__file__).parents[3]
+    action = yaml.safe_load((root / ".github/actions/download-evidence-fallback/action.yml").read_text())
+    steps = action["runs"]["steps"]
+    assert not any(step.get("uses", "").startswith("actions/download-artifact") for step in steps)
+    rejection = next(step for step in steps if step["name"] == "Reject an unknown evidence transport")
+    assert rejection["if"] == "inputs.transport != 'gcs'"
+    assert "exit 1" in rejection["run"]
 
 
 def _source(root: Path, *, suffix: str = "") -> Path:
@@ -327,3 +393,125 @@ def test_monthly_reservation_rejects_a_second_run_over_budget(tmp_path: Path) ->
             monthly_limit_bytes=500,
             month="2026-09",
         )
+
+
+@pytest.mark.parametrize("mutation", [
+    "negative", "boolean", "fractional", "string", "wrong_total", "over_cap",
+    "changed_limit", "missing_total", "not_mapping", "bad_json", "bad_key",
+])
+def test_corrupt_budget_ledger_fails_without_writing_or_reusing_retry(tmp_path, mutation):
+    store = transport.LocalObjectStore(tmp_path / "store")
+    key = "ledger/reservations/2026-10.json"
+    state = {"schema": transport.SCHEMA_VERSION, "month": "2026-10",
+             "monthly_limit_bytes": 100, "reserved_bytes": 90,
+             "reservations": {"prior": 90}}
+    if mutation in {"negative", "boolean", "fractional", "string"}:
+        state["reservations"]["prior"] = {
+            "negative": -90, "boolean": True, "fractional": 90.5, "string": "90"}[mutation]
+        state["reserved_bytes"] = state["reservations"]["prior"]
+    elif mutation == "wrong_total":
+        state["reserved_bytes"] = 0
+    elif mutation == "over_cap":
+        state["reservations"]["prior"] = state["reserved_bytes"] = 110
+    elif mutation == "changed_limit":
+        state["monthly_limit_bytes"] = 200
+    elif mutation == "missing_total":
+        del state["reserved_bytes"]
+    elif mutation == "bad_key":
+        state["reservations"] = {"": 90}
+    payload = (b"[]" if mutation == "not_mapping" else b"{" if mutation == "bad_json"
+               else json.dumps(state).encode())
+    store.write(key, payload)
+    before = store.read(key)
+    for reservation_id, size in (("next", 20), ("prior", 90)):
+        with pytest.raises(transport.EvidenceTransportError):
+            transport.reserve_budget(store, reservation_prefix="ledger", reservation_id=reservation_id,
+                                     required_bytes=size, monthly_limit_bytes=100, month="2026-10")
+        assert store.read(key) == before, "Corrupt ledger must not be repaired/reset silently"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("required_bytes", True), ("required_bytes", 1.5), ("required_bytes", -1),
+    ("monthly_limit_bytes", False), ("monthly_limit_bytes", 100.5),
+    ("reservation_id", ""), ("reservation_id", "../other"),
+    ("month", "2026-1"), ("month", "../../other"),
+])
+def test_bad_reservation_request_is_rejected_before_store_access(field, value):
+    class NoAccessStore:
+        def read(self, _key):
+            raise AssertionError("Invalid request must not read cloud objects")
+
+        def write(self, *_args, **_kwargs):
+            raise AssertionError("Invalid request must not write cloud objects")
+
+    arguments = dict(reservation_prefix="ledger", reservation_id="job", required_bytes=20,
+                     monthly_limit_bytes=100, month="2026-10")
+    arguments[field] = value
+    with pytest.raises(transport.EvidenceTransportError):
+        transport.reserve_budget(NoAccessStore(), **arguments)
+
+
+def test_budget_conflict_rereads_competing_reservation_before_acceptance(tmp_path):
+    local = transport.LocalObjectStore(tmp_path / "store")
+    key = "ledger/reservations/2026-10.json"
+
+    class CompetingStore:
+        injected = False
+
+        def read(self, name):
+            return local.read(name)
+
+        def write(self, name, payload, *, if_generation_match=None):
+            if not self.injected:
+                self.injected = True
+                competing = {"schema": transport.SCHEMA_VERSION, "month": "2026-10",
+                             "monthly_limit_bytes": 100, "reserved_bytes": 60,
+                             "reservations": {"other-job": 60}}
+                local.write(name, json.dumps(competing).encode(), if_generation_match=0)
+                raise transport.GenerationMismatch("Another job won the CAS")
+            return local.write(name, payload, if_generation_match=if_generation_match)
+
+    with pytest.raises(transport.EvidenceTransportError, match="monthly cap"):
+        transport.reserve_budget(CompetingStore(), reservation_prefix="ledger",
+                                 reservation_id="this-job", required_bytes=70,
+                                 monthly_limit_bytes=100, month="2026-10")
+    state = json.loads(local.read(key).payload)
+    assert state["reservations"] == {"other-job": 60}
+    assert state["reserved_bytes"] == 60
+
+
+def test_pending_budget_blocks_other_jobs_then_settles_without_double_count(tmp_path):
+    store = transport.LocalObjectStore(tmp_path / "store")
+    args = dict(reservation_prefix="ledger", monthly_limit_bytes=100, month="2026-10")
+    first = transport.reserve_budget(store, reservation_id="job", required_bytes=80, phase="pending", **args)
+    assert first["reserved_bytes"] == 80
+    with pytest.raises(transport.EvidenceTransportError, match="monthly cap"):
+        transport.reserve_budget(store, reservation_id="other", required_bytes=30, phase="pending", **args)
+    settled = transport.reserve_budget(store, reservation_id="job", required_bytes=20, phase="settle", **args)
+    assert settled["reserved_bytes"] == 20 and settled["pending_reservations"] == []
+    retry = transport.reserve_budget(store, reservation_id="job", required_bytes=20, phase="settle", **args)
+    assert retry == settled
+    with pytest.raises(transport.EvidenceTransportError, match="different size"):
+        transport.reserve_budget(store, reservation_id="job", required_bytes=10, phase="settle", **args)
+    with pytest.raises(transport.EvidenceTransportError, match="no early"):
+        transport.reserve_budget(store, reservation_id="absent", required_bytes=10, phase="settle", **args)
+
+
+def test_upload_requires_real_pending_reservation_and_ceiling(tmp_path):
+    source = _source(tmp_path)
+    store = transport.LocalObjectStore(tmp_path / "store")
+    args = dict(source=source, object_prefix="proof/run/job", reservation_prefix="ledger",
+                reservation_id="job", max_run_bytes=1000, monthly_limit_bytes=1000,
+                month="2026-10", require_preflight=True)
+    with pytest.raises(transport.EvidenceTransportError, match="no early"):
+        transport.upload_evidence(store, **args)
+    with pytest.raises(transport.ObjectNotFound):
+        store.read("proof/run/job/evidence.zip")
+    assert transport.main(["--local-root", str(tmp_path / "store"), "reserve",
+                           "--reservation-prefix", "ledger", "--reservation-id", "job",
+                           "--max-run-bytes", "1000", "--monthly-reservation-bytes", "1000",
+                           "--month", "2026-10"]) == 0
+    report = transport.upload_evidence(store, **args)
+    state = json.loads(store.read("ledger/reservations/2026-10.json").payload)
+    assert state["reserved_bytes"] == report["archive_size_bytes"] < 1000
+    assert state["pending_reservations"] == []

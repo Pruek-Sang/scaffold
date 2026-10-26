@@ -16,6 +16,7 @@ from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CANONICAL_LAYER_BY_NAME,
 )
+from app.services.generators.electrical_model_proof import check_electrical_topology_proof
 
 SEMANTIC_CATEGORY_WEIGHTS = {
     "source_traceability": 25,
@@ -29,6 +30,15 @@ LOCAL_CATEGORY_WEIGHTS = SEMANTIC_CATEGORY_WEIGHTS
 LOCAL_WEIGHT = SEMANTIC_WEIGHT
 MINIMUM_SCORE = 80.0
 MINIMUM_CATEGORY_PERCENT = 80.0
+
+_RESOLVED_SHEET_SOURCE_STATUSES = frozenset({
+    "verified", "engineer_verified", "preliminary", "derived_preliminary",
+    "profile_default", "calculated", "user_provided", "explicit_design_input",
+})
+_RESOLVED_ENTITY_SOURCE_STATUSES = _RESOLVED_SHEET_SOURCE_STATUSES | frozenset({
+    "brief_derived", "calculated_from_room_boundaries", "calculated_from_device_placements",
+    "calculated_from_roof_boundary", "derived_from_roof_drainage", "calculated_from_site_boundary",
+})
 
 _LINEAGE_PREFIXES = (
     "room_id=",
@@ -187,6 +197,7 @@ def _earned_points(criterion: dict[str, object]) -> int:
 def _score_sheet(
     document: ezdxf.document.Drawing,
     summary: dict[str, Any],
+    electrical_topology: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     layout_name = str(summary.get("layout_name") or "")
     model_kind = str(summary.get("model_kind") or "")
@@ -215,9 +226,18 @@ def _score_sheet(
         any(value.startswith(_LINEAGE_PREFIXES) for value in values)
         for values in entity_values
     )
-    missing_data_markers = sorted(
-        marker for marker in markers if marker.endswith("NEEDS_DATA")
-    )
+    missing_data_markers = sorted(marker for marker in markers
+        if marker.endswith(("NEEDS_DATA", "_GAP", "_NEEDS_ENGINEER_INPUT")))
+    raw_status = summary.get("source_status")
+    source_status = raw_status.strip().casefold() if isinstance(raw_status, str) else ""
+    source_status_resolved = source_status in _RESOLVED_SHEET_SOURCE_STATUSES
+    unresolved_entities = [
+        {"handle": str(entity.dxf.handle), "marker": _marker(values),
+         "source_status": value.split("=", 1)[1]}
+        for entity, values in zip(entities, entity_values)
+        for value in values if value.startswith("source_status=")
+        and value.split("=", 1)[1].strip().casefold() not in _RESOLVED_ENTITY_SOURCE_STATUSES
+    ]
 
     criteria: list[dict[str, object]] = [
         _criterion(
@@ -254,15 +274,21 @@ def _score_sheet(
             "no_unresolved_source_markers",
             "source_traceability",
             5,
-            summary.get("source_status") != "needs_data" and not missing_data_markers,
+            source_status_resolved and not missing_data_markers and not unresolved_entities,
             {
                 "source_status": summary.get("source_status"),
                 "missing_data_markers": missing_data_markers,
+                "unresolved_entities": unresolved_entities,
             },
         ),
     ]
 
     engineering_contract = _ENGINEERING_MARKERS.get(model_kind, ())
+    electrical_failures: list[str] = []
+    if model_kind == "electrical_single_line_diagram":
+        engineering_contract, electrical_failures = _electrical_sheet_contract(
+            entities, electrical_topology,
+        )
     for name, required_markers in engineering_contract:
         marker_pass = required_markers <= markers
         if model_kind == "sanitary_riser_diagram" and name == "diameter_annotation":
@@ -381,9 +407,26 @@ def _score_sheet(
 
     earned_total = sum(_earned_points(item) for item in criteria)
     normalized_score = round((earned_total / SEMANTIC_WEIGHT) * 100.0, 2)
-    hard_failures = []
+    hard_failures = list(electrical_failures)
+    # Source gaps are not drafting deductions: unrelated points cannot resolve
+    # them, even when the manifest claims a different status than the DXF.
+    if not source_status_resolved:
+        hard_failures.append(f"unresolved_source_status:{source_status or '<missing>'}")
     if missing_data_markers:
         hard_failures.append("unresolved_source_markers")
+    if unresolved_entities:
+        hard_failures.append("unresolved_entity_source_status")
+    # Other marker groups contain source-dependent parts (e.g. openings on a
+    # blank facade or hip lines on a mono roof). Their inventory is checked by
+    # the discipline truth gate; do not invent parts to satisfy marker presence.
+    required_geometry = {
+        "building_elevation": {"roof_profile"},
+        "site_plan": {"building_footprint", "utility_and_access"},
+    }.get(model_kind, set())
+    hard_failures.extend(
+        f"missing_required_geometry:{item['name']}" for item in criteria
+        if item["name"] in required_geometry and not item["pass"]
+    )
     if not engineering_contract:
         hard_failures.append(f"unsupported_model_kind:{model_kind or '<empty>'}")
     local_pass = (
@@ -412,6 +455,97 @@ def _score_sheet(
     }
 
 
+def _electrical_sheet_contract(
+    entities: list[Any],
+    topology: dict[str, Any] | None,
+) -> tuple[tuple[tuple[str, frozenset[str]], ...], list[str]]:
+    """Condition service symbols on validated source intent, never on output presence."""
+    base = _ENGINEERING_MARKERS["electrical_single_line_diagram"]
+    if topology is None:
+        return base, ["electrical_topology_proof_unavailable"]
+    service = topology.get("service_equipment")
+    if not isinstance(service, dict):
+        return base, ["electrical_service_contract_missing"]
+    optional = {
+        "metering_type": ("direct", "ct"),
+        "incoming_fuse_required": (False, True),
+        "phase_indicator_required": (False, True),
+    }
+    failures: list[str] = []
+    for name, choices in optional.items():
+        entry = service.get(name)
+        ref = entry.get("source_ref") if isinstance(entry, dict) else None
+        value = entry.get("value") if isinstance(entry, dict) else None
+        valid_type = isinstance(value, str) if name == "metering_type" else type(value) is bool
+        if (not valid_type or value not in choices or not isinstance(ref, dict)
+                or not ref.get("source_path") or not entry.get("source_status")):
+            failures.append(f"electrical_service_intent_unresolved:{name}")
+    if failures:
+        return base, failures
+
+    # The frozen source may remain incomplete even if exported status tags are
+    # changed to verified. Resolve fields from the hash-checked topology proof.
+    for group, names in (
+        ("service_equipment", ("metering_type", "incoming_fuse_required",
+                               "phase_indicator_required", "main_breaker_type", "main_breaker_poles")),
+        ("panel_basis", ("bus_rating_a", "usable_ways", "module_capacity", "main_ic_ka",
+                         "upstream_panel", "panel_location", "panel_mounting")),
+    ):
+        fields = topology.get(group)
+        for name in names:
+            entry = fields.get(name) if isinstance(fields, dict) else None
+            status = entry.get("source_status") if isinstance(entry, dict) else None
+            if (not isinstance(entry, dict) or entry.get("value") is None
+                    or not isinstance(status, str) or status not in _RESOLVED_SHEET_SOURCE_STATUSES):
+                failures.append(f"electrical_source_unresolved:{group}.{name}")
+    panel_layout = topology.get("panel_layout")
+    if (not isinstance(panel_layout, dict)
+            or not isinstance(panel_layout.get("source_status"), str)
+            or panel_layout.get("source_status") not in _RESOLVED_SHEET_SOURCE_STATUSES
+            or not panel_layout.get("ways") or panel_layout.get("unplaced_circuit_ids")):
+        failures.append("electrical_source_unresolved:panel_layout")
+
+    required_service = {"E_SLD_UTILITY_SUPPLY", "E_SLD_ENERGY_METER"}
+    required_protection = {"E_SLD_MAIN_BREAKER"}
+    inventory = {
+        str(row.get("device_id") or ""): str(row.get("semantic_type") or "")
+        for row in topology["devices"] if isinstance(row, dict)
+    }
+    for name, expected_value, device_id, semantic_type, marker, group in (
+        ("metering_type", "ct", "CT", "current_transformer", "E_SLD_CURRENT_TRANSFORMER", required_protection),
+        ("incoming_fuse_required", True, "INCOMING-FUSE", "fuse", "E_SLD_FUSE", required_service),
+        ("phase_indicator_required", True, "PHASE-INDICATOR", "phase_indicator", "E_SLD_PHASE_INDICATOR", required_protection),
+    ):
+        required = service[name]["value"] == expected_value
+        if required:
+            group.add(marker)
+        if (required and inventory.get(device_id) != semantic_type) or (not required and device_id in inventory):
+            failures.append(f"electrical_service_inventory_conflict:{name}")
+
+    actual: dict[str, str] = {}
+    duplicates = False
+    source_hash_matches = True
+    for entity in entities:
+        if entity.dxftype() != "INSERT":
+            continue
+        values = dict(value.split("=", 1) for value in _xdata_values(entity) if "=" in value)
+        device_id = values.get("topology_device_id")
+        if not device_id:
+            continue
+        duplicates = duplicates or device_id in actual
+        actual[device_id] = values.get("semantic_type", "")
+        source_hash_matches = source_hash_matches and values.get("source_model_hash") == topology["model_hash"]
+    if actual != inventory or duplicates:
+        failures.append("electrical_device_inventory_mismatch")
+    if not source_hash_matches:
+        failures.append("electrical_device_source_hash_mismatch")
+    return (
+        (("service_chain", frozenset(required_service)),
+         ("metering_and_main_protection", frozenset(required_protection)), *base[2:]),
+        failures,
+    )
+
+
 def build_auxiliary_sheet_scorecards(
     manifest: dict[str, Any],
     bundle: dict[str, bytes],
@@ -419,7 +553,7 @@ def build_auxiliary_sheet_scorecards(
     """Recompute scorecards solely from manifest entries and delivered DXFs."""
 
     scorecards: list[dict[str, Any]] = []
-    errors: list[str] = []
+    topology, _proof_checks, errors = check_electrical_topology_proof(manifest, bundle)
     for floor in manifest.get("floors", []):
         if not isinstance(floor, dict):
             continue
@@ -434,7 +568,7 @@ def build_auxiliary_sheet_scorecards(
             continue
         for summary in floor.get("auxiliary_sheets", []):
             if isinstance(summary, dict):
-                score = _score_sheet(document, summary)
+                score = _score_sheet(document, summary, topology)
                 score["dxf_file"] = dxf_path
                 scorecards.append(score)
 
@@ -469,6 +603,12 @@ def build_auxiliary_sheet_scorecards(
         },
         "sheet_count": len(scorecards),
         "scorecards": scorecards,
+        "failure_details": [
+            {"layout_name": row["layout_name"], "dxf_file": row["dxf_file"],
+             "source_status": row["source_status"], "hard_failures": row["hard_failures"],
+             "failed_criteria": [criterion for criterion in row["criteria"] if not criterion["pass"]]}
+            for row in scorecards if row["local_verdict"] != "PASS"
+        ],
         "errors": errors,
         "semantic_presence_verdict": local_verdict,
         "local_verdict": local_verdict,

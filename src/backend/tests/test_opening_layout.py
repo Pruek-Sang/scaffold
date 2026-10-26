@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
 
 import pytest
 
@@ -182,3 +183,125 @@ def test_entry_door_and_window_do_not_overlap_on_same_wall() -> None:
         ):
             assert interval[1] <= existing_start or interval[0] >= existing_end
         by_wall[opening.wall_order].append(interval)
+
+
+def test_derived_joinery_is_source_owned_versioned_and_does_not_resize_openings() -> None:
+    from app.services.calculators.opening_layout import validate_opening_assembly
+
+    rooms = [_room("Living", "living_room", 0, 0, 4, 4),
+             _room("Bathroom", "bathroom", 4.2, 0, 2, 4)]
+    first = derive_preliminary_openings(rooms)
+    assert first == derive_preliminary_openings(rooms)
+    for opening in first:
+        assembly = opening.assembly_profile
+        assert assembly is not None
+        payload = assembly.as_dict()
+        assert payload["source_status"] == "derived_preliminary"
+        assert payload["units"] == "mm"
+        assert len(payload["checksum"]) == 64
+        assert validate_opening_assembly(payload, opening.opening_type) == payload
+        assert opening.width_m > 0 and opening.height_m > 0
+        assert "width_mm" not in payload and "height_mm" not in payload
+        assert payload["panel_count"] == (2 if opening.opening_type == "window" else 1)
+
+
+@pytest.mark.parametrize("field,value", [("panel_count", True), ("panel_count", 0),
+    ("frame_face_mm", -10), ("frame_face_mm", float("nan")),
+    ("checksum", "0" * 64), ("opening_type", "door")])
+def test_opening_assembly_rejects_invalid_or_changed_source(field, value) -> None:
+    from app.services.calculators.opening_layout import validate_opening_assembly
+
+    opening = derive_preliminary_openings([_room("Bed", "bedroom", 0, 0, 4, 4)])[0]
+    payload = opening.assembly_profile.as_dict()
+    payload[field] = value
+    with pytest.raises(ValueError):
+        validate_opening_assembly(payload, "window")
+
+
+@pytest.mark.parametrize("field,value", [("frame_depth_mm", 0), ("sash_depth_mm", 120),
+    ("infill_depth_mm", 80), ("infill_depth_mm", True), ("center_offset_mm", float("nan")),
+    ("frame_depth_mm", float("inf")), ("checksum", "0"*64), ("units", "m"),
+    ("opening_type", "door"), ("source_rule", ""), ("source_status", "renderer_default")])
+def test_opening_section_assembly_rejects_invalid_or_forged_physical_intent(field, value):
+    from app.services.calculators.opening_layout import (
+        OpeningSectionAssemblyProfile, validate_opening_section_assembly,
+    )
+
+    profile = OpeningSectionAssemblyProfile("owned-window-depth", "window", 100, 60, 4, -10,
+        "explicit_design_input", "local-owned-input").as_dict()
+    assert validate_opening_section_assembly(profile, "window") == profile
+    changed = dict(profile, **{field: value})
+    with pytest.raises(ValueError):
+        validate_opening_section_assembly(changed, "window")
+
+
+def _owned_selections():
+    from app.services.calculators.opening_layout import (
+        OpeningAssemblyProfile, OpeningSectionAssemblyProfile,
+    )
+    return {
+        "window": {
+            "face": OpeningAssemblyProfile("owned-window-face", "window", 32, 18, 36, 2,
+                True, source_status="explicit_design_input", source_rule="test.owned_selection/1").as_dict(),
+            "section": OpeningSectionAssemblyProfile("owned-window-depth", "window", 88, 38, 6, 7,
+                "explicit_design_input", "test.owned_selection/1").as_dict(),
+        },
+    }
+
+
+def test_owned_assembly_selection_reaches_topology_without_changing_apertures():
+    rooms = [_room("Living", "living_room", 0, 0, 4, 4),
+             _room("Bathroom", "bathroom", 4.2, 0, 2, 2.5)]
+    selections = _owned_selections()
+    before = deepcopy(selections)
+    legacy = derive_preliminary_openings(rooms)
+    selected = derive_preliminary_openings(rooms, assembly_selections=selections)
+    assert selections == before
+    assert len(selected) == len(legacy)
+    for old, new in zip(legacy, selected, strict=True):
+        assert (new.room_id, new.wall_order, new.width_m, new.height_m,
+                new.sill_height_m, new.position_along_wall_m, new.swing_side,
+                new.connects_to_room_id) == (
+                    old.room_id, old.wall_order, old.width_m, old.height_m,
+                    old.sill_height_m, old.position_along_wall_m, old.swing_side,
+                    old.connects_to_room_id)
+        if new.opening_type == "window":
+            assert new.assembly_profile.as_dict() == selections["window"]["face"]
+            assert new.section_assembly_profile.as_dict() == selections["window"]["section"]
+        else:
+            assert new.assembly_profile == old.assembly_profile
+            assert new.section_assembly_profile is None
+    again = derive_preliminary_openings(rooms, assembly_selections=deepcopy(selections))
+    assert selected == again
+    assert all(opening.section_assembly_profile is None for opening in legacy)
+
+
+@pytest.mark.parametrize("corruption", ["unknown_type", "unknown_field", "wrong_type",
+    "bad_checksum", "missing_face", "oversized_face"])
+def test_bad_owned_assembly_selection_fails_before_topology_output(corruption):
+    selections = _owned_selections()
+    if corruption == "unknown_type":
+        selections["awning"] = selections.pop("window")
+    elif corruption == "unknown_field":
+        selections["window"]["frame_depth_mm"] = 10
+    elif corruption == "wrong_type":
+        selections["door"] = selections.pop("window")
+    elif corruption == "bad_checksum":
+        selections["window"]["section"]["frame_depth_mm"] = 99
+    elif corruption == "missing_face":
+        selections["window"].pop("face")
+    else:
+        from app.services.calculators.opening_layout import OpeningAssemblyProfile
+        selections["window"]["face"] = OpeningAssemblyProfile(
+            "too-wide-frame", "window", 310, 20, 30, 2, True).as_dict()
+    with pytest.raises(ValueError, match="assembly|aperture"):
+        derive_preliminary_openings([_room("Bathroom", "bathroom", 0, 0, 2, 2.5)],
+                                   assembly_selections=selections)
+def test_opening_fit_cannot_use_reserved_gap_beyond_actual_room_contact():
+    from app.services.calculators.opening_layout import _fit_opening_position
+
+    position = _fit_opening_position(available_start=1., available_length=1., width=.7,
+        occupied=[(3., 4.)])
+    assert position is not None
+    assert 1.1-1e-9 <= position and position+.7 <= 1.9+1e-9, (
+        "DOOR_EXCEEDS_ACTUAL_CONTACT_BEFORE_DISTANT_RESERVED_SPAN", position)

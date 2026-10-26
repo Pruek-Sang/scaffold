@@ -7,12 +7,14 @@ to validate that downloaded artifacts contain discipline-specific content.
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from typing import Any
 
 import pypdf
 import openpyxl
 import ezdxf
+from app.services.generators.panel_workbook_registry import read_panel_registry
 
 # Re-use the registry-backed predicate from format_validators to keep things
 # consistent with the format gate, including the only allowed floor qualifier.
@@ -67,30 +69,21 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "xlsx",
         "required_sheet_header_rows": {
             "LOAD-SCHEDULE": {
-                "row": 7,
-                "alternatives": [
-                    [
-                        "Circuit", "DESCRIPTION", "NO POLE", "CURRENT (A)",
-                        "CB RATING (A) / AT", "CB TYPE", "IC >=", "WIRE SIZE",
-                        "WIRE TYPE", "CONDUIT SIZE", "CONDUIT TYPE",
-                        "CONNECTED LOAD IN VA",
-                    ],
-                    [
-                        "LOAD DESCRIPTION (ODD)", "BKR-ODD", "P-ODD", "CKT-ODD",
-                        "WIRE-ODD", "CONDUIT-ODD", "A-ODD", "A-EVEN", "B-ODD",
-                        "B-EVEN", "C-ODD", "C-EVEN", "WIRE-EVEN", "CONDUIT-EVEN",
-                        "CKT-EVEN", "P-EVEN", "BKR-EVEN", "LOAD DESCRIPTION (EVEN)",
-                    ],
-                ],
+                "presentation": True,
             },
             "PER-ROOM-LOAD": {
                 "row": 3,
                 "alternatives": [[
-                    "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
+                    "Circuit ID", "Floor", "Rooms", "Description", "Connected VA",
                     "Demand Factor", "Demand VA", "Phase", "Current A",
                     "Breaker Rating A", "Wire Size (mm²)", "Conduit Size (mm)",
                     "A Demand VA", "B Demand VA", "C Demand VA",
                     "Load Classification",
+                ], [
+                    "Circuit ID", "Floor", "Rooms", "Description", "Connected VA",
+                    "Demand Factor", "Demand VA", "Phase", "Current A",
+                    "Breaker Rating A", "Wire Size (mm²)", "Conduit Size (mm)",
+                    "L1 Demand VA", "Load Classification",
                 ]],
             },
             "DEMAND-CALC": {
@@ -116,7 +109,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
             },
         },
         "required_sheet_units": {
-            "LOAD-SCHEDULE": ["VA", "mm\u00b2"],
+            "LOAD-SCHEDULE": ["VA"],
             "PER-ROOM-LOAD": ["VA", "mm\u00b2", "mm"],
             "DEMAND-CALC": ["VA"],
             "VD-DETAIL": ["m", "A", "mm2", "ohm/km", "%"],
@@ -321,6 +314,9 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
 
             if required_sheet_header_rows and ws.title in required_sheet_header_rows:
                 header_contract = required_sheet_header_rows[ws.title]
+                if header_contract.get("presentation"):
+                    validate_panel_presentation_structure(wb)
+                    continue
                 header_row = int(header_contract["row"])
                 actual_headers = [
                     " ".join(str(value or "").split()).casefold()
@@ -390,6 +386,54 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
             assert text_term in text, (
                 f"{doc_code} AutoLISP file missing required term '{text_term}'"
             )
+
+
+def panel_workbook_cells(workbook: Any, field: str, circuit_id: str = "") -> list[Any]:
+    """Actual cell values located by semantic IDs, not fixed legacy coordinates."""
+    registry = read_panel_registry(workbook)
+    return [workbook[page["sheet_name"]][record["address"]].value
+            for page in registry["pages"] for record in page["cells"]
+            if record["field"] == field and record["circuit_id"] == circuit_id]
+
+
+def validate_panel_presentation_structure(workbook: Any) -> None:
+    metadata = {row[0]: row[1] for row in workbook["metadata"].iter_rows(max_col=2, values_only=True) if row[0]}
+    assert metadata.get("panel_presentation"), "LOAD-SCHEDULE panel presentation registry missing"
+    registry = read_panel_registry(workbook)
+    assert registry["source_model_hash"] == metadata["panel_schedule_model_hash"], "Panel model hash differs"
+    expected_ids = json.loads(metadata["circuit_ids"])
+    source_layout = json.loads(metadata.get("panel_layout", "{}"))
+    logical_register = int(metadata["phase_count"]) == 3 and set(source_layout.get("circuit_slots", {})) != set(expected_ids)
+    assert expected_ids and len(set(expected_ids)) == len(expected_ids), "Panel must contain unique actual circuits"
+    assert registry["pages"] and registry["pages"][0]["sheet_name"] == "LOAD-SCHEDULE" and registry["pages"][0]["kind"] == "main", "Panel main page missing"
+    actual_ids = []
+    for page in registry["pages"]:
+        assert page["sheet_name"] in workbook.sheetnames, "Panel detail page missing"
+        sheet = workbook[page["sheet_name"]]
+        assert sheet.sheet_state == "visible", "Panel detail page hidden"
+        assert str(sheet.page_setup.paperSize) == str(sheet.PAPERSIZE_A3), "Panel sheet must be A3"
+        assert sheet.page_setup.scale == 100 and not sheet.sheet_properties.pageSetUpPr.fitToPage, "Panel print must not shrink"
+        headers = [" ".join(str(sheet[record["address"]].value or "").split()) for record in page["cells"]
+                   if record["field"] == "column_header"]
+        if page["kind"] == "main":
+            expected = (["CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "TYPE", "SIZE", "TYPE", "VA"]
+                        if int(metadata["phase_count"]) == 1 else
+                        ["CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "WAYS", "A VA", "B VA", "C VA"]
+                        if logical_register else
+                        ["DESCRIPTION", "BKR A", "P", "SLOT", "ODD", "EVEN", "ODD", "EVEN", "ODD", "EVEN", "SLOT", "P", "BKR A", "DESCRIPTION"])
+            assert headers == expected, "Panel invalid header row"
+        for record in page["cells"]:
+            if record["field"] == "protective_detail":
+                text = " ".join(str(sheet[record["address"]].value or "").split())
+                assert text.startswith(record["circuit_id"] + " - "), "Panel detail identity differs"
+                assert "mm²" in text and "conduit" in text, "Panel missing required units or cable detail"
+                actual_ids.append(record["circuit_id"])
+    assert sorted(actual_ids) == sorted(expected_ids), "Panel actual detail circuit inventory differs"
+    if int(metadata["phase_count"]) == 1 or logical_register:
+        main_ids = [record["circuit_id"] for page in registry["pages"] if page["kind"] == "main"
+                    for record in page["cells"] if record["field"] == "main_circuit_id"
+                    and workbook[page["sheet_name"]][record["address"]].value == record["circuit_id"]]
+        assert sorted(main_ids) == sorted(expected_ids), "Panel main circuit inventory missing despite details/totals"
 
 
 def _validate_single_dxf(dxf_bytes: bytes, doc_code: str, expectations: dict[str, Any]) -> None:

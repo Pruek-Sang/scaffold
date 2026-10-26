@@ -17,7 +17,6 @@ import math
 import os
 import re
 import tempfile
-import uuid
 import zipfile
 from typing import Any
 
@@ -37,19 +36,20 @@ from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.floor_plan_pdf_generator import (
     FloorPlanPDFGenerator,
 )
+from tests.helpers.declared_trace_sources import declared_trace_id, real_trace_export
 
 
 def _make_input() -> GeneratorInput:
     """Create a multi-floor GeneratorInput for D traceability tests."""
-    design_run_id = uuid.uuid4()
+    design_run_id = declared_trace_id("wave-d", "run")
     return GeneratorInput(
-        project_id=uuid.uuid4(),
-        spec_id=uuid.uuid4(),
+        project_id=declared_trace_id("wave-d", "project"),
+        spec_id=declared_trace_id("wave-d", "spec"),
         design_run_id=design_run_id,
         project_code="TEST-WAVE-D",
         project_name="Wave D Traceability Test",
         spec_version=2,
-        export_id=uuid.uuid4(),
+        export_id=declared_trace_id("wave-d", "export"),
         boq_items=[
             {
                 "discipline": "architecture",
@@ -72,17 +72,18 @@ def _make_input() -> GeneratorInput:
         ],
         calc_results={
             "architecture": {
-                "gfa_m2": 100.0,
+                "gfa_m2": 60.0,
                 "rooms": [
                     {"name": "Room A", "type": "bedroom", "area_m2": 20.0},
-                    {"name": "Room B", "type": "living", "area_m2": 25.0},
+                    {"name": "Room B", "type": "living", "area_m2": 20.0},
+                    {"name": "Room C", "type": "bedroom", "area_m2": 20.0},
                 ],
-                "floor_count": 1,
+                "floor_count": 2,
             },
         },
         spec_json={"lod_level": 300},
         dxf_composition=DXFCompositionInput(
-            building_id=uuid.uuid4(),
+            building_id=declared_trace_id("wave-d", "building"),
             profile="simple_house",
             floor_count=2,
             source_status="preliminary",
@@ -90,24 +91,24 @@ def _make_input() -> GeneratorInput:
             riser_zones=[],
             floors=[
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(),
+                    floor_id=declared_trace_id("wave-d", "floor:1"),
                     floor_number=1,
                     level_z_mm=0.0,
                     footprint=[],
                     rooms=[
-                        {"name": "Room A", "x": 0, "y": 0, "width_m": 5.0, "length_m": 4.0},
-                        {"name": "Room B", "x": 5.0, "y": 0, "width_m": 4.0, "length_m": 5.0},
+                        {"id": str(declared_trace_id("wave-d", "room:1:a")), "name": "Room A", "x": 0, "y": 0, "width_m": 5.0, "length_m": 4.0},
+                        {"id": str(declared_trace_id("wave-d", "room:1:b")), "name": "Room B", "x": 5.0, "y": 0, "width_m": 4.0, "length_m": 5.0},
                     ],
                     wall_segments=[],
                     openings=[],
                 ),
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(),
+                    floor_id=declared_trace_id("wave-d", "floor:2"),
                     floor_number=2,
                     level_z_mm=3000.0,
                     footprint=[],
                     rooms=[
-                        {"name": "Room C", "x": 0, "y": 0, "width_m": 5.0, "length_m": 4.0},
+                        {"id": str(declared_trace_id("wave-d", "room:2:c")), "name": "Room C", "x": 0, "y": 0, "width_m": 5.0, "length_m": 4.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -122,12 +123,11 @@ def _make_input() -> GeneratorInput:
 def _generate_zip() -> tuple[bytes, dict[str, Any]]:
     """Generate DXF ZIP and return (bytes, manifest dict)."""
     inp = _make_input()
-    gen = DXFGenerator()
-    result = asyncio.run(gen.generate(inp))
-    zf = zipfile.ZipFile(io.BytesIO(result.content))
+    content = real_trace_export(inp)
+    zf = zipfile.ZipFile(io.BytesIO(content))
     manifest = json.loads(zf.read("manifest.json"))
     zf.close()
-    return result.content, manifest
+    return content, manifest
 
 
 # ═══════════════════════════════════════════════════════════════════════

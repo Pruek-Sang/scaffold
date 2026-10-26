@@ -1,13 +1,13 @@
-name: Upload evidence with verified GCS fallback
-description: Keep GitHub Actions artifacts as the default and use WIF-backed GCS only after an upload failure.
+name: Upload evidence with verified GCS primary transport
+description: Commit evidence directly to private WIF-backed GCS; reject unavailable transport or failed preflight.
 inputs:
   artifact-name:
     required: true
   artifact-path:
     required: true
-  upload-outcome:
-    required: true
   preflight-outcome:
+    required: true
+  budget-outcome:
     required: true
   object-prefix:
     required: true
@@ -40,24 +40,19 @@ runs:
       env:
         ENABLED: ${{ inputs.enabled }}
         OBJECT_PREFIX: ${{ inputs.object-prefix }}
-        UPLOAD_OUTCOME: ${{ inputs.upload-outcome }}
         PREFLIGHT_OUTCOME: ${{ inputs.preflight-outcome }}
+        BUDGET_OUTCOME: ${{ inputs.budget-outcome }}
       run: |
+        if [ "$BUDGET_OUTCOME" != "success" ]; then
+          echo "::error::Early budget reservation failed; evidence transport is blocked."
+          exit 1
+        fi
         if [ "$PREFLIGHT_OUTCOME" != "success" ]; then
           echo "::error::Evidence size preflight did not pass (outcome=$PREFLIGHT_OUTCOME); no transport is allowed."
           exit 1
         fi
-        if [ "$UPLOAD_OUTCOME" = "success" ]; then
-          echo "transport=github" >> "$GITHUB_OUTPUT"
-          echo "object_prefix=" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        if [ "$UPLOAD_OUTCOME" != "failure" ]; then
-          echo "::error::GitHub artifact upload did not complete (outcome=$UPLOAD_OUTCOME); GCS fallback is only permitted after a real upload failure."
-          exit 1
-        fi
         if [ "$ENABLED" != "true" ]; then
-          echo "::error::GitHub artifact upload failed and GCS fallback is disabled."
+          echo "::error::GCS primary evidence transport is disabled; required proof cannot be discarded or routed to Actions storage."
           exit 1
         fi
         echo "transport=gcs" >> "$GITHUB_OUTPUT"
@@ -72,7 +67,7 @@ runs:
         SERVICE_ACCOUNT: ${{ inputs.service-account }}
       run: |
         if [ -z "$BUCKET" ] || [ -z "$WORKLOAD_IDENTITY_PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
-          echo "::error::GitHub artifact upload failed but the GCS fallback bucket or WIF configuration is incomplete."
+          echo "::error::GCS primary evidence bucket or WIF configuration is incomplete."
           exit 1
         fi
 
@@ -102,4 +97,5 @@ runs:
           --reservation-prefix "${{ inputs.reservation-prefix }}" \
           --reservation-id "${{ inputs.reservation-id }}" \
           --max-run-bytes "$MAX_RUN_BYTES" \
-          --monthly-reservation-bytes "$MONTHLY_RESERVATION_BYTES"
+          --monthly-reservation-bytes "$MONTHLY_RESERVATION_BYTES" \
+          --require-preflight

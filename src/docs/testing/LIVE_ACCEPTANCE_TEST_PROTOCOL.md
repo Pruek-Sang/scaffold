@@ -78,6 +78,32 @@ For each scenario:
 
 ## File-Open Proof
 
+### Phase28I Local Leader Banks (2026-10-15)
+
+Dimension numerals, scale notes and scale-bar labels remain protected from
+annotation lines and names. Verify cached numerical DIMENSION ink in model and
+paper coordinates at the actual viewport transform. The backend actual-DXF
+evaluator now emits CAD_LEADER_TEXT_CLEARANCE with sheet/source/handles/text
+bounds and physical paper clearance; deployed execution is still unproven.
+The shared check rejects actual text obstruction. Preserve readable nearby
+leaders in P/A; established power-specific1mm clearances still apply separately.
+Permit detached/separated groups. Readable existing top/bottom banks may stay
+unchanged; the staircase correction applies to crowded/ambiguous groups.
+
+Native/live acceptance must inspect actual name positions and leaders from the
+same downloaded CAD package, not only parser-open or parallel-line clearance.
+External names must visibly form a staircase near their source group, not an
+aligned column, tiny offsets, or unnecessarily remote viewport-edge rails.
+Retain ownership, scale, inventory and engineering-value checks. Perpendicular
+crossings alone are not a failure; shared/merged parallel legs remain a failure.
+Report sheet, source IDs, text bounds, paper measurements and matched native
+crop. Missing local-bank coverage is NEEDS_EVIDENCE, never inherited PASS.
+
+Current limitation: the new local actual-producer regressions expose this gap;
+the live/native independent bank evaluator and mutations still need implementation.
+Existing native workflow calls build_cad_rendered_drafting_evidence.py; its
+presence does not prove these additional bank checks have been wired or run.
+
 Documents and packages are not accepted by visible cards alone.
 
 | Type | Required proof |

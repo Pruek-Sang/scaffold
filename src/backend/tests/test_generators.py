@@ -74,7 +74,7 @@ from app.services.generators.autolisp_generator import (
     build_autolisp_rooms,
 )
 from tests.helpers.format_validators import validate_xlsx_format
-from tests.helpers.document_semantic_expectations import validate_document_semantics
+from tests.helpers.document_semantic_expectations import validate_document_semantics, panel_workbook_cells
 
 
 # Override global seed_roles fixture — generator tests are pure Python (no DB)
@@ -768,30 +768,18 @@ class TestScheduleGenerator:
         ]
         all_text = " ".join(str(value) for value in all_values)
 
-        assert "PANEL BOARD SCHEDULE" in all_text
+        assert "PANEL BOARD" in all_text and "SCHEDULE" in all_text
         assert ws["A1"].fill.fill_type == "solid"
-        assert "Circuit" in all_text
+        assert "CKT" in all_text
         assert "CAPACITY" in all_text
-        assert "10 CKT" in all_text
-        assert "CONNECTED LOAD IN VA" in all_text
-        assert "CURRENT (A)" in all_text
-        assert "CB RATING (A) / AT" in all_text
+        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "VA" in all_text
+        assert "AT A" in all_text
+        assert "MAIN DEMAND CURRENT" in all_text
         assert "mm²" in all_text
-        assert "SPARE" in all_text
-        spare_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=2).value == "SPARE"
-        )
-        assert [
-            ws.cell(row=spare_row, column=column).value for column in range(3, 8)
-        ] == [
-            "--",
-            "--",
-            "--",
-            "--",
-            "--",
-        ]
+        assert "SPARE" not in all_values  # No source-known installed spare device.
+        assert " ".join(panel_workbook_cells(wb, "header_bus_rating_a")[0].split()) == "NEEDS ENGINEER INPUT"
+        assert "MCCB" not in all_text
         assert "Lighting" in all_text
         assert "Living Power" in all_text
         assert 2000 in all_values
@@ -799,24 +787,9 @@ class TestScheduleGenerator:
         assert 19090 not in all_values
         assert result.metadata["connected_load_va"] == 2500
         assert result.metadata["demand_load_va"] == 2200
-        connected_formula = next(
-            ws.cell(row=row, column=12).value
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=10).value == "CONNECTED LOAD:"
-        )
-        assert connected_formula == "=SUM(L8:L17)"
-        demand_formula = next(
-            ws.cell(row=row, column=12).value
-            for row in range(1, ws.max_row + 1)
-            if str(ws.cell(row=row, column=10).value or "").startswith("DEMAND LOAD")
-        )
-        demand_factor_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=10).value == "DEMAND FACTOR:"
-        )
-        assert demand_formula == "='PER-ROOM-LOAD'!G7"
-        assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(0.88)
+        assert panel_workbook_cells(wb, "connected_load_va") == ["=SUM('PER-ROOM-LOAD'!E4:E5)"]
+        assert panel_workbook_cells(wb, "demand_load_va") == ["=SUM('PER-ROOM-LOAD'!G4:G5)"]
+        assert sum(wb['PER-ROOM-LOAD'].cell(row, 7).value for row in (4, 5)) / 2500 == pytest.approx(0.88)
         assert meta.sheet_state == "hidden"
         metadata = {
             str(key): value
@@ -944,13 +917,14 @@ class TestScheduleGenerator:
     ) -> None:
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
-        main_sheet = wb["LOAD-SCHEDULE"]
         replacements = 0
-        for row in main_sheet.iter_rows():
-            for cell in row:
-                if isinstance(cell.value, str) and "mm²" in cell.value:
-                    cell.value = cell.value.replace("mm²", "square-mm")
-                    replacements += 1
+        for sheet in wb:
+            if sheet.title == "LOAD-SCHEDULE" or sheet.title.startswith("E-602"):
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if isinstance(cell.value, str) and "mm²" in cell.value:
+                            cell.value = cell.value.replace("mm²", "square-mm")
+                            replacements += 1
         assert replacements > 0, "test setup must remove at least one wire unit label"
         broken = io.BytesIO()
         wb.save(broken)
@@ -1023,31 +997,17 @@ class TestScheduleGenerator:
         )
 
         assert result.metadata["phase_count"] == 3
-        assert "PANELBOARD" in all_text
+        assert "PANEL BOARD" in all_text
         assert "A" in all_text and "B" in all_text and "C" in all_text
-        assert "TOTAL CURRENT (A)" in all_text
+        assert "CURRENT A" in all_text
         assert "MDB-1" in all_text
-        merged_ranges = {str(cell_range) for cell_range in ws.merged_cells.ranges}
-        assert {
-            "A3:B3",
-            "C3:F3",
-            "G3:H3",
-            "I3:L3",
-            "M3:N3",
-            "O3:R3",
-            "A4:B4",
-            "C4:F4",
-            "A5:B5",
-            "C5:F5",
-        }.issubset(merged_ranges)
-        assert "4x4 mm² + G 4 mm²" in all_text
-        spare_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=1).value == "SPARE"
-        )
-        assert ws.cell(row=spare_row, column=2).value == "--"
-        assert ws.cell(row=spare_row, column=3).value == "--"
+        assert ws.merged_cells.ranges
+        detail_text = " ".join(str(cell.value or "") for sheet in wb if sheet.title.startswith("E-602-D") for row in sheet for cell in row)
+        assert "4x4 mm² + G 4 mm²" in detail_text
+        assert not any(cell.value == "SPARE" for row in ws.iter_rows() for cell in row)
+        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "PHYSICAL WAY MAP NEEDS ENGINEER INPUT" in all_text
+        validate_document_semantics(result.content, "LOAD-SCHEDULE")
 
     @pytest.mark.asyncio
     async def test_load_schedule_three_phase_reconciles_source_voltage_and_rows(
@@ -1095,19 +1055,13 @@ class TestScheduleGenerator:
         }
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
-        ws = wb.active
 
-        values = [cell.value for row in ws.iter_rows() for cell in row]
+        values = [cell.value for row in wb["PER-ROOM-LOAD"].iter_rows() for cell in row]
         for circuit in source_circuits:
             assert values.count(circuit["name"]) == 1
-        current_formulas = [
-            str(cell.value)
-            for row in ws.iter_rows()
-            for cell in row
-            if isinstance(cell.value, str)
-            and re.fullmatch(r"=[GIK]\d+/240", cell.value)
-        ]
-        assert len(current_formulas) == 3
+        for phase, current in (("A", 3), ("B", 6), ("C", 15)):
+            assert panel_workbook_cells(wb, "phase_currents_a_" + phase) == [current]
+        assert panel_workbook_cells(wb, "connected_load_va") == ["=SUM('PER-ROOM-LOAD'!E4:E6)"]
         assert not any(
             isinstance(value, str) and value.endswith("/230") for value in values
         )
@@ -2307,7 +2261,20 @@ class TestDXFArchitecturalBaseline:
 
         assert {"Layout1", "RCP-F1", "ROOF-PLAN", "SITE-PLAN"} <= layout_names
         assert result.metadata["auxiliary_sheet_count"] == 3
-        assert len(modelspace.query('*[layer=="A-CEIL"]')) >= 10
+        ceiling_boundaries = list(modelspace.query('LWPOLYLINE[layer=="A-CEIL"]'))
+        source_rooms = sample_input.dxf_composition.floors[0].rooms
+        assert len(ceiling_boundaries) == len(source_rooms)
+        assert not modelspace.query('LINE[layer=="A-CEIL"]')
+        for boundary, room in zip(ceiling_boundaries, source_rooms):
+            assert boundary.closed
+            actual = list(boundary.get_points("xy"))
+            expected = room["boundary_vertices"]
+            assert len(actual) == len(expected)
+            for (x, y), (source_x, source_y) in zip(actual, expected):
+                assert (x - actual[0][0], y - actual[0][1]) == pytest.approx(
+                    (source_x - expected[0][0], source_y - expected[0][1]),
+                    rel=0, abs=1e-6,
+                )
         assert len(modelspace.query('*[layer=="E-LIGHT"]')) >= 4
         assert len(modelspace.query('*[layer=="A-ROOF"]')) >= 8
         assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
@@ -2326,6 +2293,7 @@ class TestDXFArchitecturalBaseline:
 
         text_values = [entity.dxf.text for entity in modelspace.query("TEXT")]
         assert "Living 1 / CLG 2.70m" in text_values
+        assert "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" in text_values
         assert any(
             "HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values
         )

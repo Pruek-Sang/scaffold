@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
+from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -19,6 +21,7 @@ from scratch.post_test_oracles import (
     _extract_fixture_schedule_rows,
     _load_schedule_snapshot,
     _service_is_three_phase,
+    _sld_service_inventory_errors,
     run_load_schedule_oracle,
     run_pipe_render_oracle,
     run_sld_render_oracle,
@@ -115,7 +118,8 @@ def test_runtime_spec_preserves_mep_design_basis_and_room_lineage() -> None:
     assert payload["rooms"][0]["floor_number"] == 1
 
 
-def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -> None:
+@pytest.mark.parametrize("elevations", [[], [0., -.25, -1.], [0., None, -1.]])
+def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage(elevations: list[float | None]) -> None:
     """The canonical CAD route must come from the persisted route-model edge."""
     project_id = uuid.uuid4()
     spec_id = uuid.uuid4()
@@ -163,6 +167,9 @@ def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -
         input_snapshot={"profile": "canonical"},
     )
 
+    if elevations:
+        for point, z in zip(segment.properties["points"], elevations, strict=True):
+            point["z_m"] = z
     composition = _map_dxf_composition(
         design_run,
         SimpleNamespace(id=project_id),
@@ -180,6 +187,9 @@ def test_dxf_composition_uses_materialized_sanitary_route_points_and_lineage() -
     assert route.fixture_id == "FX-BATH-LAV-01"
     assert route.source_status == "derived_preliminary"
     assert route.source_ref["source_model_hash"] == "sanitary-route-sha256"
+    assert [point.get("z_mm") for point in route.vertices] == [
+        z*1000 if z is not None else None for z in (elevations or [None, None, None])
+    ]
     assert [(point["x_mm"], point["y_mm"]) for point in route.vertices] == [
         (500.0, 500.0),
         (1500.0, 500.0),
@@ -405,10 +415,19 @@ async def test_calculator_materializes_complete_residential_mep_inventory() -> N
         and set(row["room_ids"]) == set(row["device_counts_by_room"])
         for row in placeable_circuits
     )
-    assert (
-        sum(row["quantity"] for row in placeable_circuits if row["type"] == "lighting")
-        == 12
-    )
+    lighting_by_room: dict[str, int] = {}
+    for circuit in placeable_circuits:
+        if circuit["type"] == "lighting":
+            for room_id, count in circuit["device_counts_by_room"].items():
+                lighting_by_room[room_id] = lighting_by_room.get(room_id, 0) + count
+    # The approved bedroom/bathroom lock overrides area density, not other rooms.
+    assert lighting_by_room == {
+        "living-1": 5,
+        "bed-1": 1,
+        "bath-1": 1,
+        "kitchen-1": 2,
+    }
+    assert sum(lighting_by_room.values()) == 9
     assert (
         sum(
             row["quantity"] for row in placeable_circuits if row["type"] == "receptacle"
@@ -1669,7 +1688,10 @@ async def test_sanitary_route_model_requires_final_terminals_across_floors() -> 
 
 
 @pytest.mark.asyncio
-async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
+@pytest.mark.parametrize("metering_type", ["direct", "ct"])
+async def test_sld_renders_every_calculated_branch_for_larger_house(
+    metering_type: str,
+) -> None:
     rooms: list[dict[str, object]] = [
         {
             "id": f"room-{index}",
@@ -1728,6 +1750,20 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
         },
     }
     calculated = await calculate_house(house_spec)
+    service_values = {
+        "metering_type": metering_type,
+        "incoming_fuse_required": metering_type == "ct",
+        "phase_indicator_required": metering_type == "ct",
+        "main_breaker_type": "MCCB",
+        "main_breaker_poles": 3,
+    }
+    calculated.electrical["service_equipment"] = {
+        **service_values,
+        "field_sources": {
+            name: {"source_status": "explicit_design_input"}
+            for name in service_values
+        },
+    }
     generator_input = _generator_input(
         rooms=rooms,
         electrical=calculated.electrical,
@@ -1753,19 +1789,54 @@ async def test_sld_renders_every_calculated_branch_for_larger_house() -> None:
     ]
     assert {
         "utility_supply",
-        "fuse",
         "energy_meter",
-        "current_transformer",
         "main_breaker",
         "panel_bus",
         "branch_breaker",
         "load_terminal",
-        "phase_indicator",
         "neutral_bus",
         "ground_bus",
         "earth",
         "future_connection",
     } <= set(generated.metadata["formal_device_types"])
+    optional_types = {"fuse", "current_transformer", "phase_indicator"}
+    assert optional_types & set(generated.metadata["formal_device_types"]) == (
+        optional_types if metering_type == "ct" else set()
+    )
+    trace = generated.metadata["electrical_artifact_trace"]
+    devices = generated.metadata["topology_devices"]
+    assert not _sld_service_inventory_errors(trace, devices)
+    for semantic_type in optional_types:
+        if metering_type == "ct":
+            mutated_devices = [
+                device for device in devices if device["semantic_type"] != semantic_type
+            ]
+        else:
+            mutated_devices = [*devices, {"semantic_type": semantic_type}]
+        assert any(
+            semantic_type in error
+            for error in _sld_service_inventory_errors(trace, mutated_devices)
+        ), semantic_type
+    assert _sld_service_inventory_errors({}, devices)
+    missing_provenance = deepcopy(trace)
+    missing_provenance["service_equipment"]["metering_type"]["source_ref"] = {}
+    assert _sld_service_inventory_errors(missing_provenance, devices)
+    unknown_intent = deepcopy(trace)
+    unknown_intent["service_equipment"]["incoming_fuse_required"]["value"] = None
+    assert _sld_service_inventory_errors(unknown_intent, devices)
+    oracle = run_sld_render_oracle(
+        sld_body=generated.content,
+        sld_metadata=generated.metadata,
+        project_id=str(generator_input.project_id),
+        spec_id=str(generator_input.spec_id),
+        design_run_id=str(generator_input.design_run_id),
+        sld_export_id=str(uuid.uuid4()),
+        sld_sha=sha256(generated.content).hexdigest(),
+    )
+    assert next(
+        assertion["passed"] for assertion in oracle["assertions"]
+        if assertion["name"] == "sld_service_inventory_matches_source"
+    )
     assert generated.metadata["formal_symbol_count"] == len(
         generated.metadata["topology_devices"]
     )
@@ -1853,7 +1924,10 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
+@pytest.mark.parametrize("panel_source_complete", [False, True])
+async def test_generated_mep_drawings_pass_objective_raster_oracles(
+    panel_source_complete: bool,
+) -> None:
     """Real calculated bytes must pass lineage, vector, raster, and fit checks together."""
     project_id = uuid.uuid4()
     design_run_id = uuid.uuid4()
@@ -1925,6 +1999,44 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
             },
         },
     }
+    if panel_source_complete:
+        # Explicit test design, not a factory layout inferred by the renderer.
+        slots = {
+            "C-01": [1], "C-02": [2], "C-03": [5], "C-04": [6],
+            "C-05": [3], "C-06": [11], "C-07": [7], "C-08": [8],
+            "C-09": [13], "C-10": [4], "C-11": [9], "C-12": [12],
+            "C-13": [10], "C-14": [14], "C-15": [17], "C-16": [15],
+            "C-17": [19], "C-18": [18], "C-19": [20], "C-20": [25, 27, 29],
+        }
+        panel_fields = {
+            "bus_rating_a": 100, "usable_ways": 36, "module_capacity": 36,
+            "main_ic_ka": 10, "upstream_panel": "MDB",
+            "panel_location": "INDOOR", "panel_mounting": "WALL MOUNTED",
+        }
+        house_spec["electrical"]["panel_basis"] = {
+            **panel_fields,
+            "field_sources": {
+                name: {"source_status": "explicit_design_input", "source_id": "raster-panel-design/1"}
+                for name in panel_fields
+            },
+            "way_layout": {
+                "profile_id": "raster-panel-design/1", "source_status": "explicit_design_input",
+                "layout_kind": "odd_even_per_pole", "circuit_slots": slots,
+                "ways": [
+                    {"slot": slot, "row": (slot + 1) // 2,
+                     "side": "odd" if slot % 2 else "even",
+                     "phase": ("A", "B", "C")[((slot + 1) // 2 - 1) % 3]}
+                    for slot in range(1, 37)
+                ],
+            },
+        }
+        house_spec["electrical"]["service_equipment"] = {
+            "main_breaker_type": "MCCB", "main_breaker_poles": 3,
+            "field_sources": {
+                name: {"source_status": "explicit_design_input"}
+                for name in ("main_breaker_type", "main_breaker_poles")
+            },
+        }
     calculated = await calculate_house(house_spec)
     assert calculated.discipline_results["solar"] == "ok"
     vertices = []
@@ -1986,6 +2098,7 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
         spec_json=house_spec,
         house_ledger=ledger,
         house_manifest=manifest,
+        mep_design_basis=build_mep_design_basis(house_spec),
     )
 
     sld = await SLDGenerator().generate(generator_input)
@@ -2051,12 +2164,37 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
         load_sha=load_sha,
     )
 
-    failed_sld_assertions = [
-        assertion
-        for assertion in sld_evidence["assertions"]
-        if not assertion.get("passed")
-    ]
-    assert sld_evidence["verdict"] == "PASS", failed_sld_assertions
+    failed_documents = {
+        name: {
+            "verdict": evidence["verdict"],
+            "assertions": [
+                assertion
+                for assertion in evidence["assertions"]
+                if not assertion.get("passed")
+            ],
+        }
+        for name, evidence in (
+            ("SLD", sld_evidence),
+            ("PIPE-LAYOUT", pipe_evidence),
+            ("LOAD-SCHEDULE", load_evidence),
+        )
+        if evidence["verdict"] != "PASS"
+    }
+    if not panel_source_complete:
+        assert set(failed_documents) == {"SLD", "LOAD-SCHEDULE"}
+        assert {row["name"] for row in failed_documents["SLD"]["assertions"]} == {
+            "sld_source_status_explicit",
+        }
+        assert {row["name"] for row in failed_documents["LOAD-SCHEDULE"]["assertions"]} == {
+            "load-schedule_source_status_explicit",
+            "load_schedule_main_panel_rows_equal_metadata_ids",
+            "load_schedule_main_panel_values_match_supporting_rows",
+            "load_schedule_phase_totals_reconcile",
+            "load_schedule_compliance_all_pass",
+        }
+        assert pipe_evidence["objective_rubric"]["percent"] >= 80
+        return
+    assert not failed_documents, json.dumps(failed_documents, indent=2)
     assert sld_evidence["weighted_rubric"]["weighted_percent"] >= 80
     assert all(
         category["percent"] >= 80
@@ -2076,33 +2214,35 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles() -> None:
     ]
     assert load_evidence["verdict"] == "PASS", failed_load_assertions
 
+    def presentation_cell(
+        workbook: openpyxl.Workbook, field: str, circuit_id: str = ""
+    ) -> openpyxl.cell.cell.Cell:
+        for page in load_schedule.metadata["panel_presentation"]["pages"]:
+            for record in page["cells"]:
+                if record["field"] == field and record["circuit_id"] == circuit_id:
+                    return workbook[page["sheet_name"]][record["address"]]
+        raise AssertionError(f"Missing source cell: {field}/{circuit_id}")
+
     mutations = {
         "dropped_main_row": (
-            lambda workbook: setattr(workbook["LOAD-SCHEDULE"]["D8"], "value", None),
+            lambda workbook: setattr(presentation_cell(workbook, "main_slot_0", "C-01"), "value", None),
             "load_schedule_main_panel_rows_equal_metadata_ids",
         ),
         "wrong_phase_total": (
             lambda workbook: setattr(
-                workbook["LOAD-SCHEDULE"]["G8"],
+                presentation_cell(workbook, "main_slot_4", "C-01"),
                 "value",
-                float(workbook["LOAD-SCHEDULE"]["G8"].value or 0.0) + 111.0,
+                99999,
             ),
             "load_schedule_phase_totals_reconcile",
         ),
-        "wrong_voltage_formula": (
+        "wrong_summary_formula": (
             lambda workbook: setattr(
-                next(
-                    cell
-                    for row in workbook["LOAD-SCHEDULE"].iter_rows()
-                    for cell in row
-                    if isinstance(cell.value, str)
-                    and cell.value.startswith("=")
-                    and "/230" in cell.value
-                ),
+                presentation_cell(workbook, "connected_load_va"),
                 "value",
-                "=G99/999",
+                "=SUM('PER-ROOM-LOAD'!F4:F23)",
             ),
-            "load_schedule_phase_current_formulas_use_source_voltage",
+            "load_schedule_formula_contract",
         ),
     }
     for mutation_name, (mutate, expected_failed_assertion) in mutations.items():

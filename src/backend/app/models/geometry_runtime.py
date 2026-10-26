@@ -318,7 +318,7 @@ class Opening(UUIDMixin, TimestampMixin, SQLAlchemyBase):
 class ElectricalDevicePlacement(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     """
     Physical placement of electrical devices (outlets, switches, lights,
-    sensors) at specific coordinates within a room.
+    sensors) at specific floor coordinates, optionally within a room.
     """
 
     __tablename__ = "electrical_device_placements"
@@ -340,7 +340,11 @@ class ElectricalDevicePlacement(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         {"schema": "bim"},
     )
 
-    room_id: Mapped[uuid.UUID] = _room_fk()
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("bim.rooms.id", ondelete="CASCADE"),
+        nullable=True,
+    )
     project_id: Mapped[uuid.UUID] = _project_id_col()
     floor_id: Mapped[uuid.UUID] = _floor_fk()
     electrical_load_id: Mapped[Optional[uuid.UUID]] = mapped_column(

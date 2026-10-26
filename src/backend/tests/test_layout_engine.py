@@ -20,6 +20,7 @@ from app.services.calculators.layout_engine import (
     ROOM_GAP_M,
     ROW_GAP_M,
     FloorLayout,
+    LayoutReservation,
     RoomLayout,
     generate_layout,
     generate_layout_from_boundaries,
@@ -82,6 +83,53 @@ def _make_room(
         "area_m2": area_m2 or (width_m * length_m),
         "type": room_type,
     }
+
+
+@pytest.mark.parametrize("variant", ["area_rows", "wet_core_left", "wet_core_right"])
+def test_source_reservation_keeps_stair_clear_without_changing_room_quantities(variant):
+    from copy import deepcopy
+
+    rooms = [_make_room("Kitchen", 3, 3, room_type="kitchen"),
+             _make_room("Bathroom", 2, 2.5, room_type="bathroom"),
+             _make_room("Living", 4, 5), _make_room("Bedroom", 4, 4)]
+    before = deepcopy(rooms)
+    floor_id = uuid.uuid4()
+    shaft = LayoutReservation("stair-F1-F2", 0, 0, 2.2, 4.08)
+    access = LayoutReservation("stair-access", 2.2, 0, 1, 1)
+    layout = generate_layout(rooms, floor_id, "F1", 1, variant=variant,
+                             reservations=[shaft, access])
+    reordered = generate_layout(rooms, floor_id, "F1", 1, variant=variant,
+                                reservations=[access, shaft])
+    assert layout == reordered
+    assert rooms == before
+    assert len(layout.rooms) == len(rooms)
+    assert sum(r.area_m2 for r in layout.rooms) == sum(r["area_m2"] for r in rooms)
+    occupied = [*layout.rooms, *layout.reservations]
+    for index, a in enumerate(occupied):
+        for b in occupied[index + 1:]:
+            assert min(a.x + a.width, b.x + b.width) <= max(a.x, b.x) + 1e-8 or (
+                min(a.y + a.length, b.y + b.length) <= max(a.y, b.y) + 1e-8)
+    for room in layout.rooms:
+        source = next(r for r in rooms if r["id"] == room.room_id)
+        assert (room.width, room.length) == (source["width_m"], source["length_m"])
+    with pytest.raises(ValueError, match="hard bounds; no dimensions reduced"):
+        generate_layout(rooms, floor_id, "F1", 1, variant=variant,
+                        reservations=[shaft], hard_bounds_m=(5, 5))
+
+
+def test_reservation_only_floor_retains_source_bounds_and_no_fake_room():
+    shaft = LayoutReservation("stair-F1-F2", 1, 2, 2.2, 4.08)
+    layout = generate_layout([], uuid.uuid4(), "F1", 1, reservations=[shaft])
+    assert layout.rooms == []
+    assert layout.total_width == 10
+    assert layout.total_length == 6.08
+    assert layout.reservations == (shaft,)
+
+
+@pytest.mark.parametrize("value", [None, "invalid", True, float("nan"), float("inf"), 10**400, -1])
+def test_invalid_reservation_is_a_domain_error_not_an_arithmetic_exception(value):
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: invalid layout reservation"):
+        LayoutReservation("stair", 0, 0, value, 4)
 
 
 class TestGenerateLayout:
@@ -278,3 +326,27 @@ class TestGenerateLayout:
         assert select_layout_variant(
             {"program": {"layout_variant": {"value": "right"}}}, project_id
         ) == "wet_core_right"
+
+    def test_new_brief_layout_is_equal_across_distinct_project_and_room_ids(self) -> None:
+        from src.ai.nlp.spec_compiler import SpecCompiler
+
+        spec = SpecCompiler([]).compile(
+            {"program": {"floor_count": 2, "bedroom_count": 3, "bathroom_count": 2}},
+            {"overall": 1.0},
+        )
+        variants = []
+        plans = []
+        for project_id in (uuid.UUID(int=2), uuid.UUID(int=3)):
+            variant = select_layout_variant(spec, project_id)
+            variants.append(variant)
+            rooms = [
+                _make_room("Living", 4, 5),
+                _make_room("Bathroom", 2, 2.5, room_type="bathroom"),
+                _make_room("Kitchen", 3, 3, room_type="kitchen"),
+            ]
+            layout = generate_layout(rooms, project_id, "F1", 1, variant=variant)
+            assert {r.room_id for r in layout.rooms} == {r["id"] for r in rooms}
+            plans.append({r.name: (r.x, r.y, r.width, r.length) for r in layout.rooms})
+
+        assert variants == ["wet_core_left", "wet_core_left"]
+        assert plans[0] == plans[1]

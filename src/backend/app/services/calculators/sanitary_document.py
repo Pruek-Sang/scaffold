@@ -251,7 +251,14 @@ def resolve_sanitary_document_source(
 
     aggregate_inputs = {
         "fixtures": fixture_rows,
-        "profiles": profiles,
+        "profiles": {
+            **deepcopy(profiles),
+            # JSON object keys must be strings before the manifest is hashed.
+            "wsfu_demand_curve_gpm": {
+                str(load): flow
+                for load, flow in profiles["wsfu_demand_curve_gpm"].items()
+            },
+        },
         "demand_basis": {
             "occupants": occupants,
             "demand_l_per_person_day": demand_per_person,

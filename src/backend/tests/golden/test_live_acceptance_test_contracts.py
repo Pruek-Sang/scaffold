@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import ast
 import base64
+import copy
+import hashlib
 import json
 import re
 import runpy
@@ -2068,11 +2070,26 @@ def test_live_native_autocad_gate_consumes_the_deployed_dxf_export() -> None:
         "  post-deploy-native-autocad:", 1
     )[1].split("\n  post-deploy-live-e2e:", 1)[0]
     assert 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "0"' in native_job_source
-    assert (
-        'python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab '
-        '"sqlalchemy[asyncio]>=2.0.0,<3.0.0"'
-        in workflow_source
-    ), "The Windows drafting oracle job must install every transitive generator import"
+    import shlex
+    from packaging.requirements import Requirement
+    from packaging.specifiers import SpecifierSet
+    import yaml
+
+    native_job = yaml.safe_load(workflow_source)['jobs']['post-deploy-native-autocad']
+    installers = [step for step in native_job['steps'] if step.get('name') == 'Install rendered CAD drafting oracle']
+    assert len(installers) == 1, 'Native drafting dependencies need one explicit installer'
+    command = shlex.split(installers[0]['run'])
+    assert command[:4] == ['python', '-m', 'pip', 'install']
+    requirements = [Requirement(token) for token in command[4:]]
+    packages = {requirement.name.lower(): requirement for requirement in requirements}
+    assert len(packages) == len(requirements), 'Native drafting dependencies must not be duplicated'
+    assert {'ezdxf', 'pypdf', 'pymupdf', 'numpy', 'openpyxl', 'reportlab',
+            'fonttools', 'sqlalchemy', 'shapely', 'networkx'} <= packages.keys(), (
+        'The Windows drafting oracle job must install every transitive generator import')
+    for package, constraint in {'fonttools': '==4.65.0', 'shapely': '==2.1.2', 'networkx': '==3.6.1',
+                                'sqlalchemy': '>=2.0.0,<3.0.0'}.items():
+        assert packages[package].specifier == SpecifierSet(constraint), package
+    assert packages['sqlalchemy'].extras == {'asyncio'}
     assert '"native-autocad-verdict.json"' in gate_source
     assert '"cad-rendered-drafting-verdict.json"' in gate_source
     assert (
@@ -2149,6 +2166,400 @@ def test_native_package_requires_nonempty_identity(missing: str | None) -> None:
             gate["validate_native_package_identity"](package, "canonical")
     else:
         gate["validate_native_package_identity"](package, "canonical")
+
+
+@pytest.mark.parametrize("consumer,mutation", [
+    (consumer, mutation)
+    for consumer in ("builder", "aggregator")
+    for mutation in (
+    "valid", "missing_binding", "original_dxf", "wrong_hash", "wrong_size",
+    "changed_dwg", "missing_dwg", "unsafe_path", "wrong_pdf_hash",
+    "wrong_image_size", "missing_image", "duplicate_discipline", "empty_disciplines",
+    "stale_render_binding", "missing_render_binding",
+    "invalid_dwg_signature", "invalid_pdf_signature", "invalid_png_signature",
+    "wrong_png_hash", "layout_count", "duplicate_sheet",
+    )
+    if consumer != "builder" or mutation not in {"stale_render_binding", "missing_render_binding"}
+])
+def test_native_plots_require_audited_dwg_bytes(
+    tmp_path: Path, consumer: str, mutation: str,
+) -> None:
+    """Transport-contract fixtures are NOT AutoCAD or visual acceptance proof."""
+    dwg = b"AC1032" + b"unit-contract-dwg" * 100
+    pdf = b"%PDF-1.7\n" + b"unit-contract-pdf" * 100
+    png = b"\x89PNG\r\n\x1a\n" + b"unit-contract-png" * 100
+    for name, content in (("reopened.dwg", dwg), ("layouts.pdf", pdf), ("layout.png", png)):
+        (tmp_path / name).write_bytes(content)
+    native = {"scenario": "canonical", "disciplines": [{
+        "dxf_file": "P-SANITARY.dxf", "source_dxf_sha256": "a" * 64,
+        "output_dwg": "reopened.dwg", "output_dwg_sha256": hashlib.sha256(dwg).hexdigest(),
+        "output_dwg_byte_size": len(dwg),
+        "native_plot_input": "reopened.dwg", "native_plot_input_sha256": hashlib.sha256(dwg).hexdigest(),
+        "native_plot_input_byte_size": len(dwg),
+        "native_plot_pdf": "layouts.pdf", "native_plot_pdf_sha256": hashlib.sha256(pdf).hexdigest(),
+        "native_plot_pdf_byte_size": len(pdf), "native_plot_page_count": 1,
+        "contracted_layout_count": 1,
+        "rendered_layout_images": [{"sheet_id": "P-701", "filename": "layout.png",
+                                    "sha256": hashlib.sha256(png).hexdigest(), "byte_size": len(png)}],
+    }]}
+    rendered = {"native_plots": copy.deepcopy(native["disciplines"])}
+    row = native["disciplines"][0]
+    if mutation == "missing_binding":
+        row.pop("native_plot_input")
+    elif mutation == "original_dxf":
+        row["native_plot_input"] = "P-SANITARY.dxf"
+    elif mutation == "wrong_hash":
+        row["native_plot_input_sha256"] = "b" * 64
+    elif mutation == "wrong_size":
+        row["native_plot_input_byte_size"] += 1
+    elif mutation == "changed_dwg":
+        (tmp_path / "reopened.dwg").write_bytes(dwg + b"changed-after-audit")
+    elif mutation == "missing_dwg":
+        (tmp_path / "reopened.dwg").unlink()
+    elif mutation == "unsafe_path":
+        row["output_dwg"] = row["native_plot_input"] = "../reopened.dwg"
+    elif mutation == "wrong_pdf_hash":
+        row["native_plot_pdf_sha256"] = "b" * 64
+    elif mutation == "wrong_image_size":
+        row["rendered_layout_images"][0]["byte_size"] += 1
+    elif mutation == "missing_image":
+        row["rendered_layout_images"] = []
+    elif mutation == "duplicate_discipline":
+        native["disciplines"].append(copy.deepcopy(row))
+    elif mutation == "empty_disciplines":
+        native["disciplines"] = []
+    elif mutation in {"invalid_dwg_signature", "invalid_pdf_signature", "invalid_png_signature"}:
+        if mutation == "invalid_dwg_signature":
+            body = b"INVALID" + dwg[7:]
+            (tmp_path / "reopened.dwg").write_bytes(body)
+            row["output_dwg_sha256"] = row["native_plot_input_sha256"] = hashlib.sha256(body).hexdigest()
+        elif mutation == "invalid_pdf_signature":
+            body = b"INVALID" + pdf[7:]
+            (tmp_path / "layouts.pdf").write_bytes(body)
+            row["native_plot_pdf_sha256"] = hashlib.sha256(body).hexdigest()
+        else:
+            body = b"INVALID!" + png[8:]
+            (tmp_path / "layout.png").write_bytes(body)
+            row["rendered_layout_images"][0]["sha256"] = hashlib.sha256(body).hexdigest()
+    elif mutation == "wrong_png_hash":
+        row["rendered_layout_images"][0]["sha256"] = "b" * 64
+    elif mutation == "layout_count":
+        row["native_plot_page_count"] = 2
+    elif mutation == "duplicate_sheet":
+        row["rendered_layout_images"].append(copy.deepcopy(row["rendered_layout_images"][0]))
+        row["native_plot_page_count"] = row["contracted_layout_count"] = 2
+    elif mutation == "stale_render_binding":
+        rendered["native_plots"][0]["native_plot_input_sha256"] = "b" * 64
+    elif mutation == "missing_render_binding":
+        rendered.pop("native_plots")
+    if mutation not in {"stale_render_binding", "missing_render_binding"}:
+        # Matching producer/consumer declarations must still fail on real bytes.
+        rendered["native_plots"] = copy.deepcopy(native["disciplines"])
+
+    def validate() -> None:
+        if consumer == "builder":
+            builder = runpy.run_path(str(REPO_ROOT / "scratch/build_cad_rendered_drafting_evidence.py"))
+            images, artifacts = builder["_rendered_images"](native, tmp_path)
+            assert len(images) == 1
+            assert any(item["sha256"] == hashlib.sha256(dwg).hexdigest() for item in artifacts.values())
+        else:
+            gate = runpy.run_path(str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py"))
+            gate["validate_native_plot_bindings"](native, rendered, tmp_path)
+    error = ValueError if consumer == "builder" else SystemExit
+    if mutation == "valid":
+        validate()
+    else:
+        with pytest.raises(error):
+            validate()
+
+
+@pytest.mark.parametrize("mutation", [None, "missing_receipt", "forged_width", "scaled_pdf", "wrong_pdf_hash",
+                                     "missing_model_check", "forged_model_length", "scaled_model",
+                                     "parallel_healthy", "forged_wall_separation", "missing_wall_constraints",
+                                     "normal_scaled_model"])
+def test_native_scale_consumer_recomputes_bound_pdf(tmp_path: Path, mutation) -> None:
+    from tests.services.test_phase28i_cad_truth_contracts import (
+        _native_scale_pdf_fixture, _native_model_pdf_fixture, _native_parallel_wall_pdf_fixture,
+    )
+    from app.services.generators.cad_native_scale_proof import build_native_scale_report
+    import hashlib
+    import io
+    import json
+    import zipfile
+
+    parallel = mutation in {"parallel_healthy", "forged_wall_separation", "missing_wall_constraints", "normal_scaled_model"}
+    dxf, pdf, sheets = _native_parallel_wall_pdf_fixture() if parallel else _native_model_pdf_fixture()
+    recorded = {"dxf_file": "T-TEST.dxf", **build_native_scale_report(dxf, pdf, sheets)}
+    assert recorded["verdict"] == "PASS"
+    manifest = {"cad_package_contract": {"discipline_files": [
+        {"file_name": "T-TEST.dxf", "sheets": sheets}]}}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("T-TEST.dxf", dxf)
+        archive.writestr("manifest.json", json.dumps(manifest))
+    package = buffer.getvalue()
+    (tmp_path / "package.zip").write_bytes(package)
+    if mutation == "scaled_pdf":
+        _, pdf, _ = _native_scale_pdf_fixture("bar_scaled")
+    elif mutation == "scaled_model":
+        _, pdf, _ = _native_model_pdf_fixture("scaled")
+    elif mutation == "normal_scaled_model":
+        _, pdf, _ = _native_parallel_wall_pdf_fixture(mutation="normal_scaled")
+    (tmp_path / "layouts.pdf").write_bytes(pdf)
+    native = {"source_zip": {"filename": "package.zip", "sha256": hashlib.sha256(package).hexdigest()},
+              "disciplines": [{"dxf_file": "T-TEST.dxf", "source_dxf_sha256": hashlib.sha256(dxf).hexdigest(),
+                               "native_plot_pdf": "layouts.pdf", "native_plot_pdf_sha256": hashlib.sha256(pdf).hexdigest()}]}
+    rendered = {"native_scale_reports": [recorded]}
+    if mutation == "missing_receipt":
+        rendered.clear()
+    elif mutation == "forged_width":
+        recorded["checks"][0]["measured_width_mm"] = 101
+    elif mutation == "missing_model_check":
+        recorded["model_checks"] = []
+    elif mutation == "forged_model_length":
+        recorded["model_checks"][0]["measurements"][0]["measured_length_mm"] = 99
+    elif mutation == "forged_wall_separation":
+        recorded["model_checks"][0]["parallel_wall_constraints"][0]["measured_separation_mm"] = 99
+    elif mutation == "missing_wall_constraints":
+        recorded["model_checks"][0]["parallel_wall_constraints"] = []
+    elif mutation == "wrong_pdf_hash":
+        native["disciplines"][0]["native_plot_pdf_sha256"] = "a" * 64
+    gate = runpy.run_path(str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py"))
+    if mutation in {None, "parallel_healthy"}:
+        gate["validate_native_scale_pages"](native, rendered, tmp_path, tmp_path)
+    else:
+        with pytest.raises(SystemExit):
+            gate["validate_native_scale_pages"](native, rendered, tmp_path, tmp_path)
+
+
+def test_native_binding_consumers_are_wired_into_the_live_final_job() -> None:
+    workflow = _read_file(REPO_ROOT / ".github/workflows/ci-cd.yml")
+    gate = _read_file(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py")
+    native = _read_file(REPO_ROOT / "scratch/run_native_autocad_gate.ps1")
+    assert "--native-evidence-dir native-autocad-evidence" in workflow
+    assert "validate_native_plot_bindings(native_package, rendered_package, native_dir)" in gate
+    assert "native verdict hash mismatch" in gate
+    assert "-SourceDrawing (Join-Path $script:OutputDir $nativeProof.output_dwg)" in native
+    assert "-ExpectedDwgSha256 $nativeProof.output_dwg_sha256" in native
+    assert "render-input DWG changed during plotting" in native
+    publisher = _read_file(REPO_ROOT / "scratch/NativeCadPublisher.cs")
+    assert 'Application.Publisher.PublishExecute(data, config)' in publisher
+    assert 'AutoCAD PDF (High Quality Print).pc3' in publisher
+    assert 'ISO_full_bleed_A3_(420.00_x_297.00_MM)' in native
+    assert 'CAD_NATIVE_SAVED_PLOT:' in native
+    assert 'SCAFFOLD_NATIVE_SAVED_PLOTS_READ' in native
+    assert 'Compare-Object $names $ExpectedLayoutNames' in native
+    assert '-StageLabel $Prefix -ExpectedLayoutNames $LayoutNames' in native
+    assert "'Type=6'" in native and "'VectorResolution=2400'" in native
+    assert 'SCAFFOLD_NATIVE_PUBLISH_COMPLETED' in native
+    assert 'SCAFFOLD_NATIVE_TRUST_RESTORED' in native
+    assert 'SECURELOAD' not in native
+    assert 'requires unique canonical sheet IDs; refuse DSD injection' in native
+    assert '"_.-EXPORT", "_PDF"' not in native
+    assert 'validate_native_panel_cells(native_package, rendered_package, evidence_dir, native_dir)' in gate
+    assert 'validate_native_scale_pages(native_package, rendered_package, evidence_dir, native_dir)' in gate
+    assert 'validate_native_presentation_isolation(native_package, rendered_package, evidence_dir)' in gate
+    builder = _read_file(REPO_ROOT / "scratch/build_cad_rendered_drafting_evidence.py")
+    assert '"native_scale_reports": scale_reports' in builder
+    assert 'scenario_report["native_scale_reports"] = scale_reports' in builder
+    assert '"presentation_isolation": presentation_reports' in builder
+    assert 'scenario_report["presentation_isolation"] = presentation_reports' in builder
+    assert 'Install final native numeric-cell reader' in workflow
+    assert 'fonttools==4.65.0' in workflow
+    assert 'PYTHONPATH="${GITHUB_WORKSPACE}/src/backend" python3 scratch/governance/' in workflow
+
+
+@pytest.mark.parametrize("mutation", [None, "missing", "forged", "foreign", "untagged", "wrong_hash", "duplicate",
+                                     "missing_viewport", "perspective", "nonrectangular", "wrong_direction",
+                                     "wrong_plot_device", "wrong_plot_media", "missing_plot_media",
+                                     "a2", "a2_wrong_media", "a2_wrong_dimensions", "a2_wrong_scope"])
+def test_native_presentation_consumer_recomputes_bound_dxf(
+    tmp_path: Path, mutation, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tests.services.test_phase28i_cad_truth_contracts import _drafting_fixture
+    from app.services.generators.cad_rendered_drafting_gate import build_presentation_isolation_report
+    import ezdxf
+    import hashlib
+    import io
+    import json
+    import zipfile
+    from ezdxf.lldxf.const import VSF_NON_RECTANGULAR_CLIPPING, VSF_PERSPECTIVE_MODE
+
+    manifest, bundle, _ = _drafting_fixture()
+    contracts = manifest["cad_package_contract"]["discipline_files"]
+    sheets = contracts[0]["sheets"]
+    sheets[0]["model_kind"] = "sanitary_riser_diagram"
+    dxf = bundle["T-TEST.dxf"]
+    if mutation and mutation.startswith("a2"):
+        document = ezdxf.read(io.StringIO(dxf.decode("utf-8")))
+        layout = document.layout("T-001")
+        layout.dxf.paper_width = 594
+        layout.dxf.paper_height = 420
+        layout.dxf.paper_size = "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
+        sheets[0].update(model_kind="power_plan", power_annotation_mode="linked_overview",
+            viewport_scale="1:100", viewport_policy={"paper_format":"A2", "preferred_scale":100, "allowed_scales":[100]})
+        if mutation == "a2_wrong_media":
+            layout.dxf.paper_size = "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+        elif mutation == "a2_wrong_dimensions":
+            layout.dxf.paper_height = 297
+        elif mutation == "a2_wrong_scope":
+            sheets[0]["model_kind"] = "panel_load_schedule"
+        stream = io.StringIO()
+        document.write(stream)
+        dxf = stream.getvalue().encode("utf-8")
+    recorded = {"dxf_file": "T-TEST.dxf", **build_presentation_isolation_report(dxf, sheets)}
+    assert recorded["verdict"] == "PASS"
+    if mutation in {"foreign", "untagged", "missing_viewport", "perspective", "nonrectangular", "wrong_direction",
+                    "wrong_plot_device", "wrong_plot_media", "missing_plot_media"}:
+        document = ezdxf.read(io.StringIO(dxf.decode("utf-8")))
+        if mutation == "wrong_plot_device":
+            document.layout("T-001").dxf.plot_configuration_file = "DWG To PDF.pc3"
+        elif mutation in {"wrong_plot_media", "missing_plot_media"}:
+            document.layout("T-001").dxf.paper_size = (
+                "ezdxf_(420.00_x_297.00_MM)" if mutation == "wrong_plot_media" else ""
+            )
+        elif mutation in {"foreign", "untagged"}:
+            entity = document.modelspace().add_line((3_000, 4_100), (4_000, 4_100))
+            if mutation == "foreign":
+                entity.set_xdata("SCAFFOLD", [(1000, "cad_sheet_id=P-601")])
+        else:
+            viewport = next(v for v in document.layout("T-001").query("VIEWPORT") if v.dxf.id > 1)
+            if mutation == "missing_viewport":
+                viewport.dxf.status = 0
+            elif mutation == "perspective":
+                viewport.dxf.flags |= VSF_PERSPECTIVE_MODE
+            elif mutation == "nonrectangular":
+                viewport.dxf.flags |= VSF_NON_RECTANGULAR_CLIPPING
+            elif mutation == "wrong_direction":
+                viewport.dxf.view_direction_vector = (0, 1, 0)
+        stream = io.StringIO()
+        document.write(stream)
+        dxf = stream.getvalue().encode("utf-8")
+        if mutation in {"wrong_plot_device", "wrong_plot_media", "missing_plot_media"}:
+            # A matching clean-view receipt must not waive wrong saved plot settings.
+            recorded = {"dxf_file": "T-TEST.dxf", **build_presentation_isolation_report(dxf, sheets)}
+            assert recorded["verdict"] == "PASS"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("T-TEST.dxf", dxf)
+        archive.writestr("manifest.json", json.dumps(manifest))
+    package = buffer.getvalue()
+    (tmp_path / "package.zip").write_bytes(package)
+    native = {"source_zip": {"filename": "package.zip", "sha256": hashlib.sha256(package).hexdigest()},
+              "disciplines": [{"dxf_file": "T-TEST.dxf", "source_dxf_sha256": hashlib.sha256(dxf).hexdigest()}]}
+    rendered = {"presentation_isolation": [recorded]}
+    if mutation == "missing":
+        rendered.clear()
+    elif mutation == "forged":
+        recorded["checks"] = []
+    elif mutation == "wrong_hash":
+        native["source_zip"]["sha256"] = "a" * 64
+    elif mutation == "duplicate":
+        rendered["presentation_isolation"].append(recorded)
+    gate = runpy.run_path(str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py"))
+    if mutation in {None, "a2"}:
+        gate["validate_native_presentation_isolation"](native, rendered, tmp_path)
+    else:
+        with pytest.raises(SystemExit):
+            gate["validate_native_presentation_isolation"](native, rendered, tmp_path)
+        if mutation in {"wrong_plot_device", "wrong_plot_media", "missing_plot_media"}:
+            message = capsys.readouterr().err
+            assert "CAD_NATIVE_SAVED_PLOT" in message and "T-001" in message
+
+
+@pytest.mark.parametrize('consumer,mutation', [
+    (consumer, mutation)
+    for consumer in ('builder', 'aggregator')
+    for mutation in ('valid', 'shifted_ink', 'stale_pdf_hash', 'source_hash')
+] + [('aggregator', mutation) for mutation in (
+    'missing_receipt', 'missing_cell', 'duplicate_sheet', 'looser_tolerance',
+    'forged_observation', 'wrong_zip_hash', 'unsafe_pdf', 'wrong_source',
+)])
+@pytest.mark.parametrize("family", ["panel", "sanitary"])
+def test_native_panel_receipts_require_actual_glyphs_and_complete_results(
+    tmp_path: Path, consumer: str, mutation: str, family: str,
+) -> None:
+    """Synthetic PDF/transport controls, not deployed/native-engine proof."""
+    import zipfile
+    from tests.services.test_phase27_electrical_models import _numeric_pdf_metrology_fixture
+    from app.services.generators.electrical_panel_native_proof import build_native_panel_numeric_report
+    from tests.services.test_phase28i_cad_truth_contracts import _sanitary_native_pdf_fixture
+    from app.services.generators.sanitary_schedule_native_proof import build_native_sanitary_schedule_report
+
+    if family == "panel":
+        dxf, pdf = _numeric_pdf_metrology_fixture()
+        sheets, file_name = ["E-602"], "E-ELECTRICAL.dxf"
+        reader, receipt_key = build_native_panel_numeric_report, "native_panel_numeric_cells"
+        builder_key, validator_key = "_native_panel_numeric_cells", "validate_native_panel_cells"
+    else:
+        dxf, pdf, sheets = _sanitary_native_pdf_fixture()
+        file_name = "P-SANITARY.dxf"
+        reader, receipt_key = build_native_sanitary_schedule_report, "native_sanitary_schedule_cells"
+        builder_key, validator_key = "_native_sanitary_schedule_cells", "validate_native_sanitary_cells"
+    expected = {'dxf_file': file_name, **reader(dxf, pdf, sheets)}
+    assert expected['verdict'] == 'PASS', expected['errors']
+    source = tmp_path / 'source.zip'
+    with zipfile.ZipFile(source, 'w') as archive:
+        archive.writestr(file_name, dxf)
+    native = {'scenario': 'canonical', 'source_zip': {
+        'filename': source.name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+    }, 'disciplines': [{
+        'dxf_file': file_name, 'source_dxf_sha256': hashlib.sha256(dxf).hexdigest(),
+        'native_plot_pdf': 'layouts.pdf', 'native_plot_pdf_sha256': hashlib.sha256(pdf).hexdigest(),
+        'native_plot_pdf_byte_size': len(pdf), 'rendered_layout_images': [{'sheet_id': sheet} for sheet in sheets],
+    }]}
+    rendered = {receipt_key: [copy.deepcopy(expected)]}
+    row = native['disciplines'][0]
+    proof = rendered[receipt_key][0]
+    if mutation == 'shifted_ink':
+        if family == "panel":
+            _, pdf = _numeric_pdf_metrology_fixture('glyph_left')
+        else:
+            _, pdf, _ = _sanitary_native_pdf_fixture("shifted_number")
+        row['native_plot_pdf_sha256'] = hashlib.sha256(pdf).hexdigest()
+        row['native_plot_pdf_byte_size'] = len(pdf)
+    elif mutation == 'stale_pdf_hash':
+        pdf += b'changed-after-plot'
+    elif mutation == 'source_hash':
+        row['source_dxf_sha256'] = 'b' * 64
+    elif mutation == 'missing_receipt':
+        rendered.pop(receipt_key)
+    elif mutation == 'missing_cell':
+        proof['sheets'][0]['checks'] = []
+    elif mutation == 'duplicate_sheet':
+        proof['sheets'].append(copy.deepcopy(proof['sheets'][0]))
+    elif mutation == 'looser_tolerance':
+        proof['sheets'][0]['checks'][0]['tolerance_mm'] = 5
+    elif mutation == 'forged_observation':
+        proof['sheets'][0]['checks'][0]['observed_text'] = '9000'
+    elif mutation == 'wrong_zip_hash':
+        native['source_zip']['sha256'] = 'b' * 64
+    elif mutation == 'unsafe_pdf':
+        row['native_plot_pdf'] = '../layouts.pdf'
+    elif mutation == 'wrong_source':
+        proof['dxf_file'] = 'A-ARCH.dxf'
+    (tmp_path / 'layouts.pdf').write_bytes(pdf)
+    if consumer == 'builder':
+        builder = runpy.run_path(str(REPO_ROOT / 'scratch/build_cad_rendered_drafting_evidence.py'))
+        def validate() -> None:
+            result = builder[builder_key](native, {file_name: dxf}, tmp_path)
+            if mutation == 'shifted_ink':
+                assert result[0]['verdict'] == 'FAIL'
+                assert any('CAD_CELL_ALIGNMENT' in error for error in result[0]['errors'])
+            else:
+                assert result == [expected]
+        if mutation in {'stale_pdf_hash', 'source_hash'}:
+            with pytest.raises(ValueError):
+                validate()
+        else:
+            validate()
+    else:
+        gate = runpy.run_path(str(REPO_ROOT / 'scratch/governance/assert_live_acceptance_evidence.py'))
+        if mutation == 'valid':
+            gate[validator_key](native, rendered, tmp_path, tmp_path)
+        else:
+            with pytest.raises(SystemExit):
+                gate[validator_key](native, rendered, tmp_path, tmp_path)
 
 
 def test_phase28h_live_variation_gate_is_blocking_and_exact_byte_bound() -> None:
@@ -2403,6 +2814,76 @@ def test_post_deploy_oracle_verdicts_integrated_into_final_verdict() -> None:
         )
 
 
+@pytest.mark.parametrize("mutation", [
+    "valid", "missing_check", "duplicate_check", "failed_check", "wrong_native_hash",
+    "wrong_run", "missing_pdf", "wrong_pdf_hash", "wrong_size", "wrong_export", "missing_joinery_check", "missing_roof_check", "missing_fascia_check", "missing_storey_check", "missing_storey_readiness",
+])
+def test_elevation_pair_gate_requires_all_checks_and_exact_registry_binding(mutation: str) -> None:
+    """Gate mechanics only; synthetic proof does not establish artifact acceptance."""
+    gate = runpy.run_path(str(REPO_ROOT / "scratch/governance/assert_live_acceptance_evidence.py"))
+    filename = "elevation-pdf-cad-truth-oracle.json"
+    assert filename in gate["ORACLE_REQUIRED_FILES"]
+    live_tree = ast.parse(_read_file(REPO_ROOT / "scratch/test_live_file_open_artifacts.py"))
+    entries = next(node for node in live_tree.body if isinstance(node, ast.AnnAssign)
+                   and isinstance(node.target, ast.Name) and node.target.id == "_EVIDENCE_INDEX_ENTRIES")
+    assert filename in ast.literal_eval(entries.value)
+    names = {"cad_source_truth", "facade_page_inventory", "same_design_run",
+             "registry_design_run", "registry_cad_export", "registry_hashes", "storey_source_readiness"}
+    names.update(f"A2:{direction}:{suffix}" for direction in ("SOUTH", "NORTH", "WEST", "EAST")
+                 for suffix in ("title_scale", "scale_policy", "scale_bar", "geometry",
+                                "contour_inventory", "joinery_notation", "roof_geometry", "roof_covering", "fascia_geometry", "storey_geometry",
+                                "text_size", "text_clearance", "text_bounds"))
+    proof = {
+        "schema": "scaffold.elevation_pdf_cad_truth/1", "oracle": filename.removesuffix(".json"),
+        "verdict": "PASS", "failure_reasons": [],
+        "project_id": "project", "spec_id": "spec", "design_run_id": "design-run",
+        "export_ids": {"A2": "pdf-export", "FLR-PLAN-DXF": "cad-export"},
+        "artifacts": {"A2": {"sha256": "a" * 64, "byte_size": 2048},
+                      "FLR-PLAN-DXF": {"sha256": "b" * 64, "byte_size": 4096}},
+        "assertions": [{"name": name, "passed": True} for name in sorted(names)],
+    }
+    native = {"project_id": "project", "spec_id": "spec", "design_run_id": "design-run",
+              "export_id": "cad-export", "source_zip_sha256": "b" * 64}
+    index = {"artifacts": [{"doc_code": code, **artifact,
+                            "lineage": {"project_id": "project", "design_run_id": "design-run",
+                                        "export_id": proof["export_ids"][code]}}
+                           for code, artifact in proof["artifacts"].items()]}
+    if mutation == "missing_check":
+        proof["assertions"] = proof["assertions"][1:]
+    elif mutation == "missing_joinery_check":
+        proof["assertions"] = [row for row in proof["assertions"] if row["name"] != "A2:EAST:joinery_notation"]
+    elif mutation == "missing_roof_check":
+        proof["assertions"] = [row for row in proof["assertions"] if row["name"] != "A2:EAST:roof_covering"]
+    elif mutation == "missing_fascia_check":
+        proof["assertions"] = [row for row in proof["assertions"] if row["name"] != "A2:EAST:fascia_geometry"]
+    elif mutation == "missing_storey_check":
+        proof["assertions"] = [row for row in proof["assertions"] if row["name"] != "A2:EAST:storey_geometry"]
+    elif mutation == "missing_storey_readiness":
+        proof["assertions"] = [row for row in proof["assertions"] if row["name"] != "storey_source_readiness"]
+    elif mutation == "duplicate_check":
+        proof["assertions"].append(proof["assertions"][0])
+    elif mutation == "failed_check":
+        proof["assertions"][0]["passed"] = False
+    elif mutation == "wrong_native_hash":
+        native["source_zip_sha256"] = "c" * 64
+    elif mutation == "wrong_run":
+        proof["design_run_id"] = "other-run"
+    elif mutation == "missing_pdf":
+        index["artifacts"] = index["artifacts"][1:]
+    elif mutation == "wrong_pdf_hash":
+        index["artifacts"][0]["sha256"] = "c" * 64
+    elif mutation == "wrong_size":
+        proof["artifacts"]["A2"]["byte_size"] = True
+    elif mutation == "wrong_export":
+        proof["export_ids"]["A2"] = "other-export"
+    validate = gate["validate_elevation_pair_evidence"]
+    if mutation == "valid":
+        validate(proof, native, index)
+    else:
+        with pytest.raises(SystemExit):
+            validate(proof, native, index)
+
+
 def test_rag_status_live_probe_covers_gateway_timeout_and_records_latency() -> None:
     """RAG status proof must survive a valid cold start without weakening semantics."""
     source = _read_file(REPO_ROOT / "scratch" / "test_live_file_open_artifacts.py")
@@ -2583,7 +3064,11 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "readBoundPreviewBlob(page, uiExportId)",
         "load-schedule-preview-binding.json",
         "from openpyxl import load_workbook",
-        "LOAD-SCHEDULE contains no actual circuit rows",
+        'assert expected_ids and len(set(expected_ids)) == len(expected_ids)',
+        'assert sorted(detail_ids) == sorted(expected_ids)',
+        'assert sorted(row[0] for row in circuit_rows) == sorted(expected_ids)',
+        'assert sheet.sheet_state == "visible"',
+        'assert sheet.page_setup.scale == 100 and not sheet.sheet_properties.pageSetUpPr.fitToPage',
         "LOAD-SCHEDULE contains no auditable formulas",
         "openpyxl lineage must match this live project/spec/design run",
         "design_run_id: expectedLineage.designRunId",

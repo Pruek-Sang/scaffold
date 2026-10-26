@@ -6,6 +6,7 @@ import math
 import textwrap
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping, Sequence
+from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
 
 from app.services.generators.cad_standards_registry import (
     StandardsAuthorityRef,
@@ -17,9 +18,13 @@ from app.services.generators.drawing_set_model import (
     _room_points,
 )
 from app.services.generators.drawing_conventions import (
+    A3_DRAWING_VIEWPORT_HEIGHT_MM,
+    A3_DRAWING_VIEWPORT_WIDTH_MM,
     CAD_VIEWPORT_FIT_PADDING,
     PLAN_ZONE_CONTEXT_MARGIN_MM,
     PLAN_ZONE_OVERLAP_MM,
+    SHEET_MARGIN_MM,
+    TITLE_BLOCK_HEIGHT_MM,
     WET_ROOM_CONTEXT_MARGIN_MM,
     expand_plan_bounds_for_coordination_evidence,
 )
@@ -89,6 +94,7 @@ class CadViewportPolicy:
     """Paper-space rules that must not alter source geometry or WCS."""
 
     preferred_scale: int | None = None
+    paper_format: str = "A3"
     allowed_scales: tuple[int, ...] = ()
     allowed_twists_deg: tuple[int, ...] = (0,)
     geometry_fill_min: float = 0.55
@@ -99,6 +105,7 @@ class CadViewportPolicy:
     annotation_rail_width_mm: float = 0.0
     # Paper Space band below the model viewport for legends and route notes.
     bottom_annotation_band_height_mm: float = 0.0
+    bottom_legend_reserved_height_mm: float = 0.0
     # Paper Space band above the model viewport for source-linked callouts.
     # It is reserved before scale selection, so presentation never shrinks or
     # clips the model geometry just to make labels appear to fit.
@@ -107,6 +114,11 @@ class CadViewportPolicy:
     drawing_zone_width_mm: float = 400.0
     drawing_zone_height_mm: float = 210.0
     oversize_fallback: str = "next_standard_scale"
+    # Human approval2026-10-14: annotation crossings are cosmetic, not wires.
+    allow_annotation_crossings: bool = False
+    allow_annotation_outline_targets: bool = False
+    # Opt-in presentation recipe; historical exports retain viewport rails.
+    local_source_annotation_banks: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +142,8 @@ class CadSheetContract:
     basis_note_rows: tuple[CadBasisNoteRow, ...] = ()
     basis_page_number: int = 1
     basis_page_count: int = 1
+    page_number: int = 1
+    page_count: int = 1
     gap_codes: tuple[str, ...] = ()
     viewport_policy: CadViewportPolicy | None = None
     # A detail crop is an explicit sheet contract, never an implicit renderer
@@ -138,6 +152,10 @@ class CadSheetContract:
     viewport_crop_mode: str | None = None
     viewport_crop_source_id: str | None = None
     viewport_crop_bounds_mm: tuple[float, float, float, float] | None = None
+    power_annotation_mode: str = "full"
+    power_detail_sheet_ids: tuple[str, ...] = ()
+    rcp_annotation_mode: str = "full"
+    rcp_detail_sheet_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -148,6 +166,19 @@ class CadDisciplineFileContract:
     standards: tuple[StandardsAuthorityRef, ...]
     gaps: tuple[EngineeringGap, ...]
     final_status: str
+
+
+def annotation_leader_crossings_allowed(sheet: Mapping[str, Any]) -> bool:
+    policy = sheet.get("viewport_policy")
+    return (sheet.get("model_kind") in {"floor_plan", "power_plan", "lighting_rcp", "sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}
+            and isinstance(policy, Mapping)
+            and policy.get("allow_annotation_crossings") is True)
+
+
+def annotation_source_outline_targets_allowed(sheet: Mapping[str, Any]) -> bool:
+    policy = sheet.get("viewport_policy")
+    return (sheet.get("model_kind") == "power_plan" and isinstance(policy, Mapping)
+            and policy.get("allow_annotation_outline_targets") is True)
 
 
 @dataclass(frozen=True)
@@ -248,6 +279,10 @@ def _sheet(
     viewport_crop_mode: str | None = None,
     viewport_crop_source_id: str | None = None,
     viewport_crop_bounds_mm: tuple[float, float, float, float] | None = None,
+    power_annotation_mode: str = "full",
+    power_detail_sheet_ids: tuple[str, ...] = (),
+    rcp_annotation_mode: str = "full",
+    rcp_detail_sheet_ids: tuple[str, ...] = (),
 ) -> CadSheetContract:
     return CadSheetContract(
         sheet_id=sheet_id,
@@ -263,6 +298,10 @@ def _sheet(
         viewport_crop_mode=viewport_crop_mode,
         viewport_crop_source_id=viewport_crop_source_id,
         viewport_crop_bounds_mm=viewport_crop_bounds_mm,
+        power_annotation_mode=power_annotation_mode,
+        power_detail_sheet_ids=power_detail_sheet_ids,
+        rcp_annotation_mode=rcp_annotation_mode,
+        rcp_detail_sheet_ids=rcp_detail_sheet_ids,
     )
 
 
@@ -366,6 +405,11 @@ def _architecture_contract(
                 "floor_plan",
                 ("rooms", "walls", "openings", "dimensions", "levels", "room_schedule_refs"),
                 floor=floor,
+                viewport_policy=CadViewportPolicy(
+                    preferred_scale=50, allowed_scales=(50, 75, 100, 150, 200, 250, 500),
+                    annotation_rail_width_mm=45.0,
+                    allow_annotation_crossings=True,
+                ),
             )
         )
     roof = _mapping(composition.get("roof"))
@@ -541,6 +585,103 @@ def _architecture_contract(
                 source_path="drawing_set.composition.floors[*].openings",
             )
         )
+    roof_gap_codes = {
+        str(code)
+        for plane in _rows(roof.get("planes"))
+        for code in (
+            list(_mapping(plane.get("properties")).get("gaps") or ())
+            + list(_mapping(_mapping(plane.get("properties")).get("edge_trim")).get("gaps") or ())
+        )
+    }
+    if roof_gap_codes:
+        known_messages = {
+            "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "Roof footprint is a preliminary envelope, not a verified roof boundary.",
+            "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "Roof geometry does not prove structural member design or materials.",
+            "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "Roof drainage selection, outlets and sizing need engineer input.",
+            "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT": "Fascia faces are preliminary; material, thickness and fixings need engineer input.",
+            "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW": "Fascia net takeoff exists; priced BOQ/catalog routing is not yet proven.",
+            "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "Soffit assembly is unresolved; no guessed underside depth is drawn.",
+        }
+        gaps.extend(EngineeringGap(
+            code=code, discipline="architecture", severity="blocking",
+            message=known_messages.get(code, f"Roof source declares unresolved input: {code}"),
+            source_path="drawing_set.composition.roof.planes[*].properties",
+        ) for code in sorted(roof_gap_codes))
+        sheets = [replace(sheet, source_status="needs_engineer_input",
+                          gap_codes=tuple(sorted(set(sheet.gap_codes) | roof_gap_codes)))
+                  if sheet.model_kind in {"roof_plan", "building_elevations", "building_section"} else sheet
+                  for sheet in sheets]
+    if has_elevation_source:
+        from app.services.generators.base import DXFFloorInput
+        from app.services.generators.architectural_plan_geometry import (
+            elevation_facades, elevation_storey_projection, elevation_wall_heights,
+        )
+        try:
+            # A renderer-neutral contract can describe an incomplete legacy
+            # model. Keep its source gap; do not fabricate UUIDs or coordinates.
+            source_floors = [DXFFloorInput.from_dict(dict(row)) for row in floor_rows]
+            wall_heights = elevation_wall_heights(source_floors)
+            junction_codes = {code for facade in elevation_facades(source_floors)
+                              for code in elevation_storey_projection(facade, wall_heights)[1]}
+        except (KeyError, TypeError, ValueError):
+            junction_codes = {"ARCH_STOREY_SOURCE_GAP"}
+        for code in sorted(junction_codes):
+            gaps.append(EngineeringGap(code=code, discipline="architecture", severity="blocking",
+                message=("Slab source or storey junction unresolved; verify frozen floor/wall assembly. "
+                         "No beam, wall extension or slab thickness is inferred."),
+                source_path="drawing_set.composition.floors[*]"))
+        sheets = [replace(sheet, source_status="needs_engineer_input",
+                          gap_codes=tuple(sorted(set(sheet.gap_codes) | junction_codes)))
+                  if junction_codes and sheet.model_kind in {"building_elevations", "building_section"}
+                  else sheet for sheet in sheets]
+    if section_lines and openings:
+        from app.services.generators.base import DXFFloorInput
+        from app.services.generators.architectural_plan_geometry import section_wall_projection
+        from app.services.generators.opening_assembly_geometry import opening_section_detail, SECTION_ASSEMBLY_GAP
+
+        affected_sheets = set()
+        detail_gap_code = SECTION_ASSEMBLY_GAP
+        try:
+            source_floors = [DXFFloorInput.from_dict(dict(row)) for row in floor_rows]
+            for index, section in enumerate(section_lines, start=1):
+                start = (section["start_x_mm"], section["start_y_mm"])
+                end = (section["end_x_mm"], section["end_y_mm"])
+                for floor in source_floors:
+                    hosts = {str(row["id"]): row for row in floor.wall_segments}
+                    by_id = {str(row["id"]): row for row in floor.openings}
+                    for opening in section_wall_projection(floor, start, end)[1]:
+                        if (opening.cut_bounds is not None and opening_section_detail(
+                                by_id[opening.opening_id], hosts[opening.wall_id], floor.level_z_mm,
+                                start, end) is None):
+                            affected_sheets.add(f"A-50{index}")
+        except (KeyError, TypeError, ValueError):
+            # Legacy/incomplete contracts describe a gap, never a fabricated
+            # depth. Actual generation and the independent truth gate reject
+            # malformed supplied geometry/profile data.
+            affected_sheets.update(sheet.sheet_id for sheet in sheets if sheet.model_kind == "building_section")
+            detail_gap_code = "ARCH_SECTION_DETAIL_SOURCE_GAP"
+        if affected_sheets:
+            gaps.append(EngineeringGap(code=detail_gap_code, discipline="architecture", severity="blocking",
+                message=("Cut opening frame, sash or infill depth is unresolved; no section assembly is inferred."
+                         if detail_gap_code == SECTION_ASSEMBLY_GAP else
+                         "Section geometry or supplied joinery contract is incomplete/invalid; no cut detail is inferred."),
+                source_path="drawing_set.composition.floors[*].openings[*].properties.section_assembly_profile"))
+            sheets = [replace(sheet, source_status="needs_engineer_input",
+                              gap_codes=tuple(sorted(set(sheet.gap_codes) | {detail_gap_code})))
+                      if sheet.sheet_id in affected_sheets else sheet for sheet in sheets]
+    if _rows(composition.get("stair_shafts")) or _mapping(composition.get("stair_shaft")):
+        stair_gap = EngineeringGap(
+            code="ARCH_STAIR_DETAIL_SOURCE_GAP", discipline="architecture", severity="blocking",
+            message="Stair access, proposed slab opening/quantities, guard/finish and headroom require coordination; shaft-only sources also lack flights/treads and cut surfaces.",
+            source_path="drawing_set.composition.stair_shafts[*].properties",
+        )
+        gaps.append(stair_gap)
+        sheets = [replace(sheet, source_status="needs_engineer_input",
+                          gap_codes=tuple(sorted(set(sheet.gap_codes) | (
+                              {gap.code for gap in gaps} if sheet.model_kind == "architecture_index"
+                              else {stair_gap.code}))))
+                  if sheet.model_kind in {"architecture_index", "floor_plan", "building_section"}
+                  else sheet for sheet in sheets]
     return CadDisciplineFileContract(
         discipline="architecture",
         file_name="A-ARCH.dxf",
@@ -554,14 +695,66 @@ def _architecture_contract(
     )
 
 
+def _rcp_finish_note_reservation(rows: Sequence[str], width_mm: float) -> float:
+    """Reserve actual Arial MTEXT envelopes before viewport/scale selection."""
+    if not rows:
+        return 0.
+    import ezdxf
+    from ezdxf import bbox
+    from ezdxf.fonts import fonts
+
+    document = ezdxf.new()
+    document.styles.new("RCP-FINISH", dxfattribs={"font": "Arial.ttf"})
+    font = fonts.make_font("Arial.ttf", 2.5)
+    required = 0.
+    for row in rows:
+        lines, line = [], ""
+        for word in row.split():
+            if font.text_width(word) > width_mm:
+                raise ValueError("CEILING_FINISH_NOTE_WORD_EXCEEDS_PAPER_BAND")
+            candidate = f"{line} {word}".strip()
+            if line and font.text_width(candidate) > width_mm:
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        lines.append(line)
+        escaped = [value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}") for value in lines]
+        text = document.modelspace().add_mtext(r"\P".join(escaped), dxfattribs={
+            "style": "RCP-FINISH", "char_height": 2.5, "width": width_mm})
+        bounds = bbox.extents((text,))
+        required += float(bounds.extmax.y - bounds.extmin.y) + 1.5
+    return required
+
+
 def _electrical_contract(
     composition: Mapping[str, Any],
     floors: tuple[int, ...],
+    *,
+    building_rotation_deg: float = 0.0,
 ) -> CadDisciplineFileContract | None:
     devices = _rows(composition.get("devices"))
+    power_devices = [row for row in devices
+                     if row.get("device_type") not in {"light", "light_fixture", "lighting_fixture", "ceiling_light"}
+                     and _mapping(row.get("properties")).get("render_scope") != "electrical_sld"]
     circuits = _semantic_ids(devices, "circuit_id")
     if not devices and not circuits:
         return None
+    from app.services.generators.ceiling_finish_model import validate_ceiling_finishes
+
+    floor_rows = _rows(composition.get("floors"))
+    finishes = validate_ceiling_finishes(floor_rows)
+    source_rooms_by_floor = {int(row["floor_number"]): _rows(row.get("rooms")) for row in floor_rows}
+    missing_finish_floors = {floor for floor in floors if not source_rooms_by_floor.get(floor)
+                            or any(str(room.get("id")) not in finishes
+                                   for room in source_rooms_by_floor[floor])}
+    ceiling_gap = EngineeringGap(
+        code="CEILING_FINISH_SOURCE_GAP",
+        discipline="electrical",
+        severity="blocking",
+        message="Ceiling-finish/grid model not supplied; no grid inferred from room outlines.",
+        source_path="dxf_composition.floors[*].rooms",
+    )
     sheets: list[CadSheetContract] = [
         _sheet(
             "E-000",
@@ -573,6 +766,30 @@ def _electrical_contract(
         )
     ]
     for floor in floors:
+        rcp_policy = CadViewportPolicy(
+            preferred_scale=50, annotation_rail_width_mm=50.0,
+            top_annotation_band_height_mm=16.0, bottom_annotation_band_height_mm=32.0,
+            allow_annotation_crossings=True,
+        )
+        finish_notes = [f"{room.get('name', 'Room')}: {finishes[str(room['id'])].label}"
+                        for row in floor_rows if row.get("floor_number") == floor
+                        for room in _rows(row.get("rooms")) if str(room.get("id")) in finishes]
+        if finish_notes:
+            rcp_policy = replace(rcp_policy, bottom_annotation_band_height_mm=32.0 +
+                _rcp_finish_note_reservation(finish_notes, usable_cad_viewport_size_mm(rcp_policy)[0] - 4.0))
+        power_policy = CadViewportPolicy(
+            preferred_scale=50, annotation_rail_width_mm=45.0,
+            top_annotation_band_height_mm=20.0, bottom_annotation_band_height_mm=32.0,
+            allow_annotation_crossings=True,
+            allow_annotation_outline_targets=True,
+            local_source_annotation_banks=True,
+        )
+        floor_bounds = _power_coordination_bounds(composition, floor, power_devices)
+        needs_power_zones = (floor_bounds is not None
+                            and any(row.get("floor_number") == floor for row in power_devices)
+                            and (floor in (1, 2) or not _bounds_fit_viewport_at_scale(
+                                floor_bounds, power_policy, 50, building_rotation_deg=building_rotation_deg,
+                            )))
         sheets.extend(
             (
                 _sheet(
@@ -582,17 +799,97 @@ def _electrical_contract(
                     "lighting_rcp",
                     ("rooms", "lights", "switches", "controls", "circuit_ids", "legend"),
                     floor=floor,
+                    viewport_policy=rcp_policy,
                 ),
                 _sheet(
                     f"E-2{floor:02d}",
                     f"E-2{floor:02d}",
-                    f"POWER PLAN - LEVEL {floor}",
+                    f"POWER PLAN - LEVEL {floor}" + (" - OVERVIEW" if needs_power_zones else ""),
                     "power_plan",
                     ("rooms", "receptacles", "dedicated_loads", "circuit_ids", "panel_home_runs"),
                     floor=floor,
+                    viewport_policy=power_policy,
                 ),
             )
         )
+        floor_rooms = [room for level in _rows(composition.get("floors"))
+                       if level.get("floor_number") == floor for room in _rows(level.get("rooms"))]
+        ceiling_devices = [row for row in devices if row.get("floor_number") == floor
+                           and lighting_plan_device_kind(str(row.get("device_type"))) is not None]
+        rcp = next(row for row in sheets if row.sheet_id == f"E-1{floor:02d}")
+        rcp_policy = rcp.viewport_policy
+        assert rcp_policy is not None
+        rail_height = usable_cad_viewport_size_mm(rcp_policy)[1] - 2 * rcp_policy.annotation_rail_gutter_mm
+        # Worst-case full-name reservations: no dependence on UUID/routing order.
+        if len(floor_rooms) + len(ceiling_devices) > 2 * int(rail_height // 11.0):
+            details = []
+            for index, room in enumerate(sorted(floor_rooms, key=lambda row: (
+                    min((p[1] for p in _room_points(row)), default=0),
+                    min((p[0] for p in _room_points(row)), default=0), str(row.get("id")))), 1):
+                points = _room_points(room)
+                if not points or not room.get("id"):
+                    raise ValueError(f"E-1{floor:02d}: RCP detail requires actual room boundary/ID")
+                room_id = str(room["id"])
+                bounds = (min(p[0] for p in points)-400., min(p[1] for p in points)-400.,
+                          max(p[0] for p in points)+400., max(p[1] for p in points)+400.)
+                identity = f"E-1{floor:02d}-R{index:02d}"
+                details.append(_sheet(identity, identity,
+                    f"LIGHTING / RCP - LEVEL {floor} - {room.get('name', room_id)}",
+                    "lighting_rcp", ("rooms", "lights", "switches", "controls", "circuit_ids", "source_crop"),
+                    floor=floor, scale="1:50", viewport_policy=replace(rcp_policy,
+                        allowed_scales=(50,), allowed_twists_deg=(0,), oversize_fallback="fail_closed"),
+                    viewport_crop_mode="source_rcp_room", viewport_crop_source_id=room_id,
+                    viewport_crop_bounds_mm=bounds, rcp_annotation_mode="full_detail"))
+            footer_height = 5 * (1 + math.ceil(len(details)/3))
+            sheets[sheets.index(rcp)] = replace(rcp, drawing_title=rcp.drawing_title+" - OVERVIEW",
+                rcp_annotation_mode="linked_overview", rcp_detail_sheet_ids=tuple(row.sheet_id for row in details),
+                viewport_policy=replace(rcp_policy, bottom_legend_reserved_height_mm=footer_height,
+                    bottom_annotation_band_height_mm=rcp_policy.bottom_annotation_band_height_mm+footer_height),
+                required_features=(*rcp.required_features, "full_name_legend", "enlarged_sheet_links"))
+            overview_index = next(index for index, row in enumerate(sheets) if row.sheet_id == rcp.sheet_id)
+            sheets[overview_index+1:overview_index+1] = details
+        if needs_power_zones:
+            zone_policy = replace(power_policy, allowed_scales=(50,), allowed_twists_deg=(0,),
+                                  oversize_fallback="fail_closed")
+            initial_zones = _sanitary_plan_zone_bounds(
+                floor_bounds, zone_policy, building_rotation_deg=building_rotation_deg)
+            zones = _density_limited_power_zone_bounds(initial_zones, zone_policy,
+                [row for row in power_devices if row.get("floor_number") == floor], floor_rooms)
+            for index, bounds in enumerate(zones, 1):
+                sheet_id = f"E-2{floor:02d}-Z{index:02d}"
+                sheets.append(_sheet(
+                    sheet_id, sheet_id, f"POWER PLAN - LEVEL {floor} - ZONE {index}", "power_plan",
+                    ("rooms", "receptacles", "dedicated_loads", "circuit_ids", "source_crop"),
+                    floor=floor, scale="1:50", viewport_policy=zone_policy,
+                    viewport_crop_mode="source_plan_zone", viewport_crop_source_id=f"F{floor}-POWER-Z{index:02d}",
+                    viewport_crop_bounds_mm=bounds,
+                    power_annotation_mode="full_detail" if floor in (1, 2) else "full",
+                ))
+            if floor in (1, 2):
+                targets = tuple(row.sheet_id for row in sheets
+                                if row.floor_number == floor and row.model_kind == "power_plan"
+                                and row.viewport_crop_mode == "source_plan_zone")
+                # Reserve actual legend rows before fitting; enlarged zone bays
+                # retain their original1:50 physical size and source coverage.
+                floor_types = {(str(row.get("device_type")), str(row.get("label") or "").split('-')[0])
+                               for row in power_devices if row.get("floor_number") == floor}
+                legend_rows = math.ceil(len(floor_types)/3)
+                footer_height = 5*(legend_rows+math.ceil(len(targets)/3))
+                overview = next(row for row in sheets if row.sheet_id == f"E-2{floor:02d}")
+                overview_policy = replace(power_policy,
+                    paper_format="A2", preferred_scale=100, allowed_scales=(100,),
+                    oversize_fallback="fail_closed",
+                    drawing_zone_width_mm=574., drawing_zone_height_mm=333.,
+                    bottom_legend_reserved_height_mm=footer_height,
+                    bottom_annotation_band_height_mm=32+max(footer_height-15, 0))
+                # A geometry-only fit cannot predict enlarged direction glyphs
+                # and numerical ink. Declare the approved A2/1:100 overview;
+                # never silently fall back to1:150 after static text fitting.
+                sheets[sheets.index(overview)] = replace(overview,
+                    power_annotation_mode="linked_overview", power_detail_sheet_ids=targets,
+                    scale="1:100",
+                    viewport_policy=overview_policy,
+                    required_features=(*overview.required_features, "full_name_legend", "enlarged_sheet_links"))
     sheets.extend(
         (
             _sheet(
@@ -616,11 +913,164 @@ def _electrical_contract(
     return CadDisciplineFileContract(
         discipline="electrical",
         file_name="E-ELECTRICAL.dxf",
-        sheets=tuple(sheets),
+        sheets=tuple(
+            replace(sheet, source_status="needs_engineer_input", gap_codes=(ceiling_gap.code,))
+            if ((sheet.model_kind == "electrical_basis" and missing_finish_floors)
+                or (sheet.model_kind == "lighting_rcp" and sheet.floor_number in missing_finish_floors))
+            else sheet
+            for sheet in sheets
+        ),
         standards=authority_refs_for("electrical"),
-        gaps=(),
-        final_status="NEEDS_ENGINEER_REVIEW",
+        gaps=(ceiling_gap,) if missing_finish_floors else (),
+        final_status="NEEDS_ENGINEER_INPUT" if missing_finish_floors else "NEEDS_ENGINEER_REVIEW",
     )
+
+
+def with_panel_schedule_pages(package: CadPackageContract, presentation: Any) -> CadPackageContract:
+    """Index every readable panel continuation in the existing CAD package."""
+    files = []
+    for discipline in package.files:
+        sheets = []
+        for sheet in discipline.sheets:
+            if discipline.discipline != "electrical" or sheet.sheet_id != "E-602":
+                sheets.append(sheet)
+                continue
+            for index, page in enumerate(presentation.pages, 1):
+                sheets.append(replace(
+                    sheet, sheet_id=page.sheet_id, sheet_number=page.sheet_id,
+                    drawing_title=page.title,
+                    model_kind="panel_load_schedule" if page.kind == "main" else "panel_protective_detail",
+                    page_number=index, page_count=len(presentation.pages),
+                    required_features=tuple(dict.fromkeys((*sheet.required_features, "panel_header", "source_fields", "page_index"))),
+                ))
+        files.append(replace(discipline, sheets=tuple(sheets)))
+    return replace(package, files=tuple(files))
+
+
+def with_sanitary_schedule_pages(package: CadPackageContract, presentation: Any) -> CadPackageContract:
+    """Declare readable P continuations and source gaps before basis pagination."""
+    definitions = {
+        "SANITARY_CATALOG_NAME_SOURCE_GAP": (
+            "Fixture catalog selection or human product name is pending; no product/price approval claimed.",
+            "drawing_set.composition.fixtures.catalog_ref",
+        ),
+        "SANITARY_FIXTURE_ROOM_SOURCE_GAP": (
+            "Fixture room reference has no human room name in this source snapshot.",
+            "drawing_set.composition.fixtures.room_id",
+        ),
+        "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP": (
+            "Route endpoint identities, plan/vertical/installed lengths and BOQ basis require source verification; NTS is not takeoff.",
+            "drawing_set.composition.routes.vertices/source_ref",
+        ),
+    }
+    files = []
+    for discipline in package.files:
+        if discipline.discipline != "sanitary":
+            files.append(discipline)
+            continue
+        sheets = []
+        codes = {code for page in presentation.pages for code in page.gap_codes}
+        for sheet in discipline.sheets:
+            if sheet.model_kind not in {"fixture_schedule", "pipe_route_schedule"}:
+                sheets.append(replace(sheet, gap_codes=tuple(dict.fromkeys((*sheet.gap_codes, *sorted(codes)))),
+                                      source_status="needs_engineer_input")
+                              if sheet.model_kind == "sanitary_basis" and codes else sheet)
+                continue
+            for page in presentation.pages:
+                if page.model_kind != sheet.model_kind:
+                    continue
+                sheets.append(replace(
+                    sheet, sheet_id=page.sheet_id, sheet_number=page.sheet_id,
+                    drawing_title=f"{page.title} ({page.page_number}/{page.page_count})",
+                    page_number=page.page_number, page_count=page.page_count,
+                    gap_codes=tuple(dict.fromkeys((*sheet.gap_codes, *page.gap_codes))),
+                    source_status="needs_engineer_input" if page.gap_codes else sheet.source_status,
+                    required_features=tuple(dict.fromkeys((*sheet.required_features, "full_names", "readable_cells", "page_index"))),
+                    viewport_policy=CadViewportPolicy(preferred_scale=100, allowed_scales=(100,)),
+                ))
+        gaps = list(discipline.gaps)
+        existing = {gap.code for gap in gaps}
+        for code in sorted(codes - existing):
+            message, path = definitions[code]
+            gaps.append(EngineeringGap(code, "sanitary", "blocking", message, path))
+        files.append(replace(discipline, sheets=tuple(sheets), gaps=tuple(gaps),
+                             final_status="NEEDS_ENGINEER_INPUT" if gaps else discipline.final_status))
+    return replace(package, files=tuple(files))
+
+
+def with_electrical_source_gaps(
+    package: CadPackageContract,
+    topology: Mapping[str, Any] | None,
+) -> CadPackageContract:
+    """Bind frozen service gaps to sheets and assumptions without recalculation."""
+    service = _mapping(_mapping(topology).get("service_equipment"))
+    gaps: list[EngineeringGap] = []
+    for name in (
+        "metering_type", "incoming_fuse_required", "phase_indicator_required",
+        "main_breaker_type", "main_breaker_poles",
+    ):
+        entry = _mapping(service.get(name))
+        if entry.get("value") is not None and entry.get("source_status") not in (
+            None, "", "needs_data", "needs_engineer_input",
+        ):
+            continue
+        gaps.append(EngineeringGap(
+            code=f"ELECTRICAL_SERVICE_{name.upper()}_GAP",
+            discipline="electrical", severity="blocking",
+            message=f"Service equipment {name}: needs engineer input or source provenance; no verified selection claimed.",
+            source_path=str(_mapping(entry.get("source_ref")).get("source_path")
+                            or f"electrical_topology.service_equipment.{name}"),
+        ))
+    panel = _mapping(_mapping(topology).get("panel_basis"))
+    panel_gaps: list[EngineeringGap] = []
+    for name in ("bus_rating_a", "usable_ways", "module_capacity", "main_ic_ka",
+                 "upstream_panel", "panel_location", "panel_mounting"):
+        entry = _mapping(panel.get(name))
+        if entry.get("value") is not None and entry.get("source_status") not in (
+            None, "", "needs_data", "needs_engineer_input",
+        ):
+            continue
+        panel_gaps.append(EngineeringGap(
+            code=f"ELECTRICAL_PANEL_{name.upper()}_GAP", discipline="electrical", severity="blocking",
+            message=f"Panel {name}: needs engineer input or source provenance; main AT/circuit count is not a substitute.",
+            source_path=str(_mapping(entry.get("source_ref")).get("source_path")
+                            or f"electrical_topology.panel_basis.{name}"),
+        ))
+    layout = _mapping(_mapping(topology).get("panel_layout"))
+    if not layout.get("ways") or layout.get("unplaced_circuit_ids") or layout.get("source_status") in (
+        None, "", "needs_data", "needs_engineer_input",
+    ):
+        panel_gaps.append(EngineeringGap(
+            code="ELECTRICAL_PANEL_WAY_LAYOUT_GAP", discipline="electrical", severity="blocking",
+            message="Panel physical way/phase map needs engineer input; circuit ID parity is not a panel slot map.",
+            source_path=str(_mapping(layout.get("source_ref")).get("source_path")
+                            or "electrical_topology.panel_layout"),
+        ))
+    if not gaps and not panel_gaps:
+        return package
+    affected = {"electrical_basis", "electrical_single_line_diagram", "panel_load_schedule", "panel_protective_detail"}
+    files = []
+    for discipline in package.files:
+        if discipline.discipline != "electrical":
+            files.append(discipline)
+            continue
+        codes = {gap.code for gap in discipline.gaps}
+        def sheet_with_gaps(sheet: CadSheetContract) -> CadSheetContract:
+            selected = [*gaps] if sheet.model_kind in affected else []
+            if sheet.model_kind in {"electrical_basis", "panel_load_schedule", "panel_protective_detail"}:
+                selected.extend(panel_gaps)
+            if not selected:
+                return sheet
+            return replace(sheet, source_status="needs_engineer_input",
+                           gap_codes=tuple(sorted(set(sheet.gap_codes) | {gap.code for gap in selected})))
+
+        files.append(replace(
+            discipline,
+            sheets=tuple(sheet_with_gaps(sheet) for sheet in discipline.sheets),
+            gaps=(*discipline.gaps, *(gap for gap in (*gaps, *panel_gaps) if gap.code not in codes)),
+            final_status="NEEDS_ENGINEER_INPUT",
+        ))
+    return replace(package, files=tuple(files))
 
 
 def _floor_room_bounds(
@@ -646,6 +1096,36 @@ def _floor_room_bounds(
         max(point[0] for point in points),
         max(point[1] for point in points),
     )
+
+
+def _power_coordination_bounds(
+    composition: Mapping[str, Any], floor_number: int,
+    devices: Sequence[Mapping[str, Any]],
+) -> tuple[float, float, float, float] | None:
+    """Power views include actual roomless equipment, not only room extents."""
+    room_bounds = _floor_room_bounds(composition, floor_number)
+    points = [] if room_bounds is None else [(room_bounds[0], room_bounds[1]), (room_bounds[2], room_bounds[3])]
+    for row in devices:
+        if row.get("floor_number") != floor_number:
+            continue
+        x, y = row.get("x_mm"), row.get("y_mm")
+        # Metadata-only inventory can omit both coordinates. A partial/invalid
+        # spatial source must not be silently replaced with zero or a Room.
+        if x is None and y is None:
+            continue
+        try:
+            if isinstance(x, bool) or isinstance(y, bool):
+                raise ValueError("Boolean coordinate")
+            point = float(x), float(y)
+            if not all(math.isfinite(value) for value in point):
+                raise ValueError("Nonfinite coordinate")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Power coordination extent requires finite source coordinates") from exc
+        points.append(point)
+    if not points:
+        return None
+    return (min(x for x, _ in points), min(y for _, y in points),
+            max(x for x, _ in points), max(y for _, y in points))
 
 
 def _sanitary_floor_coordination_bounds(
@@ -705,6 +1185,32 @@ def _sanitary_floor_coordination_bounds(
     )
 
 
+def cad_paper_size_mm(policy: object | None) -> tuple[float, float]:
+    """Only declared standard landscape formats may control plot dimensions."""
+    name = (policy.get("paper_format", "A3") if isinstance(policy, Mapping)
+            else getattr(policy, "paper_format", "A3"))
+    sizes = {"A3": (420., 297.), "A2": (594., 420.)}
+    if name not in sizes:
+        raise ValueError(f"Unsupported CAD paper format: {name!r}")
+    return sizes[name]
+
+
+def usable_cad_viewport_size_mm(policy: object | None) -> tuple[float, float]:
+    """Reserve identical physical bands for source crops and final fitting."""
+    sheet_width, sheet_height = cad_paper_size_mm(policy)
+    width = float(getattr(policy, "drawing_zone_width_mm", A3_DRAWING_VIEWPORT_WIDTH_MM))
+    height = float(getattr(policy, "drawing_zone_height_mm", A3_DRAWING_VIEWPORT_HEIGHT_MM))
+    rail = float(getattr(policy, "annotation_rail_width_mm", 0.0))
+    information = float(getattr(policy, "information_band_height_mm", TITLE_BLOCK_HEIGHT_MM))
+    gutter = float(getattr(policy, "annotation_rail_gutter_mm", SHEET_MARGIN_MM))
+    top = float(getattr(policy, "top_annotation_band_height_mm", 0.0))
+    bottom = float(getattr(policy, "bottom_annotation_band_height_mm", 0.0))
+    if not all(math.isfinite(value) for value in (width, height, rail, information, gutter, top, bottom)):
+        raise ValueError("invalid paper viewport reservation")
+    return (min(width, sheet_width-2*SHEET_MARGIN_MM)-2*rail,
+            min(height, sheet_height-2*SHEET_MARGIN_MM-information-gutter)-top-bottom)
+
+
 def _bounds_fit_viewport_at_scale(
     bounds: tuple[float, float, float, float],
     policy: CadViewportPolicy,
@@ -714,12 +1220,7 @@ def _bounds_fit_viewport_at_scale(
 ) -> bool:
     width = max(bounds[2] - bounds[0], 1.0)
     height = max(bounds[3] - bounds[1], 1.0)
-    paper_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    paper_height = (
-        policy.drawing_zone_height_mm
-        - policy.bottom_annotation_band_height_mm
-        - policy.top_annotation_band_height_mm
-    )
+    paper_width, paper_height = usable_cad_viewport_size_mm(policy)
     if paper_width <= 0.0 or paper_height <= 0.0:
         return False
     orientations: list[tuple[float, float]] = []
@@ -765,12 +1266,7 @@ def _sanitary_plan_zone_bounds(
     building_rotation_deg: float = 0.0,
 ) -> tuple[tuple[float, float, float, float], ...]:
     scale = int(policy.preferred_scale or 50)
-    usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    usable_height = (
-        policy.drawing_zone_height_mm
-        - policy.bottom_annotation_band_height_mm
-        - policy.top_annotation_band_height_mm
-    )
+    usable_width, usable_height = usable_cad_viewport_size_mm(policy)
     if usable_width <= 0.0 or usable_height <= 0.0:
         raise ValueError("Sanitary plan annotation rails leave no enlarged-zone viewport")
     expanded = (
@@ -812,26 +1308,75 @@ def _sanitary_plan_zone_bounds(
     )
 
 
+def _density_limited_power_zone_bounds(
+    zones: Sequence[tuple[float, float, float, float]], policy: CadViewportPolicy,
+    devices: Sequence[Mapping[str, Any]], rooms: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[float, float, float, float], ...]:
+    """Split source crops before rendering when full-name rails are overfull."""
+    height = usable_cad_viewport_size_mm(policy)[1] - 2*policy.annotation_rail_gutter_mm
+    capacity = 2*int(height // 11.)
+    if capacity < 1:
+        raise ValueError("Power detail has no full-name annotation capacity")
+    # Sparse contracts need no spatial density query (some metadata-only
+    # consumers intentionally do not carry renderable device coordinates).
+    if len(devices)+len(rooms) <= capacity:
+        return tuple(zones)
+    try:
+        points = [(float(row["x_mm"]), float(row["y_mm"])) for row in devices]
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Dense power detail requires source coordinates") from error
+    if any(not all(math.isfinite(value) for value in point) for point in points):
+        raise ValueError("Power detail requires finite source coordinates")
+    room_bounds = [(min(x for x, y in boundary), min(y for x, y in boundary),
+                    max(x for x, y in boundary), max(y for x, y in boundary))
+                   for row in rooms if (boundary := _room_points(row))]
+
+    def count(box: tuple[float, float, float, float]) -> int:
+        return (sum(box[0] <= x <= box[2] and box[1] <= y <= box[3] for x, y in points)
+                + sum(box[0] <= room[0] and box[1] <= room[1]
+                      and room[2] <= box[2] and room[3] <= box[3] for room in room_bounds))
+
+    def split(box: tuple[float, float, float, float], depth: int) -> list[tuple[float, float, float, float]]:
+        if count(box) <= capacity:
+            return [box]
+        # Preserve the canonical shared context so device footprints near the
+        # cut remain present in at least one view, rather than clipping ink.
+        overlap = PLAN_ZONE_OVERLAP_MM/2
+        candidates = []
+        for axis in (0, 1):
+            if box[axis+2]-box[axis] <= 2*overlap+1.:
+                continue
+            middle = (box[axis]+box[axis+2])/2
+            low, high = list(box), list(box)
+            low[axis+2], high[axis] = middle+overlap, middle-overlap
+            children = (tuple(low), tuple(high))
+            candidates.append((max(count(child) for child in children), axis, children))
+        if depth >= 8 or not candidates:
+            raise ValueError("Power detail density cannot be split with source context; engineer input required")
+        _, _, children = min(candidates, key=lambda row: (row[0], row[1]))
+        return [result for child in children for result in split(child, depth+1)]
+
+    result = tuple(dict.fromkeys(result for zone in zones for result in split(zone, 0)))
+    if len(result) > 64:
+        raise ValueError("Power detail density exceeds bounded sheet capacity; engineer input required")
+    return result
+
+
 def _wet_room_fixture_zone_bounds(
     room_points: Sequence[tuple[float, float]],
-    fixture_points: Sequence[tuple[float, float]],
+    fixture_bounds: Sequence[tuple[float, float, float, float]],
     policy: CadViewportPolicy,
 ) -> tuple[tuple[float, float, float, float], ...]:
     """Create deterministic 1:25 coordination crops around source fixtures.
 
     An oversized wet room can contain a large amount of empty floor area. The
-    detail contract therefore covers the authored fixture coordinates rather
+    detail contract therefore covers complete declared fixture envelopes rather
     than inventing an arbitrary room grid or silently reducing the scale.
     """
 
-    if not room_points or not fixture_points:
+    if not room_points or not fixture_bounds:
         return ()
-    usable_width = policy.drawing_zone_width_mm - 2 * policy.annotation_rail_width_mm
-    usable_height = (
-        policy.drawing_zone_height_mm
-        - policy.bottom_annotation_band_height_mm
-        - policy.top_annotation_band_height_mm
-    )
+    usable_width, usable_height = usable_cad_viewport_size_mm(policy)
     scale = int(policy.preferred_scale or 25)
     if usable_width <= 0.0 or usable_height <= 0.0:
         raise ValueError("Wet-room annotation rails leave no detail viewport")
@@ -857,18 +1402,46 @@ def _wet_room_fixture_zone_bounds(
         return (start, start + size)
 
     crops: list[tuple[float, float, float, float]] = []
-    for x_mm, y_mm in sorted(fixture_points, key=lambda point: (-point[1], point[0])):
+    for bounds in sorted(fixture_bounds, key=lambda row: (-(row[1]+row[3])/2, (row[0]+row[2])/2, row)):
+        if (bounds[2]-bounds[0] > crop_width or bounds[3]-bounds[1] > crop_height):
+            raise ValueError("CAD_WET_ROOM_DETAIL_FOOTPRINT_OVERFLOW: source fixture cannot fit at 1:25")
+        if (bounds[0] < room_bounds[0] or bounds[1] < room_bounds[1]
+                or bounds[2] > room_bounds[2] or bounds[3] > room_bounds[3]):
+            raise ValueError("CAD_WET_ROOM_DETAIL_SOURCE_CONFLICT: fixture extends beyond source room context")
         if any(
-            crop[0] <= x_mm <= crop[2] and crop[1] <= y_mm <= crop[3]
+            crop[0]-1e-6 <= bounds[0] and crop[1]-1e-6 <= bounds[1]
+            and bounds[2] <= crop[2]+1e-6 and bounds[3] <= crop[3]+1e-6
             for crop in crops
         ):
             continue
+        x_mm, y_mm = (bounds[0]+bounds[2])/2, (bounds[1]+bounds[3])/2
         x_window = centered_window(x_mm, room_bounds[0], room_bounds[2], crop_width)
         y_window = centered_window(y_mm, room_bounds[1], room_bounds[3], crop_height)
         crop = (x_window[0], y_window[0], x_window[1], y_window[1])
         if crop not in crops:
             crops.append(crop)
     return tuple(crops)
+
+
+def _fixture_coordination_envelope(fixture: Mapping[str, Any]) -> tuple[float, float, float, float]:
+    """Conservative source footprint for crop planning, without rendering ink."""
+    presentation = fixture.get("presentation")
+    identifier = str(fixture.get("fixture_id") or "unresolved")
+    if not isinstance(presentation, Mapping):
+        raise ValueError(f"CAD_WET_ROOM_DETAIL_FOOTPRINT_MISSING: {identifier}")
+    values = (fixture.get("x_mm"), fixture.get("y_mm"), presentation.get("width_mm"),
+              presentation.get("depth_mm"), fixture.get("rotation_deg", 0))
+    try:
+        if any(isinstance(value, bool) for value in values):
+            raise ValueError("Boolean dimension")
+        x, y, width, depth, rotation = (float(value) for value in values)
+        if not all(math.isfinite(value) for value in (x, y, width, depth, rotation)) or min(width, depth) <= 0:
+            raise ValueError("Nonfinite/nonpositive dimension")
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"CAD_WET_ROOM_DETAIL_FOOTPRINT_INVALID: {identifier}") from exc
+    c, s = abs(math.cos(math.radians(rotation))), abs(math.sin(math.radians(rotation)))
+    half_x, half_y = (c*width+s*depth)/2, (s*width+c*depth)/2
+    return x-half_x, y-half_y, x+half_x, y+half_y
 
 
 def _sanitary_contract(
@@ -895,6 +1468,7 @@ def _sanitary_contract(
         preferred_scale=50,
         allowed_scales=(50, 75, 100),
         allowed_twists_deg=(0, 90),
+        information_band_height_mm=TITLE_BLOCK_HEIGHT_MM,
         # This is the full printable drawing zone above the A3 information
         # block.  At 215 mm, both the contract and the paper-space renderer
         # reserve the same 163 mm after the 20 mm top and 32 mm bottom bands.
@@ -905,6 +1479,7 @@ def _sanitary_contract(
         top_annotation_band_height_mm=20.0,
         bottom_annotation_band_height_mm=32.0,
         oversize_fallback="overview_plus_enlarged_zone",
+        allow_annotation_crossings=True,
     )
     wet_room_viewport_policy = CadViewportPolicy(
         preferred_scale=25,
@@ -921,6 +1496,7 @@ def _sanitary_contract(
         # bottom callout into unreadable space; side and top rails remain.
         bottom_annotation_band_height_mm=20.0,
         oversize_fallback="one_wet_room_per_detail",
+        allow_annotation_crossings=True,
     )
     gaps: list[EngineeringGap] = []
     route_floors = {
@@ -1123,7 +1699,7 @@ def _sanitary_contract(
                 drawing_zone_width_mm=400.0,
                 oversize_fallback="fixture_coordination_zones",
             )
-            fixture_points: list[tuple[float, float]] = []
+            fixture_bounds: list[tuple[float, float, float, float]] = []
             for fixture in fixtures:
                 if (
                     fixture.get("floor_number") != floor
@@ -1135,10 +1711,10 @@ def _sanitary_contract(
                 except (KeyError, TypeError, ValueError):
                     continue
                 if all(math.isfinite(value) for value in point):
-                    fixture_points.append(point)
+                    fixture_bounds.append(_fixture_coordination_envelope(fixture))
             detail_crops = _wet_room_fixture_zone_bounds(
                 points,
-                fixture_points,
+                fixture_bounds,
                 detail_policy,
             )
             if not detail_crops:
@@ -1365,6 +1941,7 @@ def build_cad_package_contract(
     orientation: str | None = None,
     orientation_source_status: str | None = None,
     lineage_override: Mapping[str, object] | None = None,
+    sanitary_presentation: Any = None,
 ) -> CadPackageContract:
     """Build sheet obligations from available source models, never from quotas."""
 
@@ -1415,7 +1992,9 @@ def build_cad_package_contract(
         _architecture_contract(composition, floors)
     ]
     not_generated: list[CadDisciplineOmission] = []
-    electrical = _electrical_contract(composition, floors)
+    electrical = _electrical_contract(
+        composition, floors, building_rotation_deg=_ORIENTATION_ROTATION[normalized_orientation],
+    )
     if electrical is None:
         not_generated.append(
             CadDisciplineOmission(
@@ -1516,7 +2095,7 @@ def build_cad_package_contract(
         money_tolerance_thb=0.01,
         source_status=str(payload.get("source_status") or "needs_engineer_input"),
     )
-    return paginate_basis_notes(CadPackageContract(
+    package = CadPackageContract(
         schema=SCHEMA,
         lineage=lineage,
         drawing_model_hash=str(payload.get("model_hash") or ""),
@@ -1542,4 +2121,7 @@ def build_cad_package_contract(
             "SCAFFOLD.dws",
             "plot-styles/SCAFFOLD-MONO.ctb",
         ),
-    ))
+    )
+    if sanitary_presentation is not None:
+        package = with_sanitary_schedule_pages(package, sanitary_presentation)
+    return paginate_basis_notes(package)

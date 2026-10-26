@@ -163,6 +163,10 @@ async def test_real_calculator_inputs_produce_distinct_verified_evidence() -> No
     ]
     assert verify_sanitary_evidence_manifest(baseline_sanitary_manifest) == []
     assert verify_sanitary_evidence_manifest(larger_sanitary_manifest) == []
+    for manifest in (baseline_sanitary_manifest, larger_sanitary_manifest):
+        persisted = json.loads(json.dumps(manifest))
+        assert verify_sanitary_evidence_manifest(persisted) == []
+        assert persisted["manifest_hash"] == _manifest_hash(persisted)
     assert attached[0]["sanitary"]["fixture_count"] == 4
     assert attached[1]["sanitary"]["fixture_count"] == 8
     assert baseline_sanitary_manifest["manifest_hash"] != (
@@ -389,6 +393,55 @@ def test_unversioned_legacy_aggregate_is_recomputed_with_audit_note() -> None:
         "legacy total connected load replaced" in note
         for note in resolved["calculation_source_notes"]
     )
+
+
+@pytest.mark.parametrize("phase_count,phase,live_poles,physical_poles", [
+    (1, "L1", 1, 2), (3, "ABC", 3, 4), (3, "B", 1, 2), (3, "L3", 1, 2),
+])
+def test_neutral_pole_preserves_physical_count_without_changing_calculation(
+    phase_count: int, phase: str, live_poles: int, physical_poles: int,
+) -> None:
+    rules = _runtime_snapshot({})["mep_design_basis"]["effective_rules"]["electrical"]
+    source = {
+        "phases": phase_count, "voltage_ln": 230, "voltage_ll": 400,
+        "circuits": [{"circuit_id": "C-01", "power_w": 9000, "phase": phase,
+                      "poles": live_poles}],
+    }
+    before = resolve_electrical_document_source(source, rules)
+    source["circuits"][0]["poles"] = physical_poles
+    after = resolve_electrical_document_source(source, rules)
+    assert after["circuits"][0]["poles"] == physical_poles
+    for field in ("current_a", "conductor_count", "phase_columns", "breaker_a", "wire_mm2"):
+        assert before["circuits"][0][field] == after["circuits"][0][field]
+    assert before["phase_totals_va"] == after["phase_totals_va"]
+    manifest = after["calculation_evidence_manifest"]
+    assert verify_electrical_evidence_manifest(manifest) == []
+    entry = next(item for item in manifest["entries"] if item["evidence_id"] == "electrical.circuit.C-01")
+    assert entry["inputs"]["poles"] == physical_poles
+    bad_poles = deepcopy(manifest)
+    bad_entry = next(item for item in bad_poles["entries"] if item["evidence_id"] == "electrical.circuit.C-01")
+    bad_entry["inputs"]["poles"] = True
+    bad_poles["manifest_hash"] = _manifest_hash(bad_poles)
+    assert any("poles must be an integer" in error for error in verify_electrical_evidence_manifest(bad_poles))
+    # Rehashed evidence must still fail when a neutral is wrongly counted as a fourth phase.
+    entry["outputs"]["current_a"] = round(9000 / (4 * 230), 2)
+    manifest["manifest_hash"] = _manifest_hash(manifest)
+    assert any("current_a does not reconcile" in error for error in verify_electrical_evidence_manifest(manifest))
+
+
+@pytest.mark.parametrize("phase_count,phase,poles", [
+    (1, "L1", True), (1, "L1", 1.5), (1, "L1", 0), (1, "L1", 3),
+    (3, "ABC", 2), (3, "B", 4), (3, "ABC", 5), (3, "ABC", float("nan")),
+])
+def test_circuit_projection_rejects_invalid_or_contradictory_pole_inputs(
+    phase_count: int, phase: str, poles: object,
+) -> None:
+    rules = _runtime_snapshot({})["mep_design_basis"]["effective_rules"]["electrical"]
+    with pytest.raises(ElectricalCalculationEvidenceError, match="poles"):
+        resolve_electrical_document_source({
+            "phases": phase_count,
+            "circuits": [{"circuit_id": "C-01", "power_w": 9000, "phase": phase, "poles": poles}],
+        }, rules)
 
 
 def test_frozen_design_run_rejects_stale_aggregate() -> None:

@@ -8,8 +8,10 @@ field as acceptance proof.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
+from sqlalchemy import func, select
 from httpx import AsyncClient
 
 pytestmark = [
@@ -25,6 +27,39 @@ COMPLETE_OWNER_BRIEF = (
     "4 people parking 1 car architecture electrical sanitary structural BOQ"
 )
 PARTIAL_OWNER_BRIEF = "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah"
+
+
+@pytest.mark.parametrize("kind,field_path", [("roof", "roof"),
+    ("opening", "catalog.opening_assemblies"), ("stair", "program.stair_design"),
+    ("stair_reconfirmation", "program.stair_design")])
+async def test_roof_validation_returns_engineer_input_without_persisting_partial_spec(
+    async_client, auth_headers_fixture, project_factory, test_session, monkeypatch, kind, field_path,
+) -> None:
+    from app.models.bim_core import ProjectSpec
+    from app.services import brief_materialization
+    from app.services.calculators.roof_geometry import RoofGeometryInputError
+    from app.services.calculators.opening_layout import OpeningAssemblyInputError
+    from app.services.calculators.stair_geometry import StairGeometryInputError
+    project = await project_factory(name="Brief Unsupported Roof Contract")
+    first = await _post_brief_turn(async_client, auth_headers_fixture, project["id"],
+        COMPLETE_OWNER_BRIEF.replace("width 12 m depth 16 m", "width 10 m depth 20 m"))
+    query = select(func.count(ProjectSpec.id)).where(ProjectSpec.project_id == UUID(project["id"]))
+    before = (await test_session.execute(query)).scalar_one()
+    message = "unsupported roof family" if kind == "roof" else (
+        "invalid opening assembly" if kind == "opening" else "stair cannot fit locked layout")
+    code = "NEEDS_ENGINEER_RECONFIRMATION" if kind == "stair_reconfirmation" else "NEEDS_ENGINEER_INPUT"
+    async def reject_input(**kwargs):
+        error = RoofGeometryInputError if kind == "roof" else (
+            OpeningAssemblyInputError if kind == "opening" else StairGeometryInputError)
+        raise error(f"{code}: {message}")
+    monkeypatch.setattr(brief_materialization, "materialize_brief_to_rooms", reject_input)
+    response = await async_client.post(f"/api/v1/brief/projects/{project['id']}/turns",
+        json={"conversation_id": first["conversation_id"], "input": {"type": "text", "content": YES_TH}},
+        headers=auth_headers_fixture)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": code,
+        "message": message, "field_path": field_path}
+    assert (await test_session.execute(query)).scalar_one() == before
 
 
 async def _post_brief_turn(
@@ -103,6 +138,73 @@ async def test_complete_brief_then_bare_yes_converges_without_fake_lot_correctio
     assert _value(turn2, "engineering.engineer_confirmation_status") == "accepted"
     assert turn2["spec_generated"] is True, turn2
     assert turn2["spec_id"], turn2
+    spec_response = await async_client.get(
+        f"/api/v1/projects/{project['id']}/specs/{turn2['spec_id']}",
+        headers=auth_headers_fixture,
+    )
+    assert spec_response.status_code == 200, spec_response.text[:500]
+    assert spec_response.json()["spec_json"]["program"]["layout_variant"] == {
+        "value": "wet_core_left", "source": "system_default", "confidence": 0.6,
+        "profile_id": "residential-layout-v1", "source_status": "derived_preliminary",
+    }
+
+
+@pytest.mark.parametrize("prior_layout", [
+    None,
+    {"value": "wet_core_right", "source": "user", "confidence": 0.97},
+])
+async def test_brief_revision_preserves_layout_and_historical_spec(
+    async_client: AsyncClient,
+    auth_headers_fixture: dict[str, str],
+    project_factory: Any,
+    prior_layout: dict[str, Any] | None,
+) -> None:
+    project = await project_factory(name="Brief Layout Revision Contract")
+    prior_json = {"program": {"floor_count": {"value": 2, "source": "user"}}}
+    if prior_layout is not None:
+        prior_json["program"]["layout_variant"] = prior_layout
+    created = await async_client.post(
+        f"/api/v1/projects/{project['id']}/specs",
+        json={"spec_json": prior_json, "source_type": "manual"},
+        headers=auth_headers_fixture,
+    )
+    assert created.status_code == 201, created.text[:500]
+    prior = created.json()
+    turn1 = await _post_brief_turn(
+        async_client, auth_headers_fixture, project["id"], COMPLETE_OWNER_BRIEF
+    )
+    turn2 = await _post_brief_turn(
+        async_client,
+        auth_headers_fixture,
+        project["id"],
+        YES_TH,
+        conversation_id=turn1["conversation_id"],
+    )
+    assert turn2["spec_generated"] is True, turn2
+    latest = await async_client.get(
+        f"/api/v1/projects/{project['id']}/specs/{turn2['spec_id']}",
+        headers=auth_headers_fixture,
+    )
+    assert latest.status_code == 200, latest.text[:500]
+    resolved = latest.json()["spec_json"]["program"]["layout_variant"]
+    if prior_layout is not None:
+        assert resolved == prior_layout
+    else:
+        expected = (
+            "wet_core_left" if UUID(project["id"]).int % 2 == 0 else "wet_core_right"
+        )
+        assert resolved["value"] == expected
+        assert resolved["profile_id"] == "residential-layout-legacy-v0"
+        assert resolved["source_status"] == "derived_preliminary"
+        assert resolved["source_ref"] == {"spec_id": prior["id"]}
+    historical = await async_client.get(
+        f"/api/v1/projects/{project['id']}/specs/{prior['id']}",
+        headers=auth_headers_fixture,
+    )
+    assert historical.status_code == 200, historical.text[:500]
+    assert historical.json()["spec_json"] == prior["spec_json"]
+    assert historical.json()["is_latest"] is False
+    assert latest.json()["version"] == prior["version"] + 1
 
 
 async def test_complete_brief_then_bare_no_declines_engineer_confirmation_without_loop(

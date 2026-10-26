@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -99,6 +100,8 @@ def build_electrical_artifact_trace(
     )
     if topology_circuits != panel_circuits:
         raise ValueError("Electrical topology and panel schedule circuits differ.")
+    if topology.service_equipment != panel.service_equipment:
+        raise ValueError("Electrical topology and panel schedule differ at service_equipment.")
     for field in (
         "service_type",
         "phase_count",
@@ -125,6 +128,7 @@ def build_electrical_artifact_trace(
         "voltage_label": topology.voltage_label,
         "voltage_ln": panel.voltage_ln,
         "panel_id": topology.panel_id,
+        "service_equipment": topology_payload["service_equipment"],
         "main_breaker_a": topology.main_breaker_a,
         "main_current_a": topology.main_current_a,
         "main_current_basis": topology.main_current_basis,
@@ -626,6 +630,44 @@ def _compare_sanitary_to_dxf(
     )
     if not route_ok:
         errors.append("DXF routes differ from the sanitary route trace")
+
+    coordinate_mismatches: list[str] = []
+    for route_id in sorted(set(expected_routes) & set(actual_routes)):
+        expected = expected_routes[route_id]
+        points = _sequence(expected.get("points"))
+        elevations = _sequence(expected.get("elevations_m"))
+        vertices = _sequence(actual_routes[route_id].get("vertices"))
+        if len(points) < 2 or len(vertices) != len(points) or (elevations and len(elevations) != len(points)):
+            coordinate_mismatches.append(f"{route_id}.vertices: missing/mismatched ordered source vertices")
+            continue
+        for index, (point, vertex) in enumerate(zip(points, vertices, strict=True)):
+            if not isinstance(point, (list, tuple)) or len(point) != 2 or not isinstance(vertex, Mapping):
+                coordinate_mismatches.append(f"{route_id}.vertices[{index}]: malformed")
+                continue
+            source_xyz = [*point, elevations[index] if elevations else None]
+            for axis, source_value in zip(("x_mm", "y_mm", "z_mm"), source_xyz, strict=True):
+                path = f"{route_id}.vertices[{index}].{axis}"
+                observed = vertex.get(axis)
+                if source_value is None:
+                    if observed is not None:
+                        coordinate_mismatches.append(f"{path}: source missing, got {observed!r}")
+                    continue
+                try:
+                    wanted, actual_value = float(source_value)*1000., float(observed)
+                except (TypeError, ValueError, OverflowError):
+                    coordinate_mismatches.append(f"{path}: invalid/missing numeric coordinate")
+                    continue
+                if (isinstance(source_value, bool) or isinstance(observed, bool)
+                        or not math.isfinite(wanted) or not math.isfinite(actual_value)
+                        or not math.isclose(wanted, actual_value, rel_tol=0., abs_tol=1e-6)):
+                    coordinate_mismatches.append(f"{path}: expected {wanted:g}, got {observed!r}")
+    coordinate_ok = set(expected_routes) == set(actual_routes) and not coordinate_mismatches
+    checks.append({"check": "sanitary_route_dxf_coordinate_parity", "pass": coordinate_ok,
+                   "expected_count": len(expected_routes), "actual_count": len(actual_routes),
+                   "mismatch_paths": coordinate_mismatches, "tolerance_mm": 1e-6})
+    if not coordinate_ok:
+        errors.append("DXF ordered sanitary X/Y/Z differs from PIPE-LAYOUT source trace: "
+                      + "; ".join(coordinate_mismatches))
 
     expected_hash = str(trace.get("route_model_hash") or "")
     source_hashes = {

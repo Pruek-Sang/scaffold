@@ -13,8 +13,12 @@ Or for tests:
 
 from __future__ import annotations
 
+from copy import deepcopy
+
+import hashlib
 import json
 import logging
+import math
 import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -24,9 +28,41 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.generators.drawing_conventions import safe_float
+from app.services.generators.site_footprint import SiteFootprintModel, build_site_footprint, legacy_vertices
 from app.services.house_source_ledger import aggregate_geometry_source_status
 
 logger = logging.getLogger("scaffold.generators.geometry_loader")
+
+
+def validate_frozen_roof_geometry(
+    solved: Any, boundary_mm: list[list[float]] | list[tuple[float, ...]],
+) -> dict[str, Any]:
+    """Check frozen-model binding/units before either renderer emits entities.
+
+    This is not an independent engineering or geometric truth oracle.
+    """
+    if not isinstance(solved, dict) or type(solved.get("schema_version")) is not int or solved["schema_version"] != 1:
+        raise ValueError("Unsupported frozen roof model schema")
+    payload = {key: value for key, value in solved.items() if key != "geometry_sha256"}
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+    ).hexdigest()
+    if solved.get("geometry_sha256") != digest:
+        raise ValueError("Frozen roof geometry checksum mismatch")
+    if solved.get("units") != {"coordinates": "mm", "area": "m2", "angle": "deg"}:
+        raise ValueError("Unsupported frozen roof model units")
+    source_boundary = solved["boundary_mm"]
+    if (
+        len(boundary_mm) != len(source_boundary)
+        or any(len(point) not in (2, 3) or any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) for value in point
+        ) for point in boundary_mm)
+        or any(math.dist(raw, frozen[:len(raw)]) > 1.0
+               for raw, frozen in zip(boundary_mm, source_boundary))
+    ):
+        raise ValueError("Frozen roof boundary differs from exported source")
+    return solved
 
 # ── Typed geometry containers ────────────────────────────────────────────────
 
@@ -127,6 +163,10 @@ class RoofPlane:
     boundary_vertices: list[tuple[float, float, float]] = field(default_factory=list)
     downspout_positions: list[tuple[float, float]] = field(default_factory=list)
     drainage_type: str = "gutter_downspout"
+    roof_type_code: str = "roof"
+    solved_geometry: dict[str, Any] | None = None
+    edge_trim: dict[str, Any] | None = None
+    gaps: tuple[str, ...] = ()
 
 
 @dataclass
@@ -143,7 +183,7 @@ class SectionLine:
 
 @dataclass
 class SiteVertex:
-    """A single vertex of the site boundary."""
+    """Site vertex; is_road_frontage marks its outgoing polygon edge."""
 
     x_m: float
     y_m: float
@@ -166,7 +206,7 @@ class RoadFrontage:
     start_vertex_index: int = 0
     end_vertex_index: int = 1
     road_name: str = "Public Road"
-    road_width_m: float = 8.0
+    road_width_m: float | None = None
 
 
 @dataclass
@@ -219,6 +259,7 @@ class GeometryData:
     source_status: str = "preliminary"  # "verified" | "preliminary" | "needs_data"
     db_row_statuses: dict[str, str] = field(default_factory=dict)
     is_db_backed: bool = False
+    site_footprint: SiteFootprintModel | None = None
 
 
 # ── Loader functions ─────────────────────────────────────────────────────────
@@ -322,6 +363,10 @@ def _parse_roof_planes(data: dict[str, Any]) -> list[RoofPlane]:
             material=str(item.get("material", "metal_sheet")),
             downspout_positions=downspout_positions,
             drainage_type=str(props.get("drainage_type", "gutter_downspout")),
+            roof_type_code=str(item.get("roof_type_code") or "roof"),
+            solved_geometry=deepcopy(props.get("solved_geometry")),
+            edge_trim=deepcopy(props.get("edge_trim")),
+            gaps=tuple(props.get("gaps") or ()),
         )
         result.append(plane)
     return result
@@ -519,12 +564,25 @@ def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
     raw = props.get("road_frontage", [])
     if not isinstance(raw, list):
         return []
+    if not raw:
+        vertices = data.get("site_boundary_vertices", [])
+        if not isinstance(vertices, list):
+            return []
+        ordered = sorted((row for row in vertices if isinstance(row, dict)),
+                         key=lambda row: int(row.get("vertex_order", 0)))
+        if len(ordered) < 2:
+            return []
+        # Match the CAD mapper: flags describe outgoing edges, not endpoints.
+        raw = [{"start_vertex_index": index, "end_vertex_index": (index+1) % len(ordered),
+                "road_name": "ROAD FRONTAGE", "road_width_m": None}
+               for index, row in enumerate(ordered)
+               if isinstance(row.get("properties"), dict) and row["properties"].get("is_road_frontage") is True]
     return [
         RoadFrontage(
             start_vertex_index=int(item.get("start_vertex_index", 0)),
             end_vertex_index=int(item.get("end_vertex_index", 1)),
             road_name=str(item.get("road_name", "Public Road")),
-            road_width_m=safe_float(item.get("road_width_m", 8.0), 8.0),
+            road_width_m=float(item["road_width_m"]) if item.get("road_width_m") is not None else None,
         )
         for item in raw
         if isinstance(item, dict)
@@ -534,50 +592,40 @@ def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
 def _parse_setback_rules(data: dict[str, Any]) -> SetbackRules:
     project = data.get("project", {})
     props = project.get("properties", {}) if isinstance(project, dict) else {}
-    raw = props.get("setback_rules", {})
-    if not isinstance(raw, dict):
-        return SetbackRules()
-    return SetbackRules(
-        front_m=safe_float(raw.get("front_m", 4.0), 4.0),
-        rear_m=safe_float(raw.get("rear_m", 4.0), 4.0),
-        left_m=safe_float(raw.get("left_m", 4.0), 4.0),
-        right_m=safe_float(raw.get("right_m", 4.0), 4.0),
-    )
+    candidates = [("project.properties", props.get("setback_rules"))] if isinstance(props, dict) else []
+    for index, vertex in enumerate(data.get("site_boundary_vertices", [])):
+        properties = vertex.get("properties", {}) if isinstance(vertex, dict) else {}
+        if isinstance(properties, dict):
+            candidates.append((f"site_boundary_vertices[{index}].properties", properties.get("setback_rules")))
+    declared: dict[str, float] = {}
+    for owner, rules in candidates:
+        if rules is None:
+            continue
+        if not isinstance(rules, dict):
+            raise ValueError(f"SETBACK_SOURCE_INVALID: {owner}.setback_rules must be an object")
+        for key in ("front_m", "rear_m", "left_m", "right_m"):
+            if key not in rules:
+                continue
+            raw = rules[key]
+            while isinstance(raw, dict) and "value" in raw:
+                raw = raw["value"]
+            try:
+                number = float(raw) if not isinstance(raw, bool) else math.nan
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError(f"SETBACK_SOURCE_INVALID: {key} at {owner}") from error
+            if not math.isfinite(number) or number < 0:
+                raise ValueError(f"SETBACK_SOURCE_INVALID: {key} at {owner}")
+            if key in declared and declared[key] != number:
+                raise ValueError(f"SETBACK_SOURCE_CONFLICT: {key} at {owner}: {declared[key]} != {number}")
+            declared[key] = number
+    # Retain legacy missing-field behavior, not a verified source/compliance claim.
+    # Every declared value wins over the legacy default, never over another owner.
+    return SetbackRules(**declared)
 
 
 def _parse_building_footprint(data: dict[str, Any]) -> list[tuple[float, float]]:
-    """Extract building footprint from walls (exterior) or room_boundary_vertices."""
-    ext_walls = [w for w in _parse_walls(data) if w.is_exterior]
-    if ext_walls:
-        # Use vertices from exterior walls
-        verts: list[tuple[float, float]] = []
-        seen: set[tuple[float, float]] = set()
-        for w in ext_walls:
-            start = (w.start_x_m, w.start_y_m)
-            end = (w.end_x_m, w.end_y_m)
-            if start not in seen:
-                verts.append(start)
-                seen.add(start)
-            if end not in seen:
-                verts.append(end)
-                seen.add(end)
-        return verts
-
-    # Fallback: use room_boundary_vertices
-    raw = data.get("room_boundary_vertices", [])
-    if isinstance(raw, list) and raw:
-        sorted_v = sorted(raw, key=lambda v: int(v.get("vertex_order", 0)) if isinstance(v, dict) else 0)
-        unique_verts: list[tuple[float, float]] = []
-        seen_v: set[tuple[float, float]] = set()
-        for v in sorted_v:
-            x = safe_float(v.get("x_m", 0.0), 0.0)
-            y = safe_float(v.get("y_m", 0.0), 0.0)
-            if (x, y) not in seen_v:
-                unique_verts.append((x, y))
-                seen_v.add((x, y))
-        return unique_verts
-
-    return []
+    """Compatibility projection; never join unordered or mixed-floor endpoints."""
+    return legacy_vertices(build_site_footprint(data))
 
 
 def _parse_room_boundary_vertices(data: dict[str, Any]) -> list[RoomBoundary]:
@@ -613,6 +661,7 @@ def load_geometry(data: dict[str, Any] | None) -> GeometryData:
 
     planes = _parse_roof_planes(data)
     _assign_roof_boundaries(data, planes)
+    footprint = build_site_footprint(data)
 
     return GeometryData(
         floors=_parse_floors(data),
@@ -629,7 +678,8 @@ def load_geometry(data: dict[str, Any] | None) -> GeometryData:
         road_frontages=_parse_road_frontages(data),
         setback_rules=_parse_setback_rules(data),
         room_boundary_vertices=_parse_room_boundary_vertices(data),
-        building_footprint_vertices=_parse_building_footprint(data),
+        building_footprint_vertices=legacy_vertices(footprint),
+        site_footprint=footprint,
     )
 
 
@@ -813,6 +863,10 @@ async def load_geometry_from_db(
             boundary_vertices=boundary,
             downspout_positions=downspouts,
             drainage_type=props.get("drainage_type", "gutter_downspout"),
+            roof_type_code=str(rp.roof_type_code or "roof"),
+            solved_geometry=deepcopy(props.get("solved_geometry")),
+            edge_trim=deepcopy(props.get("edge_trim")),
+            gaps=tuple(props.get("gaps") or ()),
         ))
 
     # ── 5. StructuralGrids ───────────────────────────────────────────────────
@@ -933,21 +987,26 @@ async def load_geometry_from_db(
         for v in rbv_rows
     ]
 
-    # ── 12. Building footprint (from exterior walls) ─────────────────────────
-    ext_walls = [w for w in walls if w.is_exterior]
-    building_footprint_vertices: list[tuple[float, float]] = []
-    if ext_walls:
-        seen: set[tuple[float, float]] = set()
-        for w in ext_walls:
-            for pt in [(w.start_x_m, w.start_y_m), (w.end_x_m, w.end_y_m)]:
-                if pt not in seen:
-                    building_footprint_vertices.append(pt)
-                    seen.add(pt)
+    # ── 12. Source-owned ground coverage, same parser as snapshot exports ────
+    footprint = build_site_footprint({
+        "floors": [{"id": str(row.id), "floor_number": row.floor_number} for row in floor_rows],
+        "room_boundary_vertices": [{"id": str(row.id), "floor_id": str(row.floor_id),
+            "room_id": str(row.room_id), "vertex_order": row.vertex_order,
+            "is_arc_midpoint": bool(getattr(row, "is_arc_midpoint", False)),
+            "x_m": float(row.x_m), "y_m": float(row.y_m)} for row in rbv_rows],
+        "wall_segments": [{"id": str(row.id), "floor_id": str(row.floor_id),
+            "start_x_m": float(row.start_x_m), "start_y_m": float(row.start_y_m),
+            "end_x_m": float(row.end_x_m), "end_y_m": float(row.end_y_m),
+            "is_exterior": bool(row.is_exterior)} for row in wall_rows],
+    })
 
     # ── 13. Utility meters, road frontages, setback rules ────────────────────
     utility_meters: list[UtilityMeter] = []
-    road_frontages: list[RoadFrontage] = []
-    setback_rules = SetbackRules()
+    road_frontages = _parse_road_frontages({"site_boundary_vertices": [
+        {"vertex_order": row.vertex_order, "properties": dict(row.properties or {})}
+        for row in sbv_rows]})
+    setback_rules = _parse_setback_rules({"site_boundary_vertices": [
+        {"properties": dict(row.properties or {})} for row in sbv_rows]})
 
     # ── 14. ElectricalDevicePlacement (FIX 5: track presence only) ───────────
     ed_result = await db.execute(
@@ -1033,7 +1092,8 @@ async def load_geometry_from_db(
         road_frontages=road_frontages,
         setback_rules=setback_rules,
         room_boundary_vertices=room_boundary_vertices,
-        building_footprint_vertices=building_footprint_vertices,
+        building_footprint_vertices=legacy_vertices(footprint),
+        site_footprint=footprint,
         source_status=source_status,
         db_row_statuses=db_row_statuses,
         is_db_backed=True,

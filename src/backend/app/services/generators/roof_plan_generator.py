@@ -8,6 +8,7 @@ import math
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
@@ -23,8 +24,13 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
 )
-from app.services.generators.geometry_loader import GeometryData, load_geometry
+from app.services.generators.geometry_loader import (
+    GeometryData, load_geometry, validate_frozen_roof_geometry,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.roof_material_presentation import (
+    make_roof_covering_hatch, roof_covering_note, roof_covering_segments,
+)
 
 logger = logging.getLogger("scaffold.generators.roof_plan_pdf")
 
@@ -79,6 +85,8 @@ class RoofPlanGenerator(BaseGenerator):
                 "roof_plane_boundary_vertices",
             ),
         )
+        if any(roof.gaps or (roof.solved_geometry or {}).get("gaps") for roof in geo.roof_planes):
+            source_status = "needs_engineer_input"
         source_data_contract = {
             "document_code": self.document_code(),
             "source_status": source_status,
@@ -147,6 +155,9 @@ class RoofPlanGenerator(BaseGenerator):
         source_status: str,
         geo: GeometryData,
     ) -> None:
+        if any(roof.solved_geometry is not None for roof in geo.roof_planes):
+            self._draw_frozen_roof_sheet(c, page_size, input_data, geo, source_status)
+            return
         page_w, page_h = page_size
         self._draw_sheet_background(c, page_size)
 
@@ -290,6 +301,150 @@ class RoofPlanGenerator(BaseGenerator):
             c.rotate(35)
             c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
+
+    def _draw_frozen_roof_sheet(
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float],
+        input_data: GeneratorInput, geo: GeometryData, source_status: str,
+    ) -> None:
+        """Project immutable millimetre faces without deriving roof quantities."""
+        roofs = [
+            (roof, validate_frozen_roof_geometry(
+                roof.solved_geometry,
+                [tuple(value * 1000 for value in point) for point in roof.boundary_vertices],
+            ))
+            for roof in geo.roof_planes
+        ]
+        self._draw_sheet_background(c, page_size)
+        page_w, page_h = page_size
+        points = [point for _, solved in roofs for point in solved["boundary_mm"]]
+        min_x, min_y = min(p[0] for p in points), min(p[1] for p in points)
+        max_x, max_y = max(p[0] for p in points), max(p[1] for p in points)
+        left, right, bottom, top = 23*mm, page_w-23*mm, 112*mm, page_h-23*mm
+        scale = next((value for value in (50, 75, 100, 150, 200)
+                      if (max_x-min_x)/value*mm <= right-left
+                      and (max_y-min_y)/value*mm <= top-bottom), None)
+        if scale is None:
+            raise ValueError("NEEDS_ENGINEER_INPUT: roof overview exceeds supported A3 scales")
+        origin_x = left + ((right-left)-(max_x-min_x)/scale*mm)/2
+        origin_y = bottom + ((top-bottom)-(max_y-min_y)/scale*mm)/2
+
+        def project(point: list[float]) -> tuple[float, float]:
+            return origin_x+(point[0]-min_x)/scale*mm, origin_y+(point[1]-min_y)/scale*mm
+
+        c.setStrokeColorRGB(0.1, 0.1, 0.1)
+        c.setFillColorRGB(0.05, 0.05, 0.05)
+        for roof, solved in roofs:
+            boundary = [project(point) for point in solved["boundary_mm"]]
+            path = c.beginPath()
+            path.moveTo(*boundary[0])
+            for point in boundary[1:]:
+                path.lineTo(*point)
+            path.close()
+            c.setLineWidth(0.35*mm)
+            c.drawPath(path, fill=0, stroke=1)
+            for face in solved["faces"]:
+                polygon = [project(point) for point in face["vertices_mm"]]
+                hatch = make_roof_covering_hatch(
+                    [point[:2] for point in face["vertices_mm"]], roof.material,
+                    face["fall_direction_xy"], model_per_paper_mm=scale,
+                )
+                if hatch is not None:
+                    c.saveState()
+                    c.setStrokeColorRGB(0.45, 0.45, 0.45)
+                    c.setLineWidth(0.13*mm)
+                    for start, end in roof_covering_segments(hatch):
+                        c.line(*project(start), *project(end))
+                    c.restoreState()
+                path = c.beginPath()
+                path.moveTo(*polygon[0])
+                for point in polygon[1:]:
+                    path.lineTo(*point)
+                path.close()
+                c.setLineWidth(0.13*mm)
+                c.drawPath(path, fill=0, stroke=1)
+                anchor = (sum(p[0] for p in polygon)/len(polygon), sum(p[1] for p in polygon)/len(polygon))
+                dx, dy = face["fall_direction_xy"]
+                arrow_length = min(solved["plan_dimensions_mm"])/scale*mm*0.12
+                tip = anchor[0]+dx*arrow_length, anchor[1]+dy*arrow_length
+                c.line(*anchor, *tip)
+                for sign in (-1, 1):
+                    c.line(*tip, tip[0]-dx*2*mm+dy*sign*mm, tip[1]-dy*2*mm-dx*sign*mm)
+            for key in ("ridges", "hips", "eaves", "verges"):
+                c.setLineWidth((0.35 if key == "eaves" else 0.25)*mm)
+                for edge in solved[key]:
+                    c.line(*project(edge[0]), *project(edge[1]))
+            lower_left = project(solved["boundary_mm"][0])
+            lower_right = project(solved["boundary_mm"][1])
+            upper_left = project(solved["boundary_mm"][3])
+            c.setLineWidth(0.13*mm)
+            c.setFont(_font(), 2.5*mm)
+            c.line(lower_left[0], lower_left[1]-8*mm, lower_right[0], lower_right[1]-8*mm)
+            for x in (lower_left[0], lower_right[0]):
+                c.line(x, lower_left[1]-9*mm, x, lower_left[1]-6*mm)
+            c.drawCentredString((lower_left[0]+lower_right[0])/2, lower_left[1]-7*mm,
+                                 f"{solved['plan_dimensions_mm'][0]/1000:.2f} m")
+            c.line(lower_left[0]-8*mm, lower_left[1], upper_left[0]-8*mm, upper_left[1])
+            for y_edge in (lower_left[1], upper_left[1]):
+                c.line(lower_left[0]-9*mm, y_edge, lower_left[0]-6*mm, y_edge)
+            c.saveState()
+            c.translate(lower_left[0]-9*mm, (lower_left[1]+upper_left[1])/2)
+            c.rotate(90)
+            c.drawCentredString(0, 0, f"{solved['plan_dimensions_mm'][1]/1000:.2f} m")
+            c.restoreState()
+        c.setFillColorRGB(0.05, 0.05, 0.05)
+        c.setFont(_font(), 2.5*mm)
+        y = 97*mm
+        for roof, solved in roofs:
+            notes = [
+                f"{roof.plane_label}: {solved['roof_family'].replace('_', ' ').upper()} / PITCH {solved['inputs']['slope_deg']:g} DEG / {str(roof.material).replace('_', ' ').upper()}",
+                f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2",
+                f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / HIGH EL {solved['ridge_elevation_mm']/1000:.3f}m",
+                roof_covering_note(roof.material),
+            ]
+            notes += [gap.replace("_", " ") for gap in sorted(set(roof.gaps) | set(solved["gaps"]))]
+            for note in notes:
+                if y < 70*mm or stringWidth(note, _font(), 2.5*mm) > page_w-24*mm:
+                    raise ValueError("NEEDS_ENGINEER_INPUT: roof notes require a continuation sheet")
+                c.drawString(12*mm, y, note)
+                y -= 4.5*mm
+        # Paper-space trace is human-readable; full identifiers remain PDF metadata.
+        c.setFont(_font(bold=True), 3*mm)
+        c.drawString(12*mm, 59*mm, "NOT FOR CONSTRUCTION")
+        c.setFont(_font(), 2.5*mm)
+        c.drawString(12*mm, 53*mm, "SOURCE: PRELIMINARY / SEE MANIFEST")
+        c.drawString(12*mm, 47*mm, f"SPEC V{input_data.spec_version} / ENGINEER SIGN-OFF REQUIRED")
+        bar_x, bar_y, segment = 12*mm, 24*mm, 1000/scale*mm
+        c.setLineWidth(0.13*mm)
+        for index in range(5):
+            c.rect(bar_x+index*segment, bar_y, segment, 3*mm)
+        for index in range(6):
+            c.drawCentredString(bar_x+index*segment, bar_y-5*mm, str(index))
+        c.drawString(bar_x, bar_y-10*mm, f"m   SCALE 1:{scale}")
+        tb_x, tb_y, tb_w, tb_h = page_w-190*mm, 10*mm, 180*mm, 55*mm
+        c.setLineWidth(0.35*mm)
+        c.rect(tb_x, tb_y, tb_w, tb_h)
+        rows = ["ROOF PLAN", input_data.project_name or input_data.project_code,
+                f"A7 / SPEC V{input_data.spec_version}", f"SCALE 1:{scale}",
+                source_status.replace("_", " ").upper(), "SCAFFOLD TRACE - SEE MANIFEST"]
+        printed_rows: list[tuple[str, str, float]] = []
+        for index, text in enumerate(rows):
+            font, size = _font(bold=index == 0), (3.5 if index == 0 else 2.5)*mm
+            line = ""
+            for word in str(text).split():
+                if stringWidth(word, font, size) > tb_w-8*mm:
+                    raise ValueError("NEEDS_ENGINEER_INPUT: roof title has an unsupported long token")
+                candidate = f"{line} {word}".strip()
+                if stringWidth(candidate, font, size) > tb_w-8*mm:
+                    printed_rows.append((line, font, size))
+                    line = word
+                else:
+                    line = candidate
+            printed_rows.append((line, font, size))
+        if len(printed_rows) > 7:
+            raise ValueError("NEEDS_ENGINEER_INPUT: roof title requires a continuation sheet")
+        for index, (text, font, size) in enumerate(printed_rows):
+            c.setFont(font, size)
+            c.drawString(tb_x+4*mm, tb_y+tb_h-(8+index*6.8)*mm, text)
 
     def _draw_slope_arrow(
         self,

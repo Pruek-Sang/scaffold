@@ -35,6 +35,9 @@ from app.services.generators.electrical_models import (
     build_electrical_models,
 )
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.electrical_panel_presentation import build_panel_presentation
+from app.services.generators.panel_workbook_registry import write_panel_registry
+from app.services.generators.electrical_panel_workbook import format_support_sheet, write_panel_workbook
 
 logger = logging.getLogger("scaffold.generators.schedule")
 
@@ -284,7 +287,19 @@ class ScheduleGenerator(BaseGenerator):
                 2,
                 panel_model.main_current_basis,
             )
-            self._write_load_schedule_model(ws, panel_model, header, input_data)
+            for meta_row, (key, value) in enumerate((
+                ("panel_basis", panel_model.panel_basis),
+                ("panel_layout", panel_model.panel_layout),
+            ), start=16):
+                _write_text_cell(ws_meta, meta_row, 1, key)
+                _write_text_cell(ws_meta, meta_row, 2, json.dumps(value, sort_keys=True))
+            presentation = build_panel_presentation(panel_payload, header["project_name"])
+            presentation_index = write_panel_workbook(
+                wb, ws, presentation, panel_payload, spec_version=input_data.spec_version,
+            )
+            write_panel_registry(ws_meta, 18, presentation_index)
+            _write_text_cell(ws_meta, 19, 1, "phase_count")
+            _write_numeric_cell(ws_meta, 19, 2, panel_model.phase_count, "0")
             self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
 
             buf = io.BytesIO()
@@ -320,8 +335,11 @@ class ScheduleGenerator(BaseGenerator):
                     "main_current_basis": panel_model.main_current_basis,
                     "main_breaker_a": panel_model.main_breaker_a,
                     "panel_id": panel_model.panel_id,
+                    "panel_basis": panel_model.panel_basis,
+                    "panel_layout": panel_model.panel_layout,
                     "circuit_ids": [c.circuit_id for c in panel_model.circuits],
                     "electrical_artifact_trace": artifact_trace,
+                    "panel_presentation": presentation_index,
                 },
             )
 
@@ -493,6 +511,7 @@ class ScheduleGenerator(BaseGenerator):
             self._write_single_phase_panel_schedule(ws, model, header, input_data)
         self._write_load_schedule_metadata_sheet_note(ws, model)
         ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A3
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
         ws.sheet_properties.pageSetUpPr.fitToPage = True
@@ -555,18 +574,11 @@ class ScheduleGenerator(BaseGenerator):
                 circuit.ic_ka,
                 circuit.wire_label,
                 "IEC01 (THW)",
-                _conduit_size(circuit.conduit_label),
+                circuit.conduit_size_mm,
                 _conduit_type(circuit.conduit_label),
                 circuit.load_va,
             ]
             self._write_schedule_row(ws, row, values)
-            row += 1
-        for spare_no in range(len(model.circuits) + 1, _panel_capacity_slots(model) + 1):
-            self._write_schedule_row(
-                ws,
-                row,
-                [spare_no, "SPARE", "--", "--", "--", "--", "--", "", "", "", "", 0],
-            )
             row += 1
 
         totals_row = row + 1
@@ -575,7 +587,7 @@ class ScheduleGenerator(BaseGenerator):
             ws,
             totals_row,
             1,
-            f"FEEDER CABLE: {model.main_breaker_a:g} A MAIN | ELCB/RCD 30 mA | Source: electrical ledger",
+            "FEEDER CABLE: NEEDS ENGINEER INPUT. Residual protection: see circuit detail; sensitivity needs source.",
             font=TOTAL_FONT,
             alignment=Alignment(horizontal="center", vertical="center", wrap_text=True),
             border=THIN_BORDER,
@@ -663,67 +675,19 @@ class ScheduleGenerator(BaseGenerator):
         ]
         self._write_header_row(ws, header_row, headers)
         row = header_row + 1
-        odd = [circuit for circuit in model.circuits if circuit.circuit_no % 2 == 1]
-        even = [circuit for circuit in model.circuits if circuit.circuit_no % 2 == 0]
-        pair_count = max(len(odd), len(even), 1)
-        capacity = _panel_capacity_slots(model)
-        for pair_index in range(pair_count):
-            left = odd[pair_index] if pair_index < len(odd) else None
-            right = even[pair_index] if pair_index < len(even) else None
-            left_no = left.circuit_no if left is not None else pair_index * 2 + 1
-            right_no = right.circuit_no if right is not None else pair_index * 2 + 2
+        # This compatibility register shows phase allocation, not physical ways.
+        # The source map is frozen separately until the full slot template lands.
+        for left in model.circuits:
             values: list[Any] = [
-                left.description if left else "SPARE",
-                left.breaker_a if left else "--",
-                left.poles if left else "--",
-                left_no,
-                left.wire_label if left else "",
-                left.conduit_label if left else "",
-                left.phase_columns.get("A", 0.0) if left else 0.0,
-                right.phase_columns.get("A", 0.0) if right else 0.0,
-                left.phase_columns.get("B", 0.0) if left else 0.0,
-                right.phase_columns.get("B", 0.0) if right else 0.0,
-                left.phase_columns.get("C", 0.0) if left else 0.0,
-                right.phase_columns.get("C", 0.0) if right else 0.0,
-                right.wire_label if right else "",
-                right.conduit_label if right else "",
-                right_no,
-                right.poles if right else "--",
-                right.breaker_a if right else "--",
-                right.description if right else "SPARE",
+                left.description, left.breaker_a, left.poles, left.circuit_no,
+                left.wire_label, left.conduit_label,
+                left.phase_columns.get("A", 0.0), "",
+                left.phase_columns.get("B", 0.0), "",
+                left.phase_columns.get("C", 0.0), "",
+                "", "", "", "", "", "",
             ]
             self._write_schedule_row(ws, row, values)
             row += 1
-        next_pair = pair_count
-        while next_pair * 2 < capacity:
-            left_no = next_pair * 2 + 1
-            right_no = left_no + 1
-            self._write_schedule_row(
-                ws,
-                row,
-                [
-                    "SPARE",
-                    "--",
-                    "--",
-                    left_no,
-                    "",
-                    "",
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    "",
-                    "",
-                    right_no,
-                    "--",
-                    "--",
-                    "SPARE",
-                ],
-            )
-            row += 1
-            next_pair += 1
 
         total_row = row + 1
         _write_merged_cell(
@@ -885,14 +849,14 @@ class ScheduleGenerator(BaseGenerator):
     ) -> None:
         labels = [
             ("PANEL NO.", model.panel_id),
-            ("CAPACITY", f"{_panel_capacity_slots(model)} CKT / {model.main_breaker_a:g} A"),
+            ("CAPACITY", _panel_capacity_label(model)),
             ("PROJECT", input_data.project_name),
-            ("UP STREAM PANEL", model.upstream_panel),
-            ("MAIN BUSBAR", f"{model.main_breaker_a:g} A"),
-            ("LOCATION", model.panel_location),
-            ("MAIN CIRCUIT BREAKER", f"MCCB {model.main_breaker_a:g}A"),
-            ("IC >=", f"{model.main_ic_ka:g} kA"),
-            ("MOUNTING", model.panel_mounting),
+            ("UP STREAM PANEL", _panel_field_label(model, "upstream_panel")),
+            ("MAIN BUSBAR", _panel_field_label(model, "bus_rating_a", unit=" A", missing="BUS NEEDS ENGINEER INPUT")),
+            ("LOCATION", _panel_field_label(model, "panel_location")),
+            ("MAIN CIRCUIT BREAKER", _panel_main_label(model)),
+            ("IC >=", _panel_field_label(model, "main_ic_ka", unit=" kA")),
+            ("MOUNTING", _panel_field_label(model, "panel_mounting")),
         ]
         fields_per_row = 3
         field_width = end_col // fields_per_row
@@ -939,6 +903,12 @@ class ScheduleGenerator(BaseGenerator):
             ws.row_dimensions[r].height = 24
             for c in range(1, end_col + 1):
                 ws.cell(row=r, column=c).border = THIN_BORDER
+        _write_merged_cell(
+            ws, 6, 1, end_col,
+            "PHASE ALLOCATION / CIRCUIT REGISTER - NOT PANEL SLOT POSITIONS; physical template pending",
+            font=BODY_FONT_MUTED, horizontal="left",
+        )
+        ws.row_dimensions[6].height = 30
 
     def _write_header_row(self, ws: Any, row: int, headers: list[str]) -> None:
         for col_idx, header in enumerate(headers, 1):
@@ -997,14 +967,19 @@ class ScheduleGenerator(BaseGenerator):
         input_data: GeneratorInput,
     ) -> None:
         """Write the inspectable calculation sheets required by the E2 contract."""
+        phases = ["L1"] if model.phase_count == 1 else ["A", "B", "C"]
+        room_names = {str(room.get("id")): str(room.get("name") or "ROOM NAME MISSING")
+                      for room in input_data.rooms}
+        metadata = wb["metadata"]
+        metadata.append(["circuit_room_ids", json.dumps({c.circuit_id: c.room_ids for c in model.circuits})])
         per_room = wb.create_sheet("PER-ROOM-LOAD")
         self._prepare_support_sheet(
             per_room,
             "Per-Room Electrical Load",
             [
-                "Circuit ID", "Floor", "Room IDs", "Description", "Connected VA",
+                "Circuit ID", "Floor", "Rooms", "Description", "Connected VA",
                 "Demand Factor", "Demand VA", "Phase", "Current A", "Breaker Rating A",
-                "Wire Size (mm²)", "Conduit Size (mm)", "A Demand VA", "B Demand VA", "C Demand VA",
+                "Wire Size (mm²)", "Conduit Size (mm)", *[f"{phase} Demand VA" for phase in phases],
                 "Load Classification",
             ],
         )
@@ -1015,7 +990,7 @@ class ScheduleGenerator(BaseGenerator):
                 [
                     circuit.circuit_id,
                     circuit.floor_number,
-                    ", ".join(circuit.room_ids) or "project-level",
+                    ", ".join(room_names.get(str(room_id), "ROOM NAME MISSING") for room_id in circuit.room_ids) or "Project-level",
                     circuit.description,
                     circuit.load_va,
                     circuit.demand_factor,
@@ -1025,27 +1000,7 @@ class ScheduleGenerator(BaseGenerator):
                     circuit.breaker_a,
                     circuit.wire_size_mm2,
                     circuit.conduit_size_mm,
-                    (
-                        circuit.demand_load_va
-                        if circuit.phase == "A"
-                        else circuit.demand_load_va / 3.0
-                        if circuit.phase == "ABC"
-                        else 0.0
-                    ),
-                    (
-                        circuit.demand_load_va
-                        if circuit.phase == "B"
-                        else circuit.demand_load_va / 3.0
-                        if circuit.phase == "ABC"
-                        else 0.0
-                    ),
-                    (
-                        circuit.demand_load_va
-                        if circuit.phase == "C"
-                        else circuit.demand_load_va / 3.0
-                        if circuit.phase == "ABC"
-                        else 0.0
-                    ),
+                    *[circuit.phase_demand_columns[phase] for phase in phases],
                     _load_classification_label(
                         circuit.load_type,
                         circuit.description,
@@ -1054,7 +1009,7 @@ class ScheduleGenerator(BaseGenerator):
             )
         total_row = len(model.circuits) + 5
         _write_text_cell(per_room, total_row, 4, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
-        for column in (5, 7, 13, 14, 15):
+        for column in (5, 7, *range(13, 13 + len(phases))):
             cell = per_room.cell(row=total_row, column=column)
             letter = get_column_letter(column)
             cell.value = f"=SUM({letter}4:{letter}{total_row - 2})"
@@ -1240,7 +1195,40 @@ class ScheduleGenerator(BaseGenerator):
             vd_evidence_parts.append(f"over_limit={','.join(failing_vd)}")
         if not vd_evidence_parts:
             vd_evidence_parts.append("all circuit rows within own limit")
+        missing_panel_sources = [
+            name for name, source in model.panel_basis.items()
+            if source.get("value") is None
+            or source.get("source_status") in {"needs_data", "needs_engineer_input"}
+        ]
+        missing_panel_sources.extend(
+            name for name in ("main_breaker_type", "main_breaker_poles")
+            if model.service_equipment.get(name, {}).get("value") is None
+            or model.service_equipment[name]["source_status"] in {"needs_data", "needs_engineer_input"}
+        )
+        layout = model.panel_layout
+        if not layout.get("ways") or layout.get("source_status") in {"needs_data", "needs_engineer_input"}:
+            missing_panel_sources.append("physical_way_map")
+        if layout.get("unplaced_circuit_ids"):
+            missing_panel_sources.append("unplaced=" + ",".join(layout["unplaced_circuit_ids"]))
+        panel_conflicts = []
+        bus_rating = model.panel_basis["bus_rating_a"]["value"]
+        module_capacity = model.panel_basis["module_capacity"]["value"]
+        if bus_rating is not None and model.main_breaker_a > bus_rating:
+            panel_conflicts.append("main breaker exceeds sourced bus rating")
+        if module_capacity is not None and sum(circuit.poles for circuit in model.circuits) > module_capacity:
+            panel_conflicts.append("branch poles exceed sourced module capacity")
+        panel_result = "FAIL" if panel_conflicts else "NEEDS_DATA" if missing_panel_sources else "PASS"
+        panel_evidence = "; ".join(panel_conflicts + missing_panel_sources) or (
+            "Source main/bus/capacity and physical branch way assignments reconcile; "
+            "not a verification of manufacturer mounting or utility approval."
+        )
         checks = [
+            (
+                "Panel basis and physical way mapping", panel_result,
+                len(model.panel_layout.get("unplaced_circuit_ids", [])),
+                "sourced main/bus/capacity/way profile and physical-slot presentation",
+                panel_evidence,
+            ),
             ("Demand does not exceed connected load", "PASS" if model.demand_load_va <= model.connected_load_va else "FAIL", model.demand_load_va, model.connected_load_va, "model totals"),
             (
                 "Branch voltage drop",
@@ -1276,22 +1264,8 @@ class ScheduleGenerator(BaseGenerator):
             self._write_schedule_row(compliance, row_index, [rule, result, measured, limit, evidence])
 
         for sheet in (per_room, demand, vd, compliance):
-            sheet.freeze_panes = "A4"
-            sheet.sheet_view.showGridLines = False
-            sheet.auto_filter.ref = f"A3:{get_column_letter(sheet.max_column)}{sheet.max_row}"
-            sheet.page_setup.orientation = "landscape"
-            sheet.page_setup.fitToWidth = 1
-            sheet.sheet_properties.pageSetUpPr.fitToPage = True
-            sheet.print_title_rows = "1:3"
-            sheet.print_area = f"A1:{get_column_letter(sheet.max_column)}{sheet.max_row}"
-            sheet.column_dimensions["A"].width = 24
-            for column in range(2, sheet.max_column + 1):
-                sheet.column_dimensions[get_column_letter(column)].width = 18
-        per_room.column_dimensions["D"].width = 34
-        per_room.column_dimensions["P"].width = 22
-        vd.column_dimensions["P"].width = 34
-        compliance.column_dimensions["A"].width = 38
-        compliance.column_dimensions["E"].width = 34
+            sheet["A1"] = f"{sheet['A1'].value} - {model.phase_count}-PHASE"
+            format_support_sheet(sheet)
 
     def _prepare_support_sheet(self, ws: Any, title: str, headers: list[str]) -> None:
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
@@ -1423,10 +1397,33 @@ class ScheduleGenerator(BaseGenerator):
             ws.column_dimensions[chr(64 + i)].width = w
 
 
-def _panel_capacity_slots(model: PanelScheduleModel) -> int:
-    """Minimum displayed breaker slots; spare rows are zero-load capacity, not fake circuits."""
-    minimum_slots = 12 if model.phase_count == 3 else 10
-    return max(minimum_slots, len(model.circuits))
+def _panel_field_label(
+    model: PanelScheduleModel, name: str, *, unit: str = "", missing: str = "NEEDS ENGINEER INPUT",
+) -> str:
+    source = model.panel_basis.get(name, {})
+    value = source.get("value")
+    if value is None:
+        return missing
+    text = f"{value:g}" if type(value) in (int, float) else str(value)
+    status = source.get("source_status") or "needs_data"
+    return f"{text}{unit} [{status}]"
+
+
+def _panel_capacity_label(model: PanelScheduleModel) -> str:
+    ways = model.panel_basis.get("usable_ways", {}).get("value")
+    modules = model.panel_basis.get("module_capacity", {}).get("value")
+    if ways is None:
+        return "CAPACITY NEEDS ENGINEER INPUT"
+    return f"{ways} ways / {modules if modules is not None else 'unknown'} modules"
+
+
+def _panel_main_label(model: PanelScheduleModel) -> str:
+    kind = model.service_equipment.get("main_breaker_type", {})
+    poles = model.service_equipment.get("main_breaker_poles", {})
+    type_label = str(kind.get("value") or "TYPE NEEDS ENGINEER INPUT")
+    poles_label = f"{poles['value']}P" if poles.get("value") is not None else "POLES NEEDS ENGINEER INPUT"
+    unverified = any(field.get("source_status") in {None, "needs_data", "needs_engineer_input"} for field in (kind, poles))
+    return f"{type_label} {poles_label} / {model.main_breaker_a:g} A" + (" [UNVERIFIED]" if unverified else "")
 
 
 def _conduit_size(label: str) -> str:
@@ -1435,8 +1432,16 @@ def _conduit_size(label: str) -> str:
 
 
 def _conduit_type(label: str) -> str:
-    parts = label.split(maxsplit=1)
-    return parts[1] if len(parts) > 1 else "PVC"
+    parts = label.split()
+    if not parts:
+        return "NEEDS_DATA"
+    try:
+        float(parts[0])
+    except ValueError:
+        # Only a material-only label is usable without the normalized size prefix.
+        return label.strip() if not any(char.isdigit() for char in parts[0]) else "NEEDS_DATA"
+    start = 2 if len(parts) > 1 and parts[1].lower() == "mm" else 1
+    return " ".join(parts[start:]) or "NEEDS_DATA"
 
 
 def _normalize_service_type(raw: str) -> str:

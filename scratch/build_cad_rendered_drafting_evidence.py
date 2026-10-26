@@ -8,12 +8,17 @@ import json
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from app.services.generators.cad_rendered_drafting_gate import (
+    build_presentation_isolation_report,
     build_rendered_cad_drafting_report,
     rendered_image_key,
 )
+from app.services.generators.electrical_panel_native_proof import build_native_panel_numeric_report
+from app.services.generators.sanitary_schedule_native_proof import build_native_sanitary_schedule_report
+from app.services.generators.cad_native_scale_proof import build_native_scale_report
+from app.services.generators.cad_native_rcp_proof import build_native_rcp_report
 
 
 _PACKAGE_PATTERNS = {
@@ -79,16 +84,49 @@ def _rendered_images(
 ) -> tuple[dict[str, bytes], dict[str, dict[str, Any]]]:
     images: dict[str, bytes] = {}
     artifacts: dict[str, dict[str, Any]] = {}
-    for discipline in package_proof.get("disciplines", []):
+    disciplines = package_proof.get("disciplines")
+    if not isinstance(disciplines, list) or not disciplines:
+        raise ValueError("Native plot proof requires discipline entries")
+    seen: set[str] = set()
+    for discipline in disciplines:
+        if not isinstance(discipline, dict):
+            raise ValueError("Native discipline entry must be an object")
         file_name = str(discipline.get("dxf_file") or "")
-        for image_row in discipline.get("rendered_layout_images", []):
+        if not file_name or file_name in seen:
+            raise ValueError(f"Missing or duplicate native discipline: {file_name}")
+        seen.add(file_name)
+        dwg_name = discipline.get("output_dwg")
+        if (not isinstance(dwg_name, str) or not dwg_name.endswith(".dwg")
+                or discipline.get("native_plot_input") != dwg_name
+                or discipline.get("native_plot_input_sha256") != discipline.get("output_dwg_sha256")
+                or discipline.get("native_plot_input_byte_size") != discipline.get("output_dwg_byte_size")):
+            raise ValueError(f"Native plot is not bound to the reopened DWG: {file_name}")
+        for prefix, signature in (("output_dwg", b"AC10"), ("native_plot_pdf", b"%PDF-")):
+            name = discipline.get(prefix)
+            body = _read_native_artifact(native_dir, name, discipline.get(prefix + "_sha256"),
+                                         discipline.get(prefix + "_byte_size"))
+            if not body.startswith(signature):
+                raise ValueError(f"Native artifact signature mismatch: {name}")
+            artifacts[f"{file_name}:{prefix}"] = {
+                "filename": name, "sha256": _sha256(body), "byte_size": len(body),
+                "dxf_file": file_name,
+            }
+        image_rows = discipline.get("rendered_layout_images")
+        count = discipline.get("contracted_layout_count")
+        if (type(count) is not int or count < 1 or discipline.get("native_plot_page_count") != count
+                or not isinstance(image_rows, list) or len(image_rows) != count):
+            raise ValueError(f"Native plot layout inventory mismatch: {file_name}")
+        for image_row in image_rows:
+            if not isinstance(image_row, dict):
+                raise ValueError(f"Malformed native image row: {file_name}")
             sheet_id = str(image_row.get("sheet_id") or "")
             filename = str(image_row.get("filename") or "")
             if not file_name or not sheet_id or not filename:
                 raise ValueError("Native rendered image row lacks DXF, sheet, or filename")
-            image_bytes = (native_dir / filename).read_bytes()
-            if _sha256(image_bytes) != image_row.get("sha256"):
-                raise ValueError(f"Native rendered image SHA-256 mismatch: {filename}")
+            image_bytes = _read_native_artifact(native_dir, filename, image_row.get("sha256"),
+                                                image_row.get("byte_size"))
+            if not image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError(f"Native rendered image signature mismatch: {filename}")
             key = rendered_image_key(file_name, sheet_id)
             if key in images:
                 raise ValueError(f"Duplicate native rendered sheet evidence: {key}")
@@ -101,6 +139,70 @@ def _rendered_images(
                 "dxf_file": file_name,
             }
     return images, artifacts
+
+
+def _read_native_artifact(native_dir: Path, filename: object, sha256: object, byte_size: object) -> bytes:
+    if (not isinstance(filename, str) or not filename or "\\" in filename or ":" in filename
+            or Path(filename).is_absolute() or ".." in Path(filename).parts):
+        raise ValueError(f"Unsafe native artifact path: {filename!r}")
+    path = (native_dir / filename).resolve()
+    if not path.is_relative_to(native_dir.resolve()) or not path.is_file():
+        raise ValueError(f"Native artifact missing or outside evidence directory: {filename}")
+    body = path.read_bytes()
+    if type(byte_size) is not int or byte_size <= 0 or len(body) != byte_size or _sha256(body) != sha256:
+        raise ValueError(f"Native artifact SHA-256/size mismatch: {filename}")
+    return body
+
+
+def _native_panel_numeric_cells(
+    package_proof: dict[str, Any], bundle: dict[str, bytes], native_dir: Path,
+) -> list[dict[str, Any]]:
+    return _native_schedule_cells(package_proof, bundle, native_dir, ("E-602",), build_native_panel_numeric_report)
+
+
+def _native_sanitary_schedule_cells(
+    package_proof: dict[str, Any], bundle: dict[str, bytes], native_dir: Path,
+) -> list[dict[str, Any]]:
+    return _native_schedule_cells(package_proof, bundle, native_dir, ("P-601", "P-602"), build_native_sanitary_schedule_report)
+
+
+def _native_schedule_cells(
+    package_proof: dict[str, Any], bundle: dict[str, bytes], native_dir: Path, prefixes: tuple[str, ...],
+    reader: Callable[[bytes, bytes, list[str]], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    reports = []
+    for row in package_proof['disciplines']:
+        sheet_ids = [image['sheet_id'] for image in row['rendered_layout_images']]
+        if not any(sheet.startswith(prefixes) for sheet in sheet_ids):
+            continue
+        dxf_bytes = bundle[row['dxf_file']]
+        if _sha256(dxf_bytes) != row['source_dxf_sha256']:
+            raise ValueError('Native numeric-cell source DXF hash mismatch')
+        pdf_bytes = _read_native_artifact(native_dir, row['native_plot_pdf'],
+                                         row['native_plot_pdf_sha256'], row['native_plot_pdf_byte_size'])
+        proof = reader(dxf_bytes, pdf_bytes, sheet_ids)
+        reports.append({'dxf_file': row['dxf_file'], **proof})
+    return reports
+
+
+def _native_rcp_reports(
+    package_proof: dict[str, Any], bundle: dict[str, bytes], native_dir: Path, manifest: dict[str, Any],
+) -> list[dict[str, Any]]:
+    reports = []
+    contracts = manifest['cad_package_contract']['discipline_files']
+    for row in package_proof['disciplines']:
+        contract = next(item for item in contracts if item['file_name'] == row['dxf_file'])
+        if not any(sheet['model_kind'] == 'lighting_rcp' for sheet in contract['sheets']):
+            continue
+        if [image['sheet_id'] for image in row['rendered_layout_images']] != [sheet['sheet_id'] for sheet in contract['sheets']]:
+            raise ValueError('Native RCP rendered/source sheet inventory mismatch')
+        dxf = bundle[row['dxf_file']]
+        if _sha256(dxf) != row['source_dxf_sha256']:
+            raise ValueError('Native RCP source DXF hash mismatch')
+        pdf = _read_native_artifact(native_dir, row['native_plot_pdf'],
+                                    row['native_plot_pdf_sha256'], row['native_plot_pdf_byte_size'])
+        reports.append({'dxf_file': row['dxf_file'], **build_native_rcp_report(dxf, pdf, contract['sheets'])})
+    return reports
 
 
 def main() -> int:
@@ -128,6 +230,13 @@ def main() -> int:
         with zipfile.ZipFile(package_path) as archive:
             bundle = {name: archive.read(name) for name in archive.namelist()}
         manifest = json.loads(bundle["manifest.json"])
+        expected_files = {row["file_name"] for row in manifest["cad_package_contract"]["discipline_files"]}
+        actual_files = [row.get("dxf_file") for row in package_proof.get("disciplines", [])]
+        if len(actual_files) != len(expected_files) or set(actual_files) != expected_files:
+            raise ValueError(f"Native {scenario} discipline inventory differs from delivered contract")
+        for row in package_proof["disciplines"]:
+            if _sha256(bundle[row["dxf_file"]]) != row.get("source_dxf_sha256"):
+                raise ValueError(f"Native {scenario} source DXF hash mismatch: {row['dxf_file']}")
         rendered_images, rendered_artifacts = _rendered_images(
             package_proof,
             args.native_dir,
@@ -137,6 +246,47 @@ def main() -> int:
             bundle,
             rendered_images,
         )
+        presentation_reports = [
+            {"dxf_file": contract["file_name"], **build_presentation_isolation_report(
+                bundle[contract["file_name"]], contract["sheets"])}
+            for contract in manifest["cad_package_contract"]["discipline_files"]
+        ]
+        for proof in presentation_reports:
+            scenario_report["errors"].extend(proof["errors"])
+            if proof["verdict"] != "PASS":
+                scenario_report["verdict"] = "FAIL"
+        scenario_report["presentation_isolation"] = presentation_reports
+        scale_reports = []
+        for row in package_proof["disciplines"]:
+            contract = next(item for item in manifest["cad_package_contract"]["discipline_files"]
+                            if item["file_name"] == row["dxf_file"])
+            pdf = _read_native_artifact(args.native_dir, row["native_plot_pdf"],
+                                       row["native_plot_pdf_sha256"], row["native_plot_pdf_byte_size"])
+            scale_proof = {"dxf_file": row["dxf_file"], **build_native_scale_report(
+                bundle[row["dxf_file"]], pdf, contract["sheets"])}
+            scale_reports.append(scale_proof)
+            scenario_report["errors"].extend(scale_proof["errors"])
+            if scale_proof["verdict"] != "PASS":
+                scenario_report["verdict"] = "FAIL"
+        scenario_report["native_scale_reports"] = scale_reports
+        panel_reports = _native_panel_numeric_cells(package_proof, bundle, args.native_dir)
+        for proof in panel_reports:
+            scenario_report['errors'].extend(proof['errors'])
+            if proof['verdict'] != 'PASS':
+                scenario_report['verdict'] = 'FAIL'
+        scenario_report['native_panel_numeric_cells'] = panel_reports
+        sanitary_reports = _native_sanitary_schedule_cells(package_proof, bundle, args.native_dir)
+        for proof in sanitary_reports:
+            scenario_report["errors"].extend(proof["errors"])
+            if proof["verdict"] != "PASS":
+                scenario_report["verdict"] = "FAIL"
+        scenario_report["native_sanitary_schedule_cells"] = sanitary_reports
+        rcp_reports = _native_rcp_reports(package_proof, bundle, args.native_dir, manifest)
+        for proof in rcp_reports:
+            scenario_report['errors'].extend(json.dumps(error, sort_keys=True) for error in proof['errors'])
+            if proof['verdict'] != 'PASS':
+                scenario_report['verdict'] = 'FAIL'
+        scenario_report['native_rcp_reports'] = rcp_reports
         scenario_report["scenario"] = scenario
         scenario_reports.append(scenario_report)
         all_errors.extend(
@@ -164,6 +314,12 @@ def main() -> int:
                 "design_run_id": manifest.get("design_run_id"),
                 "export_id": manifest.get("export_id"),
                 "source_zip_sha256": package_sha256,
+                "native_plots": package_proof["disciplines"],
+                "native_panel_numeric_cells": panel_reports,
+                "native_sanitary_schedule_cells": sanitary_reports,
+                "native_scale_reports": scale_reports,
+                "native_rcp_reports": rcp_reports,
+                "presentation_isolation": presentation_reports,
             }
         )
 
@@ -235,7 +391,16 @@ def main() -> int:
         json.dumps(report, indent=2, sort_keys=True),
         encoding="utf-8",
     )
-    print(json.dumps(report, indent=2, sort_keys=True))
+    print(json.dumps({
+        "verdict": report["verdict"],
+        "expected_sheet_count": report["expected_sheet_count"],
+        "evaluated_sheet_count": report["evaluated_sheet_count"],
+        "minimum_sheet_score": minimum_sheet_score,
+        "minimum_category_score": minimum_category_score,
+        "errors": report["errors"],
+        "report_path": str(args.output),
+        "report_sha256": _sha256(args.output.read_bytes()),
+    }, indent=2, sort_keys=True))
     return 0 if report["verdict"] == "PASS" else 1
 
 

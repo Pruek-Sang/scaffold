@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Sequence
+from copy import deepcopy
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -28,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.money import line_total_thb, sum_thb
-from app.models.bim_core import Project, ProjectSpec, Room
+from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
 from app.models.run_results import (
     BOQItem,
@@ -485,7 +486,6 @@ async def execute_design_run(
         from app.services.mep_design_basis import build_mep_design_basis
 
         runtime_snapshot = runtime_spec.model_dump(mode="json")
-        runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
 
         # Floor/Room rows are the editable latest Brief state. Bind a complete
         # immutable copy to this run before calculations so later Brief
@@ -570,9 +570,6 @@ async def execute_design_run(
             )
             house_spec = runtime_spec.to_calculator_payload()
             runtime_snapshot = runtime_spec.model_dump(mode="json")
-            runtime_snapshot["mep_design_basis"] = build_mep_design_basis(
-                runtime_snapshot
-            )
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,
@@ -590,6 +587,21 @@ async def execute_design_run(
                 ancillary_geometry=ancillary_geometry,
             )
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+        house_spec["electrical_spatial_source"] = deepcopy(
+            runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]
+        )
+        house_spec["sanitary_spatial_source"] = deepcopy(
+            runtime_snapshot["mep_design_basis"]["sanitary_spatial_source"]
+        )
+        source_assumptions = list((await db.execute(select(Assumption).where(
+            Assumption.project_spec_id == run.spec_id).order_by(Assumption.field_path, Assumption.id))).scalars())
+        runtime_snapshot["source_assumptions"] = [{
+            "id": str(row.id), "project_spec_id": str(row.project_spec_id),
+            "field_path": row.field_path, "assumption_text": row.assumption_text,
+            "source": row.source, "status": row.status,
+            "confidence": float(row.confidence) if row.confidence is not None else None,
+        } for row in source_assumptions]
         # BOQ counts doors/windows from the same immutable geometry consumed by
         # PDF and DXF. The calculator never synthesizes openings independently.
         house_spec["openings"] = list(architecture_snapshot.get("openings", []))

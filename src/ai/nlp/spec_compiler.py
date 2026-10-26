@@ -16,7 +16,25 @@ Architecture::
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
+
+_RESIDENTIAL_LAYOUT_DEFAULT: dict[str, Any] = {
+    "value": "wet_core_left",
+    "source": "system_default",
+    "confidence": 0.6,
+    "profile_id": "residential-layout-v1",
+    "source_status": "derived_preliminary",
+}
+
+_RESIDENTIAL_STOREY_DEFAULT: dict[str, Any] = {
+    "value": 3.0,
+    "source": "system_default",
+    "confidence": 0.6,
+    "profile_id": "SCAFFOLD-RESIDENTIAL-PRELIMINARY-STOREY/1",
+    "source_status": "derived_preliminary",
+    "unit": "m",
+}
 
 # ===================================================================
 # Key path → section mapping
@@ -184,6 +202,8 @@ class SpecCompiler:
         self,
         mapping: dict[str, Any],
         confidence: dict[str, float],
+        *,
+        previous_spec: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Compile a mapping result plus defaults into a complete spec_json.
 
@@ -193,6 +213,8 @@ class SpecCompiler:
                      ``"catalog"``.
             confidence: The ``confidence`` dict from
                         ``BriefMappingResult``.
+            previous_spec: Prior version's resolved layout intent, if revising
+                           an existing project. Never modified by compilation.
 
         Returns:
             Complete ``spec_json`` dict with top-level keys for every
@@ -214,6 +236,48 @@ class SpecCompiler:
             spec[section] = self._compile_section_user(
                 section, mapping.get(section, {}), confidence,
             )
+
+        # Freeze the existing preliminary height before stairs/roof use it.
+        # An unrelated Brief revision retains the previous resolved choice.
+        if mapping.get("engineering", {}).get("floor_to_floor_m") is None:
+            prior_engineering = (previous_spec or {}).get("engineering")
+            prior_height = (
+                prior_engineering.get("floor_to_floor_m")
+                if isinstance(prior_engineering, dict) else None
+            )
+            if isinstance(prior_height, dict) and prior_height.get("value") is not None:
+                spec["engineering"]["floor_to_floor_m"] = deepcopy(prior_height)
+            elif prior_height is not None and not isinstance(prior_height, dict):
+                spec["engineering"]["floor_to_floor_m"] = {
+                    **_RESIDENTIAL_STOREY_DEFAULT,
+                    "value": prior_height,
+                    "profile_id": "residential-storey-legacy-untyped-v0",
+                }
+            elif spec["engineering"].get("floor_to_floor_m", {}).get("value") is None:
+                spec["engineering"]["floor_to_floor_m"] = dict(_RESIDENTIAL_STOREY_DEFAULT)
+
+        # A room/budget revision must not silently discard previously selected
+        # joinery. An explicit replacement (including clear) remains authoritative.
+        if "opening_assemblies" not in mapping.get("catalog", {}):
+            prior_catalog = (previous_spec or {}).get("catalog", {})
+            if isinstance(prior_catalog, dict) and "opening_assemblies" in prior_catalog:
+                spec["catalog"]["opening_assemblies"] = deepcopy(prior_catalog["opening_assemblies"])
+
+        # Freeze the choice before geometry is created. Revisions inherit it
+        # unless the current Brief explicitly changes it.
+        if mapping.get("program", {}).get("layout_variant") is None:
+            prior_program = (previous_spec or {}).get("program", {})
+            prior_layout = prior_program.get("layout_variant")
+            if isinstance(prior_layout, dict) and prior_layout.get("value") is not None:
+                spec["program"]["layout_variant"] = deepcopy(prior_layout)
+            elif prior_layout is not None and not isinstance(prior_layout, dict):
+                spec["program"]["layout_variant"] = {
+                    **_RESIDENTIAL_LAYOUT_DEFAULT,
+                    "value": prior_layout,
+                    "profile_id": "residential-layout-legacy-untyped-v0",
+                }
+            elif spec["program"].get("layout_variant", {}).get("value") is None:
+                spec["program"]["layout_variant"] = dict(_RESIDENTIAL_LAYOUT_DEFAULT)
 
         # ── Default-only sections (architecture, electrical, etc.) ────
         for section in sorted(_SPEC_ONLY_SECTION_KEYS - set(user_sections)):

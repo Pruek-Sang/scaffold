@@ -1,5 +1,17 @@
 # SCAFFOLD — DXF Composition Spec (Single-File, Composite) v2 PART 1-5
 
+## Current Lineage Storage Clarification - 2026-10-25
+
+Phase28I root repair stores floor provenance in named non-graphic XRECORD
+SCAFFOLD_LINEAGE_F{floor_number},including audit tag,project/spec/run/export,
+floor and original anchor coordinates. Per-entity XDATA and visible title-block
+lineage remain required. The old DEFPOINTS anchor example below is historical:
+current quality contract forbids DEFPOINTS graphics,and an A-ANNO origin POINT
+incorrectly enlarged physical drawing extents. Do not replace metadata with
+hidden text or remove any building geometry. Read current root evidence in
+outputs/PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md. This clarification is
+implementation/source-truth evidence,not final native/live release acceptance.
+
 **Document:** `SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md`
 **Created:** 2026-05-22
 **Status:** LOCKED v2.0 — PART 1-5 (model + refactor + overlap + multi-floor + minimum test obligations). PART 6 (test-file implementation handoff) next round.

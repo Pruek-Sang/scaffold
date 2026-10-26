@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.services.calculators.constants import AMPACITY_TABLE
@@ -100,6 +101,38 @@ def resolve_minimum_branch_conductor_size(
             f"{minimum_mm2:g} mm2"
         )
     return minimum_mm2
+
+
+def declared_minimum_branch_conductor_size(
+    circuit: Mapping[str, object],
+    profile: dict[str, object] | None = None,
+) -> float | None:
+    """Reconcile known source declarations without inventing a legacy minimum."""
+    declarations = [circuit.get("minimum_wire_size_mm2")]
+    source_ref = circuit.get("source_ref")
+    if isinstance(source_ref, Mapping):
+        declarations.append(source_ref.get("minimum_wire_size_mm2"))
+    if profile is not None:
+        mapping = profile.get("minimum_branch_wire_mm2_by_load_type")
+        load_type = str(circuit.get("type") or circuit.get("load_type") or "default").strip().lower()
+        if isinstance(mapping, dict) and (load_type in mapping or "default" in mapping):
+            declarations.append(resolve_minimum_branch_conductor_size(load_type, profile))
+    known = []
+    for raw in declarations:
+        if raw is None:
+            continue
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise ValueError("Declared minimum wire size must be numeric")
+        try:
+            value = float(raw)
+        except ValueError as error:
+            raise ValueError("Declared minimum wire size must be numeric") from error
+        if not math.isfinite(value) or value <= 0 or value not in AMPACITY_TABLE:
+            raise ValueError("Declared minimum wire size must be a finite positive standard conductor")
+        known.append(value)
+    if len(set(known)) > 1:
+        raise ValueError("Conflicting minimum wire size declarations in circuit/source_ref/profile")
+    return known[0] if known else None
 
 
 def calculate_load_current(

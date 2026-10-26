@@ -26,6 +26,7 @@ from app.services.generators.electrical_models import (
 )
 from app.services.generators.electrical_symbol_registry import (
     ElectricalSymbolDefinition,
+    SLD_PAPER_UNITS_MM,
     get_electrical_symbol,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -293,7 +294,10 @@ class SLDGenerator(BaseGenerator):
         )
         top = y + bh - 15 * mm
         incoming_gap = max(10 * mm, min(14 * mm, (top - panel_y) / 5))
+        inventory_ids = {device.device_id for device in topology.devices}
         for index, device_id in enumerate(incoming_ids):
+            if device_id not in inventory_ids:
+                continue
             positions[device_id] = (center_x, top - index * incoming_gap)
             scales[device_id] = (
                 (25 * mm, 4.5 * mm)
@@ -301,8 +305,9 @@ class SLDGenerator(BaseGenerator):
                 else (4.5 * mm, 4.5 * mm)
             )
 
-        positions["PHASE-INDICATOR"] = (x + bw * 0.78, panel_y + 8 * mm)
-        scales["PHASE-INDICATOR"] = (4 * mm, 4 * mm)
+        if "PHASE-INDICATOR" in inventory_ids:
+            positions["PHASE-INDICATOR"] = (x + bw * 0.78, panel_y + 8 * mm)
+            scales["PHASE-INDICATOR"] = (4 * mm, 4 * mm)
         positions["NEUTRAL-BUS"] = (x + bw * 0.78, panel_y - 4 * mm)
         scales["NEUTRAL-BUS"] = (8 * mm, 3 * mm)
         positions["GROUND-BUS"] = (x + bw * 0.88, panel_y - 4 * mm)
@@ -356,6 +361,9 @@ class SLDGenerator(BaseGenerator):
             raise ValueError(
                 f"SLD layout has no position for devices: {sorted(missing)}"
             )
+        for device in topology.devices:
+            unit = SLD_PAPER_UNITS_MM[device.semantic_type] * mm
+            scales[device.device_id] = (unit, unit)
         return positions, scales
 
     def _draw_connection(
@@ -423,6 +431,11 @@ class SLDGenerator(BaseGenerator):
             c.rotate(-90)
             c.drawString(0, 0, device.label[:44])
             c.restoreState()
+        elif device.semantic_type == "main_breaker":
+            title, separator, warning = device.label.partition(" (")
+            c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, title)
+            if separator:
+                c.drawString(x + x_scale + 1.5 * mm, y - 4.0 * mm, warning.rstrip(")"))
         else:
             c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, device.label[:52])
 

@@ -51,7 +51,7 @@ permissions:
   contents: read
   security-events: write
   actions: read
-  id-token: write  # WIF only for the evidence fallback after artifact failure
+  id-token: write  # WIF for private GCS-primary evidence transport
   pull-requests: read  # Required by dorny/paths-filter@v3 on fork PRs
 
 # ---------------------------------------------------------------------------
@@ -1412,6 +1412,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Reserve file-open evidence budget before parsers and live checks
+        id: reserve-evidence-budget
+        uses: ./.github/actions/reserve-evidence-budget
+        with:
+          python-version: '3.12'
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/post-test
+          max-run-bytes: '20971520'
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
       - name: Install deps (httpx + file parsers)
         run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf PyMuPDF numpy redis reportlab "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
       - name: Install LibreOffice calculation engine
@@ -1448,26 +1461,15 @@ jobs:
           # Four pre-upload caps total 200 MiB/run: file-open 20, native 50, E2E 70, visual 60.
           max-run-bytes: '20971520'
 
-      - name: Upload post-test evidence
-        id: upload-post-test-evidence
-        if: always() && steps.measure-post-test-evidence.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: post-test-evidence-${{ github.run_id }}
-          path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Commit post-test evidence fallback only after GitHub upload failure
+      - name: Commit post-test evidence directly to private GCS
         id: post-test-evidence-route
         if: always()
         uses: ./.github/actions/upload-evidence-fallback
         with:
           artifact-name: post-test-evidence-${{ github.run_id }}
           artifact-path: scratch/acceptance-runs/post-test-${{ github.run_id }}/
-          upload-outcome: ${{ steps.upload-post-test-evidence.outcome }}
           preflight-outcome: ${{ steps.measure-post-test-evidence.outcome }}
+          budget-outcome: ${{ steps.reserve-evidence-budget.outcome }}
           object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/post-test
           reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/post-test
@@ -1507,6 +1509,18 @@ jobs:
         with:
           clean: true
 
+      - name: Reserve native evidence budget before download and AutoCAD
+        id: reserve-evidence-budget
+        uses: ./.github/actions/reserve-evidence-budget
+        with:
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
+          max-run-bytes: '52428800'
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
       - name: Download deployed file-open evidence
         uses: ./.github/actions/download-evidence-fallback
         with:
@@ -1527,7 +1541,13 @@ jobs:
 
       - name: Install rendered CAD drafting oracle
         shell: pwsh
-        run: python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
+        run: python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab shapely==2.1.2 networkx==3.6.1 fonttools==4.65.0 "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
+
+      - name: Verify native font session cleanup on success and failure
+        shell: pwsh
+        run: |
+          ./scratch/test_phase28i_native_font_session.ps1 `
+            -OutputDir "scratch/native-font-session-ci"
 
       - name: Run native AutoCAD open/AUDIT/save/reopen gate
         shell: pwsh
@@ -1569,26 +1589,15 @@ jobs:
             --source native-autocad-evidence/ `
             --max-run-bytes '52428800'
 
-      - name: Upload native AutoCAD evidence
-        id: upload-native-evidence
-        if: always() && steps.measure-native-evidence.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-autocad-evidence-${{ github.run_id }}
-          path: native-autocad-evidence/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Commit native evidence fallback only after GitHub upload failure
+      - name: Commit native evidence directly to private GCS
         id: native-evidence-route
         if: always()
         uses: ./.github/actions/upload-evidence-fallback
         with:
           artifact-name: native-autocad-evidence-${{ github.run_id }}
           artifact-path: native-autocad-evidence/
-          upload-outcome: ${{ steps.upload-native-evidence.outcome }}
           preflight-outcome: ${{ steps.measure-native-evidence.outcome }}
+          budget-outcome: ${{ steps.reserve-evidence-budget.outcome }}
           object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
           reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/native-autocad
@@ -1627,6 +1636,18 @@ jobs:
         run: |
           rm -rf "${GITHUB_WORKSPACE}/src/frontend/node_modules" "${GITHUB_WORKSPACE}/src/frontend/test-results" || true
       - uses: actions/checkout@v4
+      - name: Reserve E2E evidence budget before browser dependencies and tests
+        id: reserve-evidence-budget
+        uses: ./.github/actions/reserve-evidence-budget
+        with:
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
+          max-run-bytes: '73400320'
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
       - name: Assert non-WSL runner for live E2E
         run: |
           echo "Runner: ${RUNNER_NAME:-unknown}"
@@ -1720,26 +1741,15 @@ jobs:
           artifact-path: evidence-transfer/
           max-run-bytes: '73400320'
 
-      - name: Upload live E2E evidence
-        id: upload-live-e2e-evidence
-        if: always() && steps.measure-live-e2e-evidence.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: live-e2e-evidence-${{ github.run_id }}
-          path: evidence-transfer/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Commit E2E evidence fallback only after GitHub upload failure
+      - name: Commit E2E evidence directly to private GCS
         id: live-e2e-evidence-route
         if: always()
         uses: ./.github/actions/upload-evidence-fallback
         with:
           artifact-name: live-e2e-evidence-${{ github.run_id }}
           artifact-path: evidence-transfer/
-          upload-outcome: ${{ steps.upload-live-e2e-evidence.outcome }}
           preflight-outcome: ${{ steps.measure-live-e2e-evidence.outcome }}
+          budget-outcome: ${{ steps.reserve-evidence-budget.outcome }}
           object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
           reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/live-e2e
@@ -1816,6 +1826,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Reserve visual evidence budget before browser dependencies and tests
+        id: reserve-evidence-budget
+        uses: ./.github/actions/reserve-evidence-budget
+        with:
+          enabled: ${{ vars.GCS_EVIDENCE_FALLBACK_ENABLED || 'false' }}
+          bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
+          workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
+          service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+          reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
+          reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/visual
+          max-run-bytes: '62914560'
+          monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -1906,26 +1928,15 @@ jobs:
           artifact-path: evidence-transfer/
           max-run-bytes: '62914560'
 
-      - name: Upload visual gate artifacts
-        id: upload-visual-evidence
-        if: always() && steps.measure-visual-evidence.outcome == 'success'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-gate-evidence-${{ github.run_id }}
-          path: evidence-transfer/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Commit visual evidence fallback only after GitHub upload failure
+      - name: Commit visual evidence directly to private GCS
         id: visual-evidence-route
         if: always()
         uses: ./.github/actions/upload-evidence-fallback
         with:
           artifact-name: visual-gate-evidence-${{ github.run_id }}
           artifact-path: evidence-transfer/
-          upload-outcome: ${{ steps.upload-visual-evidence.outcome }}
           preflight-outcome: ${{ steps.measure-visual-evidence.outcome }}
+          budget-outcome: ${{ steps.reserve-evidence-budget.outcome }}
           object-prefix: scaffold-evidence/normal/${{ github.repository }}/${{ github.sha }}/${{ github.run_id }}/${{ github.run_attempt }}/visual
           reservation-prefix: scaffold-evidence/ledger/${{ github.repository }}
           reservation-id: ${{ github.run_id }}/${{ github.run_attempt }}/visual
@@ -1961,6 +1972,14 @@ jobs:
             alpine sh -c "rm -rf /workspace/src/frontend/node_modules /workspace/src/frontend/test-results" 2>/dev/null || true
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install native numeric-cell reader dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install final native numeric-cell reader
+        run: python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab shapely==2.1.2 networkx==3.6.1 fonttools==4.65.0 "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
 
       - name: Download post-test evidence
         uses: ./.github/actions/download-evidence-fallback
@@ -2104,8 +2123,9 @@ jobs:
           echo "==========================================="
           echo "POST-DEPLOY ANTI-FORGERY GATE"
           echo "==========================================="
-          python3 scratch/governance/assert_live_acceptance_evidence.py \
+          PYTHONPATH="${GITHUB_WORKSPACE}/src/backend" python3 scratch/governance/assert_live_acceptance_evidence.py \
             --evidence-dir post-test-evidence \
+            --native-evidence-dir native-autocad-evidence \
             --commit-sha "${{ github.sha }}" \
             --run-id "${{ github.run_id }}" \
             --gateway-url "${{ needs.deploy.outputs.gateway_url }}" || {

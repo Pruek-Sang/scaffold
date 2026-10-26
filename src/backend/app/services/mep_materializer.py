@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import math
+import uuid
 from decimal import Decimal
 from typing import Any, Sequence
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bim_core import Room
+from app.models.bim_core import Floor, Room
 from app.models.discipline import (
     ElectricalCircuit,
     ElectricalCircuitLoad,
@@ -26,7 +27,7 @@ from app.models.run_results import DesignRun
 from app.services.electrical_placement_model import build_electrical_placement_model
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_models import build_electrical_models
-from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.sanitary_route_model import SanitarySegment, build_sanitary_route_model
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -52,6 +53,32 @@ def _room_for_record(record: dict[str, Any], rooms: Sequence[Room]) -> Room:
     return rooms[0]
 
 
+def _electrical_owner(record: dict[str, Any], rooms: Sequence[Room]) -> tuple[uuid.UUID | None, uuid.UUID]:
+    """Resolve real room/floor association without borrowing an arbitrary Room."""
+    locations = record.get("spatial_placements")
+    if locations:
+        floor_ids = {str(row["floor_id"]) for row in locations}
+        available = {str(room.floor_id) for room in rooms}
+        if (len(floor_ids) != 1 or not floor_ids <= available or record.get("room_ids")
+                or record.get("device_counts_by_room")):
+            raise ValueError("ELECTRICAL_SPATIAL_OWNERSHIP_CONFLICT")
+        return None, uuid.UUID(next(iter(floor_ids)))
+    identities = list(dict.fromkeys(str(value) for value in record.get("room_ids", [])))
+    direct = record.get("room_id")
+    if not identities and direct is not None:
+        identities = [str(direct)]
+    room_by_id = {str(room.id): room for room in rooms}
+    if identities:
+        if any(identity not in room_by_id for identity in identities):
+            raise ValueError("ELECTRICAL_ROOM_SOURCE_NEEDS_DATA")
+        selected = [room_by_id[identity] for identity in identities]
+        floors = {room.floor_id for room in selected}
+        if len(floors) != 1:
+            raise ValueError("ELECTRICAL_MIXED_FLOOR_OWNERSHIP")
+        return selected[0].id if len(selected) == 1 else None, next(iter(floors))
+    raise ValueError("ELECTRICAL_SPATIAL_OWNER_NEEDS_DATA")
+
+
 def _segment_length(points: list[tuple[float, float]]) -> float:
     return float(
         sum(
@@ -59,6 +86,25 @@ def _segment_length(points: list[tuple[float, float]]) -> float:
             for start, end in zip(points, points[1:], strict=False)
         )
     )
+
+
+def _sanitary_segment_geometry(
+    segment: SanitarySegment,
+) -> tuple[list[dict[str, float]], float, str]:
+    """Persist source geometry separately from any installed/procurement claim."""
+    if segment.elevations_m and len(segment.elevations_m) != len(segment.points):
+        raise ValueError(f"Sanitary route {segment.segment_id}: elevation/vertex count mismatch")
+    points = [
+        {"x_m": x, "y_m": y,
+         **({"z_m": segment.elevations_m[index]}
+            if segment.elevations_m and segment.elevations_m[index] is not None else {})}
+        for index, (x, y) in enumerate(segment.points)
+    ]
+    if segment.elevations_m and all(z is not None for z in segment.elevations_m):
+        xyz = [(point["x_m"], point["y_m"], point["z_m"]) for point in points]
+        length = sum(math.dist(start, end) for start, end in zip(xyz, xyz[1:], strict=False))
+        return points, length, "source_xyz_centerline"
+    return points, _segment_length(segment.points), "plan_projection_only"
 
 
 def _slope_percent(label: str | None) -> float | None:
@@ -118,6 +164,7 @@ def _room_payload(
         }
         entry: dict[str, Any] = {
             "id": str(room.id),
+            "floor_id": str(room.floor_id),
             "name": room.name,
             "type": room.room_type,
             "floor_number": int(room.floor.floor_number) if room.floor else 1,
@@ -191,6 +238,38 @@ async def _materialize_mep_results(
     sanitary = calc_results.get("sanitary", {})
     circuits = electrical.get("circuits", []) if isinstance(electrical, dict) else []
     circuit_rows = [item for item in circuits if isinstance(item, dict)]
+    stair_scopes: dict[str, dict[str, Any]] = {}
+    if any(row.get("stair_lighting_group") for row in circuit_rows):
+        from app.services.calculators.stair_lighting import stair_lighting_groups
+        from app.services.mep_design_basis import build_mep_design_basis
+
+        basis = build_mep_design_basis(design_run.input_snapshot)
+        if basis["design_basis_hash"] != design_basis_hash:
+            raise ValueError("ELECTRICAL_STAIR_DESIGN_BASIS_CONFLICT")
+        expected_groups = {
+            group["control_group_id"]: group for group in stair_lighting_groups(
+                basis["electrical_spatial_source"],
+                basis["effective_rules"]["electrical"]["stair_lighting_policy"],
+            )
+        }
+        actual_floors = {str(floor.id): floor for floor in (await db.scalars(
+            select(Floor).where(Floor.project_id == design_run.project_id)
+        )).all()}
+        used_groups: set[str] = set()
+        for row in circuit_rows:
+            group = row.get("stair_lighting_group")
+            if group is None:
+                continue
+            identity = group.get("control_group_id")
+            if group != expected_groups.get(identity) or identity in used_groups:
+                raise ValueError("ELECTRICAL_STAIR_FROZEN_SOURCE_CONFLICT")
+            for location in group["floor_locations"]:
+                floor = actual_floors.get(location["floor_id"])
+                if (floor is None or floor.source_spec_id != design_run.spec_id
+                        or floor.floor_number != location["floor_number"]):
+                    raise ValueError("ELECTRICAL_STAIR_FLOOR_SOURCE_CONFLICT")
+            used_groups.add(identity)
+            stair_scopes[str(row["circuit_id"])] = group
     fixtures = sanitary.get("fixtures", []) if isinstance(sanitary, dict) else []
     wet_room_types = {"bathroom", "toilet", "wc", "restroom", "kitchen", "pantry"}
     has_sanitary_source = bool(fixtures) or any(
@@ -252,12 +331,17 @@ async def _materialize_mep_results(
     persisted_circuits: dict[str, ElectricalCircuit] = {}
     persisted_loads: dict[str, ElectricalLoad] = {}
     for row in circuit_rows:
-        room = _room_for_record(row, rooms)
         circuit_key = str(row.get("circuit_id") or f"C-{electrical_count + 1:02d}")
+        stair_scope = stair_scopes.get(circuit_key)
+        if stair_scope is not None:
+            electrical_room_id = None
+            electrical_floor_id = uuid.UUID(stair_scope["owner_floor_id"])
+        else:
+            electrical_room_id, electrical_floor_id = _electrical_owner(row, rooms)
         load = ElectricalLoad(
             project_id=design_run.project_id,
-            room_id=room.id,
-            floor_id=room.floor_id,
+            room_id=electrical_room_id,
+            floor_id=electrical_floor_id,
             design_run_id=design_run.id,
             load_type=str(row.get("type") or "general"),
             quantity=max(int(row.get("quantity", 1) or 1), 1),
@@ -292,8 +376,8 @@ async def _materialize_mep_results(
         await db.flush()
         circuit = ElectricalCircuit(
             project_id=design_run.project_id,
-            room_id=room.id,
-            floor_id=room.floor_id,
+            room_id=electrical_room_id,
+            floor_id=electrical_floor_id,
             design_run_id=design_run.id,
             circuit_label=circuit_key,
             circuit_type=str(row.get("type") or "general"),
@@ -337,20 +421,31 @@ async def _materialize_mep_results(
         placement_circuit = persisted_circuits.get(placement.circuit_key)
         placement_load = persisted_loads.get(placement.circuit_key)
         if (
-            placement_room is None
+            (placement_room is None and placement.room_id is not None)
             or placement_circuit is None
             or placement_load is None
         ):
             raise ValueError(
-                "Electrical placement references an unmaterialized room, circuit, or load: "
+                "Electrical placement references an unmaterialized owner, circuit, or load: "
                 f"{placement.id}"
             )
+        placement_floor_id = placement_room.floor_id if placement_room is not None else uuid.UUID(placement.floor_id)
+        stair_scope = stair_scopes.get(placement.circuit_key)
+        valid_stair_floor = (
+            stair_scope is not None and placement.room_id is None
+            and str(placement_floor_id) in stair_scope["served_floor_ids"]
+            and placement.properties.get("control_group_id") == stair_scope["control_group_id"]
+            and placement_circuit.floor_id == placement_load.floor_id
+            == uuid.UUID(stair_scope["owner_floor_id"])
+        )
+        if not valid_stair_floor and (placement_floor_id != placement_circuit.floor_id or placement_floor_id != placement_load.floor_id):
+            raise ValueError(f"ELECTRICAL_PLACEMENT_FLOOR_CONFLICT: {placement.id}")
         db.add(
             ElectricalDevicePlacement(
                 id=placement.id,
                 project_id=design_run.project_id,
-                room_id=placement_room.id,
-                floor_id=placement_room.floor_id,
+                room_id=placement_room.id if placement_room is not None else None,
+                floor_id=placement_floor_id,
                 electrical_load_id=placement_load.id,
                 device_type=placement.device_type,
                 mounting=placement.mounting,
@@ -441,6 +536,7 @@ async def _materialize_mep_results(
             fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures
         }
         for segment in route_model.segments:
+            source_points, geometry_length_m, length_basis = _sanitary_segment_geometry(segment)
             room = _room_for_record(
                 {"room_id": fixture_rooms.get(segment.fixture_id or "")},
                 rooms,
@@ -453,7 +549,7 @@ async def _materialize_mep_results(
                     design_run_id=design_run.id,
                     pipe_material=segment.material,
                     diameter_mm=_decimal(segment.diameter_mm) or Decimal("0"),
-                    length_m=_decimal(round(_segment_length(segment.points), 3))
+                    length_m=_decimal(round(geometry_length_m, 3))
                     or Decimal("0"),
                     segment_type=segment.system_class,
                     slope_percent=_decimal(_slope_percent(segment.slope_label)),
@@ -473,10 +569,8 @@ async def _materialize_mep_results(
                         "floor_number": segment.floor_number,
                         "start_floor_number": segment.start_floor_number,
                         "end_floor_number": segment.end_floor_number,
-                        "points": [
-                            {"x_m": point[0], "y_m": point[1]}
-                            for point in segment.points
-                        ],
+                        "points": source_points,
+                        "length_basis": length_basis,
                         "source_ref": segment.source_ref,
                         "lineage": _lineage(
                             design_basis_hash=design_basis_hash,

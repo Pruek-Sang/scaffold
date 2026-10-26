@@ -1,5 +1,5 @@
-name: Download evidence with verified GCS fallback
-description: Download a normal GitHub artifact or verify and restore the manifest-committed GCS fallback.
+name: Download evidence with verified GCS primary transport
+description: Restore only manifest-committed private GCS evidence with generation and member-hash verification.
 inputs:
   artifact-name:
     required: true
@@ -22,21 +22,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Download GitHub Actions artifact
-      if: inputs.transport == 'github'
-      uses: actions/download-artifact@v4
-      with:
-        name: ${{ inputs.artifact-name }}
-        path: ${{ inputs.artifact-path }}
-
-    - name: Record GitHub Actions evidence transport
-      if: inputs.transport == 'github'
-      shell: bash
-      run: |
-        printf '%s\n' \
-          '{"schema":"scaffold.evidence-transport-receipt/1","transport":"github_actions","artifact_name":"${{ inputs.artifact-name }}"}' \
-          > "${{ inputs.artifact-path }}/evidence-transport-receipt.json"
-
     - name: Validate GCS fallback configuration
       if: inputs.transport == 'gcs'
       shell: bash
@@ -79,7 +64,7 @@ runs:
           --receipt-path "${{ inputs.artifact-path }}/evidence-transport-receipt.json"
 
     - name: Reject an unknown evidence transport
-      if: inputs.transport != 'github' && inputs.transport != 'gcs'
+      if: inputs.transport != 'gcs'
       shell: bash
       run: |
         echo "::error::Unknown evidence transport: ${{ inputs.transport }}"

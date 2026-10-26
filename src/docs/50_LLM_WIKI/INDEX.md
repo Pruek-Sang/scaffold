@@ -4,6 +4,11 @@ This folder is the agent-facing knowledge layer for SCAFFOLD. Use it with the Ob
 
 ## Start Here
 
+- `CAD_DOCUMENT_SKILL_ROUTING.md`: links from AGENTS to relevant skills, self-review
+  and canonical-worktree graph/RAG refresh requirements.
+- `../policies/INGECAD_066_REFERENCE_POLICY.md`: pinned source-only follow-up,
+  separate from current IngeTrazo/CAD closure and LOD350 proof.
+
 1. `CONTEXT_ROUTER.md`
 2. `AGENT_CONTEXT_RECEIPT_CONTRACT.md`
 3. `AGENT_GRAPH_TOOLING.md`
@@ -25,6 +30,11 @@ Regenerate:
 ```powershell
 py -3 scratch/context_graph/generate_scaffold_docs_graph.py
 ```
+
+## Third-Party CAD Reference
+
+- `src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md`: pinned IngeTrazo 2D source, sheets, license and unit boundaries.
+- `src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md`: primary/worktree synchronization evidence and current acceptance limits.
 
 ## Operating Contracts
 

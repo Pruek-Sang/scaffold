@@ -70,6 +70,7 @@ COPY --from=build /opt/pythainlp-data /opt/pythainlp-data
 #   - src/RAG Knowledge/ → /app/src/RAG Knowledge/ (curated knowledge corpus for ingestion)
 COPY src/backend/app/ ./app/
 COPY src/ai/ ./src/ai/
+COPY src/shared/utils/site_dimensions.py ./src/shared/utils/site_dimensions.py
 COPY src/ai/main.py ./main.py
 COPY ["src/RAG Knowledge/", "./src/RAG Knowledge/"]
 

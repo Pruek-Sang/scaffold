@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -10,9 +11,138 @@ import pytest
 
 from app.services.exports import (
     _build_generator_input,
+    _geometry_payload_from_loaded_rows,
     _map_dxf_composition,
     _resolve_dxf_conductor_profile,
 )
+
+
+def test_stair_adapter_preserves_multiple_source_shafts_and_freezes_properties() -> None:
+    from dataclasses import asdict
+    from app.services.generators.base import DXFCompositionInput
+
+    project_id, spec_id, run_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    floor_ids = [uuid.uuid4(), uuid.uuid4()]
+    rooms = [{"id": uuid.uuid4(), "floor_id": floor_id, "floor_number": index,
+              "source_spec_id": spec_id, "floor_source_spec_id": spec_id}
+             for index, floor_id in enumerate(floor_ids, 1)]
+    run = SimpleNamespace(id=run_id, project_id=project_id, spec_id=spec_id, input_snapshot={})
+    shafts = [SimpleNamespace(
+        id=uuid.uuid4(), project_id=project_id, floor_id=floor_ids[0], shaft_label=label,
+        bottom_floor_number=1, top_floor_number=2, x_m=Decimal(x), y_m=Decimal("0"),
+        width_m=Decimal("2.4"), length_m=Decimal("3.6"),
+        properties={"profile_version": "test-only", "gaps": ["STAIR_FLIGHTS_SOURCE_GAP"]},
+        source_spec_id=spec_id, design_run_id=run_id, status="preliminary", source="engineer",
+    ) for label, x in [("ST-02", "5.125"), ("ST-01", "0")]]
+    frozen = deepcopy([row.properties for row in shafts])
+    geometry = {"stair_shafts": shafts}
+    first = _map_dxf_composition(run, SimpleNamespace(id=project_id), deepcopy(rooms), geometry)
+    second = _map_dxf_composition(run, SimpleNamespace(id=project_id), deepcopy(rooms),
+                                  {"stair_shafts": list(reversed(shafts))})
+    assert first.stair_shaft is not None, "persisted stair source was silently discarded"
+    assert first.stair_shafts == second.stair_shafts
+    assert [row["shaft_label"] for row in first.stair_shafts] == ["ST-01", "ST-02"]
+    assert [row["x_mm"] for row in first.stair_shafts] == [0.0, 5125.0]
+    assert first.source_status == "preliminary"
+    assert first.stair_shaft == first.stair_shafts[0]
+    for mapped, source in zip(first.stair_shafts, reversed(shafts), strict=True):
+        assert mapped["id"] == str(source.id)
+        assert mapped["floor_id"] == str(floor_ids[0])
+        assert (mapped["width_mm"], mapped["length_mm"], mapped["y_mm"]) == (2400.0, 3600.0, 0.0)
+        assert (mapped["bottom_floor_number"], mapped["top_floor_number"]) == (1, 2)
+        assert mapped["source_ref"]["source_id"] == str(source.id)
+        assert mapped["source_ref"]["source_spec_id"] == str(spec_id)
+        assert mapped["source_ref"]["design_run_id"] == str(run_id)
+        assert mapped["source_status"] == "preliminary"
+        assert "flights" not in mapped["properties"]
+
+    serialized = asdict(first)
+    parsed = DXFCompositionInput.from_dict(serialized)
+    first.stair_shafts[0]["properties"]["gaps"].append("CHANGED_BY_CONSUMER")
+    first.stair_shaft["properties"]["gaps"].append("LEGACY_CHANGED")
+    assert [row.properties for row in shafts] == frozen
+    assert second.stair_shafts[0]["properties"]["gaps"] == ["STAIR_FLIGHTS_SOURCE_GAP"]
+    assert parsed.stair_shafts[0]["properties"]["gaps"] == ["STAIR_FLIGHTS_SOURCE_GAP"]
+    parsed.stair_shafts[0]["properties"]["gaps"].append("PARSED_CHANGED")
+    assert serialized["stair_shafts"][0]["properties"]["gaps"] == ["STAIR_FLIGHTS_SOURCE_GAP"]
+    assert parsed.stair_shaft["properties"]["gaps"] == ["STAIR_FLIGHTS_SOURCE_GAP"]
+    plural_only = deepcopy(serialized)
+    plural_only.pop("stair_shaft")
+    assert DXFCompositionInput.from_dict(plural_only).stair_shaft == serialized["stair_shafts"][0]
+    singular_only = deepcopy(serialized)
+    singular_only.pop("stair_shafts")
+    restored = DXFCompositionInput.from_dict(singular_only)
+    assert restored.stair_shafts == [serialized["stair_shaft"]]
+    restored.stair_shafts[0]["properties"]["gaps"].append("PLURAL_EDIT")
+    assert restored.stair_shaft["properties"]["gaps"] == ["STAIR_FLIGHTS_SOURCE_GAP"]
+
+
+@pytest.mark.parametrize("field,value", [("x_m", None), ("y_m", float("nan")),
+    ("width_m", 0), ("length_m", -1), ("width_m", True), ("x_m", 1e308),
+    ("bottom_floor_number", 1.5), ("top_floor_number", 1)])
+def test_stair_adapter_rejects_invalid_source_without_fabricated_defaults(field, value) -> None:
+    project_id, spec_id = uuid.uuid4(), uuid.uuid4()
+    run = SimpleNamespace(id=uuid.uuid4(), project_id=project_id, spec_id=spec_id, input_snapshot={})
+    shaft = SimpleNamespace(id=uuid.uuid4(), project_id=project_id, floor_id=uuid.uuid4(),
+        shaft_label="ST-01", bottom_floor_number=1, top_floor_number=2,
+        x_m=0, y_m=0, width_m=2.4, length_m=3.6, properties={},
+        source_spec_id=spec_id, design_run_id=run.id, status="preliminary", source="engineer")
+    setattr(shaft, field, value)
+    with pytest.raises(ValueError, match="[Ss]tair"):
+        _map_dxf_composition(run, SimpleNamespace(id=project_id), [], {"stair_shafts": [shaft]})
+
+
+@pytest.mark.parametrize("roof_type", ["hip_roof", "gable_roof", "mono_pitch"])
+def test_dxf_roof_adapter_freezes_solved_detail_without_source_aliases(roof_type: str) -> None:
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+    from app.services.generators.geometry_loader import _parse_roof_planes, validate_frozen_roof_geometry
+
+    solved = solve_rectangular_roof(
+        footprint_mm=[(0, 0), (10000, 0), (10000, 6000), (0, 6000)],
+        roof_type=roof_type, slope_deg=30, eave_elevation_mm=6000, overhang_mm=500,
+    )
+    trim = build_roof_edge_trim(solved, fascia_drop_mm=180, source_status="explicit_design_input")
+    properties = {"solved_geometry": solved, "edge_trim": trim, "gaps": list(trim["gaps"])}
+    frozen = deepcopy(properties)
+    roof_id, project_id, spec_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    plane = SimpleNamespace(
+        id=roof_id, plane_label="R1", roof_type_code=roof_type, slope_deg=30,
+        slope_direction_deg=solved["inputs"]["slope_direction_deg"],
+        ridge_elevation_m=solved["ridge_elevation_mm"] / 1000,
+        eave_elevation_m=6, overhang_m=0.5, material="concrete_tile",
+        properties=properties, status="preliminary",
+    )
+    vertices = [SimpleNamespace(
+        roof_plane_id=roof_id, vertex_order=index,
+        x_m=point[0] / 1000, y_m=point[1] / 1000, z_m=point[2] / 1000,
+    ) for index, point in enumerate(solved["boundary_mm"], 1)]
+    run = SimpleNamespace(id=uuid.uuid4(), project_id=project_id, spec_id=spec_id, input_snapshot={})
+    geometry = {"roof_planes": [plane], "roof_plane_boundary_vertices": vertices}
+    first = _map_dxf_composition(run, SimpleNamespace(id=project_id), [], geometry)
+    second = _map_dxf_composition(run, SimpleNamespace(id=project_id), [], geometry)
+    pdf_roof = _parse_roof_planes(_geometry_payload_from_loaded_rows([], {}, geometry))[0]
+    output = first.roof.planes[0]
+    assert output["properties"] == frozen
+    assert output["vertices"] == [tuple(point[:2]) for point in solved["boundary_mm"]]
+    assert output["ridge_elevation_mm"] == solved["ridge_elevation_mm"]
+    assert output["source_ref"]["source_id"] == str(roof_id)
+    assert output["properties"]["solved_geometry"] == pdf_roof.solved_geometry
+    assert output["properties"]["edge_trim"] == pdf_roof.edge_trim
+    assert output["ridge_elevation_mm"] == pytest.approx(pdf_roof.ridge_elevation_m * 1000)
+    validate_frozen_roof_geometry(output["properties"]["solved_geometry"], output["vertices"])
+
+    # A consumer editing presentation must not mutate its source or sibling export.
+    output["properties"]["edge_trim"]["fascia_drop_mm"] = 999
+    assert plane.properties == frozen
+    assert second.roof.planes[0]["properties"] == frozen
+    assert pdf_roof.edge_trim == frozen["edge_trim"]
+    plane.properties["solved_geometry"]["faces"][0]["vertices_mm"][0][2] += 1000
+    plane.properties["gaps"].append("SOURCE_CHANGED_AFTER_EXPORT")
+    assert output["properties"]["solved_geometry"] == frozen["solved_geometry"]
+    assert output["properties"]["gaps"] == frozen["gaps"]
+    assert second.roof.planes[0]["properties"] == frozen
+    assert pdf_roof.solved_geometry == frozen["solved_geometry"]
+    validate_frozen_roof_geometry(output["properties"]["solved_geometry"], output["vertices"])
 
 
 def test_resolve_dxf_conductor_profile_preserves_and_repairs_legacy_rows() -> None:
@@ -102,6 +232,7 @@ def test_build_generator_input_maps_db_geometry_for_a6_a7_x3() -> None:
             SimpleNamespace(
                 id=roof_id,
                 plane_label="R1",
+                roof_type_code=None,
                 slope_deg=Decimal("25.0"),
                 slope_direction_deg=Decimal("90.0"),
                 ridge_elevation_m=Decimal("6.8"),

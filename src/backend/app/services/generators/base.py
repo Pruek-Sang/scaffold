@@ -12,12 +12,26 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     pass
+
+
+def source_feature_flag(value: Any, *, field_name: str) -> bool:
+    """Read a scalar or provenance leaf without treating false leaves as true."""
+    if isinstance(value, dict):
+        if "value" not in value:
+            raise ValueError(f"{field_name} requires a boolean source value")
+        value = value["value"]
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"{field_name} requires a boolean source value")
+    return value
 
 
 @dataclass
@@ -226,6 +240,15 @@ class DXFFixtureInput:
     source_status: str = "needs_data"
     source_ref: dict[str, Any] = field(default_factory=dict)
     fixture_id: str | None = None
+    presentation: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        from app.services.generators.sanitary_fixture_presentation import resolve_fixture_presentation
+
+        self.presentation = resolve_fixture_presentation(
+            self.fixture_type, {"presentation": self.presentation, "rotation_deg": self.rotation_deg}
+        )
+        self.rotation_deg = float(self.presentation["rotation_deg"])
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFixtureInput:
@@ -283,6 +306,7 @@ class DXFFixtureInput:
             fixture_id=(
                 str(data["fixture_id"]) if data.get("fixture_id") is not None else None
             ),
+            presentation=dict(data.get("presentation") or {}),
         )
 
 
@@ -485,19 +509,29 @@ class DXFCompositionInput:
     roof: DXFRoofInput | None = None
     footings: DXFFootingInput | None = None
     section_lines: list[DXFSectionLineInput] = field(default_factory=list)
+    stair_shafts: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def stair_sources(self) -> list[dict[str, Any]]:
+        """Read the plural contract, accepting the previous singular transport."""
+        return self.stair_shafts or ([self.stair_shaft] if self.stair_shaft is not None else [])
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFCompositionInput:
         sb = data.get("site_boundary")
         rf = data.get("roof")
         ft = data.get("footings")
+        stairs = deepcopy(data.get("stair_shafts", []))
+        legacy_stair = deepcopy(data.get("stair_shaft"))
+        if legacy_stair is None and stairs:
+            legacy_stair = deepcopy(stairs[0])
+        elif legacy_stair is not None and not stairs:
+            stairs = [deepcopy(legacy_stair)]
         return cls(
             building_id=uuid.UUID(str(data["building_id"])),
             profile=str(data["profile"]),
             floor_count=int(data["floor_count"]),
-            stair_shaft=dict(data["stair_shaft"])
-            if data.get("stair_shaft") is not None
-            else None,
+            stair_shaft=legacy_stair,
             riser_zones=list(data.get("riser_zones", [])),
             source_status=str(data["source_status"]),
             floors=[DXFFloorInput.from_dict(f) for f in data.get("floors", [])],
@@ -513,6 +547,7 @@ class DXFCompositionInput:
                 DXFSectionLineInput.from_dict(row)
                 for row in data.get("section_lines", [])
             ],
+            stair_shafts=stairs,
         )
 
 
@@ -583,8 +618,8 @@ class GeneratorInput:
             rooms=list(data.get("rooms", [])),
             calc_results=dict(data.get("calc_results", {})),
             boq_items=list(data.get("boq_items", [])),
-            has_solar=bool(data.get("has_solar", False)),
-            has_ev=bool(data.get("has_ev", False)),
+            has_solar=source_feature_flag(data.get("has_solar", False), field_name="has_solar"),
+            has_ev=source_feature_flag(data.get("has_ev", False), field_name="has_ev"),
             spec_json=dict(data.get("spec_json", {})),
             dxf_composition=dxf_comp,
             geometry_data=data.get("geometry_data"),

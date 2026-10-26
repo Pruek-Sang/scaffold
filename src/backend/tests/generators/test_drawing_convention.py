@@ -197,3 +197,74 @@ async def test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text(
     assert "SCAFFOLD" in metadata_text
     assert "SCAFFOLD-BIM-GEOMETRY-v1.0" in metadata_text
     assert ":exp-" in metadata_text
+
+
+@pytest.mark.parametrize(
+    ("length_m", "expected_scale"),
+    [(5.0, 50), (9.0, 75), (13.8, 100), (18.5, 150)],
+)
+@pytest.mark.asyncio
+async def test_paired_floor_plan_scale_reserves_actual_dimension_ink(
+    drawing_input: GeneratorInput, length_m: float, expected_scale: int,
+) -> None:
+    from copy import deepcopy
+
+    import pymupdf
+    from ezdxf import bbox
+
+    from app.services.generators.base import DXFCompositionInput, DXFFloorInput
+    from app.services.generators.drawing_conventions import (
+        A3_DRAWING_VIEWPORT_HEIGHT_MM,
+        A3_DRAWING_VIEWPORT_WIDTH_MM,
+    )
+    from app.services.generators.dxf_generator import _LEGACY_FLOOR_PLAN_FROZEN_LAYERS
+
+    source = deepcopy(drawing_input)
+    room = deepcopy(source.rooms[0])
+    room.update(x=0.0, y=0.0, width_m=4.2, length_m=length_m, area_m2=4.2 * length_m)
+    source.rooms = [room]
+    source.dxf_composition = DXFCompositionInput(
+        building_id=uuid.UUID("10000000-0000-0000-0000-000000000040"),
+        profile="paired_scale_boundary_test", floor_count=1,
+        source_status="derived_preliminary", stair_shaft=None, riser_zones=[],
+        floors=[DXFFloorInput(
+            floor_id=room["floor_id"], floor_number=1, level_z_mm=0.0,
+            footprint=[], rooms=[room], wall_segments=[], openings=[],
+        )],
+    )
+    before = deepcopy(source.dxf_composition)
+    dxf_result = await DXFGenerator().generate(source)
+    pdf_result = await FloorPlanPDFGenerator().generate(source)
+    assert source.dxf_composition == before
+    document = _load_dxf(dxf_result.content)
+    for layout in document.layouts:
+        if layout.name != "Model":
+            assert layout.dxf.plot_configuration_file == "AutoCAD PDF (High Quality Print).pc3"
+            assert layout.dxf.paper_size == "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    viewport = next(vp for vp in document.layout("Layout1").query("VIEWPORT")
+                    if vp.dxf.id > 1)
+    scale = viewport.dxf.view_height / viewport.dxf.height
+    assert scale == pytest.approx(expected_scale)
+    assert pdf_result.metadata["drawing_scales"] == [expected_scale]
+    ink = bbox.extents([
+        entity for entity in document.modelspace()
+        if entity.dxf.layer not in _LEGACY_FLOOR_PLAN_FROZEN_LAYERS
+    ], fast=True)
+    assert ink.size.x / scale <= A3_DRAWING_VIEWPORT_WIDTH_MM
+    assert ink.size.y / scale <= A3_DRAWING_VIEWPORT_HEIGHT_MM
+    dimensions = {float(dim.get_measurement())
+                  for dim in document.modelspace().query("DIMENSION")}
+    assert {4200.0, length_m * 1000.0} <= dimensions
+    with pymupdf.open(stream=pdf_result.content, filetype="pdf") as pdf:
+        assert len(pdf) == 1
+        text = pdf[0].get_text()
+        assert f"SCALE 1:{expected_scale}" in text
+        assert f"{length_m * 1000:.0f} mm" in text
+        segments = [
+            (item[1], item[2]) for drawing in pdf[0].get_drawings()
+            for item in drawing["items"] if item[0] == "l"
+        ]
+        # Independently measure the plotted overall-width dimension, not metadata.
+        assert any(abs(a.y - b.y) < 0.01 and
+                   abs(abs(a.x - b.x) * 25.4 / 72 - 4200 / expected_scale) < 0.05
+                   for a, b in segments)

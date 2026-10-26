@@ -22,34 +22,33 @@ from app.services.generators.base import (
     DXFFloorInput,
     GeneratorInput,
 )
-from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.floor_plan_pdf_generator import (
     FloorPlanPDFGenerator,
+)
+from tests.helpers.declared_trace_sources import (
+    declared_placement_hash, declared_room_walls, declared_trace_id, real_trace_export,
 )
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 def _make_input(source_status: str = "preliminary") -> GeneratorInput:
-    """Create a minimal GeneratorInput with 2 rooms for dimension testing."""
-    import uuid
-
-    floor_one_light_id = uuid.uuid4()
-    floor_two_light_id = uuid.uuid4()
-    placement_model_hash = hashlib.sha256(
-        b"batch-b-source-complete-electrical-placement-model-v1"
-    ).hexdigest()
-    return GeneratorInput(
-        project_id=uuid.uuid4(),
-        spec_id=uuid.uuid4(),
-        design_run_id=uuid.uuid4(),
+    """Small declared UNIT source; not a persisted engineering/live project."""
+    floor_one_light_id = declared_trace_id("batch-b", "light:1")
+    floor_two_light_id = declared_trace_id("batch-b", "light:2")
+    first_room_id = str(declared_trace_id("batch-b", "room:1:bathroom"))
+    upper_room_id = str(declared_trace_id("batch-b", "room:2:master"))
+    data = GeneratorInput(
+        project_id=declared_trace_id("batch-b", "project"),
+        spec_id=declared_trace_id("batch-b", "spec"),
+        design_run_id=declared_trace_id("batch-b", "run"),
         project_code="TEST-BATCH-B",
         project_name="Batch B Test House",
         spec_version=2,
-        export_id=uuid.uuid4(),
+        export_id=declared_trace_id("batch-b", "export"),
         dxf_composition=DXFCompositionInput(
-            building_id=uuid.uuid4(),  # different from design_run_id
+            building_id=declared_trace_id("batch-b", "building"),
             profile="simple_house",
             floor_count=2,
             source_status=source_status,
@@ -57,24 +56,27 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
             riser_zones=[],
             floors=[
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(),
+                    floor_id=declared_trace_id("batch-b", "floor:1"),
                     floor_number=1,
                     level_z_mm=0.0,
                     footprint=[],
                     rooms=[
-                        {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Bedroom", "x": 5.0, "y": 0, "width_m": 3.5, "length_m": 4.0},
+                        {"id": first_room_id, "name": "Bathroom", "room_type": "bathroom",
+                         "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
+                        {"id": str(declared_trace_id("batch-b", "room:1:bedroom")),
+                         "name": "Bedroom", "room_type": "bedroom", "x": 5.0, "y": 0, "width_m": 3.5, "length_m": 4.0},
                     ],
                     wall_segments=[],
                     openings=[],
                 ),
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(),
+                    floor_id=declared_trace_id("batch-b", "floor:2"),
                     floor_number=2,
                     level_z_mm=3000.0,
                     footprint=[],
                     rooms=[
-                        {"name": "Master", "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0},
+                        {"id": upper_room_id, "name": "Master", "room_type": "bedroom",
+                         "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -96,20 +98,18 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     conductor_count=3,
                     ground_wire_mm2=1.5,
                     load_va=100.0,
-                    catalog_ref="LIGHT-LED-12W",
-                    source_status="calculated",
+                    source_status="preliminary",
                     source_ref={
                         "source_table": "bim.electrical_device_placements",
                         "source_id": str(floor_one_light_id),
-                        "source_model_hash": placement_model_hash,
                     },
                 ),
                 DXFDeviceInput(
-                    id=uuid.uuid4(),
+                    id=declared_trace_id("batch-b", "switch:1"),
                     device_type="switch_1way",
                     mounting="wall",
                     x_mm=300.0,
-                    y_mm=300.0,
+                    y_mm=0.0,
                     floor_number=1,
                     label="SW-F1-01",
                     circuit_id="LGT-F1-01",
@@ -122,11 +122,10 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     mounting_height_mm=1200.0,
                     host_wall_segment_id="F1-WALL-ENTRY",
                     properties={"controlled_device_ids": [str(floor_one_light_id)]},
-                    source_status="calculated",
+                    source_status="preliminary",
                     source_ref={
                         "source_table": "bim.electrical_device_placements",
                         "source_id": "SW-F1-01",
-                        "source_model_hash": placement_model_hash,
                     },
                 ),
                 DXFDeviceInput(
@@ -144,20 +143,18 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     conductor_count=3,
                     ground_wire_mm2=1.5,
                     load_va=100.0,
-                    catalog_ref="LIGHT-LED-12W",
-                    source_status="calculated",
+                    source_status="preliminary",
                     source_ref={
                         "source_table": "bim.electrical_device_placements",
                         "source_id": str(floor_two_light_id),
-                        "source_model_hash": placement_model_hash,
                     },
                 ),
                 DXFDeviceInput(
-                    id=uuid.uuid4(),
+                    id=declared_trace_id("batch-b", "switch:2"),
                     device_type="switch_1way",
                     mounting="wall",
                     x_mm=300.0,
-                    y_mm=300.0,
+                    y_mm=0.0,
                     floor_number=2,
                     label="SW-F2-01",
                     circuit_id="LGT-F2-01",
@@ -170,27 +167,26 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
                     mounting_height_mm=1200.0,
                     host_wall_segment_id="F2-WALL-ENTRY",
                     properties={"controlled_device_ids": [str(floor_two_light_id)]},
-                    source_status="calculated",
+                    source_status="preliminary",
                     source_ref={
                         "source_table": "bim.electrical_device_placements",
                         "source_id": "SW-F2-01",
-                        "source_model_hash": placement_model_hash,
                     },
                 ),
             ],
             fixtures=[
                 DXFFixtureInput(
-                    id=uuid.uuid4(),
+                    id=declared_trace_id("batch-b", "fixture:wc"),
                     fixture_type="toilet",
                     x_mm=1200.0,
                     y_mm=1200.0,
                     floor_number=1,
-                    room_id="bathroom-1",
+                    room_id=first_room_id,
                     drain_size_mm=100.0,
                     source_status="preliminary",
                     source_ref={
                         "source_table": "bim.plumbing_fixture_placements",
-                        "source_id": "fixture-source-1",
+                        "source_id": str(declared_trace_id("batch-b", "fixture:wc")),
                         "display_id": "L01-WC-01",
                     },
                 )
@@ -198,13 +194,41 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
             routes=[],
         ),
     )
+    composition = data.dxf_composition
+    assert composition is not None
+    for floor in composition.floors:
+        floor.wall_segments = [wall for room in floor.rooms
+                               for wall in declared_room_walls("batch-b", room, height_mm=3000.)]
+        for room in floor.rooms:
+            room["ceiling_finish"] = {
+                "schema": "scaffold.ceiling_finish/1",
+                "finish_id": str(declared_trace_id("batch-b", f"finish:{room['id']}")),
+                "room_id": room["id"], "floor_id": str(floor.floor_id),
+                "height_above_floor_mm": 2700., "material_ref": "DECLARED-UNIT-GYPSUM",
+                "pattern": {"kind": "plain"}, "source_status": "explicit_design_input",
+                "source_ref": {"source_id": str(data.spec_id), "source_path": "architecture.ceiling_finishes"},
+            }
+        room_id = first_room_id if floor.floor_number == 1 else upper_room_id
+        host = next(wall for wall in floor.wall_segments if wall["room_id"] == room_id)
+        for device in composition.devices:
+            if device.floor_number == floor.floor_number:
+                device.room_id = room_id
+                device.source_ref["source_id"] = str(device.id)
+                if device.mounting == "wall":
+                    device.host_wall_segment_id = host["id"]
+    from copy import deepcopy
+
+    data.spec_json["architecture"] = {"ceiling_finishes": deepcopy([
+        room["ceiling_finish"] for floor in composition.floors for room in floor.rooms])}
+    source_hash = declared_placement_hash(composition)
+    for device in composition.devices:
+        device.source_ref["source_model_hash"] = source_hash
+    return data
 
 
 def _generate_zip(input_data: GeneratorInput) -> bytes:
     """Generate DXF ZIP and return bytes."""
-    gen = DXFGenerator()
-    result = asyncio.run(gen.generate(input_data))
-    return result.content
+    return real_trace_export(input_data)
 
 
 def _load_manifest(zip_bytes: bytes) -> dict:

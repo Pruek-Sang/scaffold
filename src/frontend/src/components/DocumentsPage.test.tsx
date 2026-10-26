@@ -401,6 +401,7 @@ describe("DocumentsPage", () => {
     expect(DOCUMENTS.map((document) => document.code)).toEqual([
       "OWNER-SUMMARY",
       "FLR-PLAN-PDF",
+      "X3",
       "FLR-PLAN-DXF",
       "SLD",
       "LOAD-SCHEDULE",

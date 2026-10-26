@@ -44,15 +44,15 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
     coerce_uuid,
-    expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
+    floor_plan_visual_bounds,
     meters_to_snapped_mm,
     north_arrow_rotation_deg,
     safe_float,
     safe_int,
-    select_plan_drawing_scale,
+    select_floor_plan_drawing_scale,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -375,11 +375,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
         min_y_m = safe_float(getattr(floor_layout, "min_y", 0.0), 0.0)
         total_w_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_width))
         total_h_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_length))
+        visual_bounds = floor_plan_visual_bounds(
+            (min_x_m*1000., min_y_m*1000.,
+             (min_x_m+floor_layout.total_width)*1000., (min_y_m+floor_layout.total_length)*1000.),
+            floor_number=floor_layout.floor_number,
+            stair_sources=input_data.dxf_composition.stair_sources if input_data.dxf_composition else (),
+        )
         scale = int(
-            select_plan_drawing_scale(
-                expand_plan_bounds_for_sheet_evidence(
-                    (0.0, 0.0, total_w_mm, total_h_mm)
-                ),
+            select_floor_plan_drawing_scale(
+                visual_bounds,
                 viewport_width_mm=drawing_w / mm,
                 viewport_height_mm=drawing_h / mm,
             )

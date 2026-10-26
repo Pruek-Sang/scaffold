@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any, Mapping, TypedDict
 
 
+ROOM_DIMENSION_DECIMAL_PLACES = 2
+
+
 class RoomProgramDefinition(TypedDict):
     """A room requested by the Brief program before spatial packing."""
 

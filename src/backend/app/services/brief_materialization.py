@@ -28,11 +28,16 @@ from __future__ import annotations
 
 import uuid
 import math
+import hashlib
+import json
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, Sequence
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import (
@@ -51,23 +56,47 @@ from app.models.geometry_runtime import (
     RoomBoundaryVertex,
     SectionLineORM,
     SiteBoundaryVertex,
+    StairShaft,
     StructuralColumn,
     StructuralGrid,
     WallSegment,
 )
 from app.services.calculators.layout_engine import (
+    LayoutReservation,
     RoomLayout,
     generate_layout,
     select_layout_variant,
 )
 from app.services.calculators.opening_layout import (
+    DerivedOpening,
+    OpeningAssemblyInputError,
+    apply_opening_assembly_selections,
     derive_preliminary_openings,
     derive_wall_adjacencies,
+    validate_opening_assembly_selections,
 )
 from app.services.calculators.room_program import (
     ROOM_DIMENSIONS_M,
     build_residential_room_program,
     normalize_room_dimension_overrides,
+)
+from app.services.calculators.residential_site_program import select_site_room_program, select_sketch_room_program
+from app.services.calculators.residential_site_program import HALLWAY_EXTENSION_RULE
+from app.services.calculators.hallway_design_source import restore_hallway_design
+from app.services.calculators.stair_geometry import (
+    PROFILE_ID as STAIR_PROFILE_ID,
+    SOLVER_ID as STAIR_SOLVER_ID,
+    StairDesignProfile,
+    StairGeometryInputError,
+    solve_u_stair,
+)
+from app.models.catalog import CatalogEntry
+from app.services.protected_layout_source import ProtectedIncomingAperture, load_protected_program_source
+from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
+from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
+from app.services.calculators.roof_geometry import (
+    EDGE_TRIM_DEFAULT_DROP_MM, EDGE_TRIM_PROFILE_ID, RoofGeometryInputError,
+    build_roof_edge_trim, solve_rectangular_roof,
 )
 
 
@@ -88,6 +117,216 @@ class MaterializationSummary(BaseModel):
 
 
 ROOM_TYPE_DIMENSIONS = ROOM_DIMENSIONS_M
+BRIEF_WALL_THICKNESS_M = Decimal("0.15")
+
+
+def _stair_design_is_explicit(spec_json: Mapping[str, Any]) -> bool:
+    program = spec_json.get("program", {})
+    selection = program.get("stair_design") if isinstance(program, Mapping) else None
+    if isinstance(selection, Mapping) and "value" in selection:
+        selection = selection["value"]
+    return selection is not None
+
+
+def _plan_brief_stairs(
+    spec_json: dict[str, Any], floor_count: int, floor_to_floor_m: float,
+    *, default_origin_m: tuple[float, float] | None = None, default_rotation_deg: int = 0,
+) -> list[dict[str, Any]]:
+    """Resolve preliminary stair surfaces before room packing or DB mutation."""
+    program = spec_json.get("program", {})
+    selection = program.get("stair_design") if isinstance(program, Mapping) else None
+    if isinstance(selection, Mapping) and "value" in selection:
+        selection = selection["value"]
+    if selection is not None and not isinstance(selection, Mapping):
+        raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair_design must be a mapping")
+    if floor_count == 1:
+        if selection is not None:
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair_design requires two or more floors")
+        return []
+    default_stack = selection is None
+    selection = dict(selection or {})
+    if default_origin_m is not None:
+        selection.setdefault("origin_x_mm", default_origin_m[0]*1000)
+        selection.setdefault("origin_y_mm", default_origin_m[1]*1000)
+    allowed = {"type", "origin_x_mm", "origin_y_mm", "rotation_deg", "profile",
+               "available_width_mm", "available_length_mm"}
+    if set(selection) - allowed or selection.get("type", "u_shaped") != "u_shaped":
+        raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported stair_design fields/type")
+    profile = None
+    if "profile" in selection:
+        try:
+            if not isinstance(selection["profile"], Mapping):
+                raise TypeError("profile must be a mapping")
+            profile = StairDesignProfile(**selection["profile"])
+        except TypeError as exc:
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: invalid stair profile fields") from exc
+    plans = []
+    for bottom_number in range(1, floor_count):
+        storey_selection = {key: value for key, value in selection.items() if key not in {"type", "profile"}}
+        if default_stack:
+            storey_selection["rotation_deg"] = (default_rotation_deg+(bottom_number-1)*180) % 360
+        geometry = solve_u_stair(
+            bottom_level_mm=round((bottom_number - 1) * floor_to_floor_m, 3) * 1000,
+            top_level_mm=round(bottom_number * floor_to_floor_m, 3) * 1000,
+            profile=profile,
+            **storey_selection,
+        )
+        rectangle = geometry["reservation_mm"]
+        # StairShaft stores origins to 0.1mm and envelope dimensions to 1mm.
+        # Reject shifted explicit origins; round an envelope out, never inward.
+        if (rectangle["x"] < 0 or rectangle["y"] < 0
+                or max(rectangle["x"], rectangle["y"]) > 999999999.9
+                or max(rectangle["width"], rectangle["length"]) > 999999):
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair exceeds persisted numeric range/precision")
+        values = {"x_m": Decimal(str(rectangle["x"] / 1000)).quantize(Decimal("0.0001")),
+                  "y_m": Decimal(str(rectangle["y"] / 1000)).quantize(Decimal("0.0001")),
+                  "width_m": Decimal(str(math.ceil(rectangle["width"]) / 1000)),
+                  "length_m": Decimal(str(math.ceil(rectangle["length"]) / 1000))}
+        if (rectangle["x"] < 0 or rectangle["y"] < 0
+                or abs(float(values["x_m"]) * 1000 - rectangle["x"]) > 1e-7
+                or abs(float(values["y_m"]) * 1000 - rectangle["y"]) > 1e-7
+                or max(abs(values["x_m"]), abs(values["y_m"])) > Decimal("999999.9999")
+                or max(values["width_m"], values["length_m"]) > Decimal("999.999")):
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair exceeds persisted numeric range/precision")
+        plans.append({"shaft_label": f"STAIR-F{bottom_number:02d}-F{bottom_number + 1:02d}",
+                      "bottom_floor_number": bottom_number, "top_floor_number": bottom_number + 1,
+                      "geometry": geometry, **values})
+    return plans
+
+
+def _stair_reservations(plans: list[dict[str, Any]], floor_number: int) -> tuple[LayoutReservation, ...]:
+    # Adjacent storeys share a shaft footprint. Union identical envelopes so
+    # a middle floor does not reserve/price the same circulation twice.
+    rectangles = {}
+    for plan in plans:
+        if plan["bottom_floor_number"] <= floor_number <= plan["top_floor_number"]:
+            coords = tuple(float(plan[key]) for key in ("x_m", "y_m", "width_m", "length_m"))
+            rectangles.setdefault(coords, LayoutReservation(plan["shaft_label"], *coords))
+    return tuple(rectangles.values())
+
+
+async def _preflight_stair_rows(
+    db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID, plans: list[dict[str, Any]],
+    *, existing: Sequence[StairShaft] | None = None,
+) -> list[StairShaft]:
+    rows = list(existing) if existing is not None else list((await db.execute(select(StairShaft).where(
+        StairShaft.project_id == project_id, StairShaft.design_run_id.is_(None),
+    ))).scalars().all())
+    managed = {plan["shaft_label"]: plan for plan in plans}
+    for row in rows:
+        protected = row.status in {"confirmed", "verified"} or row.source in {"engineer", "user"}
+        plan = managed.get(row.shaft_label)
+        unchanged = (plan is not None
+                     and (row.properties or {}).get("stair_geometry") == plan["geometry"]
+                     and all(getattr(row, key) == plan[key] for key in (
+                         "bottom_floor_number", "top_floor_number", "x_m", "y_m", "width_m", "length_m")))
+        if protected and unchanged:
+            continue
+        if (protected
+                or (row.properties or {}).get("source_rule") != STAIR_SOLVER_ID):
+            raise StairGeometryInputError(
+                "NEEDS_ENGINEER_RECONFIRMATION: existing stair source must be coordinated, not replaced"
+            )
+    if len({row.shaft_label for row in rows if row.shaft_label in managed}) != sum(
+            row.shaft_label in managed for row in rows):
+        raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: duplicate managed stair sources")
+    return rows
+
+
+async def _assert_stair_room_clearance(
+    db: AsyncSession, floor: Floor, reservations: tuple[LayoutReservation, ...],
+) -> None:
+    if not reservations:
+        return
+    vertices = list((await db.execute(select(RoomBoundaryVertex).where(
+        RoomBoundaryVertex.floor_id == floor.id, RoomBoundaryVertex.design_run_id.is_(None),
+    ))).scalars().all())
+    by_room: dict[uuid.UUID, list[Any]] = {}
+    for vertex in vertices:
+        by_room.setdefault(vertex.room_id, []).append(vertex)
+    room_bounds = []
+    for room_id, points in by_room.items():
+        xs, ys = [float(p.x_m) for p in points], [float(p.y_m) for p in points]
+        if not all(math.isfinite(v) for v in [*xs, *ys]):
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: non-finite room/stair clearance geometry")
+        # Conservative for protected nonrectangular rooms: never silently
+        # replace an engineer polygon with a generated rectangle to make it fit.
+        for r in reservations:
+            if (min(max(xs), r.x + r.width) > max(min(xs), r.x) + 1e-7
+                    and min(max(ys), r.y + r.length) > max(min(ys), r.y) + 1e-7):
+                raise StairGeometryInputError(
+                    f"NEEDS_ENGINEER_RECONFIRMATION: room {room_id} overlaps stair {r.source_id} on floor {floor.floor_number}"
+                )
+        room_bounds.append((str(room_id), min(xs), min(ys), max(xs), max(ys)))
+    for index, (room_id, x0, y0, x1, y1) in enumerate(room_bounds):
+        for other_id, ax0, ay0, ax1, ay1 in room_bounds[index + 1:]:
+            if min(x1, ax1) > max(x0, ax0) + 1e-7 and min(y1, ay1) > max(y0, ay0) + 1e-7:
+                raise StairGeometryInputError(
+                    f"NEEDS_ENGINEER_RECONFIRMATION: reserved layout overlaps rooms {room_id}/{other_id} on floor {floor.floor_number}"
+                )
+
+
+async def _persist_stair_sources(
+    db: AsyncSession, project: Project, project_spec: ProjectSpec,
+    floors: dict[int, Floor], plans: list[dict[str, Any]], existing: list[StairShaft],
+) -> list[StairShaft]:
+    persisted = []
+    for plan in plans:
+        for floor_key, level_key in (("bottom_floor_number", "bottom_level_mm"),
+                                     ("top_floor_number", "top_level_mm")):
+            floor = floors.get(plan[floor_key])
+            if (floor is None or floor.level_z_m is None
+                    or not math.isfinite(float(floor.level_z_m))
+                    or abs(float(floor.level_z_m) * 1000 - plan["geometry"][level_key]) > 1e-6):
+                raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair geometry disagrees with persisted floor levels")
+    by_label = {row.shaft_label: row for row in existing}
+    labels = {plan["shaft_label"] for plan in plans}
+    for row in existing:
+        if row.shaft_label not in labels:
+            if row.status in {"confirmed", "verified"} or row.source in {"engineer", "user"}:
+                raise StairGeometryInputError("NEEDS_ENGINEER_RECONFIRMATION: cannot remove protected stair")
+            await db.delete(row)
+    for plan in plans:
+        label = plan["shaft_label"]
+        row = by_label.get(label)
+        if row is not None and (row.status in {"confirmed", "verified"} or row.source in {"engineer", "user"}):
+            if row.floor_id != floors[plan["bottom_floor_number"]].id:
+                raise StairGeometryInputError("NEEDS_ENGINEER_RECONFIRMATION: protected stair floor identity disagrees")
+            if row.source_spec_id != project_spec.id:
+                row.source_spec_id = project_spec.id
+                properties = deepcopy(row.properties or {})
+                provenance = dict(properties.get("input_provenance") or {})
+                provenance["source_spec_id"] = str(project_spec.id)
+                properties["input_provenance"] = provenance
+                row.properties = properties
+            persisted.append(row)
+            continue
+        if row is None:
+            row = StairShaft(id=uuid.uuid5(project.id, f"brief-stair:{label}"),
+                             project_id=project.id, shaft_label=label, design_run_id=None)
+            db.add(row)
+        row.floor_id = floors[plan["bottom_floor_number"]].id
+        for key in ("bottom_floor_number", "top_floor_number", "x_m", "y_m", "width_m", "length_m"):
+            setattr(row, key, plan[key])
+        row.properties = {**deepcopy(row.properties or {}),
+                          "source_rule": STAIR_SOLVER_ID, "stair_geometry": deepcopy(plan["geometry"]),
+                          "input_provenance": {"profile_id": STAIR_PROFILE_ID,
+                              "selection_path": "program.stair_design", "levels_source": "bim.floors",
+                              "stack_turn_rule": "explicit_design_input" if _stair_design_is_explicit(
+                                  project_spec.spec_json
+                              ) else "SCAFFOLD-ALTERNATING-U-STAIR-STACK/1",
+                              "placement_rule": plan.get("placement_rule", "preliminary_origin"),
+                              "bottom_floor_id": str(floors[plan["bottom_floor_number"]].id),
+                              "top_floor_id": str(floors[plan["top_floor_number"]].id),
+                              "source_spec_id": str(project_spec.id),
+                              "storey_height_basis": "persisted_spec" if _field_exists(
+                                  project_spec.spec_json, ["engineering", "floor_to_floor_m"]
+                              ) else "SCAFFOLD-RESIDENTIAL-PRELIMINARY-STOREY/1:3m"}}
+        row.source_spec_id = project_spec.id
+        row.source, row.status, row.confidence = "ai", "preliminary", Decimal("0.60")
+        persisted.append(row)
+    await db.flush()
+    return persisted
 
 
 def _extract_scalar(
@@ -241,22 +480,22 @@ def _extract_slab_thickness_m(spec_json: dict[str, Any]) -> float:
 def _derive_lot_dimensions(
     spec_json: dict[str, Any],
 ) -> tuple[float | None, float | None, str]:
-    width_m = _extract_float(spec_json, "site", "lot_width") or _extract_float(
-        spec_json, "site", "plot_width_m"
-    )
-    depth_m = _extract_float(spec_json, "site", "lot_depth") or _extract_float(
-        spec_json, "site", "plot_depth_m"
-    )
-    area_sqw = (
-        _extract_float(spec_json, "site", "lot_area")
-        or _extract_float(spec_json, "site", "area_sqwah")
-        or _extract_float(spec_json, "site", "area_sqw")
-        or _extract_float(spec_json, "site", "land_area_sqw")
-    )
+    resolved = {field: resolve_site_numeric_leaf(spec_json, field)
+                for field in ("plot_width_m", "plot_depth_m", "land_area_sqw")}
+    width_m = resolved["plot_width_m"][1]["value"] if resolved["plot_width_m"] is not None else None
+    depth_m = resolved["plot_depth_m"][1]["value"] if resolved["plot_depth_m"] is not None else None
+    area_sqw = resolved["land_area_sqw"][1]["value"] if resolved["land_area_sqw"] is not None else None
+    assumed_dimensions = _extract_scalar(spec_json, "site", "lot_dimension_status", default=None) == "assumed_from_area"
     if width_m and depth_m:
-        return width_m, depth_m, "user_provided"
+        if not assumed_dimensions and all(row is not None and row[1]["source"] in {"user", "engineer"}
+                                          for row in resolved.values()):
+            conflict = rectangular_area_conflict(width_m, depth_m, area_sqw)
+            if conflict is not None:
+                raise SiteInputError("Explicit lot area conflicts with width x depth; confirm the intended values",
+                                     field_path="site", values=conflict)
+        return width_m, depth_m, "assumed_from_area" if assumed_dimensions else "user_provided"
     if area_sqw:
-        area_m2 = area_sqw * 4.0
+        area_m2 = area_sqw * SQM_PER_SQWAH
         if width_m and not depth_m:
             return width_m, round(area_m2 / width_m, 3), "assumed_from_area"
         if depth_m and not width_m:
@@ -271,24 +510,18 @@ def _site_design_intent(
 ) -> dict[str, Any]:
     """Build traceable preliminary site intent from the Brief-owned lot rectangle."""
 
-    def _first_site_value(*keys: str, default: float) -> float:
-        for key in keys:
-            value = _extract_float(spec_json, "site", key)
-            if value is not None:
-                return max(value, 0.0)
-        return default
+    def _site_value(field: str, default: float) -> float:
+        resolved = resolve_site_numeric_leaf(spec_json, field)
+        return resolved[1]["value"] if resolved is not None else default
 
-    front_m = _first_site_value(
-        "setback_front", "front_setback_m", "setback_front_m", default=3.0
-    )
-    rear_m = _first_site_value(
-        "setback_rear", "back_setback_m", "setback_rear_m", default=2.0
-    )
-    side_m = _first_site_value("setback_side", "side_setback_m", default=1.5)
-    # Clamp the profile defaults so small lots still have a drawable envelope.
-    front_m = min(front_m, max(depth_m * 0.3, 0.5))
-    rear_m = min(rear_m, max(depth_m * 0.2, 0.5))
-    side_m = min(side_m, max(width_m * 0.2, 0.5))
+    front_m = _site_value("front_setback_m", 3.0)
+    rear_m = _site_value("back_setback_m", 2.0)
+    side_m = _site_value("side_setback_m", 1.5)
+    if width_m-2*side_m <= 0 or depth_m-front_m-rear_m <= 0:
+        raise SiteInputError("Declared setbacks leave no positive building envelope; clarify the site inputs",
+            field_path="site.setbacks", values={"width_m": width_m, "depth_m": depth_m,
+                "front_m": front_m, "rear_m": rear_m, "left_m": side_m, "right_m": side_m,
+                "usable_width_m": width_m-2*side_m, "usable_depth_m": depth_m-front_m-rear_m})
 
     source_status = "derived_preliminary"
     source_rule = "brief_materialization.site_design_intent/1"
@@ -384,6 +617,60 @@ def _fallback_building_extent(
     return side, front, side + building_width, front + building_depth
 
 
+@dataclass(frozen=True)
+class _SiteLayoutBounds:
+    lot_width: float
+    lot_depth: float
+    front_m: float
+    rear_m: float
+    left_m: float
+    right_m: float
+
+    @property
+    def origin(self) -> tuple[float, float]:
+        half = float(BRIEF_WALL_THICKNESS_M)/2
+        return round(self.left_m+half, 4), round(self.front_m+half, 4)
+
+    @property
+    def size(self) -> tuple[float, float]:
+        thickness = float(BRIEF_WALL_THICKNESS_M)
+        return (round(self.lot_width-self.left_m-self.right_m-thickness, 4),
+                round(self.lot_depth-self.front_m-self.rear_m-thickness, 4))
+
+    def values(self) -> dict[str, float]:
+        return {"lot_width_m": self.lot_width, "lot_depth_m": self.lot_depth,
+            "front_m": self.front_m, "rear_m": self.rear_m, "left_m": self.left_m, "right_m": self.right_m,
+            "wall_thickness_m": float(BRIEF_WALL_THICKNESS_M),
+            "usable_width_m": self.size[0], "usable_depth_m": self.size[1]}
+
+
+async def _assert_site_source_containment(db: AsyncSession, project_id: uuid.UUID, bounds: _SiteLayoutBounds) -> None:
+    """Read persisted source faces, including protected rows; never move a renderer."""
+    walls = list((await db.execute(select(WallSegment).where(
+        WallSegment.project_id == project_id, WallSegment.design_run_id.is_(None),
+    ))).scalars().all())
+    violations = []
+    for wall in walls:
+        half = float(wall.thickness_m)/2
+        points = [(float(wall.start_x_m), float(wall.start_y_m)),
+                  (float(wall.end_x_m), float(wall.end_y_m))]
+        if any(x-half < bounds.left_m-1e-7 or x+half > bounds.lot_width-bounds.right_m+1e-7
+               or y-half < bounds.front_m-1e-7 or y+half > bounds.lot_depth-bounds.rear_m+1e-7 for x, y in points):
+            violations.append(str(wall.id))
+    if violations:
+        raise SiteInputError("Persisted wall faces exceed declared site envelope; source reconfirmation required",
+            field_path="site.layout", values={**bounds.values(), "wall_ids": violations})
+    roof = list((await db.execute(select(RoofPlaneBoundaryVertex).join(RoofPlane,
+        RoofPlane.id == RoofPlaneBoundaryVertex.roof_plane_id).where(
+        RoofPlane.project_id == project_id, RoofPlane.design_run_id.is_(None),
+    ))).scalars().all())
+    violations = [str(row.id) for row in roof if not (-1e-7 <= float(row.x_m) <= bounds.lot_width+1e-7
+        and -1e-7 <= float(row.y_m) <= bounds.lot_depth+1e-7)]
+    if violations:
+        raise SiteInputError("Solved roof lies outside declared lot; source reconfirmation required",
+            field_path="site.roof", values={**bounds.values(), "roof_boundary_ids": violations})
+
+
 async def _ensure_site_boundary(
     db: AsyncSession,
     project: Project,
@@ -404,7 +691,7 @@ async def _ensure_site_boundary(
     existing_vertices = list(existing.scalars().all())
     vertices = [
         (1, 0.0, 0.0, True),
-        (2, width_m, 0.0, True),
+        (2, width_m, 0.0, False),
         (3, width_m, depth_m, False),
         (4, 0.0, depth_m, False),
     ]
@@ -544,129 +831,144 @@ async def _ensure_roof_plane(
         )
     )
     roof_plane = existing_plane.scalars().first()
-
-    spec_json = project_spec.spec_json or {}
-    extent = await _project_wall_extent(
-        db, project.id, project_spec.id
-    ) or _fallback_building_extent(spec_json)
-    min_x, min_y, max_x, max_y = extent
-    f2f = (
-        _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
-    )
-    slope = _extract_float(spec_json, "roof", "slope", default=None)
-    if slope is None:
-        slope = _extract_float(spec_json, "roof", "roof_slope", default=25.0) or 25.0
-    roof_type = str(
-        _extract_scalar(spec_json, "roof", "type", default="gable_roof") or "gable_roof"
-    )
-    material = str(
-        _extract_scalar(spec_json, "roof", "material", default="metal_sheet")
-        or "metal_sheet"
-    )
-    overhang = _extract_float(spec_json, "roof", "overhang_m", default=0.5) or 0.5
-    if overhang <= 0:
-        overhang = 0.5
-    eave_elevation = max(float(floor_count) * f2f, f2f)
-    ridge_elevation = eave_elevation + max(
-        (max_y - min_y) / 2.0 * math.tan(math.radians(slope)), 0.6
-    )
-
-    roof_is_rebasable = bool(
-        roof_plane is not None
-        and roof_plane.source == "ai"
-        and roof_plane.status == "preliminary"
+    if roof_plane is not None and not (
+        roof_plane.source == "ai" and roof_plane.status == "preliminary"
         and roof_plane.design_run_id is None
-    )
-    if roof_plane is None:
-        roof_plane = RoofPlane(
-            project_id=project.id,
-            floor_id=None,
-            roof_type_code=roof_type,
-            plane_label="R1",
-            slope_deg=Decimal(str(round(slope, 2))),
-            slope_direction_deg=Decimal("90.0"),
-            ridge_elevation_m=Decimal(str(round(ridge_elevation, 3))),
-            eave_elevation_m=Decimal(str(round(eave_elevation, 3))),
-            overhang_m=Decimal(str(round(overhang, 3))),
-            material=material,
-            properties={
-                "drainage_type": "gutter_downspout",
-                "downspout_positions": [
-                    {"x_m": round(min_x, 3), "y_m": round(min_y, 3)},
-                    {"x_m": round(max_x, 3), "y_m": round(max_y, 3)},
-                ],
-                "source_rule": "brief_materialization.roof_from_building_extent",
-            },
-            source_spec_id=project_spec.id,
-            design_run_id=None,
-            status="preliminary",
-            source="ai",
-        )
-        db.add(roof_plane)
-        await db.flush()
-        roof_is_rebasable = True
-    elif roof_is_rebasable:
-        roof_plane.roof_type_code = roof_type
-        roof_plane.slope_deg = Decimal(str(round(slope, 2)))
-        roof_plane.slope_direction_deg = Decimal("90.0")
-        roof_plane.ridge_elevation_m = Decimal(str(round(ridge_elevation, 3)))
-        roof_plane.eave_elevation_m = Decimal(str(round(eave_elevation, 3)))
-        roof_plane.material = material
-        roof_plane.overhang_m = Decimal(str(round(overhang, 3)))
-        roof_plane.properties = {
-            "drainage_type": "gutter_downspout",
-            "downspout_positions": [
-                {"x_m": round(min_x, 3), "y_m": round(min_y, 3)},
-                {"x_m": round(max_x, 3), "y_m": round(max_y, 3)},
-            ],
-            "source_rule": "brief_materialization.roof_from_building_extent",
-        }
-        roof_plane.source_spec_id = project_spec.id
-    else:
+    ):
         return
-
-    existing_vertices = await db.execute(
-        select(RoofPlaneBoundaryVertex)
-        .where(RoofPlaneBoundaryVertex.roof_plane_id == roof_plane.id)
-        .order_by(RoofPlaneBoundaryVertex.vertex_order)
-    )
-    existing_vertex_rows = list(existing_vertices.scalars().all())
-    overhang = float(roof_plane.overhang_m or Decimal("0.500"))
-    vertices = [
-        (1, min_x - overhang, min_y - overhang, eave_elevation),
-        (2, max_x + overhang, min_y - overhang, eave_elevation),
-        (3, max_x + overhang, max_y + overhang, eave_elevation),
-        (4, min_x - overhang, max_y + overhang, eave_elevation),
-    ]
+    existing_vertex_rows: list[RoofPlaneBoundaryVertex] = []
+    if roof_plane is not None:
+        existing_vertices = await db.execute(
+            select(RoofPlaneBoundaryVertex)
+            .where(RoofPlaneBoundaryVertex.roof_plane_id == roof_plane.id)
+            .order_by(RoofPlaneBoundaryVertex.vertex_order)
+        )
+        existing_vertex_rows = list(existing_vertices.scalars().all())
+    # Protect the aggregate before rebasing either its plane or boundary.
     if existing_vertex_rows:
         by_order = {vertex.vertex_order: vertex for vertex in existing_vertex_rows}
-        if set(by_order) != {1, 2, 3, 4}:
-            return
-        if any(
+        if len(existing_vertex_rows) != 4 or set(by_order) != {1, 2, 3, 4} or any(
             vertex.source != "ai" or vertex.status != "preliminary"
             for vertex in existing_vertex_rows
         ):
             return
-        for order, x_m, y_m, z_m in vertices:
-            vertex = by_order[order]
-            vertex.x_m = Decimal(str(round(x_m, 4)))
-            vertex.y_m = Decimal(str(round(y_m, 4)))
-            vertex.z_m = Decimal(str(round(z_m, 4)))
-        return
 
-    for order, x_m, y_m, z_m in vertices:
-        db.add(
-            RoofPlaneBoundaryVertex(
-                roof_plane_id=roof_plane.id,
-                project_id=project.id,
-                vertex_order=order,
-                x_m=Decimal(str(round(x_m, 4))),
-                y_m=Decimal(str(round(y_m, 4))),
-                z_m=Decimal(str(round(z_m, 4))),
-                status="preliminary",
-                source="ai",
-            )
+    spec_json = project_spec.spec_json or {}
+    provenance: dict[str, Any] = {}
+
+    def roof_input(name: str, default: Any, *aliases: str) -> Any:
+        key = next((key for key in (name, *aliases) if _field_exists(spec_json, ["roof", key])), name)
+        explicit = _field_exists(spec_json, ["roof", key])
+        leaf = (spec_json.get("roof") or {}).get(key)
+        source = leaf.get("source") if isinstance(leaf, dict) else "user"
+        status = "profile_default" if not explicit or source in ("default", "assumption", "profile") else (
+            "explicit_design_input" if source in ("user", "engineer") else "derived_preliminary"
         )
+        provenance[name] = {
+            "status": status,
+            "field_path": f"roof.{key}", "source": source if explicit else "profile",
+            "profile_id": None if explicit else "SCAFFOLD-ROOF-PRELIM-INPUT/1",
+        }
+        return _extract_scalar(spec_json, "roof", key, default=default)
+
+    roof_type = str(roof_input("type", "gable_roof"))
+    material = str(roof_input("material", "metal_sheet"))
+    slope = roof_input("slope", 25.0, "roof_slope")
+    overhang = roof_input("overhang_m", 0.5)
+    direction = roof_input("slope_direction_deg", 90.0)
+    footprint = roof_input("footprint_mm", None)
+    fascia_drop = roof_input("fascia_drop_mm", EDGE_TRIM_DEFAULT_DROP_MM)
+    if provenance["fascia_drop_mm"]["status"] == "profile_default":
+        provenance["fascia_drop_mm"]["profile_id"] = EDGE_TRIM_PROFILE_ID
+    f2f = _extract_scalar(spec_json, "engineering", "floor_to_floor_m", default=3.0)
+    provenance["eave_elevation_mm"] = {
+        "status": "derived_preliminary", "formula_id": "ROOF-EAVE-FLOOR-COUNT-TIMES-STOREY-HEIGHT/1",
+        "input_paths": ["program.floor_count", "engineering.floor_to_floor_m"],
+        "floor_count": floor_count, "floor_to_floor_m": f2f,
+        "storey_height_basis": "persisted_spec" if _field_exists(spec_json, ["engineering", "floor_to_floor_m"]) else "SCAFFOLD-ROOF-PRELIM-INPUT/1",
+    }
+    try:
+        if isinstance(f2f, bool) or not math.isfinite(float(f2f)) or float(f2f) <= 0 or floor_count < 1:
+            raise ValueError("invalid floor elevations")
+        eave_mm = float(floor_count) * float(f2f) * 1000.0
+        if isinstance(overhang, bool):
+            raise ValueError("invalid overhang")
+        overhang_mm = float(overhang) * 1000.0
+    except (ValueError, TypeError) as exc:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: invalid roof elevation or overhang") from exc
+    footprint_gaps: list[str] = []
+    if footprint is None:
+        extent = await _project_wall_extent(db, project.id, project_spec.id)
+        extent_source = "wall_envelope" if extent is not None else "site_profile_envelope"
+        min_x, min_y, max_x, max_y = extent or _fallback_building_extent(spec_json)
+        footprint = [(min_x*1000, min_y*1000), (max_x*1000, min_y*1000),
+                     (max_x*1000, max_y*1000), (min_x*1000, max_y*1000)]
+        footprint_gaps = ["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"]
+        provenance["footprint_mm"] = {"status": "derived_preliminary", "basis": extent_source,
+                                     "source_spec_id": str(project_spec.id)}
+    solved = solve_rectangular_roof(
+        footprint_mm=footprint, roof_type=roof_type, slope_deg=slope,
+        eave_elevation_mm=eave_mm, overhang_mm=overhang_mm, slope_direction_deg=direction,
+    )
+    edge_trim = build_roof_edge_trim(
+        solved, fascia_drop_mm=fascia_drop,
+        source_status=provenance["fascia_drop_mm"]["status"],
+    )
+    # Validate rounded summaries before mutating the aggregate or flushing it.
+    slope_summary = Decimal(str(round(solved["inputs"]["slope_deg"], 2)))
+    overhang_summary = Decimal(str(round(overhang_mm / 1000, 3)))
+    eave_summary = Decimal(str(round(solved["eave_elevation_mm"] / 1000, 3)))
+    ridge_summary = Decimal(str(round(solved["ridge_elevation_mm"] / 1000, 3)))
+    boundary_summary = [
+        tuple(Decimal(str(round(value / 1000, 4))) for value in point)
+        for point in solved["boundary_mm"]
+    ]
+    if (
+        not Decimal("0") < slope_summary < Decimal("90")
+        or abs(overhang_summary) >= Decimal("10")
+        or any(abs(value) >= Decimal("1000") for value in (eave_summary, ridge_summary))
+        or any(abs(value) >= Decimal("1000000") for point in boundary_summary for value in point)
+    ):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: roof input exceeds persisted numeric range")
+    properties = dict(roof_plane.properties or {}) if roof_plane is not None else {}
+    if properties.get("source_rule") == "brief_materialization.roof_from_building_extent":
+        properties.pop("downspout_positions", None)
+        properties.pop("drainage_type", None)
+    properties.update({
+        "solved_geometry": solved,
+        "edge_trim": edge_trim,
+        "source_rule": "brief_materialization.rectangular_roof/1",
+        "source_ref": {"spec_id": str(project_spec.id), "mapping_run_id": str(source_mapping_run_id) if source_mapping_run_id else None},
+        "input_provenance": provenance,
+        "gaps": sorted(set(solved["gaps"] + footprint_gaps + edge_trim["gaps"])),
+        "storage_rounding": {"slope_deg": 2, "roof_level_m": 3, "boundary_m": 4},
+    })
+    if roof_plane is None:
+        roof_plane = RoofPlane(
+            project_id=project.id, floor_id=None, plane_label="R1", design_run_id=None,
+            status="preliminary", source="ai",
+        )
+        db.add(roof_plane)
+    roof_plane.roof_type_code = roof_type
+    roof_plane.slope_deg = slope_summary
+    roof_plane.slope_direction_deg = Decimal(str(round(solved["inputs"]["slope_direction_deg"], 1)))
+    roof_plane.eave_elevation_m = eave_summary
+    roof_plane.ridge_elevation_m = ridge_summary
+    roof_plane.overhang_m = overhang_summary
+    roof_plane.material = material
+    roof_plane.properties = properties
+    roof_plane.source_spec_id = project_spec.id
+    await db.flush()
+    for order, point in enumerate(boundary_summary, 1):
+        if existing_vertex_rows:
+            vertex = by_order[order]
+        else:
+            vertex = RoofPlaneBoundaryVertex(
+                roof_plane_id=roof_plane.id, project_id=project.id, vertex_order=order,
+                status="preliminary", source="ai",
+            )
+            db.add(vertex)
+        vertex.x_m, vertex.y_m, vertex.z_m = point
 
 
 async def _ensure_foundation_sources(
@@ -968,7 +1270,7 @@ async def _upsert_rectangular_room_geometry(
                 project_id=project.id,
                 floor_id=floor.id,
                 segment_order=order,
-                thickness_m=Decimal("0.15"),
+                thickness_m=BRIEF_WALL_THICKNESS_M,
                 height_m=Decimal("2.80"),
                 is_structural=False,
                 design_run_id=None,
@@ -1024,6 +1326,104 @@ async def _rebase_protected_room_geometry(
         opening.source_spec_id = project_spec_id
 
 
+def _opening_assembly_selections(spec_json: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    catalog = spec_json.get("catalog")
+    if catalog is None:
+        catalog = {}
+    if not isinstance(catalog, Mapping):
+        raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: Opening assembly catalog inputs must be a mapping")
+    payload = catalog.get("opening_assemblies")
+    if isinstance(payload, Mapping) and "value" in payload:
+        payload = payload["value"]
+    try:
+        if payload is None:
+            return {}
+        if not isinstance(payload, Mapping) or set(payload) - {"door", "window"}:
+            raise ValueError("Opening assembly selections must map door/window types")
+        result = {}
+        for opening_type, selection in payload.items():
+            if isinstance(selection, Mapping) and "catalog_code" in selection:
+                code, checksum = selection.get("catalog_code"), selection.get("catalog_sha256")
+                if (set(selection) != {"catalog_code", "catalog_sha256"}
+                        or not isinstance(code, str) or not code.strip() or code != code.strip()
+                        or len(code) > 100 or not isinstance(checksum, str) or len(checksum) != 64
+                        or any(char not in "0123456789abcdef" for char in checksum)):
+                    raise ValueError("Opening assembly catalog reference requires code and SHA256")
+                result[opening_type] = dict(selection)
+            else:
+                result.update(validate_opening_assembly_selections({opening_type: selection}))
+        return result
+    except ValueError as exc:
+        raise OpeningAssemblyInputError(f"NEEDS_ENGINEER_INPUT: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class _OpeningAssemblyResolution:
+    selections: dict[str, dict[str, Any]]
+    catalog_refs: dict[str, dict[str, Any]]
+
+
+async def _resolve_opening_assembly_selections(
+    db: AsyncSession, spec_json: Mapping[str, Any],
+) -> _OpeningAssemblyResolution:
+    """Resolve selected catalog bytes before mutation, never during rendering."""
+    inputs = _opening_assembly_selections(spec_json)
+    codes = {value["catalog_code"] for value in inputs.values() if "catalog_code" in value}
+    if not codes:
+        return _OpeningAssemblyResolution(inputs, {})
+    rows = (await db.execute(select(CatalogEntry).where(CatalogEntry.code.in_(sorted(codes))))).scalars().all()
+    entries = {row.code: row for row in rows}
+    selections, refs = {}, {}
+    try:
+        for opening_type, selection in inputs.items():
+            if "catalog_code" not in selection:
+                selections[opening_type] = selection
+                continue
+            entry = entries.get(selection["catalog_code"])
+            if entry is None:
+                raise ValueError("Opening assembly catalog entry not found")
+            if (entry.is_active is not True or entry.kind != "opening_assembly"
+                    or entry.discipline != "architectural" or entry.unit != "set"):
+                raise ValueError("Opening assembly catalog entry is inactive or has wrong kind/discipline/unit")
+            data = entry.data
+            fields = {"schema", "opening_type", "opening_subtypes", "version", "source_ref",
+                      "selection", "aperture_limits_mm"}
+            if (not isinstance(data, Mapping) or set(data) != fields
+                    or data.get("schema") != "scaffold.catalog_opening_assembly/1"
+                    or data.get("opening_type") != opening_type):
+                raise ValueError("Unsupported opening assembly catalog contract/type")
+            digest = hashlib.sha256(json.dumps(dict(data), sort_keys=True, separators=(",", ":"),
+                                               allow_nan=False).encode()).hexdigest()
+            if digest != selection["catalog_sha256"]:
+                raise ValueError("Opening assembly catalog checksum differs from selected Spec")
+            if any(not isinstance(data[key], str) or not data[key].strip() for key in ("version", "source_ref")):
+                raise ValueError("Opening assembly catalog version/source is missing")
+            subtypes = data["opening_subtypes"]
+            if (not isinstance(subtypes, list) or not subtypes
+                    or any(not isinstance(value, str) or not value.strip() for value in subtypes)
+                    or len(set(subtypes)) != len(subtypes)):
+                raise ValueError("Opening assembly catalog subtypes are invalid")
+            limits = data["aperture_limits_mm"]
+            if (not isinstance(limits, Mapping)
+                    or set(limits) != {"width_min", "width_max", "height_min", "height_max"}
+                    or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                           or not math.isfinite(value) or value <= 0 for value in limits.values())
+                    or any(limits[f"{axis}_min"] > limits[f"{axis}_max"] for axis in ("width", "height"))):
+                raise ValueError("Opening assembly catalog aperture limits are invalid")
+            validated = validate_opening_assembly_selections({opening_type: data["selection"]})[opening_type]
+            if validated["section"] is None:
+                raise ValueError("Opening assembly catalog physical depth is missing")
+            selections[opening_type] = validated
+            refs[opening_type] = deepcopy({
+                "catalog_entry_id": str(entry.id), "code": entry.code, "data_sha256": digest,
+                "version": data["version"], "source_ref": data["source_ref"],
+                "opening_subtypes": subtypes, "aperture_limits_mm": dict(limits),
+            })
+    except (TypeError, ValueError) as exc:
+        raise OpeningAssemblyInputError(f"NEEDS_ENGINEER_INPUT: {exc}") from exc
+    return _OpeningAssemblyResolution(selections, refs)
+
+
 async def _refresh_preliminary_floor_openings(
     *,
     db: AsyncSession,
@@ -1031,10 +1431,17 @@ async def _refresh_preliminary_floor_openings(
     project_spec: ProjectSpec,
     floor: Floor,
     layout_variant: str,
+    assembly_resolution: _OpeningAssemblyResolution | None = None,
+    stair_sources: Sequence[StairShaft] = (),
+    replay_room_ids: frozenset[uuid.UUID] = frozenset(),
+    incoming_apertures: Sequence[ProtectedIncomingAperture] = (),
 ) -> None:
     """Rebuild AI-owned openings from the complete floor topology."""
     protected_statuses = {"confirmed", "verified"}
     protected_sources = {"engineer", "user"}
+    resolution = (assembly_resolution if assembly_resolution is not None
+                  else await _resolve_opening_assembly_selections(db, project_spec.spec_json or {}))
+    selections = resolution.selections
 
     room_result = await db.execute(
         select(Room).where(Room.floor_id == floor.id).order_by(Room.sort_order)
@@ -1091,29 +1498,13 @@ async def _refresh_preliminary_floor_openings(
         for adjacency in adjacencies
     }
 
-    for wall in walls:
-        if wall.status in protected_statuses or wall.source in protected_sources:
-            continue
-        adjacency = adjacency_by_key.get((wall.room_id, wall.segment_order))
-        wall.is_exterior = adjacency is None
-        adjacent_wall = (
-            walls_by_key.get(
-                (adjacency.neighbor_room_id, adjacency.neighbor_wall_order)
-            )
-            if adjacency is not None
-            else None
-        )
-        wall.adjacent_wall_segment_id = (
-            adjacent_wall.id if adjacent_wall is not None else None
-        )
-        wall.source_spec_id = project_spec.id
-
     protected_room_ids: set[uuid.UUID] = {
         room.id
         for room in rooms
         if str(getattr(room, "status", "") or "") in protected_statuses
         or str(getattr(room, "source", "") or "") in protected_sources
     }
+    protected_room_ids.update(room.id for room in rooms if room.id in replay_room_ids)
     protected_room_ids.update(
         room_id
         for room_id, vertices in vertices_by_room.items()
@@ -1135,6 +1526,30 @@ async def _refresh_preliminary_floor_openings(
         )
     )
     existing_openings = list(opening_result.scalars().all())
+    incoming_offsets: dict[uuid.UUID, Decimal] = {}
+    room_ids = {room.id for room in rooms}
+    opening_by_id = {row.id: row for row in existing_openings}
+    wall_by_id = {row.id: row for row in walls}
+    for source in incoming_apertures:
+        if source.host_room_id not in room_ids:
+            continue
+        opening, wall = opening_by_id.get(source.opening_id), wall_by_id.get(source.host_wall_id)
+        if (opening is None or wall is None or opening.room_id != source.host_room_id
+                or opening.connects_to_room_id != source.target_room_id or opening.wall_segment_id != wall.id
+                or wall.room_id != source.host_room_id or wall.segment_order != source.wall_order
+                or opening.width_m != source.end_m-source.start_m):
+            raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture source changed")
+        axis = 1 if source.wall_order in (1, 3) else 0
+        direction = 1 if source.wall_order in (1, 2) else -1
+        coordinate = wall.start_y_m if axis == 1 else wall.start_x_m
+        end_coordinate = wall.end_y_m if axis == 1 else wall.end_x_m
+        base = wall.start_x_m if axis == 1 else wall.start_y_m
+        terminal = wall.end_x_m if axis == 1 else wall.end_y_m
+        offset = source.start_m-base if direction == 1 else base-source.end_m
+        if (coordinate != source.coordinate_m or end_coordinate != source.coordinate_m
+                or offset < 0 or offset+opening.width_m > (terminal-base)*direction):
+            raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture left its world span")
+        incoming_offsets[opening.id] = offset
     for opening in existing_openings:
         if (
             opening.room_id in protected_room_ids
@@ -1142,13 +1557,116 @@ async def _refresh_preliminary_floor_openings(
             or opening.source in protected_sources
         ):
             protected_room_ids.add(opening.room_id)
+
+    stair_passages = []
+    reserved_wall_spans = {}
+    if stair_sources:
+        from app.services.calculators.stair_access import derive_stair_access_openings
+
+        stair_passages, reservations = derive_stair_access_openings(
+            floor_id=str(floor.id), floor_number=floor.floor_number, level_z_mm=float(floor.level_z_m)*1000,
+            rooms=[{"id": str(room.room_id), "name": room.name, "room_type": room.room_type} for room in layouts],
+            walls=[{"id": str(wall.id), "room_id": str(wall.room_id), "floor_id": str(floor.id),
+                "segment_order": wall.segment_order, "height_mm": float(wall.height_m)*1000,
+                "start_x_mm": float(wall.start_x_m)*1000, "start_y_mm": float(wall.start_y_m)*1000,
+                "end_x_mm": float(wall.end_x_m)*1000, "end_y_mm": float(wall.end_y_m)*1000,
+                "is_structural": wall.is_structural} for wall in walls],
+            shafts=[{"id": str(row.id), "floor_id": str(row.floor_id),
+                "bottom_floor_number": row.bottom_floor_number, "top_floor_number": row.top_floor_number,
+                "x_mm": float(row.x_m)*1000, "y_mm": float(row.y_m)*1000,
+                "width_mm": float(row.width_m)*1000, "length_mm": float(row.length_m)*1000,
+                "properties": deepcopy(row.properties or {})} for row in stair_sources])
+        by_id = {str(wall.id): wall for wall in walls}
+        reserved_wall_spans = {(by_id[key].room_id, by_id[key].segment_order):
+            [(low/1000, high/1000) for low, high in spans] for key, spans in reservations.items()}
+        for opening in existing_openings:
+            if (opening.room_id not in protected_room_ids or opening.opening_type not in {"door", "window"}
+                    or opening.connects_to_room_id is not None):
+                continue
+            low, high = float(opening.position_along_wall_m)*1000, float(opening.width_m)*1000
+            if any(min(low+high, end)-max(low, start) > .001
+                    for start, end in reservations.get(str(opening.wall_segment_id), ())):
+                raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: protected exterior opening faces actual stair source")
+        for passage in stair_passages:
+            if uuid.UUID(passage.room_id) not in protected_room_ids:
+                continue
+            matching = [row for row in existing_openings if str(row.wall_segment_id) == passage.host_wall_id
+                and row.opening_type == "opening" and row.properties == passage.properties
+                and float(row.width_m)*1000 == passage.width_mm
+                and float(row.height_m)*1000 == passage.height_mm
+                and abs(float(row.position_along_wall_m)*1000-passage.position_along_wall_mm) <= 1e-7]
+            if len(matching) != 1:
+                raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: protected source requires actual stair access coordination")
+    try:
+        retained = [DerivedOpening(room_id=row.room_id, wall_order=wall_by_id.segment_order,
+            opening_type=row.opening_type, opening_subtype=row.opening_subtype,
+            width_m=float(row.width_m), height_m=float(row.height_m), sill_height_m=float(row.sill_height_m),
+            position_along_wall_m=float(incoming_offsets.get(row.id, row.position_along_wall_m)),
+            connects_to_room_id=row.connects_to_room_id)
+            for row in existing_openings if row.room_id in protected_room_ids or row.id in incoming_offsets
+            for wall_by_id in walls if wall_by_id.id == row.wall_segment_id]
+        proposed = apply_opening_assembly_selections([
+            opening for opening in derive_preliminary_openings(layouts, reserved_wall_spans=reserved_wall_spans,
+                retained_openings=retained, noneditable_room_ids=frozenset(protected_room_ids))
+            if opening.room_id not in protected_room_ids
+        ], selections)
+    except ValueError as exc:
+        raise OpeningAssemblyInputError(f"NEEDS_ENGINEER_INPUT: {exc}") from exc
+    if stair_sources:
+        from app.services.calculators.opening_layout import evaluate_public_circulation_connections
+
+        connections = [(opening.room_id, opening.connects_to_room_id) for opening in proposed
+                       if opening.opening_type == "door"]
+        connections.extend((opening.room_id, opening.connects_to_room_id) for opening in existing_openings
+                           if (opening.room_id in protected_room_ids or opening.id in incoming_offsets)
+                           and opening.opening_type == "door")
+        public = evaluate_public_circulation_connections(
+            {room.id: room.room_type for room in rooms}, connections, floor_number=floor.floor_number)
+        if public.status != "complete":
+            raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: stair coordination has no complete actual public door/entry graph")
+    # Validate the whole replacement before changing walls or deleting old rows.
+    for opening in proposed:
+        wall = walls_by_key.get((opening.room_id, opening.wall_order))
+        catalog_ref = resolution.catalog_refs.get(opening.opening_type)
+        if catalog_ref is not None:
+            limits = catalog_ref["aperture_limits_mm"]
+            if opening.opening_subtype not in catalog_ref["opening_subtypes"]:
+                raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: Opening assembly catalog subtype does not match source opening")
+            if any(not limits[f"{axis}_min"] <= size * 1000 <= limits[f"{axis}_max"]
+                   for axis, size in (("width", opening.width_m), ("height", opening.height_m))):
+                raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: Opening assembly catalog aperture range does not fit source opening")
+        depth = opening.section_assembly_profile
+        if wall is not None and depth is not None:
+            thickness = float(wall.thickness_m)
+            if (not math.isfinite(thickness) or thickness <= 0
+                    or abs(depth.center_offset_mm) + depth.frame_depth_mm / 2 > thickness * 500 + 1e-6):
+                raise OpeningAssemblyInputError(
+                    "NEEDS_ENGINEER_INPUT: Opening assembly exceeds the source host wall thickness")
+
+    for wall in walls:
+        if (wall.room_id in protected_room_ids
+                or wall.status in protected_statuses or wall.source in protected_sources):
+            continue
+        adjacency = adjacency_by_key.get((wall.room_id, wall.segment_order))
+        wall.is_exterior = adjacency is None
+        adjacent_wall = (
+            walls_by_key.get((adjacency.neighbor_room_id, adjacency.neighbor_wall_order))
+            if adjacency is not None else None
+        )
+        wall.adjacent_wall_segment_id = adjacent_wall.id if adjacent_wall is not None else None
+        wall.source_spec_id = project_spec.id
+
+    for opening in existing_openings:
+        if opening.id in incoming_offsets:
+            opening.position_along_wall_m = incoming_offsets[opening.id]
+            opening.source_spec_id = project_spec.id
+            continue
+        if opening.room_id in protected_room_ids:
             continue
         await db.delete(opening)
     await db.flush()
 
-    for opening_spec in derive_preliminary_openings(layouts):
-        if opening_spec.room_id in protected_room_ids:
-            continue
+    for opening_spec in proposed:
         host_wall = walls_by_key.get((opening_spec.room_id, opening_spec.wall_order))
         if host_wall is None:
             continue
@@ -1160,6 +1678,7 @@ async def _refresh_preliminary_floor_openings(
                 floor_id=floor.id,
                 opening_type=opening_spec.opening_type,
                 opening_subtype=opening_spec.opening_subtype,
+                catalog_ref=resolution.catalog_refs.get(opening_spec.opening_type, {}).get("code"),
                 width_m=Decimal(str(opening_spec.width_m)),
                 height_m=Decimal(str(opening_spec.height_m)),
                 sill_height_m=Decimal(str(opening_spec.sill_height_m)),
@@ -1171,6 +1690,17 @@ async def _refresh_preliminary_floor_openings(
                     "layout_variant": layout_variant,
                     "source_status": "derived_preliminary",
                     "source_rule": opening_spec.source_rule,
+                    "assembly_profile": opening_spec.assembly_profile.as_dict()
+                    if opening_spec.assembly_profile is not None else None,
+                    **({"assembly_input_ref": {
+                        "spec_id": str(project_spec.id),
+                        "field_path": "catalog.opening_assemblies",
+                        "selection_key": opening_spec.opening_type,
+                    }} if opening_spec.opening_type in selections else {}),
+                    **({"assembly_catalog_ref": deepcopy(resolution.catalog_refs[opening_spec.opening_type])}
+                       if opening_spec.opening_type in resolution.catalog_refs else {}),
+                    **({"section_assembly_profile": opening_spec.section_assembly_profile.as_dict()}
+                       if opening_spec.section_assembly_profile is not None else {}),
                 },
                 source_spec_id=host_wall.source_spec_id or project_spec.id,
                 design_run_id=None,
@@ -1179,6 +1709,19 @@ async def _refresh_preliminary_floor_openings(
                 confidence=Decimal("0.65"),
             )
         )
+    for passage in stair_passages:
+        if uuid.UUID(passage.room_id) in protected_room_ids:
+            continue
+        metadata = passage.properties["stair_access"]
+        db.add(Opening(id=uuid.uuid5(uuid.UUID(passage.host_wall_id),
+            f"stair-access:{metadata['stair_shaft_id']}:{metadata['landing_id']}"),
+            wall_segment_id=uuid.UUID(passage.host_wall_id), room_id=uuid.UUID(passage.room_id),
+            project_id=project.id, floor_id=floor.id, opening_type="opening", opening_subtype="stair_passage",
+            width_m=Decimal(str(passage.width_mm/1000)), height_m=Decimal(str(passage.height_mm/1000)),
+            sill_height_m=Decimal("0"), position_along_wall_m=Decimal(str(passage.position_along_wall_mm/1000)),
+            connects_to_room_id=None, swing_direction=None, swing_side=None,
+            properties=deepcopy(passage.properties), source_spec_id=project_spec.id,
+            design_run_id=None, status="preliminary", source="ai", confidence=Decimal("0.60")))
 
 
 async def materialize_brief_to_rooms(
@@ -1206,6 +1749,16 @@ async def materialize_brief_to_rooms(
         MaterializationSummary with counts.
     """
     spec_json: dict[str, Any] = project_spec.spec_json or {}
+    lot_width, lot_depth, _lot_status = _derive_lot_dimensions(spec_json)
+    site_bounds = None
+    if lot_width is not None and lot_depth is not None:
+        rules = _site_design_intent(spec_json, lot_width, lot_depth)["setback_rules"]
+        site_bounds = _SiteLayoutBounds(lot_width, lot_depth, rules["front_m"], rules["rear_m"],
+            rules["left_m"], rules["right_m"])
+        if min(site_bounds.size) <= 0:
+            raise SiteInputError("Wall thickness leaves no positive source layout envelope",
+                field_path="site.layout", values=site_bounds.values())
+    assembly_resolution = await _resolve_opening_assembly_selections(db, spec_json)
 
     # ── 1. Extract the Brief-owned residential program ────────────────────
     floor_count, floor_assumptions, floor_missing = _coerce_int_field(
@@ -1237,6 +1790,18 @@ async def materialize_brief_to_rooms(
         _extract_float(spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
     )
     slab_thickness_m = _extract_slab_thickness_m(spec_json)
+    if floor_count > 1:
+        raw_height = _extract_scalar(spec_json, "engineering", "floor_to_floor_m", default=3.0)
+        try:
+            floor_to_floor_m = float(raw_height) if not isinstance(raw_height, bool) else math.nan
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair floor_to_floor_m is invalid") from exc
+        if not math.isfinite(floor_to_floor_m) or floor_to_floor_m <= 0:
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair floor_to_floor_m is invalid")
+    stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
+        default_origin_m=site_bounds.origin if site_bounds is not None else None)
+    existing_stairs = list((await db.execute(select(StairShaft).where(
+        StairShaft.project_id == project.id, StairShaft.design_run_id.is_(None)))).scalars().all())
 
     # Persist assumptions and missing inputs if any
     all_assumptions = (
@@ -1286,8 +1851,11 @@ async def materialize_brief_to_rooms(
         )
 
     # ── 2. Build the room program; spatial packing remains a later step ───
+    # This is a structured object, not a scalar leaf: preserve bare dictionaries
+    # from inline edits as well as provenanced {value: ...} inputs.
+    program_fields = spec_json.get("program", {})
     dimension_overrides = normalize_room_dimension_overrides(
-        _extract_scalar(spec_json, "program", "room_dimensions", default=None)
+        program_fields.get("room_dimensions") if isinstance(program_fields, Mapping) else None
     )
     per_floor_rooms = build_residential_room_program(
         floor_count=floor_count,
@@ -1296,6 +1864,119 @@ async def materialize_brief_to_rooms(
         car_count=car_count,
         dimension_overrides=dimension_overrides,
     )
+    layout_variant = select_layout_variant(spec_json, project.id)
+    site_selection = None
+    hallway_assumption = (await db.execute(select(Assumption).where(
+        Assumption.project_spec_id == project_spec.id, Assumption.field_path == "program.hallway_design"))).scalar_one_or_none()
+    if hallway_assumption is not None and site_bounds is None:
+        raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: recorded hallway design requires its declared site")
+    protected_source = await load_protected_program_source(db, project_id=project.id,
+        program=per_floor_rooms, world_origin_m=site_bounds.origin if site_bounds is not None else (0., 0.),
+        stairs=existing_stairs, replay_spec_id=project_spec.id if hallway_assumption is not None else None)
+    protected_room_ids = protected_source.room_ids if protected_source is not None else frozenset()
+    has_protected_source = protected_source is not None
+    if protected_source is not None:
+        per_floor_rooms = protected_source.program
+        if stair_plans and not _stair_design_is_explicit(spec_json):
+            anchor = next((row for row in existing_stairs if row.shaft_label == stair_plans[0]["shaft_label"]), None)
+            if anchor is not None:
+                saved_geometry = (anchor.properties or {}).get("stair_geometry") or {}
+                if (anchor.properties or {}).get("source_rule") != STAIR_SOLVER_ID or "rotation_deg" not in saved_geometry:
+                    raise StairGeometryInputError("NEEDS_ENGINEER_RECONFIRMATION: saved stair pose has no managed source")
+                stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
+                    default_origin_m=(float(anchor.x_m), float(anchor.y_m)),
+                    default_rotation_deg=saved_geometry["rotation_deg"])
+    existing_stairs = await _preflight_stair_rows(db, project.id, project_spec.id, stair_plans, existing=existing_stairs)
+    movable_stairs = (not has_protected_source and not _stair_design_is_explicit(spec_json)
+        and not any(row.status in {"confirmed", "verified"} or row.source in {"user", "engineer"}
+                    for row in existing_stairs))
+    if site_bounds is not None:
+        origin_x, origin_y = site_bounds.origin
+        width_bound, depth_bound = site_bounds.size
+        profile_assumption = (await db.execute(select(Assumption).where(
+            Assumption.project_spec_id == project_spec.id, Assumption.field_path == "program.room_profile"))).scalar_one_or_none()
+        previous_room_count = (await db.execute(select(func.count(Room.id)).where(
+            Room.project_id == project.id))).scalar_one()
+        expanding_program = sum(map(len, per_floor_rooms)) > previous_room_count > 0
+        source_profile_id = protected_source.profile_id if protected_source is not None else "residential_preliminary"
+        if hallway_assumption is not None:
+            if profile_assumption is None or not profile_assumption.assumption_text.startswith("Selected "):
+                raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: hallway record has no source profile")
+            source_profile_id = profile_assumption.assumption_text.partition(":")[0].removeprefix("Selected ")
+            per_floor_rooms = restore_hallway_design(per_floor_rooms, hallway_assumption.assumption_text,
+                spec_id=project_spec.id, profile_id=source_profile_id)
+        local_by_floor = {}
+        for number in range(1, floor_count+1):
+            reservations = _stair_reservations(stair_plans, number)
+            if any(r.x < origin_x-1e-8 or r.y < origin_y-1e-8
+                   or r.x+r.width > origin_x+width_bound+1e-8
+                   or r.y+r.length > origin_y+depth_bound+1e-8 for r in reservations):
+                raise SiteInputError("Explicit stair source exceeds declared layout envelope; source reconfirmation required",
+                    field_path="site.stair", values=site_bounds.values())
+            local_by_floor[number] = tuple(LayoutReservation(r.source_id, round(r.x-origin_x, 4),
+                round(r.y-origin_y, 4), r.width, r.length) for r in reservations)
+        try:
+            site_selection = select_site_room_program(per_floor_rooms, bounds=site_bounds.size,
+                reservations=local_by_floor, variant=layout_variant,
+                allow_compact=hallway_assumption is None and (not has_protected_source or profile_assumption is None),
+                allow_hallway_extension=profile_assumption is None and expanding_program,
+                stair_plans=stair_plans, stair_world_origin_m=site_bounds.origin,
+                movable_stairs=movable_stairs, allow_stair_reversal=movable_stairs,
+                protected_layout=protected_source.constraints if protected_source is not None else None,
+                source_profile_id=source_profile_id)
+        except ValueError as exc:
+            raise SiteInputError("Source room/stair layout cannot be proven inside declared site envelope",
+                field_path="site.layout", values={**site_bounds.values(), "reason": str(exc),
+                    **({"protected_layout": protected_source.constraints.evidence(),
+                        "source_stairs": deepcopy(stair_plans), "source_program": deepcopy(per_floor_rooms),
+                        "layout_variant": layout_variant} if protected_source is not None else {}),
+                    "room_program": [{"code": row["room_code"], "width_m": row["width_m"],
+                        "length_m": row["length_m"], "dimension_source": row["dimension_source"]}
+                        for definitions in per_floor_rooms for row in definitions]}) from exc
+        if site_selection.stair_origin_m is not None:
+            sx, sy = site_selection.stair_origin_m
+            if not _stair_design_is_explicit(spec_json):
+                stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
+                    default_origin_m=(round(origin_x+sx, 4), round(origin_y+sy, 4)),
+                    default_rotation_deg=site_selection.stair_rotation_deg)
+            for plan in stair_plans:
+                plan["placement_rule"] = "SCAFFOLD-PUBLIC-LANDING-JOINT-LAYOUT/1"
+            existing_stairs = await _preflight_stair_rows(db, project.id, project_spec.id, stair_plans)
+        per_floor_rooms = site_selection.program
+        disclosure = f"Selected {site_selection.profile_id}: {site_selection.reason}. Dimensions are wall-centreline assumptions, not regulatory minima."
+        if profile_assumption is None:
+            db.add(Assumption(project_spec_id=project_spec.id, field_path="program.room_profile",
+                assumption_text=disclosure, confidence=Decimal("0.60"), source="design_rule", status="unknown"))
+        elif profile_assumption.assumption_text != disclosure and not (
+                (protected_source is not None or hallway_assumption is not None)
+                and profile_assumption.assumption_text.partition(":")[0] == f"Selected {site_selection.profile_id}"):
+            raise SiteInputError("Recorded profile differs; new spec/reconfirmation required",
+                field_path="program.room_profile", values={"recorded": profile_assumption.assumption_text, "selected": disclosure})
+        if site_selection.hallway_design:
+            if hallway_assumption is not None:
+                raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: existing hallway design cannot change silently")
+            db.add(Assumption(project_spec_id=project_spec.id, field_path="program.hallway_design",
+                assumption_text=json.dumps({"rule": HALLWAY_EXTENSION_RULE, "source_spec_id": str(project_spec.id),
+                    "profile_id": site_selection.profile_id, "rooms": site_selection.hallway_design},
+                    sort_keys=True, allow_nan=False), confidence=Decimal("0.60"), source="design_rule", status="unknown"))
+    elif stair_plans:
+        site_selection = select_sketch_room_program(per_floor_rooms, variant=layout_variant,
+            reservations={number: _stair_reservations(stair_plans, number) for number in range(1, floor_count+1)},
+            stair_plans=stair_plans, movable_stairs=movable_stairs, allow_stair_reversal=movable_stairs,
+            protected_layout=protected_source.constraints if protected_source is not None else None)
+        if not _stair_design_is_explicit(spec_json):
+            stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
+                default_origin_m=site_selection.stair_origin_m, default_rotation_deg=site_selection.stair_rotation_deg)
+        for plan in stair_plans:
+            plan["placement_rule"] = "SCAFFOLD-PUBLIC-LANDING-JOINT-SKETCH/1"
+        existing_stairs = await _preflight_stair_rows(db, project.id, project_spec.id, stair_plans)
+        sketch_assumption = (await db.execute(select(Assumption).where(
+            Assumption.project_spec_id == project_spec.id, Assumption.field_path == "program.sketch_layout"))).scalar_one_or_none()
+        if sketch_assumption is None:
+            db.add(Assumption(project_spec_id=project_spec.id, field_path="program.sketch_layout",
+                assumption_text=site_selection.reason, confidence=Decimal("0.60"), source="design_rule", status="unknown"))
+        elif sketch_assumption.assumption_text != site_selection.reason:
+            raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: recorded sketch extent differs; new spec required")
     for room_def in (room for floor_rooms in per_floor_rooms for room in floor_rooms):
         if room_def["dimension_source"] != "standard_preliminary":
             continue
@@ -1322,13 +2003,13 @@ async def materialize_brief_to_rooms(
                 )
             )
     await db.flush()
-    layout_variant = select_layout_variant(spec_json, project.id)
 
     floors_created = 0
     floors_updated = 0
     rooms_created = 0
     rooms_updated = 0
     rooms_preserved = 0
+    source_floors: dict[int, Floor] = {}
 
     existing_floor_result = await db.execute(
         select(Floor).where(Floor.project_id == project.id)
@@ -1409,6 +2090,19 @@ async def materialize_brief_to_rooms(
                 floor.slab_thickness_m = next_slab
                 floor.source_spec_id = project_spec.id
 
+        source_floors[floor_num] = floor
+        reservations = _stair_reservations(stair_plans, floor_num)
+        local_reservations = reservations
+        origin_x, origin_y = site_bounds.origin if site_bounds is not None else (0., 0.)
+        if site_bounds is not None:
+            width_bound, depth_bound = site_bounds.size
+            if any(r.x < origin_x-1e-8 or r.y < origin_y-1e-8
+                   or r.x+r.width > origin_x+width_bound+1e-8
+                   or r.y+r.length > origin_y+depth_bound+1e-8 for r in reservations):
+                raise SiteInputError("Explicit stair source exceeds declared layout envelope; source reconfirmation required",
+                    field_path="site.stair", values=site_bounds.values())
+            local_reservations = tuple(LayoutReservation(r.source_id, round(r.x-origin_x, 4),
+                round(r.y-origin_y, 4), r.width, r.length) for r in reservations)
         # ── 4. Create/ensure Room rows for this floor ─────────────────────
         room_defs = (
             per_floor_rooms[floor_num - 1]
@@ -1416,23 +2110,36 @@ async def materialize_brief_to_rooms(
             else []
         )
 
-        planned_layout = generate_layout(
-            [
-                {
-                    "id": uuid.uuid5(floor.id, room_def["room_code"]),
-                    "name": room_def["name"],
-                    "type": room_def["room_type"],
-                    "width_m": room_def["width_m"],
-                    "length_m": room_def["length_m"],
-                    "area_m2": room_def["width_m"] * room_def["length_m"],
-                }
-                for room_def in room_defs
-            ],
-            floor.id,
-            floor.name,
-            floor.floor_number,
-            variant=layout_variant,
-        )
+        try:
+            planned_layout = site_selection.layouts[floor_num-1] if site_selection is not None else generate_layout(
+                [
+                    {
+                        "id": uuid.uuid5(floor.id, room_def["room_code"]),
+                        "name": room_def["name"],
+                        "type": room_def["room_type"],
+                        "width_m": room_def["width_m"],
+                        "length_m": room_def["length_m"],
+                        "area_m2": room_def["width_m"] * room_def["length_m"],
+                    }
+                    for room_def in room_defs
+                ],
+                floor.id,
+                floor.name,
+                floor.floor_number,
+                variant=layout_variant,
+                reservations=local_reservations,
+                require_public_access=True,
+                **({"max_row_width_m": site_bounds.size[0], "hard_bounds_m": site_bounds.size}
+                   if site_bounds is not None else {}),
+            )
+        except ValueError as exc:
+            if site_bounds is None:
+                raise
+            raise SiteInputError("Source room/stair layout cannot be proven inside declared site envelope",
+                field_path="site.layout", values={**site_bounds.values(), "reason": str(exc),
+                    "floor_number": floor_num, "room_program": [{"code": row["room_code"],
+                        "width_m": row["width_m"], "length_m": row["length_m"],
+                        "dimension_source": row["dimension_source"]} for row in room_defs]}) from exc
         planned_by_name = {room.name: room for room in planned_layout.rooms}
         existing_room_result = await db.execute(
             select(Room).where(Room.floor_id == floor.id)
@@ -1448,13 +2155,14 @@ async def materialize_brief_to_rooms(
             room_code: str = room_def["room_code"]
             next_width = Decimal(str(room_def["width_m"]))
             next_length = Decimal(str(room_def["length_m"]))
-            next_area = Decimal(str(room_def["width_m"] * room_def["length_m"]))
+            next_area = (next_width*next_length).quantize(Decimal("0.01"))
             existing_room = existing_by_code.get(room_code) or existing_by_identity.get(
                 (room_def["name"], room_def["room_type"])
             )
 
             if existing_room is not None:
-                if existing_room.status == "confirmed":
+                if (existing_room.id in protected_room_ids or existing_room.status in {"confirmed", "verified"}
+                        or existing_room.source in {"user", "engineer"}):
                     conflicts = [
                         field_name
                         for field_name, next_value in (
@@ -1541,8 +2249,8 @@ async def materialize_brief_to_rooms(
                 project_spec=project_spec,
                 floor=floor,
                 room=room,
-                x=planned_room.x,
-                y=planned_room.y,
+                x=planned_room.x+origin_x,
+                y=planned_room.y+origin_y,
                 width=planned_room.width,
                 length=planned_room.length,
                 layout_variant=layout_variant,
@@ -1560,15 +2268,15 @@ async def materialize_brief_to_rooms(
             await db.delete(stale_room)
         await db.flush()
 
-        await _refresh_preliminary_floor_openings(
-            db=db,
-            project=project,
-            project_spec=project_spec,
-            floor=floor,
-            layout_variant=layout_variant,
-        )
-
+        await _assert_stair_room_clearance(db, floor, reservations)
     await db.flush()
+    persisted_stairs = await _persist_stair_sources(db, project, project_spec, source_floors, stair_plans, existing_stairs)
+    for floor in source_floors.values():
+        await _refresh_preliminary_floor_openings(db=db, project=project, project_spec=project_spec,
+            floor=floor, layout_variant=layout_variant, assembly_resolution=assembly_resolution,
+            stair_sources=persisted_stairs,
+            replay_room_ids=protected_room_ids if hallway_assumption is not None else frozenset(),
+            incoming_apertures=protected_source.incoming_apertures if protected_source is not None else ())
     await _materialize_brief_geometry(
         db,
         project,
@@ -1576,6 +2284,8 @@ async def materialize_brief_to_rooms(
         floor_count,
         source_mapping_run_id,
     )
+    if site_bounds is not None:
+        await _assert_site_source_containment(db, project.id, site_bounds)
     await db.flush()
     return MaterializationSummary(
         floors_created=floors_created,

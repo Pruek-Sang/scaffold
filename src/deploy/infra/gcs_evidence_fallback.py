@@ -1,8 +1,8 @@
-"""Verified GCS fallback transport for CD evidence.
+"""Verified GCS primary transport for CD evidence.
 
-GitHub Actions artifacts remain the normal evidence transport. This module is
-called only after an ``actions/upload-artifact`` failure, when the workflow
-has authenticated with a dedicated Workload Identity Federation identity.
+The existing filename/schema retain compatibility with stored evidence.
+CD producers call this directly after size preflight and dedicated WIF auth;
+they do not upload a second copy to GitHub Actions storage.
 
 The fallback uploads a single evidence archive and a manifest last. Consumers
 will not extract the archive unless the manifest, archive, and every member
@@ -363,11 +363,24 @@ def reserve_budget(
     required_bytes: int,
     monthly_limit_bytes: int,
     month: str,
+    phase: str = "committed",
 ) -> dict[str, Any]:
     """Atomically reserve evidence capacity with a GCS generation guard."""
 
-    if required_bytes <= 0:
+    if type(required_bytes) is not int or required_bytes <= 0:
         raise EvidenceTransportError("Evidence reservation must be greater than zero")
+    if type(monthly_limit_bytes) is not int or monthly_limit_bytes <= 0:
+        raise EvidenceTransportError("Evidence monthly cap must be a positive integer")
+    if not isinstance(reservation_id, str) or _safe_key(reservation_id) != reservation_id:
+        raise EvidenceTransportError("Evidence reservation identity is invalid")
+    try:
+        canonical_month = datetime.strptime(month, "%Y-%m").strftime("%Y-%m")
+    except (TypeError, ValueError) as error:
+        raise EvidenceTransportError("Evidence reservation month is invalid") from error
+    if canonical_month != month:
+        raise EvidenceTransportError("Evidence reservation month must be YYYY-MM")
+    if phase not in {"committed", "pending", "settle"}:
+        raise EvidenceTransportError("Invalid evidence reservation phase")
     if required_bytes > monthly_limit_bytes:
         raise EvidenceTransportError(
             f"Evidence needs {required_bytes} bytes but monthly cap is {monthly_limit_bytes}"
@@ -382,6 +395,7 @@ def reserve_budget(
                 "month": month,
                 "monthly_limit_bytes": monthly_limit_bytes,
                 "reservations": {},
+                "reserved_bytes": 0,
             }
             generation: str | int = 0
         else:
@@ -391,29 +405,69 @@ def reserve_budget(
                 raise EvidenceTransportError(
                     f"GCS reservation lock is unreadable: {lock_key}"
                 ) from error
-            if state.get("schema") != SCHEMA_VERSION or state.get("month") != month:
+            if (not isinstance(state, dict) or state.get("schema") != SCHEMA_VERSION
+                    or state.get("month") != month):
                 raise EvidenceTransportError(
                     f"GCS reservation lock has an incompatible schema: {lock_key}"
                 )
             generation = existing.generation
-        reservations = state.setdefault("reservations", {})
+        reservations = state.get("reservations")
         if not isinstance(reservations, dict):
             raise EvidenceTransportError(f"GCS reservation lock is malformed: {lock_key}")
+        if (type(state.get("monthly_limit_bytes")) is not int
+                or state["monthly_limit_bytes"] != monthly_limit_bytes):
+            raise EvidenceTransportError(f"GCS reservation lock monthly cap changed: {lock_key}")
+        for identity, size in reservations.items():
+            if (not isinstance(identity, str) or _safe_key(identity) != identity
+                    or type(size) is not int or size <= 0):
+                raise EvidenceTransportError(f"GCS reservation lock has an invalid entry: {lock_key}")
+        reserved = sum(reservations.values())
+        if (type(state.get("reserved_bytes")) is not int or state["reserved_bytes"] != reserved
+                or reserved > monthly_limit_bytes):
+            raise EvidenceTransportError(f"GCS reservation lock total is invalid: {lock_key}")
+        ceilings = state.get("preflight_ceilings", {})
+        pending = state.get("pending_reservations", [])
+        if (not isinstance(ceilings, dict) or not isinstance(pending, list)
+                or any(not isinstance(identity, str) for identity in pending)
+                or len(set(pending)) != len(pending)
+                or any(identity not in ceilings for identity in pending)):
+            raise EvidenceTransportError(f"Invalid preflight ledger: {lock_key}")
+        for identity, ceiling in ceilings.items():
+            if (identity not in reservations or type(ceiling) is not int
+                    or ceiling < reservations[identity]
+                    or (identity in pending and ceiling != reservations[identity])):
+                raise EvidenceTransportError(f"Invalid preflight ceiling: {lock_key}")
         previous = reservations.get(reservation_id)
+        settling = phase == "settle" and reservation_id in pending
+        if phase == "settle" and reservation_id not in ceilings:
+            raise EvidenceTransportError("Evidence upload has no early budget reservation")
         if previous is not None:
-            if int(previous) != required_bytes:
+            if settling:
+                if required_bytes > ceilings[reservation_id]:
+                    raise EvidenceTransportError("Evidence exceeds its early reservation ceiling")
+                reservations[reservation_id] = required_bytes
+                pending.remove(reservation_id)
+                reserved += required_bytes-previous
+            elif previous != required_bytes:
                 raise EvidenceTransportError(
                     f"Reservation {reservation_id} was already created with a different size"
                 )
-            return state
-        reserved = sum(int(value) for value in reservations.values())
-        if reserved + required_bytes > monthly_limit_bytes:
+            else:
+                return state
+        elif reserved + required_bytes > monthly_limit_bytes:
             raise EvidenceTransportError(
                 "GCS evidence reservation would exceed the configured monthly cap: "
                 f"reserved={reserved}, requested={required_bytes}, cap={monthly_limit_bytes}"
             )
-        reservations[reservation_id] = required_bytes
-        state["reserved_bytes"] = reserved + required_bytes
+        else:
+            reservations[reservation_id] = required_bytes
+            reserved += required_bytes
+            if phase == "pending":
+                ceilings[reservation_id] = required_bytes
+                pending.append(reservation_id)
+        state["preflight_ceilings"] = ceilings
+        state["pending_reservations"] = pending
+        state["reserved_bytes"] = reserved
         state["updated_at_utc"] = datetime.now(UTC).isoformat()
         try:
             store.write(
@@ -439,6 +493,7 @@ def upload_evidence(
     max_run_bytes: int,
     monthly_limit_bytes: int,
     month: str,
+    require_preflight: bool = False,
 ) -> dict[str, Any]:
     """Archive, reserve, then upload evidence with a manifest-last commit."""
 
@@ -457,6 +512,7 @@ def upload_evidence(
             required_bytes=archive_size,
             monthly_limit_bytes=monthly_limit_bytes,
             month=month,
+            phase="settle" if require_preflight else "committed",
         )
         prefix = _safe_key(object_prefix)
         evidence_key = f"{prefix}/evidence.zip"
@@ -640,7 +696,7 @@ def _store_from_args(arguments: argparse.Namespace) -> ObjectStore:
     bucket = os.environ.get("GCS_EVIDENCE_FALLBACK_BUCKET", "")
     if not bucket:
         raise EvidenceTransportError(
-            "GCS_EVIDENCE_FALLBACK_BUCKET is required when GitHub artifact upload falls back to GCS"
+            "GCS_EVIDENCE_FALLBACK_BUCKET is required for GCS-primary evidence transport"
         )
     return GoogleCloudStorage(bucket)
 
@@ -660,6 +716,7 @@ def _parser() -> argparse.ArgumentParser:
     upload.add_argument("--reservation-id", required=True)
     upload.add_argument("--month", default=datetime.now(UTC).strftime("%Y-%m"))
     upload.add_argument("--max-run-bytes", type=int, default=DEFAULT_MAX_RUN_BYTES)
+    upload.add_argument("--require-preflight", action="store_true")
     upload.add_argument(
         "--monthly-reservation-bytes",
         type=int,
@@ -669,6 +726,13 @@ def _parser() -> argparse.ArgumentParser:
     measure = subparsers.add_parser("measure")
     measure.add_argument("--source", type=Path, required=True)
     measure.add_argument("--max-run-bytes", type=int, default=DEFAULT_MAX_RUN_BYTES)
+
+    reserve = subparsers.add_parser("reserve")
+    reserve.add_argument("--reservation-prefix", required=True)
+    reserve.add_argument("--reservation-id", required=True)
+    reserve.add_argument("--month", default=datetime.now(UTC).strftime("%Y-%m"))
+    reserve.add_argument("--max-run-bytes", type=int, default=DEFAULT_MAX_RUN_BYTES)
+    reserve.add_argument("--monthly-reservation-bytes", type=int, default=DEFAULT_MONTHLY_RESERVATION_BYTES)
 
     download = subparsers.add_parser("download")
     download.add_argument("--object-prefix", required=True)
@@ -697,7 +761,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             store = _store_from_args(arguments)
-            if arguments.command == "upload":
+            if arguments.command == "reserve":
+                envelope = _check_cost_envelope(arguments.monthly_reservation_bytes,
+                                               DEFAULT_MONTHLY_DOWNLOAD_BYTES)
+                result = reserve_budget(store, reservation_prefix=arguments.reservation_prefix,
+                    reservation_id=arguments.reservation_id, required_bytes=arguments.max_run_bytes,
+                    monthly_limit_bytes=arguments.monthly_reservation_bytes, month=arguments.month,
+                    phase="pending")
+                result = {**result, "cost_envelope_usd": envelope}
+            elif arguments.command == "upload":
                 result = upload_evidence(
                     store,
                     source=arguments.source,
@@ -707,6 +779,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     max_run_bytes=arguments.max_run_bytes,
                     monthly_limit_bytes=arguments.monthly_reservation_bytes,
                     month=arguments.month,
+                    require_preflight=arguments.require_preflight,
                 )
             else:
                 result = download_evidence(

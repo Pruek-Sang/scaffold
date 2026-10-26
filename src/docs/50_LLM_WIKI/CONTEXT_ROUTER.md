@@ -27,6 +27,16 @@ Graph artifacts:
 | CI/CD runner / deploy failure | `src/docs/BIM native Series/SCAFFOLD_OBSERVABILITY_SPEC.md`, `src/docs/BIM native Series/07_FAILURE_MODES.md`, `.github/workflows/` | workflow files, runner scripts, deploy scripts | run id, job name, runner_name, head_sha, exact logs | Do not diagnose from old logs after runner/environment changes. |
 | Visual QA | `src/docs/testing/SCAFFOLD_VISUAL_QA_TEST_DESIGN.md`, `src/docs/BIM native Series/SCAFFOLD_DESIGN.md`, `src/docs/BIM native Series/SCAFFOLD_COMPONENT_LIBRARY.md` | frontend components, styles, Playwright screenshots | visual diff, overflow/overlap, responsive matrix, Thai rendering evidence | Do not treat API 200 as UI acceptance. |
 
+## Third-Party 2D Reference Route
+
+Before using IngeTrazo drafting patterns, read
+`src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md` and the pinned
+`src/shared/third_party/ingetrazo_2d/UPSTREAM_MANIFEST.json`. Query its separate
+CodeGraph with `-p src/shared/third_party/ingetrazo_2d/upstream`; then query the
+SCAFFOLD root graph for integration impact. Mixed shared files are reference
+context, not activated 3D capabilities. Never substitute upstream metres,
+sample geometry or license assumptions for SCAFFOLD source truth.
+
 ## Usage Rule
 
 Before implementation, an agent must:

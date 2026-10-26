@@ -20,6 +20,7 @@ import asyncio
 import logging
 import math
 import time
+from copy import deepcopy
 from typing import Any
 
 logger = logging.getLogger("scaffold.calculators.orchestrator")
@@ -294,6 +295,23 @@ def _derived_residential_loads(
         elec.get("load_calc", {}) if isinstance(elec.get("load_calc"), dict) else {}
     )
     profile = _profile_rules(spec, "electrical")
+    count_policy = profile.get("lighting_inventory_policy")
+    if (
+        not isinstance(count_policy, dict)
+        or not isinstance(count_policy.get("profile_id"), str)
+        or not count_policy["profile_id"].strip()
+    ):
+        raise ValueError("Lighting inventory requires a versioned count policy")
+    room_count_policy = count_policy.get("room_counts")
+    if not isinstance(room_count_policy, dict) or any(
+        not isinstance(key, str)
+        or not key.strip()
+        or isinstance(count, bool)
+        or not isinstance(count, int)
+        or count < 1
+        for key, count in room_count_policy.items()
+    ):
+        raise ValueError("Lighting room count policy must contain positive integer counts")
     pf = float(
         load_calc.get("power_factor", elec.get("pf", profile.get("power_factor", 0.85)))
         or 0.85
@@ -341,17 +359,40 @@ def _derived_residential_loads(
 
     floor_lights: dict[int, list[tuple[str, int]]] = {}
     floor_outlets: dict[int, list[tuple[str, int]]] = {}
+    light_count_basis: dict[str, dict[str, Any]] = {}
     for room in rooms:
         floor = _room_floor(room)
         room_id = str(
             room.get("id") or room.get("name") or f"room-{len(floor_lights) + 1}"
         )
         area = _room_area(room)
-        if area is not None:
-            light_count = max(1, math.ceil(area * lights_per_sqm))
-            floor_lights.setdefault(floor, []).append((room_id, light_count))
-
         key = _room_key(room)
+        policy_key = key
+        if "bed" in key or "master" in key:
+            policy_key = "bedroom"
+        elif "bath" in key or "toilet" in key:
+            policy_key = "bathroom"
+        if policy_key in room_count_policy or area is not None:
+            fixed_count = room_count_policy.get(policy_key)
+            light_count = (
+                fixed_count
+                if fixed_count is not None
+                else max(1, math.ceil(area * lights_per_sqm))
+            )
+            floor_lights.setdefault(floor, []).append((room_id, light_count))
+            light_count_basis[room_id] = {
+                "room_type": key,
+                "method": (
+                    "room_type_policy"
+                    if fixed_count is not None
+                    else "room_area_density"
+                ),
+                "profile_id": count_policy["profile_id"],
+                "total_room_count": light_count,
+                "area_m2": area,
+                "density_per_sqm": None if fixed_count is not None else lights_per_sqm,
+            }
+
         if "bed" in key or "master" in key:
             outlet_count = int(outlets.get("per_bedroom", 4) or 4)
         elif "bath" in key or "toilet" in key:
@@ -384,10 +425,17 @@ def _derived_residential_loads(
                     "room_ids": list(device_counts_by_room),
                     "device_counts_by_room": device_counts_by_room,
                     "source_status": "derived_preliminary",
+                    "lighting_assessment_status": "NEEDS_ENGINEER_INPUT",
                     "source_ref": {
                         "source_table": "bim.project_specs",
-                        "source_field": "rooms[*].area_m2|width_m|length_m",
-                        "calculation": "lighting_points_from_room_area",
+                        "source_field": "rooms[*].type|area_m2|width_m|length_m",
+                        "calculation": "lighting_points_from_room_policy_or_area",
+                        "count_policy_id": count_policy["profile_id"],
+                        "count_basis_by_room": {
+                            room_id: {**light_count_basis[room_id], "allocated_count": count}
+                            for room_id, count in device_counts_by_room.items()
+                        },
+                        "photometry_status": "NEEDS_ENGINEER_INPUT",
                     },
                 }
             )
@@ -419,6 +467,34 @@ def _derived_residential_loads(
                     },
                 }
             )
+
+    spatial_source = spec.get("electrical_spatial_source")
+    if spatial_source is not None:
+        from app.services.calculators.stair_lighting import stair_lighting_groups
+
+        for group in stair_lighting_groups(spatial_source, profile["stair_lighting_policy"]):
+            loads.append({
+                "name": f"Stair Lighting {group['stair_shaft_id']}",
+                "type": "lighting",
+                "quantity": group["light_quantity"],
+                "power_w": light_w,
+                "connected_load_va": light_w / pf,
+                "demand_factor": lighting_df,
+                "floor_number": group["owner_floor_number"],
+                "room_ids": [],
+                "device_counts_by_room": {},
+                "stair_lighting_group": group,
+                "source_status": "derived_preliminary",
+                "source_ref": {
+                    "source_table": "bim.project_specs",
+                    "source_field": "architecture_geometry.ancillary_geometry.stair_shafts",
+                    "calculation": "lighting_points_from_floor_access_landings",
+                    "stair_shaft_id": group["stair_shaft_id"],
+                    "control_group_id": group["control_group_id"],
+                    "stair_geometry_sha256": group["stair_geometry_sha256"],
+                    "count_policy_id": group["placement_policy_id"],
+                },
+            })
 
     heater_kw = float(
         _nested(
@@ -538,14 +614,16 @@ def _calc_electrical(
     for source_index, item in enumerate(elec.get("loads", [])):
         if not isinstance(item, dict):
             continue
-        normalized = dict(item)
-        normalized.setdefault(
-            "source_ref",
-            {
-                "source_table": "bim.project_specs",
-                "source_field": f"electrical.loads[{source_index}]",
-            },
+        from app.services.calculators.electrical_ownership import resolve_explicit_load_owner
+
+        normalized = resolve_explicit_load_owner(
+            item, spec.get("rooms", []), profile["explicit_load_ownership_policy"],
         )
+        normalized["source_ref"] = {
+            "source_table": "bim.project_specs",
+            "source_field": f"electrical.loads[{source_index}]",
+            **dict(normalized.get("source_ref") or {}),
+        }
         if normalized.get("room_id") and not normalized.get("room_ids"):
             normalized["room_ids"] = [str(normalized["room_id"])]
         normalized.setdefault("source_status", "user_provided")
@@ -558,12 +636,14 @@ def _calc_electrical(
     loads = explicit + [
         item
         for item in derived_base
-        if str(item.get("type") or "general").strip().lower() not in explicit_types
+        if item.get("stair_lighting_group")
+        or str(item.get("type") or "general").strip().lower() not in explicit_types
     ]
     suppressed_derived_types.update(
         str(item.get("type") or "general").strip().lower()
         for item in derived_base
-        if str(item.get("type") or "general").strip().lower() in explicit_types
+        if not item.get("stair_lighting_group")
+        and str(item.get("type") or "general").strip().lower() in explicit_types
     )
     derived_ac_rooms = pass1_result.hvac.get("ac_rooms", [])
     if derived_ac_rooms and "air_conditioner" in explicit_types:
@@ -585,6 +665,8 @@ def _calc_electrical(
                     "source_ref": {
                         "source_table": "bim.calc_results",
                         "source_field": "hvac.ac_rooms[*].circuit_load",
+                        "conditioning_basis": ac.get("conditioning_basis", "needs_data"),
+                        "conditioning_policy": deepcopy(pass1_result.hvac.get("conditioning_policy", {})),
                     },
                 }
             )
@@ -841,6 +923,16 @@ def _calc_electrical(
                 wire_size = minimum_wire_size
                 ampacity = AMPACITY_TABLE[wire_size]
         floor_number = max(int(load.get("floor_number", 1) or 1), 1)
+        spatial_placements = []
+        placement_policy = profile["site_equipment_placement_policy"]
+        if (load_type in placement_policy["load_types"] and not load.get("room_ids")
+                and spec.get("electrical_spatial_source") is not None):
+            from app.services.calculators.site_equipment import site_equipment_locations
+
+            spatial_placements = site_equipment_locations(
+                spec["electrical_spatial_source"], placement_policy, quantity=quantity,
+            )
+            floor_number = spatial_placements[0]["floor_number"]
         route_length_raw = load.get("route_length_m")
         route_length: float | None = None
         if route_length_raw is not None and route_length_raw != "":
@@ -872,8 +964,6 @@ def _calc_electrical(
                     if has_explicit_wire
                     and wire_source_status in {"user_provided", "needs_data"}
                     else minimum_wire_size
-                    if not has_explicit_wire
-                    else None
                 ),
                 wire_source_status=wire_source_status,
                 phases=3 if is_three_phase else 1,
@@ -1009,18 +1099,32 @@ def _calc_electrical(
                 "room_ids": list(load.get("room_ids", [])),
                 "source_room_ids": list(load.get("room_ids", [])),
                 "device_counts_by_room": dict(load.get("device_counts_by_room", {})),
+                **({"stair_lighting_group": deepcopy(load["stair_lighting_group"])}
+                   if load.get("stair_lighting_group") else {}),
+                **({"spatial_placements": spatial_placements} if spatial_placements else {}),
+                "lighting_assessment_status": (
+                    "NEEDS_ENGINEER_INPUT"
+                    if load_type == "lighting"
+                    else "NOT_APPLICABLE"
+                ),
                 "source_status": source_status,
                 "route_source_status": route_source_status,
                 "voltage_drop_source_status": voltage_drop_source_status,
                 "engineer_review_required": (
                     wire_ampacity_status != "PASS"
                     or voltage_drop_source_status != "calculated"
+                    or load_type == "lighting"
                 ),
                 "voltage_drop_formula_profile": voltage_drop_formula_profile,
                 "conductor_temperature_c": conductor_temperature_c,
                 "reactance_ohm_per_km": reactance_ohm_per_km,
                 "source_ref": {
                     **load_source_ref,
+                    **(
+                        {"photometry_status": "NEEDS_ENGINEER_INPUT"}
+                        if load_type == "lighting"
+                        else {}
+                    ),
                     "wire_source_status": wire_source_status,
                     "wire_sizing_basis": wire_sizing_basis,
                     "minimum_wire_size_mm2": minimum_wire_size,
@@ -1130,6 +1234,17 @@ def _calc_electrical(
         else 0.0
     )
     warnings: list[str] = []
+    unresolved_lighting_ids = [
+        str(circuit["circuit_id"])
+        for circuit in circuits
+        if circuit["lighting_assessment_status"] == "NEEDS_ENGINEER_INPUT"
+    ]
+    if unresolved_lighting_ids:
+        warnings.append(
+            "LUMINAIRE_PHOTOMETRY_NEEDS_ENGINEER_INPUT: catalog lumen, optics, "
+            "mounting and room illumination evidence required for circuits: "
+            + ", ".join(unresolved_lighting_ids)
+        )
     if main_util > 100.0:
         warnings.append(
             "Calculated demand exceeds standard MCB table; engineer sizing required."
@@ -1209,6 +1324,7 @@ def _calc_electrical(
         "installation_derating_status": installation_derating_status,
         "engineer_review_required": (
             installation_derating_status != "PASS"
+            or bool(unresolved_lighting_ids)
             or any(circuit["voltage_drop_status"] != "PASS" for circuit in circuits)
         ),
         "source_status": "derived_preliminary" if not explicit else "calculated",
@@ -1597,6 +1713,12 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         elif "kitchen" in rtype:
             add_fixture(room, "kitchen_sink", len(fixtures) + 1)
 
+    if spec.get("sanitary_spatial_source") is not None:
+        from app.services.calculators.sanitary_placement import place_sanitary_fixtures
+
+        fixtures = place_sanitary_fixtures(
+            fixtures, spec["sanitary_spatial_source"], profile["placement_policy"])
+
     wsfu_result: dict[str, Any] = {}
     dfu_result: float = 0.0
     if fixture_units:
@@ -1930,6 +2052,28 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     rooms = spec.get("rooms", [])
     orientation = spec.get("orientation", "")
     hvac_spec = spec.get("hvac", {})
+    policy = _profile_rules(spec, "hvac").get("conditioning_policy")
+    if (not isinstance(policy, dict)
+            or not isinstance(policy.get("profile_id"), str)
+            or not policy["profile_id"].strip()
+            or not isinstance(policy.get("room_types"), list)
+            or any(not isinstance(value, str) or not value.strip() for value in policy["room_types"])):
+        raise ValueError("HVAC_CONDITIONING_POLICY_INVALID: profile_id and room_types are required")
+    eligible_types = {_room_key({"type": value}) for value in policy["room_types"]}
+    explicit_room_ids: set[str] = set()
+    electrical = spec.get("electrical", {})
+    for load in electrical.get("loads", []) if isinstance(electrical, dict) else []:
+        if not isinstance(load, dict) or str(load.get("type") or "").strip().lower() != "air_conditioner":
+            continue
+        from app.services.calculators.electrical_ownership import resolve_explicit_load_owner
+
+        load = resolve_explicit_load_owner(
+            load, rooms, _profile_rules(spec, "electrical")["explicit_load_ownership_policy"],
+        )
+        if isinstance(load.get("room_ids"), list):
+            explicit_room_ids.update(str(value) for value in load["room_ids"] if value is not None)
+        if load.get("room_id") is not None:
+            explicit_room_ids.add(str(load["room_id"]))
 
     ac_rooms: list[dict[str, Any]] = []
     total_btu = 0
@@ -1937,8 +2081,9 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
 
     for room in rooms:
         room_type = _room_key(room)
-        # Skip bathrooms for AC
-        if room_type == "bathroom":
+        room_id = str(room.get("id") or room.get("name") or "")
+        explicitly_selected = room_id in explicit_room_ids
+        if room_type not in eligible_types and not explicitly_selected:
             continue
 
         w = room.get("width", 0.0)
@@ -1968,7 +2113,8 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
 
         ac_rooms.append(
             {
-                "room_id": str(room.get("id") or room.get("name") or ""),
+                "room_id": room_id,
+                "conditioning_basis": "explicit_load_room" if explicitly_selected else "preliminary_room_policy",
                 "room_name": room.get("name", "unknown"),
                 "room_type": room_type,
                 "floor_number": _room_floor(room),
@@ -1986,6 +2132,8 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "ac_rooms": ac_rooms,
+        "conditioning_policy": deepcopy(policy),
+        "conditioning_scope": "preliminary_room_sizing_not_installed_equipment",
         "total_btu": total_btu,
         "outdoor_unit_weight_kg": round(outdoor_unit_weight_kg, 1),
         "warnings": warnings,

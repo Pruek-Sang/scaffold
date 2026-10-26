@@ -1,0 +1,252 @@
+"""Execute real CAD tests with pytest-split; fail closed on incomplete receipts."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+from importlib.metadata import distributions
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from typing import Any
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+UNIT = "src/backend/tests/unit/"
+SMOKE = tuple(UNIT + name for name in (
+    "test_phase28i_wet_dimension_crop.py", "test_phase28i_wet_crop_metadata.py",
+    "test_phase28i_lineage_north_fit.py"))
+SUITES = {
+    "cad": (
+        "src/backend/tests/services/test_sanitary_annotation_layout.py",
+        "src/backend/tests/services/test_phase28_mep_dxf_mapper.py",
+        "src/backend/tests/services/test_phase28i_cad_truth_contracts.py",
+        *(UNIT + name for name in (
+            "test_phase28i_fixed_paper_ink.py", "test_phase28i_rail_admission_actual.py",
+            "test_phase28i_wet_dimension_context.py", "test_phase28i_native_owners.py",
+            "test_phase28i_site_equipment_fallback.py",
+            "test_phase28i_annotation_contract_readback.py")), *SMOKE),
+    "api": ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
+            "::test_phase28i_report_actual_complete_power_export",),
+    "smoke": SMOKE,
+}
+GROUPS = {"cad": 8, "api": 4, "smoke": 8}
+SOURCE_PATHS = (
+    "src/backend", "src/ai", "src/shared", "src/database", "src/frontend",
+    "src/deploy", "Docker", ".github", "AGENTS.md", "pyproject.toml",
+    "docker-compose.yml", "scratch/ci", "scratch/build_cad_rendered_drafting_evidence.py",
+    "scratch/freeze_phase28i_test_sources.py", "scratch/post_test_oracles",
+    "scratch/cad_quality_current_state_audit.py",
+)
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError("SHARD_" + message)
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True).encode()).hexdigest()
+
+
+def source_state() -> tuple[str, bool]:
+    raw = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard",
+                                   "-z", "--", *SOURCE_PATHS], cwd=ROOT)
+    names = sorted(set(raw.decode().split("\0")) - {""})
+    files = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+             if (ROOT / name).is_file() else "DELETED" for name in names}
+    # Include our harness even when a developer has ignored scratch locally.
+    for path in (ROOT / "scratch/ci").glob("*"):
+        if path.is_file() and path.suffix in {".py", ".json", ".txt"}:
+            files[path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    dirty = subprocess.check_output(["git", "status", "--porcelain=v1", "--untracked-files=all",
+                                     "--", *SOURCE_PATHS], cwd=ROOT)
+    return digest(files), not bool(dirty.strip())
+
+
+class ExecutionObserver:
+    def __init__(self) -> None:
+        self.inventory: list[str] = []
+        self.assigned: list[str] = []
+        self.events: list[dict[str, Any]] = []
+        self.collection_errors: list[str] = []
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(self, items):
+        self.inventory = [item.nodeid for item in items]
+        yield
+        self.assigned = [item.nodeid for item in items]
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.collection_errors.append(str(report.longrepr))
+
+    def pytest_runtest_logreport(self, report):
+        self.events.append({"nodeid": report.nodeid, "when": report.when,
+                            "outcome": report.outcome, "wasxfail": hasattr(report, "wasxfail"),
+                            "duration": report.duration})
+
+
+def audit_reports(records: list[dict[str, Any]], *, suite: str,
+                  expected_revision: str, run_id: str, attempt: str,
+                  mode: str) -> dict[str, object]:
+    require(suite in GROUPS and mode in {"ci", "local"}, "INVALID_AUDIT_ARGUMENTS")
+    require(bool(re.fullmatch(r"[0-9a-f]{40}", expected_revision)), "INVALID_REVISION")
+    require(bool(run_id) and bool(attempt), "MISSING_RUN_IDENTITY")
+    count = GROUPS[suite]
+    require(len(records) == count, f"MISSING_OR_EXTRA_GROUPS suite={suite}")
+    require(all(type(row.get("group")) is int for row in records), "INVALID_GROUP")
+    require(sorted(row["group"] for row in records) == list(range(1, count + 1)),
+            "MISSING_DUPLICATE_OR_OUT_OF_RANGE_GROUP")
+    baseline = records[0]
+    inventory = baseline.get("inventory")
+    require(isinstance(inventory, list) and bool(inventory) and
+            all(isinstance(node, str) and node for node in inventory), "EMPTY_OR_INVALID_INVENTORY")
+    require(len(inventory) == len(set(inventory)), "DUPLICATE_INVENTORY")
+    for key in ("source_before", "dependencies"):
+        require(isinstance(baseline.get(key), str) and
+                bool(re.fullmatch(r"[0-9a-f]{64}", baseline[key])), "INVALID_FINGERPRINT")
+    union: list[str] = []
+    for row in records:
+        group = row["group"]
+        prefix = f"suite={suite} group={group} "
+        for key, expected in (
+            ("schema", "scaffold.cad-shard/1"), ("suite", suite), ("groups", count),
+            ("revision", expected_revision), ("run_id", run_id), ("attempt", attempt),
+            ("mode", mode), ("inventory", inventory),
+            ("source_before", baseline["source_before"]),
+            ("source_after", baseline["source_before"]),
+            ("dependencies", baseline["dependencies"]),
+        ):
+            require(row.get(key) == expected, prefix + f"MISMATCH field={key}")
+        require(row.get("collect_only") is False, prefix + "COLLECTION_IS_NOT_EXECUTION")
+        require(row.get("collection_errors") == [], prefix + "COLLECTION_ERROR")
+        require(type(row.get("exit_code")) is int and row["exit_code"] == 0,
+                prefix + "NONZERO_OR_INVALID_EXIT")
+        if mode == "ci":
+            require(row.get("clean_before") is True and row.get("clean_after") is True,
+                    prefix + "DIRTY_SOURCE")
+        assigned = row.get("assigned")
+        require(isinstance(assigned, list) and bool(assigned) and
+                all(isinstance(node, str) and node in inventory for node in assigned),
+                prefix + "EMPTY_OR_UNKNOWN_ASSIGNMENT")
+        require(len(assigned) == len(set(assigned)), prefix + "DUPLICATE_ASSIGNMENT")
+        events = row.get("events")
+        require(isinstance(events, list), prefix + "MISSING_EXECUTION")
+        actual = Counter()
+        for event in events:
+            require(isinstance(event, dict) and event.get("nodeid") in assigned and
+                    event.get("when") in {"setup", "call", "teardown"}, prefix + "UNASSIGNED_EVENT")
+            require(event.get("outcome") == "passed" and event.get("wasxfail") is False,
+                    prefix + f"FAILED_SKIPPED_OR_XFAIL node={event['nodeid']} phase={event['when']}")
+            actual[(event["nodeid"], event["when"])] += 1
+        expected_events = Counter((node, phase) for node in assigned
+                                  for phase in ("setup", "call", "teardown"))
+        require(actual == expected_events, prefix + "MISSING_OR_DUPLICATE_EXECUTION_PHASE")
+        union.extend(assigned)
+    require(Counter(union) == Counter(inventory), "ASSIGNED_UNION_NOT_EXACT_COLLECTED_INVENTORY")
+    return {"suite": suite, "groups": count, "collected": len(inventory), "executed": len(union)}
+
+
+def run(args: argparse.Namespace) -> int:
+    require(not os.environ.get("PYTEST_ADDOPTS"), "ENVIRONMENT_TEST_FILTER_FORBIDDEN")
+    require(args.suite != "smoke" or args.local, "SMOKE_IS_LOCAL_ONLY")
+    require(1 <= args.group <= GROUPS[args.suite], "INVALID_GROUP")
+    os.chdir(ROOT)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if not args.local:
+        require(os.environ.get("GITHUB_ACTIONS") == "true", "HOSTED_CONTEXT_REQUIRED")
+        require(revision == os.environ.get("GITHUB_SHA"), "CHECKOUT_SHA_MISMATCH")
+        require(bool(os.environ.get("GITHUB_RUN_ID")) and bool(os.environ.get("GITHUB_RUN_ATTEMPT")),
+                "HOSTED_RUN_IDENTITY_REQUIRED")
+    source_before, clean_before = source_state()
+    require(args.local or clean_before, "DIRTY_SOURCE_BEFORE_EXECUTION")
+    observer = ExecutionObserver()
+    output = args.output.resolve()
+    require(not output.exists(), "RECEIPT_OVERWRITE_FORBIDDEN")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    command = ["-c", "src/backend/pytest.ini", "-o", "addopts=", "-k", "", "-m", "",
+               "--maxfail=0", "-q", "--tb=short", "--splits", str(GROUPS[args.suite]),
+               "--group", str(args.group), "--splitting-algorithm", "least_duration",
+               "--durations-path", str(ROOT / "scratch/ci/cad_durations.json"),
+               "--junitxml", str(output.with_suffix(".xml")),
+               "--basetemp", str(output.parent / f"{args.suite}-{args.group}-temp"),
+               *SUITES[args.suite]]
+    if args.collect_only:
+        command.append("--collect-only")
+    dependencies = digest(sorted((dist.metadata["Name"].lower(), dist.version)
+                                 for dist in distributions() if dist.metadata["Name"]))
+    code = int(pytest.main(command, plugins=[observer]))
+    source_after, clean_after = source_state()
+    record = {
+        "schema": "scaffold.cad-shard/1", "suite": args.suite,
+        "group": args.group, "groups": GROUPS[args.suite], "revision": revision,
+        "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+        "mode": "local" if args.local else "ci", "source_before": source_before,
+        "source_after": source_after, "dependencies": dependencies,
+        "clean_before": clean_before, "clean_after": clean_after,
+        "inventory": observer.inventory, "assigned": observer.assigned,
+        "events": observer.events, "collection_errors": observer.collection_errors,
+        "exit_code": code, "collect_only": args.collect_only,
+    }
+    output.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    require(source_before == source_after, "SOURCE_CHANGED_DURING_EXECUTION")
+    require(args.local or clean_after, "DIRTY_SOURCE_AFTER_EXECUTION")
+    # Preserve pytest exit codes. Successful collection still cannot pass aggregation.
+    return code
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    execute = sub.add_parser("run")
+    execute.add_argument("--suite", choices=SUITES, required=True)
+    execute.add_argument("--group", type=int, required=True)
+    execute.add_argument("--output", type=Path, required=True)
+    execute.add_argument("--local", action="store_true")
+    execute.add_argument("--collect-only", action="store_true")
+    aggregate = sub.add_parser("audit")
+    aggregate.add_argument("--directory", type=Path, required=True)
+    aggregate.add_argument("--output", type=Path, required=True)
+    aggregate.add_argument("--local-smoke", action="store_true")
+    args = parser.parse_args()
+    if args.command == "run":
+        return run(args)
+    records = [json.loads(path.read_text(encoding="utf-8"))
+               for path in sorted(args.directory.rglob("*.json"))]
+    mode = "local" if args.local_smoke else "ci"
+    suites = ("smoke",) if args.local_smoke else ("cad", "api")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    require(args.local_smoke or revision == os.environ.get("GITHUB_SHA"), "AUDIT_SHA_MISMATCH")
+    require(all(isinstance(row, dict) and row.get("suite") in suites for row in records),
+            "UNEXPECTED_RECEIPT")
+    results = [audit_reports([row for row in records if row["suite"] == suite], suite=suite,
+                            expected_revision=revision,
+                            run_id=os.environ.get("GITHUB_RUN_ID", "local"),
+                            attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"), mode=mode)
+               for suite in suites]
+    require(len({(row["source_before"], row["dependencies"]) for row in records}) == 1,
+            "CROSS_SUITE_SOURCE_OR_DEPENDENCY_MISMATCH")
+    if not args.local_smoke:
+        expected_source, clean = source_state()
+        require(clean and records[0]["source_before"] == expected_source,
+                "AGGREGATOR_CHECKOUT_DIFFERS_FROM_TESTED_SOURCE")
+    output = args.output.resolve()
+    require(not output.exists(), "AUDIT_OVERWRITE_FORBIDDEN")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps({"scope": "LOCAL_ONLY" if args.local_smoke else "HOSTED_TESTS_NOT_DEPLOYED_LIVE",
+                                 "revision": revision, "results": results}, indent=2) + "\n",
+                      encoding="utf-8")
+    print(json.dumps(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

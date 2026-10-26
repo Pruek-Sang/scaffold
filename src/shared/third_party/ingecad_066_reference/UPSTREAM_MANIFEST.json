@@ -1,0 +1,216 @@
+{
+  "repository": "https://github.com/ingelibre/ingecad",
+  "tag": "v0.6.6",
+  "commit": "d2c69e7c5b34863c14f9a523fc26d8685ec09383",
+  "license": "GPL-3.0-or-later",
+  "runtime_integration": false,
+  "scope": "Selected 2D drafting and file-fidelity reference; not a runnable extraction",
+  "excluded": [
+    "installer",
+    "executables",
+    "converter binaries",
+    "network terrain plugins"
+  ],
+  "files": [
+    {
+      "path": "LICENSE",
+      "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+      "bytes": 35823,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "README.md",
+      "sha256": "d25b9be96e94f697394784d2f64bfea3bac2d4bc70502181a77a9371080b9110",
+      "bytes": 16114,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "8d61f98235aee09f970cb8efb28bd4e58f41de2dda7a416fd207639214d67ebc",
+      "bytes": 79,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/annotative.py",
+      "sha256": "8e4845756626c7d72270eda6a1399a324c51afd0d350d6d48ac23733a7f77534",
+      "bytes": 37177,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/units.py",
+      "sha256": "982fced0f4939f4e57c44abff0afa02d85fce76a983c0dde2d80cef07db3d72f",
+      "bytes": 18357,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/layouts.py",
+      "sha256": "3bedaeae640d127249f922449341ae25c60f0def5a6eaad84a40c322ba4a479f",
+      "bytes": 58750,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/leaders.py",
+      "sha256": "968dad82dd2c05de423e60f949a5f99a472c4d7d1f2a1aeacf67521773c4c8d3",
+      "bytes": 9704,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/dim_commands.py",
+      "sha256": "e31144c1bb7f798755a2625200ba710a60eb3ef85e0a4fe2535be0d81aa8d5bd",
+      "bytes": 21467,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/text_justify.py",
+      "sha256": "5cb0385c97e5c03819417cc005a2dbf3b41bedd73ff1d6d4c525db5e6208d1e6",
+      "bytes": 4408,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/mtext_format.py",
+      "sha256": "771962ab77d7b839fd1135312ee146b0624a0e470bca657ac36841ff3ad13896",
+      "bytes": 11171,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/styles.py",
+      "sha256": "4c3f65aa911dfb415957a5683410cb8d6fdb85f155dc9f33a5eca1755b1c210c",
+      "bytes": 15819,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/plotstyles.py",
+      "sha256": "5e5cc2fb2c0562e21c2add18acf8c01dfa138919a587a4ea2ba33016c7fbe982",
+      "bytes": 6258,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/xrefs.py",
+      "sha256": "00369463d05ab1eb5ecb92e55a55129e6074aa44e3c4b88db5606991c0bb567f",
+      "bytes": 22811,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "core/document.py",
+      "sha256": "89adf8d77156993a1f7026565c66ce221d9a0d254f221217c1cfa4fb89725d32",
+      "bytes": 10790,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "formats/pdf_out.py",
+      "sha256": "bedafa94f4fee23773a1e8ab7c8e4ff08ab4e79e0e39ba13148ae27aaabf228f",
+      "bytes": 12676,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "formats/dwg_bridge.py",
+      "sha256": "8a1d58aca2370b55cce97ee173a5060bb635f10422325ae9dbefc72205ba9fcb",
+      "bytes": 18482,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tools/dimension.py",
+      "sha256": "55329994cf0a44f80fecd2b020a1f8bb157b17174353fdc370ed5da71517a6ba",
+      "bytes": 43633,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tools/plot_window.py",
+      "sha256": "5cb046dd6a8ebe542043003857db7aec164d769982ae43498b01418f0bfa2f74",
+      "bytes": 2440,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_annotative.py",
+      "sha256": "0cdd779fd978e187d9213aa49ec11c5e696d3f90dd7a4660407c1414a3dbb96f",
+      "bytes": 8544,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_annotative_create.py",
+      "sha256": "25aa78d71d8f8b6ce349034159e0dc84dfecefe2371816acc9259d6e23fe53fa",
+      "bytes": 17588,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_dimension.py",
+      "sha256": "ab5695a09fef49c4420e99e103d9012967277febba73aa76442238e35769265c",
+      "bytes": 34581,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_dimension_display.py",
+      "sha256": "07e23dafd789e1fffff6c7f8fea1277f84ad25d97da4b85f6345ce47a80486ee",
+      "bytes": 14569,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_plot.py",
+      "sha256": "8613bddddc8c26bd83a48c1a0077d1bfbac18bcf3f1752f6bc1997964887ccd9",
+      "bytes": 8888,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_plotstyles.py",
+      "sha256": "15b43536df3a71fbf21ab299221b31696c38e7dab2041b687e936dbc5d9e0ec1",
+      "bytes": 4382,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_plot_window_and_dxfout.py",
+      "sha256": "4c34d7aed01c706a6d235f46ec681d65b5b1133e7a408af76a596a174b8468af",
+      "bytes": 6733,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_text_justify.py",
+      "sha256": "afcc5f7eff4f0977d4592898c33ea86cdd1fa486902f4091be8f17e38f56c9ca",
+      "bytes": 3875,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_units.py",
+      "sha256": "a962e965715a698c6065cf91d8671707d6fe58d3aa336c105780709853b9cc7d",
+      "bytes": 8774,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_xrefs.py",
+      "sha256": "35e00f16d4becc29adc745859594a08000691f0e8360080a5cec0dc4c18e8a99",
+      "bytes": 19956,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_mtext_format.py",
+      "sha256": "57169bbddcfe9d790f1f447598c353ed4962b47a802a1c11c59145e04368e656",
+      "bytes": 4866,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_mtext_spacing_roundtrip.py",
+      "sha256": "a18346d82eab70316f492f89fc56080e938ba809841a2bb2dba936b6411f3deb",
+      "bytes": 4857,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_dwg_bridge.py",
+      "sha256": "653ba75ee1ad2c3185ee1cec0eb1360ca44937fb9593598215d5a022d9acdd3d",
+      "bytes": 12416,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "tests/test_ezdxf_patches.py",
+      "sha256": "cf3cc185761a831c9d3082dc66c3d095c5bb1e8581e4826eced9bbf625a1b21b",
+      "bytes": 6490,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    },
+    {
+      "path": "AUTHORS",
+      "sha256": "335178078c6f40323e5541e2bfd0b727c75888c74eab09ab85089376d44f46a8",
+      "bytes": 1175,
+      "role": "REFERENCE_ONLY_NOT_RUNTIME"
+    }
+  ],
+  "file_count": 33,
+  "bytes": 503653
+}

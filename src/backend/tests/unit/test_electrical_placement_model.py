@@ -1,8 +1,101 @@
 from __future__ import annotations
 
 import uuid
+import math
+
+import pytest
 
 from app.services.electrical_placement_model import build_electrical_placement_model
+
+
+@pytest.mark.parametrize("kind", ("air_conditioner", "water_heater", "pump", "motor", "ev_charger"))
+def test_dedicated_inventory_is_source_placed_without_existing_anchor_collision(kind: str) -> None:
+    from copy import deepcopy
+
+    circuits = [{"circuit_id": "C-01", "type": "receptacle", "quantity": 3, "room_ids": ["room-a"]},
+                {"circuit_id": "C-02", "type": kind, "quantity": 1, "room_ids": ["room-a"],
+                 "source_ref": {"quantity": 1, "source_table": "bim.calc_results"}}]
+    rooms = [_room("room-a", x_m=0, width_m=3)]
+    before = deepcopy((circuits, rooms))
+    kwargs = {"design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000021"),
+              "rooms": rooms, "source_model_hash": "real-calculated-count"}
+    original = build_electrical_placement_model(**kwargs, circuits=circuits[:1])
+    model = build_electrical_placement_model(**kwargs, circuits=circuits)
+    dedicated = [row for row in model.placements if row.circuit_key == "C-02"]
+    assert len(dedicated) == 1, "Served circuit must have a real source placement, not export-only fallback"
+    assert [row for row in model.placements if row.circuit_key == "C-01"] == list(original.placements)
+    item = dedicated[0]
+    assert item.device_type == kind and item.source_status == "derived_preliminary"
+    assert 0 < item.x_m < 3 and 0 < item.y_m < 4
+    assert all(math.dist((item.x_m, item.y_m), (other.x_m, other.y_m)) >= .4 for other in original.placements)
+    assert item.properties["host_wall_status"] == item.properties["mounting_height_status"] == "needs_data"
+    assert item.properties["requires_engineer_signoff"] is True
+    assert model == build_electrical_placement_model(**kwargs, circuits=list(reversed(circuits)))
+    assert (circuits, rooms) == before
+
+
+@pytest.mark.parametrize("counts", [None, {}])
+def test_one_pump_serving_multiple_rooms_is_not_cloned_by_source_placement(counts) -> None:
+    model = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000022"),
+        circuits=[{"circuit_id": "C-P", "type": "pump", "quantity": 1,
+                   "room_ids": ["room-a", "room-b"], "source_ref": {"quantity": 1},
+                   "device_counts_by_room": counts}],
+        rooms=[_room("room-a", x_m=0, width_m=3), _room("room-b", x_m=4, width_m=3)],
+        source_model_hash="one-physical-pump",
+    )
+    assert len(model.placements) == 1 and model.placements[0].device_type == "pump"
+
+
+@pytest.mark.parametrize("quantity", [None, True, 0, -1, 1.5, "invalid", float("inf"), float("nan")])
+def test_dedicated_source_rejects_invalid_calculated_quantity(quantity) -> None:
+    with pytest.raises(ValueError, match="ELECTRICAL_PLACEMENT_QUANTITY_INVALID.*C-P"):
+        build_electrical_placement_model(
+            design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000022"),
+            circuits=[{"circuit_id": "C-P", "type": "pump", "quantity": quantity,
+                       "room_ids": ["room-a"]}],
+            rooms=[_room("room-a", x_m=0, width_m=3)], source_model_hash="source",
+        )
+
+
+@pytest.mark.parametrize("override,error", [
+    ({"source_ref": {"quantity": 6}}, "QUANTITY_MISMATCH"),
+    ({"device_counts_by_room": {"room-a": 2}}, "QUANTITY_MISMATCH"),
+    ({"device_counts_by_room": {"room-a": 1.9}}, "QUANTITY_INVALID"),
+    ({"device_counts_by_room": {"room-a": -1}}, "QUANTITY_INVALID"),
+    ({"device_counts_by_room": {"room-a": True}}, "QUANTITY_INVALID"),
+    ({"device_counts_by_room": {"": 1}}, "ROOM_ID_INVALID"),
+])
+def test_dedicated_source_rejects_conflicting_or_truncated_inventory(override, error) -> None:
+    circuit = {"circuit_id": "C-P", "type": "pump", "quantity": 1,
+               "room_ids": ["room-a"], **override}
+    with pytest.raises(ValueError, match=f"ELECTRICAL_PLACEMENT_{error}.*C-P"):
+        build_electrical_placement_model(
+            design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000022"),
+            circuits=[circuit], rooms=[_room("room-a", x_m=0, width_m=3)],
+            source_model_hash="source",
+        )
+
+
+def test_dedicated_source_reports_unplaceable_inventory_without_fake_coordinates() -> None:
+    common = {"design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000022"),
+              "source_model_hash": "source"}
+    missing = build_electrical_placement_model(
+        **common, circuits=[{"circuit_id": "C-P", "type": "pump", "quantity": 1,
+                             "room_ids": ["missing"]}], rooms=[],
+    )
+    assert missing.placements == ()
+    assert missing.issues == ("C-P:missing:ROOM_BOUNDARY_NEEDS_DATA",)
+    cramped = {"id": "tiny", "boundary_points": [
+        {"x_m": 0, "y_m": 0}, {"x_m": .1, "y_m": 0},
+        {"x_m": .1, "y_m": .1}, {"x_m": 0, "y_m": .1}]}
+    model = build_electrical_placement_model(
+        **common, circuits=[{"circuit_id": "C-P", "type": "pump", "quantity": 2,
+                             "room_ids": ["tiny"]}], rooms=[cramped],
+    )
+    assert len(model.placements) == 1
+    assert model.issues == ("C-P:tiny:PLACEMENT_CAPACITY_NEEDS_REVIEW",)
+    assert model.placements[0].properties["physical_clearance_status"] == "needs_data"
 
 
 def _room(room_id: str, *, x_m: float, width_m: float) -> dict[str, object]:
@@ -132,6 +225,40 @@ def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
     assert first.model_hash == rerun.model_hash
 
 
+def test_split_room_circuits_share_one_placement_inventory_without_overlap() -> None:
+    circuits = [
+        {"circuit_id": "C-01", "type": "lighting", "device_counts_by_room": {"room-a": 2}},
+        {"circuit_id": "C-02", "type": "lighting", "device_counts_by_room": {"room-a": 1}},
+    ]
+    common = {"design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000006"),
+              "rooms": [_room("room-a", x_m=0, width_m=3)], "source_model_hash": "source"}
+    model = build_electrical_placement_model(**common, circuits=circuits)
+    repeated = build_electrical_placement_model(**common, circuits=list(reversed(circuits)))
+    assert model.issues == ()
+    lights = [item for item in model.placements if item.device_type == "light"]
+    switches = [item for item in model.placements if item.device_type == "switch"]
+    assert len(lights) == 3 and len(switches) == 2
+    for index, item in enumerate(model.placements):
+        assert 0 < item.x_m < 3 and 0 < item.y_m < 4
+        for other in model.placements[index + 1:]:
+            assert math.dist((item.x_m, item.y_m), (other.x_m, other.y_m)) >= 0.4, (
+                item.label, other.label, "Preliminary source symbols must have distinct clear anchors",
+            )
+    assert model == repeated, "Circuit row order must not change source placement"
+    for switch in switches:
+        assert set(switch.properties["controlled_device_ids"]) == {
+            str(item.id) for item in lights if item.circuit_key == switch.circuit_key
+        }
+    assert {item.circuit_key: sum(light.circuit_key == item.circuit_key for light in lights)
+            for item in switches} == {"C-01": 2, "C-02": 1}
+    missing_key = build_electrical_placement_model(
+        **common, circuits=[{"type": "lighting", "device_counts_by_room": {"room-a": 20}}, *circuits],
+    )
+    assert missing_key.placements == model.placements
+    assert missing_key.model_hash == model.model_hash
+    assert missing_key.issues == ("PLACEABLE_CIRCUIT_MISSING_ID",)
+
+
 def test_placement_model_reports_missing_geometry_without_inventing_coordinates() -> (
     None
 ):
@@ -151,3 +278,49 @@ def test_placement_model_reports_missing_geometry_without_inventing_coordinates(
 
     assert model.placements == ()
     assert model.issues == ("C-L1:room-a:ROOM_BOUNDARY_NEEDS_DATA",)
+
+
+@pytest.mark.parametrize("circuit_type,prefix", [("lighting", "L"), ("receptacle", "R")])
+def test_human_device_codes_are_unique_and_preserve_source_identity(circuit_type, prefix) -> None:
+    run_id = uuid.UUID("10000000-0000-0000-0000-000000000004")
+    circuit = {"circuit_id": "C-01", "type": circuit_type,
+               "device_counts_by_room": {"room-b": 3, "room-a": 2}}
+    rooms = [_room("room-b", x_m=5, width_m=5), _room("room-a", x_m=0, width_m=4)]
+    first = build_electrical_placement_model(design_run_id=run_id, circuits=[circuit],
+                                            rooms=rooms, source_model_hash="source")
+    repeated = build_electrical_placement_model(
+        design_run_id=run_id, circuits=[{**circuit, "device_counts_by_room": {"room-a": 2, "room-b": 3}}],
+        rooms=list(reversed(rooms)), source_model_hash="source")
+    assert first == repeated, "Input row order must not change human codes or placement output"
+    assert len({item.label for item in first.placements}) == len(first.placements)
+    devices = [item for item in first.placements if item.device_type != "switch"]
+    assert [item.label for item in devices] == [f"{prefix}-C-01-{index}" for index in range(1, 6)]
+    assert [item.properties["device_index"] for item in devices] == [1, 2, 1, 2, 3]
+    for item in first.placements:
+        expected_id = uuid.uuid5(uuid.NAMESPACE_URL,
+            f"scaffold:{run_id}:C-01:{item.room_id}:{item.device_type}:{item.properties['device_index']}")
+        assert item.id == expected_id, "A presentation code change must not replace a source device"
+    if circuit_type == "lighting":
+        switches = [item for item in first.placements if item.device_type == "switch"]
+        assert [item.label for item in switches] == ["SW-C-01-1", "SW-C-01-2"]
+        for switch in switches:
+            assert set(switch.properties["controlled_device_ids"]) == {
+                str(item.id) for item in devices if item.room_id == switch.room_id}
+
+
+def test_human_codes_reserve_missing_room_inventory_and_keep_long_suffixes() -> None:
+    key = "C-LIGHTING-" + "LONG-SOURCE-" * 6
+    rooms = [_room("room-a", x_m=0, width_m=4), _room("room-b", x_m=5, width_m=5)]
+    circuit = {"circuit_id": key, "type": "lighting",
+               "device_counts_by_room": {"room-a": 2, "room-b": 2}}
+    common = {"design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000005"),
+              "circuits": [circuit], "source_model_hash": "source"}
+    full = build_electrical_placement_model(**common, rooms=rooms)
+    missing = build_electrical_placement_model(**common, rooms=[{"id": "room-a"}, rooms[1]])
+    assert {item.id: item.label for item in missing.placements} == {
+        item.id: item.label for item in full.placements if item.room_id == "room-b"}
+    assert len({item.label for item in full.placements}) == len(full.placements)
+    assert all(len(item.label) <= 50 for item in full.placements)
+    assert all(item.circuit_key == key for item in full.placements)
+    assert [item.label.rsplit("-", 1)[-1] for item in full.placements
+            if item.device_type == "light"] == ["1", "2", "3", "4"]

@@ -7,6 +7,12 @@
 
 ---
 
+Current repository maintenance receipt:
+[Primary sync and IngeTrazo 2D reference](src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md).
+The [third-party reference policy](src/docs/policies/THIRD_PARTY_2D_REFERENCE_POLICY.md)
+defines the pinned source, GPL attribution and metre/mm boundary. This reference
+snapshot is not a production dependency or Phase 28I acceptance proof.
+
 ## 🏗️ Architecture Overview
 
 ```

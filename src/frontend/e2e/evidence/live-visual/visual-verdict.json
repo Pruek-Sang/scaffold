@@ -1,0 +1,150 @@
+{
+  "verdict": "PASS",
+  "suite_run_id": "local-24640",
+  "timestamp": "2026-08-09T11:50:17.791Z",
+  "total_tests": 14,
+  "pass_count": 14,
+  "fail_count": 0,
+  "results": [
+    {
+      "pageName": "login",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 0,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/login-visual-desktop.png",
+      "runId": "visual-desktop-1786276114633",
+      "testScope": "login"
+    },
+    {
+      "pageName": "brief",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/brief-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "canvas",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/canvas-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-SLD-preview-0.0966",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-SLD-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-PIPE-LAYOUT-preview-0.1737",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-PIPE-LAYOUT-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-LOAD-SCHEDULE-preview",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-LOAD-SCHEDULE-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents",
+      "viewport": "visual-desktop",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-visual-desktop.png",
+      "runId": "visual-desktop-1786276115947",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "login",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 0,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/login-visual-mobile.png",
+      "runId": "visual-mobile-1786276167484",
+      "testScope": "login"
+    },
+    {
+      "pageName": "brief",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/brief-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "canvas",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/canvas-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-SLD-preview-0.0585",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-SLD-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-PIPE-LAYOUT-preview-0.1306",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-PIPE-LAYOUT-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents-LOAD-SCHEDULE-preview",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-LOAD-SCHEDULE-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    },
+    {
+      "pageName": "documents",
+      "viewport": "visual-mobile",
+      "passed": true,
+      "consoleErrors": 1,
+      "horizontalOverflow": false,
+      "screenshotPath": "screenshots/documents-visual-mobile.png",
+      "runId": "visual-mobile-1786276168807",
+      "testScope": "journey"
+    }
+  ]
+}

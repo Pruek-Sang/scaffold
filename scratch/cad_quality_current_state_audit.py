@@ -15,9 +15,12 @@ import re
 import sys
 import zipfile
 from collections import Counter
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_DNS, UUID, uuid5
+
+from ezdxf.lldxf.const import VSF_TURN_VIEWPORT_OFF
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,8 +117,19 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
     paper_text: list[dict[str, str]] = []
     dimensions: list[dict[str, Any]] = []
     viewports: list[dict[str, Any]] = []
+    title_scales: list[dict[str, Any]] = []
     xdata_total = 0
     xdata_by_layer: Counter[str] = Counter()
+
+    def plottable(entity: Any, inherited_layer: str | None = None) -> bool:
+        name = str(entity.dxf.layer)
+        if name == "0" and inherited_layer is not None:
+            name = inherited_layer
+        if (entity.dxf.get("invisible", 0) or name not in doc.layers
+                or entity.dxftype() == "ATTRIB" and entity.is_invisible):
+            return False
+        layer = doc.layers.get(name)
+        return not layer.is_off() and not layer.is_frozen() and bool(layer.dxf.get("plot", 1))
 
     for entity in doc.modelspace():
         dxftype = entity.dxftype()
@@ -166,6 +180,11 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
                     {"layout": layout_name, "layer": layer, "text": text}
                     for text in insert_attribute_text(entity)
                 )
+                if entity.dxf.name == "SCAFFOLD-TITLEBLOCK":
+                    title_scales.extend({"layout": layout_name, "handle": attribute.dxf.handle,
+                        "value": str(attribute.dxf.text),
+                        "plottable": plottable(entity) and plottable(attribute, layer)}
+                        for attribute in entity.attribs if attribute.dxf.tag == "SCALE")
             elif dxftype == "VIEWPORT":
                 paper_height = float(getattr(entity.dxf, "height", 0.0) or 0.0)
                 view_height = float(
@@ -174,6 +193,10 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
                 viewports.append(
                     {
                         "layout": layout_name,
+                        "handle": str(entity.dxf.handle),
+                        "id": int(entity.dxf.get("id", 0)),
+                        "status": int(entity.dxf.get("status", 0)),
+                        "flags": int(entity.dxf.get("flags", 0)),
                         "paper_height": paper_height,
                         "view_height": view_height,
                         "scale_ratio": (
@@ -234,6 +257,7 @@ def analyze_dxf_bytes(content: bytes, label: str, validator_layers: set[str]) ->
             counts.get("VIEWPORT", 0) for counts in layout_counts.values()
         ),
         "viewports": viewports,
+        "title_scales": title_scales,
         "scale_bar_related_entity_count": scale_bar_entities,
         "has_site_boundary_layer": any(layer.startswith("X-SITE") for layer in entity_layers),
         "has_roof_layer": any(layer.startswith("X-ROOF") or layer.startswith("A-ROOF") for layer in entity_layers),
@@ -509,6 +533,63 @@ def run_probe(validator_layers: set[str]) -> dict[str, Any]:
     return package
 
 
+def _viewport_scale_errors(floor: dict[str, Any], drawing: dict[str, Any] | None) -> list[str]:
+    """Validate every declared legacy view, retaining but excluding paper ID1."""
+    name = str(floor.get("dxf_file") or "<missing DXF>")
+    if drawing is None:
+        return [f"VIEWPORT_SOURCE:{name}: actual DXF readback missing"]
+    expected: dict[str, int] = {}
+    for source in [{"layout_name": "Layout1", **floor}, *floor.get("auxiliary_sheets", [])]:
+        if not isinstance(source, dict):
+            return [f"SCALE_MANIFEST:{name}: invalid sheet source"]
+        layout = str(source.get("layout_name") or "")
+        match = re.fullmatch(r"1:([1-9][0-9]*)", str(source.get("drawing_scale") or ""))
+        if not layout or match is None or layout in expected:
+            return [f"SCALE_MANIFEST:{name}/{layout}: missing, invalid or duplicate declared scale"]
+        expected[layout] = int(match[1])
+
+    active: dict[str, list[dict[str, Any]]] = {}
+    layouts: set[str] = set()
+    errors = []
+    for viewport in drawing.get("viewports", []):
+        if not isinstance(viewport, dict):
+            errors.append(f"VIEWPORT_ROLE:{name}: invalid readback")
+            continue
+        layout = str(viewport.get("layout") or "")
+        layouts.add(layout)
+        role, status, flags = (viewport.get(field) for field in ("id", "status", "flags"))
+        if not all(type(value) is int for value in (role, status, flags)) or role < 1:
+            errors.append(f"VIEWPORT_ROLE:{name}/{layout}: handle={viewport.get('handle')} id/status/flags invalid")
+            continue
+        if role > 1 and status > 0 and not flags & VSF_TURN_VIEWPORT_OFF:
+            active.setdefault(layout, []).append(viewport)
+    if layouts != set(expected):
+        errors.append(f"LAYOUT_SET:{name}: missing={sorted(set(expected)-layouts)} unexpected={sorted(layouts-set(expected))}")
+
+    for layout, scale in expected.items():
+        identity = f"{name}/{layout}"
+        views = active.get(layout, [])
+        if len(views) != 1:
+            errors.append(f"ACTIVE_COUNT:{identity}: expected1 observed{len(views)}")
+        else:
+            view = views[0]
+            paper_height, view_height = view.get("paper_height"), view.get("view_height")
+            if not all(isinstance(value, (int, float)) and isfinite(value) and value > 0
+                       for value in (paper_height, view_height)):
+                errors.append(f"SCALE_FINITE_POSITIVE:{identity}: handle={view.get('handle')} heights={paper_height},{view_height}")
+            else:
+                ratio = view_height / paper_height
+                if not isfinite(ratio) or abs(ratio-scale)/scale > 0.005:
+                    errors.append(f"SCALE_RATIO:{identity}: handle={view.get('handle')} expected={scale} observed={ratio}")
+            if f"scale=1:{scale}" not in view.get("xdata", []):
+                errors.append(f"SCALE_TAG:{identity}: handle={view.get('handle')} expected=1:{scale}")
+        labels = [label for label in drawing.get("title_scales", [])
+                  if label.get("layout") == layout and label.get("plottable") is True]
+        if len(labels) != 1 or labels[0].get("value", "").strip() != f"1:{scale}":
+            errors.append(f"SCALE_LABEL:{identity}: expected one plotted1:{scale}, observed={labels}")
+    return errors
+
+
 def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
     doc = "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md"
     generator_tests = read_text(ROOT / "src/backend/tests/test_generators.py")
@@ -560,48 +641,11 @@ def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
         except ValueError:
             return None
 
-    def viewport_scales_match(floor: dict[str, Any]) -> bool:
-        """Match every paperspace viewport to its manifest-owned sheet scale."""
-        primary_scale = floor_scale(floor)
-        if primary_scale is None:
-            return False
-        expected_scales = {"Layout1": primary_scale}
-        for sheet in floor.get("auxiliary_sheets", []):
-            if not isinstance(sheet, dict):
-                return False
-            layout_name = str(sheet.get("layout_name") or "")
-            drawing_scale = floor_scale(sheet)
-            if not layout_name or drawing_scale is None:
-                return False
-            expected_scales[layout_name] = drawing_scale
-
-        viewports = dxf_by_label.get(floor.get("dxf_file"), {}).get("viewports", [])
-        viewports_by_layout: dict[str, list[dict[str, Any]]] = {}
-        for viewport in viewports:
-            if not isinstance(viewport, dict):
-                return False
-            layout_name = str(viewport.get("layout") or "")
-            viewports_by_layout.setdefault(layout_name, []).append(viewport)
-        if set(viewports_by_layout) != set(expected_scales):
-            return False
-
-        for layout_name, expected_scale in expected_scales.items():
-            layout_viewports = viewports_by_layout.get(layout_name, [])
-            if len(layout_viewports) != 1:
-                return False
-            viewport = layout_viewports[0]
-            scale_ratio = viewport.get("scale_ratio")
-            if scale_ratio is None:
-                return False
-            if abs(float(scale_ratio) - expected_scale) / expected_scale > 0.005:
-                return False
-            if f"scale=1:{expected_scale}" not in viewport.get("xdata", []):
-                return False
-        return True
-
-    viewport_scale_ok = bool(manifest_floors) and all(
-        viewport_scales_match(floor) for floor in manifest_floors
-    )
+    viewport_errors = [error for floor in manifest_floors
+                       for error in _viewport_scale_errors(floor, dxf_by_label.get(floor.get("dxf_file")))]
+    if not manifest_floors:
+        viewport_errors.append("SCALE_MANIFEST: no floor sources")
+    viewport_scale_ok = not viewport_errors
     dimstyles_ok = bool(manifest_floors) and all(
         (scale := floor_scale(floor)) is not None
         and (
@@ -701,8 +745,8 @@ def make_matrix(probe: dict[str, Any]) -> list[dict[str, str]]:
         {
             "Requirement": "Scale viewport == label",
             "Doc row": f"{doc}:862",
-            "Code exists": "Yes locally: each Layout1 owns one paperspace viewport and a matching title-block scale.",
-            "Parser test exists": f"Reality probe computes view_height/paper_height and compares viewport XDATA: {viewport_scale_ok}.",
+            "Code exists": "Yes locally: each declared legacy layout owns one active model viewport and a plotted title scale; paper viewport roles stay inventoried.",
+            "Parser test exists": f"Reality probe checks active roles, finite physical ratio, source tag and plotted title scale: {viewport_scale_ok}; errors={viewport_errors}.",
             "Live/post-deploy proof exists": "Not yet executed against the deployed artifact.",
             "Status": "LOCAL_ONLY" if viewport_scale_ok else "FAIL_CONTRACT",
             "Fix owner": "Run the same parser on the live downloaded ZIP.",

@@ -24,6 +24,20 @@ function Get-Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Assert-OwnedOutputPath([string]$Path) {
+    $root = [System.IO.Path]::GetFullPath($script:OutputDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $target = [System.IO.Path]::GetFullPath($Path)
+    if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Native output path is outside the owned output directory: $target"
+    }
+    if (Test-Path -LiteralPath $target) {
+        $item = Get-Item -LiteralPath $target -Force
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "Native output cleanup refuses a reparse point: $target"
+        }
+    }
+}
+
 function Read-AutoCadLog([string]$Path) {
     $bytes = [System.IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
@@ -50,7 +64,104 @@ function Assert-CleanAudit([string]$LogPath, [string]$Stage) {
     return $text
 }
 
+function Get-NativeFontRegistryDigest {
+    $entries = @(foreach ($hive in @([Microsoft.Win32.Registry]::CurrentUser, [Microsoft.Win32.Registry]::LocalMachine)) {
+        $key = $hive.OpenSubKey('Software\Microsoft\Windows NT\CurrentVersion\Fonts')
+        if ($null -eq $key) { [ordered]@{hive=$hive.Name;missing=$true}; continue }
+        try {
+            foreach ($name in ($key.GetValueNames() | Sort-Object)) {
+                [ordered]@{hive=$hive.Name;name=$name;kind=[string]$key.GetValueKind($name);value=$key.GetValue($name)}
+            }
+        } finally { $key.Close() }
+    })
+    $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $entries -Depth 15 -Compress))
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($hasher.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $hasher.Dispose() }
+}
+
+function Invoke-WithNativeRegularFont([string]$ReceiptPath, [scriptblock]$Operation) {
+    Assert-OwnedOutputPath $ReceiptPath
+    if (Test-Path -LiteralPath $ReceiptPath) { throw 'Preserve earlier native font receipt' }
+    $font = Join-Path $env:WINDIR 'Fonts/arial.ttf'
+    if (-not (Test-Path -LiteralPath $font -PathType Leaf)) { throw 'NATIVE_FONT_REGULAR_FILE_MISSING' }
+    if (-not ('ScaffoldNativeFontSession' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ScaffoldNativeFontSession {
+    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, EntryPoint="AddFontResourceExW")]
+    public static extern int Add(string path, uint flags, IntPtr reserved);
+    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, EntryPoint="RemoveFontResourceExW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool Remove(string path, uint flags, IntPtr reserved);
+    [DllImport("user32.dll", SetLastError=true, EntryPoint="SendMessageTimeoutW")]
+    public static extern IntPtr Notify(IntPtr window, uint message, UIntPtr wParam,
+        IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+}
+'@
+    }
+    $mutex = [Threading.Mutex]::new($false, 'Local\SCAFFOLD.NativeRegularFontSession')
+    $locked = $false
+    try {
+        $locked = $mutex.WaitOne(300000)
+        if (-not $locked) { throw 'NATIVE_FONT_SESSION_BUSY' }
+        $before = Get-NativeFontRegistryDigest
+        $hash = Get-Sha256 $font
+        $added = 0
+        $removed = $false
+        $completed = $false
+        $notifications = [Collections.Generic.List[bool]]::new()
+        try {
+            # Registration alone does not make AutoCAD choose Regular; hold one
+            # existing session resource until the native child has exited.
+            $added = [ScaffoldNativeFontSession]::Add($font, 0, [IntPtr]::Zero)
+            if ($added -le 0) { throw 'NATIVE_FONT_REGULAR_RESOURCE_LOAD_FAILED' }
+            [UIntPtr]$result = [UIntPtr]::Zero
+            $notified = [ScaffoldNativeFontSession]::Notify([IntPtr]0xffff, 0x001d,
+                [UIntPtr]::Zero, [IntPtr]::Zero, 0x0002, 5000, [ref]$result) -ne [IntPtr]::Zero
+            $notifications.Add($notified)
+            if (-not $notified) { throw 'NATIVE_FONT_LOAD_NOTIFICATION_FAILED' }
+            & $Operation
+            $completed = $true
+        } finally {
+            if ($added -gt 0) {
+                $removed = [ScaffoldNativeFontSession]::Remove($font, 0, [IntPtr]::Zero)
+                [UIntPtr]$result = [UIntPtr]::Zero
+                $notifications.Add([ScaffoldNativeFontSession]::Notify([IntPtr]0xffff, 0x001d,
+                    [UIntPtr]::Zero, [IntPtr]::Zero, 0x0002, 5000, [ref]$result) -ne [IntPtr]::Zero)
+            }
+            $after = Get-NativeFontRegistryDigest
+            $unchanged = $before -eq $after -and $hash -eq (Get-Sha256 $font)
+            [ordered]@{schema='scaffold.native_font_session/1';font_path=$font;font_sha256=$hash;
+                user=[Security.Principal.WindowsIdentity]::GetCurrent().Name;
+                session_id=[Diagnostics.Process]::GetCurrentProcess().SessionId;
+                added=$added;removed_exact_added_resource=$removed;operation_completed=$completed;
+                font_file_and_registry_unchanged=$unchanged;registry_before_sha256=$before;
+                registry_after_sha256=$after;notifications=@($notifications.ToArray())} |
+                ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ReceiptPath -Encoding UTF8
+            if ($added -gt 0 -and -not $removed) { throw 'NATIVE_FONT_RESOURCE_RELEASE_FAILED' }
+            if (-not $unchanged) { throw 'NATIVE_FONT_FILE_OR_REGISTRY_DRIFT' }
+            if ($notifications.Contains($false)) { throw 'NATIVE_FONT_CHANGE_NOTIFICATION_FAILED' }
+        }
+    } finally {
+        if ($locked) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
 function Invoke-AutoCadScript(
+    [string]$DrawingPath,
+    [string]$ScriptPath,
+    [string]$LogPath,
+    [string]$ErrorPath
+) {
+    Invoke-WithNativeRegularFont -ReceiptPath "$LogPath.font-session.json" -Operation {
+        Invoke-AutoCadScriptProcess $DrawingPath $ScriptPath $LogPath $ErrorPath
+    }
+}
+
+function Invoke-AutoCadScriptProcess(
     [string]$DrawingPath,
     [string]$ScriptPath,
     [string]$LogPath,
@@ -100,10 +211,71 @@ function Invoke-AutoCadScript(
     }
 }
 
+function Get-NativeSavedPlotReadCommand {
+    return '(progn (setq scaffold_layoutdict (dictsearch (namedobjdict) "ACAD_LAYOUT")) (foreach scaffold_pair scaffold_layoutdict (if (and (= (car scaffold_pair) 3) (/= (cdr scaffold_pair) "Model")) (progn (setq scaffold_layout (cdr scaffold_pair)) (setq scaffold_settings (dictsearch (cdr (assoc -1 scaffold_layoutdict)) scaffold_layout)) (princ (strcat "\nSCAFFOLD_NATIVE_LAYOUT_PLOT=" scaffold_layout "|" (cdr (assoc 2 scaffold_settings)) "|" (cdr (assoc 4 scaffold_settings))))))) (princ "\nSCAFFOLD_NATIVE_SAVED_PLOTS_READ\n") (princ))'
+}
+
+function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
+    $result = @{}
+    foreach ($sheet in $Sheets) {
+        $format = 'A3'
+        if ($sheet.PSObject.Properties.Name -contains 'viewport_policy' -and $sheet.viewport_policy -and
+            $sheet.viewport_policy.PSObject.Properties.Name -contains 'paper_format') {
+            $format = [string]$sheet.viewport_policy.paper_format
+        }
+        if ($format -eq 'A2') {
+            if ($sheet.model_kind -ne 'power_plan' -or $sheet.power_annotation_mode -ne 'linked_overview' -or
+                $sheet.viewport_crop_mode -or $sheet.viewport_scale -ne '1:100' -or
+                $sheet.viewport_policy.preferred_scale -ne 100 -or
+                @($sheet.viewport_policy.allowed_scales).Count -ne 1 -or
+                $sheet.viewport_policy.allowed_scales[0] -ne 100) { throw 'Unapproved A2 native sheet contract' }
+            $media = 'ISO_full_bleed_A2_(594.00_x_420.00_MM)'
+        }
+        elseif ($format -eq 'A3') { $media = 'ISO_full_bleed_A3_(420.00_x_297.00_MM)' }
+        else { throw "Unsupported native paper format: $format" }
+        $name = [string]$sheet.sheet_id
+        if (-not $name -or $result.ContainsKey($name)) { throw 'Missing/duplicate native sheet contract' }
+        $result[$name] = $media
+    }
+    return $result
+}
+
+function Assert-NativeSavedPlotSettings([string]$Text, [string]$StageLabel, [string[]]$ExpectedLayoutNames = @(),
+    [hashtable]$ExpectedPlotMedia = @{}) {
+    if ($Text -notmatch '(?m)^SCAFFOLD_NATIVE_SAVED_PLOTS_READ\s*$') {
+        throw "$StageLabel missing native saved plot readback."
+    }
+    $rows = @([regex]::Matches($Text, '(?m)^SCAFFOLD_NATIVE_LAYOUT_PLOT=([^|\r\n]+)\|([^|\r\n]*)\|([^\r\n]*)'))
+    if (-not $rows.Count) { throw "$StageLabel contains no native paper layouts." }
+    $names = @()
+    foreach ($row in $rows) {
+        $name = $row.Groups[1].Value.Trim()
+        $device = $row.Groups[2].Value.Trim()
+        $media = $row.Groups[3].Value.Trim()
+        $expected = 'ISO_full_bleed_A3_(420.00_x_297.00_MM)'
+        if ($ExpectedPlotMedia.Count) {
+            if (-not $ExpectedPlotMedia.ContainsKey($name)) { throw "Unexpected native sheet: $name" }
+            $expected = $ExpectedPlotMedia[$name]
+        }
+        if ($device -ne 'AutoCAD PDF (High Quality Print).pc3' -or
+            $media -ne $expected) {
+            throw "CAD_NATIVE_SAVED_PLOT: $StageLabel/$name device=$device media=$media"
+        }
+        $names += $name
+    }
+    if (@($names | Select-Object -Unique).Count -ne $names.Count -or
+        ($ExpectedLayoutNames.Count -and ($names.Count -ne $ExpectedLayoutNames.Count -or
+            @(Compare-Object $names $ExpectedLayoutNames).Count)) -or
+        ($ExpectedPlotMedia.Count -and $names.Count -ne $ExpectedPlotMedia.Count)) {
+        throw "$StageLabel saved plot readback does not cover the exact layout inventory."
+    }
+}
+
 function Invoke-NativeDrawingRoundTrip(
     [string]$SourceDrawing,
     [string]$Prefix,
-    [string]$StageLabel
+    [string]$StageLabel,
+    [hashtable]$ExpectedPlotMedia = @{}
 ) {
     $dwgPath = Join-Path $script:OutputDir "$Prefix-native.dwg"
     $openScriptPath = Join-Path $script:OutputDir "$Prefix-open-save.scr"
@@ -140,6 +312,7 @@ function Invoke-NativeDrawingRoundTrip(
         "_.CMDDIA", "0",
         "_.AUDIT", "_Y",
         "_.QSAVE",
+        (Get-NativeSavedPlotReadCommand),
         "_.QUIT", "_Y"
     ) | Set-Content -LiteralPath $reopenScriptPath -Encoding ASCII
 
@@ -150,7 +323,8 @@ function Invoke-NativeDrawingRoundTrip(
     }
 
     Invoke-AutoCadScript $dwgPath $reopenScriptPath $reopenLogPath $reopenErrorPath
-    $null = Assert-CleanAudit $reopenLogPath "$StageLabel DWG reopen/AUDIT"
+    $reopenText = Assert-CleanAudit $reopenLogPath "$StageLabel DWG reopen/AUDIT"
+    Assert-NativeSavedPlotSettings -Text $reopenText -StageLabel $StageLabel -ExpectedPlotMedia $ExpectedPlotMedia
     $versionMatch = [regex]::Match($openText, "Version Number:\s*([^\r\n]+)")
     $engineMatch = [regex]::Match($openText, "AutoCAD Core Engine Console[^\r\n]*")
 
@@ -175,13 +349,31 @@ function Invoke-NativeDrawingRoundTrip(
 
 function Invoke-NativeDrawingPlot(
     [string]$SourceDrawing,
+    [string]$ExpectedDwgSha256,
     [string]$Prefix,
     [string[]]$LayoutNames,
-    [bool]$RenderLayoutImages
+    [bool]$RenderLayoutImages,
+    [string]$PublisherToolsDir = $PSScriptRoot,
+    [hashtable]$ExpectedPlotMedia = @{}
 ) {
+    if (-not $SourceDrawing.EndsWith('.dwg', [System.StringComparison]::OrdinalIgnoreCase) -or
+        $ExpectedDwgSha256 -notmatch '^[0-9a-f]{64}$') {
+        throw "$Prefix requires an audited DWG and its expected SHA-256 for plotting."
+    }
+    $plotInputSha = Get-Sha256 $SourceDrawing
+    $plotInputSize = (Get-Item -LiteralPath $SourceDrawing).Length
+    if ($plotInputSha -ne $ExpectedDwgSha256) {
+        throw "$Prefix render-input DWG differs from the reopened AUDIT proof."
+    }
+    Assert-NativeSavedPlotSettings -Text (Read-AutoCadLog (Join-Path $script:OutputDir "$Prefix-reopen.log")) `
+        -StageLabel $Prefix -ExpectedLayoutNames $LayoutNames -ExpectedPlotMedia $ExpectedPlotMedia
     $ExpectedLayoutCount = @($LayoutNames).Count
     if ($ExpectedLayoutCount -lt 1) {
         throw "$Prefix has no contracted paper-space layouts to plot."
+    }
+    if (@($LayoutNames | Select-Object -Unique).Count -ne $ExpectedLayoutCount -or
+        @($LayoutNames | Where-Object { $_ -notmatch '^[A-Z]-[0-9]{3}(?:-[A-Z0-9]+)?$' }).Count) {
+        throw "$Prefix requires unique canonical sheet IDs; refuse DSD injection."
     }
     $FirstLayoutName = [string]$LayoutNames[0]
 
@@ -195,16 +387,53 @@ function Invoke-NativeDrawingPlot(
         }
     }
 
-    $pdfCommandPath = $pdfPath.Replace("\", "/")
+    $dsdPath = Join-Path $script:OutputDir "$Prefix-publish.dsd"
+    $publishCsv = Join-Path $script:OutputDir "$Prefix-publish.csv"
+    $publisherAssembly = Join-Path $script:OutputDir "$Prefix-native-publisher.dll"
+    foreach ($ownedPath in @($dsdPath, $publishCsv, $publisherAssembly)) {
+        Assert-OwnedOutputPath $ownedPath
+        if (Test-Path -LiteralPath $ownedPath) { throw "Preserve prior native publish proof: $ownedPath" }
+    }
+    $entries = @('[DWF6Version]', 'Ver=1', '[DWF6MinorVersion]', 'MinorVer=1')
+    foreach ($layout in $LayoutNames) {
+        $entries += @("[DWF6Sheet:$layout]", "DWG=$SourceDrawing", "Layout=$layout", 'Setup=',
+                      "OriginalSheetPath=$SourceDrawing", 'Has Plot Port=0', 'Has3DDWF=0')
+    }
+    $entries += @('[Target]', 'Type=6', "DWF=$pdfPath", "OUT=$script:OutputDir", 'PWD=',
+        '[PdfOptions]', 'IncludeHyperlinks=FALSE', 'CreateBookmarks=TRUE', 'CaptureFontsInDrawing=TRUE',
+        'ConvertTextToGeometry=FALSE', 'VectorResolution=2400', 'RasterResolution=400',
+        '[SheetSet Properties]', 'NoOfCopies=1', 'PlotStampOn=FALSE', 'ViewFile=FALSE',
+        "LogFilePath=$publishCsv", 'IncludeLayer=TRUE', 'LineMerge=FALSE',
+        'PromptForDwfName=FALSE', 'PwdProtectPublishedDWF=FALSE', 'PromptForPwd=FALSE')
+    $entries | Set-Content -LiteralPath $dsdPath -Encoding ASCII
+    if (-not $PublisherToolsDir) { throw 'Require the bound native publisher source directory' }
+    & (Join-Path $PublisherToolsDir 'build_native_cad_publisher.ps1') -OutputAssembly $publisherAssembly `
+        -AutoCadDir (Split-Path $script:AccoreConsolePath -Parent) | Out-Null
+    # Core Console QUIT asks to discard changes; Y preserves the audited file bytes.
     @(
         "_.FILEDIA", "0",
         "_.CMDDIA", "0",
-        "_.-LAYOUT", "_Set", $FirstLayoutName,
-        "_.-EXPORT", "_PDF", "_All", $pdfCommandPath,
+        "_.BACKGROUNDPLOT", "0",
+        '(setq scaffold_trustedpaths (getvar "TRUSTEDPATHS"))',
+        "(setvar `"TRUSTEDPATHS`" (strcat scaffold_trustedpaths `";$($script:OutputDir.Replace('\', '/'))`"))",
+        "_.NETLOAD", $publisherAssembly.Replace("\", "/"),
+        '(setvar "TRUSTEDPATHS" scaffold_trustedpaths)',
+        '(progn (if (= (getvar "TRUSTEDPATHS") scaffold_trustedpaths) (princ "\nSCAFFOLD_NATIVE_TRUST_RESTORED") (princ "\nSCAFFOLD_NATIVE_TRUST_FAILED")) (princ))',
+        'SCAFFOLDPUBLISH', $dsdPath.Replace("\", "/"),
         "_.QUIT", "_Y"
     ) | Set-Content -LiteralPath $plotScriptPath -Encoding ASCII
 
     Invoke-AutoCadScript $SourceDrawing $plotScriptPath $plotLogPath $plotErrorPath
+    $plotText = Read-AutoCadLog $plotLogPath
+    if ($plotText -match '; error:|Unknown command|Invalid option|Exception' -or
+        $plotText -notmatch '(?m)^SCAFFOLD_NATIVE_PUBLISH_COMPLETED\s*$' -or
+        $plotText -notmatch '(?m)^SCAFFOLD_NATIVE_TRUST_RESTORED\s*$') {
+        throw "$Prefix native device override/publish did not complete cleanly."
+    }
+    if ((Get-Sha256 $SourceDrawing) -ne $plotInputSha -or
+        (Get-Item -LiteralPath $SourceDrawing).Length -ne $plotInputSize) {
+        throw "$Prefix render-input DWG changed during plotting."
+    }
     if (-not (Test-Path -LiteralPath $pdfPath) -or (Get-Item -LiteralPath $pdfPath).Length -le 1024) {
         throw "AutoCAD did not create a usable all-layout PDF for $Prefix."
     }
@@ -225,6 +454,7 @@ function Invoke-NativeDrawingPlot(
     $renderedImages = @()
     if ($RenderLayoutImages) {
         $renderDir = Join-Path $script:OutputDir "$Prefix-rendered-layouts"
+        Assert-OwnedOutputPath $renderDir
         if (Test-Path -LiteralPath $renderDir) {
             Remove-Item -LiteralPath $renderDir -Recurse -Force
         }
@@ -252,6 +482,9 @@ function Invoke-NativeDrawingPlot(
     }
 
     return [ordered]@{
+        plot_input = [System.IO.Path]::GetFileName($SourceDrawing)
+        plot_input_sha256 = $plotInputSha
+        plot_input_byte_size = $plotInputSize
         pdf_file = [System.IO.Path]::GetFileName($pdfPath)
         pdf_sha256 = Get-Sha256 $pdfPath
         pdf_byte_size = (Get-Item -LiteralPath $pdfPath).Length
@@ -260,6 +493,11 @@ function Invoke-NativeDrawingPlot(
         first_layout = $FirstLayoutName
         plot_log = [System.IO.Path]::GetFileName($plotLogPath)
         plot_log_sha256 = Get-Sha256 $plotLogPath
+        native_publish_method = 'PublishExecute'
+        native_plot_device = 'AutoCAD PDF (High Quality Print).pc3'
+        publish_plan = [System.IO.Path]::GetFileName($dsdPath)
+        publish_plan_sha256 = Get-Sha256 $dsdPath
+        publisher_assembly_sha256 = Get-Sha256 $publisherAssembly
         rendered_layout_images = $renderedImages
     }
 }
@@ -321,6 +559,7 @@ foreach ($requiredPackage in $requiredPackages) {
     $packageKey = [string]$requiredPackage.key
     $slug = $packageKey.ToLowerInvariant()
     $sourceDir = Join-Path $script:OutputDir "source-$slug"
+    Assert-OwnedOutputPath $sourceDir
     if (Test-Path -LiteralPath $sourceDir) {
         Remove-Item -LiteralPath $sourceDir -Recurse -Force
     }
@@ -515,19 +754,21 @@ foreach ($requiredPackage in $requiredPackages) {
 
         $disciplineName = [string]$disciplineEntry.discipline
         $disciplineSlug = (($relativeDxf -replace "\.dxf$", "") -replace "[^A-Za-z0-9]+", "-").ToLowerInvariant()
+        $expectedPlotMedia = Get-ExpectedNativePlotMedia @($disciplineEntry.sheets)
         $nativeProof = Invoke-NativeDrawingRoundTrip `
             -SourceDrawing $sourceDxf `
             -Prefix "$slug-$disciplineSlug" `
-            -StageLabel "$packageKey $disciplineName"
+            -StageLabel "$packageKey $disciplineName" -ExpectedPlotMedia $expectedPlotMedia
         $expectedLayoutCount = @($disciplineEntry.sheets).Count
         if ([int]$disciplineEntry.sheet_count -ne $expectedLayoutCount) {
             throw "$packageKey $relativeDxf sheet_count disagrees with its sheet contract."
         }
         $plotProof = Invoke-NativeDrawingPlot `
-            -SourceDrawing $sourceDxf `
+            -SourceDrawing (Join-Path $script:OutputDir $nativeProof.output_dwg) `
+            -ExpectedDwgSha256 $nativeProof.output_dwg_sha256 `
             -Prefix "$slug-$disciplineSlug" `
             -LayoutNames @($disciplineEntry.sheets | ForEach-Object { [string]$_.sheet_id }) `
-            -RenderLayoutImages $true
+            -RenderLayoutImages $true -ExpectedPlotMedia $expectedPlotMedia
         $disciplineProof = [ordered]@{
             discipline = $disciplineName
             dxf_file = $relativeDxf
@@ -546,6 +787,9 @@ foreach ($requiredPackage in $requiredPackages) {
             reopen_audit_errors_fixed = 0
             autocad_engine = $nativeProof.autocad_engine
             autocad_version = $nativeProof.autocad_version
+            native_plot_input = $plotProof.plot_input
+            native_plot_input_sha256 = $plotProof.plot_input_sha256
+            native_plot_input_byte_size = $plotProof.plot_input_byte_size
             native_plot_pdf = $plotProof.pdf_file
             native_plot_pdf_sha256 = $plotProof.pdf_sha256
             native_plot_pdf_byte_size = $plotProof.pdf_byte_size
@@ -569,6 +813,12 @@ foreach ($requiredPackage in $requiredPackages) {
             actual = "errors found 0 fixed 0; $($nativeProof.output_dwg_byte_size) DWG bytes"
         })
         $allAssertions.Add([ordered]@{
+            name = "native.$slug.$disciplineSlug.plot-reopened-dwg"
+            passed = $plotProof.plot_input_sha256 -eq $nativeProof.output_dwg_sha256
+            expected = $nativeProof.output_dwg_sha256
+            actual = $plotProof.plot_input_sha256
+        })
+        $allAssertions.Add([ordered]@{
             name = "native.$slug.$disciplineSlug.plot-all-contracted-layouts"
             passed = $true
             expected = $expectedLayoutCount
@@ -578,6 +828,9 @@ foreach ($requiredPackage in $requiredPackages) {
             source_dxf_sha256 = $disciplineProof.source_dxf_sha256
             output_dwg = $disciplineProof.output_dwg
             output_dwg_sha256 = $disciplineProof.output_dwg_sha256
+            native_plot_input = $disciplineProof.native_plot_input
+            native_plot_input_sha256 = $disciplineProof.native_plot_input_sha256
+            native_plot_input_byte_size = $disciplineProof.native_plot_input_byte_size
             open_audit_log = $disciplineProof.open_audit_log
             reopen_audit_log = $disciplineProof.reopen_audit_log
             native_plot_pdf = $disciplineProof.native_plot_pdf

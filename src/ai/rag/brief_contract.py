@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
 
 from src.ai.contracts.brief_state_contract import (
     apply_engineer_confirmation_decision,
@@ -439,7 +440,7 @@ def _derive_site_aliases(site: dict[str, Any]) -> dict[str, Any]:
 
     if width_m is None or depth_m is None:
         if land_sqw is not None:
-            area_m2 = land_sqw * 4.0
+            area_m2 = land_sqw * SQM_PER_SQWAH
             width_m = width_m or round((area_m2 * 2.0 / 3.0) ** 0.5, 2)
             depth_m = depth_m or round(area_m2 / width_m, 2)
             aliases["lot_dimension_status"] = "assumed_from_area"
@@ -566,6 +567,12 @@ def _calculate_setbacks(text: str, mapping: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _site_area_conflict(mapping: dict[str, Any]) -> dict[str, float] | None:
+    site = mapping.get("site", {})
+    return rectangular_area_conflict(_as_float(site.get("plot_width_m")),
+        _as_float(site.get("plot_depth_m")), _as_float(site.get("land_area_sqw")))
+
+
 def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     unresolved: list[str] = []
     site = mapping.get("site", {})
@@ -576,6 +583,8 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
         unresolved.append("plot_depth")
     if site.get("land_area_sqw") is None:
         unresolved.append("land_area_sqw")
+    if _site_area_conflict(mapping) is not None:
+        unresolved.append("site_area_consistency")
     if site.get("front_orientation") is None:
         unresolved.append("road_orientation")
     # north_direction is resolvable (Bug #2): ask only while orientation is known
@@ -616,6 +625,7 @@ def _follow_up_questions(unresolved: list[str]) -> list[str]:
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
+        "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
         "engineer_default_confirmation": "ค่า assumption งานโครงสร้าง สุขาภิบาล และแอร์ให้ engineer ยืนยันก่อน lock แบบใช่ไหมคะ",
@@ -718,6 +728,10 @@ def _compute_source_status(
     for unresolved_field in unresolved:
         if unresolved_field in unresolved_to_path:
             source_status[unresolved_to_path[unresolved_field]] = "needs_data"
+
+    if "site_area_consistency" in unresolved:
+        for key in ("land_area_sqw", "plot_width_m", "plot_depth_m"):
+            source_status[f"site.{key}"] = "needs_data"
 
     return source_status
 
