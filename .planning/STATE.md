@@ -1,5 +1,18 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Current Hosted / Native CAD Checkpoint - 2026-10-27
+
+Goal ACTIVE. See `src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md`.
+Hosted 864a96e: 1355 CAD PASS / 11 FAIL, four real API cases PASS. Required CI
+FAIL with 442 mypy errors and two formatting errors; cancelled jobs are not
+PASS. No production deploy. A2 wet-room source-based 1:25, P-201 measured
+text pitch and E-201-Z02 north-marker reservation have focused local tests;
+291 sanitary rail tests PASS. Previous native replay A8/E12/P10 plotted but
+independent audit FAIL: E-201-Z02 grid and independent wall axes, P-211 wall
+axes; P-201 clearance fixed and independently rechecked locally. Current
+north fix still needs native/hosted proof. Ref80, B1-B10, full CI/cloud/live
+OPEN; human edit and business engineering/price review DEFERRED, not PASS.
+
 ## Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27
 
 Goal ACTIVE;full original Ref80/exact-scale/value/bathroom B1-B10 retained.

@@ -224,11 +224,25 @@ function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
             $format = [string]$sheet.viewport_policy.paper_format
         }
         if ($format -eq 'A2') {
-            if ($sheet.model_kind -ne 'power_plan' -or $sheet.power_annotation_mode -ne 'linked_overview' -or
-                $sheet.viewport_crop_mode -or $sheet.viewport_scale -ne '1:100' -or
-                $sheet.viewport_policy.preferred_scale -ne 100 -or
-                @($sheet.viewport_policy.allowed_scales).Count -ne 1 -or
-                $sheet.viewport_policy.allowed_scales[0] -ne 100) { throw 'Unapproved A2 native sheet contract' }
+            $names = @($sheet.PSObject.Properties.Name)
+            $policyNames = @($sheet.viewport_policy.PSObject.Properties.Name)
+            $hasScalePolicy = ($policyNames -contains 'preferred_scale') -and ($policyNames -contains 'allowed_scales')
+            $power = $hasScalePolicy -and ($names -contains 'power_annotation_mode') -and
+                ($names -contains 'viewport_crop_mode') -and ($names -contains 'viewport_scale') -and
+                $sheet.model_kind -eq 'power_plan' -and $sheet.power_annotation_mode -eq 'linked_overview' -and
+                -not $sheet.viewport_crop_mode -and $sheet.viewport_scale -eq '1:100' -and
+                $sheet.viewport_policy.preferred_scale -eq 100 -and
+                @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 100
+            $wet = $hasScalePolicy -and ($names -contains 'viewport_crop_mode') -and
+                ($names -contains 'viewport_crop_source_id') -and ($names -contains 'viewport_crop_bounds_mm') -and
+                ($names -contains 'viewport_scale') -and ($policyNames -contains 'oversize_fallback') -and
+                $sheet.model_kind -eq 'wet_room_detail' -and $sheet.viewport_crop_mode -eq 'source_wet_room' -and
+                -not [string]::IsNullOrWhiteSpace([string]$sheet.viewport_crop_source_id) -and
+                $null -eq $sheet.viewport_crop_bounds_mm -and $sheet.viewport_scale -eq '1:25' -and
+                $sheet.viewport_policy.oversize_fallback -eq 'one_wet_room_per_detail' -and
+                $sheet.viewport_policy.preferred_scale -eq 25 -and
+                @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 25
+            if (-not ($power -or $wet)) { throw 'Unapproved A2 native sheet contract' }
             $media = 'ISO_full_bleed_A2_(594.00_x_420.00_MM)'
         }
         elseif ($format -eq 'A3') { $media = 'ISO_full_bleed_A3_(420.00_x_297.00_MM)' }

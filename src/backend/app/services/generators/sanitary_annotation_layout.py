@@ -449,6 +449,18 @@ def layout_sanitary_paper_callouts(
                 [a+b+gap for a, b, gap in zip(halves, halves[1:], gaps)])
             if positions is None:
                 return None
+        for index in range(len(items) - 2, -1, -1):
+            required = halves[index] + halves[index + 1] + gaps[index]
+            if positions[index + 1] - positions[index] >= required:
+                continue
+            candidate = math.nextafter(positions[index + 1] - required, -math.inf)
+            while positions[index + 1] - candidate < required:
+                candidate = math.nextafter(candidate, -math.inf)
+            if candidate - halves[index] < low:
+                return None
+            if fixed_text_bounds_mm and not any(start <= candidate <= end for start, end in domains[index]):
+                return None
+            positions[index] = candidate
         return {row.source_id: center for row, center in zip(items, positions, strict=True)}
 
     def horizontal_staircase_capacity(side: AnnotationSide) -> int:

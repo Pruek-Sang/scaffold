@@ -1681,14 +1681,22 @@ def _sanitary_contract(
             max(point[1] for point in points) - min(point[1] for point in points)
             + 2 * WET_ROOM_CONTEXT_MARGIN_MM,
         ))
-        for width in (260.0, 400.0):
-            candidate_policy = replace(wet_room_viewport_policy, drawing_zone_width_mm=width)
-            paper_sizes = sorted((
-                width - 2 * candidate_policy.annotation_rail_width_mm,
-                candidate_policy.drawing_zone_height_mm
-                - candidate_policy.bottom_annotation_band_height_mm
-                - candidate_policy.top_annotation_band_height_mm,
-            ))
+        larger_paper = replace(wet_room_viewport_policy, paper_format="A2")
+        larger_width, larger_height = cad_paper_size_mm(larger_paper)
+        larger_paper = replace(
+            larger_paper,
+            drawing_zone_width_mm=larger_width - 2 * SHEET_MARGIN_MM,
+            drawing_zone_height_mm=(larger_height - 2 * SHEET_MARGIN_MM
+                                    - larger_paper.information_band_height_mm
+                                    - larger_paper.annotation_rail_gutter_mm),
+        )
+        candidates = (
+            replace(wet_room_viewport_policy, drawing_zone_width_mm=260.0),
+            replace(wet_room_viewport_policy, drawing_zone_width_mm=400.0),
+            larger_paper,
+        )
+        for candidate_policy in candidates:
+            paper_sizes = sorted(usable_cad_viewport_size_mm(candidate_policy))
             if all(size * CAD_VIEWPORT_FIT_PADDING <= paper * 25
                    for size, paper in zip(crop_sizes, paper_sizes, strict=True)):
                 detail_policy = candidate_policy

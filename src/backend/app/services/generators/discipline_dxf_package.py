@@ -3714,6 +3714,15 @@ def _paper_annotation_text(layout: Any) -> tuple[Any, ...]:
     return tuple(texts)
 
 
+def _paper_north_marker_bounds(layout: Any) -> tuple[float, float, float, float] | None:
+    components = [entity for entity in layout if "WCS_NORTH" in _xdata_values(entity)]
+    if not components:
+        return None
+    bounds = [_entity_bounds((entity,)) for entity in components]
+    return (min(box[0] for box in bounds), min(box[1] for box in bounds),
+            max(box[2] for box in bounds), max(box[3] for box in bounds))
+
+
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
     """Project existing fixed ink once, before allocating any new paper labels."""
     device_plan = sheet.model_kind in {"lighting_rcp", "power_plan"}
@@ -3774,6 +3783,9 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
     # Paper dimensions, scale notes and title-block attributes already occupy
     # paper coordinates. Their cached numerical ink is as binding as model ink.
     text_boxes.extend(_entity_bounds((text,)) for text in _paper_annotation_text(layout))
+    north_bounds = _paper_north_marker_bounds(layout)
+    if north_bounds is not None:
+        text_boxes.append(north_bounds)
     return _CalloutRoutingInk(tuple(text_boxes), tuple(architecture), symbol_bounds,
                               symbol_circles, tuple(internal_leaders))
 
@@ -3950,6 +3962,9 @@ def _draw_rcp_room_paper_callout_attempt(
         # complete joint gate later adds real text, landings and all leaders.
         existing_paper_ink = [_entity_bounds((entity,)) for entity in layout
                               if entity.dxftype() in {"TEXT", "MTEXT"}]
+        north_bounds = _paper_north_marker_bounds(layout)
+        if north_bounds is not None:
+            existing_paper_ink.append(north_bounds)
         # Staggered labels use the reserved side band, not one shared gutter
         # column. Routing and measured label seals must permit the same band.
         routing_bounds = (view_bounds[0] - policy.annotation_rail_width_mm + 1.0,
@@ -4054,6 +4069,8 @@ def _draw_rcp_room_paper_callout_attempt(
 
     occupied_label_text = (list(fixed_ink.text) if local_banks else
                            [_entity_bounds((text,)) for text in _paper_annotation_text(layout)])
+    if not local_banks and (north_bounds := _paper_north_marker_bounds(layout)) is not None:
+        occupied_label_text.append(north_bounds)
 
     def relayout(costs: Mapping[str, Mapping[AnnotationSide, float]] | None) -> tuple[SanitaryPaperCalloutPlacement, ...]:
         return layout_sanitary_paper_callouts(
@@ -4485,6 +4502,14 @@ def _draw_sanitary_paper_callouts(
             )
         )
         callout_by_source_id[callout.source_id] = callout
+    font_name = layout.doc.styles.get("Standard").dxf.font
+    name_metrics = fonts.make_font(font_name, 3.0).measurements
+    reference_metrics = fonts.make_font(font_name, 2.5).measurements
+    # The reference line is moved after measurement to preserve its internal
+    # gap; reserve that complete plotted block before placing adjacent rows.
+    measured_pitch = (name_metrics.cap_height + name_metrics.descender_height
+                      + reference_metrics.cap_height + reference_metrics.descender_height
+                      + 0.5 + 2.0 + 0.1)
     placements = layout_sanitary_paper_callouts(
         source_callouts,
         viewport_bounds=(viewport_left, viewport_bottom, viewport_right, viewport_top),
@@ -4494,10 +4519,11 @@ def _draw_sanitary_paper_callouts(
         ),
         top_annotation_band_height_mm=top_annotation_band_height,
         bottom_annotation_band_height_mm=annotation_band_height,
+        label_step_mm=max(9.5, measured_pitch),
         measured_label_widths_mm={
             row.source_id: max(
-                fonts.make_font(layout.doc.styles.get("Standard").dxf.font, 3.0).text_width(row.display_name),
-                fonts.make_font(layout.doc.styles.get("Standard").dxf.font, 2.5).text_width(row.display_id),
+                fonts.make_font(font_name, 3.0).text_width(row.display_name),
+                fonts.make_font(font_name, 2.5).text_width(row.display_id),
             ) + 2.0
             for row in source_callouts
         },

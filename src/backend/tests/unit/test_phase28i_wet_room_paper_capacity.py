@@ -1,0 +1,199 @@
+"""Real hosted wet-room source must fit without cropping its measured truth."""
+from __future__ import annotations
+
+from dataclasses import asdict
+from collections import Counter
+from copy import deepcopy
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import subprocess
+import zipfile
+
+import ezdxf
+import pytest
+
+from app.services.generators.base import GeneratorInput
+from app.services.generators.cad_package_contract import (
+    build_cad_package_contract,
+    cad_paper_size_mm,
+    usable_cad_viewport_size_mm,
+)
+from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.cad_rendered_drafting_gate import (
+    _active_viewport, _bounds_overlap, _entity_bounds, _paper_callout_text_collisions,
+)
+from app.services.generators.cad_truth_gate import (
+    _verify_sheet_contracts, expected_sheet_paper_contract, verify_cad_package_truth,
+)
+from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.report_wet_room_export import verify_downloaded_wet_room_dimensions
+
+
+FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_hosted_wet_frame_20261027.zip"
+ACTUAL_A2_PACKAGE = FIXTURE.with_name("phase28i_wet_a2_truth_red_20261027.zip")
+
+
+def test_native_media_reader_accepts_actual_package_and_rejects_invalid_contracts():
+    root = Path(__file__).resolve().parents[4]
+    result = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(root / "scratch/test_phase28i_native_wet_media.ps1"),
+         "-PackageZip", str(ACTUAL_A2_PACKAGE)],
+        cwd=root, capture_output=True, text=True, check=True,
+    )
+    assert "actual wet A2, small A3, power A2 and 7 mutations PASS; NOT AutoCAD plot proof" in result.stdout
+
+
+def _actual_source():
+    archive_bytes = FIXTURE.read_bytes()
+    assert sha256(archive_bytes).hexdigest() == "1c8dd858810c3c14ed236b22dc6fa4803ee68e580b7bda4c0da70f62a8e3e7fa"
+    with zipfile.ZipFile(FIXTURE) as archive:
+        record = json.loads(archive.read("provenance.json"))
+        source_bytes = archive.read("source-input.json")
+        drawing = archive.read("actual-failed-frame.dxf")
+    assert record["scope"] == "ACTUAL_EXISTING_REGRESSION_FAILURE_NOT_API_NATIVE_OR_DEPLOYED_CLOUD"
+    assert sha256(source_bytes).hexdigest() == record["source_sha256"] == "bdb7153a74c8b965dbfe9c95269ee574b8a61838c243086e73e5d1c649d59231"
+    assert sha256(drawing).hexdigest() == record["dxf_sha256"] == "a19bcc8f9a6c75e1b8b63bc4f5c3091fde0802ad692bfea0e70c726a4e024de3"
+    return GeneratorInput.from_dict(json.loads(source_bytes))
+
+
+def test_actual_failed_wet_room_uses_true_scale_on_larger_paper_when_needed():
+    source = _actual_source()
+    before = json.dumps(asdict(source), sort_keys=True, default=str)
+    drawing_set = build_drawing_set_model(source)
+    payload = drawing_set.to_payload()
+    contract = build_cad_package_contract(drawing_set, orientation="north")
+    sanitary = next(file for file in contract.files if file.discipline == "sanitary")
+    details = [sheet for sheet in sanitary.sheets if sheet.model_kind == "wet_room_detail"]
+    assert [sheet.sheet_id for sheet in details] == ["P-701", "P-702", "P-703"]
+    first = details[0]
+    assert first.viewport_policy is not None
+    assert first.viewport_policy.paper_format == "A2", "Real owned dimensions overflow A3 at 1:25"
+    assert cad_paper_size_mm(first.viewport_policy) == (594., 420.)
+    assert first.scale == "1:25" and first.viewport_policy.allowed_scales == (25,)
+    assert first.viewport_crop_mode == "source_wet_room" and first.viewport_crop_bounds_mm is None
+    paper = usable_cad_viewport_size_mm(first.viewport_policy)
+    assert paper[0] > 308 and paper[1] > 170
+    assert [sheet.viewport_policy.paper_format for sheet in details[1:]] == ["A3", "A3"]
+    assert len(payload["composition"]["fixtures"]) == 9
+    assert all(sheet.viewport_crop_source_id for sheet in details)
+    assert before == json.dumps(asdict(source), sort_keys=True, default=str)
+
+
+@pytest.mark.asyncio
+async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_north(tmp_path: Path):
+    source = _actual_source()
+    before = json.dumps(asdict(source), sort_keys=True, default=str)
+    result = await DXFGenerator().generate(source)
+    (tmp_path / "package.zip").write_bytes(result.content)
+    truth = verify_cad_package_truth(result.content)
+    assert truth["verdict"] == "PASS", truth["errors"]
+    wet_records = verify_downloaded_wet_room_dimensions(result.content)
+    assert [row["sheet_id"] for row in wet_records] == ["P-701", "P-702", "P-703"]
+    assert all(row["actual_scale"] == 25 and not row["critical_failures"] for row in wet_records)
+    with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        sanitary = next(row for row in manifest["cad_package_contract"]["discipline_files"]
+                        if row["discipline"] == "sanitary")
+        sheets = {row["sheet_id"]: row for row in sanitary["sheets"]}
+        assert sheets["P-701"]["viewport_policy"]["paper_format"] == "A2"
+        document = ezdxf.read(io.StringIO(archive.read(sanitary["file_name"]).decode("utf-8")))
+        electrical = next(row for row in manifest["cad_package_contract"]["discipline_files"]
+                          if row["discipline"] == "electrical")
+        electrical_document = ezdxf.read(io.StringIO(archive.read(electrical["file_name"]).decode("utf-8")))
+    arrow_conflicts = []
+    for electrical_layout in electrical_document.layouts:
+        if electrical_layout.name == "Model":
+            continue
+        arrow = [entity for entity in electrical_layout if "WCS_NORTH" in markers(entity)]
+        labels = [entity for entity in electrical_layout if entity.dxftype() in {"TEXT", "MTEXT"}
+                  and data(entity).get("device_label_field")]
+        for label in labels:
+            for component in arrow:
+                if _bounds_overlap(_entity_bounds(label), _entity_bounds(component)):
+                    arrow_conflicts.append((electrical_layout.name, data(label).get("circuit_id"),
+                                            data(component).get("north_component")))
+    assert not arrow_conflicts, f"Electrical label obscures north marker: {arrow_conflicts}"
+    layout = document.layout("P-701")
+    collisions, examples = _paper_callout_text_collisions(document.layout("P-201"))
+    assert collisions == 0, f"P-201 paper callout clearance: {examples}"
+    assert layout.dxf.paper_size == "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
+    viewport = _active_viewport(layout)
+    assert viewport is not None and viewport.dxf.view_height / viewport.dxf.height == 25.
+    north = [entity for entity in layout
+             if "WCS_NORTH" in markers(entity) and data(entity).get("cad_sheet_id") == "P-701"]
+    assert Counter(data(entity).get("north_component") for entity in north) == {
+        "stem": 1, "head": 2, "label": 1,
+    }, "Owned paper-space north arrow must contain its stem, both heads and label"
+    assert all(data(entity).get("coordinate_frame") == "PAPER_SPACE" and
+               data(entity).get("north_vector") == "0,1" for entity in north)
+    stem, = [entity for entity in north if data(entity).get("north_component") == "stem"]
+    assert stem.dxf.end.x == stem.dxf.start.x and stem.dxf.end.y > stem.dxf.start.y
+    label, = [entity for entity in north if data(entity).get("north_component") == "label"]
+    assert label.dxf.text == "N"
+    assert before == json.dumps(asdict(source), sort_keys=True, default=str)
+
+
+def test_actual_a2_wet_package_passes_complete_source_truth():
+    content = ACTUAL_A2_PACKAGE.read_bytes()
+    assert sha256(content).hexdigest() == "901383e5ef4bf4be0a8a0e374535e89fea35413ea75da4c02df64a834b348143"
+    truth = verify_cad_package_truth(content)
+    assert truth["verdict"] == "PASS", truth["errors"]
+
+
+def test_actual_a2_wet_manifest_summary_uses_the_same_strict_paper_contract():
+    with zipfile.ZipFile(ACTUAL_A2_PACKAGE) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    sanitary = next(row for row in manifest["cad_package_contract"]["discipline_files"]
+                    if row["discipline"] == "sanitary")
+    sheet = next(row for row in sanitary["sheets"] if row["sheet_id"] == "P-701")
+    assert expected_sheet_paper_contract(sheet) == ((594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)")
+    changed = deepcopy(sheet)
+    changed["viewport_scale"] = "1:50"
+    assert expected_sheet_paper_contract(changed) is None
+
+
+@pytest.mark.parametrize("mutation", (
+    None, "wrong_media", "wrong_dimensions", "undeclared", "wrong_scope", "wrong_scale_policy",
+    "wrong_scale_label", "missing_source", "wrong_crop", "wrong_device",
+    "missing_crop_field", "wrong_fallback", "conflicting_scale_fields",
+))
+def test_actual_a2_wet_plot_contract_rejects_wrong_scope_or_physical_media(mutation):
+    with zipfile.ZipFile(ACTUAL_A2_PACKAGE) as archive:
+        contract = json.loads(archive.read("proofs/cad_package_contract.json"))
+        sanitary = deepcopy(next(row for row in contract["files"] if row["discipline"] == "sanitary"))
+        document = ezdxf.read(io.StringIO(archive.read(sanitary["file_name"]).decode("utf-8")))
+    sheet = next(row for row in sanitary["sheets"] if row["sheet_id"] == "P-701")
+    layout = document.layout("P-701")
+    if mutation == "wrong_media":
+        layout.dxf.paper_size = "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    elif mutation == "wrong_dimensions":
+        layout.dxf.paper_width = 420.
+    elif mutation == "undeclared":
+        sheet["viewport_policy"].pop("paper_format")
+    elif mutation == "wrong_scope":
+        sheet["model_kind"] = "panel_load_schedule"
+    elif mutation == "wrong_scale_policy":
+        sheet["viewport_policy"]["allowed_scales"] = [25, 50]
+    elif mutation == "wrong_scale_label":
+        sheet["scale"] = "1:50"
+    elif mutation == "missing_source":
+        sheet["viewport_crop_source_id"] = None
+    elif mutation == "wrong_crop":
+        sheet["viewport_crop_bounds_mm"] = [0., 0., 1000., 1000.]
+    elif mutation == "wrong_device":
+        layout.dxf.plot_configuration_file = "DWG To PDF.pc3"
+    elif mutation == "missing_crop_field":
+        sheet.pop("viewport_crop_bounds_mm")
+    elif mutation == "wrong_fallback":
+        sheet["viewport_policy"]["oversize_fallback"] = "fixture_coordination_zones"
+    elif mutation == "conflicting_scale_fields":
+        sheet["viewport_scale"] = "1:50"
+    checks, errors = [], []
+    _verify_sheet_contracts(document=document, file_name=sanitary["file_name"], discipline="sanitary",
+                            contract=sanitary, sheet_summaries=[], lineage={}, drawing_model_hash="",
+                            checks=checks, errors=errors)
+    result = next(row for row in checks if row["check"].endswith("P-701:plot_style_contract"))
+    assert result["pass"] is (mutation is None), result

@@ -829,14 +829,21 @@ def test_sanitary_joint_leaders_keep_names_and_avoid_shared_trunks_and_own_refer
                "bottom": ((40., 1.), (100., 2.), (160., 3.))}[side]
     rows = tuple(_PaperSanitaryCallout("fixture", f"fixture-{i}", f"L01-FD-{i+1:02d}",
         point, "floor_drain", "", "room-1", "derived_preliminary") for i, point in enumerate(anchors))
-    expected = layout_sanitary_paper_callouts(
-        tuple(SanitaryPaperCallout(r.source_id, r.display_id, r.fixture_type, r.anchor) for r in rows),
-        viewport_bounds=(0., 0., 200., 200.), rail_gutter_mm=7., vertical_rail_width_mm=46.,
-        top_annotation_band_height_mm=20., bottom_annotation_band_height_mm=40.)
     document = ezdxf.new()
     document.appids.new("SCAFFOLD")
     document.layers.new("P-ANNO", dxfattribs={"lineweight": 18})
     paper = document.layouts.new("P-201")
+    measured_heights = []
+    for text, height in (("Floor drain", 3.), ("L01-FD-01", 2.5)):
+        probe = paper.add_text(text, dxfattribs={"layer": "P-ANNO", "height": height})
+        bounds = bbox.extents((probe,), fast=False)
+        measured_heights.append(bounds.extmax.y - bounds.extmin.y)
+        paper.delete_entity(probe)
+    expected = layout_sanitary_paper_callouts(
+        tuple(SanitaryPaperCallout(r.source_id, r.display_id, r.fixture_type, r.anchor) for r in rows),
+        viewport_bounds=(0., 0., 200., 200.), rail_gutter_mm=7., vertical_rail_width_mm=46.,
+        top_annotation_band_height_mm=20., bottom_annotation_band_height_mm=40.,
+        label_step_mm=max(9.5, sum(measured_heights) + .5 + 2. + .1))
     viewport = paper.add_viewport(center=(100., 100.), size=(200., 200.),
         view_center_point=(100., 100.), view_height=200.)
     viewport.dxf.view_twist_angle = twist
@@ -1544,13 +1551,15 @@ def test_power_rail_choice_uses_clear_travel_cost_not_euclidean_nearness() -> No
 
 
 @pytest.mark.parametrize("rail", ("top", "bottom"))
-def test_power_rail_packing_preserves_nearer_clear_boundary(rail: str) -> None:
+@pytest.mark.parametrize("measured_width", (None, 21.671801741460147), ids=("installed-font", "hosted-witness"))
+def test_power_rail_packing_preserves_nearer_clear_boundary(rail: str, measured_width: float | None) -> None:
     from ezdxf.fonts import fonts
 
     ys = (90., 88.) if rail == "top" else (10., 12.)
     callouts = tuple(SanitaryPaperCallout(identity, "", "device", (30., y), "SW-C-01-3")
                      for identity, y in zip(("near", "later"), ys, strict=True))
-    width = fonts.make_font("Arial.ttf", 3.).text_width("SW-C-01-3") + 2.
+    width = (fonts.make_font("Arial.ttf", 3.).text_width("SW-C-01-3") + 2.
+             if measured_width is None else measured_width)
     options = dict(viewport_bounds=(0., 0., 100., 100.), rail_gutter_mm=5.,
                    vertical_rail_width_mm=45., top_annotation_band_height_mm=20.,
                    bottom_annotation_band_height_mm=32., measured_label_widths_mm={r.source_id: width for r in callouts},

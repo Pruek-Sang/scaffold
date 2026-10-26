@@ -38,18 +38,31 @@ class CadProofError(ValueError):
 
 
 def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float, float], str] | None:
-    """Reader-owned standard sizes; A2 is restricted to approved power overviews."""
+    """Reader-owned standard sizes for approved, source-bound A2 sheet scopes."""
     policy = sheet.get("viewport_policy")
     policy = policy if isinstance(policy, Mapping) else {}
     name = policy.get("paper_format", "A3")
     if name == "A3":
         return (420., 297.), "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
-    if (name == "A2" and sheet.get("model_kind") == "power_plan"
-            and sheet.get("power_annotation_mode") == "linked_overview"
-            and not sheet.get("viewport_crop_mode")
-            and policy.get("preferred_scale") == 100
-            and tuple(policy.get("allowed_scales") or ()) == (100,)):
-        return (594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
+    if name == "A2":
+        power_overview = (sheet.get("model_kind") == "power_plan"
+                          and sheet.get("power_annotation_mode") == "linked_overview"
+                          and not sheet.get("viewport_crop_mode")
+                          and policy.get("preferred_scale") == 100
+                          and tuple(policy.get("allowed_scales") or ()) == (100,))
+        scale_fields = [sheet[key] for key in ("scale", "viewport_scale") if key in sheet]
+        source_id = sheet.get("viewport_crop_source_id")
+        full_wet_room = (sheet.get("model_kind") == "wet_room_detail"
+                         and sheet.get("viewport_crop_mode") == "source_wet_room"
+                         and isinstance(source_id, str) and bool(source_id.strip())
+                         and "viewport_crop_bounds_mm" in sheet
+                         and sheet["viewport_crop_bounds_mm"] is None
+                         and policy.get("oversize_fallback") == "one_wet_room_per_detail"
+                         and policy.get("preferred_scale") == 25
+                         and tuple(policy.get("allowed_scales") or ()) == (25,)
+                         and bool(scale_fields) and all(value == "1:25" for value in scale_fields))
+        if power_overview or full_wet_room:
+            return (594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
     return None
 
 

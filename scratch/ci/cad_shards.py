@@ -29,6 +29,7 @@ SUITES = {
         *(UNIT + name for name in (
             "test_phase28i_fixed_paper_ink.py", "test_phase28i_rail_admission_actual.py",
             "test_phase28i_wet_dimension_context.py", "test_phase28i_native_owners.py",
+            "test_phase28i_wet_room_paper_capacity.py",
             "test_phase28i_site_equipment_fallback.py",
             "test_phase28i_annotation_contract_readback.py")), *SMOKE),
     "api": ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
@@ -41,7 +42,8 @@ SOURCE_PATHS = (
     "src/deploy", "Docker", ".github", "AGENTS.md", "pyproject.toml",
     "docker-compose.yml", "scratch/ci", "scratch/build_cad_rendered_drafting_evidence.py",
     "scratch/freeze_phase28i_test_sources.py", "scratch/post_test_oracles",
-    "scratch/cad_quality_current_state_audit.py",
+    "scratch/cad_quality_current_state_audit.py", "scratch/run_native_autocad_gate.ps1",
+    "scratch/test_phase28i_native_wet_media.ps1", "scratch/NativeCadPublisher.cs",
 )
 
 
