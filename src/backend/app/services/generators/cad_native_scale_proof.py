@@ -34,8 +34,8 @@ def _clip_linear_edge(
         low, high = max(low, min(enter, leave)), min(high, max(enter, leave))
         if low > high:
             return None
-    return tuple(a[i] + low * (b[i] - a[i]) for i in range(2)), tuple(
-        a[i] + high * (b[i] - a[i]) for i in range(2))
+    return ((a[0] + low * (b[0] - a[0]), a[1] + low * (b[1] - a[1])),
+            (a[0] + high * (b[0] - a[0]), a[1] + high * (b[1] - a[1])))
 
 
 def _native_wall_measurement(
@@ -145,7 +145,7 @@ def _native_wall_measurement(
         for a, b in edges:
             visible = ((a.x, a.y), (b.x, b.y))
             for _, crop, _ in clips:
-                visible = _clip_linear_edge(*visible, tuple(crop)) if visible is not None else None
+                visible = _clip_linear_edge(*visible, (crop.x0, crop.y0, crop.x1, crop.y1)) if visible is not None else None
             if visible is None:
                 continue
             (ax, ay), (bx, by) = visible
@@ -155,7 +155,7 @@ def _native_wall_measurement(
     measurements, matched_edges = [], []
     for handle, layer, a, b in expected:
         pattern = source_patterns[handle]
-        pattern_proof = None
+        pattern_proof: dict[str, Any] | None = None
         if pattern is not None:
             dash_match = match_native_dash_projection(a, b,
                 [(c, d) for native_layer, c, d in observed if native_layer == layer], pattern, tolerance,
@@ -174,9 +174,12 @@ def _native_wall_measurement(
                            for native_layer, c, d in observed if native_layer == layer]
             match = min(candidates, key=lambda row: row[0]) if candidates else None
             measured = math.dist(match[1], match[2]) if match else None
-            passed = match is not None and match[0] <= tolerance and abs(measured - math.dist(a, b)) <= tolerance
+            passed = match is not None and measured is not None and match[0] <= tolerance and abs(measured - math.dist(a, b)) <= tolerance
         length = math.dist(a, b)
         measurements.append({"source_handle": handle, "layer": layer, "expected_length_mm": length,
+                             "source_start_mm": list(a), "source_end_mm": list(b),
+                             "native_start_mm": list(match[1]) if match else None,
+                             "native_end_mm": list(match[2]) if match else None,
                              "measured_length_mm": measured, "endpoint_error_mm": match[0] if match else None,
                              "pass": passed, **({"line_pattern": pattern_proof} if pattern_proof is not None else {})})
         matched_edges.append((handle, layer, a, b, match))
@@ -323,6 +326,23 @@ def build_native_scale_report(
                     or identity.startswith(("A-20", "E-20", "P-20", "P-21", "P-70"))):
                 model = _native_wall_measurement(document, viewports[0], sheet, page,
                                                 source_bars, native_bars, denominator)
+                missing_axis = f"CAD_NATIVE_MODEL_INVENTORY: {identity}: insufficient independent wall axis constraints"
+                wall_measurements = model.get("measurements", [])
+                distinct_wall_edges = {
+                    tuple(sorted((tuple(row["source_start_mm"]), tuple(row["source_end_mm"]))))
+                    for row in wall_measurements
+                }
+                if (model["errors"] == [missing_axis] and sheet.get("viewport_crop_mode") == "source_plan_zone"
+                        and len(wall_measurements) >= 2 and len(distinct_wall_edges) == len(wall_measurements)
+                        and all(row["pass"] for row in wall_measurements)):
+                    from app.services.generators.cad_native_grid_proof import build_native_grid_axis_report
+
+                    grid = build_native_grid_axis_report(document, viewports[0], sheet, page,
+                                                         model["translation_only_mm"])
+                    model = {**model, "check": "native_model_wall_and_source_grid_projection",
+                             "wall_only_report": model, "source_grid_axis_proof": grid,
+                             "pass": grid["verdict"] == "PASS",
+                             "errors": [] if grid["verdict"] == "PASS" else [*model["errors"], *grid["errors"]]}
                 model_checks.append(model)
                 errors.extend(model["errors"])
                 for kind, applicable in (

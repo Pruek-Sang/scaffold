@@ -67,8 +67,8 @@ def check_stair_section_ink(document: Any, composition: dict[str, Any], *, toler
             errors.append("CAD_STAIR_SECTION: extra ink has unknown/multiple section or shaft owners")
     for section in sections:
         identity = str(section["section_id"])
-        start = tuple(float(section[f"start_{axis}_mm"]) for axis in ("x", "y"))
-        end = tuple(float(section[f"end_{axis}_mm"]) for axis in ("x", "y"))
+        start = (float(section["start_x_mm"]), float(section["start_y_mm"]))
+        end = (float(section["end_x_mm"]), float(section["end_y_mm"]))
         grounds = [e for e in entities if "SECTION_GROUND" in tags(e) and f"section_id={identity}" in tags(e)]
         if len(grounds) != 1 or grounds[0].dxftype() != "LINE" or not plotted(document, grounds[0]):
             errors.append(f"CAD_STAIR_SECTION: {identity}: missing/hidden editable section datum")
@@ -78,7 +78,9 @@ def check_stair_section_ink(document: Any, composition: dict[str, Any], *, toler
         for stair_id, source in sources.items():
             prefix = f"CAD_STAIR_SECTION: {identity} / {stair_id}"
             expected = expected_surface_cuts(source, start, end)
-            by_face = {face: [] for face in expected}
+            by_face: dict[str, list[tuple[tuple[float, ...], tuple[float, ...]]]] = {
+                face: [] for face in expected
+            }
             ink = [e for e in actual if f"section_id={identity}" in tags(e) and f"stair_id={stair_id}" in tags(e)]
             for entity in ink:
                 values = tags(entity)

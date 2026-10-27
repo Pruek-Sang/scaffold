@@ -166,6 +166,12 @@ metrology. P-211 has real horizontal and vertical grid axes, but they cannot be
 used as a scale proof until the full source-resolved dash-dot pattern, clipping,
 mutated axes and native PDF strokes have their own passing controls. The
 diagnostic is not a gate and does not waive the two existing wall-axis failures.
+Further local diagnostic `scratch/phase28i-center-pattern-diagnostic-20261027.log`
+found actual dash-dot strokes in both source axes but also coincident grid-bubble
+ink and viewport-edge partial dashes. A trustworthy extension must distinguish
+those strokes and test the original source phase and clipped endpoints; fitting
+or ignoring unexpected ink would not prove physical scale. No production scale
+gate has been changed as a result of this experiment.
 
 H1 acceptance:derive eligible frame extents from actual physical room/doors/
 windows/fixtures/dimensions,including fixed paper clearance and existing1.05
@@ -194,6 +200,20 @@ do not add tolerance,shift source anchors or silently accept a smaller gap.
 
 ## Other Independent REDs
 
+Required CI 40418588155 on 239c520 completed FAILURE; trigger-cd skipped.
+Document semantic job 121907296100: 56 FAIL / 1427 PASS / 7 SKIP in 654.60s.
+Full failed-job log: `scratch/phase28i-hosted-document-semantic-239c520.log`.
+Repeated actual CAD exports fail E-101 missing/ambiguous RCP detail coverage;
+PUMP-CALC refuses needs_data source, roof notes need continuation, PDF E3 still
+has A3-only test expectation, LOAD-SCHEDULE header test reads presentation
+metadata, and engineer/contractor ZIPs lack required exports after failed
+generation. These are separate hypotheses, NOT waived or assumed stale tests.
+Existing skipped tests do not satisfy the no-skip completion requirement.
+Backend/integration jobs cancelled are not PASS. Prior 1389 CAD and four API
+passes therefore do not prove the wider real export matrix. Reproduce CAD RCP
+coverage with exact semantic source after native axis proof; do not weaken the
+source-coverage assertion or count a representative canary as full acceptance.
+
 New exact-SHA hosted CAD canary run 40417036377, revision
 1377e7d8709ec8eb93b2b760af0b89b1fc136fdb: compact audit confirms 1,386/1,386
 CAD tests across 8 shards and 4/4 real isolated PostgreSQL API cases executed
@@ -216,6 +236,17 @@ golden assertions. This canary is not deployed live/cloud/native proof.
 - PR backend mypy:442 errors in50 files;139 arg-type,76 assignment,59 union-attr,
   50 attr-defined,39 var-annotated. Treat as actual CI RED,triage root causes
   and real possible defects;do not use broad ignore/exclusions or test masking.
+- Local mypy 2.3 full run reports 440 errors, not the CI mypy 2.4 count. In
+  `drawing_conventions.floor_plan_visual_bounds`, four local mypy errors occur
+  because the aggregate numeric validation does not narrow the optional tuple
+  entries before comparison/arithmetic. Split validation and typed narrowing
+  after the same finite/boolean checks; preserve source numbers and all invalid
+  input rejections. Verify existing stair/visual tests and exact focused mypy.
+- `stair_section_proof.check_stair_section_ink` has three mypy REDs: source
+  section endpoints are always two coordinates but a generator creates a
+  variadic tuple type; the face-to-segment dictionary needs its actual element
+  type. Spell out the same coordinates and types, retaining every geometry,
+  source-owner and plotted-ink assertion; rerun stair section controls.
 - PR backend/integration/document gates were cancelled after failed jobs;not
   PASS and not evidence that the whole test suite ran. Frontend tests,
   migrations/build/actionlint and live-regression jobs completed successfully;

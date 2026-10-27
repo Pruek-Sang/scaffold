@@ -27,6 +27,7 @@ EXTRA = (
     "scratch/test_phase28i_native_font_session.ps1",
     "scratch/NativeCadPublisher.cs", "scratch/test_phase28i_native_wet_media.ps1",
     "scratch/capture_phase28i_hosted_wet_regression.py",
+    "scratch/capture_native_crop_axis_fixture.py", "scratch/diagnose_native_center_pattern.py",
     "scratch/probe_current_cad_native.ps1", "scratch/inspect_current_cad_native.py",
     "scratch/inspect_panel_excel_physical_grid.py", "scratch/read_native_panel_registry.py",
     "scratch/import_ingetrazo_2d.ps1", "scratch/select_ingecad_v066_reference.py",

@@ -1,5 +1,19 @@
 # SCAFFOLD — Agent Constitution
 
+## Current Native Axis Closure / Wider Semantic CAD RED - 2026-10-27
+
+Goal ACTIVE. Read `src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md`.
+Local142tests PASS; fresh actual AutoCAD regression replay A8/E12/P10 and
+independent30-sheet drafting/scale/schedule/panel inspection PASS. Source-based
+grid metrology supplements, never waives, original real wall endpoint checks;
+wrong/missing/duplicate walls and mutated native PDF/source ink still FAIL.
+1186 source files/dependencies unchanged through local verification. Not cloud,
+API, full Ref80 or full Goal acceptance. Hosted239c520:1389CAD/4API PASS;
+overall golden204PASS/2missing-live-gateFAIL. RequiredCI40418588155 FAIL,
+semantic56FAIL1427PASS7SKIP includes E101 RCP detail coverage export failure.
+NEXT exact real semantic/API source RCA/RED, then generic coverage/paper fix;
+run new native metrology on hosted. No deploy; B1-B10/Ref80/full CI/live OPEN.
+
 ## Current Hosted / Native CAD Checkpoint - 2026-10-27
 
 Goal ACTIVE. Read `src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md`.

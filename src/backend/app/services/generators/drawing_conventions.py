@@ -10,7 +10,7 @@ import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 CONVENTION_VERSION = "SCAFFOLD-BIM-GEOMETRY-v1.0"
 
@@ -164,10 +164,11 @@ def floor_plan_visual_bounds(
         if floor_number not in (bottom, top):
             continue
         values = tuple(shaft.get(key) for key in ("x_mm", "y_mm", "width_mm", "length_mm"))
-        if (any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values)
-                or values[2] <= 0. or values[3] <= 0.):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
             raise ValueError("Invalid floor-plan stair reservation source")
-        sx, sy, width, length = values
+        sx, sy, width, length = cast(tuple[float, float, float, float], values)
+        if width <= 0. or length <= 0.:
+            raise ValueError("Invalid floor-plan stair reservation source")
         x0, y0, x1, y1 = min(x0, sx), min(y0, sy), max(x1, sx+width), max(y1, sy+length)
     return x0, y0, x1, y1
 

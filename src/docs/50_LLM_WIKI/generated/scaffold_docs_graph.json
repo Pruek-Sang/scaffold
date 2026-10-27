@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 434,
-  "edge_count": 5510,
+  "node_count": 435,
+  "edge_count": 5520,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -3672,7 +3672,7 @@
         "Other Independent REDs",
         "Acceptance And Follow-Up"
       ],
-      "bytes": 15594,
+      "bytes": 17898,
       "extension": ".md"
     },
     {
@@ -3992,6 +3992,24 @@
         "Unverified Items"
       ],
       "bytes": 7210,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "kind": "document",
+      "label": "Native Crop Axis Proof RCA",
+      "path": "src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md",
+      "group": "outputs",
+      "headings": [
+        "Native Crop Axis Proof RCA",
+        "Verified Local Result",
+        "Evidence",
+        "Owners And Cause",
+        "Source-Resolved Additional Proof",
+        "Red-First Acceptance",
+        "References"
+      ],
+      "bytes": 7344,
       "extension": ".md"
     },
     {
@@ -11195,6 +11213,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_missing_layout_consumer_review_20261012_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
       "relation": "contains"
     },
     {
@@ -22246,6 +22269,51 @@
       "source": "doc_src_docs_outputs_phase28i_missing_layout_consumer_review_20261012_md",
       "target": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
       "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_native_crop_axis_rca_20261027_md",
+      "target": "topic_failure",
+      "relation": "mentions"
     },
     {
       "source": "doc_src_docs_outputs_phase28i_native_crop_source_context_review_20261011_md",

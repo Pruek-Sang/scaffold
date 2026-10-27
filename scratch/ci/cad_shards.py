@@ -30,6 +30,8 @@ SUITES = {
             "test_phase28i_fixed_paper_ink.py", "test_phase28i_rail_admission_actual.py",
             "test_phase28i_wet_dimension_context.py", "test_phase28i_native_owners.py",
             "test_phase28i_wet_room_paper_capacity.py",
+            "test_phase28i_native_crop_axis.py", "test_phase28i_numeric_linetype.py",
+            "test_phase28i_native_overhead.py", "test_phase28i_stair_visual_frame.py",
             "test_phase28i_site_equipment_fallback.py",
             "test_phase28i_annotation_contract_readback.py")), *SMOKE),
     "api": ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"

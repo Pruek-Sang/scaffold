@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `434`
-- Edges: `5510`
+- Nodes: `435`
+- Edges: `5520`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -223,6 +223,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_MEASUREMENT_DOMAIN_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_MEASUREMENT_DOMAIN_REVIEW_PACKET_20261020.md): Phase28I Measurement And Electrical Source Domain Review
 - [src/docs/outputs/PHASE28I_MEASUREMENT_INK_RCA_20261020.md](../../outputs/PHASE28I_MEASUREMENT_INK_RCA_20261020.md): Phase28I Measurement Ink RCA / RED Before Repair
 - [src/docs/outputs/PHASE28I_MISSING_LAYOUT_CONSUMER_REVIEW_20261012.md](../../outputs/PHASE28I_MISSING_LAYOUT_CONSUMER_REVIEW_20261012.md): Phase 28I Missing Layout Consumer Review
+- [src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md](../../outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md): Native Crop Axis Proof RCA
 - [src/docs/outputs/PHASE28I_NATIVE_CROP_SOURCE_CONTEXT_REVIEW_20261011.md](../../outputs/PHASE28I_NATIVE_CROP_SOURCE_CONTEXT_REVIEW_20261011.md): Phase 28I Native Crop And Source Room Context Review
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md): Phase28I Native Dashed Geometry Metrology RCA
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md): Phase28I Native Dash Metrology - Self Review

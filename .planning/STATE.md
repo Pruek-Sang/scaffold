@@ -1,5 +1,17 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Current Native Axis Closure / Wider Semantic CAD RED - 2026-10-27
+
+Goal ACTIVE; see `src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md`.
+Actual local native A8/E12/P10 inspection30 PASS with source-grid two-axis proof
+and original wall checks retained. Local142tests PASS;1186 source/dependencies
+unchanged. Not API/cloud/full Ref80 acceptance. Hosted239c520 CAD1389/API4 PASS
+but canary overall FAIL (golden204PASS/2missing browser gates). Required CI
+40418588155 FAIL; semantic56FAIL1427PASS7SKIP includes real E101 coverage error.
+NEXT reproduce exact semantic API/DB source, RCA/RED, generic source coverage
+and larger-paper presentation fix, then full current-SHA CI/native/cloud/live.
+Full Ref80/B1-B10 and Goal remain OPEN; human edit/business review DEFERRED.
+
 ## Current Hosted / Native CAD Checkpoint - 2026-10-27
 
 Goal ACTIVE. See `src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md`.
