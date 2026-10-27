@@ -57,7 +57,7 @@ different/stale index, so it was not accepted as authoritative source evidence.
 | R2 | MUST | actual A1 full-floor DXF/native and strict media mutations | frozen native42 and actual API native41; physical paper/scale proofs | PASS | local scope only |
 | R3 | MUST | actual plotted inventory, retained bad ZIP, native labels | foreign/duplicate/missing device/room/name/source controls; native glyph checks | PASS | not full Ref80/all cases |
 | R4 | MUST | analytic circle and source-visible clipped dash intervals | actual native REDs, unchanged PDFs pass at.05mm; affected192PASS/source freeze1196 unchanged | PASS | local scope; R5 remains open |
-| R5 | MUST | exact-SHA hosted/full CI/Cloud/live | prior232fe46 CAD1498/API4PASS but overallFAIL; new changes not deployed | NEEDS_EVIDENCE | current-SHA hosted, full CI and deployed live |
+| R5 | MUST | exact-SHA hosted/full CI/Cloud/live | b0dcad2 hosted1596CADPASS/1FAIL, strict5API PASS, full requiredCI FAIL | FAIL | Linux frozen-package E201 font/glyph RCA; full CI/deployed live |
 
 ## Verification Log
 
@@ -108,3 +108,12 @@ Exact-SHA hosted/required CI/production deploy/Cloud/live remain OPEN, as do ful
 Ref80 and bathroom B1-B10. Business engineering/pricing correctness and human
 editing remain DEFERRED, not PASS. Overall packet NEEDS_EVIDENCE. No external
 reviewers called and no production deployment approved by this local packet.
+
+Hosted follow-up: run40496793456 onb0dcad2 completes8shards. Strict full auditor
+correctly rejects group2;1596CADPASS/1FAIL, independent strict5APIcases PASS.
+Failure is full-package fixture E201 power leader/glyph landing on Linux; RCP
+checks pass. Exact font/cache cause not yet proven. Actual isolated real-DejaVu
+font environment fails differently and is not an exact cloud reproduction.
+R5/overall packet now FAIL, not PASS or a waived NEEDS_EVIDENCE. A bounded
+cad-font manual job will capture actual host font/geometry/version evidence;
+diagnostic-only changes do not repair production or justify a deploy.

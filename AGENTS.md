@@ -1,5 +1,20 @@
 # SCAFFOLD — Agent Constitution
 
+## Hosted b0dcad2 CAD Font RED - 2026-10-27
+
+Goal ACTIVE. Read PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md. Real hosted
+run40496793456 onb0dcad2773ff898789ffccb3455e66f1827ea728:1596CADPASS/1FAIL
+across8shards, independent strict5real API cases PASS. Whole auditor correctly
+FAILs group2. New frozen full-package truth replay exposes E201 power leader
+glyph landing on Linux; same actual ZIP localWindows/native PASS. RCP-specific
+checks pass. Exact resolved-font/cache cause NOT yet proven; no gate/clearance
+waiver. Installed-DejaVu diagnostic produces different failures, not exact RED.
+NEXT run bounded hosted cad-font diagnostic, inspect real face/bounds/landing
+before any production fix, RED-first then all related local/native/hosted tests.
+RequiredCI40496791720 FAIL426mypy/46files; backend/integration/semantic cancelled,
+not PASS. Backend golden204PASS/2browser-wiringFAIL, CD skipped. No deploy.
+New diagnostic commit changes workflow/read-only helper/docs only, not engine.
+
 ## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
 
 Goal ACTIVE. Read `src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md`.

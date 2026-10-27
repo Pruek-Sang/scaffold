@@ -1,5 +1,15 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Hosted b0dcad2 Font/Glyph RED - 2026-10-27
+
+Goal ACTIVE. run40496793456:1596CADPASS/1FAIL, strict5APIcases PASS, whole
+auditor FAILgroup2. Actual frozen full-package truth E201 leader/glyph landing
+fails on Linux but localWindows/native passes; RCP checks pass. Exact cloud
+font/cache cause not yet captured. NEXT bounded cad-font hosted diagnostic and
+RCA before production changes; no weakening/skip. RequiredCI40496791720 FAIL
+426mypy/46files; backend/integration/semantic cancelled, CD skipped. Golden
+204PASS/2missing browser-gateFAIL. All original Goal criteria/deferments retained.
+
 ## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
 
 Goal ACTIVE; see `src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md`.

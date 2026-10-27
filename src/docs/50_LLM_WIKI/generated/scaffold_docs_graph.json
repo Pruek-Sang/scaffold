@@ -3,7 +3,7 @@
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 437,
-  "edge_count": 5554,
+  "edge_count": 5555,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2580,7 +2580,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6924,
+      "bytes": 7546,
       "extension": ".md"
     },
     {
@@ -5301,6 +5301,7 @@
       "group": "outputs",
       "headings": [
         "RCP Detail Coverage RCA",
+        "Hosted b0dcad2 Terminal RED",
         "Terminal Local Publish Checkpoint",
         "Analytic Native Follow-Up",
         "Actual API Native Overhead Crop RED",
@@ -5312,7 +5313,7 @@
         "Dependency Map",
         "Reproduction And Acceptance"
       ],
-      "bytes": 13456,
+      "bytes": 15274,
       "extension": ".md"
     },
     {
@@ -26031,6 +26032,11 @@
     {
       "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
       "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_observability",
       "relation": "mentions"
     },
     {

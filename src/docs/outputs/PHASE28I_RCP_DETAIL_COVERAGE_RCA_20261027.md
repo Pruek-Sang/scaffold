@@ -2,6 +2,35 @@
 
 Status: LOCAL_COVERAGE_AND_NATIVE_REPAIRED; hosted/full Goal OPEN.
 
+## Hosted b0dcad2 Terminal RED
+
+Exact SHA b0dcad2773ff898789ffccb3455e66f1827ea728, run40496793456:
+all1597CAD nodes assigned once across8shards; call outcomes1596PASS/1FAIL.
+The normal full auditor correctly rejects cad group2 NONZERO_OR_INVALID_EXIT.
+Independent strict API receipt audit proves5/5actual cases across4groups PASS,
+including previously missing semantic stair-owned source. Do not call the whole
+lane PASS. All receipts: `scratch/phase28i-hosted-b0dcad2-audit-20261027/`.
+
+The one CAD failure is the full truth replay of the unchanged Windows-generated
+package: RCP-specific checks pass but E201 power leader/glyph landing fails on
+Linux. Full job log `scratch/phase28i-b0dcad2-cad-shard2-job-20261027.log`.
+Confirmed Windows local PASS vs hosted Linux FAIL, not yet exact resolved-font
+RCA. Candidate owners: platform font resolution/fallback, text bbox metrics or
+cross-test font/cache state. Actual isolated installed-DejaVu configuration
+replay also produces typography failures, but NOT the identical cloud failure
+set; it must not be labeled an exact cloud reproduction or a core-logic mock.
+No production calculation/geometry/gate/assertion was relaxed to hide this.
+
+Add a bounded manual cad-font hosted diagnostic using actual fixed ZIP, actual
+reader, resolved font faces, glyph bounds and leader distances. Its unchanged
+truth FAIL must produce exit1 and a compact diagnostic JSON; keep stdout/stderr
+separate. Only after exact cloud metrics identify the cause may production be
+changed, with RED-first and original clearance/scale/native checks intact.
+
+Backend canary204PASS/2browser-wiringFAIL. Required CI40496791720 FAIL:426mypy
+errors/46files, backend/integration/semantic cancelled, CD skipped. Cancelled
+jobs are not evidence that previous56semantic failures were fixed. No deploy.
+
 ## Terminal Local Publish Checkpoint
 
 After the shared source-ink crop repair, affected native/source/corruption/
