@@ -1,5 +1,35 @@
 # SCAFFOLD — Agent Constitution
 
+## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
+
+Goal ACTIVE. Read `src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md`.
+Actual roomless stair lighting caused E101 room-only catalog export failure.
+Dense affected floors now use a linked overview and exact1:50 enlarged full-floor
+detail (smallest fitting standard A3/A2/A1/A0), no fabricated room ownership or
+device/value changes. Dedicated view-role layers prevent real WCS overprinting.
+Actual API Generate/download PASS; related773PASS with real isolated PostgreSQL.
+Retained bad ZIP and real missing/duplicate/foreign scope controls still FAIL.
+Fresh local AutoCAD A9/E18/P13/S2,42sheets generic inspection PASS; stricter RCP
+reader exposed cubic-length phase error at an exact linetype-cycle boundary.
+Analytic source-circle length/projection repairs it: SAME native32arc legs PASS
+at original.05mm tolerance. No fitted ink or weakened checks. Hosted API lane
+now includes actual semantic stair-owned source, beyond original four scenarios.
+Current changes still require exact-SHA hosted/full CI/live; no production deploy,
+full Ref80/B1-B10/Goal remain OPEN. Human edit/business correctness DEFERRED.
+
+Follow-up: final combined881PASS392.91s,1194inputs unchanged. Actual downloaded
+API/native41 (A9/E17/P13/S2) separately exposed P212 crop-in-dash-gap endpoint
+assumption. Real RED before shared dash reader repair; compare source-visible
+INK endpoints, retain true geometric/crop bounds and original.05mm tolerance.
+SAME API/native bytes now41genericPASS and32RCPcontrol/font/namePASS. Previous
+FAIL report retained; actual missing-stroke/wrong-source controls required.
+This shared-reader follow-up needs final targeted/current-SHA hosted checks.
+
+Final affected native/source/corruption/hash-seed/protocol192PASS273.78s;
+1196inputs unchanged through run (agent/state updated after). Local API/native
+41generic and32RCP PASS; full repository/full CI/cloud/live still OPEN. New and
+old native tests plus semantic API source included in eight-shard hosted lane.
+
 ## Current Native Axis Closure / Wider Semantic CAD RED - 2026-10-27
 
 Goal ACTIVE. Read `src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md`.

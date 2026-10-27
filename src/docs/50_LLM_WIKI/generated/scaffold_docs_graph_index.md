@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `435`
-- Edges: `5520`
+- Nodes: `437`
+- Edges: `5554`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -283,6 +283,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_RCP_CURVE_REPAIR_RCA_20261021.md](../../outputs/PHASE28I_RCP_CURVE_REPAIR_RCA_20261021.md): Phase28I Source-Contained RCP Control Curves RCA
 - [src/docs/outputs/PHASE28I_RCP_CURVE_REPAIR_REVIEW_20261021.md](../../outputs/PHASE28I_RCP_CURVE_REPAIR_REVIEW_20261021.md): Phase28I RCP Curve Repair - Self Review
 - [src/docs/outputs/PHASE28I_RCP_DENSITY_REVIEW_20261016.md](../../outputs/PHASE28I_RCP_DENSITY_REVIEW_20261016.md): Phase28I RCP Density And Linked Details Review
+- [src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md](../../outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md): RCP Detail Coverage RCA
 - [src/docs/outputs/PHASE28I_RCP_HOST_UNDERLAY_REVIEW_20261010.md](../../outputs/PHASE28I_RCP_HOST_UNDERLAY_REVIEW_20261010.md): Phase 28I RCP Host Underlay - 2026-10-10
 - [src/docs/outputs/PHASE28I_RCP_LAYOUT_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_RCP_LAYOUT_REVIEW_PACKET_20261004.md): Phase 28I RCP Layout Review Packet
 - [src/docs/outputs/PHASE28I_RCP_NATIVE_CI_RCA_20261021.md](../../outputs/PHASE28I_RCP_NATIVE_CI_RCA_20261021.md): Phase28I Native RCP CI Promotion RCA
@@ -362,6 +363,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md](../../outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md): Wet-Room Detail Dimensions RCA
 - [src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md): Phase28I CAD Calculation Wire-Minimum Review
 - [src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md](../../outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md): Repository Sync And IngeTrazo 2D Reference
+- [src/docs/outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md](../../outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md): RCP Source Coverage Review Packet
 - [src/docs/policies/AUTH_SESSION_POLICY.md](../../policies/AUTH_SESSION_POLICY.md): Auth Session Policy
 - [src/docs/policies/COOKIE_CORS_POLICY.md](../../policies/COOKIE_CORS_POLICY.md): Cookie & CORS Policy
 - [src/docs/policies/INGECAD_066_REFERENCE_POLICY.md](../../policies/INGECAD_066_REFERENCE_POLICY.md): IngeCAD 0.6.6 Reference Policy

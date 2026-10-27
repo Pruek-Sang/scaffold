@@ -784,7 +784,7 @@ def _electrical_contract(
             allow_annotation_outline_targets=True,
             local_source_annotation_banks=True,
         )
-        floor_bounds = _power_coordination_bounds(composition, floor, power_devices)
+        floor_bounds = _floor_device_coordination_bounds(composition, floor, power_devices)
         needs_power_zones = (floor_bounds is not None
                             and any(row.get("floor_number") == floor for row in power_devices)
                             and (floor in (1, 2) or not _bounds_fit_viewport_at_scale(
@@ -823,23 +823,32 @@ def _electrical_contract(
         # Worst-case full-name reservations: no dependence on UUID/routing order.
         if len(floor_rooms) + len(ceiling_devices) > 2 * int(rail_height // 11.0):
             details = []
-            for index, room in enumerate(sorted(floor_rooms, key=lambda row: (
-                    min((p[1] for p in _room_points(row)), default=0),
-                    min((p[0] for p in _room_points(row)), default=0), str(row.get("id")))), 1):
-                points = _room_points(room)
-                if not points or not room.get("id"):
-                    raise ValueError(f"E-1{floor:02d}: RCP detail requires actual room boundary/ID")
-                room_id = str(room["id"])
-                bounds = (min(p[0] for p in points)-400., min(p[1] for p in points)-400.,
-                          max(p[0] for p in points)+400., max(p[1] for p in points)+400.)
-                identity = f"E-1{floor:02d}-R{index:02d}"
+            if any(not row.get("room_id") for row in ceiling_devices):
+                identity = f"E-1{floor:02d}-D01"
                 details.append(_sheet(identity, identity,
-                    f"LIGHTING / RCP - LEVEL {floor} - {room.get('name', room_id)}",
-                    "lighting_rcp", ("rooms", "lights", "switches", "controls", "circuit_ids", "source_crop"),
-                    floor=floor, scale="1:50", viewport_policy=replace(rcp_policy,
-                        allowed_scales=(50,), allowed_twists_deg=(0,), oversize_fallback="fail_closed"),
-                    viewport_crop_mode="source_rcp_room", viewport_crop_source_id=room_id,
-                    viewport_crop_bounds_mm=bounds, rcp_annotation_mode="full_detail"))
+                    f"LIGHTING / RCP - LEVEL {floor} - FULL FLOOR DETAIL",
+                    "lighting_rcp", ("rooms", "stairs", "lights", "switches", "controls", "circuit_ids", "full_floor_source_scope"),
+                    floor=floor, scale="1:50", rcp_annotation_mode="full_detail",
+                    viewport_policy=_full_floor_rcp_detail_policy(composition, floor, ceiling_devices,
+                        len(floor_rooms), rcp_policy, building_rotation_deg)))
+            else:
+                for index, room in enumerate(sorted(floor_rooms, key=lambda row: (
+                        min((p[1] for p in _room_points(row)), default=0),
+                        min((p[0] for p in _room_points(row)), default=0), str(row.get("id")))), 1):
+                    points = _room_points(room)
+                    if not points or not room.get("id"):
+                        raise ValueError(f"E-1{floor:02d}: RCP detail requires actual room boundary/ID")
+                    room_id = str(room["id"])
+                    bounds = (min(p[0] for p in points)-400., min(p[1] for p in points)-400.,
+                              max(p[0] for p in points)+400., max(p[1] for p in points)+400.)
+                    identity = f"E-1{floor:02d}-R{index:02d}"
+                    details.append(_sheet(identity, identity,
+                        f"LIGHTING / RCP - LEVEL {floor} - {room.get('name', room_id)}",
+                        "lighting_rcp", ("rooms", "lights", "switches", "controls", "circuit_ids", "source_crop"),
+                        floor=floor, scale="1:50", viewport_policy=replace(rcp_policy,
+                            allowed_scales=(50,), allowed_twists_deg=(0,), oversize_fallback="fail_closed"),
+                        viewport_crop_mode="source_rcp_room", viewport_crop_source_id=room_id,
+                        viewport_crop_bounds_mm=bounds, rcp_annotation_mode="full_detail"))
             footer_height = 5 * (1 + math.ceil(len(details)/3))
             sheets[sheets.index(rcp)] = replace(rcp, drawing_title=rcp.drawing_title+" - OVERVIEW",
                 rcp_annotation_mode="linked_overview", rcp_detail_sheet_ids=tuple(row.sheet_id for row in details),
@@ -1098,11 +1107,11 @@ def _floor_room_bounds(
     )
 
 
-def _power_coordination_bounds(
+def _floor_device_coordination_bounds(
     composition: Mapping[str, Any], floor_number: int,
     devices: Sequence[Mapping[str, Any]],
 ) -> tuple[float, float, float, float] | None:
-    """Power views include actual roomless equipment, not only room extents."""
+    """Coordination views include actual roomless equipment, not only rooms."""
     room_bounds = _floor_room_bounds(composition, floor_number)
     points = [] if room_bounds is None else [(room_bounds[0], room_bounds[1]), (room_bounds[2], room_bounds[3])]
     for row in devices:
@@ -1120,12 +1129,33 @@ def _power_coordination_bounds(
             if not all(math.isfinite(value) for value in point):
                 raise ValueError("Nonfinite coordinate")
         except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("Power coordination extent requires finite source coordinates") from exc
+            raise ValueError("Floor device coordination extent requires finite source coordinates") from exc
         points.append(point)
     if not points:
         return None
     return (min(x for x, _ in points), min(y for _, y in points),
             max(x for x, _ in points), max(y for _, y in points))
+
+
+def _full_floor_rcp_detail_policy(
+    composition: Mapping[str, Any], floor: int, devices: Sequence[Mapping[str, Any]],
+    room_count: int, policy: CadViewportPolicy, rotation: float,
+) -> CadViewportPolicy:
+    source = _floor_device_coordination_bounds(composition, floor, devices)
+    if source is None:
+        raise ValueError("Full-floor RCP detail requires actual source geometry")
+    context = expand_plan_bounds_for_coordination_evidence(source)
+    for paper_format in ("A3", "A2", "A1", "A0"):
+        width, height = cad_paper_size_mm({"paper_format": paper_format})
+        candidate = replace(policy, paper_format=paper_format, preferred_scale=50, allowed_scales=(50,),
+            allowed_twists_deg=(0,), oversize_fallback="full_floor_rcp_detail",
+            drawing_zone_width_mm=width-2*SHEET_MARGIN_MM,
+            drawing_zone_height_mm=height-2*SHEET_MARGIN_MM-policy.information_band_height_mm-policy.annotation_rail_gutter_mm)
+        paper_height = usable_cad_viewport_size_mm(candidate)[1]-2*candidate.annotation_rail_gutter_mm
+        if (room_count+len(devices) <= 2*int(paper_height//11.)
+                and _bounds_fit_viewport_at_scale(context, candidate, 50, building_rotation_deg=rotation)):
+            return candidate
+    raise ValueError("Full-floor RCP detail needs additional source coordination regions beyond standard paper capacity")
 
 
 def _sanitary_floor_coordination_bounds(
@@ -1189,7 +1219,7 @@ def cad_paper_size_mm(policy: object | None) -> tuple[float, float]:
     """Only declared standard landscape formats may control plot dimensions."""
     name = (policy.get("paper_format", "A3") if isinstance(policy, Mapping)
             else getattr(policy, "paper_format", "A3"))
-    sizes = {"A3": (420., 297.), "A2": (594., 420.)}
+    sizes = {"A3": (420., 297.), "A2": (594., 420.), "A1": (841., 594.), "A0": (1189., 841.)}
     if name not in sizes:
         raise ValueError(f"Unsupported CAD paper format: {name!r}")
     return sizes[name]

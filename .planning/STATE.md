@@ -1,5 +1,27 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
+
+Goal ACTIVE; see `src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md`.
+Roomless stair-owned lighting now has full-floor exact1:50 detail on smallest
+fitting standard paper and independently isolated layers; no source reassignment.
+Actual API Generate/download PASS; related773PASS with real isolated PostgreSQL.
+Local native42genericPASS, stricter same-PDF32control-legPASS after analytic
+source-circle phase repair (real RED first, no tolerance change). Old bad ZIP
+still FAILs. New semantic API source added to hosted lane. Current-SHA hosted,
+full CI/live, Ref80 and B1-B10 remain OPEN; no production deploy/Goal completion.
+
+Combined881PASS392.91s,1194inputs unchanged before later separate source-ink
+crop repair. Actual API native41 firstFAIL on P212 crop inside legitimate dash
+gap; source-ink endpoints repaired with RED and unchanged.05mm tolerance.
+SAME API/native bytes now41genericPASS/32RCPcontrolPASS; preserve oldFAIL.
+Final affected regression and current-SHA hosted remain required.
+
+Final affected native/source/corruption/hash-seed/protocol192PASS273.78s;
+1196inputs unchanged through execution, then agent/state metadata updated.
+Actual API/native41generic/32RCP PASS. Full repository/full CI/cloud/live OPEN;
+scoped commit/push and expanded eight-shard hosted run next, no deploy.
+
 ## Current Native Axis Closure / Wider Semantic CAD RED - 2026-10-27
 
 Goal ACTIVE; see `src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md`.

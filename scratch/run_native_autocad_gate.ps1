@@ -223,7 +223,7 @@ function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
             $sheet.viewport_policy.PSObject.Properties.Name -contains 'paper_format') {
             $format = [string]$sheet.viewport_policy.paper_format
         }
-        if ($format -eq 'A2') {
+        if ($format -in @('A2', 'A1', 'A0')) {
             $names = @($sheet.PSObject.Properties.Name)
             $policyNames = @($sheet.viewport_policy.PSObject.Properties.Name)
             $hasScalePolicy = ($policyNames -contains 'preferred_scale') -and ($policyNames -contains 'allowed_scales')
@@ -242,8 +242,30 @@ function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
                 $sheet.viewport_policy.oversize_fallback -eq 'one_wet_room_per_detail' -and
                 $sheet.viewport_policy.preferred_scale -eq 25 -and
                 @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 25
-            if (-not ($power -or $wet)) { throw 'Unapproved A2 native sheet contract' }
-            $media = 'ISO_full_bleed_A2_(594.00_x_420.00_MM)'
+            $printedScaleNames = @(@('scale', 'display_scale', 'requested_scale') | Where-Object { $names -contains $_ })
+            $printedScalesValid = $printedScaleNames.Count -gt 0 -and
+                @($printedScaleNames | Where-Object { $sheet.$_ -ne '1:50' }).Count -eq 0
+            $rcp = $hasScalePolicy -and ($names -contains 'rcp_annotation_mode') -and
+                ($names -contains 'viewport_crop_mode') -and ($names -contains 'viewport_crop_source_id') -and
+                ($names -contains 'viewport_crop_bounds_mm') -and ($names -contains 'floor_number') -and
+                $printedScalesValid -and ($names -contains 'viewport_scale') -and
+                ($policyNames -contains 'oversize_fallback') -and $sheet.model_kind -eq 'lighting_rcp' -and
+                $sheet.rcp_annotation_mode -eq 'full_detail' -and $null -eq $sheet.viewport_crop_mode -and
+                $null -eq $sheet.viewport_crop_source_id -and $null -eq $sheet.viewport_crop_bounds_mm -and
+                ($sheet.floor_number -is [int] -or $sheet.floor_number -is [long]) -and
+                $sheet.floor_number -gt 0 -and
+                $sheet.viewport_scale -eq '1:50' -and
+                $sheet.viewport_policy.oversize_fallback -eq 'full_floor_rcp_detail' -and
+                $sheet.viewport_policy.preferred_scale -eq 50 -and
+                @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 50
+            if (-not ($rcp -or ($format -eq 'A2' -and ($power -or $wet)))) {
+                throw "Unapproved $format native sheet contract"
+            }
+            $media = switch ($format) {
+                'A2' { 'ISO_full_bleed_A2_(594.00_x_420.00_MM)' }
+                'A1' { 'ISO_full_bleed_A1_(841.00_x_594.00_MM)' }
+                'A0' { 'ISO_full_bleed_A0_(1189.00_x_841.00_MM)' }
+            }
         }
         elseif ($format -eq 'A3') { $media = 'ISO_full_bleed_A3_(420.00_x_297.00_MM)' }
         else { throw "Unsupported native paper format: $format" }

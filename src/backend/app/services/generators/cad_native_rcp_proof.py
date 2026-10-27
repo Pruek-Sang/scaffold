@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import io
 import json
 import math
-from typing import Any
+from typing import Any, cast
 
 import ezdxf
-from ezdxf.entities import DXFGraphic
+from ezdxf.entities import DXFGraphic, LWPolyline, MText
 from ezdxf.math import Bezier4P
-from ezdxf.path import make_path
 import networkx as nx
 import pymupdf
-from shapely.geometry import LineString, Point
 
 from app.services.generators.cad_native_line_pattern import (
     _aligned_source_intervals,
@@ -27,8 +25,49 @@ TOLERANCE_MM = 0.05
 POINTS_PER_MM = 72.0 / 25.4
 _EXPECTED_DASH_NODE = 0
 _NATIVE_STROKE_NODE = 1
-ArcLeg = tuple[DXFGraphic, int, LineString, tuple[float, float]]
 Stroke = tuple[int, str, list[tuple[float, float]]]
+
+
+@dataclass(frozen=True)
+class _CircularPaperArc:
+    """Analytic source circle; dash phase must not use cubic approximation length."""
+
+    center: tuple[float, float]
+    radius: float
+    start: float
+    sweep: float
+
+    def __post_init__(self) -> None:
+        if (not all(math.isfinite(value) for value in (*self.center, self.radius, self.start, self.sweep))
+                or self.radius <= 0 or not 0 < self.sweep <= math.tau):
+            raise ValueError('NATIVE_RCP_INVALID_SOURCE_CIRCULAR_ARC')
+
+    @property
+    def length(self) -> float:
+        return self.radius * self.sweep
+
+    def _endpoint(self, delta: float) -> tuple[float, float]:
+        angle = self.start + delta
+        return (self.center[0] + self.radius * math.cos(angle),
+                self.center[1] + self.radius * math.sin(angle))
+
+    def _angle(self, point: tuple[float, float]) -> float:
+        return (math.atan2(point[1] - self.center[1], point[0] - self.center[0]) - self.start) % math.tau
+
+    def distance(self, point: tuple[float, float]) -> float:
+        if self._angle(point) <= self.sweep:
+            return abs(math.dist(point, self.center) - self.radius)
+        return min(math.dist(point, self._endpoint(0.)), math.dist(point, self._endpoint(self.sweep)))
+
+    def project(self, point: tuple[float, float]) -> float:
+        delta = self._angle(point)
+        if delta <= self.sweep:
+            return delta * self.radius
+        return (0. if math.dist(point, self._endpoint(0.)) <= math.dist(point, self._endpoint(self.sweep))
+                else self.length)
+
+
+ArcLeg = tuple[DXFGraphic, int, _CircularPaperArc, tuple[float, float]]
 
 
 def _data(entity: DXFGraphic) -> dict[str, str]:
@@ -61,9 +100,9 @@ def assign_native_arc_strokes(
     projections: dict[tuple[int, int], tuple[float, float]] = {}
     for stroke_id, (_draw_index, layer, stroke) in enumerate(strokes):
         for leg, (control, _leg_index, expected, _pattern) in enumerate(legs):
-            if control.dxf.layer != layer or any(expected.distance(Point(point)) > TOLERANCE_MM for point in stroke):
+            if control.dxf.layer != layer or any(expected.distance(point) > TOLERANCE_MM for point in stroke):
                 continue
-            a, b = sorted((expected.project(Point(stroke[0])), expected.project(Point(stroke[-1]))))
+            a, b = sorted((expected.project(stroke[0]), expected.project(stroke[-1])))
             projections[stroke_id, leg] = a, b
             for key, (lo, hi) in fragments.items():
                 if key[1] == leg and max(abs(a-lo), abs(b-hi), abs((b-a)-(hi-lo))) <= TOLERANCE_MM:
@@ -84,7 +123,7 @@ def assign_native_arc_strokes(
 
 
 def _text(entity: DXFGraphic) -> str:
-    return entity.plain_text() if entity.dxftype() == 'MTEXT' else str(entity.dxf.text)
+    return cast(str, entity.plain_text()) if isinstance(entity, MText) else str(entity.dxf.text)
 
 
 def _font_and_glyphs(
@@ -230,7 +269,7 @@ def build_native_rcp_report(
                 raise ValueError(f'NATIVE_RCP_SOURCE_CONTROLS_EMPTY: {identity}')
             legs: list[ArcLeg] = []
             for control in controls:
-                if control.dxftype() != 'LWPOLYLINE' or not control.has_arc or control.closed:
+                if not isinstance(control, LWPolyline) or not control.has_arc or control.closed:
                     raise ValueError(f'NATIVE_RCP_SOURCE_CONTROL_NOT_OPEN_CURVE: {identity}/{control.dxf.handle}')
                 pattern = resolve_simple_paper_dash_pattern(document, control, denominator)
                 if pattern is None:
@@ -238,8 +277,12 @@ def build_native_rcp_report(
                 for leg_index, arc in enumerate(control.virtual_entities()):
                     if arc.dxftype() != 'ARC':
                         raise ValueError(f'NATIVE_RCP_SOURCE_CONTROL_STRAIGHT_LEG: {identity}/{control.dxf.handle}')
-                    points = [paper(point) for point in make_path(arc).flattening(.01)]
-                    legs.append((control, leg_index, LineString(points), pattern))
+                    expected = _CircularPaperArc(
+                        paper(arc.dxf.center), float(arc.dxf.radius) / denominator,
+                        math.radians(float(arc.dxf.start_angle)) + theta,
+                        math.radians((float(arc.dxf.end_angle) - float(arc.dxf.start_angle)) % 360),
+                    )
+                    legs.append((control, leg_index, expected, pattern))
             strokes: list[Stroke] = []
             layers = {control.dxf.layer for control in controls}
             for draw_index, draw in enumerate(draws):
@@ -289,9 +332,9 @@ def build_native_rcp_report(
                     if not rejected:
                         errors.append({'sheet_id': identity, 'code': 'NATIVE_ARC_READER_SENSITIVITY', 'corruption': name})
     # Receipts must compare exactly after transport through JSON (including tuples).
-    return json.loads(json.dumps({
+    return cast(dict[str, Any], json.loads(json.dumps({
         'schema': 'scaffold.native_rcp_proof/1', 'tolerance_paper_mm': TOLERANCE_MM,
         'sheet_count': len(sheets), 'applicable_sheet_count': len(font_records),
         'records': records, 'sensitivity_controls': sensitivity, 'font_records': font_records,
         'errors': errors, 'verdict': 'FAIL' if errors else 'PASS',
-    }, allow_nan=False))
+    }, allow_nan=False)))

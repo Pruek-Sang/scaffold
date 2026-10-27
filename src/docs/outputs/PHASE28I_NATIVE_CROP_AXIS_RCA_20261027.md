@@ -1,6 +1,12 @@
 # Native Crop Axis Proof RCA
 
-Status: LOCAL_METROLOGY_VERIFIED; exact-SHA hosted/live and full Goal remain OPEN.
+Status: LOCAL_AND_HOSTED_METROLOGY_VERIFIED; deployed live and full Goal remain OPEN.
+
+Hosted run40461177108 on232fe46e83dfd7ce24459ab000f418a23eecd8f8:
+eight disjoint CAD shards execute1498/1498 tests and four real isolated DB API
+cases execute4/4 successfully. Receipt: `scratch/phase28i-hosted-232fe46-audit-20261027/cad-aggregate.json`.
+Overall canary remains FAIL on independent missing post-deploy browser gates;
+this is hosted test execution, not deployed Cloud/native/live acceptance.
 
 ## Verified Local Result
 

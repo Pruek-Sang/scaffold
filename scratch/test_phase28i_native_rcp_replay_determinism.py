@@ -15,15 +15,17 @@ def test_actual_native_rcp_replay_is_hash_seed_independent():
     fixture = ROOT / 'src/backend/tests/fixtures/phase28i_native_rcp_ci_20261021.zip'
     assert hashlib.sha256(fixture.read_bytes()).hexdigest() == 'a95249a0142118ac7873aa98278ab3904f18a83c5abba66854c1ba5b5ad0e979'
     code = '''
-import io,json,sys,zipfile
-from app.services.generators.cad_native_rcp_proof import build_native_rcp_report
-with zipfile.ZipFile(sys.argv[1]) as outer:
-    pdf=outer.read('native/e-electrical-layouts.pdf')
-    with zipfile.ZipFile(io.BytesIO(outer.read('package.zip'))) as package:
-        manifest=json.loads(package.read('manifest.json'))
-        dxf=package.read('E-ELECTRICAL.dxf')
-contract=next(row for row in manifest['cad_package_contract']['discipline_files'] if row['file_name']=='E-ELECTRICAL.dxf')
-print(json.dumps(build_native_rcp_report(dxf,pdf,contract['sheets']),sort_keys=True))
+import contextlib,io,json,sys,zipfile
+with contextlib.redirect_stdout(sys.stderr):
+    from app.services.generators.cad_native_rcp_proof import build_native_rcp_report
+    with zipfile.ZipFile(sys.argv[1]) as outer:
+        pdf=outer.read('native/e-electrical-layouts.pdf')
+        with zipfile.ZipFile(io.BytesIO(outer.read('package.zip'))) as package:
+            manifest=json.loads(package.read('manifest.json'))
+            dxf=package.read('E-ELECTRICAL.dxf')
+    contract=next(row for row in manifest['cad_package_contract']['discipline_files'] if row['file_name']=='E-ELECTRICAL.dxf')
+    report=build_native_rcp_report(dxf,pdf,contract['sheets'])
+print(json.dumps(report,sort_keys=True))
 '''
     outputs = []
     for seed in ('1', '2', '3', '4'):

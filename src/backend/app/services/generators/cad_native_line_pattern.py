@@ -119,9 +119,13 @@ def match_native_dash_projection(
     if not intervals:
         return NativeDashMatch(False, None, None, None, None, (), ("DASH_INK_MISSING",), expected or ())
     first, last = intervals[0][2], intervals[-1][3]
-    endpoint_error = max(math.dist(start, first), math.dist(end, last))
     measured_length = math.dist(first, last)
-    if endpoint_error > tolerance_mm or abs(measured_length-length) > tolerance_mm:
+    # A viewport may clip the editable line inside a source gap. Its geometric
+    # boundary is not an ink endpoint; compare against source-resolved ink only.
+    ink_start = tuple(start[i] + direction[i] * expected[0][0] for i in range(2)) if expected else start
+    ink_end = tuple(start[i] + direction[i] * expected[-1][1] for i in range(2)) if expected else end
+    endpoint_error = max(math.dist(ink_start, first), math.dist(ink_end, last))
+    if endpoint_error > tolerance_mm or abs(measured_length-math.dist(ink_start, ink_end)) > tolerance_mm:
         errors.append("DASH_ENDPOINT_MISMATCH")
     if expected is None or len(intervals) != len(expected):
         errors.append("DASH_FRAGMENT_INVENTORY")

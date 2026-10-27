@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 435,
-  "edge_count": 5520,
+  "node_count": 437,
+  "edge_count": 5554,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2563,6 +2563,27 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "kind": "document",
+      "label": "RCP Source Coverage Review Packet",
+      "path": "src/docs/outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md",
+      "group": "outputs",
+      "headings": [
+        "RCP Source Coverage Review Packet",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items"
+      ],
+      "bytes": 6924,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md",
       "kind": "document",
       "label": "Phase28I Larger Power Overview Paper",
@@ -4009,7 +4030,7 @@
         "Red-First Acceptance",
         "References"
       ],
-      "bytes": 7344,
+      "bytes": 7754,
       "extension": ".md"
     },
     {
@@ -5270,6 +5291,28 @@
         "Unverified Items"
       ],
       "bytes": 18922,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "kind": "document",
+      "label": "RCP Detail Coverage RCA",
+      "path": "src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md",
+      "group": "outputs",
+      "headings": [
+        "RCP Detail Coverage RCA",
+        "Terminal Local Publish Checkpoint",
+        "Analytic Native Follow-Up",
+        "Actual API Native Overhead Crop RED",
+        "Cropped Source Ink Closure",
+        "Current Local Verification",
+        "Native Arc Pattern Root Cause Before Repair",
+        "Reproduced Source",
+        "Actual Cloud-CI Failure",
+        "Dependency Map",
+        "Reproduction And Acceptance"
+      ],
+      "bytes": 13456,
       "extension": ".md"
     },
     {
@@ -10882,6 +10925,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md",
       "relation": "contains"
     },
@@ -11513,6 +11561,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
       "relation": "contains"
     },
     {
@@ -14777,6 +14830,11 @@
     },
     {
       "source": "doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md",
       "target": "doc_src_docs_reference_refactor_00_refactor_master_plan_md",
       "relation": "references"
     },
@@ -14933,6 +14991,11 @@
     {
       "source": "doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md",
       "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "relation": "references"
     },
     {
@@ -17391,6 +17454,11 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_governance_review_packet_contract_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_governance_skill_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -17748,6 +17816,76 @@
     {
       "source": "doc_src_docs_obsidian_opencode_second_brain_md",
       "target": "doc_src_docs_scaffold_bim_documents_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "doc_src_docs_policies_third_party_2d_reference_policy_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "doc_src_docs_second_brain_agent_os_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
       "relation": "references"
     },
     {
@@ -25854,6 +25992,51 @@
       "source": "doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md",
       "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
       "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "target": "topic_security",
+      "relation": "mentions"
     },
     {
       "source": "doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md",
@@ -32502,6 +32685,11 @@
     },
     {
       "source": "doc_src_docs_reference_refactor_00_master_test_plan_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_refactor_00_master_test_plan_md",
       "target": "doc_src_docs_reference_refactor_01_lineage_and_scenario_matrix_md",
       "relation": "references"
     },
@@ -33211,6 +33399,11 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_reference_refactor_06_review_packet_template_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_reference_refactor_2026_05_18_phase_11b_brief_canvas_documents_handoff_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -33452,6 +33645,11 @@
     },
     {
       "source": "doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md",
       "target": "doc_src_docs_reference_refactor_00_refactor_master_plan_md",
       "relation": "references"
     },
@@ -33557,6 +33755,11 @@
     },
     {
       "source": "doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md",
       "target": "doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md",
       "relation": "references"
     },
@@ -33613,6 +33816,11 @@
     {
       "source": "doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md",
       "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "relation": "references"
     },
     {
@@ -36918,6 +37126,11 @@
     {
       "source": "doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md",
       "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "relation": "references"
     },
     {

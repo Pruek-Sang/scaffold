@@ -166,6 +166,10 @@ def _native_wall_measurement(
             passed = dash_match.passed
             pattern_proof = {"source_dash_mm": pattern[0], "source_gap_mm": pattern[1],
                              "source_intervals_mm": dash_match.expected_intervals_mm,
+                             "endpoint_basis": "source_visible_ink",
+                             "expected_ink_envelope_length_mm": (
+                                 dash_match.expected_intervals_mm[-1][1]-dash_match.expected_intervals_mm[0][0]
+                                 if dash_match.expected_intervals_mm else None),
                              "native_intervals_mm": dash_match.intervals_mm, "errors": dash_match.error_codes}
         else:
             candidates = [(max(math.dist(a, c), math.dist(b, d)), c, d)

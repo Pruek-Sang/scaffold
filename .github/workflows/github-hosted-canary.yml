@@ -269,6 +269,12 @@ jobs:
       - name: Validate receipt auditor
         run: python -m pytest scratch/ci/test_cad_shards.py -q --tb=short
 
+      - name: Validate real full-floor RCP native media contract
+        if: matrix.shard == 1
+        run: >-
+          pwsh -NoProfile -File scratch/test_phase28i_native_full_floor_rcp_media.ps1
+          -PackageZip src/backend/tests/fixtures/phase28i_rcp_full_floor_generated_20261027.zip
+
       - name: Prepare isolated real API database
         id: seed
         if: matrix.shard <= 4
@@ -317,6 +323,10 @@ jobs:
             scratch/cad-canary-evidence/api-${{ matrix.shard }}.json
             scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/source-input.json
             scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/generate-response.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/actual-api-response.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/scope.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/engine-traceback.txt
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/catalog-exception.json
             scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/package.zip
           retention-days: 2
           compression-level: 9

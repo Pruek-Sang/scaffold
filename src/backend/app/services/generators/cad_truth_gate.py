@@ -38,19 +38,33 @@ class CadProofError(ValueError):
 
 
 def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float, float], str] | None:
-    """Reader-owned standard sizes for approved, source-bound A2 sheet scopes."""
+    """Reader-owned standard sizes for explicitly approved source sheet scopes."""
     policy = sheet.get("viewport_policy")
     policy = policy if isinstance(policy, Mapping) else {}
     name = policy.get("paper_format", "A3")
     if name == "A3":
         return (420., 297.), "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    scale_fields = [sheet[key] for key in ("scale", "viewport_scale") if key in sheet]
+    floor = sheet.get("floor_number")
+    full_floor_rcp = (sheet.get("model_kind") == "lighting_rcp"
+                      and sheet.get("rcp_annotation_mode") == "full_detail"
+                      and type(floor) is int and floor > 0
+                      and all(key in sheet and sheet[key] is None for key in (
+                          "viewport_crop_mode", "viewport_crop_source_id", "viewport_crop_bounds_mm"))
+                      and policy.get("oversize_fallback") == "full_floor_rcp_detail"
+                      and policy.get("preferred_scale") == 50
+                      and tuple(policy.get("allowed_scales") or ()) == (50,)
+                      and bool(scale_fields) and all(value == "1:50" for value in scale_fields))
+    if full_floor_rcp and name in ("A2", "A1", "A0"):
+        sizes = {"A2": (594., 420.), "A1": (841., 594.), "A0": (1189., 841.)}
+        width, height = sizes[name]
+        return (width, height), f"ISO_full_bleed_{name}_({width:.2f}_x_{height:.2f}_MM)"
     if name == "A2":
         power_overview = (sheet.get("model_kind") == "power_plan"
                           and sheet.get("power_annotation_mode") == "linked_overview"
                           and not sheet.get("viewport_crop_mode")
                           and policy.get("preferred_scale") == 100
                           and tuple(policy.get("allowed_scales") or ()) == (100,))
-        scale_fields = [sheet[key] for key in ("scale", "viewport_scale") if key in sheet]
         source_id = sheet.get("viewport_crop_source_id")
         full_wet_room = (sheet.get("model_kind") == "wet_room_detail"
                          and sheet.get("viewport_crop_mode") == "source_wet_room"
@@ -4284,6 +4298,18 @@ def _verify_rcp_linked_overviews(
 
     sheets = _rows(contract.get("sheets"))
     known = {str(row["sheet_id"]): row for row in sheets}
+    def full_floor_detail(sheet: Mapping[str, Any]) -> bool:
+        policy = sheet.get("viewport_policy") or {}
+        return (sheet.get("model_kind") == "lighting_rcp"
+                and sheet.get("rcp_annotation_mode") == "full_detail"
+                and all(key in sheet and sheet[key] is None for key in (
+                    "viewport_crop_mode", "viewport_crop_source_id", "viewport_crop_bounds_mm"))
+                and policy.get("oversize_fallback") == "full_floor_rcp_detail"
+                and policy.get("preferred_scale") == 50
+                and tuple(policy.get("allowed_scales") or ()) == (50,)
+                and type(sheet.get("floor_number")) is int and sheet["floor_number"] > 0
+                and expected_sheet_paper_contract(sheet) is not None)
+
     def readable_paper(entity: Any) -> bool:
         bounds = bbox.extents((entity,))
         height = float(entity.dxf.char_height if entity.dxftype() == "MTEXT" else entity.dxf.height)
@@ -4295,6 +4321,16 @@ def _verify_rcp_linked_overviews(
         if overview.get("model_kind") != "lighting_rcp" or overview.get("viewport_crop_mode"):
             continue
         floor = overview.get("floor_number")
+        # A full-floor detail has no crop, but is not a second overview. Only a
+        # declared same-floor overview may grant it that role.
+        if full_floor_detail(overview) and any(
+            row.get("rcp_annotation_mode") == "linked_overview"
+            and row.get("model_kind") == "lighting_rcp"
+            and row.get("floor_number") == floor
+            and overview["sheet_id"] in (row.get("rcp_detail_sheet_ids") or [])
+            for row in sheets
+        ):
+            continue
         rooms = {str(room["id"]): room for level in _rows(composition.get("floors"))
                  if level.get("floor_number") == floor for room in _rows(level.get("rooms"))}
         source = {str(row["id"]): row for row in _rows(composition.get("devices"))
@@ -4304,7 +4340,8 @@ def _verify_rcp_linked_overviews(
         # generic viewport constant is smaller and would falsely mandate
         # details for otherwise valid25/26-label full-name sheets.
         full_capacity = 2 * int((min(210., 297.-20.-60.-7.)-16.-32.-14.) // 11.)
-        has_details = any(row.get("viewport_crop_mode") == "source_rcp_room" and row.get("floor_number") == floor
+        has_details = any((row.get("viewport_crop_mode") == "source_rcp_room" or full_floor_detail(row))
+                          and row.get("floor_number") == floor
                           for row in sheets)
         if overview.get("rcp_annotation_mode") != "linked_overview" and len(rooms)+len(source) <= full_capacity and not has_details:
             continue
@@ -4315,11 +4352,12 @@ def _verify_rcp_linked_overviews(
         else:
             layout = document.layout(sheet_id)
             viewport = _active_viewport(layout)
-            actual_overview = [] if viewport is None else [str(_xdata_mapping(row).get("device_id") or "")
-                for row in _visible_viewport_entities(document, viewport)
+            overview_symbols = [] if viewport is None else [row for row in _visible_viewport_entities(document, viewport)
                 if row.dxftype() == "CIRCLE" and _xdata_markers(row) & {"RCP_LIGHT", "RCP_SWITCH"}
-                and _xdata_mapping(row).get("cad_sheet_id") == sheet_id
                 and not _annotation_ink_hidden(document, row)]
+            actual_overview = [str(_xdata_mapping(row).get("device_id") or "") for row in overview_symbols]
+            if any(_xdata_mapping(row).get("cad_sheet_id") != sheet_id for row in overview_symbols):
+                issues.append("actual overview includes foreign RCP projection")
             if set(actual_overview) != set(source) or len(actual_overview) != len(source):
                 issues.append("actual overview device inventory differs from source")
             actual_legends = {_xdata_mapping(row).get("legend_code"): _entity_text(row)
@@ -4336,42 +4374,57 @@ def _verify_rcp_linked_overviews(
         declared = overview.get("rcp_detail_sheet_ids") or []
         if not declared or len(set(declared)) != len(declared) or overview.get("rcp_annotation_mode") != "linked_overview":
             issues.append("dense source requires explicit unique linked details")
-        covered = set()
-        detailed_rooms = set()
+        covered = []
+        detailed_rooms = []
         labels = {identity: str(row.get("label") or "") for identity, row in source.items()}
         for target in declared:
             detail = known.get(str(target), {})
             room_id = str(detail.get("viewport_crop_source_id") or "")
             if (detail.get("model_kind") != "lighting_rcp" or detail.get("floor_number") != floor
                     or detail.get("rcp_annotation_mode") != "full_detail"
-                    or detail.get("viewport_crop_mode") != "source_rcp_room"
-                    or room_id not in rooms or target not in document.layouts.names()):
-                issues.append(f"{target}: invalid full-name source room detail")
+                    or target not in document.layouts.names()):
+                issues.append(f"{target}: invalid full-name source detail")
                 continue
-            detailed_rooms.add(room_id)
-            points = _point_rows(rooms[room_id].get("boundary_vertices"))
-            if not points:
-                issues.append(f"{target}: source room boundary missing")
+            whole_floor = full_floor_detail(detail)
+            if not whole_floor and (detail.get("viewport_crop_mode") != "source_rcp_room" or room_id not in rooms):
+                issues.append(f"{target}: invalid full-name source room/floor scope")
                 continue
-            expected_crop = (min(x for x, y in points)-400., min(y for x, y in points)-400.,
-                             max(x for x, y in points)+400., max(y for x, y in points)+400.)
-            if tuple(detail.get("viewport_crop_bounds_mm") or ()) != expected_crop:
-                issues.append(f"{target}: crop differs from source room/context")
+            if not whole_floor:
+                detailed_rooms.append(room_id)
+                points = _point_rows(rooms[room_id].get("boundary_vertices"))
+                if not points:
+                    issues.append(f"{target}: source room boundary missing")
+                    continue
+                expected_crop = (min(x for x, y in points)-400., min(y for x, y in points)-400.,
+                                 max(x for x, y in points)+400., max(y for x, y in points)+400.)
+                if tuple(detail.get("viewport_crop_bounds_mm") or ()) != expected_crop:
+                    issues.append(f"{target}: crop differs from source room/context")
             viewport = _active_viewport(document.layout(str(target)))
             if viewport is None or not math.isclose(viewport.dxf.view_height/viewport.dxf.height, 50., abs_tol=1e-6):
                 issues.append(f"{target}: actual detail scale is not1:50")
                 continue
-            actual = [str(_xdata_mapping(row).get("device_id") or "")
-                      for row in _visible_viewport_entities(document, viewport)
-                      if row.dxftype() == "CIRCLE" and _xdata_markers(row) & {"RCP_LIGHT", "RCP_SWITCH"}
-                      and not _annotation_ink_hidden(document, row)]
-            required = {identity for identity, row in source.items() if str(row.get("room_id")) == room_id}
+            visible = [row for row in _visible_viewport_entities(document, viewport)
+                       if not _annotation_ink_hidden(document, row)]
+            if whole_floor:
+                actual_rooms = [str(_xdata_mapping(row).get("room_id") or "") for row in visible
+                                if row.dxftype() == "LWPOLYLINE" and "RCP_ROOM" in _xdata_markers(row)]
+                if set(actual_rooms) != set(rooms) or len(actual_rooms) != len(rooms):
+                    issues.append(f"{target}: actual full-floor room inventory differs from source")
+                detailed_rooms.extend(actual_rooms)
+            symbols = [row for row in visible if row.dxftype() == "CIRCLE"
+                       and _xdata_markers(row) & {"RCP_LIGHT", "RCP_SWITCH"}]
+            actual = [str(_xdata_mapping(row).get("device_id") or "") for row in symbols]
+            if any(_xdata_mapping(row).get("cad_sheet_id") != str(target) for row in symbols):
+                issues.append(f"{target}: actual detail includes foreign RCP projection")
+            required = set(source) if whole_floor else {
+                identity for identity, row in source.items() if str(row.get("room_id")) == room_id}
             if set(actual) != required or len(actual) != len(required):
                 issues.append(f"{target}: actual detail device inventory differs from source")
-            covered.update(actual)
+            covered.extend(actual)
             issues.extend(_rcp_device_annotation_errors(document, detail, labels))
-        if detailed_rooms != set(rooms) or covered != set(source):
-            issues.append("missing full-room/full-device enlarged coverage")
+        if (set(detailed_rooms) != set(rooms) or len(detailed_rooms) != len(rooms)
+                or set(covered) != set(source) or len(covered) != len(source)):
+            issues.append("missing/duplicate full-room/full-device enlarged coverage")
         _record_check(checks, errors, name=f"{file_name}:{sheet_id}:rcp_linked_overview_proof",
             passed=not issues, error=f"{sheet_id} linked RCP overview FAIL: {issues}",
             evidence={"required_device_ids": sorted(source), "full_name_device_ids": sorted(covered),

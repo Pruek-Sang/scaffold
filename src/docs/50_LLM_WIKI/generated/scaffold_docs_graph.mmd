@@ -106,6 +106,7 @@ graph TD
   doc_src_docs_hardening_c1_secrets_iam_inventory_md[C1: Secrets & IAM Inventory]
   doc_src_docs_hardening_secret_rotation_policy_md[Secret Rotation Policy — SCAFFOLD]
   doc_src_docs_obsidian_opencode_second_brain_md[Obsidian + OpenCode Second Brain — Operational Guide]
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md[RCP Source Coverage Review Packet]
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md[Phase28I Larger Power Overview Paper]
   doc_src_docs_outputs_phase28i_ac_conditioning_source_rca_20261021_md[Phase28I AC Conditioning Source RCA - 2026-10-21]
   doc_src_docs_outputs_phase28i_ac_conditioning_source_review_20261022_md[Phase28I AC Source, Panel Identity And Viewport Review - 2026...]
@@ -233,6 +234,7 @@ graph TD
   doc_src_docs_outputs_phase28i_rcp_curve_repair_rca_20261021_md[Phase28I Source-Contained RCP Control Curves RCA]
   doc_src_docs_outputs_phase28i_rcp_curve_repair_review_20261021_md[Phase28I RCP Curve Repair - Self Review]
   doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md[Phase28I RCP Density And Linked Details Review]
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md[RCP Detail Coverage RCA]
   doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md[Phase 28I RCP Host Underlay - 2026-10-10]
   doc_src_docs_outputs_phase28i_rcp_layout_review_packet_20261004_md[Phase 28I RCP Layout Review Packet]
   doc_src_docs_outputs_phase28i_rcp_native_ci_rca_20261021_md[Phase28I Native RCP CI Promotion RCA]
@@ -540,6 +542,7 @@ graph TD
   group_hardening -- contains --> doc_src_docs_hardening_c1_secrets_iam_inventory_md
   group_hardening -- contains --> doc_src_docs_hardening_secret_rotation_policy_md
   group_docs_root -- contains --> doc_src_docs_obsidian_opencode_second_brain_md
+  group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_ac_conditioning_source_rca_20261021_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_ac_conditioning_source_review_20261022_md
@@ -667,6 +670,7 @@ graph TD
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_curve_repair_rca_20261021_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_curve_repair_review_20261021_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md
+  group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_layout_review_packet_20261004_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_native_ci_rca_20261021_md
@@ -1319,6 +1323,7 @@ graph TD
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- mentions --> topic_failure
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- mentions --> topic_security
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- references --> doc_src_docs_reference_refactor_00_refactor_master_plan_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- references --> doc_src_docs_reference_refactor_01_wave1_auth_guard_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_live_brief_nlp_materialization_rca_handoff_md -- references --> doc_src_docs_reference_refactor_02_wave2_data_contract_md
@@ -1351,6 +1356,7 @@ graph TD
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md -- references --> doc_src_docs_bim_native_series_scaffold_storage_strategy_spec_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md -- references --> doc_src_docs_bim_native_series_scaffold_validation_engine_spec_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
   doc_src_docs_bim_native_series_scaffold_01_formula_registry_txt -- mentions --> topic_brief
   doc_src_docs_bim_native_series_scaffold_01_formula_registry_txt -- mentions --> topic_bim_model
@@ -1842,6 +1848,7 @@ graph TD
   doc_src_docs_governance_review_packet_contract_md -- mentions --> topic_security
   doc_src_docs_governance_review_packet_contract_md -- references --> doc_src_docs_governance_constitution_md
   doc_src_docs_governance_review_packet_contract_md -- references --> doc_src_docs_governance_skill_md
+  doc_src_docs_governance_review_packet_contract_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_governance_skill_md -- mentions --> topic_brief
   doc_src_docs_governance_skill_md -- mentions --> topic_bim_model
   doc_src_docs_governance_skill_md -- mentions --> topic_geometry
@@ -1914,6 +1921,20 @@ graph TD
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_readme_obsidian_vault_md
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_repo_integration_plan_md
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_scaffold_bim_documents_md
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_brief
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_documents
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_validation
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_failure
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- references --> doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- references --> doc_src_docs_policies_third_party_2d_reference_policy_md
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- references --> doc_src_docs_second_brain_agent_os_md
+  doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md -- mentions --> topic_bim_model
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md -- mentions --> topic_documents
@@ -3535,6 +3556,15 @@ graph TD
   doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md -- references --> doc_src_docs_governance_review_packet_contract_md
   doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md -- references --> doc_src_docs_second_brain_agent_os_md
   doc_src_docs_outputs_phase28i_rcp_density_review_20261016_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_brief
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_documents
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_validation
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_failure
+  doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md -- mentions --> topic_security
   doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md -- mentions --> topic_documents
   doc_src_docs_outputs_phase28i_rcp_host_underlay_review_20261010_md -- mentions --> topic_validation
@@ -4864,6 +4894,7 @@ graph TD
   doc_src_docs_reference_refactor_00_master_test_plan_md -- mentions --> topic_observability
   doc_src_docs_reference_refactor_00_master_test_plan_md -- mentions --> topic_security
   doc_src_docs_reference_refactor_00_master_test_plan_md -- references --> doc_src_docs_bim_native_series_ai_document_test_handoff_2026_05_20_pipeline_code_vs_bim_native_handoff_md
+  doc_src_docs_reference_refactor_00_master_test_plan_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_reference_refactor_00_master_test_plan_md -- references --> doc_src_docs_reference_refactor_01_lineage_and_scenario_matrix_md
   doc_src_docs_reference_refactor_00_master_test_plan_md -- references --> doc_src_docs_reference_refactor_02_document_semantic_tests_md
   doc_src_docs_reference_refactor_00_master_test_plan_md -- references --> doc_src_docs_reference_refactor_03_live_acceptance_and_isolation_md
@@ -5006,6 +5037,7 @@ graph TD
   doc_src_docs_reference_refactor_06_review_packet_template_md -- mentions --> topic_failure
   doc_src_docs_reference_refactor_06_review_packet_template_md -- mentions --> topic_observability
   doc_src_docs_reference_refactor_06_review_packet_template_md -- mentions --> topic_security
+  doc_src_docs_reference_refactor_06_review_packet_template_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_reference_refactor_2026_05_18_phase_11b_brief_canvas_documents_handoff_md -- mentions --> topic_brief
   doc_src_docs_reference_refactor_2026_05_18_phase_11b_brief_canvas_documents_handoff_md -- mentions --> topic_bim_model
   doc_src_docs_reference_refactor_2026_05_18_phase_11b_brief_canvas_documents_handoff_md -- mentions --> topic_geometry
@@ -5054,6 +5086,7 @@ graph TD
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- mentions --> topic_realtime
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- mentions --> topic_security
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- references --> doc_src_docs_reference_refactor_00_refactor_master_plan_md
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- references --> doc_src_docs_reference_refactor_01_wave1_auth_guard_md
   doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md -- references --> doc_src_docs_reference_refactor_02_wave2_data_contract_md
@@ -5075,6 +5108,7 @@ graph TD
   doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md -- mentions --> topic_realtime
   doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md -- mentions --> topic_failure
   doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md -- mentions --> topic_security
+  doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_reference_refactor_2026_05_20_wave1_phase22_23_problem_report_md -- references --> doc_src_docs_reference_refactor_2026_05_20_refactor_read_order_and_source_of_truth_md
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- mentions --> topic_brief
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- mentions --> topic_geometry
@@ -5087,6 +5121,7 @@ graph TD
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- mentions --> topic_failure
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- mentions --> topic_security
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- references --> doc_src_docs_reference_refactor_00_refactor_master_plan_md
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- references --> doc_src_docs_reference_refactor_01_wave1_auth_guard_md
   doc_src_docs_reference_refactor_2026_05_20_wave2_crosscheck_and_cipher_prompt_md -- references --> doc_src_docs_reference_refactor_02_wave2_data_contract_md
@@ -5748,6 +5783,7 @@ graph TD
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- mentions --> topic_failure
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- mentions --> topic_security
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- references --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- references --> doc_src_docs_reference_scaffold_bim_convention_addendum_v1_1_md
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- references --> doc_src_docs_reference_scaffold_definition_of_done_v1_1_md
   doc_src_docs_testing_post_test_phase_23_5_human_acceptance_post_test_cases_md -- references --> doc_src_docs_reference_scaffold_document_catalog_addendum_v2_md

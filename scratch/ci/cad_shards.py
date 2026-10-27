@@ -31,11 +31,16 @@ SUITES = {
             "test_phase28i_wet_dimension_context.py", "test_phase28i_native_owners.py",
             "test_phase28i_wet_room_paper_capacity.py",
             "test_phase28i_native_crop_axis.py", "test_phase28i_numeric_linetype.py",
+            "test_phase28i_rcp_stair_coverage.py", "test_phase28i_rcp_full_floor_truth.py",
+            "test_phase28i_rcp_full_floor_native.py",
+            "test_phase28i_api_overhead_crop_native.py",
+            "test_phase28i_native_rcp_ci.py", "test_phase28i_rcp_native_text.py",
             "test_phase28i_native_overhead.py", "test_phase28i_stair_visual_frame.py",
             "test_phase28i_site_equipment_fallback.py",
             "test_phase28i_annotation_contract_readback.py")), *SMOKE),
     "api": ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
-            "::test_phase28i_report_actual_complete_power_export",),
+            "::test_phase28i_report_actual_complete_power_export",
+            "src/backend/tests/semantic/test_phase28i_rcp_export_coverage.py",),
     "smoke": SMOKE,
 }
 GROUPS = {"cad": 8, "api": 4, "smoke": 8}
@@ -46,6 +51,7 @@ SOURCE_PATHS = (
     "scratch/freeze_phase28i_test_sources.py", "scratch/post_test_oracles",
     "scratch/cad_quality_current_state_audit.py", "scratch/run_native_autocad_gate.ps1",
     "scratch/test_phase28i_native_wet_media.ps1", "scratch/NativeCadPublisher.cs",
+    "scratch/test_phase28i_native_full_floor_rcp_media.ps1",
 )
 
 

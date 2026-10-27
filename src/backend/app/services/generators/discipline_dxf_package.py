@@ -556,7 +556,10 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
         "site_plan": "SITE",
         "roof_plan": "ROOF",
     }.get(sheet.model_kind)
-    if sheet.model_kind == "lighting_rcp" and sheet.viewport_crop_mode == "source_rcp_room":
+    if (sheet.model_kind == "lighting_rcp" and sheet.rcp_annotation_mode == "full_detail"
+            and sheet.viewport_policy.oversize_fallback == "full_floor_rcp_detail"):
+        view_role = "RCPFULLDETAIL"
+    elif sheet.model_kind == "lighting_rcp" and sheet.viewport_crop_mode == "source_rcp_room":
         match = re.fullmatch(r"E-1[0-9]+-R([0-9]+)", sheet.sheet_id)
         if match is None:
             raise ValueError(f"{sheet.sheet_id}: invalid RCP room detail ID")
@@ -5298,20 +5301,26 @@ def _rcp_overview_catalog(entities: Sequence[Any], sheet: CadSheetContract,
                           contract: CadDisciplineFileContract) -> dict[str, str]:
     if sheet.rcp_annotation_mode != "linked_overview":
         return {}
-    details = {row.viewport_crop_source_id: row.sheet_id for row in contract.sheets
-               if row.sheet_id in sheet.rcp_detail_sheet_ids and row.floor_number == sheet.floor_number
-               and row.viewport_crop_mode == "source_rcp_room" and row.rcp_annotation_mode == "full_detail"}
-    if set(details.values()) != set(sheet.rcp_detail_sheet_ids):
-        raise ValueError(f"{sheet.sheet_id}: incomplete RCP room details")
+    details = [row for row in contract.sheets if row.sheet_id in sheet.rcp_detail_sheet_ids
+               and row.floor_number == sheet.floor_number and row.rcp_annotation_mode == "full_detail"
+               and (row.viewport_crop_mode == "source_rcp_room" and row.viewport_crop_source_id
+                    or row.viewport_crop_mode is None and row.viewport_crop_source_id is None
+                    and row.viewport_crop_bounds_mm is None and row.viewport_policy is not None
+                    and row.viewport_policy.oversize_fallback == "full_floor_rcp_detail"
+                    and row.scale == "1:50" and row.viewport_policy.preferred_scale == 50
+                    and row.viewport_policy.allowed_scales == (50,))]
+    if len(details) != len(sheet.rcp_detail_sheet_ids) or {row.sheet_id for row in details} != set(sheet.rcp_detail_sheet_ids):
+        raise ValueError(f"{sheet.sheet_id}: incomplete RCP source details")
     targets = {}
     for symbol in entities:
         if symbol.dxftype() != "CIRCLE" or not set(_xdata_values(symbol)) & {"RCP_LIGHT", "RCP_SWITCH"}:
             continue
         identity = _xdata_value(symbol, "device_id")
-        target = details.get(_xdata_value(symbol, "room_id"))
-        if not identity or not target or identity in targets:
+        candidates = [row.sheet_id for row in details if row.viewport_crop_mode is None
+                      or row.viewport_crop_source_id == _xdata_value(symbol, "room_id")]
+        if not identity or len(candidates) != 1 or identity in targets:
             raise ValueError(f"{sheet.sheet_id}/{identity}: missing/ambiguous RCP detail coverage")
-        targets[identity] = target
+        targets[identity] = candidates[0]
     return targets
 
 
