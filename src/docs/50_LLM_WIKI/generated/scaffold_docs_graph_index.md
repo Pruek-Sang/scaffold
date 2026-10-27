@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `437`
-- Edges: `5555`
+- Nodes: `440`
+- Edges: `5594`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -175,6 +175,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_CAD_REGRESSION_TRIAGE_20261020.md](../../outputs/PHASE28I_CAD_REGRESSION_TRIAGE_20261020.md): Phase28I CAD-First Regression Triage
 - [src/docs/outputs/PHASE28I_CAD_SHARD_REVIEW_20261027.md](../../outputs/PHASE28I_CAD_SHARD_REVIEW_20261027.md): Phase28I CAD Shard Execution Review
 - [src/docs/outputs/PHASE28I_CANONICAL_API_SOURCE_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_CANONICAL_API_SOURCE_REVIEW_PACKET_20261009.md): Phase 28I Real API/DB Source Review Packet
+- [src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md](../../outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md): Canonical CAD Font RCA
 - [src/docs/outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md): Phase 28I Canonical API Download And Joint Routing Review
 - [src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md](../../outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md): Phase 28I closure execution — 2026-09-09
 - [src/docs/outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md](../../outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md): Phase 28I Combined Route Conflict Feedback Review
@@ -363,8 +364,10 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md](../../outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md): Wet-Room Detail Dimensions RCA
 - [src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md): Phase28I CAD Calculation Wire-Minimum Review
 - [src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md](../../outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md): Repository Sync And IngeTrazo 2D Reference
+- [src/docs/outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md](../../outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md): Canonical CAD Font Foundation Review Packet
 - [src/docs/outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md](../../outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md): RCP Source Coverage Review Packet
 - [src/docs/policies/AUTH_SESSION_POLICY.md](../../policies/AUTH_SESSION_POLICY.md): Auth Session Policy
+- [src/docs/policies/CAD_FONT_PROFILE_POLICY.md](../../policies/CAD_FONT_PROFILE_POLICY.md): CAD Font Profile Policy
 - [src/docs/policies/COOKIE_CORS_POLICY.md](../../policies/COOKIE_CORS_POLICY.md): Cookie & CORS Policy
 - [src/docs/policies/INGECAD_066_REFERENCE_POLICY.md](../../policies/INGECAD_066_REFERENCE_POLICY.md): IngeCAD 0.6.6 Reference Policy
 - [src/docs/policies/RATE_LIMIT_POLICY.md](../../policies/RATE_LIMIT_POLICY.md): Rate Limit Policy

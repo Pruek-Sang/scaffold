@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 437,
-  "edge_count": 5555,
+  "node_count": 440,
+  "edge_count": 5594,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2563,6 +2563,27 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "kind": "document",
+      "label": "Canonical CAD Font Foundation Review Packet",
+      "path": "src/docs/outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md",
+      "group": "outputs",
+      "headings": [
+        "Canonical CAD Font Foundation Review Packet",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items"
+      ],
+      "bytes": 5019,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "kind": "document",
       "label": "RCP Source Coverage Review Packet",
@@ -2964,6 +2985,22 @@
         "Environment, Cleanup And Cost"
       ],
       "bytes": 10286,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "kind": "document",
+      "label": "Canonical CAD Font RCA",
+      "path": "src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md",
+      "group": "outputs",
+      "headings": [
+        "Canonical CAD Font RCA",
+        "F1 Local Foundation Checkpoint",
+        "Confirmed Evidence And Owners",
+        "Selected Canonical Resource",
+        "Ordered Repair And Acceptance"
+      ],
+      "bytes": 7220,
       "extension": ".md"
     },
     {
@@ -5302,6 +5339,7 @@
       "headings": [
         "RCP Detail Coverage RCA",
         "Hosted b0dcad2 Terminal RED",
+        "Exact Cloud Font Cause Captured",
         "Terminal Local Publish Checkpoint",
         "Analytic Native Follow-Up",
         "Actual API Native Overhead Crop RED",
@@ -5313,7 +5351,7 @@
         "Dependency Map",
         "Reproduction And Acceptance"
       ],
-      "bytes": 15274,
+      "bytes": 17759,
       "extension": ".md"
     },
     {
@@ -7132,6 +7170,21 @@
         "Database Schema"
       ],
       "bytes": 3336,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "kind": "document",
+      "label": "CAD Font Profile Policy",
+      "path": "src/docs/policies/CAD_FONT_PROFILE_POLICY.md",
+      "group": "policies",
+      "headings": [
+        "CAD Font Profile Policy",
+        "Canonical Resource",
+        "Fail-Closed Identity",
+        "Activation Boundary"
+      ],
+      "bytes": 3578,
       "extension": ".md"
     },
     {
@@ -10926,6 +10979,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "relation": "contains"
     },
@@ -11022,6 +11080,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
       "relation": "contains"
     },
     {
@@ -11982,6 +12045,11 @@
     {
       "source": "group_policies",
       "target": "doc_src_docs_policies_auth_session_policy_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_policies",
+      "target": "doc_src_docs_policies_cad_font_profile_policy_md",
       "relation": "contains"
     },
     {
@@ -17820,6 +17888,76 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "doc_src_docs_policies_third_party_2d_reference_policy_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "doc_src_docs_second_brain_agent_os_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -19072,6 +19210,66 @@
     {
       "source": "doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md",
       "target": "doc_src_docs_testing_scaffold_cad_quality_gate_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_observability",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "doc_src_docs_policies_cad_font_profile_policy_md",
       "relation": "references"
     },
     {
@@ -31588,6 +31786,56 @@
       "source": "doc_src_docs_policies_auth_session_policy_md",
       "target": "topic_security",
       "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_policies_cad_font_profile_policy_md",
+      "target": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "relation": "references"
     },
     {
       "source": "doc_src_docs_policies_cookie_cors_policy_md",

@@ -35,6 +35,7 @@ SUITES = {
             "test_phase28i_rcp_full_floor_native.py",
             "test_phase28i_api_overhead_crop_native.py",
             "test_phase28i_native_rcp_ci.py", "test_phase28i_rcp_native_text.py",
+            "test_phase28i_cad_font_profile.py",
             "test_phase28i_native_overhead.py", "test_phase28i_stair_visual_frame.py",
             "test_phase28i_site_equipment_fallback.py",
             "test_phase28i_annotation_contract_readback.py")), *SMOKE),
@@ -46,7 +47,7 @@ SUITES = {
 GROUPS = {"cad": 8, "api": 4, "smoke": 8}
 SOURCE_PATHS = (
     "src/backend", "src/ai", "src/shared", "src/database", "src/frontend",
-    "src/deploy", "Docker", ".github", "AGENTS.md", "pyproject.toml",
+    "src/deploy", "Docker", ".github", ".gitattributes", "AGENTS.md", "pyproject.toml",
     "docker-compose.yml", "scratch/ci", "scratch/build_cad_rendered_drafting_evidence.py",
     "scratch/freeze_phase28i_test_sources.py", "scratch/post_test_oracles",
     "scratch/cad_quality_current_state_audit.py", "scratch/run_native_autocad_gate.ps1",

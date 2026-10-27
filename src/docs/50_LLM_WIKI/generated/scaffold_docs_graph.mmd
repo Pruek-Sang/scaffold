@@ -106,6 +106,7 @@ graph TD
   doc_src_docs_hardening_c1_secrets_iam_inventory_md[C1: Secrets & IAM Inventory]
   doc_src_docs_hardening_secret_rotation_policy_md[Secret Rotation Policy — SCAFFOLD]
   doc_src_docs_obsidian_opencode_second_brain_md[Obsidian + OpenCode Second Brain — Operational Guide]
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md[Canonical CAD Font Foundation Review Packet]
   doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md[RCP Source Coverage Review Packet]
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md[Phase28I Larger Power Overview Paper]
   doc_src_docs_outputs_phase28i_ac_conditioning_source_rca_20261021_md[Phase28I AC Conditioning Source RCA - 2026-10-21]
@@ -126,6 +127,7 @@ graph TD
   doc_src_docs_outputs_phase28i_cad_regression_triage_20261020_md[Phase28I CAD-First Regression Triage]
   doc_src_docs_outputs_phase28i_cad_shard_review_20261027_md[Phase28I CAD Shard Execution Review]
   doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md[Phase 28I Real API/DB Source Review Packet]
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md[Canonical CAD Font RCA]
   doc_src_docs_outputs_phase28i_canonical_joint_routing_review_packet_20261009_md[Phase 28I Canonical API Download And Joint Routing Review]
   doc_src_docs_outputs_phase28i_closure_execution_20260909_md[Phase 28I closure execution — 2026-09-09]
   doc_src_docs_outputs_phase28i_combined_route_conflict_review_20261011_md[Phase 28I Combined Route Conflict Feedback Review]
@@ -318,6 +320,7 @@ graph TD
   doc_src_docs_phase_23_5_tradeoff_report_md[Phase 23.5 — Geometry Convention Trade-off Report]
   doc_src_docs_phase_24_defect_log_md[Phase 24 — Defect Log (Live Evidence)]
   doc_src_docs_policies_auth_session_policy_md[Auth Session Policy]
+  doc_src_docs_policies_cad_font_profile_policy_md[CAD Font Profile Policy]
   doc_src_docs_policies_cookie_cors_policy_md[Cookie & CORS Policy]
   doc_src_docs_policies_ingecad_066_reference_policy_md[IngeCAD 0.6.6 Reference Policy]
   doc_src_docs_policies_rate_limit_policy_md[Rate Limit Policy]
@@ -542,6 +545,7 @@ graph TD
   group_hardening -- contains --> doc_src_docs_hardening_c1_secrets_iam_inventory_md
   group_hardening -- contains --> doc_src_docs_hardening_secret_rotation_policy_md
   group_docs_root -- contains --> doc_src_docs_obsidian_opencode_second_brain_md
+  group_outputs -- contains --> doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_ac_conditioning_source_rca_20261021_md
@@ -562,6 +566,7 @@ graph TD
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_cad_regression_triage_20261020_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_cad_shard_review_20261027_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md
+  group_outputs -- contains --> doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_canonical_joint_routing_review_packet_20261009_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_closure_execution_20260909_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_combined_route_conflict_review_20261011_md
@@ -754,6 +759,7 @@ graph TD
   group_docs_root -- contains --> doc_src_docs_phase_23_5_tradeoff_report_md
   group_docs_root -- contains --> doc_src_docs_phase_24_defect_log_md
   group_policies -- contains --> doc_src_docs_policies_auth_session_policy_md
+  group_policies -- contains --> doc_src_docs_policies_cad_font_profile_policy_md
   group_policies -- contains --> doc_src_docs_policies_cookie_cors_policy_md
   group_policies -- contains --> doc_src_docs_policies_ingecad_066_reference_policy_md
   group_policies -- contains --> doc_src_docs_policies_rate_limit_policy_md
@@ -1921,6 +1927,20 @@ graph TD
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_readme_obsidian_vault_md
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_repo_integration_plan_md
   doc_src_docs_obsidian_opencode_second_brain_md -- references --> doc_src_docs_scaffold_bim_documents_md
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_brief
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_documents
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_validation
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_failure
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- references --> doc_src_docs_governance_review_packet_contract_md
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- references --> doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- references --> doc_src_docs_policies_third_party_2d_reference_policy_md
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- references --> doc_src_docs_second_brain_agent_os_md
+  doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
   doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_brief
   doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md -- mentions --> topic_documents
@@ -2172,6 +2192,18 @@ graph TD
   doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md -- references --> doc_src_docs_governance_review_packet_contract_md
   doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md -- references --> doc_src_docs_testing_live_acceptance_test_protocol_md
   doc_src_docs_outputs_phase28i_canonical_api_source_review_packet_20261009_md -- references --> doc_src_docs_testing_scaffold_cad_quality_gate_md
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_brief
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_documents
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_validation
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_failure
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_observability
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- references --> doc_src_docs_outputs_phase28i_rcp_detail_coverage_rca_20261027_md
+  doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md -- references --> doc_src_docs_policies_cad_font_profile_policy_md
   doc_src_docs_outputs_phase28i_canonical_joint_routing_review_packet_20261009_md -- mentions --> topic_brief
   doc_src_docs_outputs_phase28i_canonical_joint_routing_review_packet_20261009_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_canonical_joint_routing_review_packet_20261009_md -- mentions --> topic_documents
@@ -4675,6 +4707,16 @@ graph TD
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_live_test
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_frontend
   doc_src_docs_policies_auth_session_policy_md -- mentions --> topic_security
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_brief
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_bim_model
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_geometry
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_documents
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_validation
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_live_test
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_frontend
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_failure
+  doc_src_docs_policies_cad_font_profile_policy_md -- mentions --> topic_security
+  doc_src_docs_policies_cad_font_profile_policy_md -- references --> doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md
   doc_src_docs_policies_cookie_cors_policy_md -- mentions --> topic_brief
   doc_src_docs_policies_cookie_cors_policy_md -- mentions --> topic_bim_model
   doc_src_docs_policies_cookie_cors_policy_md -- mentions --> topic_frontend

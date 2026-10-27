@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = ["src/backend", "src/ai", "src/shared", "src/frontend", "src/database", "src/deploy",
-         ".github", "Docker", "pyproject.toml", "docker-compose.yml", "AGENTS.md", "scratch/ci",
+         ".github", ".gitattributes", "Docker", "pyproject.toml", "docker-compose.yml", "AGENTS.md", "scratch/ci",
          "scratch/build_cad_rendered_drafting_evidence.py",
          "scratch/governance/assert_live_acceptance_evidence.py",
          "scratch/inspect_phase28i_native_rcp_curves.py",

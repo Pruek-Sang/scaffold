@@ -2,3 +2,5 @@
 src/backend/tests/fixtures/** -text
 src/shared/third_party/ingetrazo_2d/upstream/** -text
 src/shared/third_party/ingecad_066_reference/upstream/** -text
+src/backend/app/assets/fonts/*.ttf -text
+src/backend/app/assets/fonts/OFL-Sarabun.txt -text

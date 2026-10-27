@@ -1,5 +1,14 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Canonical Font F1 Foundation - 2026-10-27
+
+Goal ACTIVE. Exact bundled licensed Sarabun profile foundation is opt-in only,
+not default renderer activation. Local54targeted/233related/18actual source
+replay PASS, counts overlap;1200source/dependency inputs verified unchanged.
+Hosted F1 pending. Read PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md and font
+policy. F2-F6 package/readback/default/native/full regression/Cloud/live OPEN.
+DefaultArial hosted defect NOT_FIXED; no deploy/whole-Goal PASS or scope cut.
+
 ## Hosted b0dcad2 Font/Glyph RED - 2026-10-27
 
 Goal ACTIVE. run40496793456:1596CADPASS/1FAIL, strict5APIcases PASS, whole
@@ -9,6 +18,12 @@ font/cache cause not yet captured. NEXT bounded cad-font hosted diagnostic and
 RCA before production changes; no weakening/skip. RequiredCI40496791720 FAIL
 426mypy/46files; backend/integration/semantic cancelled, CD skipped. Golden
 204PASS/2missing browser-gateFAIL. All original Goal criteria/deferments retained.
+
+Exact cad-font diagnostic150d334/run40499339474 confirmsArial.ttf silently
+resolves toDejaVuSansCondensed.ttf onUbuntu. Same centered reference landing
+distance2.535510mm exceeds2mm; nativeArialMT passes. Generic font profile/source
+asset consistency is next root fix; production still NOT_FIXED. Read RCA next
+subtasks. No silent substitution, clearance waiver or removed full-truth test.
 
 ## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
 

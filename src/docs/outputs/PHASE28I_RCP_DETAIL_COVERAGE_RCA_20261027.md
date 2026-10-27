@@ -4,6 +4,46 @@ Status: LOCAL_COVERAGE_AND_NATIVE_REPAIRED; hosted/full Goal OPEN.
 
 ## Hosted b0dcad2 Terminal RED
 
+### Exact Cloud Font Cause Captured
+
+Diagnostic-only SHA150d33482bc0969b68cf4bf2906dd9b0142dee21,
+run40499339474, actual source ZIP SHA
+a2c601df13d6542387505d281bb0316f7200a1396c6a214b1ab59f8adde5c865.
+Readback:`scratch/phase28i-cloud-font-landing-150d334-20261027/cad-font-landing-diagnostic.json`.
+Fresh Ubuntu/Python3.12.15/ezdxf1.4.5 resolves requestedArial.ttf to
+DejaVuSansCondensed.ttf (familyDejaVu Sans Condensed,width4), not actualArial.
+Thus the failure is not an absent electrical device/value or A* routing failure.
+For the actual centered reference SW-C-01-5 on E201-Z01, unchanged landing is
+(306.57162346521136,95.40296725784447)mm; fallback glyph box begins at
+x309.1071335399668mm. Nearest distance2.53551007475545mm exceeds existing2mm.
+Same source/reference repeats on another detail; E202 also exposes font-derived
+bank/landing differences in the fresh-process probe. Exact problem family is
+reproduced without prior test cache, so cross-test state is not required.
+Different failure counts between shard and fresh probe still need font/cache
+provenance, not a blanket equivalence assumption.
+
+Confirmed owners: generator fonts.make_font('Arial.ttf')/bbox sizing and reader
+bbox.extents resolve host fonts dynamically without an exact shared font asset
+contract. Native AutoCAD uses actualArialMT and passes on the source; Linux
+substitutes a narrower face, changing centered glyph bounds and bank extents.
+Production still NOT_FIXED. Do not drop full truth replay, accept fallback as
+Arial, copy proprietary font bytes without license review, explode editable
+TEXT or increase2mm/1mm/physical-scale thresholds.
+
+Next source-font subtasks before another production change:
+
+1. Inspect existing bundled fonts/policies and choose an explicit licensed
+   canonical CAD face/profile shared by generator, independent reader and native
+   AutoCAD. Freeze identity/version/SHA/provenance; no silent fallback.
+2. Make missing/wrong/unresolved required font a precise preflight diagnostic,
+   not fake layout PASS. Keep numeric/source/scale/device data intact.
+3. Preserve historic package/native/RED bytes. Add profile/native corruptions
+   and full-package RED for the generic repair, no project/device-ID branches
+   or producer-bounds reused as independent proof.
+4. Prove actual Cloud generation/download and same-profile native glyph/leader/
+   bank geometry, values and old routing/crop controls. Rerun1597CAD/5API and
+   required CI/live after the production fix.
+
 Exact SHA b0dcad2773ff898789ffccb3455e66f1827ea728, run40496793456:
 all1597CAD nodes assigned once across8shards; call outcomes1596PASS/1FAIL.
 The normal full auditor correctly rejects cad group2 NONZERO_OR_INVALID_EXIT.

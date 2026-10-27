@@ -1,5 +1,16 @@
 # SCAFFOLD — Agent Constitution
 
+## Canonical Font F1 Foundation - 2026-10-27
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md
+and src/docs/policies/CAD_FONT_PROFILE_POLICY.md. New opt-in exact licensed
+Sarabun profile is NOT default CAD activation. Local54targeted/233related/
+18actual source replay PASS (counts overlap);1200inputs verified unchanged.
+Hosted F1 pending. DefaultArial Cloud failure remains NOT_FIXED; F2-F6 package/
+readback/default/native/full regression and exact-SHA CI/Cloud/live mandatory.
+No proprietaryArial copy, fallback spoofing, threshold/font-size/scale waiver.
+RequiredCI/type/browser/Ref80/B1-B10 OPEN; no deployment or Goal completion.
+
 ## Hosted b0dcad2 CAD Font RED - 2026-10-27
 
 Goal ACTIVE. Read PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md. Real hosted
@@ -14,6 +25,15 @@ before any production fix, RED-first then all related local/native/hosted tests.
 RequiredCI40496791720 FAIL426mypy/46files; backend/integration/semantic cancelled,
 not PASS. Backend golden204PASS/2browser-wiringFAIL, CD skipped. No deploy.
 New diagnostic commit changes workflow/read-only helper/docs only, not engine.
+
+Exact diagnostic150d334/run40499339474 captured host profile: Ubuntu resolves
+requestedArial.ttf toDejaVuSansCondensed.ttf. Centered SW-C-01-5 reference on
+E201-Z01 shrinks; same landing is2.535510mm from glyph (>2mm). NativeArialMT
+passes. Root is an unpinned host-dependent CAD font contract, not missing
+electrical values/devices. Production NOT_FIXED. NEXT inspect bundled licensed
+fonts, freeze exact generator/reader/native profile, RED-first font preflight/
+real glyph/bank/leader checks and full hosted regression. No fallback spoofing,
+proprietary-font copying, threshold waiver or text explosion.
 
 ## Current RCP Coverage / Native Analytic Checkpoint - 2026-10-27
 

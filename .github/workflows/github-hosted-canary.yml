@@ -355,6 +355,10 @@ jobs:
           cache-dependency-path: src/backend/requirements.txt
       - name: Install actual reader dependencies
         run: pip install -r src/backend/requirements.txt
+      - name: Verify canonical font bytes and real renderer binding
+        run: >-
+          python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py -q
+          --junitxml=scratch/cad-canonical-font-profile.xml
       - name: Read actual CAD truth and resolved font glyphs
         run: >-
           python scratch/diagnose_phase28i_cad_font_landing.py
@@ -365,7 +369,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cad-font-landing-diagnostic
-          path: scratch/cad-font-landing-diagnostic.json
+          path: |
+            scratch/cad-font-landing-diagnostic.json
+            scratch/cad-canonical-font-profile.xml
           retention-days: 2
           compression-level: 9
           if-no-files-found: error
