@@ -357,7 +357,8 @@ jobs:
         run: pip install -r src/backend/requirements.txt
       - name: Verify canonical font bytes and real renderer binding
         run: >-
-          python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py -q
+          python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py
+          src/backend/tests/unit/test_phase28i_cad_font_readback.py -q
           --junitxml=scratch/cad-canonical-font-profile.xml
       - name: Read actual CAD truth and resolved font glyphs
         run: >-

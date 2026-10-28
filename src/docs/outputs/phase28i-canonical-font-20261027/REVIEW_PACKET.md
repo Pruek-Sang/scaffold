@@ -2,6 +2,10 @@
 
 ## Task Identity
 
+2026-10-28 update: F1 exact-SHA hosted profile21PASS; whole legacy diagnostic
+still FAIL. F2 independent reader added after30RED; final frozen85PASS,
+1202inputs unchanged, scoped mypy/Ruff/actionlint exit0. No default adoption.
+
 Phase28I; Artesia self-review only,2026-10-27. Canonical worktree
 D:/Linux_Work/SCAFFOLD_canvas_detail, codex/phase28-engineer-ready-cad.
 Preserve inherited dirty/untracked artifacts. User forbids external reviewers.
@@ -30,6 +34,11 @@ Actual native font/session review packet and CodeGraph source owners reread.
 
 ## Changed Files
 
+- F2 cad_font_readback.py and actual member/DXF/profile/corruption tests:
+  independent pinned expectation, literal ZIP path/duplicate checks, actual
+  saved regular face/coverage; genuine legacy ZIP cannot be relabeled by
+  adding valid assets. Reader not yet called by production; F3-F6 OPEN.
+
 - cad_font_profile.py: complete explicit resource/profile/style API; no import
   side effects on existing CAD styles or default generation.
 - Existing font bytes unchanged; new verbatim upstream OFL notice beside them.
@@ -43,8 +52,9 @@ Actual native font/session review packet and CodeGraph source owners reread.
 
 | Requirement | Level | Evidence | Verification | Status | Gap |
 |---|---|---|---|---|---|
-| F1 source identity | MUST | exact existing font blob/SHA and upstream license | local54/233/18 receipts, actual mutations/parsing,1200inputs unchanged | NEEDS_EVIDENCE | actual hosted receipt pending |
-| F1 binding | MUST | actual TrueType glyph renderer bytes, saved STYLE/TEXT | local real wrong-face/cache/resource environment and pinned stack | NEEDS_EVIDENCE | actual hosted receipt pending |
+| F1 source identity | MUST | exact existing font blob/SHA and upstream license | local54/233/18 and actual hosted21PASS, real mutations/parsing | PASS | none for F1 only |
+| F1 binding | MUST | actual TrueType glyph renderer bytes, saved STYLE/TEXT | real wrong-face/cache/resource cases local and Ubuntu | PASS | none for F1 only |
+| F2 reader | MUST | actual ZIP/font/license/profile/DXF byte inspector | frozen85PASS/1202inputs unchanged and real old ZIP forgery control | NEEDS_EVIDENCE | hosted and production wiring pending |
 | F2-F4 activation | MUST | no default renderer/native migration yet | existing default remainsArial | NEEDS_EVIDENCE | implement/read back real delivered asset/style/native |
 | F5-F6 full acceptance | MUST | prior hosted1596PASS/1FAIL/API5PASS, fullCIFAIL | no whole-Goal PASS | FAIL | font migration/full requiredCI/Cloud/live incomplete |
 
@@ -80,7 +90,11 @@ must never substitute another face under a successful canonical declaration.
 
 ## Unverified Items
 
-Final exact-source dependency regressions, actual hosted profile run and F2-F6.
+F1 hosted profile is now proven by real JUnit21PASS onacfe67f/run40645957371.
+F2 hosted reader and F3-F6 still OPEN. Local F2 reader/profile/protocol85PASS
+12.73s, source freeze1202 unchanged; no full migration or release claim.
+
+Final local dependency regression and hosted F1 now proven above; F2-F6 remain.
 Original full CI/type/browser issues, Ref80/B1-B10 and full Goal remain OPEN.
 Business engineering/pricing correctness and human editing remain DEFERRED.
 Overall packet NEEDS_EVIDENCE/Goal IN PROGRESS; not a release or deploy approval.

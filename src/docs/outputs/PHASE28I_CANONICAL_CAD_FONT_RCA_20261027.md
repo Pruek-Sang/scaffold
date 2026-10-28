@@ -1,6 +1,27 @@
 # Canonical CAD Font RCA
 
-Status: ENGINE_NOT_FIXED; F1 local foundation verified, hosted pending.
+Status: ENGINE_NOT_FIXED; F1 local/hosted verified, F2 local reader verified.
+
+## F1 Hosted / F2 Reader Checkpoint - 2026-10-28
+
+F1 commitacfe67fae9f5ea16bcadba64177ba06d53ced849/run40645957371:
+actual Ubuntu profile step21PASS5.590s, zero error/skip. The following legacy
+Arial diagnostic FAILs as expected; whole canary FAIL, backend golden still
+FAIL, frontend PASS. No deploy or default-font repair claimed. Small retained
+artifact scratch/phase28i-cloud-font-foundation-acfe67f-20261028/ contains real
+JUnit and145981-byte legacy geometry JSON. No full CAD upload.
+
+F2 actual missing-reader contract30FAIL7.44s before implementation. New reader
+checks actual ZIP/member/font/license/profile/active style/glyph identity.
+Intermediate50PASS/1FAIL was test ZIP name normalization on Windows, not a
+production routing defect; literal ZipInfo filename and raw orig_filename now
+exercise the actual unsafe name without changing assertions. No core mocks.
+Final51PASS11.22s; one additional real legacy-package forgery control included
+in final profile/reader/protocol85PASS12.73s, exit0/no error/skip. Counts overlap.
+1202source/dependency inputs verified unchanged after frozen run:
+ac53e85627bea180952785b8629ae00aca10b197049844a9203a5f4e481f8430.
+Scoped mypy/Ruff/actionlint exit0. F2 reader not yet wired to production ZIP;
+F3-F6 and actual hosted reader proof remain mandatory. DefaultArial NOT_FIXED.
 
 Final F1 local receipts: profile+harness54PASS12.25s; related pinned-stack
 233PASS300.939s; actual frozen-source generator18PASS110.518s. Counts overlap.
@@ -118,3 +139,21 @@ Pin these two measurement dependencies to the real hosted stack and enforce
 that requirement in the opt-in profile before measuring. Test current missing
 pins RED, then install only into isolated phase28i-checks tooling, rerun actual
 font/glyph/native-related controls. No global Python/font installation changes.
+
+## F2 Package Boundary Before Default Adoption
+
+Source readback confirms actual delivered A/E/P files use both Arial styles
+and Standard/txt (A559/E666/P528 text records in retained source ZIP). Therefore
+the contract must cover all used editable TEXT/MTEXT/ATTRIB/ATTDEF styles, not
+only E201 callouts. F2 owner: new cad_font_readback.py, actual ZIP boundary,
+followed by cad_truth_gate.verify_cad_package_truth and producer manifest/assets
+in F3. Reader checks delivered bytes against its own pinned identity, exact
+profile schema/payload, real font metadata/coverage, duplicate/unsafe member
+names, saved active style/face/regular settings and inline font overrides.
+No producer metric boxes or producer PASS flag is evidence. Existing DWS is a
+native standards binary from the old registry; coherent F3 adoption must update
+its actual text/dimension registry through native AutoCAD, not edit binary or
+claim old DWS is canonical. Semantic/model/calculation hashes stay untouched.
+F2 RED-first unit checks use actual licensed assets and saved editable DXFs;
+the retained real legacy ZIP must be explicitly rejected as missing the new
+profile, never relabeled. Full source generation/native proof remains F3-F6.

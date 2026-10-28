@@ -1,5 +1,16 @@
 # SCAFFOLD — Agent Constitution
 
+## Canonical Font F2 Reader - 2026-10-28
+
+Goal ACTIVE. Canonical-font RCA/policy mandatory. F1acfe67f hosted40645957371
+actual profile21PASS; legacy Arial diagnostic/whole canary FAIL, no deploy.
+F2 real reader/profile/protocol85PASS12.73s/1202inputs unchanged, RED-first;
+reader verifies actual ZIP/font/license/profile/all used editable text styles.
+Appending valid assets to real legacy ZIP cannot fake canonical adoption.
+Reader is not yet wired/default migration NOT_FIXED. Next F3 coherent all-CAD
+styles/measurements/assets/native DWS registry, F4 native bounded exact-face
+session, F5-F6 full source/API/CI/Cloud/live. No scope/scale/value waiver.
+
 ## Canonical Font F1 Foundation - 2026-10-27
 
 Goal ACTIVE. Read src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md

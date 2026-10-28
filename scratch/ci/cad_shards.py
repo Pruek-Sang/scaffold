@@ -36,6 +36,7 @@ SUITES = {
             "test_phase28i_api_overhead_crop_native.py",
             "test_phase28i_native_rcp_ci.py", "test_phase28i_rcp_native_text.py",
             "test_phase28i_cad_font_profile.py",
+            "test_phase28i_cad_font_readback.py",
             "test_phase28i_native_overhead.py", "test_phase28i_stair_visual_frame.py",
             "test_phase28i_site_equipment_fallback.py",
             "test_phase28i_annotation_contract_readback.py")), *SMOKE),

@@ -3,7 +3,7 @@
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 440,
-  "edge_count": 5594,
+  "edge_count": 5595,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2580,7 +2580,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 5019,
+      "bytes": 5774,
       "extension": ".md"
     },
     {
@@ -2995,12 +2995,14 @@
       "group": "outputs",
       "headings": [
         "Canonical CAD Font RCA",
+        "F1 Hosted / F2 Reader Checkpoint - 2026-10-28",
         "F1 Local Foundation Checkpoint",
         "Confirmed Evidence And Owners",
         "Selected Canonical Resource",
-        "Ordered Repair And Acceptance"
+        "Ordered Repair And Acceptance",
+        "F2 Package Boundary Before Default Adoption"
       ],
-      "bytes": 7220,
+      "bytes": 9762,
       "extension": ".md"
     },
     {
@@ -19215,6 +19217,11 @@
     {
       "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
       "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_canonical_cad_font_rca_20261027_md",
+      "target": "topic_bim_model",
       "relation": "mentions"
     },
     {

@@ -1,5 +1,13 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Canonical Font F2 Reader - 2026-10-28
+
+Goal ACTIVE. F1acfe67f hosted40645957371 actual profile21PASS; legacyArial
+diagnostic and whole canary FAIL. New independent ZIP/font/style reader after
+30RED; final frozen85PASS12.73s/1202inputs unchanged. F2 hosted pending,
+reader not wired/default migration NOT_FIXED. F3-F6 mandatory; no deploy.
+Read canonical-font RCA/policy, preserve source/scale/value/Ref80/B1-B10 scope.
+
 ## Canonical Font F1 Foundation - 2026-10-27
 
 Goal ACTIVE. Exact bundled licensed Sarabun profile foundation is opt-in only,
