@@ -4,6 +4,15 @@
 
 ### Actual Hosted Candidate 0b52877 - RCA Before Followup
 
+Focused hosted78f1b70run43441105379is TERMINAL FAIL,53fontcontrolsPASS plus
+1actual archiveFAIL14.18s. Full error now proves nested roof edge-trim contract
+validation is the source of the Linux archived-facade failure. It is not SLD
+annotation or test-order pollution:the isolated run reproduces it. Exact inner
+cause/numeric field differences still need proof. Add actual immutable snapshot
+replay diagnostic BEFORE the full CAD replay,record field paths/deltas/ULPs
+and complete exception chain. Do not change engineering tolerances or accept
+the ninth historical failure while the mechanism is unresolved.
+
 Followup bounded outcome318PASS248.26s after3genuine routing-gate RED1.46s.
 Includes complete golden/protocol/DWS controls,roof precision and exact old
 CAD/source replay/fresh byte repeat plus real PostgreSQL incoming protected

@@ -369,6 +369,11 @@ jobs:
           cache-dependency-path: src/backend/requirements.txt
       - name: Install actual reader dependencies
         run: pip install -r src/backend/requirements.txt
+      - name: Diagnose the actual immutable roof snapshot before CAD replay
+        run: >-
+          python scratch/diagnose_phase28i_roof_snapshot.py
+          --fixture src/backend/tests/fixtures/phase28i_e201_actual_budget_source_20261107.zip
+          --output scratch/cad-roof-snapshot-diagnostic.json
       - name: Verify canonical font bytes and real renderer binding
         run: >-
           python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py
@@ -389,6 +394,7 @@ jobs:
           path: |
             scratch/cad-font-landing-diagnostic.json
             scratch/cad-canonical-font-profile.xml
+            scratch/cad-roof-snapshot-diagnostic.json
           retention-days: 2
           compression-level: 9
           if-no-files-found: error

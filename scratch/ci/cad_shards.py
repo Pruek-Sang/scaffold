@@ -181,6 +181,7 @@ SOURCE_PATHS = (
     "scratch/test_phase28i_native_wet_media.ps1", "scratch/NativeCadPublisher.cs",
     "scratch/test_phase28i_native_full_floor_rcp_media.ps1",
     "scratch/inspect_canonical_dws_readback.py", "scratch/inspect_canonical_dws_usage.py",
+    "scratch/diagnose_phase28i_roof_snapshot.py",
 )
 
 
