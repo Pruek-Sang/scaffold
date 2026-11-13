@@ -4,6 +4,33 @@
 
 ### Actual Hosted Candidate 0b52877 - RCA Before Followup
 
+ROOT NOW PROVEN:43442230154actual immutable roof diagnostic differs ONLY in
+surface_area_m2(111.79425074927963versus111.79425074927964,oneULP)and its hash;
+all face geometry/dimensions equal. Python3.12.15installed separately on the
+SAME Windows machine reproduces the exact CI3.12.16failure,exit1,so this is
+not Linux geometry or font pollution. Python3.11sum yields frozen total;
+math.fsum yields the CI total. Python3.12changed float-sum accumulation:
+https://docs.python.org/3.12/library/functions.html#sum .
+Owner:roof_geometry.py _face/solve_rectangular_roof/build_roof_edge_trim use
+runtime-dependent built-in sum in a hash-locked v1model. Keep v1ordered binary
+accumulation explicit across runtimes,not looser geometry/hash validation,
+rounding or changing immutable source totals. Add real snapshot replay plus
+corrupt-source rejection tests,prove RED under actual3.12BEFORE renderer/engine
+repair,then verify both3.11/3.12and hosted replay. No formula-version bypass,
+model hash suppression,fixture edit or v1source migration.
+
+Runtime repair completed AFTER actual3.12RED2FAIL6PASS1.20s. Four roof-model
+sum sites now use an explicit ordered binary fold preserving original v1
+3.11values;strict complete-model/hash/trim comparisons remain unchanged.
+Actual3.12and3.11snapshot+corruption controls8PASSeach;3.12diagnostic now
+differences=[]/errors=[]. Whole roof-source/architectural views/source byte-
+repeat/CI contracts cohort301PASS676.51s,mypy249/Ruff/actionlintPASS.
+This is not the expanded whole hosted suite. Register all8runtime tests in
+the real CAD shards and freeze/push candidate for fresh exact-SHA CAD/Required.
+Current deployed scaffold-gateway100percent revision00259-22ncreated20Sep;
+image14d774ad...,healthhealthy/databaseok28.9ms. This is OLD deployed-service
+health,not candidate release or browser proof. No deployment performed.
+
 Focused hosted78f1b70run43441105379is TERMINAL FAIL,53fontcontrolsPASS plus
 1actual archiveFAIL14.18s. Full error now proves nested roof edge-trim contract
 validation is the source of the Linux archived-facade failure. It is not SLD

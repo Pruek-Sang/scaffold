@@ -10,8 +10,11 @@
   not timeout suppression;include2missing DWS readers,actual requirements and
   1e-9model-mm-only arithmetic equality. Original engineering rules unchanged.
 - [x] Actual0b1P/3PAPI/native41/cold41/RCP18each;vault41updated IN PLACE.
-- [ ] Resolve Linux archived-facade exception and hosted dependency difference;
-  fresh full exact-SHA Required/CAD/Cloud/UI proof. No accepted extra negative.
+- [x] Prove archived-facade root with actual3.12RED2FAIL/6controls:1ULP float
+  sum/hash drift. Preserve v1ordered fold across4sum sites,strict validators
+  unchanged. Both runtimes8PASS;whole roof/arch/source repeat/CI301PASS.
+- [ ] Confirm runtime correction and hosted dependency identity on fresh full
+  exact-SHA Required/CAD/Cloud/UI. No accepted extra negative or hash waiver.
 
 - [x] Actual native E601header overlap RCA and genuine multiscale RED before
   measured final-font disclosure band repair;bounded final48PASS55.63s,

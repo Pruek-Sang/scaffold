@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 
@@ -50,13 +50,22 @@ def _subtract(a: Point3, b: Point3) -> Point3:
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 
+def _ordered_sum(values: Iterable[float]) -> float:
+    # Frozen v1 hashes require its original binary addition order, including
+    # on Python 3.12+, where built-in sum uses a different float algorithm.
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
 def _face(face_id: str, vertices: list[Point3]) -> dict[str, Any]:
     vectors: list[Point3] = []
     for i in range(1, len(vertices) - 1):
         a = _subtract(vertices[i], vertices[0])
         b = _subtract(vertices[i + 1], vertices[0])
         vectors.append(_cross(a, b))
-    normal = tuple(sum(vector[j] for vector in vectors) for j in range(3))
+    normal = tuple(_ordered_sum(vector[j] for vector in vectors) for j in range(3))
     magnitude = math.hypot(*normal)
     if not math.isfinite(magnitude) or magnitude == 0 or normal[2] <= 0:
         raise RoofGeometryInputError(
@@ -242,9 +251,9 @@ def solve_rectangular_roof(
         "ridge_elevation_mm": max(
             point[2] for face in faces for point in face["vertices_mm"]
         ),
-        "plan_area_m2": sum(face["plan_area_m2"] for face in faces),
+        "plan_area_m2": _ordered_sum(face["plan_area_m2"] for face in faces),
         "plan_dimensions_mm": [width, depth],
-        "surface_area_m2": sum(face["surface_area_m2"] for face in faces),
+        "surface_area_m2": _ordered_sum(face["surface_area_m2"] for face in faces),
         "calculation_evidence": {
             "formula_id": FORMULA_ID,
             "formula_version": 1,
@@ -291,7 +300,7 @@ def build_roof_edge_trim(
     if solved != expected_roof:
         raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: edge trim roof source drift")
     boundary = solved["boundary_mm"]
-    centre = [sum(point[i] for point in boundary) / len(boundary) for i in (0, 1)]
+    centre = [_ordered_sum(point[i] for point in boundary) / len(boundary) for i in (0, 1)]
     faces = []
     length_m = area_m2 = 0.0
     for kind in ("eaves", "verges"):

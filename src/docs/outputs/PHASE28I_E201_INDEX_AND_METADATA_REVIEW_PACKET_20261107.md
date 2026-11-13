@@ -1,6 +1,6 @@
 # E201 Indexed Ink And Class Metadata Review Packet
 
-Status:CAD_3704_API_61_TERMINAL_PASS;NATIVE_41_PASS;SLD_REPAIR_SCOPED;RELEASE_OPEN.
+Status:LOCAL_SLD_PARITY_NATIVE_1P_3P_PASS;ROOF_RUNTIME_RCA_FIXED;HOSTED_RERUN_REQUIRED;RELEASE_OPEN.
 Canonical D:/Linux_Work/SCAFFOLD_canvas_detail,branch codex/phase28-engineer-ready-cad.
 Goal ACTIVE. Artesia self-review,no external reviewers or subagents.
 
@@ -15,8 +15,11 @@ Bounded repair318PASS248.26s;same-CI SQLAlchemy2.1.8/mypy2.4.1now249PASS,
 Ruff/actionlintPASS. Reuse complete8way observer/auditor for whole unit/semantic,
 retain all selectors and actual dependency comparison;pin installer/record
 inventories,include2missing real DWS readers,numerical-only1e-9mm roof tolerance,
-update actual requirements reader. Linux old-facade exception UNPROVEN;new
-diagnostic includes full truth errors,does not accept the extra negative.
+update actual requirements reader. Linux old-facade root NOW PROVEN by focused
+43442230154and actual Windows3.12RED2FAIL/6controls:3.12float-sum algorithm
+changes frozen roof total by1ULP. Explicit ordered v1fold fixes all4sum sites,
+not hash/tolerance waivers. Both runtimes8PASS;whole roof/arch/source replay/
+CIcohort301PASS676.51s,CI-ORMmypy249PASS. Expanded hosted recheck still needed.
 SLD same-run actual local API2PASS234.73s;fresh1P/3Pnative41/cold41/RCP18EACH
 PASS,8AUDIT0/0and12font releases each. Vault41images replaced IN PLACE using
 actual1PZIPf209f7de...,original gallery body/comment hash unchanged. These images

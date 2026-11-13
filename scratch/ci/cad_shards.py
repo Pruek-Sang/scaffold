@@ -49,6 +49,7 @@ SUITES = {
         )),
     ),
     "cad": (
+        "scratch/test_phase28i_roof_runtime_replay.py",
         "src/backend/tests/services/test_sanitary_annotation_layout.py",
         "src/backend/tests/services/test_phase28i_power_static_feedback.py",
         "src/backend/tests/services/test_phase28_architectural_dxf_views.py",
@@ -182,6 +183,7 @@ SOURCE_PATHS = (
     "scratch/test_phase28i_native_full_floor_rcp_media.ps1",
     "scratch/inspect_canonical_dws_readback.py", "scratch/inspect_canonical_dws_usage.py",
     "scratch/diagnose_phase28i_roof_snapshot.py",
+    "scratch/test_phase28i_roof_runtime_replay.py",
 )
 
 
