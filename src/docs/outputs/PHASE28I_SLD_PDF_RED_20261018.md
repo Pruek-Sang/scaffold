@@ -1,5 +1,130 @@
 # Phase28I - Actual SLD PDF Source, Text And Bus-Port RED
 
+## Current Root-Cause Repair - 2026-11-13
+
+### Added User Contract: CAD And Web SLD Content Parity
+
+Final bounded verification after measured header-band and real Node-consumer
+CI installation repairs:48PASS55.63s,0failure/error/skip,backend mypy249PASS.
+This covers both phase/source-warning contracts and multiscale header gaps,
+not fresh native or Cloud execution. Freeze candidate for actual hosted canary;
+prior native E601overlap FAIL remains the negative until new bytes are read.
+
+Native followup found a genuine E601header/utility-caption overlap(0.32paper
+mm2)after extra source warnings. Fixed-offset header assumed its old height;
+final paper-font normalization makes multiline text taller. Actual1P native
+reader retains FAIL(40other sheets clean),not waived. New multiscale controls
+prove4CAD RED/2controls plus1missing-Node-CI-wiring RED10.53s. An earlier test
+failure-message NameError is retained as authoring error,NOT engineering RED.
+Repair the existing SLD paper adapter AFTER actual font sizing:measure body
+top and note height,place header in its own band,leave symbols/ports/source
+values unchanged. Native3Preading was not run after the first1Preader failed.
+
+Canary inspection also confirms new real-workbook API cases require the actual
+frontend Node consumer;CAD shard jobs did not install its npm dependencies.
+Add Node/npm-ci only to the4API-owning shards,not a fake workbook reader or
+weaker assertion. No new Actions upload or engineering routing budget change.
+
+Actual recomputed parity4RED8.30s proved all3warnings missing only in CAD.
+Shared solar_limitation_messages property now supplies both renderers without
+altering serialized model/source values. Surrounding174PASS235.61s,mypy249/
+RuffPASS. Same-run real API both-download tests first2FAIL214.29s are a READER
+lifecycle error:legacy floor-only _check_electrical_sld_bytes requires canonical
+unprefixed block names;discipline assembly legally namespaces imported blocks.
+Do not rename product blocks or ignore real geometry failures. Use the existing
+import-aware rendered-drafting geometry/port consumer plus exact device/edge
+inventories and actual E602cell reader. Retain this diagnostic separately from
+the genuine4CAD-warning RED. Same-run API/native/latest images need new proof.
+
+Same-run actual API BOTH downloads now2PASS198.88s after import-aware reader
+correction. Fresh cold-process CLI initially found false cell overflow because
+it had not bound the delivered font;verify_cad_font_package now verifies exact
+ZIP font/style bytes and binds that resource BEFORE bbox/port/cell measurements,
+as the existing native consumer does. Cold actual1P/3Pfile pairs nowPASS;local
+API-only scope is correctly REJECTED by --require-ui(exit1 retained),not called
+browser or Cloud acceptance. Reader diagnostics are not engineering RED.
+
+Web gate implemented,not executed live:report-source.e2e.ts now actually clicks
+Generate/Preview/Download for SLD and FLR-PLAN-DXF on the selected run,checks
+painted PDF canvas/Preview-download byte equality/house-manifest IDs+hashes,and
+saves both real browser files plus independent API calculations. Existing final
+post-deploy gate invokes scratch/verify_live_sld_cad_parity.py --require-ui,
+reads actual PDF17cells/cap heights/bus contacts and CADports/E602cells/warnings.
+Missing wiring had1genuineRED1.42s;whole CI/golden288PASS40.67s after wiring.
+Python3.12and backend pinned dependencies are shared with this reader;final
+gate10minutes covers added installation/readback,NOT increased routing budget.
+No new Actions uploads. Playwright --list proves collection only,not real UI.
+Fresh native after CADwarning change and exact-SHA CI/deploy/Cloud remain OPEN.
+
+Same selected project/spec/run is mandatory. Different page composition is
+allowed,not different engineering content. Compare source circuit fields,
+device/port/edge inventory,protection/cable/phase/VA and source limitations in
+actual CAD E601+its circuit-detail/E602pages versus web SLD diagram+detail PDF.
+Do not call metadata/hash equality alone visible-content proof. Frontend
+scaffoldApi.generateDesignRunExport POSTs /design-runs/{run}/exports/{code};
+downloadExportFile reads /exports/{export}/download. exports.py maps SLD to
+SLDGenerator. Local API tests prove this backend route,not deployed browser UI.
+
+Source inspection finds a concrete gap to prove RED:draw_electrical_sld_view
+draws only a generic preliminary note,not solar root/string_voc/mppt warnings
+now shown by the standalone PDF. Shared ElectricalTopologyModel retains the
+same source strings,so this is a CAD presentation omission,not missing numeric
+calculations. Add actual-recomputed1P/3P x ready/installed component controls,
+then same-run API both-download checks;draw existing source limitations without
+changing model hashes,ratings,source geometry or calculated quantities. Recheck
+full-package/native clipping before claiming release parity. Cloud/UI stays OPEN.
+
+Paper-space self-review added2actual1P/3Ptests:23PASS2FAIL29.97s. Both
+detect actual main-breaker warning/panel-caption overlap. Move only panel
+caption below its bus,not wiring/source/scale. Extra reported CELL_CLIP items
+are whitespace-only spans synthesized across PDF word gaps,not glyph ink;
+exclude only empty/whitespace spans as the overlap reader already does.
+All real field glyph containment and pairwise text intersections remain checked.
+
+Surrounding whole electrical/model contracts:201PASS3FAIL273.53s. One legacy
+test hardcodes12diagram circuits/page and28schedule rows/page (old producer
+already capped schedules18);replace page-count assumptions with actual per-page
+diagram/detail inventory,exact source values and font metrics for all32circuits.
+Two raster-oracle cases use literal RCD text inside a flat1200character window;
+the new narrow20mm cell wraps RCBO/30mA. Widen that presentation column to26mm
+on the same A3,so the complete short rating stays together. Independent17cell
+reader still requires every exact value. No oracle assertion suppression.
+Backend mypy additionally caught untyped reportlab-mm arithmetic return;make
+the already numeric measured row height explicitly float,not a behavior waiver.
+
+Final bounded outcomes:whole surrounding/model/MEP/SLD229PASS283.48s;
+canary/golden protocol287PASS42.46s;fresh actual final SLD/SolarAPI5PASS54.77s.
+Additional paper-space1P/3P x none/ready/installed6PASS22.65s. Mypy249/RuffPASS.
+Current sourcec70285c8... . Existing canary now also runs the3legacy SLD
+generator cases. Original2.5mm/0.05mm and exact17cell/source checks unchanged.
+Fresh expanded whole CI/Cloud is pending;older3704/61full is607source,not this.
+
+Same historical defect reproduced, not a new CAD routing failure. Current
+source607d748d... registered CAD3704/API61complete audits are terminal PASS;
+their scope did not include these standalone PDF predicates. Fresh real API
+phase matrix:panel1P/3P2PASS,SLD1P/3P2FAIL55.79s,exit1,no setup error/skip.
+Raw scratch/phase28i-current-phase-matrix.log/xml and actual PDFs/readbacks
+retain exact failures. No deployment or full Goal completion follows from
+the registered subset alone.
+
+RCA BEFORE repair:SLDGenerator._draw_device_label uses4.8pt and truncation;
+_draw_row uses4.8pt with a3.4pt shrink loop. _draw_topology_graph relocates
+each phase-branch start to breakerX but never extends visible phase-bus ink
+to thatX. _topology_layout's final paper-size override keeps the panel symbol
+small. Shared topology/actual calculation values remain correct in this
+bounded readback. CAD uses separate electrical_sld_presentation and is NOT
+diagnosed as disconnected by this PDF evidence.
+
+Bounded implementation:keep A3 and real source values/IDs;draw a contiguous
+horizontal distribution bus at the actual panel branch-port plane;use readable
+fixed-size circuit/detail text;wrap rather than truncate/shrink;paginate by
+actual row height and reduce diagram circuits/page to provide label space.
+Acceptance:existing9actual-source controls and real API1P/3P must pass unchanged
+2.5mm embedded-cap and0.05mm actual-ink contact thresholds;all17cells/circuit,
+altered-PDF negatives and source/hash parity retained. Add real-output cell
+containment/overlap controls. No redesign of business documents or assumptions
+about engineering approval. Current full/native/exact-SHA CI/Cloud gates remain.
+
 ## Task Identity
 
 2026-10-18 Asia/Bangkok, Artesia self-test/self-review; STOP protocol Phase3.

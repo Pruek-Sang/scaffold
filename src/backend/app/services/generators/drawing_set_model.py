@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from decimal import Decimal
 from typing import Any, Iterable, Sequence
@@ -23,6 +24,10 @@ from app.services.generators.base import (
     required_generator_lineage,
 )
 from app.services.generators.stair_presentation import StairSurfaceError, validate_stair_surfaces
+from app.services.calculators.floor_plate_source import (
+    FloorPlateSourceError, read_floor_plate_region_mm, validate_floor_plate_sources,
+)
+from shapely.geometry import Polygon as ShapePolygon
 
 
 SCHEMA = "scaffold.drawing_set_model/1"
@@ -119,6 +124,7 @@ def build_drawing_set_model(
         )
 
     issues, counts = _validate_composition(input_data, composition)
+    _validate_floor_plate_snapshot(input_data, composition, issues)
     if using_legacy_fallback:
         issues.append(
             DrawingSetIssue(
@@ -178,10 +184,26 @@ def drawing_set_semantic_hash(
 ) -> str:
     """Hash drawing meaning while keeping run lineage independently auditable."""
 
+    semantic_composition = _drawing_semantic_value(composition)
+    if isinstance(semantic_composition, dict):
+        if semantic_composition.get("columns") == []:
+            semantic_composition.pop("columns")
+        floors = semantic_composition.get("floors")
+        if isinstance(floors, list):
+            for floor in floors:
+                if isinstance(floor, dict) and floor.get("floor_plate_source") is None:
+                    floor.pop("floor_plate_source", None)
+                elif isinstance(floor, dict) and isinstance(floor.get("floor_plate_source"), dict):
+                    profile = floor["floor_plate_source"]
+                    if profile.get("schema") == "scaffold.floor_plate/1":
+                        # Published proofs retain these run-bound provenance
+                        # digests;physical meaning is hashed from the body below.
+                        profile.pop("profile_sha256", None)
+                        profile.pop("source_geometry_sha256", None)
     semantic_payload = {
         "schema": schema,
         "source_status": source_status,
-        "composition": _drawing_semantic_value(composition),
+        "composition": semantic_composition,
     }
     return hashlib.sha256(
         json.dumps(
@@ -383,6 +405,46 @@ def _stair_sort_key(row: dict[str, Any]) -> tuple[float, float, str, float, floa
             float(row["x_mm"]), float(row["y_mm"]), _text(row["id"]))
 
 
+def _validate_floor_plate_snapshot(
+    input_data: GeneratorInput, composition: DXFCompositionInput, issues: list[DrawingSetIssue],
+) -> None:
+    claimed = [floor for floor in composition.floors if floor.floor_plate_source is not None]
+    if not claimed:
+        return
+    path = "dxf_composition.floors[*].floor_plate_source"
+    architecture = input_data.spec_json.get("architecture_geometry")
+    if not isinstance(architecture, dict):
+        issues.append(_error("floor_plate_snapshot_missing", path, "Claimed floor plates require their frozen architecture snapshot"))
+        return
+    try:
+        expected = validate_floor_plate_sources(architecture)
+    except FloorPlateSourceError as error:
+        issues.append(_error("floor_plate_snapshot_mismatch", path, str(error)))
+        return
+    if expected is None:
+        issues.append(_error("floor_plate_snapshot_missing", path, "Frozen architecture does not claim floor profiles"))
+        return
+    for key, value in (("project_id", input_data.project_id), ("spec_id", input_data.spec_id),
+                       ("design_run_id", input_data.design_run_id)):
+        if architecture.get(key) != str(value):
+            issues.append(_error("floor_plate_snapshot_mismatch", path, f"Frozen floor {key} differs from drawing lineage"))
+            return
+    expected_by_id = {str(row["floor_id"]): row for row in expected}
+    if {str(floor.floor_id) for floor in composition.floors} != set(expected_by_id):
+        issues.append(_error("floor_plate_snapshot_mismatch", path, "Drawing floor inventory differs from frozen snapshot"))
+        return
+    original_floors = {str(row["id"]): row for row in architecture["floors"]}
+    for floor in composition.floors:
+        owner = original_floors[str(floor.floor_id)]
+        if (floor.floor_plate_source != expected_by_id[str(floor.floor_id)]
+                or floor.floor_number != owner["floor_number"]
+                or isinstance(floor.level_z_mm, bool) or not math.isclose(floor.level_z_mm, float(owner["level_z_m"])*1000, rel_tol=0, abs_tol=1e-6)
+                or isinstance(floor.slab_thickness_mm, bool) or floor.slab_thickness_mm is None
+                or not math.isclose(floor.slab_thickness_mm, float(owner["slab_thickness_m"])*1000, rel_tol=0, abs_tol=1e-6)):
+            issues.append(_error("floor_plate_snapshot_mismatch", path,
+                "Drawing profile/level/thickness differs from frozen source", str(floor.floor_id)))
+
+
 def _validate_stair_shafts(
     input_data: GeneratorInput,
     composition: DXFCompositionInput,
@@ -429,7 +491,9 @@ def _validate_stair_shafts(
             issues.append(_error("invalid_stair_floor_range", path,
                                  "bottom/top floor numbers must be integral source floors", stair_id))
             continue
-        bottom, top = (int(value) for value in levels)
+        bottom_value, top_value = levels
+        assert bottom_value is not None and top_value is not None
+        bottom, top = int(bottom_value), int(top_value)
         if top <= bottom or any(number not in floors for number in range(bottom, top + 1)):
             issues.append(_error("invalid_stair_floor_range", path,
                                  "stair must connect existing contiguous floors from bottom to top", stair_id))
@@ -438,10 +502,11 @@ def _validate_stair_shafts(
             issues.append(_error("stair_floor_identity_mismatch", path,
                                  "floor_id must be the actual bottom-floor ID", stair_id))
         x, y, width, length = dimensions
+        assert x is not None and y is not None and width is not None and length is not None
         corners = [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
         for number in range(bottom, top + 1):
             footprint = _points(floors[number].footprint)
-            if footprint and not _stair_footprint_fits(corners, footprint):
+            if floors[number].floor_plate_source is None and footprint and not _stair_footprint_fits(corners, footprint):
                 issues.append(_error("stair_outside_floor_footprint", path,
                                      f"shaft footprint extends outside served floor {number}", stair_id))
         try:
@@ -453,15 +518,66 @@ def _validate_stair_shafts(
             issues.append(_error("invalid_stair_surface_source", f"{path}.properties.stair_geometry",
                                  str(exc), stair_id))
             continue
+        for number in range(bottom, top+1):
+            if floors[number].floor_plate_source is not None:
+                _validate_floor_plate_stair_support(input_data, floors[number], stair_id,
+                    surface_source, top, path, issues)
         # Valid surfaces still do not prove access, slab cuts, or headroom.
         issues.append(DrawingSetIssue(
             code="stair_coordination_source_gap" if surface_source else "stair_flight_source_gap",
             severity="warning", source_path=f"{path}.properties",
-            message=("Stair surfaces are validated; access, slab void, section, guard/finish and headroom remain unresolved."
+            message=("Stair surfaces and slab landing/opening support are validated; access, section, guard/finish and headroom still require coordination."
+                     if surface_source and all(floors[number].floor_plate_source is not None for number in range(bottom, top+1)) else
+                     "Stair surfaces are validated; access, slab void, section, guard/finish and headroom remain unresolved."
                      if surface_source else
                      "Shaft source is preserved; flights, landings, treads and headroom are not yet validated or rendered."),
             entity_id=stair_id,
         ))
+
+
+def _validate_floor_plate_stair_support(
+    input_data: GeneratorInput, floor: DXFFloorInput, stair_id: str,
+    surfaces: Mapping[str, Any] | None, top: int, path: str, issues: list[DrawingSetIssue],
+) -> None:
+    """Physical slab support excludes the stair well;it is not a building envelope."""
+    profile = floor.floor_plate_source
+    assert profile is not None
+    for field, expected in (("project_id", input_data.project_id), ("spec_id", input_data.spec_id),
+                            ("design_run_id", input_data.design_run_id)):
+        if profile.get(field) != str(expected):
+            issues.append(_error("floor_plate_stair_lineage_mismatch", path,
+                f"Floor {floor.floor_number} plate {field} differs from drawing source", stair_id))
+            return
+    try:
+        region = read_floor_plate_region_mm(profile, floor_id=str(floor.floor_id), floor_number=floor.floor_number)
+    except FloorPlateSourceError as error:
+        issues.append(_error("floor_plate_stair_source_invalid", path, str(error), stair_id))
+        return
+    if surfaces is None:
+        issues.append(_error("floor_plate_stair_surface_missing", path,
+            "Claimed slab support requires actual stair surfaces", stair_id))
+        return
+    raw_refs = profile.get("source_stair_refs")
+    refs = [ref for ref in raw_refs if isinstance(ref, dict) and ref.get("shaft_id") == stair_id] if isinstance(raw_refs, list) else []
+    landings = [landing for landing in surfaces["landings"]
+                if abs(float(landing["level_mm"])-floor.level_z_mm) <= 1e-6]
+    landing_ids = [landing["id"] for landing in landings]
+    claimed_landings = refs[0].get("landing_ids") if len(refs) == 1 else None
+    if (len(refs) != 1 or refs[0].get("geometry_sha256") != surfaces["geometry_sha256"]
+            or refs[0].get("upper_void_applied") is not (floor.floor_number == top)
+            or not isinstance(claimed_landings, list) or not all(isinstance(value, str) for value in claimed_landings)
+            or sorted(claimed_landings) != sorted(landing_ids)):
+        issues.append(_error("floor_plate_stair_reference_mismatch", path,
+            f"Floor {floor.floor_number} slab support differs from source stair/landing inventory", stair_id))
+        return
+    if not landings or any(ShapePolygon([point[:2] for point in landing["vertices_mm"]]).difference(region).area > 1e-6
+                           for landing in landings):
+        issues.append(_error("floor_plate_stair_landing_unsupported", path,
+            f"Floor {floor.floor_number} plate does not support its actual access landing", stair_id))
+    if floor.floor_number == top and region.intersection(ShapePolygon(
+            [point[:2] for point in surfaces["upper_void_vertices_mm"]])).area > 1e-6:
+        issues.append(_error("floor_plate_stair_void_filled", path,
+            f"Floor {floor.floor_number} plate fills its sourced upper stair opening", stair_id))
 
 
 def _stair_footprint_fits(
@@ -1023,32 +1139,30 @@ def _validate_mep_parity(
                 route = routes_by_id.get(segment.segment_id)
                 if route is None:
                     continue
-                expected = [
-                    (x*1000., y*1000., segment.elevations_m[index]*1000.
-                     if segment.elevations_m and segment.elevations_m[index] is not None else None)
-                    for index, (x, y) in enumerate(segment.points)
-                ]
+                expected_vertices = []
+                for index, (x, y) in enumerate(segment.points):
+                    elevation = segment.elevations_m[index] if segment.elevations_m else None
+                    expected_vertices.append((x*1000., y*1000., elevation*1000. if elevation is not None else None))
                 mismatches = []
-                if len(route.vertices) != len(expected):
-                    mismatches.append(f"vertex count {len(route.vertices)} != {len(expected)}")
-                for index, (vertex, xyz) in enumerate(zip(route.vertices, expected, strict=False)):
+                if len(route.vertices) != len(expected_vertices):
+                    mismatches.append(f"vertex count {len(route.vertices)} != {len(expected_vertices)}")
+                for index, (vertex, xyz) in enumerate(zip(route.vertices, expected_vertices, strict=False)):
                     if not isinstance(vertex, dict):
                         mismatches.append(f"vertex[{index}] malformed")
                         continue
                     for axis, wanted in zip(("x_mm", "y_mm", "z_mm"), xyz, strict=True):
-                        actual = vertex.get(axis)
+                        actual_coordinate = vertex.get(axis)
                         if wanted is None:
-                            if actual is not None:
-                                mismatches.append(f"vertex[{index}].{axis}: source missing, got {actual!r}")
+                            if actual_coordinate is not None:
+                                mismatches.append(f"vertex[{index}].{axis}: source missing, got {actual_coordinate!r}")
                             continue
-                        try:
-                            actual_number = float(actual)
-                        except (TypeError, ValueError, OverflowError):
-                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual!r}")
+                        actual_number = _optional_number(actual_coordinate)
+                        if actual_number is None:
+                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual_coordinate!r}")
                             continue
-                        if (isinstance(actual, bool) or not math.isfinite(actual_number)
+                        if (isinstance(actual_coordinate, bool) or not math.isfinite(actual_number)
                                 or not math.isclose(actual_number, wanted, rel_tol=0., abs_tol=1e-6)):
-                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual!r}")
+                            mismatches.append(f"vertex[{index}].{axis}: expected {wanted:g}, got {actual_coordinate!r}")
                 if mismatches:
                     issues.append(_error(
                         "sanitary_route_coordinate_parity", "dxf_composition.routes",
@@ -1187,6 +1301,31 @@ def _validate_site_roof_and_footings(
     wall_ids: set[str],
     issues: list[DrawingSetIssue],
 ) -> None:
+    column_ids: set[str] = set()
+    column_bounds: dict[str, tuple[float, float, float, float]] = {}
+    floor_ids = {str(f.floor_id) for f in composition.floors}
+    for index, column in enumerate(composition.columns):
+        path = f"dxf_composition.columns[{index}]"
+        identity = str(column.id)
+        if identity in column_ids:
+            issues.append(_error("duplicate_column_id", path, "column ID is duplicated", identity))
+        column_ids.add(identity)
+        if str(column.floor_id) not in floor_ids:
+            issues.append(_error("column_floor_missing", f"{path}.floor_id", "column references a missing floor", identity))
+        values: dict[str, float] = {}
+        for name in ("x_mm", "y_mm", "width_mm", "depth_mm", "height_mm"):
+            raw = getattr(column, name)
+            value = None if isinstance(raw, bool) else _optional_number(raw)
+            dimension = name not in {"x_mm", "y_mm"}
+            if value is None or dimension and value <= 0:
+                code = "invalid_column_dimension" if dimension else "invalid_column_coordinate"
+                issues.append(_error(code, f"{path}.{name}", "column requires finite coordinates and positive dimensions", identity))
+            else:
+                values[name] = value
+        if len(values) == 5:
+            x, y = values["x_mm"], values["y_mm"]
+            half_width, half_depth = values["width_mm"]/2, values["depth_mm"]/2
+            column_bounds[identity] = (x-half_width, y-half_depth, x+half_width, y+half_depth)
     if composition.site_boundary is not None:
         points = _points(composition.site_boundary.vertices)
         if len(points) < 3 or abs(_polygon_area(points)) <= 1.0:
@@ -1220,7 +1359,25 @@ def _validate_site_roof_and_footings(
                 issues.append(_error("orphan_footing", path, "footing requires a wall or column source reference", entity_id))
             elif wall_id and wall_id not in wall_ids:
                 issues.append(_error("footing_wall_missing", path, "footing references a missing wall", entity_id))
-            if column_id:
+            if column_id and composition.columns:
+                if column_id not in column_ids:
+                    issues.append(_error("footing_column_missing", f"{path}.column_id", "footing references a missing column", entity_id))
+                elif column_id in column_bounds:
+                    names = ("x_mm", "y_mm", "width_mm", "length_mm")
+                    numbers = [_optional_number(_value(footing, name)) for name in names]
+                    if any(value is None or isinstance(_value(footing, name), bool)
+                           for name, value in zip(names, numbers, strict=True)):
+                        issues.append(_error("invalid_footing_coordinate", path, "footing requires finite source plan geometry", entity_id))
+                    else:
+                        x, y, width, length = (float(value) for value in numbers if value is not None)
+                        left, bottom, right, top = column_bounds[column_id]
+                        # Footing XY is the source corner; column XY is its center.
+                        # This proves plan containment only,not bearing capacity/Z.
+                        if not (x-1e-6 <= left <= right <= x+width+1e-6
+                                and y-1e-6 <= bottom <= top <= y+length+1e-6):
+                            issues.append(_error("footing_column_not_contained", path,
+                                "source column section is not contained by the footing plan", entity_id))
+            elif column_id:
                 issues.append(
                     DrawingSetIssue(
                         code="column_intersection_needs_source_geometry",
@@ -1296,6 +1453,11 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
     if not isinstance(raw_payload, dict):
         raise DrawingSetModelError("DXF composition did not serialize to a mapping")
     payload: dict[str, Any] = raw_payload
+    if payload.get("columns"):
+        payload["columns"] = sorted(payload["columns"], key=_entity_sort_key)
+    else:
+        # Absence is legacy unknown source,not a new physical/model hash value.
+        payload.pop("columns", None)
     payload["floors"] = sorted(payload.get("floors", []), key=lambda row: int(row["floor_number"]))
     for floor in payload["floors"]:
         floor["rooms"] = sorted(floor.get("rooms", []), key=_entity_sort_key)
@@ -1384,6 +1546,7 @@ def _build_source_map(
         ("fixtures", "sanitary_fixture", composition.get("fixtures", []), "fixture_id"),
         ("routes", "sanitary_route", composition.get("routes", []), "source_route_id"),
         ("stair_shafts", "stair_shaft", composition.get("stair_shafts", []), "id"),
+        ("columns", "structural_column", composition.get("columns", []), "id"),
     )
     for collection_name, entity_type, source_collection, id_key in source_collections:
         for index, entity in enumerate(source_collection):
@@ -1444,6 +1607,7 @@ def _composition_source_status(composition: DXFCompositionInput) -> str:
     statuses.extend(fixture.source_status for fixture in composition.fixtures)
     statuses.extend(route.source_status for route in composition.routes)
     statuses.extend(section.source_status for section in composition.section_lines)
+    statuses.extend(column.source_status for column in composition.columns)
     if composition.site_boundary is not None:
         statuses.append(composition.site_boundary.source_status)
     classes = {_status_class(status) for status in statuses}
@@ -1632,7 +1796,10 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, Decimal):
         return float(value)
     if is_dataclass(value) and not isinstance(value, type):
-        return {field.name: _jsonable(getattr(value, field.name)) for field in fields(value)}
+        # An absent optional floor source must not rewrite legacy model proofs.
+        return {field.name: _jsonable(getattr(value, field.name)) for field in fields(value)
+                if not (isinstance(value, DXFFloorInput) and field.name == "floor_plate_source"
+                        and value.floor_plate_source is None)}
     if isinstance(value, dict):
         return {str(key): _jsonable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):

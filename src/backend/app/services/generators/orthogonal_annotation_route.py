@@ -10,12 +10,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from time import monotonic
+from typing import Literal, TypedDict
 
 Point = tuple[float, float]
 Bounds = tuple[float, float, float, float]
 State = tuple[int, int, int, bool]
 Route = tuple[Point, ...]
 Reservations = tuple[tuple[int, Route], ...]
+RailSide = Literal["left", "right", "top", "bottom"]
 
 _MAX_ROUTE_EXPLORATIONS = 100_000
 # Below the retained actual-sheet meter (3,829,440 states / 64.75 seconds).
@@ -89,8 +91,8 @@ class AnnotationJointPlanningExceeded(ValueError):
             for blocker in blockers:
                 victims.setdefault(blocker, set()).add(source)
         # Count distinct fenced sources, not repeated retries of one cut.
-        blockers = sorted(victims, key=lambda key: -len(victims[key]))
-        return tuple(dict.fromkeys((*blockers, self.source_id,
+        ranked_blockers = sorted(victims, key=lambda key: -len(victims[key]))
+        return tuple(dict.fromkeys((*ranked_blockers, self.source_id,
             *(identity for source, blocked_by in reversed(self.conflicts)
               for identity in (source, *blocked_by)))))
 
@@ -125,13 +127,32 @@ class AnnotationSearchBudget:
         object.__setattr__(self, "expansions", self.expansions + 1)
 
 
+class _BudgetOptions(TypedDict, total=False):
+    search_budget: AnnotationSearchBudget
+    source_id: str
+
+
+class _PathOptions(_BudgetOptions, total=False):
+    parallel_obstacles: tuple[Bounds, ...]
+    parallel_clearance_mm: float
+    source_outline: CircularAnnotationSource
+    goal_directed_ties: bool
+    landing_exit: Point
+
+
+class _SelectionOptions(TypedDict, total=False):
+    search_budget: AnnotationSearchBudget
+    allow_leader_crossings: bool
+    leader_trunk_tolerance_mm: float
+
+
 def measure_annotation_rail_travel(
     anchors: Sequence[Point], *, viewport_bounds: Bounds, bounds: Bounds,
     obstacles: Sequence[Bounds],
     circular_obstacles: Sequence[CircularAnnotationObstacle] = (),
     source_outline: CircularAnnotationSource | None = None,
     search_budget: AnnotationSearchBudget | None = None, source_id: str = "",
-) -> dict[str, float]:
+) -> dict[RailSide, float]:
     """Measure static clear travel to four rails, not joint routing feasibility.
 
     The owner supplies actual fixed ink before its new labels exist. A missing
@@ -142,8 +163,9 @@ def measure_annotation_rail_travel(
     if (not anchors or not all(math.isfinite(v) for v in viewport_bounds)
             or left >= right or bottom >= top):
         raise ValueError("Invalid static annotation rail viewport or anchors")
-    costs = {}
-    for side in ("left", "right", "top", "bottom"):
+    costs: dict[RailSide, float] = {}
+    sides: tuple[RailSide, ...] = ("left", "right", "top", "bottom")
+    for side in sides:
         if search_budget is not None:
             search_budget.check(f"static_rail_{side}", source_id)
         anchor = min(anchors, key=lambda p: {
@@ -152,11 +174,15 @@ def measure_annotation_rail_travel(
         }[side])
         target = {"left": (left - 3., anchor[1]), "right": (right + 3., anchor[1]),
                   "top": (anchor[0], top + 3.), "bottom": (anchor[0], bottom - 3.)}[side]
+        route_options: _BudgetOptions = {}
+        if search_budget is not None:
+            route_options["search_budget"] = search_budget
+            route_options["source_id"] = source_id
         path = route_orthogonal_annotation(
             anchors, target, bounds=bounds, obstacles=obstacles,
             circular_obstacles=circular_obstacles, goal_directed_ties=True,
             source_outline=source_outline,
-            **({"search_budget": search_budget, "source_id": source_id} if search_budget is not None else {}),
+            **route_options,
         )
         costs[side] = sum(math.dist(a, b) for a, b in zip(path, path[1:])) if path is not None else math.inf
     return costs
@@ -526,34 +552,57 @@ def _candidate_route_conflicts(
     conflicts = {(left, option, right): 0 for left, routes in enumerate(candidates)
                  for option in range(len(routes)) for right in range(len(candidates)) if left != right}
     if allow_leader_crossings:
-        # A point crossing is approved; only nearby parallel segments can
-        # share ink. Sweep their exact coordinates instead of all route pairs.
-        axes: tuple[list[tuple[float, int, int, Bounds]], ...] = ([], [])
-        for owner, routes in enumerate(geometry):
-            for option, (segments, _) in enumerate(routes):
+        # Retain every option bit while comparing identical owned ink once.
+        axes: tuple[dict[int, dict[Bounds, int]], ...] = ({}, {})
+        for owner, route_geometry in enumerate(geometry):
+            for option, (segments, _) in enumerate(route_geometry):
                 for segment in segments:
                     if segment[1] == segment[3]:
-                        axes[0].append((segment[1], owner, option, segment))
+                        axis = 0
                     elif segment[0] == segment[2]:
-                        axes[1].append((segment[0], owner, option, segment))
-        for entries in axes:
-            entries.sort()
-            for index, (coordinate, owner, option, segment) in enumerate(entries):
-                if search_budget is not None:
-                    search_budget.check("candidate_conflicts", str(owner))
-                for other_index in range(index+1, len(entries)):
-                    other_coordinate, other_owner, other_option, other_segment = entries[other_index]
-                    if other_coordinate-coordinate >= leader_trunk_tolerance_mm-1e-9:
-                        break
-                    if search_budget is not None and other_index % 128 == 0:
+                        axis = 1
+                    else:
+                        continue
+                    owned = axes[axis].setdefault(owner, {})
+                    owned[segment] = owned.get(segment, 0) | (1 << option)
+        for axis, owners in enumerate(axes):
+            indexed = {owner: sorted((segment[1] if axis == 0 else segment[0], segment, mask)
+                                    for segment, mask in segments.items())
+                       for owner, segments in owners.items()}
+            identities = sorted(indexed)
+            for left_index, owner in enumerate(identities):
+                for other_owner in identities[left_index+1:]:
+                    if search_budget is not None:
                         search_budget.check("candidate_conflicts", str(owner))
-                    if owner != other_owner and _shared_leader_trunk(segment, other_segment, leader_trunk_tolerance_mm):
-                        conflicts[owner, option, other_owner] |= 1 << other_option
-                        conflicts[other_owner, other_option, owner] |= 1 << option
+                    peers = indexed[other_owner]
+                    first = 0
+                    for coordinate, segment, mask in indexed[owner]:
+                        if search_budget is not None:
+                            search_budget.check("candidate_conflicts", str(owner))
+                        while first < len(peers) and coordinate-peers[first][0] >= leader_trunk_tolerance_mm-1e-9:
+                            first += 1
+                        for other_index in range(first, len(peers)):
+                            other_coordinate, other_segment, other_mask = peers[other_index]
+                            if other_coordinate-coordinate >= leader_trunk_tolerance_mm-1e-9:
+                                break
+                            if search_budget is not None and other_index % 128 == 0:
+                                search_budget.check("candidate_conflicts", str(owner))
+                            if not _shared_leader_trunk(segment, other_segment, leader_trunk_tolerance_mm):
+                                continue
+                            bits = mask
+                            while bits:
+                                bit = bits & -bits
+                                conflicts[owner, bit.bit_length()-1, other_owner] |= other_mask
+                                bits ^= bit
+                            bits = other_mask
+                            while bits:
+                                bit = bits & -bits
+                                conflicts[other_owner, bit.bit_length()-1, owner] |= mask
+                                bits ^= bit
         return conflicts
-    for left, routes in enumerate(geometry):
+    for left, route_geometry in enumerate(geometry):
         for right in range(left+1, len(geometry)):
-            for option, (segments, envelope) in enumerate(routes):
+            for option, (segments, envelope) in enumerate(route_geometry):
                 if search_budget is not None:
                     search_budget.check("candidate_conflicts", str(left))
                 for other, (other_segments, other_envelope) in enumerate(geometry[right]):
@@ -690,6 +739,12 @@ def route_orthogonal_annotations(
     selection_search_exhausted = False
     selection_step_limit = max_plan_attempts * len(requests)
     selection_budget = selection_step_limit
+    selection_options: _SelectionOptions = {}
+    if search_budget is not None:
+        selection_options["search_budget"] = search_budget
+    if allow_leader_crossings:
+        selection_options["allow_leader_crossings"] = True
+        selection_options["leader_trunk_tolerance_mm"] = leader_trunk_tolerance_mm
     path_search_exhaustions: list[str] = []
 
     def complete_result(routes: dict[str, Route]) -> dict[str, Route]:
@@ -780,17 +835,23 @@ def route_orthogonal_annotations(
                     circle.center, circle.radius, circle.clearance(1.)))),
                 row.landing if target != row.landing else None, row.source_id, row.source_outline, parallel_obstacles)
         else:
+            route_options: _PathOptions = {}
+            if parallel_obstacles:
+                route_options["parallel_obstacles"] = parallel_obstacles
+                route_options["parallel_clearance_mm"] = leader_trunk_tolerance_mm
+            if row.source_outline is not None:
+                route_options["source_outline"] = row.source_outline
+            if search_budget is not None:
+                route_options["search_budget"] = search_budget
+                route_options["source_id"] = row.source_id
+            if repair_future_conflicts:
+                route_options["goal_directed_ties"] = True
+            if target != row.landing:
+                route_options["landing_exit"] = row.landing
             route = route_orthogonal_annotation(row.anchors, target, bounds=bounds,
                                             obstacles=obstacles, clearance_mm=clearance_mm,
                                             circular_obstacles=row.circular_obstacles,
-                                            **({"parallel_obstacles": parallel_obstacles,
-                                                "parallel_clearance_mm": leader_trunk_tolerance_mm}
-                                               if parallel_obstacles else {}),
-                                            **({"source_outline": row.source_outline} if row.source_outline is not None else {}),
-                                            **({"search_budget": search_budget, "source_id": row.source_id}
-                                               if search_budget is not None else {}),
-                                            **({"goal_directed_ties": True} if repair_future_conflicts else {}),
-                                            **({"landing_exit": row.landing} if target != row.landing else {}))
+                                            **route_options)
         result = (*route, row.landing) if route is not None and target != row.landing else route
         return result if result is None or (_route_is_simple(result)
                                            and _source_route_clear(result, row.source_outline)
@@ -806,7 +867,7 @@ def route_orthogonal_annotations(
             # fence another; devices still have their single fixed anchor.
             variants = tuple(replace(variant, anchors=(anchor,))
                              for variant in variants for anchor in row.anchors)
-        routes = []
+        routes: list[Route] = []
         uncertainty = None
         for variant in variants:
             checked_preferred = None
@@ -900,9 +961,7 @@ def route_orthogonal_annotations(
                 or max_plan_attempts > 1 and any(len(options) > 1 for options in static_options.values())):
             hint_selection = _select_nonintersecting_routes(tuple(static_options.values()), clearance_mm,
                 selection_budget if allow_leader_crossings else max(1, selection_budget // 2),
-                **({"search_budget": search_budget} if search_budget is not None else {}),
-                **({"allow_leader_crossings": True, "leader_trunk_tolerance_mm": leader_trunk_tolerance_mm}
-                   if allow_leader_crossings else {}))
+                **selection_options)
             selection_budget -= hint_selection.search_steps
             selection_search_exhausted |= hint_selection.search_exhausted
             if hint_selection.routes is not None:
@@ -933,9 +992,7 @@ def route_orthogonal_annotations(
                 selection, cached_selection = cached_selection, None
             else:
                 selection = _select_nonintersecting_routes(candidates, clearance_mm, selection_budget,
-                    **({"search_budget": search_budget} if search_budget is not None else {}),
-                    **({"allow_leader_crossings": True, "leader_trunk_tolerance_mm": leader_trunk_tolerance_mm}
-                       if allow_leader_crossings else {}))
+                    **selection_options)
                 selection_budget -= selection.search_steps
                 selection_search_exhausted |= selection.search_exhausted
             if selection.routes is not None:
@@ -944,8 +1001,8 @@ def route_orthogonal_annotations(
             # A pair-compatible domain can still fail jointly. Replan against
             # the simultaneous selected blockers, using the existing attempt
             # budget and one shared CSP step budget rather than growing retries.
-            for victim, blockers in selection.blocked_selections:
-                cut = (victim, blockers)
+            for victim, cut_blockers in selection.blocked_selections:
+                cut = (victim, cut_blockers)
                 if cut in tried_cuts:
                     continue
                 if attempted >= max_plan_attempts:
@@ -955,8 +1012,8 @@ def route_orthogonal_annotations(
                 candidate_replans += 1
                 row = requests[victim]
                 last_source = row.source_id
-                failures.append((last_source, tuple(requests[key].source_id for key, _ in blockers)))
-                fences = tuple(box for _, path in blockers for box in _route_bounds(path))
+                failures.append((last_source, tuple(requests[key].source_id for key, _ in cut_blockers)))
+                fences = tuple(box for _, path in cut_blockers for box in _route_bounds(path))
                 if allow_leader_crossings:
                     # Only shared ink requires a detour under the approved
                     # annotation policy; crossing segments must not seal it.
@@ -1021,7 +1078,7 @@ def route_orthogonal_annotations(
                             not _route_is_clear(independent, _route_bounds(points), clearance_mm))]
             failures.append((last_source, tuple(requests[key].source_id for key in blockers)))
             # Geometry-derived blockers, not shuffled UUIDs or random retries.
-            alternatives = []
+            reordered_plans: list[tuple[tuple[int, ...], Reservations]] = []
             for blocker in blockers:
                 remaining = [key for key in order if key != index]
                 remaining.insert(remaining.index(blocker), index)
@@ -1029,7 +1086,7 @@ def route_orthogonal_annotations(
                 next_plan = (alternative, reservations)
                 if next_plan not in seen:
                     seen.add(next_plan)
-                    alternatives.append(next_plan)
+                    reordered_plans.append(next_plan)
             # FIFO retries prevent a growing reorder branch from starving
             # already-proven reserved geometry within the fixed attempt budget.
             # Conflicting future hints cannot be treated as fixed ink forever:
@@ -1041,10 +1098,10 @@ def route_orthogonal_annotations(
                     if next_plan not in seen:
                         seen.add(next_plan)
                         pending.append(next_plan)
-                pending.extend(alternatives)
+                pending.extend(reordered_plans)
             if index not in reserved:
-                protected = independent
-                if not _route_is_clear(protected, future, clearance_mm):
+                protected: Route | None = independent
+                if not _route_is_clear(independent, future, clearance_mm):
                     try:
                         protected = plan_one(row, (*row.obstacles, *future))
                     except AnnotationRoutingBudgetExceeded:
@@ -1055,7 +1112,7 @@ def route_orthogonal_annotations(
                         seen.add(next_plan)
                         pending.append(next_plan)
             if not repair_future_conflicts:
-                pending.extendleft(reversed(alternatives))
+                pending.extendleft(reversed(reordered_plans))
             break
         else:
             return complete_result({row.source_id: planned[index] for index, row in enumerate(requests)})
@@ -1162,12 +1219,12 @@ def route_orthogonal_annotation(
         return tuple(circle for circle in circular_obstacles
                      if abs(circle.center[axis] - coordinate) <= circle.radius + circle.clearance(clearance_mm) + 1e-9)
 
-    @lru_cache(maxsize=100_000)
     def clear_edge(a: Point, b: Point) -> bool:
         if not _parallel_ink_clear((a, b), parallel_obstacles, parallel_clearance_mm):
             return False
-        x0, x1 = sorted((a[0], b[0]))
-        y0, y1 = sorted((a[1], b[1]))
+        # Point checks and lattice misses supply ordered orthogonal endpoints.
+        x0, y0 = a
+        x1, y1 = b
         if any(x1 >= bx0 and x0 <= bx1 and y1 >= by0 and y0 <= by1
                for bx0, by0, bx1, by1 in protected_strips):
             return False
@@ -1179,7 +1236,7 @@ def route_orthogonal_annotation(
             if ix0 <= ix1 and iy0 <= iy1 and not (ix0 == ix1 == endpoint[0] and iy0 == iy1 == endpoint[1]):
                 return False
         # Closed-axis filtering is exactly the full rectangle predicate;
-        # tangencies remain blocked. Cache repeated grid lines, not verdicts.
+        # tangencies remain blocked.
         if y0 == y1:
             rectangular_clear = _axis_interval_clear(horizontal_obstacles(y0), x0, x1)
             circles = circles_on_axis(1, y0)
@@ -1189,9 +1246,8 @@ def route_orthogonal_annotation(
         return rectangular_clear and all(_circle_segment_clear(a, b, circle, clearance_mm) for circle in circles)
 
     def clear(a: Point, b: Point) -> bool:
-        # Both A* axes/directions revisit the same static edge; cache geometry
-        # only, without changing costs, clearance or the exploration ceiling.
-        return clear_edge(*sorted((a, b)))
+        # Initial point checks precede lattice construction.
+        return clear_edge(a, b) if a <= b else clear_edge(b, a)
 
     starts = sorted(set(point for point in anchors if in_bounds(point) and clear(point, point)))
     if not starts or not in_bounds(landing) or not clear(landing, landing):
@@ -1221,6 +1277,18 @@ def route_orthogonal_annotation(
                  *(edge + delta for box in grid_bounds for edge in (box[1], box[3])
                    for delta in (-.05, .05) if bottom <= edge + delta <= top)})
     x_indices, y_indices = {x: i for i, x in enumerate(xs)}, {y: i for i, y in enumerate(ys)}
+    x_count = len(xs)
+
+    @lru_cache(maxsize=100_000)
+    def clear_grid_edge(edge_id: int) -> bool:
+        # Each undirected adjacent edge has one integer identity. Decode the
+        # original coordinates only on misses, not on every axis/direction hit.
+        vertex, vertical = divmod(edge_id, 2)
+        row, column = divmod(vertex, x_count)
+        start = (xs[column], ys[row])
+        end = (xs[column], ys[row+1]) if vertical else (xs[column+1], ys[row])
+        return clear_edge(start, end)
+
     target = (x_indices[landing[0]], y_indices[landing[1]])
     parents: dict[State, State | None] = {}
     costs: dict[State, float] = {}
@@ -1263,7 +1331,7 @@ def route_orthogonal_annotation(
                 points.append((xs[cursor[0]], ys[cursor[1]]))
                 cursor = parents[cursor]
             points.reverse()
-            compact = []
+            compact: list[Point] = []
             for point in points:
                 while len(compact) >= 2 and (
                     compact[-2][0] == compact[-1][0] == point[0]
@@ -1273,12 +1341,15 @@ def route_orthogonal_annotation(
                 compact.append(point)
             return tuple(compact)
         current = (xs[ix], ys[iy])
-        for nx, ny, next_axis in ((ix - 1, iy, 1), (ix + 1, iy, 1),
-                                  (ix, iy - 1, 2), (ix, iy + 1, 2)):
+        vertex = iy*x_count + ix
+        for nx, ny, next_axis, edge_id in ((ix - 1, iy, 1, 2*(vertex-1)),
+                                          (ix + 1, iy, 1, 2*vertex),
+                                          (ix, iy - 1, 2, 2*(vertex-x_count)+1),
+                                          (ix, iy + 1, 2, 2*vertex+1)):
             if not (0 <= nx < len(xs) and 0 <= ny < len(ys)):
                 continue
             point = (xs[nx], ys[ny])
-            if not clear(current, point):
+            if not clear_grid_edge(edge_id):
                 continue
             if source_outline is not None and not center_origin and not _source_segment_clear(current, point, source_outline):
                 continue

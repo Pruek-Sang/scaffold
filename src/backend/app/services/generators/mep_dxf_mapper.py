@@ -12,7 +12,7 @@ import math
 import uuid
 from copy import deepcopy
 from dataclasses import replace
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping, NotRequired, TypedDict
 
 from app.services.cross_artifact_trace import (
     canonical_dxf_route_type,
@@ -40,6 +40,17 @@ from app.services.generators.sanitary_route_model import (
 
 
 _ENTITY_NAMESPACE = uuid.UUID("172a0a4b-f7e2-45ab-b0f9-1fc8ec7c8dc8")
+
+
+class _ElectricalProjectionRef(TypedDict):
+    source_table: str
+    source_id: str
+    source_field: str
+    source_status: str
+    source_model_hash: str
+    calculation_source_ref: dict[str, object]
+    placement_basis: NotRequired[str]
+    room_id: NotRequired[str | None]
 
 
 def synchronize_dxf_composition_with_mep(
@@ -130,7 +141,7 @@ def _map_electrical_devices(
 
     circuit_index_by_room: dict[tuple[int, str], int] = {}
     for circuit in circuits:
-        source_ref = {
+        source_ref: _ElectricalProjectionRef = {
             "source_table": "scaffold.electrical_topology_model",
             "source_id": circuit.circuit_id,
             "source_field": (
@@ -155,7 +166,7 @@ def _map_electrical_devices(
                         f"expected={quantity} actual={actual}; regenerate the calculation-owned drawing projection"
                     )
             for device in existing:
-                physical_floor = circuit.floor_number
+                physical_floor: int | None = circuit.floor_number
                 if device.properties.get("stair_shaft_id"):
                     rows = input_data.calc_results.get("electrical", {}).get("circuits", [])
                     matching = [row for row in rows if row.get("circuit_id") == circuit.circuit_id]
@@ -346,7 +357,8 @@ def _calculated_site_projection(
     floors = {str(floor.floor_id): floor.floor_number for floor in composition.floors}
     restored = []
     for draft in placement.placements:
-        if floors.get(draft.floor_id) != circuit.floor_number:
+        draft_floor = floors.get(draft.floor_id) if draft.floor_id is not None else None
+        if draft_floor != circuit.floor_number:
             raise ValueError(f"CAD_SOURCE_SPATIAL_FLOOR_MISMATCH: {circuit.circuit_id}: {draft.floor_id}")
         restored.append(DXFDeviceInput(
             id=draft.id, device_type=draft.device_type, mounting=draft.mounting,
@@ -543,6 +555,17 @@ def _map_sanitary_routes(
             persisted_ref = _original_persisted_source_ref(existing.source_ref, source_ref)
             if persisted_ref is not None:
                 source_ref["persisted_source_ref"] = persisted_ref
+        vertices: list[dict[str, float | str]] = []
+        for index, point in enumerate(segment.points):
+            vertex: dict[str, float | str] = {
+                "role": "start" if index == 0 else "end" if index == len(segment.points) - 1 else "turn",
+                "x_mm": point[0] * 1000.0,
+                "y_mm": point[1] * 1000.0,
+            }
+            elevation = segment.elevations_m[index] if segment.elevations_m else None
+            if elevation is not None:
+                vertex["z_mm"] = elevation * 1000.0
+            vertices.append(vertex)
         mapped.append(
             DXFRouteInput(
                 route_id=route_id,
@@ -550,22 +573,7 @@ def _map_sanitary_routes(
                 route_type=canonical_dxf_route_type(segment.system_class),
                 diameter_mm=float(segment.diameter_mm),
                 slope_percent=sanitary_slope_percent(segment.slope_label),
-                vertices=[
-                    {
-                        "role": (
-                            "start"
-                            if index == 0
-                            else "end"
-                            if index == len(segment.points) - 1
-                            else "turn"
-                        ),
-                        "x_mm": point[0] * 1000.0,
-                        "y_mm": point[1] * 1000.0,
-                        **({"z_mm": segment.elevations_m[index] * 1000.0}
-                           if segment.elevations_m and segment.elevations_m[index] is not None else {}),
-                    }
-                    for index, point in enumerate(segment.points)
-                ],
+                vertices=vertices,
                 floor_number=segment.floor_number,
                 material=segment.material,
                 label=segment.label,
@@ -661,7 +669,7 @@ def _device_type(circuit: ElectricalCircuitModel) -> str:
     return "electrical_load"
 
 
-def _original_persisted_source_ref(prior: dict[str, Any], current: dict[str, Any]) -> dict[str, Any] | None:
+def _original_persisted_source_ref(prior: dict[str, Any], current: Mapping[str, object]) -> dict[str, Any] | None:
     """Remove only identical projection wrappers; retain actual source history."""
     seen = set()
     while {key: value for key, value in prior.items() if key != "persisted_source_ref"} == current:

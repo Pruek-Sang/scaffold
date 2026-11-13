@@ -48,7 +48,6 @@ from app.services.generators.drawing_conventions import (
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
-    meters_to_snapped_mm,
     north_arrow_rotation_deg,
     safe_float,
     safe_int,
@@ -373,8 +372,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         min_x_m = safe_float(getattr(floor_layout, "min_x", 0.0), 0.0)
         min_y_m = safe_float(getattr(floor_layout, "min_y", 0.0), 0.0)
-        total_w_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_width))
-        total_h_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_length))
+        total_w_mm = float(floor_layout.total_width) * 1000.0
+        total_h_mm = float(floor_layout.total_length) * 1000.0
         visual_bounds = floor_plan_visual_bounds(
             (min_x_m*1000., min_y_m*1000.,
              (min_x_m+floor_layout.total_width)*1000., (min_y_m+floor_layout.total_length)*1000.),
@@ -527,10 +526,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
         show_dimensions: bool = True,
         source_walls: list[dict[str, Any]] | None = None,
     ) -> None:
-        rx_mm = meters_to_snapped_mm(room.x - min_x_m)
-        ry_mm = meters_to_snapped_mm(room.y - min_y_m)
-        rw_mm = max(100.0, meters_to_snapped_mm(room.width))
-        rh_mm = max(100.0, meters_to_snapped_mm(room.length))
+        rx_mm = float(room.x - min_x_m) * 1000.0
+        ry_mm = float(room.y - min_y_m) * 1000.0
+        rw_mm = float(room.width) * 1000.0
+        rh_mm = float(room.length) * 1000.0
 
         rx = origin_x + (rx_mm / scale) * mm
         ry = origin_y + (ry_mm / scale) * mm

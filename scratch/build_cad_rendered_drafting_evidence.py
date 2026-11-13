@@ -19,6 +19,7 @@ from app.services.generators.electrical_panel_native_proof import build_native_p
 from app.services.generators.sanitary_schedule_native_proof import build_native_sanitary_schedule_report
 from app.services.generators.cad_native_scale_proof import build_native_scale_report
 from app.services.generators.cad_native_rcp_proof import build_native_rcp_report
+from app.services.generators.cad_font_readback import cad_font_profile_required, verify_cad_font_package
 
 
 _PACKAGE_PATTERNS = {
@@ -230,6 +231,8 @@ def main() -> int:
         with zipfile.ZipFile(package_path) as archive:
             bundle = {name: archive.read(name) for name in archive.namelist()}
         manifest = json.loads(bundle["manifest.json"])
+        if cad_font_profile_required(manifest.get("cad_package_contract"), bundle):
+            verify_cad_font_package(package_bytes)
         expected_files = {row["file_name"] for row in manifest["cad_package_contract"]["discipline_files"]}
         actual_files = [row.get("dxf_file") for row in package_proof.get("disciplines", [])]
         if len(actual_files) != len(expected_files) or set(actual_files) != expected_files:

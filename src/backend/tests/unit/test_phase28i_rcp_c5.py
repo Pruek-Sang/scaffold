@@ -17,6 +17,7 @@ from shapely.geometry import LineString, box
 from app.services.generators import discipline_dxf_package as producer
 from app.services.generators import cad_rendered_drafting_gate as reader
 from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
+from app.services.generators.cad_font_profile import FONT_FAMILY, FONT_FILENAME
 from tests.helpers.report_rcp_cad import data, markers
 
 
@@ -107,9 +108,11 @@ def test_actual_rcp_room_implicit_closing_edge_is_still_an_obstacle(actual):
 @pytest.mark.parametrize("existing", [True, False])
 def test_real_rcp_emission_pins_same_regular_face_used_for_layout(actual, existing, tmp_path):
     doc = document(actual)
-    name = "SCAFFOLD-RCP-ARIAL"
-    if not existing:
-        doc.styles.remove(name)
+    name = "SCAFFOLD-RCP-REGULAR"
+    assert name not in doc.styles
+    if existing:
+        style = doc.styles.new(name, dxfattribs={"font": "arial.ttf", "width": .8})
+        style.set_extended_font_data("Arial", italic=True, bold=True)
     raw = next(row for file in actual[3]["files"] if file["discipline"] == "electrical"
                for row in file["sheets"] if row["sheet_id"] == "E-101")
     fields = deepcopy(raw)
@@ -121,8 +124,9 @@ def test_real_rcp_emission_pins_same_regular_face_used_for_layout(actual, existi
     path = tmp_path / "actual-style-reopened.dxf"
     doc.saveas(path)
     result = ezdxf.readfile(path).styles.get(name)
-    assert result.dxf.font.lower() == "arial.ttf" and result.dxf.width == 1.
-    assert result.get_extended_font_data() == ("Arial", False, False), "RCP_C5_NATIVE_FACE_SELECTION_UNSPECIFIED"
+    assert result.dxf.font == FONT_FILENAME and result.dxf.width == 1.
+    assert result.dxf.oblique == 0. and result.dxf.generation_flags == 0
+    assert result.get_extended_font_data() == (FONT_FAMILY, False, False), "RCP_C5_NATIVE_FACE_SELECTION_UNSPECIFIED"
 
 
 def test_retained_native_face_mismatch_and_three_line_overlap_are_real_evidence(actual):
@@ -167,7 +171,7 @@ def test_source_equivalent_device_ids_do_not_change_actual_rcp_label_placement(a
 @pytest.mark.parametrize("sheet_id", ["E-101-R03", "E-101-R05"])
 def test_real_download_font_checks_include_source_backed_paper_only_annotations(sheet_id):
     from app.services.generators.base import GeneratorInput
-    from tests.helpers.report_power_export import verify_downloaded_rcp_sheets
+    from tests.helpers.report_power_export import verify_legacy_rcp_reference
 
     path = Path(__file__).parents[1] / "fixtures/phase28i_rcp_font_scope_20261021.zip"
     body = path.read_bytes()
@@ -189,7 +193,9 @@ def test_real_download_font_checks_include_source_backed_paper_only_annotations(
     assert sorted(data(entity).get("device_label_field", data(entity).get("room_label_field"))
                   for entity in paper) == ["ceiling", "name", "name", "name", "reference", "reference"]
     assert all(doc.styles.get(entity.dxf.style).get_extended_font_data() == ("Arial", False, False) for entity in paper)
-    rows = verify_downloaded_rcp_sheets(files["package.zip"], GeneratorInput.from_dict(json.loads(files["source-input.json"])))
+    rows = verify_legacy_rcp_reference(files["package.zip"], GeneratorInput.from_dict(json.loads(files["source-input.json"])))
     selected, = [row for row in rows if row["sheet_id"] == sheet_id]
     assert selected["font_annotation_count"] == 6 and selected["font_face"] == ["Arial", False, False]
+    assert selected["font_evidence_scope"] == "LEGACY_REFERENCE_ONLY_NOT_CURRENT"
+    assert selected["font_profile_id"] is None and selected["font_sha256"] is None
     assert selected["critical_failures"] == {} and selected["metrics"]["paper_domain_text_count"] == 6

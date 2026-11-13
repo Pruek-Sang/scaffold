@@ -21,7 +21,7 @@ from ezdxf.path import make_path
 import fitz
 import numpy as np
 from ezdxf import bbox, disassemble
-from ezdxf.entities import Attrib
+from ezdxf.entities import Attrib, DXFGraphic
 from ezdxf.lldxf.const import VSF_NON_RECTANGULAR_CLIPPING, VSF_PERSPECTIVE_MODE
 from ezdxf.tools.text_size import mtext_size
 
@@ -34,6 +34,9 @@ from app.services.generators.cad_package_contract import (
     annotation_leader_crossings_allowed, annotation_source_outline_targets_allowed,
 )
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+from app.services.generators.cad_font_readback import (
+    CadFontReadbackError, cad_font_profile_required, verify_cad_font_members,
+)
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
     get_electrical_symbol,
@@ -96,6 +99,8 @@ class RenderedSheetMetrics:
     collision_examples: tuple[str, ...]
     dimension_geometry_collision_count: int
     dimension_geometry_collision_examples: tuple[str, ...]
+    dimension_graphics_error_count: int
+    dimension_graphics_error_examples: tuple[str, ...]
     room_label_grid_clearance_violation_count: int
     room_label_grid_clearance_examples: tuple[str, ...]
     room_label_callout_clearance_violation_count: int
@@ -312,6 +317,26 @@ def _entity_bounds(entity: Any) -> tuple[float, float, float, float] | None:
     # Axis-aligned LINE entities have zero width or height, not missing
     # geometry. They still need clipping checks; text overlap handles area.
     return values
+
+
+def _dimension_graphics(entity: Any) -> tuple[tuple[Any, ...], str | None]:
+    """Read cached numeral ink without inventing a native rendering or hiding failure."""
+    midpoint = entity.dxf.get("text_midpoint")
+    if midpoint is None or not all(math.isfinite(v) for v in midpoint):
+        return (), "missing_midpoint"
+    block_name = entity.dxf.get("geometry")
+    if not block_name or entity.doc is None or block_name not in entity.doc.blocks:
+        return (), "missing_block"
+    if not tuple(entity.doc.blocks[block_name]):
+        return (), "empty_block"
+    try:
+        parts = tuple(entity.virtual_entities())
+    except (ezdxf.DXFError, AttributeError, TypeError, ValueError) as error:
+        return (), f"unreadable_cache:{type(error).__name__}:{error}"
+    if not any(p.dxftype() in _TEXT_ENTITY_TYPES and _entity_text(p).strip()
+               and _entity_bounds(p) is not None for p in parts):
+        return parts, "missing_numeric"
+    return parts, None
 
 
 def _overlap_ratio(
@@ -678,7 +703,7 @@ def _paper_callout_text_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
 
 
 def _paper_north_annotation_collisions(layout: Any) -> tuple[int, tuple[str, ...]]:
-    """Detect plotted paper text obscuring any source-owned north component."""
+    """Compare north ink with plotted text in both coordinate spaces."""
     north = [bounds for entity in layout if "WCS_NORTH" in _xdata_values(entity)
              if (bounds := _entity_bounds(entity)) is not None]
     collisions = []
@@ -688,6 +713,32 @@ def _paper_north_annotation_collisions(layout: Any) -> tuple[int, tuple[str, ...
         bounds = _entity_bounds(entity)
         if bounds is not None and any(_bounds_overlap(bounds, part) for part in north):
             collisions.append(f"{_entity_text(entity)[:40]} / north marker")
+    viewport = _active_viewport(layout)
+    if not north or viewport is None:
+        return len(collisions), tuple(collisions[:12])
+    cx, cy = viewport.dxf.center.x, viewport.dxf.center.y
+    clip = (cx-viewport.dxf.width/2, cy-viewport.dxf.height/2,
+            cx+viewport.dxf.width/2, cy+viewport.dxf.height/2)
+    matrix = viewport.get_transformation_matrix()
+    for entity in _plotted_model_entities(layout.doc, viewport, tuple(layout.doc.modelspace())):
+        if "WCS_NORTH" in _xdata_values(entity):
+            continue
+        texts = ([entity] if entity.dxftype() in {"TEXT", "MTEXT", "ATTRIB"} else
+                 [part for part in _dimension_graphics(entity)[0] if part.dxftype() in {"TEXT", "MTEXT"}]
+                 if entity.dxftype() == "DIMENSION" else
+                 list(entity.attribs) if entity.dxftype() == "INSERT" else [])
+        for text in texts:
+            if text.dxf.get("invisible", 0):
+                continue
+            projected = text.copy()
+            projected.transform(matrix)
+            bounds = _entity_bounds(projected)
+            if bounds is None or not _bounds_overlap(bounds, clip):
+                continue
+            visible = (max(bounds[0], clip[0]), max(bounds[1], clip[1]),
+                       min(bounds[2], clip[2]), min(bounds[3], clip[3]))
+            if any(_bounds_overlap(visible, part) for part in north):
+                collisions.append(f"{_entity_text(text)[:40]} / north marker (model {entity.dxf.handle})")
     return len(collisions), tuple(collisions[:12])
 
 
@@ -731,7 +782,7 @@ def _independent_power_bank_limits(document: Any, viewport: Any) -> tuple[float,
     for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
         source = _xdata_mapping(entity).get("source_layer") or str(entity.dxf.layer)
         parts = ([entity] if entity.dxftype() in _TEXT_ENTITY_TYPES else
-                 [p for p in entity.virtual_entities() if p.dxftype() in _TEXT_ENTITY_TYPES]
+                 [p for p in _dimension_graphics(entity)[0] if p.dxftype() in _TEXT_ENTITY_TYPES]
                  if entity.dxftype() == "DIMENSION" else
                  [entity] if source.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-FIXT"))
                  or "DEVICE" in _xdata_values(entity) else [])
@@ -1077,10 +1128,12 @@ def _callout_intersections(
         if self_overlap > 0.0 or near_gap is not None:
             overlaps += 1
             if len(overlap_examples) < 12:
-                overlap_examples.append(
-                    f"{left_id or '?'} self near landing ({near_gap/own_landing_clearance_mm:.3f} mm paper)"
-                    if near_gap is not None else f"{left_id or '?'} self overlap ({self_overlap:.0f} mm)"
-                )
+                if near_gap is not None:
+                    assert own_landing_clearance_mm is not None
+                    example = f"{left_id or '?'} self near landing ({near_gap/own_landing_clearance_mm:.3f} mm paper)"
+                else:
+                    example = f"{left_id or '?'} self overlap ({self_overlap:.0f} mm)"
+                overlap_examples.append(example)
         for right_id, right_segments in callouts[left_index + 1 :]:
             if not any(
                 _proper_segment_intersection(left_segment, right_segment)
@@ -1167,7 +1220,7 @@ def _leader_text_clearance_errors(
                     leaders.append((source, entity.dxf.handle,
                                     [(a, b) for a, b in zip(points, points[1:]) if math.dist(a, b) > 1e-9]))
             parts = ([entity] if entity.dxftype() in _TEXT_ENTITY_TYPES else
-                     [part for part in entity.virtual_entities() if part.dxftype() in _TEXT_ENTITY_TYPES]
+                     [part for part in _dimension_graphics(entity)[0] if part.dxftype() in _TEXT_ENTITY_TYPES]
                      if entity.dxftype() == "DIMENSION" else
                      list(entity.attribs) if entity.dxftype() == "INSERT" else [])
             for part in parts:
@@ -1600,11 +1653,11 @@ def _power_device_annotation_errors(
                 reject("leader crosses its source outline")
         if abs(vertices[-1][1] - vertices[-2][1]) > .01 or abs(vertices[-1][0] - vertices[-2][0]) < 3.99:
             reject("horizontal landing shorter than4mm")
-        bounds = [_entity_bounds(entity) for entity in labels]
+        label_bounds = [_entity_bounds(entity) for entity in labels]
         landing = vertices[-1]
-        if not all(bounds) or not any(math.dist(landing, (min(max(landing[0], box[0]), box[2]),
+        if not all(label_bounds) or not any(math.dist(landing, (min(max(landing[0], box[0]), box[2]),
                                                        min(max(landing[1], box[1]), box[3]))) <= 2.0
-                                            for box in bounds if box is not None):
+                                            for box in label_bounds if box is not None):
             reject("leader misses the measured glyph block")
         projected = [_paper_to_model(viewport, point) for point in vertices]
         if any(abs(a[0] - b[0]) > .01 and abs(a[1] - b[1]) > .01 for a, b in zip(vertices, vertices[1:])):
@@ -1777,12 +1830,12 @@ def _sld_geometry_metrics(
     for connection in connections:
         mapping = _xdata_mapping(connection)
         source = symbols.get(str(mapping.get("from_device_id") or ""))
-        target = symbols.get(str(mapping.get("to_device_id") or ""))
+        target_device = symbols.get(str(mapping.get("to_device_id") or ""))
         points = [
             (float(point[0]), float(point[1]))
             for point in connection.get_points("xy")
         ] if connection.dxftype() == "LWPOLYLINE" else []
-        if source is None or target is None or len(points) < 2:
+        if source is None or target_device is None or len(points) < 2:
             disconnected += 1
             continue
         try:
@@ -1790,7 +1843,7 @@ def _sld_geometry_metrics(
                 str(_xdata_mapping(source).get("semantic_type") or "")
             )
             target_definition = get_electrical_symbol(
-                str(_xdata_mapping(target).get("semantic_type") or "")
+                str(_xdata_mapping(target_device).get("semantic_type") or "")
             )
             source_port = next(
                 port
@@ -1812,7 +1865,7 @@ def _sld_geometry_metrics(
                 0.0,
             )
         )
-        target_point = target.matrix44().transform(
+        target_point = target_device.matrix44().transform(
             (
                 target_port.x * DXF_SYMBOL_UNIT_MM,
                 target_port.y * DXF_SYMBOL_UNIT_MM,
@@ -1891,6 +1944,15 @@ def _model_metrics(
     truncated_schedule_cell_count = 0
     layout = document.layout(sheet_id)
     viewport = _active_viewport(layout)
+    dimension_graphics_errors = []
+    for dimension in _plotted_model_entities(document, viewport, entities):
+        if dimension.dxftype() == "DIMENSION":
+            _, error = _dimension_graphics(dimension)
+            if error:
+                mapping = _xdata_mapping(dimension)
+                dimension_graphics_errors.append(
+                    f"CAD_DIMENSION_GRAPHICS sheet={sheet_id} handle={dimension.dxf.handle} "
+                    f"dim_id={mapping.get('dim_id', 'UNBOUND')} reason={error}")
     visible_entities = _visible_viewport_entities(document, viewport)
     # These views are independent diagrams/tables, unlike reused WCS details.
     # Inspect actual visible entities before checking ownership; never filter
@@ -1978,10 +2040,17 @@ def _model_metrics(
     # the visible-entity reader intentionally excludes it and cannot prove clipping.
     for entity in _plotted_model_entities(document, viewport, entities):
         bounds = _entity_bounds(entity)
+        clipped_dimension_text: list[str] = []
+        if entity.dxftype() == "DIMENSION" and viewport is not None:
+            for part in _dimension_graphics(entity)[0]:
+                if part.dxftype() not in _TEXT_ENTITY_TYPES:
+                    continue
+                text_bounds = _entity_bounds(part)
+                if text_bounds is None or _entity_outside_viewport(text_bounds, viewport):
+                    clipped_dimension_text.append(_entity_text(part))
         if (
-            bounds is not None
-            and viewport is not None
-            and _entity_outside_viewport(bounds, viewport)
+            viewport is not None and (clipped_dimension_text or (
+                bounds is not None and _entity_outside_viewport(bounds, viewport)))
         ):
             context_layer = _xdata_mapping(entity).get("source_layer", "")
             croppable_layers = {
@@ -2007,7 +2076,7 @@ def _model_metrics(
                 # A source-proven plan-zone may cut surrounding stair geometry;
                 # never classify clipped stair text or unproven scopes as context.
                 croppable_context = True
-            if detail_crop_bounds is not None and croppable_context and _bounds_overlap(
+            if not clipped_dimension_text and bounds is not None and detail_crop_bounds is not None and croppable_context and _bounds_overlap(
                 bounds,
                 detail_crop_bounds,
             ):
@@ -2030,7 +2099,9 @@ def _model_metrics(
                                 mapping.get("fixture_id", ""),
                                 mapping.get("route_id", ""),
                                 mapping.get("room_id", ""),
-                                f"bounds={','.join(f'{value:.1f}' for value in bounds)}",
+                                f"dim_id={mapping['dim_id']}" if mapping.get("dim_id") else "",
+                                f"clipped_numeric_text={'|'.join(clipped_dimension_text)}" if clipped_dimension_text else "",
+                                f"bounds={','.join(f'{value:.1f}' for value in bounds)}" if bounds is not None else "bounds=unmeasurable",
                             )
                             if value
                         )
@@ -2039,7 +2110,7 @@ def _model_metrics(
     for dimension in visible_entities:
         if dimension.dxftype() != "DIMENSION":
             continue
-        for part in dimension.virtual_entities():
+        for part in _dimension_graphics(dimension)[0]:
             if part.dxftype() in _TEXT_ENTITY_TYPES:
                 part.dxf.layer = dimension.dxf.layer
                 dimension_text.append(part)
@@ -2420,11 +2491,11 @@ def _model_metrics(
     if sheet.get("model_kind") == "power_plan":
         # Read plotted host/dimension segments independently of the placement
         # planner. Text/text separation alone misses names crossing wall ink.
-        power_boundaries = []
+        power_boundaries: list[DXFGraphic] = []
         for entity in visible_entities:
             source_layer = _xdata_mapping(entity).get("source_layer") or str(entity.dxf.layer)
             if entity.dxftype() == "DIMENSION":
-                power_boundaries.extend(part for part in entity.virtual_entities()
+                power_boundaries.extend(part for part in _dimension_graphics(entity)[0]
                                         if part.dxftype() in {"LINE", "LWPOLYLINE", "ARC"})
             elif source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-GRID")):
                 power_boundaries.append(entity)
@@ -2490,6 +2561,8 @@ def _model_metrics(
 
     return {
         "text_count": len(text_rows) + paper_domain_text_count,
+        "dimension_graphics_error_count": len(dimension_graphics_errors),
+        "dimension_graphics_error_examples": tuple(dimension_graphics_errors[:12]),
         "paper_domain_text_count": paper_domain_text_count,
         "colliding_text_count": len(colliding_indices),
         "collision_pair_count": collision_pair_count,
@@ -2640,6 +2713,7 @@ def _category_scores(
     if (
         metrics.colliding_text_count
         or metrics.dimension_geometry_collision_count
+        or metrics.dimension_graphics_error_count
         or metrics.small_text_count
         or hard_leader_crossings
         or metrics.leader_overlap_count
@@ -2751,6 +2825,17 @@ def build_rendered_cad_drafting_report(
     errors: list[str] = []
     sheet_payloads: list[dict[str, Any]] = []
     sheet_results: list[CadDraftingSheetResult] = []
+    if cad_font_profile_required(package, bundle):
+        try:
+            verify_cad_font_members(bundle)
+        except CadFontReadbackError as error:
+            required_keys = {rendered_image_key(str(row.get("file_name") or ""), str(sheet.get("sheet_id") or ""))
+                             for row in discipline_files if isinstance(row, Mapping)
+                             for sheet in row.get("sheets", []) if isinstance(sheet, Mapping)}
+            return {"schema": SCHEMA, "verdict": "FAIL", "minimum_sheet_score": 0.,
+                    "minimum_category_score": 0., "required_minimum": MINIMUM_DRAFTING_SCORE,
+                    "expected_sheet_count": len(required_keys), "evaluated_sheet_count": 0,
+                    "sheets": [], "errors": [str(error)]}
     device_labels: dict[str, str] | None = None
     device_types: dict[str, str] | None = None
     source_devices: list[Mapping[str, Any]] = []
@@ -2781,12 +2866,13 @@ def build_rendered_cad_drafting_report(
             errors.append("CAD discipline contract contains a non-object row")
             continue
         file_name = str(file_row.get("file_name") or "")
-        content = bundle.get(file_name)
-        if content is None:
+        dxf_content = bundle.get(file_name)
+        if dxf_content is None:
             errors.append(f"Missing contracted DXF bytes: {file_name}")
             continue
-        document = _read_document(content)
+        document = _read_document(dxf_content)
         if file_row.get("discipline") == "electrical":
+            assert isinstance(package, Mapping)
             from app.services.generators.cad_truth_gate import _verify_linked_power_overviews
             _verify_linked_power_overviews(document=document, file_name=file_name,
                 devices=[row for row in source_devices
@@ -2843,6 +2929,8 @@ def build_rendered_cad_drafting_report(
                 ("IG-CRIT-TEXT-OVERLAP", metrics.collision_pair_count, metrics.collision_examples),
                 ("IG-CRIT-DIMENSION-GEOMETRY", metrics.dimension_geometry_collision_count,
                  metrics.dimension_geometry_collision_examples),
+                ("IG-CRIT-DIMENSION-GRAPHICS", metrics.dimension_graphics_error_count,
+                 metrics.dimension_graphics_error_examples),
                 ("IG-CRIT-POWER-ANNOTATION-GEOMETRY", metrics.power_device_boundary_overlap_count,
                  metrics.power_device_boundary_overlap_examples),
                 ("IG-CRIT-POWER-ANNOTATION-TRUTH", metrics.power_device_annotation_error_count,

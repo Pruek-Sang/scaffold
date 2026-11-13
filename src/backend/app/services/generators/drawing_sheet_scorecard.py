@@ -8,6 +8,9 @@ native AutoCAD, and deployed-live points; those remain separate hard gates.
 from __future__ import annotations
 
 from io import StringIO
+import hashlib
+import json
+import math
 from typing import Any
 
 import ezdxf
@@ -198,6 +201,7 @@ def _score_sheet(
     document: ezdxf.document.Drawing,
     summary: dict[str, Any],
     electrical_topology: dict[str, Any] | None = None,
+    roof_source: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     layout_name = str(summary.get("layout_name") or "")
     model_kind = str(summary.get("model_kind") or "")
@@ -289,8 +293,17 @@ def _score_sheet(
         engineering_contract, electrical_failures = _electrical_sheet_contract(
             entities, electrical_topology,
         )
+    roof_failures: list[str] = []
+    roof_evidence: dict[str, Any] = {}
+    if model_kind == "roof_plan":
+        roof_failures, roof_evidence = _check_roof_edge_inventory(document, entities, roof_source, layout_name)
     for name, required_markers in engineering_contract:
         marker_pass = required_markers <= markers
+        evidence: dict[str, Any] = {"required_markers": sorted(required_markers),
+                                    "present_markers": sorted(required_markers & markers)}
+        if model_kind == "roof_plan" and name == "ridge_and_hip_geometry":
+            marker_pass = not roof_failures
+            evidence = roof_evidence
         if model_kind == "sanitary_riser_diagram" and name == "diameter_annotation":
             marker_pass = marker_pass and any(
                 any(value.startswith("diameter_mm=") for value in values)
@@ -309,10 +322,7 @@ def _score_sheet(
                 "engineering_completeness",
                 5,
                 marker_pass,
-                {
-                    "required_markers": sorted(required_markers),
-                    "present_markers": sorted(required_markers & markers),
-                },
+                evidence,
             )
         )
 
@@ -407,7 +417,7 @@ def _score_sheet(
 
     earned_total = sum(_earned_points(item) for item in criteria)
     normalized_score = round((earned_total / SEMANTIC_WEIGHT) * 100.0, 2)
-    hard_failures = list(electrical_failures)
+    hard_failures = [*electrical_failures, *roof_failures]
     # Source gaps are not drafting deductions: unrelated points cannot resolve
     # them, even when the manifest claims a different status than the DXF.
     if not source_status_resolved:
@@ -477,7 +487,7 @@ def _electrical_sheet_contract(
         ref = entry.get("source_ref") if isinstance(entry, dict) else None
         value = entry.get("value") if isinstance(entry, dict) else None
         valid_type = isinstance(value, str) if name == "metering_type" else type(value) is bool
-        if (not valid_type or value not in choices or not isinstance(ref, dict)
+        if (not isinstance(entry, dict) or not valid_type or value not in choices or not isinstance(ref, dict)
                 or not ref.get("source_path") or not entry.get("source_status")):
             failures.append(f"electrical_service_intent_unresolved:{name}")
     if failures:
@@ -511,14 +521,14 @@ def _electrical_sheet_contract(
         str(row.get("device_id") or ""): str(row.get("semantic_type") or "")
         for row in topology["devices"] if isinstance(row, dict)
     }
-    for name, expected_value, device_id, semantic_type, marker, group in (
+    for name, expected_value, device_id, semantic_type, marker, marker_group in (
         ("metering_type", "ct", "CT", "current_transformer", "E_SLD_CURRENT_TRANSFORMER", required_protection),
         ("incoming_fuse_required", True, "INCOMING-FUSE", "fuse", "E_SLD_FUSE", required_service),
         ("phase_indicator_required", True, "PHASE-INDICATOR", "phase_indicator", "E_SLD_PHASE_INDICATOR", required_protection),
     ):
         required = service[name]["value"] == expected_value
         if required:
-            group.add(marker)
+            marker_group.add(marker)
         if (required and inventory.get(device_id) != semantic_type) or (not required and device_id in inventory):
             failures.append(f"electrical_service_inventory_conflict:{name}")
 
@@ -529,11 +539,11 @@ def _electrical_sheet_contract(
         if entity.dxftype() != "INSERT":
             continue
         values = dict(value.split("=", 1) for value in _xdata_values(entity) if "=" in value)
-        device_id = values.get("topology_device_id")
-        if not device_id:
+        observed_device_id = values.get("topology_device_id")
+        if not observed_device_id:
             continue
-        duplicates = duplicates or device_id in actual
-        actual[device_id] = values.get("semantic_type", "")
+        duplicates = duplicates or observed_device_id in actual
+        actual[observed_device_id] = values.get("semantic_type", "")
         source_hash_matches = source_hash_matches and values.get("source_model_hash") == topology["model_hash"]
     if actual != inventory or duplicates:
         failures.append("electrical_device_inventory_mismatch")
@@ -546,6 +556,136 @@ def _electrical_sheet_contract(
     )
 
 
+_ROOF_EDGE_FIELDS = {"ROOF_RIDGE": "ridges", "ROOF_HIP": "hips",
+                     "ROOF_EAVE": "eaves", "ROOF_VERGE": "verges"}
+
+
+def _read_roof_edge_source(
+    manifest: dict[str, Any], bundle: dict[str, bytes],
+) -> tuple[dict[str, dict[str, Any]] | None, list[str]]:
+    """Bind applicability to frozen source, never to a renderer's missing marker."""
+    from app.services.generators.drawing_set_model import drawing_set_semantic_hash
+    from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+
+    try:
+        registry = manifest["drawing_set"]
+        path = registry["proofs"]["model"]
+        body = bundle[path]
+        if hashlib.sha256(body).hexdigest() != registry["proof_hashes"]["model"]:
+            raise ValueError("model byte hash mismatch")
+        model = json.loads(body)
+        digest = drawing_set_semantic_hash(schema=model["schema"],
+            source_status=model["source_status"], composition=model["composition"])
+        if model["schema"] != "scaffold.drawing_set_model/1" or not digest == model["model_hash"] == registry["model_hash"]:
+            raise ValueError("model semantic binding mismatch")
+        if model["lineage"] != {key: str(manifest[key]) for key in ("project_id", "spec_id", "design_run_id", "export_id")}:
+            raise ValueError("model lineage mismatch")
+        planes = model["composition"]["roof"]["planes"]
+        if not isinstance(planes, list) or not planes:
+            raise ValueError("no source roof planes")
+        source = {}
+        for plane in planes:
+            identity = str(plane["id"])
+            if not identity or identity in source:
+                raise ValueError("missing/duplicate roof plane identity")
+            solved = validate_frozen_roof_geometry(plane["properties"]["solved_geometry"], plane["vertices"])
+            for field in _ROOF_EDGE_FIELDS.values():
+                edges = solved[field]
+                if not isinstance(edges, list):
+                    raise ValueError(f"{identity}: invalid {field}")
+                for edge in edges:
+                    if (not isinstance(edge, list) or len(edge) != 2
+                            or any(not isinstance(point, list) or len(point) != 3
+                                   or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                                          or not math.isfinite(v) for v in point) for point in edge)):
+                        raise ValueError(f"{identity}: invalid {field} coordinates")
+            source[identity] = solved
+        return source, []
+    except (KeyError, TypeError, ValueError, UnicodeError) as error:
+        return None, [f"CAD_ROOF_SOURCE: {error}"]
+
+
+def _check_roof_edge_inventory(
+    document: Any, entities: list[Any], source: dict[str, dict[str, Any]] | None,
+    layout_name: str,
+) -> tuple[list[str], dict[str, Any]]:
+    if source is None:
+        return ["roof_geometry_source_unavailable"], {"source_bound": False}
+    failures = []
+    evidence: dict[str, Any] = {"source_bound": True, "planes": {}}
+    if layout_name not in document.layouts:
+        return ["roof_plot_viewport_missing"], evidence
+    viewports = [v for v in document.layout(layout_name).query("VIEWPORT")
+                 if int(v.dxf.id) > 1 and int(v.dxf.status) > 0]
+    if len(viewports) != 1:
+        return ["roof_plot_viewport_missing"], evidence
+    frozen_layers = {str(name).casefold() for name in viewports[0].frozen_layers}
+
+    def properties(entity: Any) -> dict[str, str]:
+        values = [v.split("=", 1) for v in _xdata_values(entity) if "=" in v]
+        if len({v[0] for v in values}) != len(values):
+            return {}
+        return dict(values)
+
+    def visible(entity: Any) -> bool:
+        layer = document.layers.get(entity.dxf.layer)
+        return not (entity.dxf.get("invisible", 0) or layer.is_off() or layer.is_frozen()
+                    or not layer.dxf.plot or str(entity.dxf.layer).casefold() in frozen_layers)
+
+    def same(left: Any, right: Any) -> bool:
+        return all(math.isclose(float(a), float(b), rel_tol=0., abs_tol=1e-6)
+                   for a, b in zip(left, right, strict=True))
+
+    for identity, solved in source.items():
+        owned = [e for e in entities if properties(e).get("roof_plane_id") == identity]
+        boundaries = [e for e in owned if _marker(_xdata_values(e)) == "ROOF_PLANE"]
+        offsets = []
+        if len(boundaries) == 1 and boundaries[0].dxftype() == "LWPOLYLINE" and boundaries[0].closed and visible(boundaries[0]):
+            boundary = boundaries[0]
+            actual = list(boundary.get_points("xy"))
+            expected = [(p[0], p[1]) for p in solved["boundary_mm"]]
+            if len(actual) == len(expected) and properties(boundary).get("geometry_sha256") == solved["geometry_sha256"]:
+                # Register translation only; neither rotation nor scale is fitted.
+                for ring in (expected, list(reversed(expected))):
+                    for start in range(len(ring)):
+                        ordered = ring[start:]+ring[:start]
+                        dx, dy = actual[0][0]-ordered[0][0], actual[0][1]-ordered[0][1]
+                        if all(same(a, (b[0]+dx, b[1]+dy)) for a, b in zip(actual, ordered, strict=True)):
+                            offsets.append((dx, dy))
+        if not offsets:
+            failures.append(f"roof_source_boundary_mismatch:{identity}")
+            continue
+        dx, dy = offsets[0]
+        counts = {}
+        for marker, field in _ROOF_EDGE_FIELDS.items():
+            rows = [e for e in owned if _marker(_xdata_values(e)) == marker]
+            remaining = [((p[0][0], p[0][1]), (p[1][0], p[1][1])) for p in solved[field]]
+            counts[marker] = {"expected": len(remaining), "actual": len(rows)}
+            for entity in rows:
+                if (entity.dxftype() != "LINE" or not visible(entity)
+                        or properties(entity).get("geometry_sha256") != solved["geometry_sha256"]):
+                    failures.append(f"roof_source_edge_binding:{identity}:{marker}")
+                    continue
+                a = (entity.dxf.start.x-dx, entity.dxf.start.y-dy)
+                b = (entity.dxf.end.x-dx, entity.dxf.end.y-dy)
+                match = next((i for i, (u, v) in enumerate(remaining)
+                              if same(a, u) and same(b, v) or same(a, v) and same(b, u)), None)
+                if match is None:
+                    failures.append(f"roof_source_edge_mismatch:{identity}:{marker}")
+                else:
+                    remaining.pop(match)
+            if remaining:
+                failures.append(f"roof_source_edge_missing:{identity}:{marker}")
+        evidence["planes"][identity] = counts
+    foreign = [e.dxf.handle for e in entities
+               if _marker(_xdata_values(e)) in {*_ROOF_EDGE_FIELDS, "ROOF_PLANE"}
+               and properties(e).get("roof_plane_id") not in source]
+    if foreign:
+        failures.append(f"roof_source_foreign_geometry:{foreign}")
+    evidence["errors"] = failures
+    return failures, evidence
+
+
 def build_auxiliary_sheet_scorecards(
     manifest: dict[str, Any],
     bundle: dict[str, bytes],
@@ -554,6 +694,12 @@ def build_auxiliary_sheet_scorecards(
 
     scorecards: list[dict[str, Any]] = []
     topology, _proof_checks, errors = check_electrical_topology_proof(manifest, bundle)
+    roof_source = None
+    if any(isinstance(summary, dict) and summary.get("model_kind") == "roof_plan"
+           for floor in manifest.get("floors", []) if isinstance(floor, dict)
+           for summary in floor.get("auxiliary_sheets", [])):
+        roof_source, roof_errors = _read_roof_edge_source(manifest, bundle)
+        errors.extend(roof_errors)
     for floor in manifest.get("floors", []):
         if not isinstance(floor, dict):
             continue
@@ -568,7 +714,7 @@ def build_auxiliary_sheet_scorecards(
             continue
         for summary in floor.get("auxiliary_sheets", []):
             if isinstance(summary, dict):
-                score = _score_sheet(document, summary, topology)
+                score = _score_sheet(document, summary, topology, roof_source)
                 score["dxf_file"] = dxf_path
                 scorecards.append(score)
 

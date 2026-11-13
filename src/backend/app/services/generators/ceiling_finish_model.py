@@ -6,8 +6,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 import math
 import re
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex
 import uuid
+
+from typing_extensions import Buffer
 
 from shapely import affinity
 from shapely.geometry import LineString, Polygon
@@ -30,6 +32,8 @@ def _error(field: str, identity: object) -> ValueError:
 
 def _number(value: object, field: str, identity: object, *, positive: bool = False) -> float:
     try:
+        if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+            raise TypeError("unsupported numeric source")
         number = float(value) if not isinstance(value, bool) else math.nan
     except (TypeError, ValueError, OverflowError):
         raise _error(field, identity) from None
@@ -131,7 +135,7 @@ def read_ceiling_finish(room: Mapping[str, Any], floor_id: object, *, spec_id: o
         for point in ring:
             if not isinstance(point, (list, tuple)) or len(point) != 2:
                 raise _error("VOID", identity)
-            points.append(tuple(_number(v, "VOID", identity) for v in point))
+            points.append((_number(point[0], "VOID", identity), _number(point[1], "VOID", identity)))
         rings.append(tuple(points))
     return CeilingFinish(finish_id, room_id, source_floor_id, height, material.strip(),
                          str(status), source_id, path, kind, **grid, voids_mm=tuple(rings))

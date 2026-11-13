@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -46,7 +47,7 @@ def expected_surface_cuts(source: dict[str, Any], start: tuple[float, float],
     return expected
 
 
-def check_stair_section_ink(document: Any, composition: dict[str, Any], *, tolerance_mm: float,
+def check_stair_section_ink(document: Any, composition: Mapping[str, Any], *, tolerance_mm: float,
                             plotted: Any) -> list[str]:
     """Require exact editable visible source cuts, including every face owner."""
     def tags(entity: Any) -> list[str]:

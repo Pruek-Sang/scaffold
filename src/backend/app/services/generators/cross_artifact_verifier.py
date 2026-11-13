@@ -15,6 +15,8 @@ import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
+from pypdf.errors import PyPdfError
+
 from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
 
 
@@ -455,6 +457,29 @@ def _extract_dim_id(entity: Any) -> str | None:
     return None
 
 
+def _auxiliary_dimension_ids(dxf_bytes: bytes, declared_layouts: set[str]) -> set[str]:
+    """Scope PDF labels by actual native view owners,not dimension ID spelling."""
+    import ezdxf
+
+    document = ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8")))
+    owners: dict[str, str] = {}
+    for entity in document.modelspace().query("DIMENSION"):
+        identity = _extract_dim_id(entity)
+        if not identity:
+            raise ValueError(f"DIMENSION {entity.dxf.handle}: missing dim_id")
+        layouts = [str(tag.value).split("=", 1)[1] for tag in entity.get_xdata("SCAFFOLD")
+                   if tag.code == 1000 and str(tag.value).startswith("sheet_layout=")]
+        if len(layouts) > 1:
+            raise ValueError(f"{identity}: ambiguous source view owner {layouts}")
+        owner = layouts[0] if layouts else "Layout1"
+        if owner not in document.layouts or (owner != "Layout1" and owner not in declared_layouts):
+            raise ValueError(f"{identity}: unresolved source view owner {owner}")
+        if identity in owners:
+            raise ValueError(f"{identity}: duplicate native source dimension")
+        owners[identity] = owner
+    return {identity for identity, owner in owners.items() if owner != "Layout1"}
+
+
 # ---------------------------------------------------------------------------
 # BOQ discipline-level comparison
 # ---------------------------------------------------------------------------
@@ -875,6 +900,23 @@ def cross_artifact_verify(
             dim_label_map_data = json.loads(bundle[dim_label_path])
             label_entries = dim_label_map_data.get("entries", [])
             parsed_label_map = parse_dim_label_map(bundle[dim_label_path])
+            auxiliary_dim_ids: set[str] = set()
+            declared_layouts = {row["layout_name"] for row in floor_entry.get("auxiliary_sheets", [])}
+            if floor_plan_pdf_names and declared_layouts and dxf_path in bundle:
+                import ezdxf
+                try:
+                    auxiliary_dim_ids = _auxiliary_dimension_ids(bundle[dxf_path], declared_layouts)
+                except (ezdxf.DXFError, ValueError, TypeError, UnicodeError) as exc:
+                    errors.append(f"Floor {fn}: PDF dimension view ownership failed: {exc}")
+                    dim_label_errors += 1
+            plan_label_map = {identity: row for identity, row in parsed_label_map.items()
+                              if identity not in auxiliary_dim_ids}
+            if auxiliary_dim_ids:
+                warnings.append(f"Floor {fn}: {len(auxiliary_dim_ids)} auxiliary dimension PDF labels "
+                                "are NOT VERIFIED by a floor-plan PDF;matching view PDFs required")
+            checks.append({"check": "dimension_pdf_view_scope", "floor": fn,
+                           "plan_dim_ids": sorted(plan_label_map), "auxiliary_dim_ids": sorted(auxiliary_dim_ids),
+                           "auxiliary_pdf_verified": False, "pass": dim_label_errors == 0})
             checks.append({
                 "check": "dim_label_map_present",
                 "floor": fn,
@@ -893,11 +935,12 @@ def cross_artifact_verify(
                 pdf_files_found.append(bundle_name)
                 try:
                     pdf_labels_from_content = extract_pdf_dimension_labels(
-                        bundle_data, parsed_label_map, page_index=floor_index,
+                        bundle_data, plan_label_map, page_index=floor_index,
                     )
                     real_pdf_labels.update(pdf_labels_from_content)
-                except Exception:
-                    pass
+                except (PyPdfError, ValueError, TypeError, IndexError, OSError) as exc:
+                    errors.append(f"Floor {fn}: {bundle_name}: PDF dimension extraction failed: {type(exc).__name__}: {exc}")
+                    dim_label_errors += 1
 
             # CRITICAL 4: If floor-plan PDF files exist but extraction returned 0
             # labels, report an error and do NOT fall back to dim_label_map.
@@ -913,16 +956,14 @@ def cross_artifact_verify(
                     f"dim_label_map fallback DISABLED"
                 )
                 use_dim_label_map_fallback = False
+                dim_label_errors += 1
             elif pdf_files_found and pdf_labels_from_real:
                 # CRITICAL 2: Track dim_ids that have dim_label_map entries but
                 # the real PDF did NOT yield a label.  These must be flagged as
                 # errors — we cannot silently fall back to dim_label_map for them.
-                expected_dim_ids = {
-                    le.get("dim_id", "")
-                    for le in label_entries
-                    if le.get("dim_id", "")
-                }
+                expected_dim_ids = set(plan_label_map)
                 dim_ids_with_pdf_not_found = expected_dim_ids - set(real_pdf_labels.keys())
+                dim_label_errors += len(dim_ids_with_pdf_not_found)
                 for missing_did in sorted(dim_ids_with_pdf_not_found):
                     errors.append(
                         f"Floor {fn}: dim_id '{missing_did}' has dim_label_map "
@@ -950,6 +991,8 @@ def cross_artifact_verify(
             if use_dim_label_map_fallback:
                 for le in label_entries:
                     dim_id = le.get("dim_id", "")
+                    if pdf_files_found and dim_id in auxiliary_dim_ids:
+                        continue
                     if dim_id in dim_ids_with_pdf_not_found:
                         # Skip fallback — PDF existed but label not found,
                         # already reported as error above.

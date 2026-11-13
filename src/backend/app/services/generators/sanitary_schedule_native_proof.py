@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from app.services.generators.electrical_panel_native_proof import _native_glyphs, _tags
+from app.services.generators.cad_font_profile import FONT_FILENAME, canonical_cad_font
 
 
 def _reading_order(glyphs: list[dict[str, Any]]) -> str:
@@ -25,6 +26,9 @@ def check_native_sanitary_schedule_cells(page: Any, document: Any, sheet_id: str
     import pymupdf
     from app.services.generators.cad_rendered_drafting_gate import _entity_bounds
 
+    # Standalone native readers cannot borrow another consumer's font cache.
+    if any(str(style.dxf.font).casefold() == FONT_FILENAME.casefold() for style in document.styles):
+        canonical_cad_font(1.)
     checks, errors = [], []
     layout = document.layout(sheet_id)
     viewports = [v for v in layout.query("VIEWPORT") if int(v.dxf.id) > 1]
@@ -138,7 +142,8 @@ def check_native_sanitary_schedule_cells(page: Any, document: Any, sheet_id: str
         passed = rect.contains(ink) and cap_height >= minimum - 1e-3 and (not centered or max(abs(v) for v in delta) <= .5)
         checks.append({"sheet_id": sheet_id, "source_id": identity, "field": field,
                        "check": "native_schedule_cell_ink", "expected_text": text, "observed_text": observed,
-                       "cell_points": list(rect), "ink_points": list(ink), "cap_height_mm": cap_height,
+                       "cell_points": [rect.x0, rect.y0, rect.x1, rect.y1],
+                       "ink_points": [ink.x0, ink.y0, ink.x1, ink.y1], "cap_height_mm": cap_height,
                        "numeric_center_delta_mm": delta if centered else None, "pass": passed})
         if not rect.contains(ink):
             errors.append(f"CAD_CELL_OVERFLOW: native/{label}: glyph crosses actual cell/zone")

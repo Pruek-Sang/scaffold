@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from math import ceil
 import re
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence, SupportsFloat, SupportsIndex
 
-from ezdxf.fonts import fonts
+from app.services.generators.cad_font_profile import canonical_cad_font
 
 
 PANEL_PROFILE = "SCAFFOLD-PANEL-A3/2"
@@ -53,11 +53,13 @@ class PanelPresentation:
 def _number(value: object, unit: str = "") -> str:
     if value is None:
         return "NEEDS ENGINEER INPUT"
+    if not isinstance(value, (str, bytes, bytearray, SupportsFloat, SupportsIndex)):
+        raise TypeError("Panel number must have a numeric representation")
     return f"{float(value):.2f}".rstrip("0").rstrip(".") + unit
 
 
 def _wrap(text: str, width: float, height: float = TEXT_HEIGHT) -> tuple[str, ...]:
-    font = fonts.make_font("Arial.ttf", height)
+    font = canonical_cad_font(height)
     result: list[str] = []
     for paragraph in text.splitlines() or [""]:
         line = ""
@@ -81,7 +83,7 @@ def _row(cells: list[PanelCell], y: float, values: Sequence[object], widths: Seq
     numeric_fields = {"poles", "breaker_a", "ic_ka", "conduit_size_mm", "load_va"}
     numeric_flags = []
     alignments: list[Literal["left", "center"]] = []
-    lines = []
+    lines: list[tuple[str, ...]] = []
     for value, width, field in zip(values, widths, fields, strict=True):
         centred = field.removeprefix("main_") in numeric_fields or field in {
             "connected_load_va", "demand_load_va", "main_current_a", "main_breaker_a",
@@ -92,7 +94,7 @@ def _row(cells: list[PanelCell], y: float, values: Sequence[object], widths: Seq
         text = str(value)
         numeric = centred and re.fullmatch(r"[-+]?[0-9]+(?:\.[0-9]+)?(?:\s+(?:VA|A|kA|mm)|%)?", text) is not None
         if numeric:
-            if fonts.make_font("Arial.ttf", text_height).text_width(text) > width - 2:
+            if canonical_cad_font(text_height).text_width(text) > width - 2:
                 raise ValueError(f"Panel numeric value cannot fit without wrapping: {field}={text}")
             lines.append((text,))
         else:
@@ -205,7 +207,7 @@ def _one_phase_groups(model: Mapping[str, Any]) -> list[tuple[str, list[list[obj
 
 def _identity_column_widths(widths: Sequence[float], circuits: Sequence[Mapping[str, Any]]) -> tuple[float, ...]:
     """Keep source IDs whole, borrowing only available description whitespace."""
-    font = fonts.make_font("Arial.ttf", TEXT_HEIGHT)
+    font = canonical_cad_font(TEXT_HEIGHT)
     # Whole-mm tracks avoid sub-print-resolution slivers against header edges.
     identity_width = ceil(max([float(widths[0]), *(font.text_width(str(row["circuit_id"])) + 2 for row in circuits)]))
     extra = identity_width - widths[0]
@@ -248,7 +250,7 @@ def _panel_page_breaks(heights: Sequence[float], continuation_capacity: float, f
 
 def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
     phase_count = model["phase_count"]
-    widths = ONE_PHASE_WIDTHS if phase_count == 1 else (100, 24, 12, 18, 15, 15, 15, 15, 15, 15, 18, 12, 24, 100)
+    widths: Sequence[float] = ONE_PHASE_WIDTHS if phase_count == 1 else (100, 24, 12, 18, 15, 15, 15, 15, 15, 15, 18, 12, 24, 100)
     labels = ("CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "TYPE", "SIZE", "TYPE", "VA") if phase_count == 1 else (
         "DESCRIPTION", "BKR A", "P", "SLOT", "ODD", "EVEN", "ODD", "EVEN", "ODD", "EVEN", "SLOT", "P", "BKR A", "DESCRIPTION")
     groups = _one_phase_groups(model) if phase_count == 1 else []
@@ -352,16 +354,18 @@ def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
                        ["main_" + field for field in fields], circuit_id=circuit_id)
             if phase_count == 3 and not register and len(row) == 14:
                 slot = row[3] or row[10]
+                if not isinstance(slot, (int, str)):
+                    raise ValueError("Panel way must be a source integer slot")
                 owners = row_owners[ways[int(slot)]["row"]]
                 for index in range(14):
                     side = "odd" if index < 4 or (4 <= index < 10 and index % 2 == 0) else "even"
                     result[start + index] = replace(result[start + index], circuit_id=owners.get(side, ""))
         return result, top
 
-    heights = [y - rows_for_page(values, y, circuit_id)[1] for circuit_id, values in groups]
+    heights = [y - rows_for_page(group_rows, y, circuit_id)[1] for circuit_id, group_rows in groups]
     breaks = _panel_page_breaks(heights, y - BODY_BOTTOM - 8, y - limit)
-    for group_index, (circuit_id, values) in enumerate(groups):
-        candidate, end_y = rows_for_page(values, y, circuit_id)
+    for group_index, (circuit_id, group_rows) in enumerate(groups):
+        candidate, end_y = rows_for_page(group_rows, y, circuit_id)
         if group_index in breaks:
             if not any(cell.field.startswith("main_") for cell in current):
                 raise ValueError("Panel device group cannot fit without splitting; source layout needs a supported zone profile")
@@ -371,7 +375,7 @@ def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
             pages.append(PanelPage("E-602" if not pages else f"E-602-{len(pages)+1:02d}", "PANEL AND LOAD SCHEDULE", page_cells(current), "main"))
             current, y = _heading(model, project_name, "SCHEDULE CONTINUED")
             headers()
-            candidate, end_y = rows_for_page(values, y, circuit_id)
+            candidate, end_y = rows_for_page(group_rows, y, circuit_id)
         current.extend(candidate)
         y = end_y
     _footer(model, current, y - 2, phase_count)

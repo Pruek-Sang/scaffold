@@ -121,6 +121,9 @@ def test_serialized_sheet_reader_rejects_real_curve_corruptions(actual_inputs, t
     floor = floors[0]
     document = render_actual_rcp(floor, devices, tmp_path)
     identity = f"E-1{floor.floor_number:02d}"
+    # This component has no remote-floor controls; the sheet reader still
+    # requires its declared paperspace namespace for continuation inventory.
+    document.layouts.new(identity)
     for entity in document.modelspace():
         if entity.has_xdata("SCAFFOLD"):
             entity.set_xdata("SCAFFOLD", [*entity.get_xdata("SCAFFOLD"), (1000, f"cad_sheet_id={identity}")])
@@ -133,6 +136,7 @@ def test_serialized_sheet_reader_rejects_real_curve_corruptions(actual_inputs, t
     document = ezdxf.readfile(path)
     sheet = {"sheet_id": identity}
     baseline = verify_rcp_sheet_controls(document, sheet, floor, devices, rotation)
+    assert baseline["remote_controls"] == []
     wanted = {(str(row.id), str(target)) for row in devices if row.device_type == "switch"
               and row.floor_number == floor.floor_number for target in row.properties["controlled_device_ids"]}
     assert {(row["switch_id"], row["light_id"]) for row in baseline["controls"]} == wanted

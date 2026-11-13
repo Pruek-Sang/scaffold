@@ -157,7 +157,8 @@ def check_native_panel_numeric_cells(page: Any, document: Any, sheet_id: str) ->
         passed = aligned and plotted_text_height_mm >= 2.5
         checks.append({"sheet_id": sheet_id, "circuit_id": tags.get("circuit_id", ""), "field": field,
                        "check": "native_numeric_glyph_centre", "expected_text": text, "observed_text": observed_text,
-                       "grid_points": list(rect), "glyph_points": list(ink), "delta_mm": [dx, dy],
+                       "grid_points": [rect.x0, rect.y0, rect.x1, rect.y1],
+                       "glyph_points": [ink.x0, ink.y0, ink.x1, ink.y1], "delta_mm": [dx, dy],
                        "glyph_height_mm": glyph_height_mm,
                        "plotted_text_height_mm": plotted_text_height_mm,
                        "tolerance_mm": .5, "pass": passed})

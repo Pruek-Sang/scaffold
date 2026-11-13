@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 import uuid
 
 from app.services.calculators.bounded_room_layout import BoundedLayoutInfeasible
-from app.services.calculators.layout_engine import MAX_ROW_WIDTH_M, FloorLayout, LayoutReservation, LayoutVariant, generate_layout
+from app.services.calculators.layout_engine import MAX_ROW_WIDTH_M, FloorLayout, LayoutReservation, LayoutVariant, RoomLayout, generate_layout
 from app.services.calculators.room_program import RoomProgramDefinition
 from app.services.calculators.protected_layout_constraints import ProtectedLayoutConstraints, program_room_id
 
@@ -129,13 +129,13 @@ def select_site_room_program(program: list[list[RoomProgramDefinition]], *,
             continue
         designs = []
         for room in (room for floor in layouts for room in floor.rooms):
-            row = hallways.get(room.room_id)
-            if row is None or room.length == row["length_m"]:
+            hallway_definition = hallways.get(room.room_id)
+            if hallway_definition is None or room.length == hallway_definition["length_m"]:
                 continue
-            designs.append({"floor_number": row["floor_number"], "room_code": row["room_code"],
-                "width_m": row["width_m"], "initial_length_m": row["length_m"], "length_m": room.length})
-            row["length_m"] = room.length
-            row["dimension_rule"] = HALLWAY_EXTENSION_RULE
+            designs.append({"floor_number": hallway_definition["floor_number"], "room_code": hallway_definition["room_code"],
+                "width_m": hallway_definition["width_m"], "initial_length_m": hallway_definition["length_m"], "length_m": room.length})
+            hallway_definition["length_m"] = room.length
+            hallway_definition["dimension_rule"] = HALLWAY_EXTENSION_RULE
         disclosure = "; ".join(f"preliminary hallway {row['room_code']} floor {row['floor_number']} "
             f"{row['width_m']:g}m x {row['initial_length_m']:g}m -> {row['width_m']:g}m x {row['length_m']:g}m "
             "lengthened for actual public door/landing contact within declared source bounds"
@@ -170,7 +170,10 @@ def select_sketch_room_program(program: list[list[RoomProgramDefinition]], *,
                 for row in reservations.get(number, ()))))
     # Use exact unrounded source extents, not FloorLayout's two-decimal display
     # dimensions. Preliminary packing may grow; no regulatory site is inferred.
-    rectangles = [row for floor in previews for row in (*floor.rooms, *floor.reservations)]
+    rectangles: list[RoomLayout | LayoutReservation] = []
+    for floor in previews:
+        rectangles.extend(floor.rooms)
+        rectangles.extend(floor.reservations)
     # One source-sized shaft band allows joint contact reflow rather than
     # treating the independent preview silhouette as a legal building limit.
     shaft_width = max((float(row["width_m"]) for row in stair_plans), default=0.)

@@ -3,549 +3,648 @@
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-ANNO",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-ANNO-NOTE",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-CEIL",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-DIMS",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-DIMS-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-DIMS-F2",
+    "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-DOOR",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-DOOR-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-DOOR-F2",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-ELEV",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-FIXT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-FIXT-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-FIXT-F2",
+    "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-GRID",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-GRID-IDEN",
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-GRID-F1",
     "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-NORTH",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-OPENING",
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-GRID-F2",
     "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-OPEN-FRAME",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-OPEN-GLAZ",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-OPEN-TONE",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-ROOF",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-ROOF-EDGE",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-ROOF-HATCH",
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-ROOM",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-ROOM-AREA",
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-ROOM-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-ROOM-F2",
     "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-ROOM-NAME",
-    "verdict": "MISMATCH"
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-STAIR",
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-ROOM-TEXT",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-TEXT",
-    "verdict": "MISMATCH"
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-STAIR-OVERHEAD",
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-TITLE",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-WALL",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-WALL-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-WALL-F2",
+    "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-WALL-HATCH",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "A-WIND",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
+    "in_current_probe_entities": true,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "A-WINDOW",
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-WIND-F1",
+    "verdict": "MISMATCH"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": true,
+    "in_drawing_conventions": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "A-WIND-F2",
     "verdict": "MISMATCH"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-BEAM",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-COL",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-DIMS",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-FOOT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-GRID",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-REBAR",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-ROAD",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-SETBACK",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-SITE",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "C-TEXT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-CIRC",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-DIMS",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": true,
+    "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-LIGHT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-LITE",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-PANEL",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-POWER",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-POWR",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": true,
+    "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "E-TEXT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-ANNO",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-BEAM",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-COLS",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-DIMS",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-FIXT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-FOOT",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-GRID",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-PIPE",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-PIPE-CW",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-PIPE-DR",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-PIPE-VT",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
+    "layer": "S-REBAR",
+    "verdict": "NOT_EVALUATED"
+  },
+  {
+    "in_cad_quality_doc_expected": false,
+    "in_current_probe_entities": false,
+    "in_drawing_conventions": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-RISER",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-TEXT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": false,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "S-VENT",
-    "verdict": "OK"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-DIMS",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-GRID",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "X-NORT",
-    "verdict": "OK"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-NORTH",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-ROAD",
-    "verdict": "MISMATCH"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-ROOF",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": false,
     "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": true,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "X-SCAL-BAR",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "X-SCBAR",
-    "verdict": "OK"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-SITE",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": true,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "X-TBLK",
-    "verdict": "OK"
-  },
-  {
-    "in_cad_quality_doc_expected": false,
-    "in_current_probe_entities": false,
-    "in_drawing_conventions": false,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
-    "layer": "X-TEXT",
-    "verdict": "MISMATCH"
+    "verdict": "NOT_EVALUATED"
   },
   {
     "in_cad_quality_doc_expected": false,
     "in_current_probe_entities": true,
     "in_drawing_conventions": true,
-    "in_format_validator": true,
-    "in_generator_emit_path": false,
+    "in_format_validator": false,
+    "in_generator_emit_path": "NOT_SCANNED; actual emissions listed separately",
     "layer": "X-VPORT",
-    "verdict": "OK"
+    "verdict": "NOT_EVALUATED"
   }
 ]

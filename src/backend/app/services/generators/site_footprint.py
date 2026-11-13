@@ -119,7 +119,8 @@ def build_site_footprint(data: dict[str, Any]) -> SiteFootprintModel:
                 raise FootprintSourceError("FP_GROUND_ROOM_BOUNDARY_MISSING")
         if not groups:
             raise FootprintSourceError("FP_GROUND_ROOM_BOUNDARY_MISSING")
-        polygons, boundary_ids = [], []
+        polygons: list[Polygon] = []
+        boundary_ids: list[str] = []
         for owner in sorted(groups):
             rows = groups[owner]
             orders = [_number(row, "vertex_order") for row in rows]

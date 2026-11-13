@@ -30,6 +30,7 @@ METAL_SEAMS = RoofCoveringRecipe("SCAFFOLD_METAL_SEAMS", "METAL SEAMS", 3.0)
 TILE_COURSES = RoofCoveringRecipe("SCAFFOLD_TILE_COURSES", "STAGGERED TILE COURSES", 2.0)
 _MATERIAL_RECIPES = {
     "metal_sheet": METAL_SEAMS,
+    "metal_sheet_solar_ready": METAL_SEAMS,
     "standing_seam_metal_sheet": METAL_SEAMS,
     "concrete_tile": TILE_COURSES,
     "clay_tile": TILE_COURSES,
@@ -69,6 +70,7 @@ def make_roof_covering_hatch(
     origin = points[0]
     spacing = recipe.spacing_paper_mm * model_per_paper_mm
     angle = math.degrees(math.atan2(fall.y, fall.x))
+    definitions: list[tuple[float, Vec2, Vec2, list[float]]]
     if recipe == METAL_SEAMS:
         definitions = [(angle, origin, course * spacing, [])]
     else:
@@ -97,7 +99,7 @@ def roof_elevation_projection(solved: Mapping[str, Any], direction: str,
     eye = eyes[direction]
     points = sorted({(float(project(vertex[:2])), float(vertex[2]))
                      for face in solved["faces"] for vertex in face["vertices_mm"]})
-    hull = [tuple(point) for point in convex_hull_2d(points)] if len(points) >= 3 else points
+    hull = [(point.x, point.y) for point in convex_hull_2d(points)] if len(points) >= 3 else points
     edges = list(zip(hull, hull[1:] + hull[:1])) if len(hull) >= 3 else list(zip(hull, hull[1:]))
     surfaces = []
     for face in solved["faces"]:
@@ -118,7 +120,7 @@ def roof_elevation_projection(solved: Mapping[str, Any], direction: str,
             raise ValueError("Visible roof face has no projected course direction")
         surfaces.append({"face_id": face["id"], "polygon": polygon, "fall": fall, "course": course})
         edges.extend(zip(polygon, polygon[1:] + polygon[:1]))
-    unique = {tuple(sorted((a, b))) for a, b in edges if math.dist(a, b) > 1e-7}
+    unique = {(a, b) if a <= b else (b, a) for a, b in edges if math.dist(a, b) > 1e-7}
     return sorted(unique), surfaces
 
 

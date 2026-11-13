@@ -91,6 +91,40 @@ def reflow_direction_label_in_crop(entity: Any, source_entities: Any,
     return projected
 
 
+def fit_stair_arrowheads_to_paper(entities: Sequence[Any], scale: float) -> None:
+    """Refit existing schematic heads, never the frozen stair or travel path."""
+    def tags(row: Any) -> set[str]:
+        return {str(t.value) for t in row.get_xdata("SCAFFOLD") if t.code == 1000} if row.has_xdata("SCAFFOLD") else set()
+
+    for arrow in entities:
+        values = tags(arrow)
+        if "stair_role=travel_arrow" not in values or arrow.dxftype() != "LWPOLYLINE":
+            continue
+        ownership = {v for v in values if v.startswith(("stair_id=", "floor_number=", "cad_sheet_id="))}
+        heads = [e for e in entities if "stair_role=arrowhead" in tags(e) and ownership <= tags(e)]
+        path = list(arrow.get_points("xy"))
+        if not heads:
+            continue
+        if len(path) < 2 or any(e.dxftype() != "LINE" for e in heads):
+            raise ValueError("STAIR_ARROWHEAD_INVALID_SOURCE: editable path/strokes required")
+        a, tip = path[-2:]
+        dx, dy = tip[0] - a[0], tip[1] - a[1]
+        distance = math.hypot(dx, dy)
+        if not math.isfinite(scale) or scale <= 0 or distance <= TOL:
+            raise ValueError("STAIR_ARROWHEAD_INVALID_SOURCE: positive scale and terminal segment required")
+        ux, uy = dx / distance, dy / distance
+        size = min(2.0 * scale, distance / 3)
+        for head in heads:
+            vx, vy = head.dxf.end.x - tip[0], head.dxf.end.y - tip[1]
+            side = ux * vy - uy * vx
+            if abs(side) <= TOL:
+                raise ValueError("STAIR_ARROWHEAD_INVALID_SOURCE: side of travel direction required")
+            sign = 1 if side < 0 else -1
+            head.dxf.start = tip
+            head.dxf.end = (tip[0] - size * ux + sign * size * .45 * uy,
+                            tip[1] - size * uy - sign * size * .45 * ux)
+
+
 def section_stair_edges(
     source: Mapping[str, Any], start: tuple[float, float], end: tuple[float, float],
 ) -> list[tuple[tuple[float, float], tuple[float, float], list[str]]]:
@@ -115,7 +149,7 @@ def section_stair_edges(
             low, high = max(0., t0), min(1., t1)
             if low > high:
                 return
-            p, q = [tuple(p[i]+t*(q[i]-p[i]) for i in range(2)) for t in (low, high)]
+            p, q = [(p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])) for t in (low, high)]
         if math.dist(p, q) <= TOL:
             return
         axis = 0 if abs(p[0]-q[0]) > TOL else 1
@@ -132,14 +166,15 @@ def section_stair_edges(
             for a, b in edges:
                 add(a, b, surface["id"])
             continue
-        hits = []
+        hits: list[Point] = []
         for index, (a, b) in enumerate(edges):
             da, db = distances[index], distances[(index+1) % len(vertices)]
             if abs(da) <= TOL:
                 hits.append(a)
             if da*db < 0:
-                hits.append(tuple(a[i]+da/(da-db)*(b[i]-a[i]) for i in range(3)))
-        unique = []
+                hits.append((a[0]+da/(da-db)*(b[0]-a[0]), a[1]+da/(da-db)*(b[1]-a[1]),
+                             a[2]+da/(da-db)*(b[2]-a[2])))
+        unique: list[Point] = []
         for p in hits:
             if not any(math.dist(p, q) <= TOL for q in unique):
                 unique.append(p)
@@ -153,8 +188,8 @@ def section_stair_edges(
         for a, b in zip(stops, stops[1:]):
             ids = sorted({identity for low, high, identity in intervals if low-TOL <= (a+b)/2 <= high+TOL})
             if ids and b-a > TOL:
-                p, q = ((a, fixed), (b, fixed)) if axis == 0 else ((fixed, a), (fixed, b))
-                result.append((p, q, ids))
+                section_start, section_end = ((a, fixed), (b, fixed)) if axis == 0 else ((fixed, a), (fixed, b))
+                result.append((section_start, section_end, ids))
     return result
 
 

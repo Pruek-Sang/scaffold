@@ -65,18 +65,19 @@ def place_stair_connected_floors(
         if (any(w <= 0 or h <= 0 or w > width or h > depth for w, h in minimum_sizes)
                 or sum(w*h for w, h in minimum_sizes)+sw*sh > width*depth):
             raise BoundedLayoutInfeasible(error)
-        sizes = []
-        for index, (room, (w, h)) in enumerate(zip(floor.rooms, minimum_sizes, strict=True)):
+        sizes: list[tuple[int, int | cp_model.IntVar]] = []
+        for index, (room, (w, minimum_h)) in enumerate(zip(floor.rooms, minimum_sizes, strict=True)):
+            h: int | cp_model.IntVar = minimum_h
             if room.room_id in extensible_hallways:
                 if (room.room_type.lower() != "hallway" or (protected_layout is not None
                         and room.room_id in protected_layout.fixed_rooms)):
                     raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: only unowned preliminary hallway may extend")
                 prefix = f"hall_length_f{floor.floor_number}r{index}"
-                centimeters = model.new_int_var((h+ROOM_DIMENSION_TICKS-1)//ROOM_DIMENSION_TICKS,
+                centimeters = model.new_int_var((minimum_h+ROOM_DIMENSION_TICKS-1)//ROOM_DIMENSION_TICKS,
                     depth//ROOM_DIMENSION_TICKS, prefix+"_cm")
-                length = model.new_int_var(h, depth, prefix)
-                model.add(length == centimeters*ROOM_DIMENSION_TICKS)
-                h = length
+                hall_length = model.new_int_var(minimum_h, depth, prefix)
+                model.add(hall_length == centimeters*ROOM_DIMENSION_TICKS)
+                h = hall_length
             sizes.append((w, h))
         xs, ys, ix, iy = [], [], [], []
         for index, (room, (w, h)) in enumerate(zip(floor.rooms, sizes, strict=True)):
@@ -99,7 +100,7 @@ def place_stair_connected_floors(
                     model.add(2*x+w <= width)
                 elif variant == "wet_core_right":
                     model.add(2*x+w >= width)
-            separate = []
+            separate: list[cp_model.IntVar] = []
             for left, right in ((x+w, sx), (sx+sw, x), (y+h, sy), (sy+sh, y)):
                 flag = model.new_bool_var(prefix+f"shaft_sep{len(separate)}")
                 model.add(left <= right).only_enforce_if(flag)
@@ -135,7 +136,7 @@ def place_stair_connected_floors(
                 lw, lh = (_ticks((max(point[axis] for point in vertices)-min(point[axis] for point in vertices))/1000)
                           for axis in (0, 1))
                 span = _ticks(geometry["profile"]["clear_width_mm"]/1000)
-                contacts = []
+                contacts: list[cp_model.IntVar] = []
                 for index, (room, (w, h)) in enumerate(zip(floor.rooms, sizes, strict=True)):
                     if room.room_type.lower() in PRIVATE_TRANSIT_TYPES:
                         continue
@@ -145,11 +146,11 @@ def place_stair_connected_floors(
                     ):
                         if min(reach, room_reach if isinstance(room_reach, int) else max(width, depth)) < span:
                             continue
-                        for left, right in ((primary+room_length, landing_primary),
+                        for contact_left, contact_right in ((primary+room_length, landing_primary),
                                             (landing_primary+length, primary)):
                             contact = model.new_bool_var(f"landing_f{floor.floor_number}_{option}_{len(contacts)}")
                             model.add_implication(contact, active)
-                            model.add(left == right).only_enforce_if(contact)
+                            model.add(contact_left == contact_right).only_enforce_if(contact)
                             model.add(secondary+span <= landing_secondary+reach).only_enforce_if(contact)
                             model.add(landing_secondary+span <= secondary+room_reach).only_enforce_if(contact)
                             contacts.append(contact)

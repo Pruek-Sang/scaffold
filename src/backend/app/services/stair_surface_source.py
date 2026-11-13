@@ -6,7 +6,9 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex
+
+from typing_extensions import Buffer
 
 Point = tuple[float, float, float]
 TOL = 0.001  # millimetres, not a construction tolerance
@@ -23,6 +25,8 @@ def _require(condition: bool, path: str, message: str) -> None:
 
 def _number(value: object, path: str) -> float:
     try:
+        if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+            raise TypeError("unsupported numeric source")
         result = float(value) if not isinstance(value, bool) else math.nan
     except (ValueError, TypeError, OverflowError) as exc:
         raise StairSurfaceError(f"{path}: expected finite number") from exc
@@ -31,14 +35,16 @@ def _number(value: object, path: str) -> float:
 
 
 def _points(value: object, path: str, count: int | None = None) -> list[Point]:
-    _require(isinstance(value, list) and 2 <= len(value) <= 128, path, "invalid vertex list")
+    if not isinstance(value, list) or not 2 <= len(value) <= 128:
+        raise StairSurfaceError(f"{path}: invalid vertex list")
     if count is not None:
         _require(len(value) == count, path, f"expected {count} vertices")
-    result = []
+    result: list[Point] = []
     for index, point in enumerate(value):
-        _require(isinstance(point, (list, tuple)) and len(point) == 3,
-                 f"{path}[{index}]", "expected XYZ in mm")
-        result.append(tuple(_number(v, f"{path}[{index}][{axis}]") for axis, v in enumerate(point)))
+        if not isinstance(point, (list, tuple)) or len(point) != 3:
+            raise StairSurfaceError(f"{path}[{index}]: expected XYZ in mm")
+        px, py, pz = (_number(v, f"{path}[{index}][{axis}]") for axis, v in enumerate(point))
+        result.append((px, py, pz))
     return result
 
 
@@ -62,7 +68,7 @@ def _on_boundary(point: Point, polygon: list[Point]) -> bool:
 
 
 def validate_stair_surfaces(
-    shaft: Mapping[str, Any], *, bottom_level_mm: float, top_level_mm: float,
+    shaft: Mapping[str, Any], *, bottom_level_mm: float | None, top_level_mm: float | None,
 ) -> Mapping[str, Any] | None:
     """Check serialized geometry independently of the calculator's construction.
 
@@ -72,10 +78,12 @@ def validate_stair_surfaces(
     properties = shaft.get("properties")
     properties = {} if properties is None else properties
     _require(isinstance(properties, Mapping), "properties", "expected mapping")
-    source = properties.get("stair_geometry")
-    if source is None:
+    source_value = properties.get("stair_geometry")
+    if source_value is None:
         return None
-    _require(isinstance(source, Mapping), "stair_geometry", "expected mapping")
+    if not isinstance(source_value, Mapping):
+        raise StairSurfaceError("stair_geometry: expected mapping")
+    source: Mapping[str, Any] = source_value
     _require(source.get("schema") == "scaffold.stair_surface_source/1"
              and source.get("units") == "mm", "stair_geometry.schema", "unsupported surface schema/units")
     _require(source.get("solver_id") == "SCAFFOLD-PARALLEL-U-STAIR/1"
@@ -91,7 +99,8 @@ def validate_stair_surfaces(
              "stair_geometry.geometry_sha256", "checksum mismatch")
     bottom = _number(source.get("bottom_level_mm"), "bottom_level_mm")
     top = _number(source.get("top_level_mm"), "top_level_mm")
-    _require(_near(bottom, bottom_level_mm) and _near(top, top_level_mm) and top > bottom,
+    _require(bottom_level_mm is not None and top_level_mm is not None
+             and _near(bottom, bottom_level_mm) and _near(top, top_level_mm) and top > bottom,
              "levels", "surface levels differ from served source floors")
     _require(_number(source.get("rotation_deg"), "rotation_deg") in (0, 90, 180, 270),
              "rotation_deg", "only rigid cardinal rotations are supported")
@@ -103,12 +112,14 @@ def validate_stair_surfaces(
     _require(0 < rise <= 200 + TOL and going >= 220 - TOL and _near(count * rise, top - bottom),
              "rise_mm", "rise sum does not reach upper FFL")
     profile = source.get("profile")
-    _require(isinstance(profile, Mapping), "profile", "missing source profile")
+    if not isinstance(profile, Mapping):
+        raise StairSurfaceError("profile: missing source profile")
     width = _number(profile.get("clear_width_mm"), "profile.clear_width_mm")
     _require(width >= 800 - TOL and _near(going, _number(profile.get("net_going_mm"), "profile.net_going_mm")),
              "profile", "width/going mismatch")
     reservation = source.get("reservation_mm")
-    _require(isinstance(reservation, Mapping), "reservation_mm", "missing reservation")
+    if not isinstance(reservation, Mapping):
+        raise StairSurfaceError("reservation_mm: missing reservation")
     x, y, w, length = [_number(reservation.get(k), f"reservation_mm.{k}")
                        for k in ("x", "y", "width", "length")]
     _require(w > 0 and length > 0, "reservation_mm", "non-positive envelope")
@@ -117,7 +128,8 @@ def validate_stair_surfaces(
              and y + length <= sy + sl + TOL, "reservation_mm", "outside actual shaft envelope")
 
     def surface(row: object, path: str, *, horizontal: bool) -> list[Point]:
-        _require(isinstance(row, Mapping), path, "expected surface mapping")
+        if not isinstance(row, Mapping):
+            raise StairSurfaceError(f"{path}: expected surface mapping")
         vertices = _points(row.get("vertices_mm"), f"{path}.vertices_mm", 4)
         for point in vertices:
             _require(x - TOL <= point[0] <= x + w + TOL
@@ -137,7 +149,8 @@ def validate_stair_surfaces(
         return vertices
 
     landings = source.get("landings")
-    _require(isinstance(landings, list) and len(landings) == 3, "landings", "expected three landings")
+    if not isinstance(landings, list) or len(landings) != 3:
+        raise StairSurfaceError("landings: expected three landings")
     landing_vertices = []
     for index, (row, identity) in enumerate(zip(landings, ("LANDING-BOTTOM", "LANDING-TURN", "LANDING-TOP"), strict=True)):
         path = f"landings[{index}]"
@@ -148,7 +161,8 @@ def validate_stair_surfaces(
     _require(_near(landing_vertices[0][0][2], bottom) and _near(landing_vertices[2][0][2], top),
              "landings", "access landing differs from source FFL")
     flights = source.get("flights")
-    _require(isinstance(flights, list) and len(flights) == 2, "flights", "expected two flights")
+    if not isinstance(flights, list) or len(flights) != 2:
+        raise StairSurfaceError("flights: expected two flights")
     step_index = 0
     flight_directions = []
     for flight_index, flight in enumerate(flights):
@@ -210,7 +224,8 @@ def validate_stair_surfaces(
     travel = _points(source.get("travel_path_mm"), "travel_path_mm", 7)
 
     def center(vertices: list[Point]) -> Point:
-        return tuple(sum(p[i] for p in vertices) / len(vertices) for i in range(3))
+        cx, cy, cz = (sum(p[i] for p in vertices) / len(vertices) for i in range(3))
+        return cx, cy, cz
 
     turn_level = landing_vertices[1][0][2]
     first_end = center(_edge_at(_points(flights[0]["risers"][-1]["vertices_mm"], "travel.first"), turn_level))
@@ -221,8 +236,8 @@ def validate_stair_surfaces(
     # not from a checksum or a second invocation of the stair solver.
     return_axis = 0 if abs(flight_directions[1][0]) > TOL else 1
     last_edge = _edge_at(_points(flights[1]["risers"][-1]["vertices_mm"], "void.last"), top)
-    lower, upper = [x, y], [x + w, y + length]
-    cut_lower, cut_upper = list(lower), list(upper)
+    envelope_lower, envelope_upper = [x, y], [x + w, y + length]
+    cut_lower, cut_upper = list(envelope_lower), list(envelope_upper)
     if flight_directions[1][return_axis] > 0:
         cut_lower[return_axis] = second_end[return_axis]
     else:

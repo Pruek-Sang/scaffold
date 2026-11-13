@@ -72,5 +72,6 @@ def real_trace_export(source: GeneratorInput, *, fresh: bool = False) -> bytes:
     encoded = _encoded(source)
     before = _producer_stamp()
     content = _produce(encoded) if fresh else _cached_real_export(encoded, before)
-    assert _encoded(source) == encoded and _producer_stamp() == before
+    assert _encoded(source) == encoded, "Real export fixture source mutated during execution"
+    assert _producer_stamp() == before, "Real export producer code changed during execution"
     return content

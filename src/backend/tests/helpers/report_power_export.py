@@ -13,11 +13,31 @@ from ezdxf import bbox
 from ezdxf.math import Matrix44
 
 from app.services.generators.cad_rendered_drafting_gate import _model_metrics, _power_device_annotation_errors
+from app.services.generators.cad_font_profile import FONT_FAMILY
+from app.services.generators.cad_font_readback import cad_font_profile_required, verify_cad_font_package
 from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_rcp_export import verify_rcp_sheet_controls
 
 
 def verify_downloaded_rcp_sheets(content: bytes, source: Any) -> list[dict[str, Any]]:
+    font = verify_cad_font_package(content)
+    return _verify_rcp_content(content, source, (FONT_FAMILY, False, False), font,
+                               "CANONICAL_BYTE_STYLE_BOUND")
+
+
+def verify_legacy_rcp_reference(content: bytes, source: Any) -> list[dict[str, Any]]:
+    """Historical evidence only; never an admission path for current API output."""
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        bundle = {name: archive.read(name) for name in archive.namelist()}
+    contract = json.loads(bundle["proofs/cad_package_contract.json"])
+    assert contract.get("schema") == "scaffold.cad_package_contract/1" and not cad_font_profile_required(
+        contract, bundle), "LEGACY_RCP_REFERENCE_HAS_CANONICAL_FONT_CLAIM"
+    return _verify_rcp_content(content, source, ("Arial", False, False), {},
+                               "LEGACY_REFERENCE_ONLY_NOT_CURRENT")
+
+
+def _verify_rcp_content(content: bytes, source: Any, face: tuple[str, bool, bool],
+                        font: dict[str, object], scope: str) -> list[dict[str, Any]]:
     composition = source.dxf_composition
     assert composition is not None
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -41,16 +61,18 @@ def verify_downloaded_rcp_sheets(content: bytes, source: Any) -> list[dict[str, 
                 and entity.dxftype() in {"TEXT", "MTEXT"} and "WCS_NORTH" not in markers(entity)]
         text.extend(entity for entity in document.layout(identity).query("TEXT MTEXT")
                     if {"RCP_DEVICE_CALLOUT", "RCP_ROOM_CALLOUT"}.intersection(markers(entity)))
-        assert text and all(document.styles.get(entity.dxf.style).get_extended_font_data() == (
-            "Arial", False, False) for entity in text), ("RCP_EXPORT_FONT_FACE_UNSPECIFIED", identity)
+        assert text and all(document.styles.get(entity.dxf.style).get_extended_font_data() == face
+                            for entity in text), ("RCP_EXPORT_FONT_FACE_UNSPECIFIED", identity)
         metrics = _model_metrics(document, summaries[identity], labels)
-        critical = ("collision_pair_count", "dimension_geometry_collision_count", "rcp_device_boundary_overlap_count",
+        critical = ("collision_pair_count", "dimension_geometry_collision_count", "dimension_graphics_error_count", "rcp_device_boundary_overlap_count",
                     "rcp_device_annotation_error_count", "small_text_count", "leader_overlap_count",
                     "leader_self_intersection_count", "parallel_leader_ink_violation_count",
                     "leader_text_clearance_violation_count", "text_zone_overflow_count", "paper_clipped_entity_count")
         failures = {key: metrics[key] for key in critical if metrics[key] != 0}
         assert failures == {}, ("RCP_EXPORT_ACTUAL_INK", identity, failures)
-        record.update(font_face=["Arial", False, False], font_annotation_count=len(text), metrics=metrics, critical_failures=failures)
+        record.update(font_face=list(face), font_profile_id=font.get("profile_id"),
+            font_sha256=font.get("font_sha256"), font_evidence_scope=scope,
+            font_annotation_count=len(text), metrics=metrics, critical_failures=failures)
         records.append(record)
     return records
 
@@ -61,6 +83,7 @@ def verify_downloaded_power_sheets(content: bytes, source: Any, export_id: str) 
     The production drafting reader supplements, not replaces, independent
     source/serialized-inventory checks. Native/physical wiring remain separate.
     """
+    verify_cad_font_package(content)
     composition = source.dxf_composition
     assert composition is not None
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -164,12 +187,13 @@ def verify_downloaded_power_sheets(content: bytes, source: Any, export_id: str) 
                 "R16-POWER_DETAIL_LINK_TARGET", identity, target)
             assert any(target in text for text in paper_text), ("R16-POWER_VISIBLE_DETAIL_LINK", identity, target)
         metrics = _model_metrics(document, summary, labels, types)
-        critical_fields = ("collision_pair_count", "dimension_geometry_collision_count",
+        critical_fields = ("collision_pair_count", "dimension_geometry_collision_count", "dimension_graphics_error_count",
             "power_device_boundary_overlap_count", "power_device_annotation_error_count",
             "small_text_count", "unreadable_text_rotation_count", "leader_self_intersection_count",
             "leader_overlap_count", "parallel_leader_ink_violation_count",
             "leader_text_clearance_violation_count", "text_zone_overflow_count",
-            "paper_clipped_entity_count", "viewport_outside_printable_area_count")
+            "paper_clipped_entity_count", "viewport_outside_printable_area_count",
+            "viewport_clipped_entity_count")
         records.append({"sheet_id": identity, "actual_scale": scale, "device_ids": sorted(counts),
             "power_annotation_mode": sheet["power_annotation_mode"], "metrics": metrics,
             "critical_failures": {key: metrics[key] for key in critical_fields if metrics[key] != 0}})

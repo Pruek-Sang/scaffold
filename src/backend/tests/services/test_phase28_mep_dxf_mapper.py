@@ -366,9 +366,8 @@ def test_rcp_room_leader_avoids_dimension_at_preferred_boundary_anchor() -> None
 
 
 @pytest.mark.parametrize("name,reference", [("Lighting fixture", "L-C-01-16"), ("Switch", "SW-C-05-1")])
-def test_rcp_allocation_uses_actual_two_line_arial_envelope(monkeypatch, name, reference) -> None:
+def test_rcp_allocation_preserves_actual_two_line_canonical_ink_and_routing(name, reference) -> None:
     import app.services.generators.discipline_dxf_package as producer
-    from ezdxf.fonts import fonts
     from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
 
     document = ezdxf.new("R2010")
@@ -381,25 +380,31 @@ def test_rcp_allocation_uses_actual_two_line_arial_envelope(monkeypatch, name, r
                              viewport_policy=CadViewportPolicy(annotation_rail_width_mm=50))
     source = producer._RcpDevicePaperCallout("source-1", name, reference, (0., 0.), ())
 
-    class EnvelopeObserved(RuntimeError):
-        pass
-
-    def inspect_envelope(callouts, **options):
-        assert len(callouts) == 1 and callouts[0].display_id == reference
-        width = max(fonts.make_font("Arial.ttf", 3.).text_width(name),
-                    fonts.make_font("Arial.ttf", 2.5).text_width(reference)) + 2.
-        assert options["measured_label_widths_mm"] == {"source-1": pytest.approx(width)}
-        primary = fonts.make_font("Arial.ttf", 3.).measurements
-        secondary = fonts.make_font("Arial.ttf", 2.5).measurements
-        assert options["measured_label_vertical_bounds_mm"] == {
-            "source-1": pytest.approx((min(-primary.descender_height, -4.-secondary.descender_height)-.1,
-                                       primary.cap_height+.1))}
-        assert options["label_step_mm"] is None
-        raise EnvelopeObserved
-
-    monkeypatch.setattr(producer, "layout_sanitary_paper_callouts", inspect_envelope)
-    with pytest.raises(EnvelopeObserved):
-        producer._draw_rcp_room_paper_callouts(layout, sheet, (), viewport, (source,))
+    producer._draw_rcp_room_paper_callouts(layout, sheet, (), viewport, (source,))
+    stream = io.StringIO()
+    document.write(stream)
+    saved = ezdxf.read(io.StringIO(stream.getvalue())).layout("E-101")
+    labels = list(saved.query("TEXT"))
+    assert len(labels) == 2 and {row.dxf.text for row in labels} == {name, reference}
+    boxes = {}
+    for row in labels:
+        assert row.dxf.height == (3. if row.dxf.text == name else 2.5)
+        style = row.doc.styles.get(row.dxf.style)
+        assert style.dxf.font == "Sarabun-Regular.ttf"
+        assert style.get_extended_font_data() == ("Sarabun", False, False)
+        assert (style.dxf.width, style.dxf.oblique, style.dxf.generation_flags) == (1., 0., 0)
+        boxes[row.dxf.text] = bbox.extents([row], fast=False)
+        assert boxes[row.dxf.text].has_data
+    assert boxes[name].extmin.y - boxes[reference].extmax.y >= .5 - 1e-9
+    leaders = list(saved.query("LWPOLYLINE"))
+    assert len(leaders) == 1
+    points = list(leaders[0].get_points("xy"))
+    assert tuple(points[0]) == pytest.approx((210., 190.))
+    for a, b in zip(points, points[1:]):
+        assert a[0] == b[0] or a[1] == b[1]
+        for box in boxes.values():
+            assert (max(a[0], b[0]) < box.extmin.x or min(a[0], b[0]) > box.extmax.x
+                    or max(a[1], b[1]) < box.extmin.y or min(a[1], b[1]) > box.extmax.y)
 
 
 @pytest.mark.parametrize("room_count", [2, 10])
@@ -902,8 +907,9 @@ async def test_persisted_floor_pdf_and_dxf_share_overall_wall_bounds() -> None:
     assert report["verdict"] == "FAIL"
     assert report["local_verdict"] == "FAIL"
     assert report["errors"] == [
+        "CAD_ROOF_SOURCE: 'solved_geometry'",
         "Auxiliary sheets below local Phase 28 contract: E-SLD, RCP-F1, SECTION-A-A, "
-        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2"
+        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2, ROOF-PLAN"
     ]
     failed_checks = [check["check"] for check in report["checks"] if not check["pass"]]
     assert failed_checks == ["drawing_sheet_scorecard_local_contract"]
@@ -1594,7 +1600,10 @@ def test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry(mo
         data = _xdata(row)
         field, side = data["device_label_field"], data["callout_side"]
         assert row.dxf.height == (3. if mode == "linked_overview" or field == "name" else 2.5)
-        assert readback.styles.get(row.dxf.style).get_extended_font_data() == ("Arial", False, False)
+        style = readback.styles.get(row.dxf.style)
+        assert style.get_extended_font_data() == ("Sarabun", False, False)
+        assert style.dxf.font == "Sarabun-Regular.ttf"
+        assert (style.dxf.width, style.dxf.oblique, style.dxf.generation_flags) == (1., 0., 0)
         extent = bbox.extents([row], fast=False)
         assert extent.has_data
         rail = {"left": (left-50., bottom, left-1., top), "right": (right+1., bottom, right+50., top),
@@ -1769,14 +1778,16 @@ def test_power_horizontal_landing_reaches_a_real_wide_name_glyph(side, twist):
 
 @pytest.mark.parametrize("type_count,detail_count", ((1, 1), (5, 2), (5, 8)))
 def test_power_footer_legend_uses_reserved_band_not_information_height(type_count, detail_count):
-    from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
+    from app.services.generators.cad_package_contract import (
+        CadSheetContract, CadViewportPolicy, annotation_legend_vertical_layout,
+    )
     from app.services.generators.discipline_dxf_package import _draw_power_overview_legend
 
     names = [("outlet", "R - Receptacle outlet"), ("switch", "SW - Switch"),
              ("ac_unit", "AC - Air-conditioning unit"), ("water_heater", "WH - Water heater"),
              ("water_pump", "WP - Water pump")][:type_count]
     targets = tuple(f"E-201-Z{index:02d}" for index in range(1, detail_count+1))
-    reserve = 5*(math.ceil(type_count/3)+math.ceil(detail_count/3))
+    _, reserve = annotation_legend_vertical_layout(math.ceil(type_count/3)+math.ceil(detail_count/3))
     extra = max(reserve-15, 0)
     policy = CadViewportPolicy(annotation_rail_width_mm=45, top_annotation_band_height_mm=20,
         bottom_annotation_band_height_mm=32+extra, bottom_legend_reserved_height_mm=reserve)
@@ -1790,6 +1801,9 @@ def test_power_footer_legend_uses_reserved_band_not_information_height(type_coun
     viewport = layout.add_viewport(center=(210, 109+extra+(158-extra)/2), size=(310, 158-extra),
                                    view_center_point=(0, 0), view_height=(158-extra)*100)
     viewport.dxf.id = 2
+    with pytest.raises(ValueError, match="actual legend exceeds its reserved source inventory"):
+        _draw_power_overview_legend(layout, replace(sheet, viewport_policy=replace(
+            policy, bottom_legend_reserved_height_mm=reserve-.1)), names)
     _draw_power_overview_legend(layout, sheet, names)
     stream = io.StringIO()
     document.write(stream)
@@ -2465,7 +2479,7 @@ def test_power_room_dimension_keeps_native_device_source_clear(vertical: bool, s
     dimstyle.dxf.dimtxsty = "ACTUAL-INK"
     msp = document.modelspace()
     room = msp.add_lwpolyline([(0, 0), (3400, 0), (3400, 3800), (0, 3800)], close=True)
-    room.set_xdata("SCAFFOLD", [(1000, "ROOM"), (1000, "object-1")])
+    room.set_xdata("SCAFFOLD", [(1000, "ROOM"), (1000, "object-1"), (1000, "room_id=room-1")])
     dimension = msp.add_linear_dim(
         base=(-300, 0) if vertical else (0, -300), p1=(0, 0),
         p2=(0, 3800) if vertical else (3400, 0), angle=90 if vertical else 0,
@@ -3514,8 +3528,9 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
     )
     quality = verify_dxf_zip_quality(generated.content)
     assert quality["errors"] == [
+        "CAD_ROOF_SOURCE: 'solved_geometry'",
         "Auxiliary sheets below local Phase 28 contract: E-SLD, RCP-F1, SECTION-A-A, "
-        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2"
+        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2, ROOF-PLAN"
     ]
 
     with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
@@ -5057,7 +5072,15 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
         elif mutation == "gap_caption":
             label = next(entity for entity in sanitary.layout("P-201").query("TEXT")
                          if str(entity.dxf.text).startswith("GAPS:"))
-            assert "ARCH_DOOR_SOURCE_GAP" in str(label.dxf.text)
+            contract = json.loads(bundle["proofs/cad_package_contract.json"])
+            sanitary_contract, = [row for row in contract["files"] if row["discipline"] == "sanitary"]
+            overview, = [row for row in sanitary_contract["sheets"] if row["sheet_id"] == "P-201"]
+            expected_codes = {"ARCH_DOOR_SOURCE_GAP", "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+                              "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+                              "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP"}
+            assert len(overview["gap_codes"]) == 4 and set(overview["gap_codes"]) == expected_codes
+            assert expected_codes <= {row["code"] for row in sanitary_contract["gaps"]}
+            assert str(label.dxf.text) == "GAPS: 4 - SEE ASSUMPTIONS PDF"
             label.dxf.text = "GAPS: NONE DECLARED"
         else:
             role = "name" if mutation == "human_name" else "reference"
@@ -5086,6 +5109,9 @@ async def test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering
             "human_name": "fixture name",
         }.get(mutation, "printed reference")
         assert any(expected_error in error for error in alias_report["errors"])
+        if mutation == "gap_caption":
+            failed = [row["check"] for row in alias_report["checks"] if not row["pass"]]
+            assert failed == ["P-SANITARY.dxf:P-201:visible_source_gaps"], alias_report["errors"]
 
     missing_support_bundle = dict(bundle)
     missing_support_bundle.pop("cross-artifact-trace.json")

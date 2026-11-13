@@ -48,10 +48,10 @@ def _normal_starts(sizes: Sequence[int], bound: int, anchors: set[int]) -> list[
 
 def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout],
                              xs: list[cp_model.IntVar], ys: list[cp_model.IntVar],
-                             sizes: list[tuple[int, int | cp_model.IntVar]],
+                             sizes: Sequence[tuple[int, int | cp_model.IntVar]],
                              bounds: tuple[int, int], floor_number: int, *,
                              source_entry_rooms: frozenset = frozenset(),
-                             minimum_sizes: list[tuple[int, int]] | None = None) -> None:
+                             minimum_sizes: Sequence[tuple[int, int]] | None = None) -> None:
     from app.services.calculators.opening_layout import (
         ENTRY_ROOM_TYPES, MIN_DOOR_CLEAR_WIDTH_M, OPENING_EDGE_CLEARANCE_M,
         PRIVATE_TRANSIT_TYPES, PUBLIC_ACCESS_ROOT_TYPES,
@@ -108,20 +108,22 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
         for j in public:
             if i == j:
                 continue
-            edge = edges.get(tuple(sorted((i, j))))
-            if edge is None:
+            first_index, second_index = sorted((i, j))
+            adjacent_edge = edges.get((first_index, second_index))
+            if adjacent_edge is None:
                 continue
             parent = model.new_bool_var(f"public_parent_{i}_{j}")
-            model.add(parent <= edge)
+            model.add(parent <= adjacent_edge)
             model.add(depths[i] == depths[j] + 1).only_enforce_if(parent)
             parents.append(parent)
         root = roots.get(i, 0)
         model.add(sum(parents) + root == 1)
         if i in roots:
-            model.add(depths[i] == 0).only_enforce_if(root)
-            model.add(depths[i] >= 1).only_enforce_if(root.Not())
+            root_variable = roots[i]
+            model.add(depths[i] == 0).only_enforce_if(root_variable)
+            model.add(depths[i] >= 1).only_enforce_if(root_variable.Not())
             if floor_number == 1 and rooms[i].room_id not in source_entry_rooms:
-                boundary = []
+                boundary: list[cp_model.IntVar] = []
                 for coordinate, value in ((xs[i], 0), (ys[i], 0),
                         (xs[i] + sizes[i][0], bounds[0]), (ys[i] + sizes[i][1], bounds[1])):
                     contact = model.new_bool_var(f"public_exterior_{i}_{len(boundary)}")
@@ -157,7 +159,10 @@ def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[Layout
     # Rectangle-stability domains need not preserve required contact topology.
     if public_access_floor is not None or protected_layout is not None:
         x_starts = y_starts = None
-    xs, ys, x_intervals, y_intervals = [], [], [], []
+    xs: list[cp_model.IntVar] = []
+    ys: list[cp_model.IntVar] = []
+    x_intervals: list[cp_model.IntervalVar] = []
+    y_intervals: list[cp_model.IntervalVar] = []
     for index, (room, (w, h)) in enumerate(zip(rooms, sizes, strict=True)):
         x = (model.new_int_var(0, width-w, f"x{index}") if x_starts is None else
              model.new_int_var_from_domain(cp_model.Domain.from_values([value for value in x_starts if value <= width-w]), f"x{index}"))
@@ -178,9 +183,9 @@ def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[Layout
                 model.add(2*x+w <= width)
             elif variant == "wet_core_right":
                 model.add(2*x+w >= width)
-    for index, (x, y, w, h) in enumerate(fixed):
-        x_intervals.append(model.new_fixed_size_interval_var(x, w, f"fx{index}"))
-        y_intervals.append(model.new_fixed_size_interval_var(y, h, f"fy{index}"))
+    for index, (fixed_x, fixed_y, w, h) in enumerate(fixed):
+        x_intervals.append(model.new_fixed_size_interval_var(fixed_x, w, f"fx{index}"))
+        y_intervals.append(model.new_fixed_size_interval_var(fixed_y, h, f"fy{index}"))
     model.add_no_overlap_2d(x_intervals, y_intervals)
     if protected_layout is not None:
         from app.services.calculators.protected_layout_constraints import constrain_protected_layout
@@ -201,10 +206,10 @@ def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[Layout
         raise ValueError("NEEDS_ENGINEER_INPUT: bounded layout unproven within finite search budget; no dimensions reduced")
     coordinates = [(solver.value(x), solver.value(y)) for x, y in zip(xs, ys, strict=True)]
     rectangles = [(x, y, w, h) for (x, y), (w, h) in zip(coordinates, sizes, strict=True)]+fixed
-    for index, (x, y, w, h) in enumerate(rectangles):
-        if x < 0 or y < 0 or x+w > width or y+h > depth:
+    for index, (rect_x, rect_y, w, h) in enumerate(rectangles):
+        if rect_x < 0 or rect_y < 0 or rect_x+w > width or rect_y+h > depth:
             raise ValueError("NEEDS_ENGINEER_INPUT: bounded layout solution failed source containment")
         for ax, ay, aw, ah in rectangles[index+1:]:
-            if min(x+w, ax+aw) > max(x, ax) and min(y+h, ay+ah) > max(y, ay):
+            if min(rect_x+w, ax+aw) > max(rect_x, ax) and min(rect_y+h, ay+ah) > max(rect_y, ay):
                 raise ValueError("NEEDS_ENGINEER_INPUT: bounded layout solution has overlapping source rectangles")
     return [(x/TICKS_PER_M, y/TICKS_PER_M) for x, y in coordinates]

@@ -1,6 +1,6 @@
 # CAD Font Profile Policy
 
-Status: F1 resource foundation implemented; default CAD migration NOT ACTIVATED.
+Status: local canonical CAD adoption implemented; native/hosted release proof OPEN.
 
 The Phase28I font root cause and ordered F1-F6 acceptance contract are in
 `src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md`.
@@ -37,19 +37,34 @@ bindings produce precise errors, not cache monkeypatching or silent fallback.
 Invalid/nonfinite cap heights fail explicitly; no implicit text squeezing.
 
 Portable payloads contain identity, required versions, SHA and relative package
-members only, never absolute host paths. `package_assets()` is currently a
-verified asset-construction helper, not evidence that the production generator
-has delivered these assets. Missing/changed resources are checked again rather
+members only, never absolute host paths. Contract/2 exports now deliver actual
+font/profile/license bytes and a hash-linked manifest declaration. Delivery is
+checked from saved ZIP/DXF bytes, not helper success. Missing/changed resources are checked again rather
 than hidden by a cached path/profile.
 
 ## Activation Boundary
 
-Current production still emits legacy Arial styles. The new module does not
-change documents on import or install fonts globally. Explicit opt-in styles
-say Sarabun, not Arial. Generator and native assertions remain unchanged until
-F2-F4 are implemented and verified coherently.
+Latest local F4 checkpoint (2026-10-28): the shipped DWS has now been replaced
+by an actual AutoCAD-generated canonical standards binary after clean delivery
+RED and native registry/usage proof. Read the latest F4 section of the canonical
+font RCA for exact hashes, actual old-output negative controls and scope. Native
+TrueType family/flags may persist with empty group3; neither filename nor family
+alone proves resolution. Independent usage proof compares embedded glyph outlines
+and physical row positions/heights. This local change does not close current-SHA
+hosted/CI/API/Cloud/live or authorize deployment; older checkpoints below are
+historical, not current DWS status.
 
-Before default activation, independently inspect real package assets/declarations
+Unreleased local generation now binds Standard and all role styles to Sarabun
+before drawing/measurement. Styles say REGULAR/Sarabun, not Arial. Contract/2
+requires exact assets; legacy contract/1 archives remain byte-identical historical
+evidence and cannot be relabeled by adding a profile. Independent truth and
+rendered boundaries require real resource/style binding before bbox reads.
+No global font install. Native session/DWS registry/current face proof and
+exact-SHA hosted/full CI/Cloud/live are OPEN; no production deploy authorized
+by this local checkpoint. Legacy native assertions are retained until F4 has
+actual new-face evidence, not broadened to accept arbitrary fonts.
+
+Before release, independently inspect real package assets/declarations
 and active saved styles. Font identity must reach all affected CAD text/metric
 owners, including shared presentation consumers; do not blindly replace all
 Arial strings in business documents. Workbook/PDF display regressions remain

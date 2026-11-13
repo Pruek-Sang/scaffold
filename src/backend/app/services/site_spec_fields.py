@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import math
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex
+
+from typing_extensions import Buffer
 
 from app.schemas.runtime_house_spec import FieldSource
 
@@ -54,6 +56,8 @@ def resolve_site_numeric_leaf(
         if value is None:
             continue
         try:
+            if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+                raise TypeError("unsupported numeric source")
             number = float(value)
         except (TypeError, ValueError, OverflowError) as error:
             raise ValueError(f"NEEDS_CLARIFICATION: {field} at site.{alias} is not numeric") from error

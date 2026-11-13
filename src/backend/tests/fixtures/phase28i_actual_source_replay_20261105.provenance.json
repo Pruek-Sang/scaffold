@@ -1,0 +1,10 @@
+{
+  "scope": "LOCAL_FROZEN_ACTUAL_API_SOURCE_REPLAY_NOT_NEW_API_OR_CLOUD",
+  "package_file": "phase28i_actual_source_replay_20261105.zip",
+  "package_sha256": "a073948d54147bca351994786ff71a3d756701d257e9ec5da0dbbbe39010090b",
+  "source_file": "phase28i_actual_complete_power_source_20261029.json",
+  "source_sha256": "cc5026434bdf196713df1465374cbf3d735aa74de151d3fffa4dd0bc21ab2a2d",
+  "runtime_origin": "scratch/phase28i-north-full-source-fixed-20261105-temp/test_actual_full_generator_rep0/actual-frozen-source-replay.zip",
+  "native_root": "scratch/acceptance-runs/phase28i-north-cross-space-native-20261105",
+  "notes": "Exact saved generator bytes. Already plotted44pages A9/E18/P15/S2 by AutoCAD. Four calculation/model/source proofs byte-identical to original actual API ZIP1e6a6071. Older fe8d8e17 fixture retained as historical clipped-number negative, not replaced in place."
+}

@@ -27,6 +27,7 @@ from app.services.calculators.opening_layout import derive_preliminary_openings
 from app.services.calculators.wire_sizer import AMPACITY_TABLE
 from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
 from app.services.electrical_placement_model import build_electrical_placement_model
+from app.services.mep_design_basis import build_mep_design_basis
 from tests.helpers.report_stair_lighting import stair_floor_coverage
 
 
@@ -46,12 +47,33 @@ def recorded_input() -> dict[str, Any]:
     return record
 
 
+@pytest.fixture
+def current_input(recorded_input: dict[str, Any]) -> dict[str, Any]:
+    path = _FIXTURE.with_name("phase28i_report_current_api_3p_input_20261029.json")
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "0e64f437b22c8e83231d7f8e8a78ae5bbab90ea545f95ba3500ba67ad04386ba"
+    record = json.loads(raw)
+    assert record["prompt"] == recorded_input["prompt"]
+    assert record["provenance"]["historical_input_sha256"] == _FIXTURE_SHA256
+    assert record["provenance"]["replay_edits"] == {
+        "electrical.phases": 3, "electrical.voltage": 230., "electrical.voltage_ll": 400.}
+    snapshot = record["runtime_snapshot"]
+    architecture = snapshot["architecture_geometry"]
+    assert architecture["design_run_id"] == record["provenance"]["design_run_id"]
+    assert architecture["spec_id"] == record["provenance"]["spec_id"]
+    assert architecture["project_id"] == record["provenance"]["project_id"]
+    assert snapshot["electrical"]["phases"] == 3
+    return record
+
+
 @pytest_asyncio.fixture
-async def real_execution(recorded_input: dict[str, Any]) -> dict[str, Any]:
-    before_record = deepcopy(recorded_input)
-    snapshot = recorded_input["runtime_snapshot"]
+async def real_execution(current_input: dict[str, Any]) -> dict[str, Any]:
+    before_record = deepcopy(current_input)
+    snapshot = current_input["runtime_snapshot"]
     spec = RuntimeHouseSpec.model_validate(snapshot).to_calculator_payload()
     spec["openings"] = deepcopy(snapshot["architecture_geometry"]["openings"])
+    basis = build_mep_design_basis(snapshot)
+    spec["electrical_spatial_source"] = deepcopy(basis["electrical_spatial_source"])
     before_spec = deepcopy(spec)
     result = await calculate_house(spec)
     assert result.errors == [], f"REAL_ENGINE_EXECUTION_ERROR (not report assertion RED): {result.errors}"
@@ -61,19 +83,19 @@ async def real_execution(recorded_input: dict[str, Any]) -> dict[str, Any]:
     raw_results = result.to_dict()
     before_raw = deepcopy(raw_results)
     enriched = enrich_mep_calculations_with_geometry(
-        raw_results, rooms=recorded_input["room_payload"], geom_data=recorded_input["geometry_input"],
+        raw_results, rooms=current_input["room_payload"], geom_data=current_input["geometry_input"],
     )
     assert raw_results == before_raw, "Geometry enrichment mutated original calculator results"
     assert spec == before_spec, "Calculation mutated immutable runtime inputs"
-    assert recorded_input == before_record, "Execution changed original recorded inputs"
+    assert current_input == before_record, "Execution changed actual current replay inputs"
     return {"spec": spec, "raw": raw_results, "enriched": enriched, "snapshot": snapshot}
 
 
 @pytest.fixture
-def real_placements(real_execution: dict[str, Any], recorded_input: dict[str, Any]) -> list[dict[str, Any]]:
+def real_placements(real_execution: dict[str, Any], current_input: dict[str, Any]) -> list[dict[str, Any]]:
     """Run the actual placement producer using recorded boundaries in metres."""
-    rooms = deepcopy(recorded_input["room_payload"])
-    vertices = recorded_input["geometry_input"]["room_boundary_vertices"]
+    rooms = deepcopy(current_input["room_payload"])
+    vertices = current_input["geometry_input"]["room_boundary_vertices"]
     for room in rooms:
         room["boundary_points"] = [{"x_m": row["x_m"], "y_m": row["y_m"]}
             for row in sorted(vertices, key=lambda row: row["vertex_order"]) if row["room_id"] == room["id"]]
@@ -83,14 +105,14 @@ def real_placements(real_execution: dict[str, Any], recorded_input: dict[str, An
     digest = hashlib.sha256(json.dumps(circuits, sort_keys=True).encode()).hexdigest()
     # The digest identifies this real recomputation input, not a persisted export.
     model = build_electrical_placement_model(
-        design_run_id=uuid.UUID(recorded_input["provenance"]["design_run_id"]),
+        design_run_id=uuid.UUID(current_input["provenance"]["design_run_id"]),
         circuits=circuits, rooms=rooms, source_model_hash=digest,
     )
     assert circuits == before
     assert model.issues == (), f"Placement execution error, not stair assertion RED: {model.issues}"
     floors_by_room = {row["id"]: row["floor_id"] for row in rooms}
     return [{"id": str(row.id), "device_type": row.device_type, "room_id": row.room_id,
-             "floor_id": floors_by_room[row.room_id], "x_m": row.x_m, "y_m": row.y_m,
+             "floor_id": row.floor_id if row.room_id is None else floors_by_room[row.room_id], "x_m": row.x_m, "y_m": row.y_m,
              "properties": row.properties} for row in model.placements]
 
 
@@ -210,10 +232,46 @@ def _derive_recorded_floor_openings(
     return rooms, graph
 
 
+@pytest.mark.parametrize("number,kind,names", [
+    (1, "utility", {"Utility Room"}), (2, "bedroom", {"Bedroom 3"}), (2, "bathroom", {"Bathroom 2"}),
+])
+def test_historical_recorded_private_transit_remains_negative_evidence(recorded_input, number, kind, names):
+    before = deepcopy(recorded_input)
+    rooms, graph = _derive_recorded_floor_openings(recorded_input, number)
+    roots = ["exterior"] if number == 1 else [room.room_id for room in rooms
+        if room.room_type in {"hallway", "corridor", "landing"}]
+    blocked = set()
+    for target in (room for room in rooms if room.room_type == kind):
+        allowed = {room.room_id for room in rooms if room.room_type not in {"bedroom", "bathroom"}
+                   or room.room_id == target.room_id} | set(roots)
+        public = graph.subgraph(allowed)
+        if not any(nx.has_path(public, root, target.room_id) for root in roots):
+            blocked.add(target.name)
+    assert blocked == names, "Historical defective geometry must not be presented as a current passing source"
+    assert recorded_input == before
+
+
+@pytest.mark.asyncio
+async def test_historical_ambiguous_frontage_is_rejected_without_inventing_site_ownership(recorded_input):
+    before = deepcopy(recorded_input)
+    snapshot = recorded_input["runtime_snapshot"]
+    basis = build_mep_design_basis(snapshot)
+    spatial = basis["electrical_spatial_source"]
+    assert [row["vertex_order"] for row in spatial["site_boundary_vertices"]
+            if row.get("properties", {}).get("is_road_frontage")] == [1, 2]
+    spec = RuntimeHouseSpec.model_validate(snapshot).to_calculator_payload()
+    spec["openings"] = deepcopy(snapshot["architecture_geometry"]["openings"])
+    spec["electrical_spatial_source"] = deepcopy(spatial)
+    result = await calculate_house(spec)
+    assert result.errors == [{"discipline": "electrical",
+        "error": "ELECTRICAL_SITE_EQUIPMENT_NEEDS_DATA: single source frontage"}]
+    assert recorded_input == before
+
+
 def test_r16_a201_utility_access_does_not_require_bathroom_transit(
-    recorded_input: dict[str, Any],
+    current_input: dict[str, Any],
 ) -> None:
-    rooms, graph = _derive_recorded_floor_openings(recorded_input, 1)
+    rooms, graph = _derive_recorded_floor_openings(current_input, 1)
     targets = [room for room in rooms if room.room_type in {"utility", "utility_room"}]
     assert len(targets) > 0, "Recorded report case must retain service rooms"
     assert all(nx.has_path(graph, "exterior", room.room_id) for room in targets), (
@@ -230,9 +288,9 @@ def test_r16_a201_utility_access_does_not_require_bathroom_transit(
 
 @pytest.mark.parametrize("target_type", ["bedroom", "bathroom"])
 def test_r16_a202_upper_rooms_reachable_without_other_bedroom_transit(
-    recorded_input: dict[str, Any], target_type: str,
+    current_input: dict[str, Any], target_type: str,
 ) -> None:
-    rooms, graph = _derive_recorded_floor_openings(recorded_input, 2)
+    rooms, graph = _derive_recorded_floor_openings(current_input, 2)
     roots = [room.room_id for room in rooms if room.room_type in {"hallway", "corridor", "landing"}]
     targets = [room for room in rooms if room.room_type == target_type]
     assert len(roots) > 0 and len(targets) > 0, "Report case needs public circulation and private targets"

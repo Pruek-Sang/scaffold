@@ -11,7 +11,9 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex
+
+from typing_extensions import Buffer
 
 
 SOLVER_ID = "SCAFFOLD-PARALLEL-U-STAIR/1"
@@ -36,6 +38,8 @@ class StairGeometryInputError(ValueError):
 
 def _finite(value: object, name: str, *, positive: bool = False) -> float:
     try:
+        if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+            raise TypeError("unsupported numeric source")
         number = float(value) if not isinstance(value, bool) else math.nan
     except (ValueError, TypeError, OverflowError) as exc:
         raise StairGeometryInputError(f"NEEDS_ENGINEER_INPUT: stair {name} is invalid") from exc

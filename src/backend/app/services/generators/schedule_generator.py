@@ -287,12 +287,12 @@ class ScheduleGenerator(BaseGenerator):
                 2,
                 panel_model.main_current_basis,
             )
-            for meta_row, (key, value) in enumerate((
+            for meta_row, (key, basis_value) in enumerate((
                 ("panel_basis", panel_model.panel_basis),
                 ("panel_layout", panel_model.panel_layout),
             ), start=16):
                 _write_text_cell(ws_meta, meta_row, 1, key)
-                _write_text_cell(ws_meta, meta_row, 2, json.dumps(value, sort_keys=True))
+                _write_text_cell(ws_meta, meta_row, 2, json.dumps(basis_value, sort_keys=True))
             presentation = build_panel_presentation(panel_payload, header["project_name"])
             presentation_index = write_panel_workbook(
                 wb, ws, presentation, panel_payload, spec_version=input_data.spec_version,

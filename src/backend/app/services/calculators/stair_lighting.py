@@ -164,4 +164,7 @@ def stair_lighting_groups(source: dict[str, Any], policy: dict[str, Any]) -> lis
             "mounting_height_status": "needs_data", "physical_clearance_status": "needs_data",
             "installed_wiring_status": "NEEDS_ENGINEER_INPUT", "requires_engineer_signoff": True,
         })
+        label = shaft.get("shaft_label")
+        if isinstance(label, str) and label.strip():
+            groups[-1]["stair_label"] = label.strip()
     return sorted(groups, key=lambda row: (row["owner_floor_number"], row["stair_shaft_id"]))

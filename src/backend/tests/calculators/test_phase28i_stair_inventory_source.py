@@ -110,6 +110,21 @@ def test_current_actual_stair_loads_count_real_lights_in_engine_w_and_va(actual_
                    for row in actual["devices"]) == circuit["quantity"]
 
 
+def test_actual_calculated_stair_description_uses_source_label_and_keeps_full_identity(actual_stair_source):
+    actual = actual_stair_source
+    shafts = {row["id"]: row for row in actual["architecture"]["ancillary_geometry"]["stair_shafts"]}
+    stair = [row for row in actual["circuits"] if row["source_ref"].get("stair_shaft_id")]
+    assert len(stair) == len(shafts) == 1
+    for circuit in stair:
+        shaft = shafts[circuit["source_ref"]["stair_shaft_id"]]
+        assert circuit["name"] == f"Stair Lighting {shaft['shaft_label']}", "STAIR_VISIBLE_NAME_IS_TECHNICAL_UUID"
+        group = circuit["stair_lighting_group"]
+        assert group["stair_label"] == shaft["shaft_label"]
+        assert group["stair_shaft_id"] == shaft["id"]
+        assert circuit["source_ref"]["control_group_id"] == group["control_group_id"]
+        assert circuit["source_ref"]["stair_geometry_sha256"] == shaft["properties"]["stair_geometry"]["geometry_sha256"]
+
+
 def test_current_actual_stair_work_preserves_real_room_locks_and_total_count(actual_stair_source):
     actual = actual_stair_source
     for kind, expected_rooms in (("bedroom", 3), ("bathroom", 2)):

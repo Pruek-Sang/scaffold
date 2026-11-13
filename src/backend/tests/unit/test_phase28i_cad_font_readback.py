@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 import warnings
 import zipfile
+import os
+import subprocess
+import sys
 
 import ezdxf
 import pytest
@@ -87,6 +90,36 @@ def test_actual_delivered_font_and_editable_styles_are_read_back_independently()
                       'license_sha256': load_cad_font_profile().to_payload()['license_sha256'],
                       'files': [{'file_name': 'A-ARCH.dxf', 'text_count': 2,
                                  'styles': ['SCAFFOLD-CAD-REGULAR']}]}
+
+
+def test_independent_fresh_process_binds_real_delivered_face_before_bbox(tmp_path):
+    source = tmp_path / 'actual-font-package.zip'
+    source.write_bytes(package(actual_members()))
+    empty = tmp_path / 'empty-host-font-directory'
+    empty.mkdir()
+    code = '''
+import contextlib,hashlib,json,sys
+with contextlib.redirect_stdout(sys.stderr):
+    from ezdxf.fonts import fonts
+    fonts.font_manager.clear()
+    fonts.font_manager.build([sys.argv[2]],support_dirs=False)
+    from pathlib import Path
+    from app.services.generators.cad_font_readback import verify_cad_font_package
+    proof=verify_cad_font_package(Path(sys.argv[1]).read_bytes())
+    assert fonts.font_manager.has_font('Sarabun-Regular.ttf'), 'CAD_READER_FONT_NOT_BOUND'
+    font=fonts.make_font('Sarabun-Regular.ttf',3.)
+    actual=hashlib.sha256(font.glyph_cache.font.reader.file.getvalue()).hexdigest()
+print(json.dumps({'font_sha256':actual,'width':font.text_width('SW-C-01-5'),'proof':proof}))
+'''
+    completed = subprocess.run([sys.executable, '-X', 'utf8', '-c', code, str(source), str(empty)],
+                               cwd=ROOT, env={**os.environ, 'PYTHONPATH': str(ROOT / 'src/backend')},
+                               capture_output=True, text=True, encoding='utf-8', check=False)
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
+    assert result['font_sha256'] == load_cad_font_profile().to_payload()['font_sha256']
+    assert result['width'] == pytest.approx(19.77857142857143, abs=1e-10)
+    assert result['proof']['files'] == [{'file_name': 'A-ARCH.dxf', 'text_count': 2,
+                                       'styles': ['SCAFFOLD-CAD-REGULAR']}]
 
 
 @pytest.mark.parametrize('mutation,code', [

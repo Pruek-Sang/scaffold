@@ -882,8 +882,10 @@ def _logical_panel_snapshot(workbook: openpyxl.Workbook, index: dict, is_three_p
                 wires[cid] = _wire_size_from_label(value)
             elif not is_three_phase and field == "main_conduit_size_mm":
                 conduits[cid] = _as_float(value)
-            elif is_three_phase and field in {f"main_slot_{i}" for i in range(4, 10)}:
-                phase = ("A", "B", "C")[(int(field.rsplit("_", 1)[1]) - 4) // 2]
+            elif is_three_phase and (field in {f"main_slot_{i}" for i in range(4, 10)}
+                                      or field in {"main_phase_A", "main_phase_B", "main_phase_C"}):
+                phase = (field.rsplit("_", 1)[1] if field.startswith("main_phase_")
+                         else ("A", "B", "C")[(int(field.rsplit("_", 1)[1]) - 4) // 2])
                 if value not in (None, "") and _as_float(value) is None:
                     errors.append(f"CAD_NUMERIC_DISPLAY: {sheet.title}/{cid}/{field}")
                 number = _as_float(value) or 0.0
@@ -1826,7 +1828,7 @@ def run_load_schedule_oracle(
     phase_headers_valid = (
         all(
             any(
-                header == phase or header.startswith(f"{phase}-")
+                header == phase or header.startswith(f"{phase}-") or header == f"{phase} VA"
                 for header in header_set
             )
             for phase in ("A", "B", "C")

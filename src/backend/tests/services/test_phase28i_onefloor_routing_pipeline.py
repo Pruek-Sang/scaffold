@@ -1,6 +1,7 @@
 """Actual failed API snapshot through the real full generator; no mocked core."""
 
 from dataclasses import asdict
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -43,7 +44,15 @@ async def test_actual_failed_onefloor_input_completes_all_cad_with_unchanged_she
     assert "sheet_expansion_limit=3800000" in historical["body"]["detail"]["message"]
     assert "sheet_time_limit_seconds=64.0" in historical["body"]["detail"]["message"]
     source = GeneratorInput.from_dict(payload)
-    assert json.loads(json.dumps(asdict(source), default=str)) == payload
+    normalized_expected = deepcopy(payload)
+    assert "columns" not in normalized_expected["dxf_composition"]
+    assert source.dxf_composition is not None and source.dxf_composition.columns == []
+    normalized_expected["dxf_composition"]["columns"] = []
+    for floor in normalized_expected["dxf_composition"]["floors"]:
+        assert "floor_plate_source" not in floor
+        floor["floor_plate_source"] = None
+    assert json.loads(json.dumps(asdict(source), default=str)) == normalized_expected
+    assert payload == json.loads(files["source-input.json"])
     assert source.export_id is None
     # Snapshot preceded API export-row allocation. This declared unit transport
     # stamp does not change engineering inputs or claim a live persisted export.
@@ -69,3 +78,4 @@ async def test_actual_failed_onefloor_input_completes_all_cad_with_unchanged_she
             assert hashlib.sha256(archive.read(file["file_name"])).hexdigest() == file["sha256"]
     assert "E-201" in expected and {row["sheet_id"] for row in rows} == expected
     assert all(row["critical_failures"] == {} for row in rows), rows
+    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA

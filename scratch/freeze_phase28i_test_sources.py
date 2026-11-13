@@ -23,6 +23,9 @@ PATHS = ["src/backend", "src/ai", "src/shared", "src/frontend", "src/database", 
          "scratch/post_test_oracles", "scratch/test_live_file_open_artifacts.py",
          "scratch/freeze_phase28i_test_sources.py", "scratch/cad_quality_current_state_audit.py",
          "scratch/probe_phase28i_scale_audit_viewports.py"]
+PATHS += ["scratch/inspect_canonical_dws_readback.py", "scratch/inspect_canonical_dws_usage.py",
+          "scratch/build_canonical_dws_seed.py", "scratch/probe_canonical_dws_styles.ps1",
+          "scratch/probe_canonical_dws_usage.ps1"]
 
 
 def snapshot() -> dict[str, object]:

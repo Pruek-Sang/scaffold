@@ -59,6 +59,8 @@ def mutate_source(actual_probe, layout_name: str, mutation: str):
     model = next(row for row in paper.query("VIEWPORT") if int(row.dxf.id) > 1 and int(row.dxf.status) > 0)
     if mutation == "wrong_scale":
         model.dxf.view_height *= 1.02
+    elif mutation == "small_scale_drift":
+        model.dxf.view_height *= 1.001
     elif mutation in {"wrong_tag", "missing_tag"}:
         tags = list(model.get_xdata("SCAFFOLD"))
         model.set_xdata("SCAFFOLD", [(tag.code, "scale=1:999") if str(tag.value).startswith("scale=") else tag
@@ -140,3 +142,12 @@ def test_actual_viewport_corruption_fails_with_exact_source_diagnostic(actual_pr
 def test_background_role_not_desired_tag_controls_model_selection(actual_probe, layout_name) -> None:
     owner, probe, _ = mutate_source(actual_probe, layout_name, "background_tagged_like_model")
     assert scale_row(owner, probe)["Status"] == "LOCAL_ONLY"
+
+
+@pytest.mark.parametrize("layout_name", ["Layout1", "ELEV-SOUTH"])
+def test_sub_half_percent_physical_scale_drift_is_not_exact(actual_probe, layout_name) -> None:
+    owner, probe, name = mutate_source(actual_probe, layout_name, "small_scale_drift")
+    row = scale_row(owner, probe)
+    assert row["Status"] == "FAIL_CONTRACT", row
+    assert f"SCALE_RATIO:{name}/{layout_name}" in row["Parser test exists"], row
+    assert "handle=" in row["Parser test exists"], row

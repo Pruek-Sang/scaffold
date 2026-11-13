@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 import math
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, SupportsFloat, SupportsIndex
 import uuid
+
+from typing_extensions import Buffer
 
 from shapely.geometry import LineString, Polygon, box
 from shapely import set_precision
@@ -14,6 +17,62 @@ from app.services.stair_surface_source import validate_stair_surfaces
 
 
 RULE = "SCAFFOLD-PUBLIC-STAIR-PASSAGE/1"
+
+
+def validate_stair_passage_drawing_sources(
+    floors: Sequence[Mapping[str, Any]], stair_shafts: Sequence[Mapping[str, Any]],
+) -> frozenset[str]:
+    """Authenticate explicit unframed claims using actual frozen landing geometry.
+
+    The adapter transports units/field names only. Missing joinery profiles on
+    other opening types do not establish unframed intent or structural approval.
+    """
+    claims = [(floor, opening) for floor in floors for opening in floor.get("openings", ())
+              if opening.get("opening_subtype") == "stair_passage"
+              or (isinstance(opening.get("properties"), Mapping)
+                  and ("stair_access" in opening["properties"] or opening["properties"].get("source_rule") == RULE))]
+    if not claims:
+        return frozenset()
+    identities = ",".join(str(opening.get("id")) for _floor, opening in claims)
+    try:
+        for floor, opening in claims:
+            properties = opening.get("properties")
+            if (not isinstance(properties, Mapping) or opening.get("opening_type") != "opening"
+                    or opening.get("opening_subtype") != "stair_passage"
+                    or properties.get("source_rule") != RULE
+                    or not isinstance(properties.get("stair_access"), Mapping)
+                    or str(opening.get("floor_id")) != str(floor["floor_id"])):
+                raise ValueError(f"{opening.get('id')}: incomplete or contradictory explicit passage provenance")
+            if any(properties.get(key) is not None for key in ("assembly_profile", "section_assembly_profile")):
+                raise ValueError(f"{opening.get('id')}: physical assembly contradicts explicit unframed passage")
+
+        room_rows = [row for floor in floors for row in floor.get("rooms", ())]
+        wall_rows = [row for floor in floors for row in floor.get("wall_segments", ())]
+        for kind, rows, key in (("floor", floors, "floor_id"), ("room", room_rows, "id"),
+                                ("wall", wall_rows, "id"), ("shaft", stair_shafts, "id"),
+                                ("opening", [o for f in floors for o in f.get("openings", ())], "id")):
+            ids = [str(uuid.UUID(str(row[key]))) for row in rows]
+            if len(ids) != len(set(ids)):
+                raise ValueError(f"duplicate {kind} ownership")
+        payload: dict[str, Any] = {
+            "floors": [{"id": str(f["floor_id"]), "floor_number": f["floor_number"],
+                        "level_z_m": _number(f["level_z_mm"])/1000} for f in floors],
+            "rooms": [{**deepcopy(r), "id": str(r["id"]), "floor_id": str(r["floor_id"])} for r in room_rows],
+            "walls": [{**deepcopy(w), "id": str(w["id"]), "floor_id": str(w["floor_id"]),
+                       "room_id": str(w["room_id"]), **{key+"_m": _number(w[key+"_mm"])/1000
+                        for key in ("start_x", "start_y", "end_x", "end_y", "height")}} for w in wall_rows],
+            "openings": [{**deepcopy(o), "floor_id": str(o["floor_id"]), "room_id": str(o["room_id"]),
+                          "wall_segment_id": str(o["host_wall_segment_id"]),
+                          **{key+"_m": _number(o[key+"_mm"])/1000 for key in
+                             ("width", "height", "sill_height", "position_along_wall")}} for _f, o in claims],
+            "ancillary_geometry": {"stair_shafts": [{**deepcopy(s),
+                **{key+"_m": _number(s[key+"_mm"])/1000 for key in ("x", "y", "width", "length")}}
+                for s in stair_shafts]},
+        }
+        validate_stair_access_snapshot(payload)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ValueError(f"STAIR_ACCESS_SOURCE: {identities}: {exc}") from exc
+    return frozenset(str(opening["id"]) for _floor, opening in claims)
 
 
 @dataclass(frozen=True)
@@ -29,6 +88,8 @@ class StairAccessOpening:
 
 def _number(raw: object) -> float:
     try:
+        if not isinstance(raw, (str, Buffer, SupportsFloat, SupportsIndex)):
+            raise TypeError("unsupported numeric source")
         result = float(raw) if not isinstance(raw, bool) else math.nan
     except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid stair access source dimension") from exc

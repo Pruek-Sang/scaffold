@@ -17,6 +17,7 @@ from .orthogonal_annotation_route import (
     AnnotationSearchBudget,
     Bounds,
     Point,
+    Route,
     orthogonal_landing_route_hints,
 )
 
@@ -137,7 +138,7 @@ def _ordered_axis_positions(
         ceilings[index] = max(candidates)
         if index:
             limit = ceilings[index]-gaps[index-1]
-    positions = []
+    positions: list[float] = []
     for index, target in enumerate(preferred):
         floor = positions[-1]+gaps[index-1] if index else -math.inf
         candidates = [min(max(target, low, floor), high, ceilings[index])
@@ -247,6 +248,7 @@ def layout_sanitary_paper_callouts(
     def bank_rows(items: Sequence[SanitaryPaperCallout], side: AnnotationSide) -> list[int] | None:
         if vertical_bank_bounds_mm is None or not items:
             return list(range(len(items)))
+        assert measured_label_widths_mm is not None
         width = max(measured_label_widths_mm[row.source_id] for row in items)
         capacity = math.floor((side_width(side)-rail_gutter_mm-width+1e-8)/vertical_step)+1
         if capacity < min(len(items), 2):
@@ -259,7 +261,9 @@ def layout_sanitary_paper_callouts(
 
     def bank_breaks(items: Sequence[SanitaryPaperCallout], side: AnnotationSide) -> set[int]:
         rows = bank_rows(items, side)
-        return {i for i in range(1, len(rows or ())) if rows[i] == 0}
+        if rows is None:
+            return set()
+        return {i for i in range(1, len(rows)) if rows[i] == 0}
     if min(
         rail_gutter_mm,
         vertical_rail_width_mm,
@@ -286,9 +290,9 @@ def layout_sanitary_paper_callouts(
     if allow_horizontal_reflow and measured_label_widths_mm is None:
         raise ValueError("horizontal reflow requires measured label widths")
     if side_travel_costs_mm is not None:
-        sides = {"left", "right", "top", "bottom"}
+        required_sides = {"left", "right", "top", "bottom"}
         if (set(side_travel_costs_mm) != {row.source_id for row in callouts}
-                or any(set(costs) != sides or any(isinstance(cost, bool)
+                or any(set(costs) != required_sides or any(isinstance(cost, bool)
                            or not isinstance(cost, (int, float)) or math.isnan(cost) or cost < 0
                            for cost in costs.values())
                        or not any(math.isfinite(cost) for cost in costs.values())
@@ -361,6 +365,7 @@ def layout_sanitary_paper_callouts(
                 remaining -= gaps[index]
         if not fixed_text_bounds_mm:
             return positions
+        assert measured_label_widths_mm is not None
         rungs = bank_rows(ordered_items, side)
         assert rungs is not None
         domains = []
@@ -383,12 +388,14 @@ def layout_sanitary_paper_callouts(
         rows = bank_rows(ordered_items, side)
         if rows is None:
             return False
-        if vertical_step and any(
-            measured_label_widths_mm[row.source_id] + rail_gutter_mm + rung * vertical_step
-            > side_width(side)
-            for rung, row in zip(rows, ordered_items, strict=True)
-        ):
-            return False
+        if vertical_step:
+            assert measured_label_widths_mm is not None
+            if any(
+                measured_label_widths_mm[row.source_id] + rail_gutter_mm + rung * vertical_step
+                > side_width(side)
+                for rung, row in zip(rows, ordered_items, strict=True)
+            ):
+                return False
         if measured_label_vertical_bounds_mm is not None:
             return measured_vertical_positions(items, side) is not None
         return (len(items) <= vertical_capacity and (len(items)-1)*label_step
@@ -426,7 +433,8 @@ def layout_sanitary_paper_callouts(
         halves = [label_half_width(row) for row in items]
         if sum(2 * half for half in halves) + sum(gaps) > high - low:
             return None
-        positions, cursor = [], low
+        positions: list[float] = []
+        cursor = low
         for index, (row, half) in enumerate(zip(items, halves, strict=True)):
             center = max(row.anchor[0], cursor + half)
             positions.append(center)
@@ -436,6 +444,7 @@ def layout_sanitary_paper_callouts(
             positions[index] = min(positions[index], cursor - halves[index])
             cursor = positions[index] - halves[index] - (gaps[index-1] if index else 0.)
         if fixed_text_bounds_mm:
+            assert measured_label_vertical_bounds_mm is not None
             domains = []
             for index, (row, half) in enumerate(zip(items, halves, strict=True)):
                 y = (top+rail_gutter_mm+label_height_mm+.5 if side == "top" else
@@ -445,10 +454,11 @@ def layout_sanitary_paper_callouts(
                 blocked = [(box[0]-half-1., box[2]+half+1.) for box in fixed_text_bounds_mm
                            if y+lower <= box[3]+1. and y+upper >= box[1]-1.]
                 domains.append(_clear_axis_intervals(low+half, high-half, blocked))
-            positions = _ordered_axis_positions(positions, domains,
+            solved_positions = _ordered_axis_positions(positions, domains,
                 [a+b+gap for a, b, gap in zip(halves, halves[1:], gaps)])
-            if positions is None:
+            if solved_positions is None:
                 return None
+            positions = solved_positions
         for index in range(len(items) - 2, -1, -1):
             required = halves[index] + halves[index + 1] + gaps[index]
             if positions[index + 1] - positions[index] >= required:
@@ -501,7 +511,7 @@ def layout_sanitary_paper_callouts(
 
     def admission_key(callout: SanitaryPaperCallout) -> tuple[float, float, float, str]:
         x, y = callout.anchor
-        distances = []
+        distances: list[float] = []
         if vertical_slot_is_legal(callout):
             distances.extend((x - left, right - x))
         if top_available:
@@ -510,8 +520,10 @@ def layout_sanitary_paper_callouts(
             distances.append(y - bottom)
         if side_travel_costs_mm is not None:
             costs = side_travel_costs_mm[callout.source_id]
-            distances = [costs[side] for side in ("left", "right") if vertical_slot_is_legal(callout, side)]
-            distances.extend(costs[side] for side, available in (("top", top_available), ("bottom", bottom_available))
+            vertical_sides: tuple[AnnotationSide, ...] = ("left", "right")
+            horizontal_availability: tuple[tuple[AnnotationSide, bool], ...] = (("top", top_available), ("bottom", bottom_available))
+            distances = [costs[side] for side in vertical_sides if vertical_slot_is_legal(callout, side)]
+            distances.extend(costs[side] for side, available in horizontal_availability
                              if available)
         return (min(distances, default=math.inf), x, -y, callout.source_id)
 
@@ -575,7 +587,7 @@ def layout_sanitary_paper_callouts(
 
         def available_side_count(row: SanitaryPaperCallout) -> int:
             horizontal_fits = 2.0 * label_half_width(row) <= horizontal_width
-            legal = {"left": vertical_slot_is_legal(row, "left"), "right": vertical_slot_is_legal(row, "right"),
+            legal: dict[AnnotationSide, bool] = {"left": vertical_slot_is_legal(row, "left"), "right": vertical_slot_is_legal(row, "right"),
                      "top": top_available and horizontal_fits, "bottom": bottom_available and horizontal_fits}
             return sum(fits and (side_travel_costs_mm is None
                                  or math.isfinite(side_travel_costs_mm[row.source_id][side]))
@@ -592,7 +604,7 @@ def layout_sanitary_paper_callouts(
             # Reconsider one initial side with the original measured costs and
             # all ink guards. At most four seeds per source; no route search.
             for seed in constrained_order:
-                costs = (side_travel_costs_mm[seed.source_id] if side_travel_costs_mm is not None else
+                costs: Mapping[AnnotationSide, float] = (side_travel_costs_mm[seed.source_id] if side_travel_costs_mm is not None else
                          {"left": seed.anchor[0]-left, "right": right-seed.anchor[0],
                           "top": top-seed.anchor[1], "bottom": seed.anchor[1]-bottom})
                 for side in sorted(costs, key=lambda name: (costs[name], name)):
@@ -615,10 +627,10 @@ def layout_sanitary_paper_callouts(
 
     def vertical_positions(items: Sequence[SanitaryPaperCallout], side: AnnotationSide) -> dict[str, float]:
         if measured_label_vertical_bounds_mm is not None:
-            positions = measured_vertical_positions(items, side)
-            if positions is None:
+            measured_positions = measured_vertical_positions(items, side)
+            if measured_positions is None:
                 raise ValueError("measured vertical labels need a readable continuation")
-            return positions
+            return measured_positions
         items = sorted(
             items,
             key=lambda item: vertical_order_key(item, side),
@@ -659,8 +671,8 @@ def layout_sanitary_paper_callouts(
                 else:
                     if items and not (top_available if side == "top" else bottom_available):
                         return (math.inf, math.inf)
-                    positions = reflow_horizontal(items, side)
-                    if positions is None:
+                    horizontal_values = reflow_horizontal(items, side)
+                    if horizontal_values is None:
                         return (math.inf, math.inf)
                     y = (top + rail_gutter_mm + label_height_mm + .5 if side == "top"
                          else bottom - bottom_annotation_band_height_mm + 21.)
@@ -668,7 +680,7 @@ def layout_sanitary_paper_callouts(
                         boundary_distance += (side_travel_costs_mm[row.source_id][side]
                                               if side_travel_costs_mm is not None
                                               else top - row.anchor[1] if side == "top" else row.anchor[1] - bottom)
-                        travel = abs(row.anchor[0] - positions[row.source_id]) + abs(row.anchor[1] - y)
+                        travel = abs(row.anchor[0] - horizontal_values[row.source_id]) + abs(row.anchor[1] - y)
                         score += travel * travel
             # A nearer clear boundary remains the primary requirement. Packing
             # displacement only breaks ties; it is not a routing feasibility
@@ -711,7 +723,8 @@ def layout_sanitary_paper_callouts(
             if best is None:
                 break
             grouped, score = best, best_score
-        horizontal_positions = {identity: x for side in ("top", "bottom")
+        horizontal_sides: tuple[AnnotationSide, ...] = ("top", "bottom")
+        horizontal_positions = {identity: x for side in horizontal_sides
                                 for identity, x in (reflow_horizontal(grouped[side], side) or {}).items()}
 
     placements: list[SanitaryPaperCalloutPlacement] = []
@@ -758,7 +771,7 @@ def layout_sanitary_paper_callouts(
     append_vertical("left")
     append_vertical("right")
 
-    for side, y, secondary_y in (
+    horizontal_rows: tuple[tuple[AnnotationSide, float, float], ...] = (
         ("top", top + rail_gutter_mm + label_height_mm + 0.5, top + rail_gutter_mm),
         # The bottom label block starts above the 15 mm fixture/pipe/route key
     # and leaves a 2.5 mm plotted clearance.  The 32 mm admission rule
@@ -768,14 +781,15 @@ def layout_sanitary_paper_callouts(
             bottom - bottom_annotation_band_height_mm + 21.0,
             bottom - bottom_annotation_band_height_mm + 18.0,
         ),
-    ):
+    )
+    for side, y, secondary_y in horizontal_rows:
         for index, callout in enumerate(sorted(grouped[side], key=lambda item: horizontal_order_key(item, side))):
             terminal_y = top + rail_gutter_mm if side == "top" else bottom - rail_gutter_mm
             # Bottom labels step toward the viewport, away from the legend.
             offset = (index % horizontal_staircase_capacity(side)) * staircase_step_mm
             terminal_y += offset if side == "top" else -offset
             label_x = horizontal_positions.get(callout.source_id, callout.anchor[0])
-            leader = (callout.anchor, (callout.anchor[0], terminal_y))
+            leader: Route = (callout.anchor, (callout.anchor[0], terminal_y))
             if label_x != callout.anchor[0]:
                 leader = (*leader, (label_x, terminal_y))
             placements.append(

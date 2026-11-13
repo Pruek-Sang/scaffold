@@ -2463,9 +2463,25 @@ class TestPDFExport:
             _oracle_verdicts["ELEVATION-PDF-CAD-TRUTH-ORACLE"] = "FAIL"
             cad = registry["FLR-PLAN-DXF"]
             paired = verify_elevation_pdf_against_cad(body, cad["body"])
+            directions = ("SOUTH", "NORTH", "WEST", "EAST")
+            dimension_ink = [row for row in paired["checks"] if row["check"].endswith(":dimension_ink")]
+            dimension_sources = [row for row in paired["checks"] if row["check"].endswith(":dimension_source_truth")]
+            ink_inventory = (
+                sorted(row["check"] for row in dimension_ink) == sorted(f"A2:{d}:dimension_ink" for d in directions)
+                and all(row["pass"] and row["detail"].get("expected", 0) > 0
+                        and len(row["detail"].get("dimensions", [])) == row["detail"]["expected"]
+                        and not row["detail"].get("issues") for row in dimension_ink)
+            )
+            source_inventory = (
+                sorted(row["check"] for row in dimension_sources)
+                == sorted(f"A2:{d}:dimension_source_truth" for d in directions)
+                and all(row["pass"] for row in dimension_sources)
+            )
             assertions = [{"name": item["check"], "passed": item["pass"], "detail": item["detail"]}
                           for item in paired["checks"]]
             assertions.extend([
+                {"name": "elevation_dimension_source_inventory", "passed": source_inventory},
+                {"name": "elevation_dimension_ink_inventory", "passed": ink_inventory},
                 {"name": "registry_design_run", "passed": paired["design_run_id"] == str(dr_id)},
                 {"name": "registry_cad_export", "passed": paired["cad_export_id"] == cad["export_id"]},
                 {"name": "registry_hashes", "passed": paired["package_sha256"] == cad["sha256"]

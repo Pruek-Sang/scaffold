@@ -10,6 +10,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -43,6 +44,7 @@ from app.services.generators.sanitary_route_model import (
     SanitaryRouteModelError,
     build_sanitary_route_model,
 )
+from app.services.generators.electrical_models import ElectricalModelError, build_electrical_models
 from app.services.generators.pump_calculation_model import (
     build_pump_calculation_model,
 )
@@ -1221,6 +1223,8 @@ def test_sanitary_room_geometry_uses_boundaries_and_floor_local_fallback() -> No
         _room("Bathroom One", "bathroom", 1, 2.0, 3.0),
         _room("Bathroom Two", "bathroom", 2, 2.0, 3.0),
     ]
+    for room in rooms:
+        room.floor_id = uuid.uuid5(uuid.NAMESPACE_URL, f"unit-boundary-floor/{room.floor.floor_number}")
     boundary_rows = [
         *[
             SimpleNamespace(room_id=rooms[0].id, x_m=x, y_m=y, status="preliminary")
@@ -1232,6 +1236,7 @@ def test_sanitary_room_geometry_uses_boundaries_and_floor_local_fallback() -> No
         ],
     ]
     persisted_rooms = _room_payload(rooms, boundary_rows)
+    assert [row["floor_id"] for row in persisted_rooms] == [str(room.floor_id) for room in rooms]
     assert (persisted_rooms[0]["x_m"], persisted_rooms[0]["y_m"]) == (10.0, 20.0)
     assert (persisted_rooms[1]["x_m"], persisted_rooms[1]["y_m"]) == (1.0, 2.0)
     assert all(
@@ -1917,16 +1922,30 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
     extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
 
     assert len(circuit_ids) > 24
-    assert generated.metadata["diagram_sheet_count"] == (len(circuit_ids) + 11) // 12
-    assert generated.metadata["schedule_sheet_count"] == (len(circuit_ids) + 27) // 28
+    import pymupdf
+    from tests.helpers.report_sld_pdf import sld_cap_metrics, verify_sld_values
+
+    topology, _schedule = build_electrical_models(_generator_input(
+        rooms=rooms, electrical=calculated.electrical, sanitary=calculated.sanitary))
+    with pymupdf.open(stream=generated.content, filetype="pdf") as actual:
+        values = verify_sld_values(actual, topology, calculated.electrical)
+        metrics = sld_cap_metrics(actual, topology)
+        assert {row["circuit_id"] for row in values["detail_rows"]} == set(circuit_ids)
+        assert all(row["declared_cap_height_mm"] >= 2.5 and row["inside_page"] for row in metrics)
+        diagram_pages = [page for page in actual if "SCAFFOLD - SINGLE LINE DIAGRAM" in page.get_text()]
+        schedule_pages = [page for page in actual if "SLD Circuit Detail Schedule" in page.get_text()]
+        assert generated.metadata["diagram_sheet_count"] == len(diagram_pages)
+        assert generated.metadata["schedule_sheet_count"] == len(schedule_pages)
+        assert len(diagram_pages) == (len(circuit_ids) + 5) // 6
     assert len(reader.pages) == generated.metadata["sheet_count"]
     assert set(circuit_ids).issubset(extracted_text.split())
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("panel_source_complete", [False, True])
+@pytest.mark.parametrize("panel_source_complete", [False, "legacy_conflict", True])
 async def test_generated_mep_drawings_pass_objective_raster_oracles(
-    panel_source_complete: bool,
+    panel_source_complete: bool | Literal["legacy_conflict"],
+    tmp_path: Path,
 ) -> None:
     """Real calculated bytes must pass lineage, vector, raster, and fit checks together."""
     project_id = uuid.uuid4()
@@ -2008,6 +2027,15 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
             "C-13": [10], "C-14": [14], "C-15": [17], "C-16": [15],
             "C-17": [19], "C-18": [18], "C-19": [20], "C-20": [25, 27, 29],
         }
+        if panel_source_complete is True:
+            # Explicit current 19-circuit UNIT design; the legacy conflict remains a negative control.
+            slots = {
+                "C-01": [1], "C-02": [2], "C-03": [5], "C-04": [6],
+                "C-05": [11], "C-06": [12], "C-07": [7], "C-08": [8],
+                "C-09": [13], "C-10": [3], "C-11": [4], "C-12": [17],
+                "C-13": [9], "C-14": [14], "C-15": [18], "C-16": [10],
+                "C-17": [19], "C-18": [15], "C-19": [25, 27, 29],
+            }
         panel_fields = {
             "bus_rating_a": 100, "usable_ways": 36, "module_capacity": 36,
             "main_ic_ka": 10, "upstream_panel": "MDB",
@@ -2039,6 +2067,10 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         }
     calculated = await calculate_house(house_spec)
     assert calculated.discipline_results["solar"] == "ok"
+    (tmp_path / "calculated-panel-source.json").write_text(json.dumps({
+        "electrical": calculated.electrical,
+        "panel_basis": house_spec["electrical"].get("panel_basis"),
+    }, indent=2, default=str), encoding="utf-8")
     vertices = []
     for room_index, room in enumerate(rooms):
         origin_x = float((room_index % 4) * 6)
@@ -2100,6 +2132,11 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         house_manifest=manifest,
         mep_design_basis=build_mep_design_basis(house_spec),
     )
+
+    if panel_source_complete == "legacy_conflict":
+        with pytest.raises(ElectricalModelError, match="Panel C-05 way phases do not match source circuit phases"):
+            build_electrical_models(generator_input)
+        return
 
     sld = await SLDGenerator().generate(generator_input)
     pipe = await PipeLayoutGenerator().generate(generator_input)
@@ -2163,6 +2200,12 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         load_export_id=str(load_export_id),
         load_sha=load_sha,
     )
+    (tmp_path / "actual-load-schedule.xlsx").write_bytes(load_schedule.content)
+    (tmp_path / "actual-load-snapshot.json").write_text(json.dumps({
+        "snapshot": _load_schedule_snapshot(load_schedule.content),
+        "load_evidence": load_evidence,
+        "metadata": load_metadata,
+    }, indent=2, default=str), encoding="utf-8")
 
     failed_documents = {
         name: {
@@ -2187,11 +2230,13 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         }
         assert {row["name"] for row in failed_documents["LOAD-SCHEDULE"]["assertions"]} == {
             "load-schedule_source_status_explicit",
-            "load_schedule_main_panel_rows_equal_metadata_ids",
-            "load_schedule_main_panel_values_match_supporting_rows",
-            "load_schedule_phase_totals_reconcile",
             "load_schedule_compliance_all_pass",
         }
+        load_checks = {row["name"]: row["passed"] for row in load_evidence["assertions"]}
+        assert all(load_checks[name] for name in (
+            "load_schedule_main_panel_rows_equal_metadata_ids",
+            "load_schedule_main_panel_values_match_supporting_rows",
+            "load_schedule_phase_columns_match_service", "load_schedule_phase_totals_reconcile"))
         assert pipe_evidence["objective_rubric"]["percent"] >= 80
         return
     assert not failed_documents, json.dumps(failed_documents, indent=2)

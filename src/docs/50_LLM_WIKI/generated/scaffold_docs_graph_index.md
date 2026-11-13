@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `440`
-- Edges: `5595`
+- Nodes: `514`
+- Edges: `6471`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -157,50 +157,86 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md](../../hardening/C1_SECRETS_IAM_INVENTORY.md): C1: Secrets & IAM Inventory
 - [src/docs/hardening/SECRET_ROTATION_POLICY.md](../../hardening/SECRET_ROTATION_POLICY.md): Secret Rotation Policy — SCAFFOLD
 - [src/docs/outputs/PHASE28I_A2_OVERVIEW_REVIEW_20261016.md](../../outputs/PHASE28I_A2_OVERVIEW_REVIEW_20261016.md): Phase28I Larger Power Overview Paper
+- [src/docs/outputs/PHASE28I_A401_REFERENCE_FEATURE_AUDIT_20261105.md](../../outputs/PHASE28I_A401_REFERENCE_FEATURE_AUDIT_20261105.md): Phase28I A401 Reference Feature Audit
 - [src/docs/outputs/PHASE28I_ACTUAL_POWER_CONFLICT_GATE_REVIEW_20261011.md](../../outputs/PHASE28I_ACTUAL_POWER_CONFLICT_GATE_REVIEW_20261011.md): Phase 28I Actual Power Conflict And Required Gate Review
 - [src/docs/outputs/PHASE28I_AC_CONDITIONING_SOURCE_RCA_20261021.md](../../outputs/PHASE28I_AC_CONDITIONING_SOURCE_RCA_20261021.md): Phase28I AC Conditioning Source RCA - 2026-10-21
 - [src/docs/outputs/PHASE28I_AC_CONDITIONING_SOURCE_REVIEW_20261022.md](../../outputs/PHASE28I_AC_CONDITIONING_SOURCE_REVIEW_20261022.md): Phase28I AC Source, Panel Identity And Viewport Review - 2026-10-22
 - [src/docs/outputs/PHASE28I_ALL_SHEETS_AUDIT_20260929.md](../../outputs/PHASE28I_ALL_SHEETS_AUDIT_20260929.md): Phase 28I: all-sheet audit, 2026-09-29
 - [src/docs/outputs/PHASE28I_ANNOTATION_CONTRACT_RCA_20261026.md](../../outputs/PHASE28I_ANNOTATION_CONTRACT_RCA_20261026.md): Annotation Test Contract And Actual Crossing RCA
+- [src/docs/outputs/PHASE28I_API_RCP_FONT_READER_RCA_20261029.md](../../outputs/PHASE28I_API_RCP_FONT_READER_RCA_20261029.md): Actual API RCP Font Reader Contract RCA
 - [src/docs/outputs/PHASE28I_APPROVED_ANNOTATION_CROSSINGS_REVIEW_20261014.md](../../outputs/PHASE28I_APPROVED_ANNOTATION_CROSSINGS_REVIEW_20261014.md): Phase28I Approved Annotation Crossings And Native Dimension Obstruction
 - [src/docs/outputs/PHASE28I_ARCHITECTURAL_RED_20261016.md](../../outputs/PHASE28I_ARCHITECTURAL_RED_20261016.md): Phase28I - Actual Architectural CAD Contributor Baseline
+- [src/docs/outputs/PHASE28I_ARCH_GEOMETRY_TYPE_RCA_20261029.md](../../outputs/PHASE28I_ARCH_GEOMETRY_TYPE_RCA_20261029.md): Architectural Geometry Type RCA
 - [src/docs/outputs/PHASE28I_AUXILIARY_SOURCE_GAP_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_AUXILIARY_SOURCE_GAP_REVIEW_PACKET_20261008.md): Phase 28I Auxiliary Source-Gap Review Packet
 - [src/docs/outputs/PHASE28I_BATHROOM_COMPONENT_REFERENCE_REGISTER_20261025.md](../../outputs/PHASE28I_BATHROOM_COMPONENT_REFERENCE_REGISTER_20261025.md): Phase28I Bathroom Component Reference Register
 - [src/docs/outputs/PHASE28I_BATHROOM_REFERENCE_DETAIL_ADDENDUM_20261025.md](../../outputs/PHASE28I_BATHROOM_REFERENCE_DETAIL_ADDENDUM_20261025.md): Phase28I Bathroom Detail And Presentation Reference Contract
 - [src/docs/outputs/PHASE28I_BEND_ROOM_PORT_REJECTED_REVIEW_20261014.md](../../outputs/PHASE28I_BEND_ROOM_PORT_REJECTED_REVIEW_20261014.md): Phase28I Bend Lower Bound And Shared Room Port Trial - Rejected
 - [src/docs/outputs/PHASE28I_BOUNDARY_PRIORITY_AND_RCP_ISOLATION_20261011.md](../../outputs/PHASE28I_BOUNDARY_PRIORITY_AND_RCP_ISOLATION_20261011.md): Phase 28I Boundary Admission And Lighting Regression Closure
+- [src/docs/outputs/PHASE28I_BRIEF_SOURCE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_BRIEF_SOURCE_TYPE_RCA_20261029.md): Brief Materialization Source Type RCA
 - [src/docs/outputs/PHASE28I_CAD_AND_DOCUMENT_DISPLAY_SCOPE_20261020.md](../../outputs/PHASE28I_CAD_AND_DOCUMENT_DISPLAY_SCOPE_20261020.md): Phase28I CAD Correctness And Document Display Completeness
 - [src/docs/outputs/PHASE28I_CAD_PARALLEL_TEST_EXECUTION_20261026.md](../../outputs/PHASE28I_CAD_PARALLEL_TEST_EXECUTION_20261026.md): Phase28I Hosted CAD Test Execution
 - [src/docs/outputs/PHASE28I_CAD_READABILITY_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_CAD_READABILITY_REVIEW_PACKET_20261007.md): Phase 28I CAD Readability Hard-Fail Review Packet
 - [src/docs/outputs/PHASE28I_CAD_REGRESSION_TRIAGE_20261020.md](../../outputs/PHASE28I_CAD_REGRESSION_TRIAGE_20261020.md): Phase28I CAD-First Regression Triage
+- [src/docs/outputs/PHASE28I_CAD_ROUTE_TYPE_RCA_20261028.md](../../outputs/PHASE28I_CAD_ROUTE_TYPE_RCA_20261028.md): CAD Route Type Contract RCA
 - [src/docs/outputs/PHASE28I_CAD_SHARD_REVIEW_20261027.md](../../outputs/PHASE28I_CAD_SHARD_REVIEW_20261027.md): Phase28I CAD Shard Execution Review
+- [src/docs/outputs/PHASE28I_CAD_TRUTH_TYPE_RCA_20261028.md](../../outputs/PHASE28I_CAD_TRUTH_TYPE_RCA_20261028.md): CAD Truth Type Contract RCA
 - [src/docs/outputs/PHASE28I_CANONICAL_API_SOURCE_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_CANONICAL_API_SOURCE_REVIEW_PACKET_20261009.md): Phase 28I Real API/DB Source Review Packet
 - [src/docs/outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md](../../outputs/PHASE28I_CANONICAL_CAD_FONT_RCA_20261027.md): Canonical CAD Font RCA
 - [src/docs/outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md): Phase 28I Canonical API Download And Joint Routing Review
 - [src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md](../../outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md): Phase 28I closure execution — 2026-09-09
+- [src/docs/outputs/PHASE28I_COLD_NATIVE_FONT_RCA_20261105.md](../../outputs/PHASE28I_COLD_NATIVE_FONT_RCA_20261105.md): Phase28I D3 Cold Native Font Consumer RCA
+- [src/docs/outputs/PHASE28I_COLD_NATIVE_FONT_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_COLD_NATIVE_FONT_REVIEW_PACKET_20261105.md): Phase28I D3 Cold Native Font Review Packet
 - [src/docs/outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md](../../outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md): Phase 28I Combined Route Conflict Feedback Review
 - [src/docs/outputs/PHASE28I_COMPACT_PROFILE_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_COMPACT_PROFILE_REVIEW_PACKET_20261020.md): Phase28I Compact Source And Setback Review Packet
 - [src/docs/outputs/PHASE28I_CONFLICTING_HINT_REVIEW_20261010.md](../../outputs/PHASE28I_CONFLICTING_HINT_REVIEW_20261010.md): Phase 28I Conflicting Provisional Hint Repair
 - [src/docs/outputs/PHASE28I_CONSTRAINED_RAIL_ADMISSION_REVIEW_20261011.md](../../outputs/PHASE28I_CONSTRAINED_RAIL_ADMISSION_REVIEW_20261011.md): Phase 28I Constrained Rail Admission Review
 - [src/docs/outputs/PHASE28I_CONTEXT_REFRESH_INGECAD_REVIEW_20261013.md](../../outputs/PHASE28I_CONTEXT_REFRESH_INGECAD_REVIEW_20261013.md): Phase28I Context Refresh, IngeCAD Reference And Snapshot Review
+- [src/docs/outputs/PHASE28I_CPSAT_TYPE_RCA_20261029.md](../../outputs/PHASE28I_CPSAT_TYPE_RCA_20261029.md): Bounded Room And Stair CP-SAT Type RCA
+- [src/docs/outputs/PHASE28I_CURRENT_AUDIT_RCA_20261030.md](../../outputs/PHASE28I_CURRENT_AUDIT_RCA_20261030.md): Current CAD Audit Evidence RCA
+- [src/docs/outputs/PHASE28I_CURRENT_AUDIT_REVIEW_PACKET_20261030.md](../../outputs/PHASE28I_CURRENT_AUDIT_REVIEW_PACKET_20261030.md): Current CAD Audit Evidence Review Packet
 - [src/docs/outputs/PHASE28I_CURRENT_NATIVE_READABILITY_PACKET_20261007.md](../../outputs/PHASE28I_CURRENT_NATIVE_READABILITY_PACKET_20261007.md): Phase 28I Current Canonical Native Readability Packet
 - [src/docs/outputs/PHASE28I_CURVE_ORACLE_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_CURVE_ORACLE_REVIEW_PACKET_20261004.md): Phase 28I Analytical Sanitary Curve Oracle Review Packet
 - [src/docs/outputs/PHASE28I_DEDICATED_SOURCE_PLACEMENT_REVIEW_20261013.md](../../outputs/PHASE28I_DEDICATED_SOURCE_PLACEMENT_REVIEW_20261013.md): Phase28I Dedicated Source Placement Review
 - [src/docs/outputs/PHASE28I_DEFAULT_PLOT_CONTRACT_REVIEW_20261011.md](../../outputs/PHASE28I_DEFAULT_PLOT_CONTRACT_REVIEW_20261011.md): Phase 28I Default Plot Contract Review
 - [src/docs/outputs/PHASE28I_DETAIL_ACCURACY_CLOSURE_PLAN_20261001.md](../../outputs/PHASE28I_DETAIL_ACCURACY_CLOSURE_PLAN_20261001.md): Phase 28I: Reference Detail, Model Truth And Engineer Takeover Closure
 - [src/docs/outputs/PHASE28I_DIMENSION_BAND_REVIEW_20261016.md](../../outputs/PHASE28I_DIMENSION_BAND_REVIEW_20261016.md): Phase28I Measured Power Dimension Bands
+- [src/docs/outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md): Phase28I Dimension Cache And Roof Compatibility Review
 - [src/docs/outputs/PHASE28I_DIMENSION_OUTBOARD_BAND_RCA_20261026.md](../../outputs/PHASE28I_DIMENSION_OUTBOARD_BAND_RCA_20261026.md): Dimension Outboard Band RCA
+- [src/docs/outputs/PHASE28I_DISCIPLINE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_DISCIPLINE_TYPE_RCA_20261029.md): Discipline Projector Type And Source Contract RCA
+- [src/docs/outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md](../../outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md): Actual DXF Class Order Determinism RCA
+- [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md): Same-Source DXF Metadata Repeatability RCA
+- [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md): DXF Repeat Metadata Review Packet
 - [src/docs/outputs/PHASE28I_E201Z01_RAIL_ADMISSION_RCA_20261026.md](../../outputs/PHASE28I_E201Z01_RAIL_ADMISSION_RCA_20261026.md): E201-Z01 Callout Rail Admission RCA
 - [src/docs/outputs/PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md](../../outputs/PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md): Phase28I E201 Fresh API Budget Failure
+- [src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md](../../outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md): E201 Indexed Ink And Class Metadata Review Packet
 - [src/docs/outputs/PHASE28I_E201_ROUTING_THROUGHPUT_RCA_20261027.md](../../outputs/PHASE28I_E201_ROUTING_THROUGHPUT_RCA_20261027.md): E201 Actual Routing Throughput RCA
 - [src/docs/outputs/PHASE28I_EARLY_EVIDENCE_RESERVATION_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_EARLY_EVIDENCE_RESERVATION_REVIEW_PACKET_20261007.md): Phase 28I Early Evidence Reservation Review Packet
 - [src/docs/outputs/PHASE28I_ELECTRICAL_SCHEDULE_RCA_20261014.md](../../outputs/PHASE28I_ELECTRICAL_SCHEDULE_RCA_20261014.md): Phase28I Electrical Schedule RCA - 2026-10-14
 - [src/docs/outputs/PHASE28I_ELECTRICAL_SPATIAL_SOURCE_RCA_20261023.md](../../outputs/PHASE28I_ELECTRICAL_SPATIAL_SOURCE_RCA_20261023.md): Phase28I Electrical Spatial Source RCA - 2026-10-23
+- [src/docs/outputs/PHASE28I_ELEVATION_COMPATIBILITY_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_ELEVATION_COMPATIBILITY_REVIEW_PACKET_20261106.md): Elevation Compatibility Review Packet
+- [src/docs/outputs/PHASE28I_ELEVATION_DIMENSION_RCA_20261105.md](../../outputs/PHASE28I_ELEVATION_DIMENSION_RCA_20261105.md): Phase28I Source-Bound Elevation Dimension Bands
+- [src/docs/outputs/PHASE28I_ELEVATION_DIMENSION_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_ELEVATION_DIMENSION_REVIEW_PACKET_20261105.md): Elevation Dimension Source And View Integration Review Packet
+- [src/docs/outputs/PHASE28I_ELEVATION_PDF_DIMENSION_RCA_20261105.md](../../outputs/PHASE28I_ELEVATION_PDF_DIMENSION_RCA_20261105.md): Elevation PDF Dimension Ink RCA
+- [src/docs/outputs/PHASE28I_ELEVATION_PDF_DIMENSION_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_ELEVATION_PDF_DIMENSION_REVIEW_PACKET_20261105.md): Elevation PDF Dimension Ink Review Packet
 - [src/docs/outputs/PHASE28I_ELEVATION_WARNING_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_ELEVATION_WARNING_REVIEW_PACKET_20261008.md): Phase 28I Elevation Warning Layout Review Packet
 - [src/docs/outputs/PHASE28I_EXACT_PATH_CACHE_REVIEW_20261014.md](../../outputs/PHASE28I_EXACT_PATH_CACHE_REVIEW_20261014.md): Phase28I Exact Path Cache And Regression Recovery
 - [src/docs/outputs/PHASE28I_EXPLICIT_LOAD_OWNERSHIP_RCA_20261024.md](../../outputs/PHASE28I_EXPLICIT_LOAD_OWNERSHIP_RCA_20261024.md): Phase28I Explicit Equipment Ownership RCA - 2026-10-24
+- [src/docs/outputs/PHASE28I_EXPORT_ADAPTER_TYPE_RCA_20261029.md](../../outputs/PHASE28I_EXPORT_ADAPTER_TYPE_RCA_20261029.md): Export Adapter Type RCA
 - [src/docs/outputs/PHASE28I_EXTERNAL_LEADER_SPACING_AUDIT_20261014.md](../../outputs/PHASE28I_EXTERNAL_LEADER_SPACING_AUDIT_20261014.md): Phase28I External Leader Spacing Diagnostic
+- [src/docs/outputs/PHASE28I_FACADE_VISIBLE_SOURCE_RCA_20261105.md](../../outputs/PHASE28I_FACADE_VISIBLE_SOURCE_RCA_20261105.md): Phase28I D9 Facade Visible Source Selection RCA
+- [src/docs/outputs/PHASE28I_FACADE_VISIBLE_SOURCE_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_FACADE_VISIBLE_SOURCE_REVIEW_PACKET_20261105.md): Phase28I Source-Visible Facade Repair Review
 - [src/docs/outputs/PHASE28I_FIXED_PAPER_INK_REVIEW_20261020.md](../../outputs/PHASE28I_FIXED_PAPER_INK_REVIEW_20261020.md): Phase28I Fixed Paper Text Admission - Self Review
+- [src/docs/outputs/PHASE28I_FLOOR_SOURCE_AND_ROOF_ELIGIBILITY_RCA_20261105.md](../../outputs/PHASE28I_FLOOR_SOURCE_AND_ROOF_ELIGIBILITY_RCA_20261105.md): Phase28I D2 Source Audit / D6B Roof Eligibility RCA
+- [src/docs/outputs/PHASE28I_FLOOR_SOURCE_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_FLOOR_SOURCE_REVIEW_PACKET_20261106.md): Phase28I Authorized Floor Source Foundation
+- [src/docs/outputs/PHASE28I_FOUNDATION_SOURCE_ALIGNMENT_RCA_20261107.md](../../outputs/PHASE28I_FOUNDATION_SOURCE_ALIGNMENT_RCA_20261107.md): Foundation Source Alignment RCA
+- [src/docs/outputs/PHASE28I_FULL_CAD_ELEVATION_INK_CHECKPOINT_20261105.md](../../outputs/PHASE28I_FULL_CAD_ELEVATION_INK_CHECKPOINT_20261105.md): Full Current CAD After Elevation Dimension Ink
+- [src/docs/outputs/PHASE28I_FULL_CAD_ELEVATION_INK_COMPATIBILITY_RCA_20261105.md](../../outputs/PHASE28I_FULL_CAD_ELEVATION_INK_COMPATIBILITY_RCA_20261105.md): Current Full CAD Elevation Compatibility RCA
+- [src/docs/outputs/PHASE28I_FULL_CAD_FACADE_CHECKPOINT_20261105.md](../../outputs/PHASE28I_FULL_CAD_FACADE_CHECKPOINT_20261105.md): Phase28I Full CAD After Source-Visible Facade Repair
+- [src/docs/outputs/PHASE28I_FULL_CAD_NATIVE_CHECKPOINT_20261104.md](../../outputs/PHASE28I_FULL_CAD_NATIVE_CHECKPOINT_20261104.md): Frozen Full CAD And Retained API Native Checkpoint
+- [src/docs/outputs/PHASE28I_FULL_CAD_ROOF_COMPATIBILITY_RCA_20261105.md](../../outputs/PHASE28I_FULL_CAD_ROOF_COMPATIBILITY_RCA_20261105.md): Phase28I Current Full Lane Failure RCA - 2026-11-05
+- [src/docs/outputs/PHASE28I_FULL_CAD_ROOF_SOURCE_CHECKPOINT_20261105.md](../../outputs/PHASE28I_FULL_CAD_ROOF_SOURCE_CHECKPOINT_20261105.md): Phase28I Full Current CAD Regression - 2026-11-05
+- [src/docs/outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_RCA_20261106.md](../../outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_RCA_20261106.md): Full Floor Profile Facade Datum RCA
+- [src/docs/outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_REVIEW_PACKET_20261106.md): Full Profile Facade Datum Review Packet
 - [src/docs/outputs/PHASE28I_FULL_SUITE_RCA_20261021.md](../../outputs/PHASE28I_FULL_SUITE_RCA_20261021.md): Phase28I Full-Suite Readiness RCA - 2026-10-21
 - [src/docs/outputs/PHASE28I_GCS_LEDGER_INTEGRITY_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_GCS_LEDGER_INTEGRITY_REVIEW_PACKET_20261007.md): Phase 28I GCS Ledger Integrity Review Packet
 - [src/docs/outputs/PHASE28I_GCS_PRIMARY_TRANSPORT_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_GCS_PRIMARY_TRANSPORT_REVIEW_PACKET_20261007.md): Phase 28I GCS Primary Transport Review Packet
@@ -215,6 +251,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_JOINT_OUTPUT_SEAL_REVIEW_20261014.md](../../outputs/PHASE28I_JOINT_OUTPUT_SEAL_REVIEW_20261014.md): Phase28I Final Joint Output Gate And Rejected Cut Hints
 - [src/docs/outputs/PHASE28I_JOINT_RAIL_FEEDBACK_REVIEW_20261014.md](../../outputs/PHASE28I_JOINT_RAIL_FEEDBACK_REVIEW_20261014.md): Phase28I Joint Rail Feedback And Exact Conflict Matrix
 - [src/docs/outputs/PHASE28I_JOINT_RESERVATION_REVIEW_20261010.md](../../outputs/PHASE28I_JOINT_RESERVATION_REVIEW_20261010.md): Phase 28I Joint Reservation And Conflict Diagnostics
+- [src/docs/outputs/PHASE28I_LAYOUT_ENGINE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_LAYOUT_ENGINE_TYPE_RCA_20261029.md): Layout Engine Type RCA
 - [src/docs/outputs/PHASE28I_LEGACY_TRACE_FIXTURE_RCA_20261025.md](../../outputs/PHASE28I_LEGACY_TRACE_FIXTURE_RCA_20261025.md): Phase28I Legacy Trace Fixture RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_LEGACY_TRACE_REVIEW_PACKET_20261025.md](../../outputs/PHASE28I_LEGACY_TRACE_REVIEW_PACKET_20261025.md): Phase28I Legacy Declared Source Review Packet
 - [src/docs/outputs/PHASE28I_LINEAGE_PARALLEL_INK_REVIEW_20261025.md](../../outputs/PHASE28I_LINEAGE_PARALLEL_INK_REVIEW_20261025.md): Phase28I Lineage, Sanitary Ink And Parallel Leader Review
@@ -223,11 +260,16 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_MEASURED_ENVELOPES_POOLED_BUDGET_REVIEW_20261013.md](../../outputs/PHASE28I_MEASURED_ENVELOPES_POOLED_BUDGET_REVIEW_20261013.md): Phase28I Measured Envelopes And Pooled Budget Review
 - [src/docs/outputs/PHASE28I_MEASUREMENT_DOMAIN_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_MEASUREMENT_DOMAIN_REVIEW_PACKET_20261020.md): Phase28I Measurement And Electrical Source Domain Review
 - [src/docs/outputs/PHASE28I_MEASUREMENT_INK_RCA_20261020.md](../../outputs/PHASE28I_MEASUREMENT_INK_RCA_20261020.md): Phase28I Measurement Ink RCA / RED Before Repair
+- [src/docs/outputs/PHASE28I_MEP_TRANSPORT_TYPE_RCA_20261029.md](../../outputs/PHASE28I_MEP_TRANSPORT_TYPE_RCA_20261029.md): MEP Source Transport Type RCA
+- [src/docs/outputs/PHASE28I_METADATA_EXECUTION_CHECKPOINT_20261106.md](../../outputs/PHASE28I_METADATA_EXECUTION_CHECKPOINT_20261106.md): Current Metadata And Old-Gap Closure Execution
 - [src/docs/outputs/PHASE28I_MISSING_LAYOUT_CONSUMER_REVIEW_20261012.md](../../outputs/PHASE28I_MISSING_LAYOUT_CONSUMER_REVIEW_20261012.md): Phase 28I Missing Layout Consumer Review
+- [src/docs/outputs/PHASE28I_MODEL_CONTRACT_TYPE_RCA_20261029.md](../../outputs/PHASE28I_MODEL_CONTRACT_TYPE_RCA_20261029.md): Drawing Model And CAD Package Contract Type RCA
+- [src/docs/outputs/PHASE28I_MODEL_RENDERED_TYPE_REVIEW_PACKET_20261029.md](../../outputs/PHASE28I_MODEL_RENDERED_TYPE_REVIEW_PACKET_20261029.md): Model And Rendered Gate Type Review Packet
 - [src/docs/outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md](../../outputs/PHASE28I_NATIVE_CROP_AXIS_RCA_20261027.md): Native Crop Axis Proof RCA
 - [src/docs/outputs/PHASE28I_NATIVE_CROP_SOURCE_CONTEXT_REVIEW_20261011.md](../../outputs/PHASE28I_NATIVE_CROP_SOURCE_CONTEXT_REVIEW_20261011.md): Phase 28I Native Crop And Source Room Context Review
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md): Phase28I Native Dashed Geometry Metrology RCA
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md): Phase28I Native Dash Metrology - Self Review
+- [src/docs/outputs/PHASE28I_NATIVE_DETAIL_GAPS_RCA_20261104.md](../../outputs/PHASE28I_NATIVE_DETAIL_GAPS_RCA_20261104.md): Native Detail Gaps Root Analysis
 - [src/docs/outputs/PHASE28I_NATIVE_DIMENSION_OWNER_REVIEW_20261014.md](../../outputs/PHASE28I_NATIVE_DIMENSION_OWNER_REVIEW_20261014.md): Phase28I Complete Local CAD Replay And Native Readback
 - [src/docs/outputs/PHASE28I_NATIVE_FONT_RECURRENCE_RCA_20261023.md](../../outputs/PHASE28I_NATIVE_FONT_RECURRENCE_RCA_20261023.md): Phase28I Native Font Recurrence RCA - 2026-10-23
 - [src/docs/outputs/PHASE28I_NATIVE_FONT_SESSION_REVIEW_PACKET_20261023.md](../../outputs/PHASE28I_NATIVE_FONT_SESSION_REVIEW_PACKET_20261023.md): Phase28I Native Font Session Review Packet - 2026-10-23
@@ -239,8 +281,14 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_NATIVE_SCALE_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_NATIVE_SCALE_REVIEW_PACKET_20261007.md): Phase 28I Native Scale-Bar Review Packet
 - [src/docs/outputs/PHASE28I_NATIVE_TRUNK_CROP_REVIEW_20261014.md](../../outputs/PHASE28I_NATIVE_TRUNK_CROP_REVIEW_20261014.md): Phase28I Native Trunk/Crop RCA And Frozen36 Recovery
 - [src/docs/outputs/PHASE28I_NEAREST_BOUNDARY_PRIORITY_REVIEW_20261011.md](../../outputs/PHASE28I_NEAREST_BOUNDARY_PRIORITY_REVIEW_20261011.md): Phase 28I Nearest Boundary Priority Review
+- [src/docs/outputs/PHASE28I_NEW_FLOOR_API_NATIVE_CHECKPOINT_20261106.md](../../outputs/PHASE28I_NEW_FLOOR_API_NATIVE_CHECKPOINT_20261106.md): Phase28I New Floor Public API And Native Checkpoint
+- [src/docs/outputs/PHASE28I_NORTH_CROSS_SPACE_RCA_20261105.md](../../outputs/PHASE28I_NORTH_CROSS_SPACE_RCA_20261105.md): Phase28I D8 North / Grid Cross-Space Collision
+- [src/docs/outputs/PHASE28I_NORTH_CROSS_SPACE_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_NORTH_CROSS_SPACE_REVIEW_PACKET_20261105.md): Phase28I D8 North Cross-Space Review Packet
 - [src/docs/outputs/PHASE28I_NUMERIC_ANNOTATION_CLEARANCE_REVIEW_20261015.md](../../outputs/PHASE28I_NUMERIC_ANNOTATION_CLEARANCE_REVIEW_20261015.md): Phase28I Numerical Annotation Clearance
+- [src/docs/outputs/PHASE28I_NUMERIC_CLIPPING_PRODUCER_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_NUMERIC_CLIPPING_PRODUCER_REVIEW_PACKET_20261105.md): Phase28I D7 Numeric Clipping Producer Checkpoint
+- [src/docs/outputs/PHASE28I_NUMERIC_CLIPPING_READER_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_NUMERIC_CLIPPING_READER_REVIEW_PACKET_20261105.md): Numeric Clipping Reader Dependency
 - [src/docs/outputs/PHASE28I_ORIENTATION_RED_20261018.md](../../outputs/PHASE28I_ORIENTATION_RED_20261018.md): Phase28I - Actual Site / Facade Compass RED
+- [src/docs/outputs/PHASE28I_OUTPUT_PROOF_TYPE_RCA_20261029.md](../../outputs/PHASE28I_OUTPUT_PROOF_TYPE_RCA_20261029.md): Output Proof And Physical Cell Type RCA
 - [src/docs/outputs/PHASE28I_OWN_CIRCLE_AND_SANITARY_FIT_REVIEW_20261013.md](../../outputs/PHASE28I_OWN_CIRCLE_AND_SANITARY_FIT_REVIEW_20261013.md): Phase28I Own Circle Targets And Sanitary Paper Fit Review
 - [src/docs/outputs/PHASE28I_OWN_LANDING_CLEARANCE_REVIEW_20261012.md](../../outputs/PHASE28I_OWN_LANDING_CLEARANCE_REVIEW_20261012.md): Phase28I Own Landing Clearance Review
 - [src/docs/outputs/PHASE28I_PACKED_TRAVEL_AND_QUANTITY_REVIEW_20261012.md](../../outputs/PHASE28I_PACKED_TRAVEL_AND_QUANTITY_REVIEW_20261012.md): Phase28I Packed Travel And Actual Source Quantity Review
@@ -250,6 +298,8 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_PANEL_PRINT_REVIEW_PACKET_20261005.md](../../outputs/PHASE28I_PANEL_PRINT_REVIEW_PACKET_20261005.md): Phase 28I Panel Workbook Print Review Packet - 2026-10-05
 - [src/docs/outputs/PHASE28I_PARALLEL_CONFLICT_INDEX_REVIEW_20261016.md](../../outputs/PHASE28I_PARALLEL_CONFLICT_INDEX_REVIEW_20261016.md): Phase28I Exact Parallel Leader Conflict Index
 - [src/docs/outputs/PHASE28I_PARKING_ACCESS_RED_20261018.md](../../outputs/PHASE28I_PARKING_ACCESS_RED_20261018.md): Phase28I - Parking Depicted-Vehicle Bound And UUID Entry RED
+- [src/docs/outputs/PHASE28I_POSTDEPLOY_REPORT_GATE_RCA_20261029.md](../../outputs/PHASE28I_POSTDEPLOY_REPORT_GATE_RCA_20261029.md): Post-Deploy Report Browser Coverage RCA
+- [src/docs/outputs/PHASE28I_POST_SHARED_DOOR_FULL_REGRESSION_20261106.md](../../outputs/PHASE28I_POST_SHARED_DOOR_FULL_REGRESSION_20261106.md): Post Shared Door Full Regression Checkpoint
 - [src/docs/outputs/PHASE28I_POWER_AUTO_ZONE_REVIEW_20261010.md](../../outputs/PHASE28I_POWER_AUTO_ZONE_REVIEW_20261010.md): Phase 28I Source-Driven Power Zones Review
 - [src/docs/outputs/PHASE28I_POWER_CORRIDOR_DIAGNOSTIC_REVIEW_20261012.md](../../outputs/PHASE28I_POWER_CORRIDOR_DIAGNOSTIC_REVIEW_20261012.md): Phase 28I Power Corridor Diagnostic Review
 - [src/docs/outputs/PHASE28I_POWER_DIMENSION_SOURCE_ACCESS_REVIEW_20261012.md](../../outputs/PHASE28I_POWER_DIMENSION_SOURCE_ACCESS_REVIEW_20261012.md): Phase28I Power Dimension Source Access Review
@@ -273,11 +323,13 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_PROTECTED_INCOMING_APERTURE_REVIEW_20261025.md](../../outputs/PHASE28I_PROTECTED_INCOMING_APERTURE_REVIEW_20261025.md): Phase28I Protected Incoming Aperture Review
 - [src/docs/outputs/PHASE28I_PROTECTED_LAYOUT_REVIEW_PACKET_20261024.md](../../outputs/PHASE28I_PROTECTED_LAYOUT_REVIEW_PACKET_20261024.md): Phase28I Protected Layout Source Review Packet - 2026-10-24
 - [src/docs/outputs/PHASE28I_PROTECTED_LAYOUT_SOURCE_RCA_20261024.md](../../outputs/PHASE28I_PROTECTED_LAYOUT_SOURCE_RCA_20261024.md): Phase28I Protected Layout Source RCA - 2026-10-24
+- [src/docs/outputs/PHASE28I_PROTECTED_SOURCE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_PROTECTED_SOURCE_TYPE_RCA_20261029.md): Protected Layout Source Type RCA
 - [src/docs/outputs/PHASE28I_PROTECTED_WALL_VARIANT_RCA_20261025.md](../../outputs/PHASE28I_PROTECTED_WALL_VARIANT_RCA_20261025.md): Phase28I Protected Wall Variant Reconciliation RCA
 - [src/docs/outputs/PHASE28I_PROVEN_DOMAIN_ROUTING_REVIEW_20261014.md](../../outputs/PHASE28I_PROVEN_DOMAIN_ROUTING_REVIEW_20261014.md): Phase28I Proven-Domain Routing And Closed-Axis Index Review
 - [src/docs/outputs/PHASE28I_PUBLIC_CIRCULATION_RCA_20261024.md](../../outputs/PHASE28I_PUBLIC_CIRCULATION_RCA_20261024.md): Phase28I Public Circulation And Private Transit RCA - 2026-10-24
 - [src/docs/outputs/PHASE28I_PUBLIC_LAYOUT_SOURCE_RCA_20261024.md](../../outputs/PHASE28I_PUBLIC_LAYOUT_SOURCE_RCA_20261024.md): Phase28I Public Layout Source Repair - 2026-10-24
 - [src/docs/outputs/PHASE28I_PUMP_ROLE_RED_20261018.md](../../outputs/PHASE28I_PUMP_ROLE_RED_20261018.md): Phase28I - Main Versus Branch Pump Source-Role RED
+- [src/docs/outputs/PHASE28I_QUALITY_AUDIT_QUALIFICATION_20261029.md](../../outputs/PHASE28I_QUALITY_AUDIT_QUALIFICATION_20261029.md): Current CAD Audit Qualification
 - [src/docs/outputs/PHASE28I_RCP_C5_FONT_BOUNDARY_RCA_20261021.md](../../outputs/PHASE28I_RCP_C5_FONT_BOUNDARY_RCA_20261021.md): Phase28I RCP C5 Font And Boundary Root Cause
 - [src/docs/outputs/PHASE28I_RCP_C5_REVIEW_20261021.md](../../outputs/PHASE28I_RCP_C5_REVIEW_20261021.md): Phase28I RCP C5 Self Review - Native Face Still Open
 - [src/docs/outputs/PHASE28I_RCP_CONTROL_CONVENTION_RED_20261018.md](../../outputs/PHASE28I_RCP_CONTROL_CONVENTION_RED_20261018.md): Phase28I - Actual RCP Control Convention RED
@@ -285,23 +337,30 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_RCP_CURVE_REPAIR_REVIEW_20261021.md](../../outputs/PHASE28I_RCP_CURVE_REPAIR_REVIEW_20261021.md): Phase28I RCP Curve Repair - Self Review
 - [src/docs/outputs/PHASE28I_RCP_DENSITY_REVIEW_20261016.md](../../outputs/PHASE28I_RCP_DENSITY_REVIEW_20261016.md): Phase28I RCP Density And Linked Details Review
 - [src/docs/outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md](../../outputs/PHASE28I_RCP_DETAIL_COVERAGE_RCA_20261027.md): RCP Detail Coverage RCA
+- [src/docs/outputs/PHASE28I_RCP_HISTORICAL_FACADE_EXPECTATION_RCA_20261105.md](../../outputs/PHASE28I_RCP_HISTORICAL_FACADE_EXPECTATION_RCA_20261105.md): Phase28I RCP Historical Package And Facade Reader RCA
 - [src/docs/outputs/PHASE28I_RCP_HOST_UNDERLAY_REVIEW_20261010.md](../../outputs/PHASE28I_RCP_HOST_UNDERLAY_REVIEW_20261010.md): Phase 28I RCP Host Underlay - 2026-10-10
 - [src/docs/outputs/PHASE28I_RCP_LAYOUT_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_RCP_LAYOUT_REVIEW_PACKET_20261004.md): Phase 28I RCP Layout Review Packet
+- [src/docs/outputs/PHASE28I_RCP_MEP_TYPE_REVIEW_PACKET_20261029.md](../../outputs/PHASE28I_RCP_MEP_TYPE_REVIEW_PACKET_20261029.md): RCP And MEP Type / Reader Review Packet
 - [src/docs/outputs/PHASE28I_RCP_NATIVE_CI_RCA_20261021.md](../../outputs/PHASE28I_RCP_NATIVE_CI_RCA_20261021.md): Phase28I Native RCP CI Promotion RCA
 - [src/docs/outputs/PHASE28I_RCP_NATIVE_CI_REVIEW_20261021.md](../../outputs/PHASE28I_RCP_NATIVE_CI_REVIEW_20261021.md): Phase28I Native RCP CI Self Review
 - [src/docs/outputs/PHASE28I_RCP_RED_20261018.md](../../outputs/PHASE28I_RCP_RED_20261018.md): Phase28I - Actual RCP Controls And Numerical Ink RED
+- [src/docs/outputs/PHASE28I_RCP_ROOF_VIEW_TYPE_RCA_20261029.md](../../outputs/PHASE28I_RCP_ROOF_VIEW_TYPE_RCA_20261029.md): RCP And Roof View Type RCA
 - [src/docs/outputs/PHASE28I_RCP_TEXT_ACCOUNTING_RCA_20261021.md](../../outputs/PHASE28I_RCP_TEXT_ACCOUNTING_RCA_20261021.md): Phase28I RCP Native Text Accounting RCA
 - [src/docs/outputs/PHASE28I_RCP_TEXT_ACCOUNTING_REVIEW_20261021.md](../../outputs/PHASE28I_RCP_TEXT_ACCOUNTING_REVIEW_20261021.md): Phase28I RCP Paper Text Accounting - Self Review
 - [src/docs/outputs/PHASE28I_REAL_BROWSER_RED_20261016.md](../../outputs/PHASE28I_REAL_BROWSER_RED_20261016.md): Phase28I - Real Browser Source RED And PUMP UI Evidence
 - [src/docs/outputs/PHASE28I_REFERENCE_PARTS_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_REFERENCE_PARTS_REVIEW_PACKET_20261004.md): Phase 28I Reference Regions And Native Fixture Part Checks
+- [src/docs/outputs/PHASE28I_REMAINING_SOURCE_TRANSPORT_RCA_20261107.md](../../outputs/PHASE28I_REMAINING_SOURCE_TRANSPORT_RCA_20261107.md): Phase28I Remaining Source Transport RCA
+- [src/docs/outputs/PHASE28I_RENDERED_GATE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_RENDERED_GATE_TYPE_RCA_20261029.md): Rendered Drafting Gate Type RCA
 - [src/docs/outputs/PHASE28I_REPORT_20261016_ROOT_CAUSE_PLAN.md](../../outputs/PHASE28I_REPORT_20261016_ROOT_CAUSE_PLAN.md): Phase 28I - 2026-10-16 Report Root-Cause Amendment
 - [src/docs/outputs/PHASE28I_REPORT_RED_BASELINE_20261016.md](../../outputs/PHASE28I_REPORT_RED_BASELINE_20261016.md): Phase28I Report - Partial Genuine RED Baseline 2026-10-16
+- [src/docs/outputs/PHASE28I_REPORT_REPLAY_RCA_20261029.md](../../outputs/PHASE28I_REPORT_REPLAY_RCA_20261029.md): Recorded Report Replay Dependency RCA
 - [src/docs/outputs/PHASE28I_REPORT_SOURCE_RCA_20261016.md](../../outputs/PHASE28I_REPORT_SOURCE_RCA_20261016.md): Phase 28I - Report Source And Native Evidence RCA
 - [src/docs/outputs/PHASE28I_RETAINED_POWER_ROUTE_OPTIONS_REVIEW_20261012.md](../../outputs/PHASE28I_RETAINED_POWER_ROUTE_OPTIONS_REVIEW_20261012.md): Phase28I Retained Power Route Options Review
 - [src/docs/outputs/PHASE28I_ROOF_ADAPTER_SOURCE_PACKET_20261007.md](../../outputs/PHASE28I_ROOF_ADAPTER_SOURCE_PACKET_20261007.md): Phase 28I Roof Adapter Source Packet
 - [src/docs/outputs/PHASE28I_ROOF_HOST_RED_20261018.md](../../outputs/PHASE28I_ROOF_HOST_RED_20261018.md): Phase28I - Roof / Floor Identity Transport RED
 - [src/docs/outputs/PHASE28I_ROOF_RED_20261018.md](../../outputs/PHASE28I_ROOF_RED_20261018.md): Phase28I - Actual Roof Contributor RED And Source Controls
 - [src/docs/outputs/PHASE28I_ROOF_REVIEW_PACKET_20261002.md](../../outputs/PHASE28I_ROOF_REVIEW_PACKET_20261002.md): Phase 28I Roof Candidate Review Packet
+- [src/docs/outputs/PHASE28I_ROOF_SOURCE_ELIGIBILITY_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_ROOF_SOURCE_ELIGIBILITY_REVIEW_PACKET_20261105.md): Phase28I D6B Roof Source Eligibility Checkpoint
 - [src/docs/outputs/PHASE28I_ROOF_VIEWS_RED_20261018.md](../../outputs/PHASE28I_ROOF_VIEWS_RED_20261018.md): Phase28I - Actual Roof View Geometry And Source-Coordination RED
 - [src/docs/outputs/PHASE28I_ROOM_ACCESS_LAYOUT_REVIEW_20261012.md](../../outputs/PHASE28I_ROOM_ACCESS_LAYOUT_REVIEW_20261012.md): Phase 28I Room Access And Leader Layout Review
 - [src/docs/outputs/PHASE28I_ROOM_ANNOTATION_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_ROOM_ANNOTATION_REVIEW_PACKET_20261008.md): Phase 28I Room Annotation And Paired Scale Checkpoint
@@ -313,16 +372,20 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_SANITARY_CROP_LABEL_RCA_20261025.md](../../outputs/PHASE28I_SANITARY_CROP_LABEL_RCA_20261025.md): Phase28I Sanitary Crop Label Ownership RCA
 - [src/docs/outputs/PHASE28I_SANITARY_DOOR_SWEEP_RCA_20261026.md](../../outputs/PHASE28I_SANITARY_DOOR_SWEEP_RCA_20261026.md): Sanitary Fixture And Door Sweep RCA
 - [src/docs/outputs/PHASE28I_SANITARY_HASH_SECTION_NOTE_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_SANITARY_HASH_SECTION_NOTE_REVIEW_PACKET_20261009.md): Phase 28I Sanitary Persistence And Section Notes Review
+- [src/docs/outputs/PHASE28I_SANITARY_INSTALLATION_DISCLOSURE_RCA_20261106.md](../../outputs/PHASE28I_SANITARY_INSTALLATION_DISCLOSURE_RCA_20261106.md): Sanitary Installation Disclosure RCA
+- [src/docs/outputs/PHASE28I_SANITARY_INSTALLATION_DISCLOSURE_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_SANITARY_INSTALLATION_DISCLOSURE_REVIEW_PACKET_20261106.md): Sanitary Installation Disclosure Review Packet
 - [src/docs/outputs/PHASE28I_SANITARY_JOINT_LEADER_REVIEW_20261015.md](../../outputs/PHASE28I_SANITARY_JOINT_LEADER_REVIEW_20261015.md): Phase28I Sanitary Joint Leader Review
 - [src/docs/outputs/PHASE28I_SANITARY_LANDING_RCA_20261025.md](../../outputs/PHASE28I_SANITARY_LANDING_RCA_20261025.md): Phase28I Sanitary Leader Landing RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_SANITARY_LANDING_REVIEW_PACKET_20261025.md](../../outputs/PHASE28I_SANITARY_LANDING_REVIEW_PACKET_20261025.md): Phase28I Sanitary Landing Review Packet
 - [src/docs/outputs/PHASE28I_SANITARY_ORDER_REVIEW_20261016.md](../../outputs/PHASE28I_SANITARY_ORDER_REVIEW_20261016.md): Phase28I Sanitary Order Regression Review
+- [src/docs/outputs/PHASE28I_SANITARY_RAIL_TYPE_RCA_20261029.md](../../outputs/PHASE28I_SANITARY_RAIL_TYPE_RCA_20261029.md): Sanitary Rail Placement Type RCA
 - [src/docs/outputs/PHASE28I_SANITARY_RED_20261017.md](../../outputs/PHASE28I_SANITARY_RED_20261017.md): Phase28I - Actual Sanitary CAD RED Baseline
 - [src/docs/outputs/PHASE28I_SANITARY_REPORT_INK_RCA_20261025.md](../../outputs/PHASE28I_SANITARY_REPORT_INK_RCA_20261025.md): Phase28I Sanitary Report Ink RCA
 - [src/docs/outputs/PHASE28I_SANITARY_SCHEDULE_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_SANITARY_SCHEDULE_REVIEW_PACKET_20261007.md): Phase 28I Sanitary Schedule Readability And Native Ink
 - [src/docs/outputs/PHASE28I_SANITARY_VISIBILITY_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_SANITARY_VISIBILITY_REVIEW_PACKET_20261007.md): Phase 28I Sanitary Native-Part Visibility Review
 - [src/docs/outputs/PHASE28I_SANITARY_XYZ_SOURCE_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_SANITARY_XYZ_SOURCE_REVIEW_PACKET_20261008.md): Phase 28I Sanitary XYZ Source Preservation And Native Readback
 - [src/docs/outputs/PHASE28I_SCALE_AUDIT_VIEWPORT_RCA_20261022.md](../../outputs/PHASE28I_SCALE_AUDIT_VIEWPORT_RCA_20261022.md): Phase28I SCALE-AUD-1 Viewport Audit RCA - 2026-10-22
+- [src/docs/outputs/PHASE28I_SECTION_ELEVATION_TYPE_RCA_20261029.md](../../outputs/PHASE28I_SECTION_ELEVATION_TYPE_RCA_20261029.md): Section And Elevation Contributor Type RCA
 - [src/docs/outputs/PHASE28I_SECTION_POCHE_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_SECTION_POCHE_REVIEW_PACKET_20261007.md): Phase 28I Section Cut Poche Review Packet
 - [src/docs/outputs/PHASE28I_SECTION_ROOF_TRUTH_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_SECTION_ROOF_TRUTH_REVIEW_PACKET_20261007.md): Phase 28I Section Roof Truth Review Packet
 - [src/docs/outputs/PHASE28I_SELF_LANDING_AND_DXF_ORACLE_REVIEW_20261011.md](../../outputs/PHASE28I_SELF_LANDING_AND_DXF_ORACLE_REVIEW_20261011.md): Phase 28I Self-Landing And Serialized DXF Oracle Review
@@ -334,9 +397,11 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_SITE_PUMP_BASELINE_20261016.md](../../outputs/PHASE28I_SITE_PUMP_BASELINE_20261016.md): Phase28I - Site Source And NEW PUMP PDF Baseline
 - [src/docs/outputs/PHASE28I_SLD_PDF_RED_20261018.md](../../outputs/PHASE28I_SLD_PDF_RED_20261018.md): Phase28I - Actual SLD PDF Source, Text And Bus-Port RED
 - [src/docs/outputs/PHASE28I_SNAPSHOT_WALL_LINEAGE_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_SNAPSHOT_WALL_LINEAGE_REVIEW_PACKET_20261009.md): Phase 28I Snapshot Wall Lineage Review Packet
+- [src/docs/outputs/PHASE28I_SOLAR_ROOF_REVIEW_PACKET_20261104.md](../../outputs/PHASE28I_SOLAR_ROOF_REVIEW_PACKET_20261104.md): Solar Roof Vocabulary Review Packet
 - [src/docs/outputs/PHASE28I_SOLAR_SLD_RED_20261018.md](../../outputs/PHASE28I_SOLAR_SLD_RED_20261018.md): Phase28I - Actual Solar SLD Source-Warning RED
 - [src/docs/outputs/PHASE28I_SOURCE_ADMISSION_AND_GLYPH_FIT_REVIEW_20261012.md](../../outputs/PHASE28I_SOURCE_ADMISSION_AND_GLYPH_FIT_REVIEW_20261012.md): Phase28I Source Admission And Glyph Fit Review
 - [src/docs/outputs/PHASE28I_SOURCE_FOOTPRINT_MODEL_20261019.md](../../outputs/PHASE28I_SOURCE_FOOTPRINT_MODEL_20261019.md): Phase28I Source-Owned Ground Coverage And X3 Footprint Topology
+- [src/docs/outputs/PHASE28I_SOURCE_GEOMETRY_TYPE_RCA_20261029.md](../../outputs/PHASE28I_SOURCE_GEOMETRY_TYPE_RCA_20261029.md): Source Geometry Type And Missing Served-Level RCA
 - [src/docs/outputs/PHASE28I_SOURCE_OUTLINE_ROUTING_RCA_20261025.md](../../outputs/PHASE28I_SOURCE_OUTLINE_ROUTING_RCA_20261025.md): Phase28I Source Outline Routing RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_STAIR_APPROACH_LAYOUT_RCA_20261024.md](../../outputs/PHASE28I_STAIR_APPROACH_LAYOUT_RCA_20261024.md): Phase28I Stair Approach Layout RCA - 2026-10-24
 - [src/docs/outputs/PHASE28I_STAIR_APPROACH_RED_20261018.md](../../outputs/PHASE28I_STAIR_APPROACH_RED_20261018.md): Phase28I - Sourced Public Stair Approach RED
@@ -350,10 +415,16 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_STAIR_SKETCH_RECONCILIATION_RCA_20261024.md](../../outputs/PHASE28I_STAIR_SKETCH_RECONCILIATION_RCA_20261024.md): Phase28I Stair Sketch And Source Reconciliation RCA - 2026-10-24
 - [src/docs/outputs/PHASE28I_STAIR_SKETCH_REVIEW_PACKET_20261024.md](../../outputs/PHASE28I_STAIR_SKETCH_REVIEW_PACKET_20261024.md): Phase28I Stair Sketch Source Review Packet - 2026-10-24
 - [src/docs/outputs/PHASE28I_STAIR_SOURCE_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_STAIR_SOURCE_REVIEW_PACKET_20261008.md): Phase 28I Stair Source And Canonical Source-Map Review
+- [src/docs/outputs/PHASE28I_STAIR_SOURCE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_STAIR_SOURCE_TYPE_RCA_20261029.md): Stair Surface Source Type RCA
 - [src/docs/outputs/PHASE28I_STAIR_SURFACE_SOURCE_REVIEW_PACKET_20261008.md](../../outputs/PHASE28I_STAIR_SURFACE_SOURCE_REVIEW_PACKET_20261008.md): Phase 28I Stair Surfaces, Reservations And Atomic Spec Revision
+- [src/docs/outputs/PHASE28I_STAIR_VISIBLE_DOMAIN_REVIEW_PACKET_20261104.md](../../outputs/PHASE28I_STAIR_VISIBLE_DOMAIN_REVIEW_PACKET_20261104.md): Stair Visible Domain And Final-Scale Heads
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md): Phase28I Stair Visual Frame RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md): Phase28I Shared Stair Visual Frame Review Packet
 - [src/docs/outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md](../../outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md): Phase28I Static Power Failure Feedback
+- [src/docs/outputs/PHASE28I_TYPE_CLOSURE_REVIEW_PACKET_20261029.md](../../outputs/PHASE28I_TYPE_CLOSURE_REVIEW_PACKET_20261029.md): Full Backend Type Closure And CAD Regression Packet
+- [src/docs/outputs/PHASE28I_UNFRAMED_EXECUTION_CHECKPOINT_20261106.md](../../outputs/PHASE28I_UNFRAMED_EXECUTION_CHECKPOINT_20261106.md): Unframed Passage Current Execution
+- [src/docs/outputs/PHASE28I_UNFRAMED_PASSAGE_APPLICABILITY_RCA_20261105.md](../../outputs/PHASE28I_UNFRAMED_PASSAGE_APPLICABILITY_RCA_20261105.md): Phase28I Unframed Stair Passage Assembly Applicability
+- [src/docs/outputs/PHASE28I_UNFRAMED_PASSAGE_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_UNFRAMED_PASSAGE_REVIEW_PACKET_20261106.md): Unframed Stair Passage Review Packet
 - [src/docs/outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md](../../outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md): Phase28I Validation Snapshot Review
 - [src/docs/outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md](../../outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md): Phase28I Variation And Native Workbook Coverage Review
 - [src/docs/outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md](../../outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md): Phase28I - Web PDF Preview And Download Incident
@@ -361,7 +432,10 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_WET_DETAIL_SOURCE_CROP_REVIEW_20261011.md](../../outputs/PHASE28I_WET_DETAIL_SOURCE_CROP_REVIEW_20261011.md): Phase 28I Wet Detail Source Crop Review
 - [src/docs/outputs/PHASE28I_WET_DETAIL_WALL_CONTEXT_REVIEW_20261011.md](../../outputs/PHASE28I_WET_DETAIL_WALL_CONTEXT_REVIEW_20261011.md): Phase 28I Wet Detail Wall Context And Numeric Review
 - [src/docs/outputs/PHASE28I_WET_DIMENSION_CROP_RCA_20261026.md](../../outputs/PHASE28I_WET_DIMENSION_CROP_RCA_20261026.md): Actual P701 Dimension Crop RCA
+- [src/docs/outputs/PHASE28I_WET_FINAL_INK_REVIEW_PACKET_20261107.md](../../outputs/PHASE28I_WET_FINAL_INK_REVIEW_PACKET_20261107.md): Wet Final Ink Local Review Packet
 - [src/docs/outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md](../../outputs/PHASE28I_WET_ROOM_DIMENSION_RCA_20261025.md): Wet-Room Detail Dimensions RCA
+- [src/docs/outputs/PHASE28I_WET_SHARED_DOOR_CONTEXT_RCA_20261106.md](../../outputs/PHASE28I_WET_SHARED_DOOR_CONTEXT_RCA_20261106.md): Wet-Room Shared Door Context RCA
+- [src/docs/outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md): Wet Shared Door Repair Review Packet
 - [src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md): Phase28I CAD Calculation Wire-Minimum Review
 - [src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md](../../outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md): Repository Sync And IngeTrazo 2D Reference
 - [src/docs/outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md](../../outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md): Canonical CAD Font Foundation Review Packet

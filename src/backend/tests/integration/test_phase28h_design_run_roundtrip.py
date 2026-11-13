@@ -2317,6 +2317,17 @@ async def test_phase28i_report_actual_sld_pdf_readability_and_ports(
             "values": values, "cap_metrics": metrics, "bus_contacts": contacts, "failures": failures,
             "calculated_electrical": calculations["electrical"]}, indent=2, default=str), encoding="utf-8")
         assert failures == {"text": [], "bus": []}, f"R16-E601-3/R16-X-1: actual API SLD text/printed bus-port defects: {failures}"
+        from tests.helpers.report_sld_pdf import verify_downloaded_cad_sld_parity
+
+        cad = await _generate_export(client, headers, run["id"], "FLR-PLAN-DXF")
+        (tmp_path / "same-run-cad.zip").write_bytes(cad["content"])
+        parity = verify_downloaded_cad_sld_parity(cad["content"], topology)
+        assert {key: parity["lineage"][key] for key in ("project_id", "spec_id", "design_run_id")} == {
+            "project_id": project["id"], "spec_id": spec["id"], "design_run_id": run["id"]}
+        assert parity["lineage"]["export_id"] == cad["export_id"] != downloaded["export_id"]
+        (tmp_path / "same-run-cad-pdf-parity.json").write_text(json.dumps({
+            **parity, "cad_sha256": cad["sha256"], "pdf_sha256": downloaded["sha256"],
+            "pdf_export_id": downloaded["export_id"], "pdf_values": values}, indent=2), encoding="utf-8")
     finally:
         document.close()
 

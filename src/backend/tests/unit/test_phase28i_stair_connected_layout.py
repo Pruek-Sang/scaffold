@@ -72,6 +72,36 @@ def test_joint_layout_is_deterministic_not_uuid_or_attempt_dependent():
     assert first == second
 
 
+def test_direct_coupled_solver_preserves_actual_selected_program_and_landing_contact():
+    from app.services.calculators.stair_room_layout import place_stair_connected_floors
+
+    selected, plans = select_program()
+    before = deepcopy((selected.layouts, plans))
+    arguments = dict(bounds=(8.85, 18.85), variant="area_rows", world_origin_m=(0., 0.),
+                     movable=True, allow_reversal=True)
+    actual = place_stair_connected_floors(selected.layouts, plans, **arguments)
+    assert actual == place_stair_connected_floors(selected.layouts, plans, **arguments)
+    assert (selected.layouts, plans) == before
+    layouts, (ox, oy), rotation = actual
+    assert len(layouts) == len(selected.layouts) == 2
+    sources = _plan_brief_stairs({}, 2, 3., default_rotation_deg=rotation)
+    for floor, original in zip(layouts, selected.layouts, strict=True):
+        assert {row.room_id: (row.width, row.length, row.area_m2) for row in floor.rooms} == {
+            row.room_id: (row.width, row.length, row.area_m2) for row in original.rooms}
+        public = {str(row.room_id): box(row.x*1000, row.y*1000,
+                  (row.x+row.width)*1000, (row.y+row.length)*1000)
+                  for row in floor.rooms if row.room_type not in PRIVATE_TRANSIT_TYPES}
+        contacts = []
+        for plan in sources:
+            geometry = plan["geometry"]
+            for landing in geometry["landings"]:
+                if landing["role"] == "floor_access" and landing["level_mm"] == (floor.floor_number-1)*3000:
+                    polygon = Polygon([(x+ox*1000, y+oy*1000) for x, y, _z in landing["vertices_mm"]])
+                    contacts.append(measure_landing_contact(polygon, public, geometry["profile"]["clear_width_mm"]))
+        assert len(contacts) == 1
+        assert all(row["has_necessary_surface_contact"] for row in contacts)
+
+
 @pytest.mark.parametrize("selection", [{}, {"origin_x_mm": 5000}, {"rotation_deg": 0},
     {"profile": {"clear_width_mm": 1200}}, {"value": {}}, {"value": {"origin_y_mm": 6000}}])
 def test_structured_explicit_stair_selection_cannot_be_treated_as_a_missing_scalar(selection):

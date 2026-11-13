@@ -39,8 +39,10 @@ TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
-MAX_DIAGRAM_CIRCUITS_PER_PAGE = 12
+MAX_DIAGRAM_CIRCUITS_PER_PAGE = 6
 MAX_SCHEDULE_CIRCUITS_PER_PAGE = 18
+SLD_TEXT_SIZE_PT = 10.2
+SLD_TEXT_LEADING = 4.8 * mm
 
 
 class SLDGenerator(BaseGenerator):
@@ -73,12 +75,30 @@ class SLDGenerator(BaseGenerator):
             topology.circuits[index : index + MAX_DIAGRAM_CIRCUITS_PER_PAGE]
             for index in range(0, len(topology.circuits), MAX_DIAGRAM_CIRCUITS_PER_PAGE)
         ]
-        schedule_chunks = [
-            topology.circuits[index : index + MAX_SCHEDULE_CIRCUITS_PER_PAGE]
-            for index in range(
-                0, len(topology.circuits), MAX_SCHEDULE_CIRCUITS_PER_PAGE
+        schedule_chunks: list[list[ElectricalCircuitModel]] = []
+        current: list[ElectricalCircuitModel] = []
+        warning_lines = self._solar_warning_lines(c, topology, w - 52 * mm)
+        schedule_height = h - 140 * mm - len(warning_lines) * SLD_TEXT_LEADING
+        remaining_height = schedule_height
+        for circuit in topology.circuits:
+            row_height = self._row_height(
+                c, self._schedule_values(circuit), self._schedule_widths()
             )
-        ]
+            if current and (
+                row_height > remaining_height
+                or len(current) >= MAX_SCHEDULE_CIRCUITS_PER_PAGE
+            ):
+                schedule_chunks.append(current)
+                current = []
+                remaining_height = schedule_height
+            if row_height > remaining_height:
+                raise ValueError(
+                    f"SLD schedule row exceeds paper capacity: {circuit.circuit_id}"
+                )
+            current.append(circuit)
+            remaining_height -= row_height
+        if current:
+            schedule_chunks.append(current)
         for page_index, circuits in enumerate(diagram_chunks, start=1):
             if page_index > 1:
                 c.showPage()
@@ -214,7 +234,7 @@ class SLDGenerator(BaseGenerator):
 
         graph_box = (margin + 12 * mm, margin + 46 * mm, w * 0.64, h - 96 * mm)
         legend_box = (w - margin - 78 * mm, h - 142 * mm, 68 * mm, 88 * mm)
-        notes_box = (w - margin - 78 * mm, margin + 46 * mm, 68 * mm, 70 * mm)
+        notes_box = (w - margin - 78 * mm, margin + 46 * mm, 68 * mm, 76 * mm)
         self._draw_topology_graph(c, topology, graph_box)
         self._draw_symbol_legend(c, legend_box)
         self._draw_grounding_notes(c, topology, notes_box)
@@ -245,6 +265,21 @@ class SLDGenerator(BaseGenerator):
                     position[1] + port.y * y_scale,
                 )
 
+        branch_port = port_points[("PANEL-BUS", "branch")]
+        branch_xs = [
+            port_points[(edge.to_device_id, edge.to_port)][0]
+            for edge in topology.connections
+            if edge.from_device_id == "PANEL-BUS"
+            and edge.to_device_id.startswith("BREAKER-")
+        ]
+        if branch_xs:
+            # Branch starts must touch real, contiguous distribution-bus ink.
+            self._draw_connection(
+                c,
+                (min(branch_port[0], *branch_xs), branch_port[1]),
+                (max(branch_port[0], *branch_xs), branch_port[1]),
+                dashed=False,
+            )
         for connection in topology.connections:
             start = port_points[(connection.from_device_id, connection.from_port)]
             end = port_points[(connection.to_device_id, connection.to_port)]
@@ -308,11 +343,11 @@ class SLDGenerator(BaseGenerator):
         if "PHASE-INDICATOR" in inventory_ids:
             positions["PHASE-INDICATOR"] = (x + bw * 0.78, panel_y + 8 * mm)
             scales["PHASE-INDICATOR"] = (4 * mm, 4 * mm)
-        positions["NEUTRAL-BUS"] = (x + bw * 0.78, panel_y - 4 * mm)
+        positions["NEUTRAL-BUS"] = (x + bw * 0.78, panel_y + 38 * mm)
         scales["NEUTRAL-BUS"] = (8 * mm, 3 * mm)
-        positions["GROUND-BUS"] = (x + bw * 0.88, panel_y - 4 * mm)
+        positions["GROUND-BUS"] = (x + bw * 0.88, panel_y + 38 * mm)
         scales["GROUND-BUS"] = (8 * mm, 3 * mm)
-        positions["EARTH"] = (x + bw * 0.88, panel_y - 18 * mm)
+        positions["EARTH"] = (x + bw * 0.88, panel_y + 20 * mm)
         scales["EARTH"] = (4 * mm, 4 * mm)
 
         circuits_per_row = min(12, max(1, len(topology.circuits)))
@@ -396,7 +431,7 @@ class SLDGenerator(BaseGenerator):
         x, y = position
         x_scale, y_scale = scale
         c.setFillColor(TEXT_COLOR)
-        c.setFont(get_pdf_font_name(bold=True), 4.8)
+        c.setFont(get_pdf_font_name(bold=True), SLD_TEXT_SIZE_PT)
         if device.semantic_type in {"branch_breaker", "rcd", "load_terminal"}:
             if device.semantic_type == "branch_breaker":
                 circuit_id = str(device.attributes.get("circuit_id") or "")
@@ -405,12 +440,12 @@ class SLDGenerator(BaseGenerator):
                 c.drawString(
                     x + x_scale + 0.7 * mm,
                     y + 0.5 * mm,
-                    f"{circuit_id} {breaker} {breaker_a:g}A"[:28]
+                    f"{circuit_id} {breaker} {breaker_a:g}A"
                     if isinstance(breaker_a, (int, float))
-                    else device.label[:28],
+                    else device.label,
                 )
             elif device.semantic_type == "rcd":
-                c.drawString(x + x_scale + 0.7 * mm, y, device.label[:24])
+                c.drawString(x + x_scale + 0.7 * mm, y, device.label)
             else:
                 attributes = device.attributes
                 data_label = (
@@ -423,21 +458,29 @@ class SLDGenerator(BaseGenerator):
                 c.saveState()
                 c.translate(x + 1.2 * mm, y - y_scale - 1.5 * mm)
                 c.rotate(-90)
-                c.drawString(0, 0, data_label[:72])
+                for index, line in enumerate(
+                    self._wrap_text(c, data_label, 55 * mm, bold=True)
+                ):
+                    c.drawString(0, -index * SLD_TEXT_LEADING, line)
                 c.restoreState()
         elif device.device_id.startswith("PV-"):
             c.saveState()
             c.translate(x + 1.0 * mm, y - y_scale - 1.5 * mm)
             c.rotate(-90)
-            c.drawString(0, 0, device.label[:44])
+            for index, line in enumerate(
+                self._wrap_text(c, device.label, 66 * mm, bold=True)
+            ):
+                c.drawString(0, -index * SLD_TEXT_LEADING, line)
             c.restoreState()
         elif device.semantic_type == "main_breaker":
             title, separator, warning = device.label.partition(" (")
             c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, title)
             if separator:
-                c.drawString(x + x_scale + 1.5 * mm, y - 4.0 * mm, warning.rstrip(")"))
+                c.drawString(x + x_scale + 1.5 * mm, y - 6.3 * mm, warning.rstrip(")"))
+        elif device.semantic_type == "panel_bus":
+            c.drawString(x + x_scale + 1.5 * mm, y - 6.0 * mm, device.label)
         else:
-            c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, device.label[:52])
+            c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, device.label)
 
     def _draw_branch(
         self,
@@ -804,10 +847,52 @@ class SLDGenerator(BaseGenerator):
             "VD %",
             "RCD",
         ]
-        widths = [
+        widths = self._schedule_widths()
+        x = 22 * mm
+        y = h - 46 * mm
+        header_height = self._row_height(c, headers, widths, header=True)
+        self._draw_row(c, x, y, headers, widths, header=True)
+        for circuit in topology.circuits:
+            values = self._schedule_values(circuit)
+            row_height = self._row_height(c, values, widths)
+            y -= row_height
+            self._draw_row(c, x, y, values, widths)
+
+        # Header extends upward; body rows grow downward by their measured height.
+        warning_lines = self._solar_warning_lines(c, topology, w - 52 * mm)
+        body_bottom = 90 * mm + len(warning_lines) * SLD_TEXT_LEADING
+        if y < body_bottom or y + header_height > h - 28 * mm:
+            raise ValueError("SLD schedule overlaps its summary or heading")
+        if warning_lines:
+            c.setFillColor(TEXT_COLOR)
+            c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
+            for index, line in enumerate(warning_lines):
+                c.drawString(
+                    26 * mm, body_bottom - 4 * mm - index * SLD_TEXT_LEADING, line
+                )
+        summary_y = 48 * mm
+        summary_h = 38 * mm
+        summary_w = w - 44 * mm
+        self._draw_schedule_summary(
+            c,
+            topology,
+            (22 * mm, summary_y, summary_w, summary_h),
+        )
+        self._draw_title_block(
+            c,
+            w,
+            h,
+            input_data,
+            topology,
+            sheet_index=sheet_index,
+        )
+
+    @staticmethod
+    def _schedule_widths() -> list[float]:
+        return [
             13 * mm,
             43 * mm,
-            20 * mm,
+            27 * mm,
             10 * mm,
             8 * mm,
             19 * mm,
@@ -821,65 +906,43 @@ class SLDGenerator(BaseGenerator):
             27 * mm,
             13 * mm,
             13 * mm,
-            20 * mm,
+            26 * mm,
         ]
-        x = 22 * mm
-        y = h - 46 * mm
-        self._draw_row(c, x, y, headers, widths, header=True)
-        y -= 8 * mm
-        for circuit in topology.circuits:
-            values = [
-                circuit.circuit_id,
-                circuit.description,
-                circuit.load_type,
-                circuit.phase,
-                f"{circuit.poles}",
-                f"{circuit.load_va:g}",
-                f"{circuit.demand_load_va:g}",
-                f"{circuit.current_a:.2f}",
-                f"{circuit.breaker_type} {circuit.breaker_a:g}A",
-                f"{circuit.ic_ka:g}",
-                circuit.wire_label,
-                f"{circuit.conductor_count}",
-                f"{circuit.ground_wire_mm2:g}",
-                circuit.conduit_label,
-                f"{circuit.route_length_m:g}"
-                if circuit.route_length_m is not None
-                else "N/A",
-                f"{circuit.voltage_drop_pct:.2f}"
-                if circuit.voltage_drop_pct is not None
-                else "N/A",
-                circuit.rcd_type if circuit.requires_rcd else "NONE",
-            ]
-            self._draw_row(c, x, y, values, widths)
-            y -= 8 * mm
 
-        summary_y = 48 * mm
-        summary_h = 38 * mm
-        summary_w = (w - 50 * mm) * 0.58
-        self._draw_schedule_summary(
-            c,
-            topology,
-            (22 * mm, summary_y, summary_w, summary_h),
-        )
-        self._draw_grounding_notes(
-            c,
-            topology,
-            (
-                28 * mm + summary_w,
-                summary_y,
-                w - (50 * mm + summary_w),
-                summary_h,
-            ),
-        )
-        self._draw_title_block(
-            c,
-            w,
-            h,
-            input_data,
-            topology,
-            sheet_index=sheet_index,
-        )
+    def _solar_warning_lines(
+        self, c: pdf_canvas.Canvas, topology: ElectricalTopologyModel, width: float
+    ) -> list[str]:
+        return [
+            line
+            for message in topology.solar_limitation_messages
+            for line in self._wrap_text(c, message, width)
+        ]
+
+    @staticmethod
+    def _schedule_values(circuit: ElectricalCircuitModel) -> list[str]:
+        return [
+            circuit.circuit_id,
+            circuit.description,
+            circuit.load_type,
+            circuit.phase,
+            f"{circuit.poles}",
+            f"{circuit.load_va:g}",
+            f"{circuit.demand_load_va:g}",
+            f"{circuit.current_a:.2f}",
+            f"{circuit.breaker_type} {circuit.breaker_a:g}A",
+            f"{circuit.ic_ka:g}",
+            circuit.wire_label,
+            f"{circuit.conductor_count}",
+            f"{circuit.ground_wire_mm2:g}",
+            circuit.conduit_label,
+            f"{circuit.route_length_m:g}"
+            if circuit.route_length_m is not None
+            else "N/A",
+            f"{circuit.voltage_drop_pct:.2f}"
+            if circuit.voltage_drop_pct is not None
+            else "N/A",
+            circuit.rcd_type if circuit.requires_rcd else "NONE",
+        ]
 
     def _draw_schedule_summary(
         self,
@@ -924,7 +987,7 @@ class SLDGenerator(BaseGenerator):
         *,
         header: bool = False,
     ) -> None:
-        row_h = 8 * mm
+        row_h = self._row_height(c, values, widths, header=header)
         xx = x
         c.setStrokeColor(TEXT_SOFT)
         c.setLineWidth(0.65)
@@ -934,17 +997,47 @@ class SLDGenerator(BaseGenerator):
         c.setFillColor(TEXT_COLOR)
         for value, width in zip(values, widths, strict=False):
             c.rect(xx, y, width, row_h, fill=0)
-            text = str(value)
-            font_size = 5.2 if header else 4.8
-            available_width = max(width - 2.2 * mm, 1 * mm)
-            while (
-                font_size > 3.4
-                and c.stringWidth(text, font_name, font_size) > available_width
-            ):
-                font_size -= 0.2
-            c.setFont(font_name, font_size)
-            c.drawString(xx + 1.1 * mm, y + 2.5 * mm, text)
+            lines = self._wrap_text(c, str(value), width - 2.2 * mm, bold=header)
+            c.setFont(font_name, SLD_TEXT_SIZE_PT)
+            for index, line in enumerate(lines):
+                c.drawString(
+                    xx + 1.1 * mm, y + row_h - 4 * mm - index * SLD_TEXT_LEADING, line
+                )
             xx += width
+
+    @staticmethod
+    def _wrap_text(
+        c: pdf_canvas.Canvas, text: str, width: float, *, bold: bool = False
+    ) -> list[str]:
+        font = get_pdf_font_name(bold=bold)
+        lines: list[str] = []
+        current = ""
+        for word in text.split():
+            if c.stringWidth(word, font, SLD_TEXT_SIZE_PT) > width:
+                raise ValueError(
+                    f"SLD word does not fit readable paper width: {word!r}"
+                )
+            candidate = f"{current} {word}" if current else word
+            if current and c.stringWidth(candidate, font, SLD_TEXT_SIZE_PT) > width:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        return [*lines, current] if current else lines or [""]
+
+    def _row_height(
+        self,
+        c: pdf_canvas.Canvas,
+        values: list[str],
+        widths: list[float],
+        *,
+        header: bool = False,
+    ) -> float:
+        count = max(
+            len(self._wrap_text(c, str(value), width - 2.2 * mm, bold=header))
+            for value, width in zip(values, widths, strict=True)
+        )
+        return float(max(8 * mm, (count - 1) * SLD_TEXT_LEADING + 8 * mm))
 
     def _draw_arrow(
         self, c: pdf_canvas.Canvas, x1: float, y1: float, x2: float, y2: float

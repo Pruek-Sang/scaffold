@@ -3,14 +3,17 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict
+import hashlib
 import io
 import json
 import math
+import zipfile
 from pathlib import Path
 from typing import Any
 
 from fontTools.ttLib import TTFont
 import pymupdf
+import ezdxf
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
@@ -18,9 +21,68 @@ from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_models import ElectricalTopologyModel, build_electrical_models
 from app.services.generators.electrical_symbol_registry import get_electrical_symbol
 from app.services.generators.sld_generator import SLDGenerator
+from app.services.generators.cad_rendered_drafting_gate import _sld_geometry_metrics
+from app.services.generators.electrical_model_proof import check_rendered_panel_source
+from app.services.generators.cad_font_readback import verify_cad_font_package
 
 
 MM_PER_POINT = 25.4 / 72
+
+
+def verify_downloaded_cad_sld_parity(content: bytes, topology: ElectricalTopologyModel) -> dict[str, Any]:
+    """Read real CAD ink/cells/ports as well as its hash-protected source graph."""
+    font = verify_cad_font_package(content)
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        contract = json.loads(archive.read("proofs/cad_package_contract.json"))
+        raw_topology = archive.read(manifest["electrical_topology"]["proof"])
+        raw_panel = archive.read(manifest["panel_schedule"]["proof"])
+        assert hashlib.sha256(raw_topology).hexdigest() == manifest["electrical_topology"]["sha256"]
+        assert hashlib.sha256(raw_panel).hexdigest() == manifest["panel_schedule"]["sha256"]
+        assert json.loads(raw_topology) == topology.to_payload(), "SLD_CAD_PDF_SOURCE_GRAPH_DIFFERS"
+        panel = json.loads(raw_panel)
+        assert panel["circuits"] == [asdict(circuit) for circuit in topology.circuits]
+        electrical = next(row for row in contract["files"] if row["discipline"] == "electrical")
+        document = ezdxf.read(io.StringIO(archive.read(electrical["file_name"]).decode("utf-8-sig")))
+    def data(entity) -> dict[str, str]:
+        if not entity.has_xdata("SCAFFOLD"):
+            return {}
+        return dict(str(tag.value).split("=", 1) for tag in entity.get_xdata("SCAFFOLD")
+                    if tag.code == 1000 and "=" in str(tag.value))
+    sld_sheets = [sheet for sheet in electrical["sheets"] if sheet["model_kind"] == "electrical_single_line_diagram"]
+    assert len(sld_sheets) == 1
+    sheet = sld_sheets[0]
+    entities = [entity for entity in document.modelspace() if data(entity).get("cad_sheet_id") == sheet["sheet_id"]]
+    symbols = [entity for entity in entities if entity.dxftype() == "INSERT" and data(entity).get("topology_device_id")]
+    assert Counter(data(entity)["topology_device_id"] for entity in symbols) == Counter({device.device_id: 1 for device in topology.devices})
+    expected_types = {device.device_id: device.semantic_type for device in topology.devices}
+    assert all(data(entity)["semantic_type"] == expected_types[data(entity)["topology_device_id"]] for entity in symbols)
+    connections = [data(entity) for entity in entities if data(entity).get("connection_id")]
+    assert Counter(row["connection_id"] for row in connections) == Counter({edge.connection_id: 1 for edge in topology.connections})
+    expected_edges = {edge.connection_id: edge for edge in topology.connections}
+    for row in connections:
+        edge = expected_edges[row["connection_id"]]
+        for field in ("from_device_id", "from_port", "to_device_id", "to_port", "line_style"):
+            assert row[field] == getattr(edge, field), (edge.connection_id, field)
+    checks = _sld_geometry_metrics(document, entities, sheet)
+    assert checks["sld_symbol_count"] == len(topology.devices)
+    assert checks["sld_connection_count"] == len(topology.connections)
+    for field in ("sld_missing_label_count", "sld_empty_symbol_definition_count",
+                  "sld_invalid_symbol_recipe_count", "sld_disconnected_connection_count"):
+        assert checks[field] == 0, (field, checks)
+    cell_errors = check_rendered_panel_source(document, panel)
+    assert cell_errors == [], cell_errors
+    text = " ".join(entity.plain_text() for entity in document.modelspace().query("TEXT MTEXT"))
+    def normalize(value: str) -> str:
+        return "".join(character for character in value.casefold() if character.isalnum())
+    for message in topology.solar_limitation_messages:
+        assert normalize(message) in normalize(text), ("SLD_CAD_PDF_LIMITATION_MISSING", message)
+    return {"scope": "ACTUAL_DOWNLOADED_CAD_E601_AND_E602_NOT_NATIVE_OR_CLOUD",
+            "lineage": {key: manifest[key] for key in ("project_id", "spec_id", "design_run_id", "export_id")},
+            "model_hash": topology.to_payload()["model_hash"], "circuit_count": len(topology.circuits),
+            "font": font,
+            "port_checks": checks, "visible_panel_cell_errors": cell_errors,
+            "source_limitation_messages": topology.solar_limitation_messages}
 
 
 async def render_actual_sld(source: GeneratorInput, directory: Path, *, pdf_bytes: bytes | None = None):

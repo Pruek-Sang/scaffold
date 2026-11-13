@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex
+
+from typing_extensions import Buffer
 from app.services.generators.panel_workbook_registry import read_panel_registry
 
 
@@ -268,14 +270,14 @@ def check_workbook_panel_source(workbook: Any, model: dict[str, Any]) -> list[st
             errors.append("Panel support phase columns differ from source service")
         for row, circuit in enumerate(model["circuits"], 4):
             active = [phase for phase, va in circuit["phase_columns"].items() if va > 0]
-            for column, phase in enumerate(phases, 13):
-                expected = circuit["demand_load_va"] / len(active) if phase in active else 0.0
-                value = room.cell(row, column).value
-                if not isinstance(value, (int, float)) or abs(value - expected) > 0.005:
+            for support_column, phase in enumerate(phases, 13):
+                expected_allocation = circuit["demand_load_va"] / len(active) if phase in active else 0.0
+                value = room.cell(row, support_column).value
+                if not isinstance(value, (int, float)) or abs(value - expected_allocation) > 0.005:
                     errors.append(f"Panel support phase allocation differs: {circuit['circuit_id']}/{phase}")
-            for column, field in ((1, "circuit_id"), (4, "description"), (5, "load_va"), (7, "demand_load_va"),
+            for source_column, field in ((1, "circuit_id"), (4, "description"), (5, "load_va"), (7, "demand_load_va"),
                                   (8, "phase"), (9, "current_a"), (10, "breaker_a"), (11, "wire_size_mm2"), (12, "conduit_size_mm")):
-                if room.cell(row, column).value != circuit[field]:
+                if room.cell(row, source_column).value != circuit[field]:
                     errors.append(f"Panel workbook calculation source differs: {circuit['circuit_id']}/{field}")
     except (KeyError, TypeError):
         errors.append("Panel workbook calculation source is missing")
@@ -293,6 +295,8 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
     def numeric(circuit_id: str, field: str, expected: object) -> None:
         values = [text for _, text in cells.get((circuit_id, field), [])]
         try:
+            if not isinstance(expected, (str, Buffer, SupportsFloat, SupportsIndex)):
+                raise TypeError("unsupported numeric source")
             number = float(re.findall(r"[-+]?[0-9]+(?:\.[0-9]+)?", values[0])[-1])
             valid = len(values) == 1 and abs(number - float(expected)) <= 0.005001
         except (ValueError, TypeError, IndexError):
@@ -407,11 +411,11 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
                     errors.append(f"Panel physical slot differs: {cid}/{slot}")
                     continue
                 row_y = matches[0][0]
-                expected: dict[int, str] = {}
+                expected_pole_cells: dict[int, str] = {}
                 if way["phase"] in ("A", "B", "C"):
                     column = 4 + ("A", "B", "C").index(way["phase"]) * 2 + (0 if odd else 1)
-                    expected[column] = str(float(circuit["phase_columns"][way["phase"]])).removesuffix(".0")
-                for column, value in expected.items():
+                    expected_pole_cells[column] = str(float(circuit["phase_columns"][way["phase"]])).removesuffix(".0")
+                for column, value in expected_pole_cells.items():
                     actual = [text for y, text in cells.get((cid, f"main_slot_{column}"), []) if abs(y - row_y) < 0.01]
                     try:
                         valid = len(actual) == 1 and abs(float(actual[0]) - float(value)) <= 0.005001
@@ -439,6 +443,7 @@ def check_panel_schedule_proof(
     checks.append({"check": "panel_schedule_proof_hash", "pass": hash_ok})
     if not hash_ok:
         return None, checks, ["Panel schedule proof is missing or its byte hash differs"]
+    assert content is not None
     try:
         payload = json.loads(content)
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError):

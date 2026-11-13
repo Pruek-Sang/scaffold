@@ -27,7 +27,7 @@ def render_actual_orientation(composition: DXFCompositionInput, orientation: str
         offset_x=0, offset_y=0, audit_tag="LOCAL_ORIENTATION_COMPONENT_NOT_FULL_EXPORT", orientation=orientation)
     elevations = draw_elevation_views(assembler.msp, composition.floors, composition.roof,
         offset_x=30000, offset_y=0, audit_tag="LOCAL_ORIENTATION_COMPONENT_NOT_FULL_EXPORT",
-        front_orientation=orientation)
+        front_orientation=orientation, stair_shafts=composition.stair_sources)
     assert site is not None and len(elevations) == 4 and composition == before
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"actual-site-facades-{orientation}.dxf"

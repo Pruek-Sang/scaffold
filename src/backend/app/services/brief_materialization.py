@@ -34,7 +34,10 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence, TypedDict
+
+if TYPE_CHECKING:
+    from app.services.calculators.stair_access import StairAccessOpening
 
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -98,6 +101,11 @@ from app.services.calculators.roof_geometry import (
     EDGE_TRIM_DEFAULT_DROP_MM, EDGE_TRIM_PROFILE_ID, RoofGeometryInputError,
     build_roof_edge_trim, solve_rectangular_roof,
 )
+
+
+class _LayoutBoundOptions(TypedDict, total=False):
+    max_row_width_m: float
+    hard_bounds_m: tuple[float, float]
 
 
 class MaterializationSummary(BaseModel):
@@ -197,10 +205,10 @@ def _plan_brief_stairs(
 def _stair_reservations(plans: list[dict[str, Any]], floor_number: int) -> tuple[LayoutReservation, ...]:
     # Adjacent storeys share a shaft footprint. Union identical envelopes so
     # a middle floor does not reserve/price the same circulation twice.
-    rectangles = {}
+    rectangles: dict[tuple[float, float, float, float], LayoutReservation] = {}
     for plan in plans:
         if plan["bottom_floor_number"] <= floor_number <= plan["top_floor_number"]:
-            coords = tuple(float(plan[key]) for key in ("x_m", "y_m", "width_m", "length_m"))
+            coords = (float(plan["x_m"]), float(plan["y_m"]), float(plan["width_m"]), float(plan["length_m"]))
             rectangles.setdefault(coords, LayoutReservation(plan["shaft_label"], *coords))
     return tuple(rectangles.values())
 
@@ -258,11 +266,11 @@ async def _assert_stair_room_clearance(
                     f"NEEDS_ENGINEER_RECONFIRMATION: room {room_id} overlaps stair {r.source_id} on floor {floor.floor_number}"
                 )
         room_bounds.append((str(room_id), min(xs), min(ys), max(xs), max(ys)))
-    for index, (room_id, x0, y0, x1, y1) in enumerate(room_bounds):
+    for index, (room_label, x0, y0, x1, y1) in enumerate(room_bounds):
         for other_id, ax0, ay0, ax1, ay1 in room_bounds[index + 1:]:
             if min(x1, ax1) > max(x0, ax0) + 1e-7 and min(y1, ay1) > max(y0, ay0) + 1e-7:
                 raise StairGeometryInputError(
-                    f"NEEDS_ENGINEER_RECONFIRMATION: reserved layout overlaps rooms {room_id}/{other_id} on floor {floor.floor_number}"
+                    f"NEEDS_ENGINEER_RECONFIRMATION: reserved layout overlaps rooms {room_label}/{other_id} on floor {floor.floor_number}"
                 )
 
 
@@ -281,11 +289,11 @@ async def _persist_stair_sources(
                 raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair geometry disagrees with persisted floor levels")
     by_label = {row.shaft_label: row for row in existing}
     labels = {plan["shaft_label"] for plan in plans}
-    for row in existing:
-        if row.shaft_label not in labels:
-            if row.status in {"confirmed", "verified"} or row.source in {"engineer", "user"}:
+    for existing_row in existing:
+        if existing_row.shaft_label not in labels:
+            if existing_row.status in {"confirmed", "verified"} or existing_row.source in {"engineer", "user"}:
                 raise StairGeometryInputError("NEEDS_ENGINEER_RECONFIRMATION: cannot remove protected stair")
-            await db.delete(row)
+            await db.delete(existing_row)
     for plan in plans:
         label = plan["shaft_label"]
         row = by_label.get(label)
@@ -1558,10 +1566,13 @@ async def _refresh_preliminary_floor_openings(
         ):
             protected_room_ids.add(opening.room_id)
 
-    stair_passages = []
+    stair_passages: list[StairAccessOpening] = []
     reserved_wall_spans = {}
     if stair_sources:
         from app.services.calculators.stair_access import derive_stair_access_openings
+
+        if floor.level_z_m is None:
+            raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: stair passage requires source floor level")
 
         stair_passages, reservations = derive_stair_access_openings(
             floor_id=str(floor.id), floor_number=floor.floor_number, level_z_mm=float(floor.level_z_m)*1000,
@@ -1625,17 +1636,17 @@ async def _refresh_preliminary_floor_openings(
         if public.status != "complete":
             raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: stair coordination has no complete actual public door/entry graph")
     # Validate the whole replacement before changing walls or deleting old rows.
-    for opening in proposed:
-        wall = walls_by_key.get((opening.room_id, opening.wall_order))
-        catalog_ref = resolution.catalog_refs.get(opening.opening_type)
+    for proposed_opening in proposed:
+        wall = walls_by_key.get((proposed_opening.room_id, proposed_opening.wall_order))
+        catalog_ref = resolution.catalog_refs.get(proposed_opening.opening_type)
         if catalog_ref is not None:
             limits = catalog_ref["aperture_limits_mm"]
-            if opening.opening_subtype not in catalog_ref["opening_subtypes"]:
+            if proposed_opening.opening_subtype not in catalog_ref["opening_subtypes"]:
                 raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: Opening assembly catalog subtype does not match source opening")
             if any(not limits[f"{axis}_min"] <= size * 1000 <= limits[f"{axis}_max"]
-                   for axis, size in (("width", opening.width_m), ("height", opening.height_m))):
+                   for axis, size in (("width", proposed_opening.width_m), ("height", proposed_opening.height_m))):
                 raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: Opening assembly catalog aperture range does not fit source opening")
-        depth = opening.section_assembly_profile
+        depth = proposed_opening.section_assembly_profile
         if wall is not None and depth is not None:
             thickness = float(wall.thickness_m)
             if (not math.isfinite(thickness) or thickness <= 0
@@ -1936,6 +1947,8 @@ async def materialize_brief_to_rooms(
         if site_selection.stair_origin_m is not None:
             sx, sy = site_selection.stair_origin_m
             if not _stair_design_is_explicit(spec_json):
+                if site_selection.stair_rotation_deg is None:
+                    raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: joint stair selection has no rotation source")
                 stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
                     default_origin_m=(round(origin_x+sx, 4), round(origin_y+sy, 4)),
                     default_rotation_deg=site_selection.stair_rotation_deg)
@@ -1965,6 +1978,8 @@ async def materialize_brief_to_rooms(
             stair_plans=stair_plans, movable_stairs=movable_stairs, allow_stair_reversal=movable_stairs,
             protected_layout=protected_source.constraints if protected_source is not None else None)
         if not _stair_design_is_explicit(spec_json):
+            if site_selection.stair_rotation_deg is None:
+                raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: joint stair selection has no rotation source")
             stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
                 default_origin_m=site_selection.stair_origin_m, default_rotation_deg=site_selection.stair_rotation_deg)
         for plan in stair_plans:
@@ -2110,6 +2125,9 @@ async def materialize_brief_to_rooms(
             else []
         )
 
+        layout_bounds_options: _LayoutBoundOptions = (
+            {"max_row_width_m": site_bounds.size[0], "hard_bounds_m": site_bounds.size}
+            if site_bounds is not None else {})
         try:
             planned_layout = site_selection.layouts[floor_num-1] if site_selection is not None else generate_layout(
                 [
@@ -2129,8 +2147,7 @@ async def materialize_brief_to_rooms(
                 variant=layout_variant,
                 reservations=local_reservations,
                 require_public_access=True,
-                **({"max_row_width_m": site_bounds.size[0], "hard_bounds_m": site_bounds.size}
-                   if site_bounds is not None else {}),
+                **layout_bounds_options,
             )
         except ValueError as exc:
             if site_bounds is None:

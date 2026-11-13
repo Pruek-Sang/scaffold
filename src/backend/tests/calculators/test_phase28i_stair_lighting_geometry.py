@@ -80,6 +80,21 @@ def test_actual_source_anchor_groups_preserve_inputs_and_json_replay():
     assert groups == stair_lighting_groups(source, policy)
 
 
+def test_actual_stair_label_survives_group_without_changing_control_or_geometry():
+    source, policy = _inputs()
+    original = deepcopy(source)
+    shaft, = source["stair_shafts"]
+    assert shaft["shaft_label"] == "STAIR-F01-F02"
+    group, = stair_lighting_groups(source, policy)
+    assert group.get("stair_label") == shaft["shaft_label"], "STAIR_SOURCE_LABEL_DROPPED"
+    shaft.pop("shaft_label")
+    legacy, = stair_lighting_groups(source, policy)
+    assert "stair_label" not in legacy
+    assert {key: value for key, value in group.items() if key != "stair_label"} == legacy
+    assert group["stair_shaft_id"] == original["stair_shafts"][0]["id"]
+    assert group["stair_geometry_sha256"] == original["stair_shafts"][0]["properties"]["stair_geometry"]["geometry_sha256"]
+
+
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
 def test_real_stair_solver_cardinal_variants_produce_contained_source_anchors(rotation):
     source, policy = _inputs()

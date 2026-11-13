@@ -12,6 +12,7 @@ from app.services.generators.cad_native_scale_proof import build_native_scale_re
 from app.services.generators.sanitary_schedule_native_proof import build_native_sanitary_schedule_report
 from app.services.generators.electrical_panel_native_proof import build_native_panel_numeric_report
 from app.services.generators.cad_rendered_drafting_gate import build_rendered_cad_drafting_report, rendered_image_key
+from app.services.generators.cad_font_readback import cad_font_profile_required, verify_cad_font_package
 
 
 def main() -> int:
@@ -36,6 +37,8 @@ def main() -> int:
             raise ValueError("Duplicate ZIP members")
         bundle = {name: archive.read(name) for name in archive.namelist()}
     manifest = json.loads(bundle["manifest.json"])
+    if cad_font_profile_required(manifest.get("cad_package_contract"), bundle):
+        verify_cad_font_package(package)
     if receipt["scope"] == "LOCAL_ONLY_API_DB_DOWNLOAD":
         for key in ("project_id", "spec_id", "design_run_id", "export_id"):
             if not receipt.get(key) or receipt[key] != manifest.get(key):

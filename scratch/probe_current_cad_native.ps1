@@ -31,6 +31,7 @@ New-Item -ItemType Directory -Path $script:OutputDir | Out-Null
 $sourceDir = Join-Path $script:OutputDir 'source'
 Expand-Archive -LiteralPath $PackageZip -DestinationPath $sourceDir
 $manifest = Get-Content (Join-Path $sourceDir 'manifest.json') -Raw | ConvertFrom-Json
+$script:NativeCadFontResource = Get-NativeCadFontResource $sourceDir
 $names = @($manifest.cad_package_contract.discipline_files | ForEach-Object file_name)
 $allowed = @('A-ARCH.dxf', 'E-ELECTRICAL.dxf', 'P-SANITARY.dxf', 'S-STRUCTURAL-PRELIM.dxf')
 if ($names.Count -eq 0 -or @($names | Select-Object -Unique).Count -ne $names.Count -or

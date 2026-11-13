@@ -38,8 +38,8 @@ def restore_hallway_design(program: list[list[RoomProgramDefinition]], text: str
                 or not isinstance(entry["room_code"], str)):
             raise ValueError(error)
         key = (entry["floor_number"], entry["room_code"])
-        row = rows.get(key)
-        if key in seen or row is None or row["room_type"] != "hallway":
+        selected_row = rows.get(key)
+        if key in seen or selected_row is None or selected_row["room_type"] != "hallway":
             raise ValueError(error)
         seen.add(key)
         values = [entry[field] for field in ("width_m", "initial_length_m", "length_m")]
@@ -53,12 +53,12 @@ def restore_hallway_design(program: list[list[RoomProgramDefinition]], text: str
         if (width != expected_width or initial != expected_initial or length <= initial
                 or length % (TICKS_PER_M // 10**ROOM_DIMENSION_DECIMAL_PLACES)):
             raise ValueError(error)
-        if row["dimension_source"] == "protected_source":
-            if (_ticks(row["width_m"]), _ticks(row["length_m"])) != (width, length):
+        if selected_row["dimension_source"] == "protected_source":
+            if (_ticks(selected_row["width_m"]), _ticks(selected_row["length_m"])) != (width, length):
                 raise ValueError(error)
-        elif row["dimension_source"] == "standard_preliminary":
-            row["width_m"], row["length_m"] = float(entry["width_m"]), float(entry["length_m"])
-            row["dimension_rule"] = HALLWAY_EXTENSION_RULE
+        elif selected_row["dimension_source"] == "standard_preliminary":
+            selected_row["width_m"], selected_row["length_m"] = float(entry["width_m"]), float(entry["length_m"])
+            selected_row["dimension_rule"] = HALLWAY_EXTENSION_RULE
         else:
             raise ValueError(error)
     return restored

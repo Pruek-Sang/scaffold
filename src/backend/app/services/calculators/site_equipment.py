@@ -63,7 +63,9 @@ def site_equipment_locations(
     if (centre.x - midpoint[0]) * direction[0] + (centre.y - midpoint[1]) * direction[1] < 0:
         direction = (-direction[0], -direction[1])
 
-    coverage, service, boundary_ids = [], [], []
+    coverage: list[Polygon] = []
+    service: list[tuple[str, Polygon]] = []
+    boundary_ids: list[str] = []
     ground_rooms = [row for row in source["rooms"] if row["floor_id"] == ground["id"]]
     for room in sorted(ground_rooms, key=lambda row: row["id"]):
         vertices = [row for row in source["boundaries"] if row["room_id"] == room["id"]]
@@ -117,7 +119,7 @@ def site_equipment_locations(
         -round((point[0] - midpoint[0]) * direction[0] + (point[1] - midpoint[1]) * direction[1], 8),
         min(Point(point).distance(polygon) for _identity, polygon in service), point,
     ))
-    selected = []
+    selected: list[tuple[float, float]] = []
     for point in ordered:
         if all(math.dist(point, other) >= offset for other in selected):
             selected.append(point)

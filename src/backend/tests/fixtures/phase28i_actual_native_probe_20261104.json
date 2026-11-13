@@ -1,0 +1,438 @@
+{
+  "scope": "LOCAL_ONLY_API_DB_DOWNLOAD",
+  "native_operations": [
+    {
+      "dxf_file": "A-ARCH.dxf",
+      "native": {
+        "source_dxf_sha256": "4fb0906065ac9d3df5a868ccee1363b24fb1ea710d6b357dc5415e511808a9fb",
+        "source_dxf_byte_size": 1244608,
+        "output_dwg": "a-arch-native.dwg",
+        "output_dwg_sha256": "11e220a9491299d6937f993bc31430a38083e5fd4003428365cc1f9f3638f30b",
+        "output_dwg_byte_size": 194711,
+        "open_audit_log": "a-arch-open-save.log",
+        "open_audit_log_sha256": "daddcf38bb2973c1d52ee6355fa79c4920e850fd93751db9288e96ecbc5cc438",
+        "reopen_audit_log": "a-arch-reopen.log",
+        "reopen_audit_log_sha256": "c63ac4f00eac1ada8dbc69b265c620c1cd66bab64b9f47cda938603e3b6e4ffd",
+        "open_audit_errors_found": 0,
+        "open_audit_errors_fixed": 0,
+        "reopen_audit_errors_found": 0,
+        "reopen_audit_errors_fixed": 0,
+        "autocad_engine": "AutoCAD Core Engine Console - Copyright 2025 Autodesk, Inc.  All rights reserved. (W.122.0.0)",
+        "autocad_version": "W.122.0.0 (UNICODE)"
+      },
+      "plot": {
+        "plot_input": "a-arch-native.dwg",
+        "plot_input_sha256": "11e220a9491299d6937f993bc31430a38083e5fd4003428365cc1f9f3638f30b",
+        "plot_input_byte_size": 194711,
+        "pdf_file": "a-arch-layouts.pdf",
+        "pdf_sha256": "97ee22f8d2940abef646759bc5b62a5718070dd72d101ee78d908aa9b9230d79",
+        "pdf_byte_size": 108254,
+        "page_count": 9,
+        "expected_layout_count": 9,
+        "first_layout": "A-000",
+        "plot_log": "a-arch-export-pdf.log",
+        "plot_log_sha256": "66c8809b287fee03a19b23baa4318f9054d24c42430a8d8add9c401e9fc31d18",
+        "native_publish_method": "PublishExecute",
+        "native_plot_device": "AutoCAD PDF (High Quality Print).pc3",
+        "publish_plan": "a-arch-publish.dsd",
+        "publish_plan_sha256": "ed8e275cbf09fe2082650ecc4436b9cef9da05e8c69f1762093e1a688c8f415b",
+        "publisher_assembly_sha256": "4eb7d3132d6a50f247f9861026c3c2a85646ca2adc90bef9f61ff7ff3328545e",
+        "rendered_layout_images": [
+          {
+            "sheet_id": "A-000",
+            "filename": "a-arch-rendered-layouts/layout-1.png",
+            "sha256": "bad0f287fdf864715f20b7a8837774f9e654d3c1e725d1c5a78116b7a7eba89d",
+            "byte_size": 276617
+          },
+          {
+            "sheet_id": "A-101",
+            "filename": "a-arch-rendered-layouts/layout-2.png",
+            "sha256": "492473124f25d9a85c2ae23b79c5e07780700e3cc487b4fea2a7fcd91e11821a",
+            "byte_size": 113443
+          },
+          {
+            "sheet_id": "A-201",
+            "filename": "a-arch-rendered-layouts/layout-3.png",
+            "sha256": "b6f6613223b9eb43aca4cfa2619f7534f46953208866dd312c29ce86f27b9633",
+            "byte_size": 139149
+          },
+          {
+            "sheet_id": "A-202",
+            "filename": "a-arch-rendered-layouts/layout-4.png",
+            "sha256": "8529852176dbf181e803fb5a0937aa1b78496d9507197ccfa416a1a19da7a3ed",
+            "byte_size": 137272
+          },
+          {
+            "sheet_id": "A-301",
+            "filename": "a-arch-rendered-layouts/layout-5.png",
+            "sha256": "269a267d28060cd95bdefbb651268911db67a1f500daa6cbff2d1400630e9c6c",
+            "byte_size": 109005
+          },
+          {
+            "sheet_id": "A-401",
+            "filename": "a-arch-rendered-layouts/layout-6.png",
+            "sha256": "24864e3fc442bbaf57c39de4d3ed8e8c05d59cabce746c85842375c011c92a2d",
+            "byte_size": 139098
+          },
+          {
+            "sheet_id": "A-501",
+            "filename": "a-arch-rendered-layouts/layout-7.png",
+            "sha256": "76e8ead980ef2052398ba2af00e9606d2f38e4737807dc28b168ec2b39db4144",
+            "byte_size": 104550
+          },
+          {
+            "sheet_id": "A-502",
+            "filename": "a-arch-rendered-layouts/layout-8.png",
+            "sha256": "1a4e1a0a9fd58f5292df0a5d4912b2e00dbb3ecbe95caa09aa7ea6028b6469b5",
+            "byte_size": 109998
+          },
+          {
+            "sheet_id": "A-601",
+            "filename": "a-arch-rendered-layouts/layout-9.png",
+            "sha256": "341ba2b465dc2a65ec0fae6d0cecdd71566b94bc98caadc7f2374f215b808c57",
+            "byte_size": 234698
+          }
+        ]
+      }
+    },
+    {
+      "dxf_file": "E-ELECTRICAL.dxf",
+      "native": {
+        "source_dxf_sha256": "08a59e3847a8d79b55dfe55f67ce95b99a96a011b659cd93a7cafe11e6191ae9",
+        "source_dxf_byte_size": 4408533,
+        "output_dwg": "e-electrical-native.dwg",
+        "output_dwg_sha256": "635b9cb449ca38b86b8a8fea2462dc587238a64399b1a5d917508e74b17a00d1",
+        "output_dwg_byte_size": 711929,
+        "open_audit_log": "e-electrical-open-save.log",
+        "open_audit_log_sha256": "bd79343a97f3366deb07a1a28445c0b34f93ee57bb3e17d53714c373a272e3b0",
+        "reopen_audit_log": "e-electrical-reopen.log",
+        "reopen_audit_log_sha256": "2b1eb0b7b73b060c74630dbfa69bbf0136ce10a7738e96c0ca0321e96905c192",
+        "open_audit_errors_found": 0,
+        "open_audit_errors_fixed": 0,
+        "reopen_audit_errors_found": 0,
+        "reopen_audit_errors_fixed": 0,
+        "autocad_engine": "AutoCAD Core Engine Console - Copyright 2025 Autodesk, Inc.  All rights reserved. (W.122.0.0)",
+        "autocad_version": "W.122.0.0 (UNICODE)"
+      },
+      "plot": {
+        "plot_input": "e-electrical-native.dwg",
+        "plot_input_sha256": "635b9cb449ca38b86b8a8fea2462dc587238a64399b1a5d917508e74b17a00d1",
+        "plot_input_byte_size": 711929,
+        "pdf_file": "e-electrical-layouts.pdf",
+        "pdf_sha256": "46d5c1335d2c1cca79a5f2a379d787f846bb1785823e2695f5beb0e4c5d9628c",
+        "pdf_byte_size": 340556,
+        "page_count": 18,
+        "expected_layout_count": 18,
+        "first_layout": "E-000",
+        "plot_log": "e-electrical-export-pdf.log",
+        "plot_log_sha256": "70dc4a6ec681c182ad0addf0b21571324ab1b2ad53e84c8a11f3e2a913dccede",
+        "native_publish_method": "PublishExecute",
+        "native_plot_device": "AutoCAD PDF (High Quality Print).pc3",
+        "publish_plan": "e-electrical-publish.dsd",
+        "publish_plan_sha256": "7c89a56cbe000ad354f6b0b8fc5c1e739dc0932896c3ed1f56904942c41848d1",
+        "publisher_assembly_sha256": "ecf6c714aa418a708ed9d6c02f22f3267c2c1fa212107fc545dd32e5d3f79cdf",
+        "rendered_layout_images": [
+          {
+            "sheet_id": "E-000",
+            "filename": "e-electrical-rendered-layouts/layout-01.png",
+            "sha256": "e4e645638ae700f5c2fe0605be8ed8be79d1c2086c35ef4b7244be71c189fb3e",
+            "byte_size": 163183
+          },
+          {
+            "sheet_id": "E-101",
+            "filename": "e-electrical-rendered-layouts/layout-02.png",
+            "sha256": "e972f12676547bfc5c5658104fa96e830dfacacb0ce94656e9561c6ecc4be10a",
+            "byte_size": 220040
+          },
+          {
+            "sheet_id": "E-201",
+            "filename": "e-electrical-rendered-layouts/layout-03.png",
+            "sha256": "cca2e8b73b0805dde6c11c5e0dd1922cbb6b287232da4903c4320fdbdf9f5460",
+            "byte_size": 239737
+          },
+          {
+            "sheet_id": "E-201-Z01",
+            "filename": "e-electrical-rendered-layouts/layout-04.png",
+            "sha256": "edbd71872299927e7b6fcc80f184c9886cbda5b4a3ef37034bf3eaa387d6c475",
+            "byte_size": 207264
+          },
+          {
+            "sheet_id": "E-201-Z02",
+            "filename": "e-electrical-rendered-layouts/layout-05.png",
+            "sha256": "4711c6b75435241aeaaf000e68b87d5b5fe2273094a697bac9243216aa235a64",
+            "byte_size": 162398
+          },
+          {
+            "sheet_id": "E-201-Z03",
+            "filename": "e-electrical-rendered-layouts/layout-06.png",
+            "sha256": "ec2aa044b8a9a20763e29c6465b84e8c8005dcd5d14897138f4a29e6b45907e7",
+            "byte_size": 168891
+          },
+          {
+            "sheet_id": "E-102",
+            "filename": "e-electrical-rendered-layouts/layout-07.png",
+            "sha256": "acddb8ac79a244c792bc6ab080c3b7b09dc5553e3d669490487517f50f984331",
+            "byte_size": 212996
+          },
+          {
+            "sheet_id": "E-202",
+            "filename": "e-electrical-rendered-layouts/layout-08.png",
+            "sha256": "52ef93dd7cf2ea45329121e2ba1fcae70a51a89b905661daf384180005bc480a",
+            "byte_size": 240308
+          },
+          {
+            "sheet_id": "E-202-Z01",
+            "filename": "e-electrical-rendered-layouts/layout-09.png",
+            "sha256": "0210be21871ce7bb6dfd2b06f1ac88d4c50c9c54adbad56ec996a6f73f8e1457",
+            "byte_size": 203980
+          },
+          {
+            "sheet_id": "E-202-Z02",
+            "filename": "e-electrical-rendered-layouts/layout-10.png",
+            "sha256": "bd32216dc31ecc0d6fb96fcfc8d6eae18fe899ca10dac468e01d34a8e79a14bf",
+            "byte_size": 163035
+          },
+          {
+            "sheet_id": "E-601",
+            "filename": "e-electrical-rendered-layouts/layout-11.png",
+            "sha256": "6c2e3f53ac65e667f7848ce17356d62924a174c79c2d99da20a2c9eeb8695c11",
+            "byte_size": 258631
+          },
+          {
+            "sheet_id": "E-602",
+            "filename": "e-electrical-rendered-layouts/layout-12.png",
+            "sha256": "fdf5a54b66207631f58836731e9f6628f9d97c51983db40abe32986cd89a504a",
+            "byte_size": 277133
+          },
+          {
+            "sheet_id": "E-602-02",
+            "filename": "e-electrical-rendered-layouts/layout-13.png",
+            "sha256": "1beb19d3858a75b49d06bc51e5ad6725701fbc04e03d69ded21afd871327669f",
+            "byte_size": 240159
+          },
+          {
+            "sheet_id": "E-602-D01",
+            "filename": "e-electrical-rendered-layouts/layout-14.png",
+            "sha256": "a9ef5ca7a0d08ccf6dee7f3f5f65e793c7d116df98f0eb3389c792fbd6e6eedf",
+            "byte_size": 321173
+          },
+          {
+            "sheet_id": "E-602-D02",
+            "filename": "e-electrical-rendered-layouts/layout-15.png",
+            "sha256": "1e97e3239ce46cc1731fd45e272c15be30b335785bb2ecc9d823a8930a75d8e8",
+            "byte_size": 309411
+          },
+          {
+            "sheet_id": "E-602-D03",
+            "filename": "e-electrical-rendered-layouts/layout-16.png",
+            "sha256": "3d531eef61d3db4b2c5305ef04acf5a7d99ffd60e027bf2939b2215f439f65e2",
+            "byte_size": 317578
+          },
+          {
+            "sheet_id": "E-602-D04",
+            "filename": "e-electrical-rendered-layouts/layout-17.png",
+            "sha256": "a15e47684b5c6c89fcda9c6a7531688d12c1c3eb8b6a04196cda7d9ac8346907",
+            "byte_size": 311036
+          },
+          {
+            "sheet_id": "E-602-D05",
+            "filename": "e-electrical-rendered-layouts/layout-18.png",
+            "sha256": "3e6209e9d9d88f3b1cb213ecdb115e4fcb94498855bc377dbcba4c87a97ef847",
+            "byte_size": 161822
+          }
+        ]
+      }
+    },
+    {
+      "dxf_file": "P-SANITARY.dxf",
+      "native": {
+        "source_dxf_sha256": "1ee5ab588c79a6b2698fe01d20e1cea09039aa06359dafb7a86afcc2c3496388",
+        "source_dxf_byte_size": 2687247,
+        "output_dwg": "p-sanitary-native.dwg",
+        "output_dwg_sha256": "99d300d8cd1605215ba0bdd18319d4746ccde1ae67b020e0c7eb7975ff79a262",
+        "output_dwg_byte_size": 413836,
+        "open_audit_log": "p-sanitary-open-save.log",
+        "open_audit_log_sha256": "9b062ed76ec6a35371cf0c0912d48b34d699fe1eec7c7bd05d9f529dadc18f96",
+        "reopen_audit_log": "p-sanitary-reopen.log",
+        "reopen_audit_log_sha256": "885afaecd0def0a85b5bba9f66339379fbd9710f5acd799d6e33654b2298e23a",
+        "open_audit_errors_found": 0,
+        "open_audit_errors_fixed": 0,
+        "reopen_audit_errors_found": 0,
+        "reopen_audit_errors_fixed": 0,
+        "autocad_engine": "AutoCAD Core Engine Console - Copyright 2025 Autodesk, Inc.  All rights reserved. (W.122.0.0)",
+        "autocad_version": "W.122.0.0 (UNICODE)"
+      },
+      "plot": {
+        "plot_input": "p-sanitary-native.dwg",
+        "plot_input_sha256": "99d300d8cd1605215ba0bdd18319d4746ccde1ae67b020e0c7eb7975ff79a262",
+        "plot_input_byte_size": 413836,
+        "pdf_file": "p-sanitary-layouts.pdf",
+        "pdf_sha256": "de40f6149d038d352c0753b12d78ee970570c7a1397ea434d974198982dd5206",
+        "pdf_byte_size": 224638,
+        "page_count": 15,
+        "expected_layout_count": 15,
+        "first_layout": "P-000",
+        "plot_log": "p-sanitary-export-pdf.log",
+        "plot_log_sha256": "5ec960b17e2b28c91cc445cd1e38fd6c9151539f3eb6cbc66c4d9d659963c92b",
+        "native_publish_method": "PublishExecute",
+        "native_plot_device": "AutoCAD PDF (High Quality Print).pc3",
+        "publish_plan": "p-sanitary-publish.dsd",
+        "publish_plan_sha256": "3c276b45a7067881ef78aa851a994f954b8442b32773b86b7c5107ac14df5af5",
+        "publisher_assembly_sha256": "faae06aef0e821bd32097c8770d55e27ab0f9a59539ccffe821587b5c58a1f95",
+        "rendered_layout_images": [
+          {
+            "sheet_id": "P-000",
+            "filename": "p-sanitary-rendered-layouts/layout-01.png",
+            "sha256": "71b1a645b30ba6a08ba291b96675caad78062295f9fbf5b005a98742cfddb62c",
+            "byte_size": 150872
+          },
+          {
+            "sheet_id": "P-201",
+            "filename": "p-sanitary-rendered-layouts/layout-02.png",
+            "sha256": "ffbf8bab1206854d7d5905a02318738d8d7097b936174ce0090e379e754450a0",
+            "byte_size": 148337
+          },
+          {
+            "sheet_id": "P-211",
+            "filename": "p-sanitary-rendered-layouts/layout-03.png",
+            "sha256": "ce1f54a8029d78617864c8d7ed9c9f509b77441952486c89d909c415b6f14bbd",
+            "byte_size": 137126
+          },
+          {
+            "sheet_id": "P-212",
+            "filename": "p-sanitary-rendered-layouts/layout-04.png",
+            "sha256": "c866b9124584fdace2918d6291fa47fef9b8577fa426940b6aec4a7ee78737ab",
+            "byte_size": 133078
+          },
+          {
+            "sheet_id": "P-202",
+            "filename": "p-sanitary-rendered-layouts/layout-05.png",
+            "sha256": "c5de6ed5c6d1a7db05a1b7595cdfe629ce69cbeda1a90e9c787db4b7019a51ef",
+            "byte_size": 150520
+          },
+          {
+            "sheet_id": "P-213",
+            "filename": "p-sanitary-rendered-layouts/layout-06.png",
+            "sha256": "863117477045cd9c9ce62a37ed3508b848614bdcba0d1f28b5ad085b799ac7de",
+            "byte_size": 146310
+          },
+          {
+            "sheet_id": "P-401",
+            "filename": "p-sanitary-rendered-layouts/layout-07.png",
+            "sha256": "d33dc3a5e19fc876eba09cd2a11da7bbead0800e2b85ec432c0e9253d73fce49",
+            "byte_size": 115465
+          },
+          {
+            "sheet_id": "P-601",
+            "filename": "p-sanitary-rendered-layouts/layout-08.png",
+            "sha256": "f72f012f0b78076d80081449032b90c48d867ac98722d90924a138cb44012d94",
+            "byte_size": 202562
+          },
+          {
+            "sheet_id": "P-602",
+            "filename": "p-sanitary-rendered-layouts/layout-09.png",
+            "sha256": "da5372d80c90aa9b7f765b409f731cec53afea2acac1c1e1900b8df17811c485",
+            "byte_size": 263047
+          },
+          {
+            "sheet_id": "P-602-02",
+            "filename": "p-sanitary-rendered-layouts/layout-10.png",
+            "sha256": "a5a496906dee3531be101153484aaa0035dd0a77c18275f3d49c350c879897e7",
+            "byte_size": 243887
+          },
+          {
+            "sheet_id": "P-602-03",
+            "filename": "p-sanitary-rendered-layouts/layout-11.png",
+            "sha256": "a66b0fd2fae794a2cf2c7a237f5e2f91c26e3de58b26b4e7c3072438a89f2ca7",
+            "byte_size": 112811
+          },
+          {
+            "sheet_id": "P-701",
+            "filename": "p-sanitary-rendered-layouts/layout-12.png",
+            "sha256": "ef378333b4787cff884341de38315e0a6bb7724577d7565e6bdab04d8ac831c1",
+            "byte_size": 107240
+          },
+          {
+            "sheet_id": "P-702",
+            "filename": "p-sanitary-rendered-layouts/layout-13.png",
+            "sha256": "f234e4aaf94cd6b57ef8673dad90b9a3f3e6904d3d507ff200da3821c117600c",
+            "byte_size": 123809
+          },
+          {
+            "sheet_id": "P-703",
+            "filename": "p-sanitary-rendered-layouts/layout-14.png",
+            "sha256": "e24f633f8e9bdca80c986faa8126714e413cfdb87eb3e098a7b05a3c349063f2",
+            "byte_size": 127195
+          },
+          {
+            "sheet_id": "P-704",
+            "filename": "p-sanitary-rendered-layouts/layout-15.png",
+            "sha256": "02b0ed54048887c11c7e709884376ca6e6a329b3ee2905d20331aaeb8a9f957d",
+            "byte_size": 127293
+          }
+        ]
+      }
+    },
+    {
+      "dxf_file": "S-STRUCTURAL-PRELIM.dxf",
+      "native": {
+        "source_dxf_sha256": "eaf79d2ee4aa2c74bd5fe40b716f790bc8f750310df51cf086eff6d9289a726f",
+        "source_dxf_byte_size": 100052,
+        "output_dwg": "s-structural-prelim-native.dwg",
+        "output_dwg_sha256": "27739ad8f897271342c795fa6b469b0a5460810ae3765dc41b57de99144e144f",
+        "output_dwg_byte_size": 38552,
+        "open_audit_log": "s-structural-prelim-open-save.log",
+        "open_audit_log_sha256": "31f05718734d9cf6a2c3cbd1744d8573de8511839797780ac7e96c4a284d4a30",
+        "reopen_audit_log": "s-structural-prelim-reopen.log",
+        "reopen_audit_log_sha256": "2460d15054b4ecead1dd164d8a48313ef867a94c884c8f6c01b429a031773453",
+        "open_audit_errors_found": 0,
+        "open_audit_errors_fixed": 0,
+        "reopen_audit_errors_found": 0,
+        "reopen_audit_errors_fixed": 0,
+        "autocad_engine": "AutoCAD Core Engine Console - Copyright 2025 Autodesk, Inc.  All rights reserved. (W.122.0.0)",
+        "autocad_version": "W.122.0.0 (UNICODE)"
+      },
+      "plot": {
+        "plot_input": "s-structural-prelim-native.dwg",
+        "plot_input_sha256": "27739ad8f897271342c795fa6b469b0a5460810ae3765dc41b57de99144e144f",
+        "plot_input_byte_size": 38552,
+        "pdf_file": "s-structural-prelim-layouts.pdf",
+        "pdf_sha256": "7ae2c3c57f0341046ec666b85d63a326a22d1b0eb9781152f5bd53a8eba2abc5",
+        "pdf_byte_size": 29730,
+        "page_count": 2,
+        "expected_layout_count": 2,
+        "first_layout": "S-000",
+        "plot_log": "s-structural-prelim-export-pdf.log",
+        "plot_log_sha256": "17d320cfb934fc59ee78a3b76d7b6d1afae110bb77f9891720144da344307162",
+        "native_publish_method": "PublishExecute",
+        "native_plot_device": "AutoCAD PDF (High Quality Print).pc3",
+        "publish_plan": "s-structural-prelim-publish.dsd",
+        "publish_plan_sha256": "e28393eed2b1e1c1449b46dcec0d6df877a81a6eaef1890d6b69552dce1895b0",
+        "publisher_assembly_sha256": "b4a4f60631e643b39e27813c2da2d51cd93e17c439458cfef431f2c939ae08a9",
+        "rendered_layout_images": [
+          {
+            "sheet_id": "S-000",
+            "filename": "s-structural-prelim-rendered-layouts/layout-1.png",
+            "sha256": "2f659c6e41480022cece886f96ee35be4933aeb23a85da9b8a0a2a4107cb3a0f",
+            "byte_size": 217692
+          },
+          {
+            "sheet_id": "S-101",
+            "filename": "s-structural-prelim-rendered-layouts/layout-2.png",
+            "sha256": "3418955aed924efe6c44e0439f4243924f266e565b5d8cf419a1a26e8f6e5a59",
+            "byte_size": 92516
+          }
+        ]
+      }
+    }
+  ],
+  "source_zip_sha256": "1e6a6071bb9e53e2d03d613250f3697a362c927aebd6ada9274cbc7858fbab24",
+  "source_manifest": "source/manifest.json",
+  "project_id": "d4327911-b717-49af-8157-6e2af40506c8",
+  "spec_id": "823cec1c-b27c-4573-8c8f-9c5dfab7c625",
+  "design_run_id": "919b3eb4-365b-4408-a67f-e3917c7d0007",
+  "export_id": "6e2a0469-18c0-410c-9ead-2118af64101a",
+  "harness_sha256": "9a473a69928c51b928a8d4f52e8e4b64bce8d8595532e9e5a72bbcd65f325ca1",
+  "full_gate": "NEEDS_EVIDENCE",
+  "human_review": "NEEDS_EVIDENCE"
+}

@@ -11,6 +11,35 @@ import yaml
 ROOT = Path(__file__).resolve().parents[4]
 
 
+@pytest.mark.golden_fast
+def test_live_sld_cad_downloads_are_read_for_actual_content_not_just_hashes() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci-cd.yml").read_text(encoding="utf-8"))
+    gate = workflow["jobs"]["post-deploy-live-gate"]
+    steps = [step for step in gate["steps"] if "verify_live_sld_cad_parity.py" in str(step.get("run", ""))]
+    assert len(steps) == 1, "SLD_LIVE_CAD_PDF_CONTENT_READER_NOT_INVOKED"
+    assert "if" not in steps[0] and not steps[0].get("continue-on-error", False)
+    command = shlex.split(steps[0]["run"])
+    assert command[:2] == ["python", "scratch/verify_live_sld_cad_parity.py"]
+    assert command[command.index("--directory") + 1] == "live-e2e-evidence"
+    assert "--require-ui" in command
+    browser = (ROOT / "src/frontend/e2e/report-source.e2e.ts").read_text(encoding="utf-8")
+    assert '["SLD", "FLR-PLAN-DXF"]' in browser
+    assert 'actual-sld-cad-ui-readback.json' in browser
+    assert 'page.waitForEvent("download")' in browser
+
+
+@pytest.mark.golden_fast
+def test_actual_panel_api_shards_install_the_real_frontend_workbook_consumer() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/github-hosted-canary.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["cad-shards"]["steps"]
+    installs = [step for step in steps if str(step.get("run", "")).startswith("npm ci")
+                and step.get("working-directory") == "src/frontend"]
+    assert len(installs) == 1, "CAD_API_REAL_XLSX_CONSUMER_DEPENDENCIES_MISSING"
+    assert installs[0].get("continue-on-error", False) is False
+    api = next(step for step in steps if step.get("id") == "api")
+    assert steps.index(installs[0]) < steps.index(api)
+
+
 def _invokes_all_pdf_gate(run: str) -> bool:
     for line in run.replace("\\\n", " ").splitlines():
         if not line.lstrip().startswith(("npm ", "pnpm ", "npx ")):
@@ -83,3 +112,25 @@ def test_all_pdf_paint_and_download_gate_is_required_in_postdeploy_workflow() ->
     assert "if" not in gate, "Do not conditionally suppress the required PDF gate"
     assert gate["env"]["PLAYWRIGHT_BASE_URL"] == "${{ needs.deploy.outputs.frontend_url }}"
     assert gate["env"]["LIVE_API_URL"] == "${{ needs.deploy.outputs.gateway_url }}"
+
+
+@pytest.mark.golden_fast
+def test_hosted_font_positive_diagnostic_reads_fresh_source_verified_cad_not_historical_negative() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/github-hosted-canary.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["cad-font-diagnostic"]
+    steps = job["steps"]
+    diagnostic, = [s for s in steps if "diagnose_phase28i_cad_font_landing.py" in str(s.get("run", ""))]
+    args = shlex.split(diagnostic["run"])
+    package = args[args.index("--package")+1]
+    assert package == "scratch/cad-font-current/test_actual_failed_source_repl0/actual-frozen-source-after.zip", (
+        "CAD_FONT_DIAGNOSTIC_REUSES_HISTORICAL_NEGATIVE_AS_POSITIVE", package)
+    producers = [s for s in steps if "test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs"
+                 in str(s.get("run", ""))]
+    producer, = producers
+    assert steps.index(producer) < steps.index(diagnostic)
+    tokens = shlex.split(producer["run"])
+    assert tokens[:3] == ["python", "-m", "pytest"]
+    assert tokens[tokens.index("--basetemp")+1] == "scratch/cad-font-current"
+    assert job.get("continue-on-error", False) is False
+    for step in (producer, diagnostic):
+        assert step.get("continue-on-error", False) is False and "if" not in step

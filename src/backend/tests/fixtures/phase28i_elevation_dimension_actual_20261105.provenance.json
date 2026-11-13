@@ -1,0 +1,13 @@
+{
+  "status": "ACTUAL_NORMAL_SOURCE_REPLAY_NOT_CLOUD_ACCEPTANCE",
+  "source_file": "phase28i_actual_complete_power_source_20261029.json",
+  "source_sha256": "cc5026434bdf196713df1465374cbf3d735aa74de151d3fffa4dd0bc21ab2a2d",
+  "package_file": "phase28i_elevation_dimension_native_source_20261105.zip",
+  "package_sha256": "4cb839e2b024346c2d5ed3e3a5025bd85e76ce0f4b8168d3d155d59468d0b4dc",
+  "pdf_file": "phase28i_elevation_dimension_actual_20261105.pdf",
+  "pdf_sha256": "ff72f0d328e84c51d3115ef005871e566b4433b573bcbd235724aa038a4d74fd",
+  "origin": "scratch/phase28i-elevation-native-source-repair-20261105-temp/test_actual_full_generator_rep0",
+  "generators": ["DXFGenerator.generate", "ElevationGenerator.generate"],
+  "native_zip_cold_receipt_sha256": "1dd6d52b91613e4933d591a3d0c00e0492937667b5eb24f9e200f576732824f4",
+  "known_gaps": "Incomplete slab/storey/source readiness remains FAIL. Native ZIP proof is not proof of separate four-page product PDF dimension vectors."
+}

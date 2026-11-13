@@ -2,6 +2,52 @@
 
 ## Task Identity
 
+Latest truth/stair type checks clean; whole backend287errors/42files still exit1.
+Real saved finite-source4RED->5PASS; CI guardRED then6missing modules added.
+Expanded1051PASS/1FAIL is retained. Glyph-derived overlap mutation/readback4
+rotations repaired, focused60PASS; no whole new regression claim. Lane2081
+COLLECTED ONLY. Read latest truth-type RCA; full CAD/type/API/native/current-SHA
+CI/Cloud/live/Ref80/B1-B10 OPEN, no deploy/Goal completion.
+
+Latest truth-type checkpoint: scoped65->35errors after source dict/BoundingBox
+alias repair; full backend322errors/43files still exit1. Truth711PASS68.48s,
+zeroerror/skip. Read PHASE28I_CAD_TRUTH_TYPE_RCA_20261028.md. No full1773CAD/
+current-SHA API/native/CI/Cloud/live/Ref80/B1-B10 PASS; no deploy/Goal completion.
+
+Latest route/CI coverage checkpoint: route scoped64typeRED->0, whole backend
+352errors/43files exit1. Routing/actual-ink/fixed-paper341PASS57.95s; AST guard
+RED then6missing actual route modules added to CI, modules+protocol129PASS29.89s
+(overlap). Lane1773COLLECTED ONLY. No current full regression/hosted/live PASS.
+Read PHASE28I_CAD_ROUTE_TYPE_RCA_20261028.md; no deploy/Goal completion.
+
+Latest F5:actual8local CAD shards1678cases executed once,1669PASS/9FAIL,1215
+source/dependency inputs verified unchanged. Test-contract RCA before edits;
+targeted9PASS4.82s with real output/ink/routing replacing interception and
+exact canonical attrs/undersized legend negative controls. No production engine
+change. Full suite NOT rerun; current full status FAIL. Local full mypy416errors
+in44files exit1. Exact-SHA CI/API/Cloud/live/Ref80/B1-B10 OPEN; no deployment.
+
+Latest F4 local checkpoint2026-10-28: actual shipped DWS replaced after clean
+1FAIL/13PASS delivery RED and14PASS fixed. Independent native registry1150
+values PASS; native usage all7styles/36exact embedded glyph outlines plus paper
+coordinates/cap heights PASS. Actual old native output remains a negative
+control in immutable provenance fixture. Fresh native delivered-asset readback
+PASS. Related font/native/truth93PASS147.03s exit0 (includes14DWS, no summing).
+Full current-SHA CI/API/Cloud/live and
+Ref80/B1-B10 OPEN. No deployment or full Goal PASS. Latest RCA F4 supersedes
+old pending-DWS statements below; no old proof or fixture was relabeled.
+
+Fresh actual generation + shard protocol35PASS154.43s; generated ZIPc9c98269
+contains native-verified DWS and retains >=0.5mm callout text clearance.
+Four normalized source/calculation proofs equal original legacya2c601df.
+Ruff/actionlint/scoped diff-check exit0. This is not full regression/API/live.
+
+F3 2026-10-28: unreleased canonical default/contract2 actual delivery and reader
+binding implemented. Capture37PASS198.41s/1203inputs unchanged,711contract and
+8actual calculated CAD/XLSX PASS. Final affected suite/current hosted/native
+OPEN; old DWS/native Arial baseline not relabeled. No production deployment.
+Latest detailed authority: canonical-font RCA F3 section, not older checkpoints.
+
 2026-10-28 update: F1 exact-SHA hosted profile21PASS; whole legacy diagnostic
 still FAIL. F2 independent reader added after30RED; final frozen85PASS,
 1202inputs unchanged, scoped mypy/Ruff/actionlint exit0. No default adoption.
@@ -34,6 +80,19 @@ Actual native font/session review packet and CodeGraph source owners reread.
 
 ## Changed Files
 
+- F3 CompositeAssembler Standard, all CAD role styles and measuring owners use
+  exact shared resource before layout. Contract/2 includes font/license/profile;
+  manifest hash links it without changing engineering/model hashes.
+- Source-owned note inventory/measured top band and canonical cap/descender
+  legend baseline/band preserve1mm insets,5mm pitch; actual RED-before-repair.
+- Truth/rendered readback binds actual resource in fresh processes; missing
+  resource fails explicitly before native evaluation. No geometry proxy boxes.
+- Current actual canonical fixture replaces only positive current-context input;
+  original full truth PASS assertion and all mutation checks kept, old assets
+  and bad projection ZIP retained. Four source/calculation proofs exactly equal.
+- Presentation types narrowed/containers annotated; no unsafe type suppression.
+- Native DWS/session migration, Ref80/B1-B10/full CI/API/Cloud/live OPEN.
+
 - F2 cad_font_readback.py and actual member/DXF/profile/corruption tests:
   independent pinned expectation, literal ZIP path/duplicate checks, actual
   saved regular face/coverage; genuine legacy ZIP cannot be relabeled by
@@ -59,6 +118,11 @@ Actual native font/session review packet and CodeGraph source owners reread.
 | F5-F6 full acceptance | MUST | prior hosted1596PASS/1FAIL/API5PASS, fullCIFAIL | no whole-Goal PASS | FAIL | font migration/full requiredCI/Cloud/live incomplete |
 
 ## Verification Log
+
+- Final affected actual process exit0:991PASS991.08s,0failure/error/skip.
+  scratch/phase28i-font-adoption-regression-20261028.xml; freeze1204 verified
+  unchanged after run, exit0, cfa1c718170d8cd6630f101842ce14d4d3c434bcd3c06a76ca48aa5ad7634bc5.
+  Scope is selected regression, not full repo/new native/API/Cloud acceptance.
 
 - Missing exact profile contract RED1FAIL7.70s before new module.
 - Asset/profile first16PASS10.37s; Git source-byte contract1RED before -text,

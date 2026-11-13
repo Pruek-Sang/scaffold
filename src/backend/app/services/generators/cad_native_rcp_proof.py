@@ -133,11 +133,18 @@ def _font_and_glyphs(
     spans = [span for block in page.get_text('dict')['blocks'] if 'lines' in block
              for line in block['lines'] for span in line['spans']]
     errors: list[dict[str, Any]] = []
-    style = document.styles.get('SCAFFOLD-RCP-ARIAL')
-    if style.dxf.font.lower() != 'arial.ttf' or style.get_extended_font_data() != ('Arial', False, False):
+    canonical = any(style.dxf.font == 'Sarabun-Regular.ttf' for style in document.styles)
+    style_name = 'SCAFFOLD-RCP-REGULAR' if canonical else 'SCAFFOLD-RCP-ARIAL'
+    expected_file = 'Sarabun-Regular.ttf' if canonical else 'Arial.ttf'
+    expected_family = 'Sarabun' if canonical else 'Arial'
+    expected_faces = {'Sarabun-Regular'} if canonical else {'Arial', 'ArialMT'}
+    style = document.styles.get(style_name) if style_name in document.styles else None
+    if (style is None or style.dxf.font.lower() != expected_file.lower()
+            or style.get_extended_font_data() != (expected_family, False, False)
+            or style.dxf.width != 1. or style.dxf.oblique != 0.):
         errors.append({'sheet_id': identity, 'code': 'NATIVE_RCP_SOURCE_REGULAR_FACE_UNSPECIFIED'})
     fonts = sorted({span['font'].split('+')[-1] for span in spans})
-    if not fonts or any(name not in {'Arial', 'ArialMT'} for name in fonts):
+    if not fonts or any(name not in expected_faces for name in fonts):
         errors.append({'sheet_id': identity, 'code': 'NATIVE_RCP_FACE_DISAGREES_WITH_LAYOUT', 'fonts': fonts})
     model_labels = [entity for entity in document.modelspace() if entity.dxftype() == 'MTEXT'
                     and _marked(entity, 'RCP_LIGHT', 'RCP_SWITCH')

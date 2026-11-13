@@ -166,7 +166,7 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
             raise ValueError(f"NEEDS_ENGINEER_INPUT: sanitary candidate layout unresolved for {room_id}; "
                              f"solver={solver.status_name(status)}; candidates={candidate_counts}; "
                              f"wall_seconds={solver.wall_time}")
-        final_shapes = []
+        final_shapes: list[Polygon] = []
         for row, attributes, presentation, explicit in choices:
             if not explicit:
                 row["x_m"], row["y_m"] = solver.value(attributes[0])/10000, solver.value(attributes[1])/10000

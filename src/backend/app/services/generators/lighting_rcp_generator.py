@@ -201,7 +201,7 @@ def _paper_font_size(font: str, height_mm: float) -> float:
     cap_height = getattr(pdfmetrics.getFont(font).face, "capHeight", None)
     if cap_height is None or cap_height <= 0:
         raise ValueError("RCP font has no measurable capital height")
-    return height_mm * mm * 1000.0 / cap_height
+    return height_mm * float(mm) * 1000.0 / float(cap_height)
 
 
 def _overlaps(first: PaperBounds, second: PaperBounds, clearance: float = 0) -> bool:
@@ -645,7 +645,7 @@ class LightingRCPGenerator(BaseGenerator):
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status
             )
-            return
+            return None
 
         min_x = min(all_x)
         max_x = max(all_x)

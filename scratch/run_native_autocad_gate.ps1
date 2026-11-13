@@ -80,10 +80,36 @@ function Get-NativeFontRegistryDigest {
     finally { $hasher.Dispose() }
 }
 
+function Get-NativeCadFontResource([string]$SourceDirectory) {
+    $profilePath = Join-Path $SourceDirectory 'fonts/cad-font-profile.json'
+    if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
+        $manifest = Get-Content -LiteralPath (Join-Path $SourceDirectory 'manifest.json') -Raw | ConvertFrom-Json
+        if ($manifest.cad_package_contract.schema -eq 'scaffold.cad_package_contract/2') {
+            throw 'NATIVE_CAD_FONT_PROFILE_MISSING'
+        }
+        return (Join-Path $env:WINDIR 'Fonts/arial.ttf')
+    }
+    $profile = Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
+    $font = Join-Path $SourceDirectory 'fonts/Sarabun-Regular.ttf'
+    $license = Join-Path $SourceDirectory 'fonts/OFL-Sarabun.txt'
+    $expected = '226d4f368fbc0457990ddef2692679badfd2c1a4e89e5ac4d43c10ba7743b2f1'
+    if ($profile.schema -ne 'scaffold.cad_font_profile/1' -or
+        $profile.profile_id -ne 'sarabun-regular-1.000' -or
+        $profile.font_member -ne 'fonts/Sarabun-Regular.ttf' -or
+        $profile.font_sha256 -ne $expected -or
+        -not (Test-Path -LiteralPath $font -PathType Leaf) -or (Get-Sha256 $font) -ne $expected -or
+        -not (Test-Path -LiteralPath $license -PathType Leaf) -or
+        (Get-Sha256 $license) -ne 'b26cae1321380296ba8311b632a397d5eac11b47197f9d0aa0b9310f1531ad60') {
+        throw 'NATIVE_CAD_FONT_RESOURCE_IDENTITY_MISMATCH'
+    }
+    return [IO.Path]::GetFullPath($font)
+}
+
 function Invoke-WithNativeRegularFont([string]$ReceiptPath, [scriptblock]$Operation) {
     Assert-OwnedOutputPath $ReceiptPath
     if (Test-Path -LiteralPath $ReceiptPath) { throw 'Preserve earlier native font receipt' }
-    $font = Join-Path $env:WINDIR 'Fonts/arial.ttf'
+    $selected = Get-Variable -Name NativeCadFontResource -Scope Script -ErrorAction SilentlyContinue
+    $font = if ($null -ne $selected) { [string]$selected.Value } else { Join-Path $env:WINDIR 'Fonts/arial.ttf' }
     if (-not (Test-Path -LiteralPath $font -PathType Leaf)) { throw 'NATIVE_FONT_REGULAR_FILE_MISSING' }
     if (-not ('ScaffoldNativeFontSession' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -600,6 +626,7 @@ foreach ($requiredPackage in $requiredPackages) {
         Remove-Item -LiteralPath $sourceDir -Recurse -Force
     }
     Expand-Archive -LiteralPath $package.FullName -DestinationPath $sourceDir
+    $script:NativeCadFontResource = Get-NativeCadFontResource $sourceDir
 
     $packagePlotStyle = Join-Path $sourceDir "plot-styles\SCAFFOLD-MONO.ctb"
     if (-not (Test-Path -LiteralPath $packagePlotStyle)) {

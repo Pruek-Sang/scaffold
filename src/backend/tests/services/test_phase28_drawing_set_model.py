@@ -705,19 +705,37 @@ def test_delivered_stair_path_and_void_corruption_is_not_accepted(rotation, muta
     assert any(expected in error for error in errors), (mutation, errors)
 
 
-def test_actual_title_attributes_cannot_overlap_even_when_not_paper_callouts() -> None:
+@pytest.mark.parametrize("rotation", (0, 90, 180, 270))
+def test_actual_title_attributes_cannot_overlap_even_when_not_paper_callouts(rotation) -> None:
+    import ezdxf
+    from ezdxf import bbox
     from app.services.generators.cad_rendered_drafting_gate import _paper_callout_text_collisions
     from app.services.generators.dxf_generator import CompositeAssembler
 
     asm = CompositeAssembler()
     layout = asm.doc.layout("Layout1")
-    block = layout.add_blockref("SCAFFOLD-TITLEBLOCK", (0, 0), dxfattribs={"layer": "X-TBLK"})
+    block = layout.add_blockref("SCAFFOLD-TITLEBLOCK", (0, 0),
+                               dxfattribs={"layer": "X-TBLK", "rotation": rotation})
     block.add_auto_attribs({"PROJECT_NAME": "LOCAL TEST - Stair Source Projection",
                            "SOURCE_STATUS": "PENDING ENGINEER INPUT", "SCALE": "1:50"})
     assert _paper_callout_text_collisions(layout)[0] == 0
     status = block.get_attrib("SOURCE_STATUS")
-    status.dxf.insert = (112, 40, 0)
-    count, examples = _paper_callout_text_collisions(layout)
+    project = block.get_attrib("PROJECT_NAME")
+    assert status is not None and project is not None
+    status.set_placement(project.dxf.insert)
+    stream = io.StringIO()
+    asm.doc.write(stream)
+    readback = ezdxf.read(io.StringIO(stream.getvalue()))
+    saved_layout = readback.layout("Layout1")
+    saved_block, = saved_layout.query('INSERT[name=="SCAFFOLD-TITLEBLOCK"]')
+    saved_status = saved_block.get_attrib("SOURCE_STATUS")
+    saved_project = saved_block.get_attrib("PROJECT_NAME")
+    assert saved_status is not None and saved_project is not None
+    status_box, project_box = bbox.extents([saved_status]), bbox.extents([saved_project])
+    assert status_box.has_data and project_box.has_data
+    assert min(status_box.extmax.x, project_box.extmax.x) > max(status_box.extmin.x, project_box.extmin.x)
+    assert min(status_box.extmax.y, project_box.extmax.y) > max(status_box.extmin.y, project_box.extmin.y)
+    count, examples = _paper_callout_text_collisions(saved_layout)
     assert count > 0
     assert any("LOCAL TEST" in pair and "PENDING ENGINEER INPUT" in pair for pair in examples)
 

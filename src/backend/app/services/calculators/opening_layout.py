@@ -219,7 +219,7 @@ class DerivedOpening:
     room_id: uuid.UUID
     wall_order: int
     opening_type: str
-    opening_subtype: str
+    opening_subtype: str | None
     width_m: float
     height_m: float
     sill_height_m: float
@@ -645,7 +645,7 @@ def derive_preliminary_openings(
         base, direction = source_corners[retained.wall_order]
         other_base, other_direction = neighbor_corners[reverse.wall_order]
         mirror = sorted(((base+direction*value-other_base)/other_direction for value in (low, high)))
-        occupied_by_wall.setdefault((neighbor.room_id, reverse.wall_order), []).append(tuple(mirror))
+        occupied_by_wall.setdefault((neighbor.room_id, reverse.wall_order), []).append((mirror[0], mirror[1]))
         first_root, second_root = find(room.room_id), find(neighbor.room_id)
         parent[second_root] = first_root
 

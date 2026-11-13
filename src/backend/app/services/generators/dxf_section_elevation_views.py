@@ -8,6 +8,7 @@ values, and every derived profile remains explicitly preliminary.
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from collections.abc import Iterable
 from typing import Any
 
@@ -15,6 +16,9 @@ from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
 from ezdxf.math import Matrix44, Vec2
+from shapely.affinity import translate
+from shapely.geometry import LineString, box
+from shapely.geometry.base import BaseGeometry
 
 from app.services.generators.base import (
     DXFFloorInput,
@@ -22,9 +26,11 @@ from app.services.generators.base import (
     DXFRoofInput,
     DXFSectionLineInput,
 )
+from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     xdata_strings,
+    elevation_dimstyle_attributes,
 )
 from app.services.generators.dxf_architectural_views import ArchitecturalSheetView
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
@@ -33,6 +39,8 @@ from app.services.generators.architectural_plan_geometry import (
     elevation_opening_spans,
     elevation_wall_heights,
     elevation_storey_projection,
+    elevation_region_rings,
+    elevation_dimension_sources,
     section_slab_projection,
     section_wall_projection,
     SectionOpeningProfile,
@@ -153,6 +161,28 @@ _ELEVATION_GAP_NOTE_MARKERS = frozenset({
 def fit_elevation_gap_notes(entities: Iterable[Any], scale: float) -> None:
     """Keep every source warning below one facade using its measured ink bounds."""
     _fit_source_note_rail(entities, scale, _ELEVATION_GAP_NOTE_MARKERS, "Elevation")
+
+
+def fit_elevation_dimension_lanes(entities: Iterable[Any], scale: float) -> None:
+    """Fit annotation lanes only;source definition endpoints remain immutable."""
+    for entity in entities:
+        if entity.dxftype() != "DIMENSION" or not entity.has_xdata(APPID_SCAFFOLD):
+            continue
+        values = {str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}
+        if "ELEVATION_DIMENSION" not in values:
+            continue
+        style_name = f"SCAFFOLD-DIM-ELEV-1-{int(scale)}"
+        if style_name not in entity.doc.dimstyles:
+            entity.doc.dimstyles.new(style_name,
+                dxfattribs={**elevation_dimstyle_attributes(int(scale)), "dimtxsty": "Standard"})
+        entity.dxf.dimstyle = style_name
+        first = entity.dxf.defpoint2
+        if "dimension_kind=wall_span" in values:
+            entity.dxf.defpoint = (first.x, first.y-8*scale, 0)
+        else:
+            lane = 16 if "dimension_kind=wall_height" in values else 8
+            entity.dxf.defpoint = (first.x-lane*scale, first.y, 0)
+        entity.render()
 
 
 def fit_section_gap_notes(entities: Iterable[Any], scale: float) -> None:
@@ -337,6 +367,7 @@ def draw_section_views(
 ) -> list[ArchitecturalSheetView]:
     """Project persisted section cuts through the canonical wall handoff."""
 
+    unframed_ids = validate_stair_passage_drawing_sources([asdict(floor) for floor in floors], stair_shafts or [])
     wall_heights = elevation_wall_heights(floors)
     levels = {floor.floor_number: floor.level_z_mm for floor in floors}
     stairs = []
@@ -359,12 +390,12 @@ def draw_section_views(
     section_joinery = {}
     for section in section_lines:
         for floor in floors:
-            walls = {str(wall["id"]): wall for wall in floor.wall_segments}
-            openings = {str(opening["id"]): opening for opening in floor.openings}
+            source_walls = {str(wall["id"]): wall for wall in floor.wall_segments}
+            source_openings = {str(opening["id"]): opening for opening in floor.openings}
             for opening in section_walls[(section.section_id, str(floor.floor_id))][1]:
                 if opening.cut_bounds is not None:
                     section_joinery[(section.section_id, opening.opening_id)] = opening_section_detail(
-                        openings[opening.opening_id], walls[opening.wall_id], floor.level_z_mm,
+                        source_openings[opening.opening_id], source_walls[opening.wall_id], floor.level_z_mm,
                         (section.start_x_mm, section.start_y_mm), (section.end_x_mm, section.end_y_mm))
     views: list[ArchitecturalSheetView] = []
     cursor_x = offset_x
@@ -527,8 +558,9 @@ def draw_section_views(
                 entity_count += 1
                 detail = section_joinery[(section.section_id, opening.opening_id)]
                 if detail is None:
-                    missing_joinery.append(opening.opening_id)
-                    statuses.append("needs_data")
+                    if opening.opening_id not in unframed_ids:
+                        missing_joinery.append(opening.opening_id)
+                        statuses.append("needs_data")
                     continue
                 statuses.append(detail.depth_profile["source_status"])
                 for piece_index, (component, (left, bottom, right, top)) in enumerate(detail.contours):
@@ -587,6 +619,7 @@ def draw_section_views(
         # inventing an opening on the cut plane.
         if not rendered_opening_ids and projected_opening_candidates:
             opening = min(projected_opening_candidates, key=lambda row: (row.offset_from_cut_mm, row.opening_id))
+            assert opening.projected_bounds is not None
             left, bottom, right, top = opening.projected_bounds
             statuses.append(opening.source_status)
             _add_rectangle(
@@ -755,8 +788,8 @@ def draw_section_views(
 
         if frozen_roofs:
             for plane, solved in frozen_roofs:
-                cuts = [cut for face in solved["faces"]
-                        if (cut := _roof_face_cut(face, start, unit, length)) is not None]
+                cuts = [roof_cut for face in solved["faces"]
+                        if (roof_cut := _roof_face_cut(face, start, unit, length)) is not None]
                 entity_count += _draw_frozen_roof_edges(
                     msp, plane, solved, cuts, offset_x=cursor_x, offset_y=base_y,
                     marker="SECTION_ROOF_PROFILE", layout_name=f"SECTION-{section.section_id}",
@@ -859,6 +892,15 @@ def _building_bounds(
     )
 
 
+def _add_elevation_region(msp: Modelspace, region: BaseGeometry, *, layer: str, xdata: Any) -> int:
+    count = 0
+    for ring, hole in elevation_region_rings(region):
+        entity = msp.add_lwpolyline(ring, close=True, dxfattribs={"layer": layer})
+        entity.set_xdata(APPID_SCAFFOLD, [*xdata, (1000, f"visibility_ring={'hole' if hole else 'outer'}")])
+        count += 1
+    return count
+
+
 def draw_elevation_views(
     msp: Modelspace,
     floors: list[DXFFloorInput],
@@ -868,9 +910,11 @@ def draw_elevation_views(
     offset_y: float,
     audit_tag: str,
     front_orientation: str | None = None,
+    stair_shafts: list[dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Create four source-driven facade projections from exterior walls."""
 
+    unframed_ids = validate_stair_passage_drawing_sources([asdict(floor) for floor in floors], stair_shafts or [])
     bounds = _building_bounds(floors)
     if bounds is None:
         return []
@@ -948,16 +992,9 @@ def draw_elevation_views(
             )
             statuses.append(wall_status)
             source_refs.append(wall_id)
-            _add_rectangle(
+            entity_count += _add_elevation_region(
                 msp,
-                (
-                    wall_min,
-                    offset_y + selected_floor.level_z_mm,
-                    wall_max,
-                    offset_y
-                    + selected_floor.level_z_mm
-                    + wall_heights[wall_id],
-                ),
+                translate(facade.wall_regions[wall_id], cursor_x, offset_y),
                 layer="A-WALL",
                 xdata=xdata_strings(
                     "ELEVATION_WALL",
@@ -969,7 +1006,6 @@ def draw_elevation_views(
                     audit_tag,
                 ),
             )
-            entity_count += 1
 
         slabs, storey_gaps = storeys[direction]
         for slab in slabs:
@@ -978,6 +1014,7 @@ def draw_elevation_views(
                 layer="A-ELEV", xdata=xdata_strings("ELEVATION_SLAB",
                     f"sheet_layout=ELEV-{direction}", f"direction={direction}",
                     f"floor_id={slab.floor_id}", f"floor_number={slab.floor_number}",
+                    *([f"span_index={slab.span_index}"] if slab.span_index is not None else []),
                     "source_ref=bim.floors", "source_status=derived_preliminary", audit_tag))
             source_refs.append(slab.floor_id)
             entity_count += 1
@@ -995,6 +1032,7 @@ def draw_elevation_views(
             str(_value(selected_wall, "id", "")): (selected_floor, selected_wall)
             for selected_floor, selected_wall in selected
         }
+        missing_assemblies: list[str] = []
         for floor in floors:
             for opening in floor.openings:
                 wall_id = str(_value(opening, "host_wall_segment_id", ""))
@@ -1002,10 +1040,10 @@ def draw_elevation_views(
                 if source is None or wall_id not in selected_ids:
                     continue
                 opening_id = str(_value(opening, "id", ""))
-                first, second, bottom, top = opening_spans[opening_id]
+                opening_first, opening_second, bottom, top = opening_spans[opening_id]
                 coordinate_index = 0 if view_axis == "x" else 1
                 aperture_left, aperture_right = sorted(
-                    (project(first[coordinate_index]), project(second[coordinate_index]))
+                    (project(opening_first[coordinate_index]), project(opening_second[coordinate_index]))
                 )
                 opening_type = str(_value(opening, "opening_type", "opening"))
                 opening_status = str(
@@ -1015,16 +1053,15 @@ def draw_elevation_views(
                         _value(opening, "status", "needs_data"),
                     )
                 )
+                visible_host = translate(facade.wall_regions[wall_id], cursor_x, offset_y)
+                aperture = box(aperture_left, offset_y+bottom, aperture_right, offset_y+top).intersection(visible_host)
+                if aperture.is_empty or aperture.area <= 1e-6:
+                    continue
                 statuses.append(opening_status)
                 source_refs.append(opening_id)
-                _add_rectangle(
+                entity_count += _add_elevation_region(
                     msp,
-                    (
-                        aperture_left,
-                        offset_y + bottom,
-                        aperture_right,
-                        offset_y + top,
-                    ),
+                    aperture,
                     layer="A-DOOR" if "door" in opening_type.casefold() else "A-WIND",
                     xdata=xdata_strings(
                         "ELEVATION_OPENING",
@@ -1037,11 +1074,12 @@ def draw_elevation_views(
                         audit_tag,
                     ),
                 )
-                entity_count += 1
                 detail = opening_facade_detail(opening, (
                     aperture_left, offset_y + bottom, aperture_right, offset_y + top))
                 if detail is None:
-                    statuses.append("needs_data")
+                    if opening_id not in unframed_ids:
+                        statuses.append("needs_data")
+                        missing_assemblies.append(opening_id)
                     continue
                 statuses.append(str(detail.profile["source_status"]))
                 shared_tags = (
@@ -1053,36 +1091,41 @@ def draw_elevation_views(
                     f"source_status={detail.profile['source_status']}", audit_tag,
                 )
                 for marker, contour in detail.contours:
-                    _add_rectangle(msp, contour, layer="A-OPEN-FRAME",
-                                   xdata=xdata_strings(marker, *shared_tags))
-                    entity_count += 1
+                    entity_count += _add_elevation_region(msp, box(*contour).intersection(visible_host),
+                        layer="A-OPEN-FRAME", xdata=xdata_strings(marker, *shared_tags))
                 gray = round(GLAZING_GRAY * 255)
                 for first_point, second_point in detail.glazing:
-                    line = msp.add_line(first_point, second_point,
-                        dxfattribs={"layer": "A-OPEN-GLAZ", "true_color": (gray << 16) | (gray << 8) | gray})
-                    line.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_GLAZING", *shared_tags))
-                    entity_count += 1
+                    clipped = LineString([first_point, second_point]).intersection(visible_host)
+                    pieces = list(clipped.geoms) if hasattr(clipped, "geoms") else [clipped]
+                    for piece in pieces:
+                        if piece.geom_type != "LineString" or piece.length <= 1e-6:
+                            continue
+                        coordinates = list(piece.coords)
+                        line = msp.add_line(coordinates[0], coordinates[-1],
+                            dxfattribs={"layer": "A-OPEN-GLAZ", "true_color": (gray << 16) | (gray << 8) | gray})
+                        line.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_GLAZING", *shared_tags))
+                        entity_count += 1
                 gray = round(RECESS_GRAY * 255)
                 for left, lower, right, upper in detail.tone_bands:
+                    clipped = box(left, lower, right, upper).intersection(visible_host)
+                    rings = list(elevation_region_rings(clipped))
+                    if not rings:
+                        continue
                     hatch = msp.add_hatch(dxfattribs={"layer": "A-OPEN-TONE",
                         "true_color": (gray << 16) | (gray << 8) | gray})
                     hatch.set_solid_fill()
-                    hatch.paths.add_polyline_path([(left, lower), (right, lower),
-                                                  (right, upper), (left, upper)], is_closed=True)
+                    for ring, hole in rings:
+                        hatch.paths.add_polyline_path(ring, is_closed=True, flags=0 if hole else 1)
                     hatch.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_RECESS_TONE", *shared_tags))
                     entity_count += 1
 
-        missing_assemblies = sum(
-            str(opening.get("host_wall_segment_id")) in selected_ids
-            and opening_facade_detail(opening, (0, 0, float(opening["width_mm"]), float(opening["height_mm"]))) is None
-            for floor in floors for opening in floor.openings
-        )
         if missing_assemblies:
             note = msp.add_text("Opening assembly missing; verify frame/leaf source",
                                dxfattribs={"layer": "A-ANNO", "height": 150.0})
             note.set_placement(Vec2(cursor_x, offset_y - 400.0))
             note.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_DETAIL_GAP",
-                f"sheet_layout=ELEV-{direction}", f"direction={direction}", audit_tag))
+                f"sheet_layout=ELEV-{direction}", f"direction={direction}",
+                *(f"opening_id={identity}" for identity in missing_assemblies), audit_tag))
             entity_count += 1
 
         for floor in floors:
@@ -1173,21 +1216,21 @@ def draw_elevation_views(
                         f"roof_plane_id={plane.get('id', plane.get('label', 'roof'))}", audit_tag))
                     entity_count += 1
                 for surface in surfaces:
-                    hatch = make_roof_covering_hatch(surface["polygon"], str(plane.get("material") or ""),
+                    roof_hatch = make_roof_covering_hatch(surface["polygon"], str(plane.get("material") or ""),
                         surface["fall"], course_direction=surface["course"], model_per_paper_mm=50)
-                    if hatch is None:
+                    if roof_hatch is None:
                         statuses.append("needs_data")
                         continue
-                    transform_roof_covering_hatch(hatch, Matrix44.translate(cursor_x, offset_y, 0))
-                    hatch.dxf.true_color = 0x8C8C8C
-                    hatch.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                    transform_roof_covering_hatch(roof_hatch, Matrix44.translate(cursor_x, offset_y, 0))
+                    roof_hatch.dxf.true_color = 0x8C8C8C
+                    roof_hatch.set_xdata(APPID_SCAFFOLD, xdata_strings(
                         "ROOF_MATERIAL", "ELEVATION_ROOF_COVERING", f"sheet_layout=ELEV-{direction}",
                         f"direction={direction}", f"face_id={surface['face_id']}",
                         f"roof_plane_id={plane.get('id', plane.get('label', 'roof'))}",
                         f"material={plane.get('material')}", f"recipe={ROOF_RECIPE_VERSION}",
                         f"geometry_sha256={solved['geometry_sha256']}",
                         "source_status=derived_preliminary", audit_tag))
-                    msp.add_entity(hatch)
+                    msp.add_entity(roof_hatch)
                     entity_count += 1
         else:
             statuses.append("needs_data")
@@ -1216,6 +1259,25 @@ def draw_elevation_views(
             ),
         )
         entity_count += 1
+        dimensions = elevation_dimension_sources(floors, facade)
+        style_name = "SCAFFOLD-DIM-ELEV-1-50"
+        if style_name not in msp.doc.dimstyles:
+            msp.doc.dimstyles.new(style_name,
+                dxfattribs={**elevation_dimstyle_attributes(50), "dimtxsty": "Standard"})
+        for source_dimension in dimensions:
+            a, b = source_dimension.first, source_dimension.second
+            distance = -8*50 if source_dimension.kind == "wall_span" else (
+                16*50 if source_dimension.kind == "wall_height" else 8*50)
+            dimension = msp.add_aligned_dim((cursor_x+a[0], offset_y+a[1]),
+                (cursor_x+b[0], offset_y+b[1]), distance=distance,
+                dimstyle=style_name, dxfattribs={"layer": "A-DIMS"})
+            dimension.render()
+            dimension.dimension.set_xdata(APPID_SCAFFOLD, xdata_strings("DIM", "ELEVATION_DIMENSION",
+                f"dim_id={source_dimension.dim_id}", f"direction={direction}",
+                f"dimension_kind={source_dimension.kind}", f"sheet_layout=ELEV-{direction}",
+                *(f"source_id={identity}" for identity in source_dimension.source_ids),
+                "source_status=derived_preliminary", audit_tag))
+            entity_count += 1
         facade_entities = [entity for entity in msp
             if entity.has_xdata(APPID_SCAFFOLD)
             and f"sheet_layout=ELEV-{direction}" in {
@@ -1238,6 +1300,7 @@ def draw_elevation_views(
                 source_status=_status(statuses),
                 source_refs=tuple(source_refs),
                 model_kind="building_elevation",
+                dimension_sources=tuple(row.proof_entry() for row in dimensions),
             )
         )
         cursor_x += width + 5000.0

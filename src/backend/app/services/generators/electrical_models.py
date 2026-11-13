@@ -134,6 +134,19 @@ class ElectricalTopologyModel:
     panel_basis: dict[str, dict[str, Any]] = field(default_factory=dict)
     panel_layout: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def solar_limitation_messages(self) -> list[str]:
+        """Source disclosures shared by CAD/PDF, not new sizing calculations."""
+        messages = [str(message) for message in self.solar.get("warnings") or []]
+        for key, flag in (("string_voc", "within_limit"), ("mppt", "within_range")):
+            check = self.solar.get(key) or {}
+            if check.get(flag) is False:
+                warning = check.get("warning")
+                if not isinstance(warning, str) or not warning.strip():
+                    raise ElectricalModelError(f"SLD source has an undisclosed solar limitation: {key}")
+                messages.append(warning)
+        return messages
+
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["model_hash"] = _hash_payload(payload)

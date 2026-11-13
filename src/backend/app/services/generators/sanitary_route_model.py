@@ -1632,12 +1632,10 @@ def _route_model_semantic_payload(model: SanitaryRouteModel) -> dict[str, Any]:
             "start_floor_number": segment.start_floor_number,
             "end_floor_number": segment.end_floor_number,
             "display_id": segment.display_id,
+            **({"elevations_m": segment.elevations_m} if segment.elevations_m else {}),
         }
         for segment in model.segments
     ]
-    for semantic_segment, segment in zip(segments, model.segments, strict=True):
-        if segment.elevations_m:
-            semantic_segment["elevations_m"] = segment.elevations_m
     annotations = [
         {
             "text": annotation.text,

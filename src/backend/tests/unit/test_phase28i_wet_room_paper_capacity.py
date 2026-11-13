@@ -131,6 +131,19 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
     assert all(row["actual_scale"] == 25 and not row["critical_failures"] for row in wet_records)
     with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
+        with zipfile.ZipFile(ACTUAL_A2_PACKAGE) as historical:
+            old_manifest = json.loads(historical.read("manifest.json"))
+            for key in ("project_id", "spec_id", "design_run_id", "export_id"):
+                assert manifest[key] == old_manifest[key] == str(getattr(source, key)), key
+            for member in ("proofs/drawing_set_model.json", "proofs/drawing_set_source_map.json",
+                           "proofs/standards_report.json", "proofs/calculation_truth_audit.json"):
+                assert archive.read(member) == historical.read(member), member
+        elevation_dimensions = [row for row in truth["checks"] if ":elevation_dimensions:" in row["check"]]
+        assert {row["check"] for row in elevation_dimensions} == {
+            f"A-ARCH.dxf:elevation_dimensions:{direction}" for direction in ("SOUTH", "NORTH", "WEST", "EAST")
+        }
+        assert all(row["pass"] and row["evidence"]["expected"] == row["evidence"]["actual"] == 2
+                   and row["evidence"]["issues"] == [] for row in elevation_dimensions), elevation_dimensions
         sanitary = next(row for row in manifest["cad_package_contract"]["discipline_files"]
                         if row["discipline"] == "sanitary")
         sheets = {row["sheet_id"]: row for row in sanitary["sheets"]}
@@ -180,11 +193,49 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
     assert before == json.dumps(asdict(source), sort_keys=True, default=str)
 
 
-def test_actual_a2_wet_package_passes_complete_source_truth():
+def test_historical_a2_wet_package_reports_exact_missing_elevation_dimensions():
     content = ACTUAL_A2_PACKAGE.read_bytes()
     assert sha256(content).hexdigest() == "901383e5ef4bf4be0a8a0e374535e89fea35413ea75da4c02df64a834b348143"
     truth = verify_cad_package_truth(content)
-    assert truth["verdict"] == "PASS", truth["errors"]
+    assert truth["verdict"] == "FAIL"
+    directions = ("SOUTH", "NORTH", "WEST", "EAST")
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        contract = json.loads(archive.read("proofs/cad_package_contract.json"))
+        sanitary, = [row for row in contract["files"] if row["discipline"] == "sanitary"]
+        manifest = json.loads(archive.read("manifest.json"))
+        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
+    fixture_rows = model["composition"]["fixtures"]
+    assert fixture_rows and all(row["presentation"]["host_status"] == "needs_engineer_input"
+                                for row in fixture_rows)
+    disclosure_failures = {f"P-SANITARY.dxf:{sheet['sheet_id']}:fixture_installation_disclosure"
+                           for sheet in sanitary["sheets"]}
+    rows = [row for row in truth["checks"] if not row["pass"]]
+    assert {row["check"] for row in rows} == {
+        f"A-ARCH.dxf:elevation_dimensions:{direction}" for direction in directions
+    } | disclosure_failures, truth["errors"]
+    expected_errors = []
+    for direction in directions:
+        issue = (f"dimension inventory missing=['elevation-{direction}-wall-height', "
+                 f"'elevation-{direction}-wall-span'], unexpected=[], duplicate=0")
+        row, = [row for row in rows if row["check"].endswith(":"+direction)]
+        assert row["evidence"] == {
+            "policy": "scaffold.elevation_dimension_truth/1", "expected": 2, "actual": 0, "issues": [issue],
+        }, row
+        expected_errors.append(f"A-ARCH.dxf {direction} dimensions: {issue}")
+    for sheet in sanitary["sheets"]:
+        selected = [row for row in fixture_rows if sheet["floor_number"] is None
+                    or row["floor_number"] == sheet["floor_number"]]
+        if sheet["model_kind"] == "wet_room_detail":
+            selected = [row for row in selected if row["room_id"] == sheet["viewport_crop_source_id"]]
+        check, = [row for row in rows if row["check"] ==
+                  f"P-SANITARY.dxf:{sheet['sheet_id']}:fixture_installation_disclosure"]
+        assert check["evidence"]["fixture_ids"] == sorted(row["fixture_id"] for row in selected)
+        assert set(check["evidence"]["missing_gap_codes"]) == {
+            "SANITARY_FIXTURE_HOST_SOURCE_GAP", "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+            "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP"}
+        expected_errors.append(f"P-SANITARY.dxf {sheet['sheet_id']} omits unresolved physical fixture installation source obligations")
+    assert truth["errors"] == expected_errors
+    assert ACTUAL_A2_PACKAGE.read_bytes() == content
 
 
 def test_actual_a2_wet_manifest_summary_uses_the_same_strict_paper_contract():
@@ -209,6 +260,8 @@ def test_actual_a2_wet_plot_contract_rejects_wrong_scope_or_physical_media(mutat
         contract = json.loads(archive.read("proofs/cad_package_contract.json"))
         sanitary = deepcopy(next(row for row in contract["files"] if row["discipline"] == "sanitary"))
         document = ezdxf.read(io.StringIO(archive.read(sanitary["file_name"]).decode("utf-8")))
+        manifest = json.loads(archive.read("manifest.json"))
+        composition = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))["composition"]
     sheet = next(row for row in sanitary["sheets"] if row["sheet_id"] == "P-701")
     layout = document.layout("P-701")
     if mutation == "wrong_media":
@@ -238,6 +291,6 @@ def test_actual_a2_wet_plot_contract_rejects_wrong_scope_or_physical_media(mutat
     checks, errors = [], []
     _verify_sheet_contracts(document=document, file_name=sanitary["file_name"], discipline="sanitary",
                             contract=sanitary, sheet_summaries=[], lineage={}, drawing_model_hash="",
-                            checks=checks, errors=errors)
+                            composition=composition, checks=checks, errors=errors)
     result = next(row for row in checks if row["check"].endswith("P-701:plot_style_contract"))
     assert result["pass"] is (mutation is None), result

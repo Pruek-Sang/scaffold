@@ -468,6 +468,7 @@ def _map_dxf_composition(
         DXFRoofInput,
         DXFFootingInput,
         DXFSectionLineInput,
+        DXFColumnInput,
     )
     import uuid
 
@@ -615,18 +616,42 @@ def _map_dxf_composition(
                 }
             )
 
+    frozen_profiles: dict[str, dict[str, object]] = {}
+    run_snapshot = getattr(design_run, "input_snapshot", None)
+    architecture = run_snapshot.get("architecture_geometry") if isinstance(run_snapshot, dict) else None
+    if isinstance(architecture, dict) and isinstance(architecture.get("floors"), list):
+        from app.services.calculators.floor_plate_source import validate_floor_plate_sources
+
+        profiles = validate_floor_plate_sources(architecture)
+        if profiles is not None:
+            for key, expected in (("project_id", design_run.project_id), ("spec_id", design_run.spec_id),
+                                  ("design_run_id", design_run.id)):
+                if architecture.get(key) != str(expected):
+                    raise ValueError(f"FLOOR_PLATE_SOURCE: export {key} differs from selected run")
+            frozen_profiles = {str(profile["floor_id"]): profile for profile in profiles}
+            if set(frozen_profiles) != {str(identity) for identity in floor_map}:
+                raise ValueError("FLOOR_PLATE_SOURCE: export floor inventory differs from frozen source")
+
     floors_input = []
     for f_data in sorted(floor_map.values(), key=lambda x: int(x["floor_number"])):
+        profile = frozen_profiles.get(str(f_data["floor_id"]))
+        footprint = []
+        if profile is not None:
+            regions = profile["regions"]
+            assert isinstance(regions, list)
+            if len(regions) == 1 and not regions[0]["holes_m"]:
+                footprint = [(float(x)*1000.0, float(y)*1000.0) for x,y in regions[0]["exterior_m"]]
         floors_input.append(
             DXFFloorInput(
                 floor_id=uuid.UUID(str(f_data["floor_id"])),
                 floor_number=int(f_data["floor_number"]),
                 level_z_mm=float(f_data["level_z_mm"]),
-                footprint=[],
+                footprint=footprint,
                 rooms=list(f_data["rooms"]),
                 wall_segments=list(f_data["wall_segments"]),
                 openings=list(f_data["openings"]),
                 slab_thickness_mm=f_data.get("slab_thickness_mm"),
+                floor_plate_source=deepcopy(profile),
             )
         )
 
@@ -1215,6 +1240,18 @@ def _map_dxf_composition(
         site_boundary=site_boundary,
         roof=roof,
         footings=footings,
+        columns=[DXFColumnInput(
+            id=column.id, floor_id=column.floor_id, column_label=column.column_label,
+            x_mm=float(column.x_m)*1000.0, y_mm=float(column.y_m)*1000.0,
+            width_mm=float(column.section_width_m)*1000.0,
+            depth_mm=float(column.section_depth_m)*1000.0,
+            height_mm=float(column.height_m)*1000.0,
+            source_status=str(getattr(column, "status", None) or "needs_data"),
+            source_ref={"source_table": "bim.columns", "source_id": str(column.id),
+                        "source_spec_id": str(getattr(column, "source_spec_id", None) or ""),
+                        "source_field": "floor_id/x_m/y_m/section_width_m/section_depth_m/height_m"},
+        ) for column in geom_data.get("columns", [])
+            if getattr(column, "id", None) is not None and getattr(column, "floor_id", None) is not None],
         section_lines=section_lines,
         stair_shafts=stairs,
     )
@@ -1235,7 +1272,7 @@ def _map_dxf_stair_shafts(design_run: DesignRun, rows: Sequence[Any]) -> list[di
         for key in ("x_m", "y_m", "width_m", "length_m"):
             raw = getattr(row, key, None)
             try:
-                number = float(raw) if not isinstance(raw, bool) else math.nan
+                number = float(raw) if raw is not None and not isinstance(raw, bool) else math.nan
             except (TypeError, ValueError, OverflowError):
                 number = math.nan
             if not math.isfinite(number) or (key in {"width_m", "length_m"} and number <= 0):
@@ -1249,7 +1286,7 @@ def _map_dxf_stair_shafts(design_run: DesignRun, rows: Sequence[Any]) -> list[di
         for key in ("bottom_floor_number", "top_floor_number"):
             raw = getattr(row, key, None)
             try:
-                number = float(raw) if not isinstance(raw, bool) else math.nan
+                number = float(raw) if raw is not None and not isinstance(raw, bool) else math.nan
             except (TypeError, ValueError, OverflowError):
                 number = math.nan
             if not math.isfinite(number) or not number.is_integer() or number < 1:
@@ -1435,11 +1472,17 @@ def _geometry_payload_from_loaded_rows(
         ],
         "columns": [
             {
+                "id": str(c.id) if getattr(c, "id", None) is not None else None,
+                "floor_id": str(c.floor_id) if getattr(c, "floor_id", None) is not None else None,
                 "column_label": c.column_label,
                 "x_m": float(c.x_m),
                 "y_m": float(c.y_m),
                 "section_width_m": float(c.section_width_m),
                 "section_depth_m": float(c.section_depth_m),
+                "height_m": float(c.height_m) if getattr(c, "height_m", None) is not None else None,
+                "source_status": str(getattr(c, "status", None) or "needs_data"),
+                "source_ref": {"source_table": "bim.columns", "source_id": str(getattr(c, "id", None) or ""),
+                               "source_spec_id": str(getattr(c, "source_spec_id", None) or "")},
             }
             for c in geom_data.get("columns", [])
         ],

@@ -1710,6 +1710,24 @@ jobs:
           SCAFFOLD_LIVE_E2E_EVIDENCE_DIR: test-results/live-e2e-evidence
           PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/live-e2e-junit.xml
 
+      - name: Verify report source through actual deployed browser journey
+        working-directory: src/frontend
+        run: npm run e2e:report-source
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+          REPORT_SOURCE_OUTPUT_DIR: test-results/report-source
+          REPORT_SOURCE_JUNIT: test-results/report-source.xml
+
+      - name: Verify every PDF paints and downloads through deployed UI
+        working-directory: src/frontend
+        run: npm run e2e:pdf-incident
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.frontend_url }}
+          LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
+          REPORT_SOURCE_OUTPUT_DIR: test-results/pdf-incident
+          REPORT_SOURCE_JUNIT: test-results/pdf-incident.xml
+
       - name: Verify LOD Adjust live E2E proof (with evidence binding + additional proofs)
         if: always()
         run: |
@@ -1961,7 +1979,7 @@ jobs:
     environment: production
     if: always() && needs.deploy.result == 'success'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Clean stale workspace artifacts (Docker-assisted)
         shell: bash
@@ -1976,10 +1994,10 @@ jobs:
       - name: Install native numeric-cell reader dependencies
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install final native numeric-cell reader
-        run: python -m pip install ezdxf pypdf PyMuPDF numpy openpyxl reportlab shapely==2.1.2 networkx==3.6.1 fonttools==4.65.0 "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
+        run: python -m pip install -r src/backend/requirements.txt
 
       - name: Download post-test evidence
         uses: ./.github/actions/download-evidence-fallback
@@ -2034,6 +2052,9 @@ jobs:
           bucket: ${{ vars.GCS_EVIDENCE_FALLBACK_BUCKET }}
           workload-identity-provider: ${{ vars.GCS_EVIDENCE_FALLBACK_WIF_PROVIDER }}
           service-account: ${{ vars.GCS_EVIDENCE_FALLBACK_SERVICE_ACCOUNT }}
+
+      - name: Read actual browser SLD and CAD content from the same selected run
+        run: python scratch/verify_live_sld_cad_parity.py --directory live-e2e-evidence --output live-e2e-evidence/sld-cad-content-verdict.json --require-ui
 
       - name: Live acceptance gate status
         run: |

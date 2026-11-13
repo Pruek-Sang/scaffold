@@ -127,10 +127,13 @@ def test_actual_dimension_capacity_overflow_fails_instead_of_shrinking_or_hiding
     actual = [row for row in reopened.modelspace()
               if gate._xdata_mapping(row).get("cad_sheet_id") == sheet["sheet_id"]]
     assert _truth(actual) == expected
-    with pytest.raises(ValueError, match="exceed supported A3 scales"):
+    physical = _physical_geometry(actual)
+    with pytest.raises(ValueError) as overflow:
         _normalize_text_for_scale(actual, "1:25", viewport_policy=CadViewportPolicy(**sheet["viewport_policy"]),
             viewport_bounds=tuple(sheet["viewport_crop"]["bounds_mm"]),
             model_kind="wet_room_detail", sheet_context=sheet["sheet_id"])
+    assert str(overflow.value) == f"CAD_DIMENSION_VIEWPORT_NO_CAPACITY: {changed_id}"
+    assert _truth(actual) == expected and _physical_geometry(actual) == physical
 
 
 def test_actual_pre_fit_lanes_are_resolved_at_final_scale_before_capacity_validation():

@@ -23,7 +23,8 @@ def render_actual_roof_views(composition, directory: Path):
     original = deepcopy(composition)
     assembler = CompositeAssembler()
     elevations = draw_elevation_views(assembler.msp, composition.floors, composition.roof,
-        offset_x=0, offset_y=0, audit_tag="LOCAL_ROOF_VIEW_NOT_FULL_PACKAGE", front_orientation="north")
+        offset_x=0, offset_y=0, audit_tag="LOCAL_ROOF_VIEW_NOT_FULL_PACKAGE", front_orientation="north",
+        stair_shafts=composition.stair_sources)
     sections = draw_section_views(assembler.msp, composition.floors, composition.roof, composition.footings,
         composition.section_lines, offset_x=0, offset_y=-30000,
         audit_tag="LOCAL_ROOF_VIEW_NOT_FULL_PACKAGE", stair_shafts=composition.stair_shafts)

@@ -1,0 +1,10 @@
+{
+  "status": "HISTORICAL_ACTUAL_EXPORT_WITH_LEGACY_DIMENSION_SCALE_DEFECT",
+  "package_file": "phase28i_elevation_dimensions_actual_20261105.zip",
+  "package_sha256": "bf16a82850a3af53af309eed61644baa3b86f6f27c42dc7b651155b5b1f151a7",
+  "source_file": "phase28i_actual_complete_power_source_20261029.json",
+  "source_sha256": "cc5026434bdf196713df1465374cbf3d735aa74de151d3fffa4dd0bc21ab2a2d",
+  "producer": "DXFGenerator.generate normal actual-source replay",
+  "original_path": "scratch/phase28i-elevation-dimension-full-producer-20261105-temp/test_actual_full_generator_rep0/actual-frozen-source-replay.zip",
+  "known_defect": "Legacy ELEV layouts use viewport 1:75 but dimension style 1:50. A401 dimensions use their correct 1:150 profile. Source gaps remain. Not API/native/Cloud acceptance."
+}

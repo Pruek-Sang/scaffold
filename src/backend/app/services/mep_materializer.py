@@ -94,12 +94,13 @@ def _sanitary_segment_geometry(
     """Persist source geometry separately from any installed/procurement claim."""
     if segment.elevations_m and len(segment.elevations_m) != len(segment.points):
         raise ValueError(f"Sanitary route {segment.segment_id}: elevation/vertex count mismatch")
-    points = [
-        {"x_m": x, "y_m": y,
-         **({"z_m": segment.elevations_m[index]}
-            if segment.elevations_m and segment.elevations_m[index] is not None else {})}
-        for index, (x, y) in enumerate(segment.points)
-    ]
+    points: list[dict[str, float]] = []
+    for index, (x, y) in enumerate(segment.points):
+        point = {"x_m": x, "y_m": y}
+        elevation = segment.elevations_m[index] if segment.elevations_m else None
+        if elevation is not None:
+            point["z_m"] = elevation
+        points.append(point)
     if segment.elevations_m and all(z is not None for z in segment.elevations_m):
         xyz = [(point["x_m"], point["y_m"], point["z_m"]) for point in points]
         length = sum(math.dist(start, end) for start, end in zip(xyz, xyz[1:], strict=False))
@@ -417,7 +418,7 @@ async def _materialize_mep_results(
     room_by_id = {str(room.id): room for room in rooms}
     electrical_device_count = 0
     for placement in placement_model.placements:
-        placement_room = room_by_id.get(placement.room_id)
+        placement_room = room_by_id.get(placement.room_id) if placement.room_id is not None else None
         placement_circuit = persisted_circuits.get(placement.circuit_key)
         placement_load = persisted_loads.get(placement.circuit_key)
         if (

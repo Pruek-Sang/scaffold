@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import uuid
+
+if TYPE_CHECKING:
+    from ortools.sat.python import cp_model
 
 
 def program_room_id(number: int, room_code: str) -> uuid.UUID:
@@ -36,7 +39,7 @@ class ProtectedLayoutConstraints:
 
 
 def constrain_protected_layout(model: Any, rooms: Sequence[Any], xs: Sequence[Any], ys: Sequence[Any],
-        sizes: Sequence[tuple[int, int]], source: ProtectedLayoutConstraints | None) -> None:
+        sizes: Sequence[tuple[int, int | cp_model.IntVar]], source: ProtectedLayoutConstraints | None) -> None:
     if source is None:
         return
     from app.services.calculators.bounded_room_layout import _ticks
@@ -70,7 +73,7 @@ def constrain_protected_layout(model: Any, rooms: Sequence[Any], xs: Sequence[An
         for index, room in enumerate(rooms):
             if room.room_id == host:
                 continue
-            separate = []
+            separate: list[cp_model.IntVar] = []
             for first, second in ((xs[index]+sizes[index][0], ax), (bx, xs[index]),
                                   (ys[index]+sizes[index][1], ay), (by, ys[index])):
                 flag = model.new_bool_var(f"protected_portal_{portal_index}_{index}_{len(separate)}")

@@ -7,12 +7,14 @@ from pathlib import Path
 import zipfile
 
 import ezdxf
+from ezdxf import bbox
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators import cad_rendered_drafting_gate as gate
 from app.services.generators.cad_package_contract import build_cad_package_contract
 from app.services.generators.discipline_dxf_package import _render_discipline
 from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator
+from app.services.generators.drawing_conventions import WET_ROOM_CONTEXT_MARGIN_MM
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_wet_crop_metadata_20261027.zip"
@@ -77,7 +79,28 @@ def test_actual_wet_component_declares_visible_frame_and_preserves_source_crop()
     entities = gate._visible_viewport_entities(doc, view)
     actual_crop = gate._source_crop_bounds(sheet=summary, viewport=view, entities=entities)
     assert actual_crop is not None
-    assert tuple(summary["viewport_crop"]["source_bounds_mm"]) == tuple(original["viewport_crop"]["bounds_mm"])
+    room, = [row for row in floor.modelspace() if row.dxftype() == "LWPOLYLINE"
+             and row.dxf.layer == "A-ROOM" and gate._xdata_mapping(row).get("room_id") == sheet.viewport_crop_source_id]
+    room_bounds = bbox.extents([room], fast=False)
+    expected = [room_bounds.extmin.x-WET_ROOM_CONTEXT_MARGIN_MM,
+                room_bounds.extmin.y-WET_ROOM_CONTEXT_MARGIN_MM,
+                room_bounds.extmax.x+WET_ROOM_CONTEXT_MARGIN_MM,
+                room_bounds.extmax.y+WET_ROOM_CONTEXT_MARGIN_MM]
+    source_floor, = [row for row in payload["composition"]["floors"] if row["floor_number"] == sheet.floor_number]
+    connected = [opening for opening in source_floor["openings"] if opening["opening_type"] == "door"
+                 and sheet.viewport_crop_source_id in {opening["room_id"], opening.get("connects_to_room_id")}]
+    assert len(connected) == 1
+    for opening in connected:
+        parts = [row for row in floor.modelspace() if row.dxf.layer == "A-DOOR"
+                 and row.has_xdata("SCAFFOLD")
+                 and any(tag.code == 1000 and tag.value == "OPENING" for tag in row.get_xdata("SCAFFOLD"))
+                 and gate._xdata_mapping(row).get("opening_id") == opening["id"]]
+        assert sorted(row.dxftype() for row in parts) == ["ARC", "LINE", "LINE"]
+        bounds = bbox.extents(parts, fast=False)
+        expected = [min(expected[0], bounds.extmin.x), min(expected[1], bounds.extmin.y),
+                    max(expected[2], bounds.extmax.x), max(expected[3], bounds.extmax.y)]
+    assert all(abs(a-b) <= 1e-6 for a, b in zip(summary["viewport_crop"]["source_bounds_mm"], expected, strict=True))
+    assert expected[0] == 4275.0 and expected[0] < original["viewport_crop"]["bounds_mm"][0]
     assert all(abs(left-right) <= .001 for left, right in zip(actual_crop, summary["viewport_crop"]["bounds_mm"], strict=True))
     originals = {gate._xdata_mapping(row).get("dim_id"): row for row in floor.modelspace().query("DIMENSION")}
     dimensions = [row for row in entities if row.dxftype() == "DIMENSION"]

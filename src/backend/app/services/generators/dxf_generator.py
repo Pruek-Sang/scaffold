@@ -9,6 +9,7 @@ import logging
 import math
 import uuid
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -61,6 +62,9 @@ from app.services.generators.cad_package_support import (
     build_cad_cross_artifact_trace,
     load_cad_support_assets,
 )
+from app.services.generators.cad_font_profile import apply_cad_font_style, load_cad_font_profile
+from app.services.generators.cad_font_readback import PROFILE_MEMBER
+from app.services.generators.cad_export_metadata import cad_snapshot_time, serialize_cad_document
 from app.services.generators.cad_standards_registry import (
     standards_registry_payload,
 )
@@ -74,6 +78,7 @@ from app.services.generators.cross_artifact_verifier import (
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.discipline_dxf_package import (
+    _fit_elevation_presentation,
     build_discipline_dxf_artifacts,
 )
 from app.services.generators.drawing_conventions import (
@@ -86,6 +91,7 @@ from app.services.generators.drawing_conventions import (
     DEFAULT_DRAWING_SCALE,
     LEGACY_LAYER_NAMES,
     PLAN_GRID_EXTENSION_MM,
+    PLAN_DRAWING_SCALES,
     PLAN_OVERALL_DIMENSION_OFFSET_MM,
     PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM,
     SCALE_BAR_MODEL_LENGTH_M,
@@ -98,6 +104,7 @@ from app.services.generators.drawing_conventions import (
     coerce_uuid,
     expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
+    elevation_dimstyle_attributes,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
@@ -330,6 +337,7 @@ class CompositeAssembler:
 
     def __init__(self) -> None:
         self.doc = ezdxf.new(dxfversion="AC1024")
+        apply_cad_font_style(self.doc, "Standard")
         self.doc.header["$INSUNITS"] = 4  # millimeters
         self.doc.header["$MEASUREMENT"] = 1
         self.doc.header["$LIMMIN"] = (0.0, 0.0)
@@ -488,7 +496,10 @@ class CompositeAssembler:
         """Create SCAFFOLD DIMSTYLE entries per Hardening §6 table."""
         from ezdxf import ARROWS
 
-        for dim_name, attrs in self.SCAFFOLD_DIMSTYLE_DEFS.items():
+        definitions = {**self.SCAFFOLD_DIMSTYLE_DEFS,
+            **{f"SCAFFOLD-DIM-ELEV-1-{scale}": elevation_dimstyle_attributes(scale)
+               for scale in PLAN_DRAWING_SCALES}}
+        for dim_name, attrs in definitions.items():
             try:
                 _ = self.doc.dimstyles.get(dim_name)
                 continue  # already exists
@@ -696,10 +707,8 @@ class CompositeAssembler:
             ],
         )
 
-    def write_buffer(self) -> bytes:
-        buf = io.StringIO()
-        self.doc.write(buf)
-        return buf.getvalue().encode("utf-8")
+    def write_buffer(self, *, input_data: GeneratorInput | None = None) -> bytes:
+        return serialize_cad_document(self.doc, input_data)
 
 
 def _item_value(item: Any, key: str, default: Any = None) -> Any:
@@ -2322,7 +2331,7 @@ class DXFGenerator(BaseGenerator):
                 str(export_id),
             )
 
-            content = asm.write_buffer()
+            content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
@@ -2526,7 +2535,7 @@ class DXFGenerator(BaseGenerator):
                 0,
                 frozen_layers=_LEGACY_FLOOR_PLAN_FROZEN_LAYERS,
             )
-            content = asm.write_buffer()
+            content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
@@ -2673,6 +2682,8 @@ class DXFGenerator(BaseGenerator):
             cad_support_assets, cad_support_asset_manifest = (
                 load_cad_support_assets()
             )
+            font_profile = load_cad_font_profile()
+            font_profile_json = json.dumps(font_profile.to_payload(), sort_keys=True).encode("utf-8")
             calculation_truth_audit_json = json.dumps(
                 calculation_truth_audit,
                 indent=2,
@@ -2741,6 +2752,9 @@ class DXFGenerator(BaseGenerator):
                 )
                 for package_path, asset_bytes in cad_support_assets.items():
                     zf.writestr(package_path, asset_bytes)
+                for package_path, asset_bytes in font_profile.package_assets().items():
+                    zf.writestr(package_path, asset_bytes)
+                zf.writestr(PROFILE_MEMBER, font_profile_json)
                 zf.writestr(
                     drawing_set_proofs["validation"],
                     drawing_set_validation_json,
@@ -3003,6 +3017,8 @@ class DXFGenerator(BaseGenerator):
                         include_elevations=(floor.floor_number == lowest_floor_number),
                     )
                     auxiliary_sheet_count += len(auxiliary_sheets)
+                    dim_source_entries.extend(entry for sheet in auxiliary_sheets
+                        for entry in sheet.get("dimension_sources", []))
                     asm.add_anchor(
                         (0.0, 0.0),
                         audit_tag,
@@ -3013,7 +3029,7 @@ class DXFGenerator(BaseGenerator):
                         str(export_id),
                     )
 
-                    floor_dxf_bytes = asm.write_buffer()
+                    floor_dxf_bytes = asm.write_buffer(input_data=input_data)
                     legacy_floor_bytes[floor.floor_number] = floor_dxf_bytes
                     file_path = f"dxf/floor-{floor.floor_number}.dxf"
                     zf.writestr(file_path, floor_dxf_bytes)
@@ -3136,6 +3152,11 @@ class DXFGenerator(BaseGenerator):
                             "required_package_files"
                         ],
                         "support_files": cad_support_asset_manifest,
+                        "font_profile": {
+                            "profile_id": font_profile.to_payload()["profile_id"],
+                            "proof": PROFILE_MEMBER,
+                            "sha256": hashlib.sha256(font_profile_json).hexdigest(),
+                        },
                         "proofs": cad_contract_proofs,
                         "proof_hashes": cad_contract_hashes,
                     },
@@ -3964,11 +3985,29 @@ class DXFGenerator(BaseGenerator):
                 offset_y=0.0,
                 audit_tag=audit_tag,
                 front_orientation=orientation,
+                stair_shafts=composition.stair_sources,
             )
             views.extend(elevation_views)
 
         for view in views:
             drawing_scale = _select_drawing_scale(view.bounds)
+            if view.model_kind == "building_elevation":
+                entities = [entity for entity in asm.msp if entity.has_xdata(APPID_SCAFFOLD)
+                            and f"sheet_layout={view.layout_name}" in {
+                                str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}]
+                # Final-font lanes can enlarge bounds; converge within supported scales.
+                for _ in PLAN_DRAWING_SCALES:
+                    _fit_elevation_presentation(entities, drawing_scale)
+                    extents = bbox.extents(entities, fast=False)
+                    fitted_bounds = (min(view.bounds[0], extents.extmin.x), min(view.bounds[1], extents.extmin.y),
+                                     max(view.bounds[2], extents.extmax.x), max(view.bounds[3], extents.extmax.y))
+                    selected_scale = max(drawing_scale, _select_drawing_scale(fitted_bounds))
+                    view = replace(view, bounds=fitted_bounds)
+                    if selected_scale == drawing_scale:
+                        break
+                    drawing_scale = selected_scale
+                else:
+                    raise ValueError(f"{view.layout_name}: elevation annotation scale did not converge")
             manifest_source_status = _normalize_source_status(view.source_status)
             self._draw_paper_space(
                 asm.doc,
@@ -3995,6 +4034,7 @@ class DXFGenerator(BaseGenerator):
                     "source_status": manifest_source_status,
                     "source_refs": list(view.source_refs),
                     "model_kind": view.model_kind,
+                    **({"dimension_sources": list(view.dimension_sources)} if view.dimension_sources else {}),
                 }
             )
         return summaries
@@ -4235,6 +4275,7 @@ class DXFGenerator(BaseGenerator):
             if input_data.dxf_composition
             else None
         )
+        snapshot_time = cad_snapshot_time(input_data)
         block_ref.add_auto_attribs(
             {
                 "PROJECT_CODE": input_data.project_code or "N/A",
@@ -4247,7 +4288,7 @@ class DXFGenerator(BaseGenerator):
                     floor_count,
                 ),
                 "SCALE": f"1:{drawing_scale}",
-                "DATE": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "DATE": snapshot_time.strftime("%Y-%m-%d") if snapshot_time else "NOT PROVIDED",
                 "AUDIT_TAG": "SCAFFOLD TRACE - SEE MANIFEST",
                 "DESIGN_RUN_ID": "TRACE: SEE MANIFEST",
                 "EXPORT_ID": "TRACE: SEE MANIFEST",

@@ -13,7 +13,7 @@ import io
 import math
 import re
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Callable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Mapping, Protocol, Sequence, TypedDict
 
 import ezdxf
 from ezdxf.path import make_path
@@ -21,23 +21,27 @@ from ezdxf import bbox
 from ezdxf.addons import Importer
 from ezdxf.addons.drawing.properties import RenderContext
 from ezdxf.enums import TextEntityAlignment
-from ezdxf.entities import get_font_name
+from ezdxf.entities import DXFGraphic, get_font_name
 from ezdxf.fonts import fonts
 from ezdxf.math import Matrix44, Vec2
 
+from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_package_contract import (
     CadDisciplineFileContract,
     CadPackageContract,
     CadSheetContract,
+    CadViewportPolicy,
     paper_source_status_label,
     usable_cad_viewport_size_mm,
+    annotation_legend_vertical_layout,
+    wet_room_source_context,
 )
+from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CAD_VIEWPORT_FIT_PADDING,
     CANONICAL_LAYER_BY_NAME,
     DISCIPLINE_PACKAGE_LAYER_SCHEMA_VERSION,
-    WET_ROOM_CONTEXT_MARGIN_MM,
     canonical_sanitary_pipe_type,
     xdata_strings,
 )
@@ -50,6 +54,8 @@ from app.services.generators.sanitary_annotation_layout import (
     reflow_conflicted_paper_callouts,
 )
 from app.services.generators.orthogonal_annotation_route import (
+    _FixedInkIndex,
+    Bounds, Point, Route,
     AnnotationJointPlanningExceeded,
     AnnotationRouteRequest,
     AnnotationSearchBudget,
@@ -68,6 +74,7 @@ from app.services.generators.power_annotation_layout import (
 from app.services.generators.electrical_symbol_registry import get_electrical_symbol
 from app.services.generators.dxf_section_elevation_views import (
     fit_elevation_gap_notes,
+    fit_elevation_dimension_lanes,
     fit_section_gap_notes,
 )
 from app.services.generators.roof_material_presentation import (
@@ -173,7 +180,7 @@ class _Assembler(Protocol):
     doc: Any
     msp: Any
 
-    def write_buffer(self) -> bytes: ...
+    def write_buffer(self, *, input_data: GeneratorInput | None = None) -> bytes: ...
 
 
 PaperSpaceRenderer = Callable[..., None]
@@ -464,17 +471,13 @@ def _viewport_bounds(document: Any, layout_name: str) -> tuple[float, float, flo
     )
     if viewport is None:
         raise ValueError(f"Source layout {layout_name} has no active custom viewport")
-    return tuple(float(value) for value in viewport.get_modelspace_limits())
+    left, bottom, right, top = viewport.get_modelspace_limits()
+    return float(left), float(bottom), float(right), float(top)
 
 
 def _rcp_text_style(document: Any) -> str:
     """Pin the native face to the same regular font used by layout metrics."""
-    name = "SCAFFOLD-RCP-ARIAL"
-    style = document.styles.get(name) if name in document.styles else document.styles.new(
-        name, dxfattribs={"font": "Arial.ttf"})
-    style.dxf.font = "Arial.ttf"
-    style.set_extended_font_data("Arial", italic=False, bold=False)
-    return name
+    return apply_cad_font_style(document, "SCAFFOLD-RCP-REGULAR")
 
 
 def _entity_bounds(entities: Sequence[Any]) -> tuple[float, float, float, float]:
@@ -536,6 +539,13 @@ _PRESENTATION_BAY_MODEL_KINDS = frozenset(
 )
 
 
+def _required_viewport_policy(sheet: CadSheetContract) -> CadViewportPolicy:
+    policy = sheet.viewport_policy
+    if policy is None:
+        raise ValueError(f"{sheet.sheet_id}: viewport policy is required")
+    return policy
+
+
 def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
     """Return a registered model layer without encoding a paper-sheet ID.
 
@@ -557,7 +567,7 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
         "roof_plan": "ROOF",
     }.get(sheet.model_kind)
     if (sheet.model_kind == "lighting_rcp" and sheet.rcp_annotation_mode == "full_detail"
-            and sheet.viewport_policy.oversize_fallback == "full_floor_rcp_detail"):
+            and _required_viewport_policy(sheet).oversize_fallback == "full_floor_rcp_detail"):
         view_role = "RCPFULLDETAIL"
     elif sheet.model_kind == "lighting_rcp" and sheet.viewport_crop_mode == "source_rcp_room":
         match = re.fullmatch(r"E-1[0-9]+-R([0-9]+)", sheet.sheet_id)
@@ -855,9 +865,11 @@ def _project_group(
         if group.apply_wcs_rotation:
             corners = [wcs_rotation.transform(point) for point in corners]
         crop = _project_viewport_bounds(group, building_rotation_deg)
+        if crop is None:
+            raise ValueError(f"{sheet.sheet_id}: projected source crop is required")
         for entity in projected:
             reflow_direction_label_in_crop(entity, projected, crop,
-                sheet.viewport_policy.preferred_scale or 50,
+                _required_viewport_policy(sheet).preferred_scale or 50,
                 crop_polygon=[(point.x, point.y) for point in corners], in_place=True)
     return projected, active_layers
 
@@ -1548,6 +1560,8 @@ def _bounds_within(
 def _wet_room_detail_source(
     document: Any,
     room_id: str,
+    *,
+    floor_source: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[Any, ...], tuple[float, float, float, float], str] | None:
     """Select the contracted source room, never an arbitrary first room."""
 
@@ -1584,12 +1598,7 @@ def _wet_room_detail_source(
     )
     focus_room_id = _xdata_value(focus_room, "room_id") or ""
     room_bounds = _entity_bounds((focus_room,))
-    context_bounds = (
-        room_bounds[0] - WET_ROOM_CONTEXT_MARGIN_MM,
-        room_bounds[1] - WET_ROOM_CONTEXT_MARGIN_MM,
-        room_bounds[2] + WET_ROOM_CONTEXT_MARGIN_MM,
-        room_bounds[3] + WET_ROOM_CONTEXT_MARGIN_MM,
-    )
+    context_bounds, connected_openings = wet_room_source_context(room_bounds, room_id, floor_source)
     focus_fixture_ids = {
         fixture_id
         for entity in entities
@@ -1612,6 +1621,8 @@ def _wet_room_detail_source(
         room_id = _xdata_value(entity, "room_id")
         fixture_id = _xdata_value(entity, "fixture_id")
         layer = str(entity.dxf.get("layer", ""))
+        if layer == "A-DOOR" and _xdata_value(entity, "opening_id") in connected_openings:
+            return True
         # Facade ownership is not room containment. Keep source wall ink that
         # crosses this crop; the viewport clips it without changing the model.
         if layer in {"A-WALL", "A-WALL-HATCH"}:
@@ -1727,6 +1738,9 @@ def _sheet_source_groups(
             complete_rooms = {_xdata_value(entity, "room_id") for entity in entities
                               if entity.dxftype() == "LWPOLYLINE"
                               and str(entity.dxf.layer) == "A-ROOM" and contained(entity)}
+            room_boundaries = [entity for entity in entities if entity.dxftype() == "LWPOLYLINE"
+                               and str(entity.dxf.layer) == "A-ROOM"]
+            complete_floor_owner = bool(room_boundaries) and all(contained(entity) for entity in room_boundaries)
             room_dimension_owners: dict[str, str] = {}
             for entity in entities:
                 if entity.dxftype() != "LWPOLYLINE" or str(entity.dxf.layer) != "A-ROOM":
@@ -1742,7 +1756,13 @@ def _sheet_source_groups(
             def complete_dimension_owner(entity: Any) -> bool:
                 if entity.dxftype() != "DIMENSION":
                     return True
-                match = re.fullmatch(r"room-(\d+)-(?:width|length)", _xdata_value(entity, "dim_id") or "")
+                identity = _xdata_value(entity, "dim_id") or ""
+                overall = re.fullmatch(r"floor-(\d+)-overall-(?:width|length)", identity)
+                if overall is not None:
+                    if int(overall.group(1)) != floor_number:
+                        raise ValueError(f"{sheet.sheet_id} overall dimension has a different floor owner: {identity}")
+                    return complete_floor_owner
+                match = re.fullmatch(r"room-(\d+)-(?:width|length)", identity)
                 if match is None:
                     return True
                 owner = room_dimension_owners.get(f"object-{match.group(1)}")
@@ -1765,7 +1785,7 @@ def _sheet_source_groups(
             from app.services.generators.stair_presentation import reflow_direction_label_in_crop
 
             entities = tuple(reflow_direction_label_in_crop(entity, document.modelspace(), crop,
-                sheet.viewport_policy.preferred_scale or 50) for entity in entities)
+                _required_viewport_policy(sheet).preferred_scale or 50) for entity in entities)
         return (
             _SourceGroup(
                 floor_number,
@@ -1787,7 +1807,10 @@ def _sheet_source_groups(
             )
         if not sheet.viewport_crop_source_id:
             raise ValueError(f"{sheet.sheet_id} must declare its source room")
-        wet_room_source = _wet_room_detail_source(document, sheet.viewport_crop_source_id)
+        floor_source = next((row for row in _rows(_mapping(drawing_set_payload.get("composition")).get("floors"))
+                             if row.get("floor_number") == floor_number), None)
+        wet_room_source = _wet_room_detail_source(document, sheet.viewport_crop_source_id,
+                                                 floor_source=floor_source)
         if wet_room_source is None:
             raise ValueError(f"{sheet.sheet_id} contracted room is missing from source CAD")
         entities, viewport_bounds, focus_room_id = wet_room_source
@@ -2212,6 +2235,9 @@ def _normalize_text_for_scale(
         if any(_xdata_value(entity, "sheet_layout") == "E-SLD" for entity in entities):
             fit_sld_symbols_to_paper(entities, float(scale))
 
+        from app.services.generators.stair_presentation import fit_stair_arrowheads_to_paper
+
+        fit_stair_arrowheads_to_paper(entities, float(scale))
         _fit_elevation_presentation(entities, float(scale))
         section_layouts = sorted({str(_xdata_value(entity, "sheet_layout"))
             for entity in entities
@@ -2228,6 +2254,17 @@ def _normalize_text_for_scale(
             _reflow_power_annotations(entities, paper_callouts=power_callouts,
                                      annotation_mode=power_annotation_mode, detail_targets=power_detail_targets)
             entities = [entity for entity in entities if entity.is_alive]
+            if viewport_bounds is not None:
+                paper_width, paper_height = usable_cad_viewport_size_mm(viewport_policy)
+                if solution.twist_deg == 90:
+                    paper_width, paper_height = paper_height, paper_width
+                center_x = (viewport_bounds[0] + viewport_bounds[2]) / 2
+                center_y = (viewport_bounds[1] + viewport_bounds[3]) / 2
+                numeric_frame = (center_x-paper_width*scale/2, center_y-paper_height*scale/2,
+                                 center_x+paper_width*scale/2, center_y+paper_height*scale/2)
+                _move_room_dimensions_outside_adjacent_rooms(
+                    entities, text_clearance_mm=float(scale), device_clearance_mm=float(scale),
+                    numeric_viewport_bounds=numeric_frame)
             from app.services.generators.stair_presentation import reflow_direction_label_in_crop
 
             labels = [row for row in entities if "stair_role=direction_label" in _xdata_values(row)]
@@ -2248,7 +2285,17 @@ def _normalize_text_for_scale(
         bounds = viewport_bounds or _entity_bounds(entities)
         if model_kind == "wet_room_detail" and viewport_bounds is not None:
             # Provisional lanes must not decide capacity before final glyph sizing.
-            _move_room_dimensions_outside_adjacent_rooms(entities, text_clearance_mm=float(scale))
+            paper_width, paper_height = usable_cad_viewport_size_mm(viewport_policy)
+            if solution.twist_deg == 90:
+                paper_width, paper_height = paper_height, paper_width
+            center_x = (viewport_bounds[0] + viewport_bounds[2]) / 2
+            center_y = (viewport_bounds[1] + viewport_bounds[3]) / 2
+            half_width = paper_width * scale / CAD_VIEWPORT_FIT_PADDING / 2
+            half_height = paper_height * scale / CAD_VIEWPORT_FIT_PADDING / 2
+            numeric_frame = (center_x-half_width, center_y-half_height,
+                             center_x+half_width, center_y+half_height)
+            _move_room_dimensions_outside_adjacent_rooms(entities, text_clearance_mm=float(scale),
+                numeric_viewport_bounds=numeric_frame)
             bounds = _wet_room_dimension_frame_bounds(entities, viewport_bounds, float(scale))
         next_solution = _select_viewport_solution(
             bounds,
@@ -2273,6 +2320,7 @@ def _fit_elevation_presentation(entities: Sequence[Any], scale: float) -> None:
     ]
     groups = [group for group in groups if group]
     for group in groups:
+        fit_elevation_dimension_lanes(group, scale)
         ground = next((entity for entity in group
                        if "ELEVATION_GROUND" in _xdata_values(entity)), None)
         if ground is None:
@@ -2515,6 +2563,7 @@ def _gap_grid_lines_around_room_labels(
 def _move_room_dimensions_outside_adjacent_rooms(
     entities: Sequence[Any], *, text_clearance_mm: float = 50.0,
     device_clearance_mm: float | None = None,
+    numeric_viewport_bounds: Bounds | None = None,
 ) -> None:
     if not math.isfinite(text_clearance_mm) or text_clearance_mm <= 0.0:
         raise ValueError("Invalid dimension text source clearance")
@@ -2522,6 +2571,12 @@ def _move_room_dimensions_outside_adjacent_rooms(
         not math.isfinite(device_clearance_mm) or device_clearance_mm <= 0.0
     ):
         raise ValueError("Invalid power dimension source clearance")
+    if numeric_viewport_bounds is not None and (
+        len(numeric_viewport_bounds) != 4 or not all(math.isfinite(v) for v in numeric_viewport_bounds)
+        or numeric_viewport_bounds[0] >= numeric_viewport_bounds[2]
+        or numeric_viewport_bounds[1] >= numeric_viewport_bounds[3]
+    ):
+        raise ValueError("Invalid numeric dimension viewport")
     boundaries = {
         marker: _entity_bounds((entity,))
         for entity in entities
@@ -2612,6 +2667,16 @@ def _move_room_dimensions_outside_adjacent_rooms(
             )
             ordered_candidates.extend(coordinate for coordinate in sorted(outboard,
                 key=lambda value: (abs(value-current), value)) if coordinate not in ordered_candidates)
+        if numeric_viewport_bounds is not None and glyphs:
+            axis = 0 if vertical else 1
+            margin = clearance + 1e-6
+            lower = numeric_viewport_bounds[axis] + margin - min(box[axis]-current for box in glyphs)
+            upper = numeric_viewport_bounds[axis+2] - margin - max(box[axis+2]-current for box in glyphs)
+            if lower > upper:
+                raise ValueError(f"CAD_DIMENSION_VIEWPORT_NO_CAPACITY: {_xdata_value(entity, 'dim_id')}")
+            # Reuse bounded lanes; clamp annotation position,never measured geometry.
+            ordered_candidates = sorted({min(max(value, lower), upper) for value in ordered_candidates},
+                                        key=lambda value: (abs(value-current), value))
         scores = []
         for coordinate in ordered_candidates:
             entity.dxf.defpoint = (
@@ -2637,8 +2702,14 @@ def _move_room_dimensions_outside_adjacent_rooms(
                                          clearance=device_clearance_mm or 0.0)
                 for box in text_bounds for device in device_bounds
             )
+            clipped_numbers = sum(not (
+                numeric_viewport_bounds[0]+clearance <= box[0]
+                and numeric_viewport_bounds[1]+clearance <= box[1]
+                and box[2] <= numeric_viewport_bounds[2]-clearance
+                and box[3] <= numeric_viewport_bounds[3]-clearance
+            ) for box in text_bounds) if numeric_viewport_bounds is not None else 0
             scores.append((
-                (device_conflicts, wall_conflicts + ink_conflicts, sum(
+                (clipped_numbers, device_conflicts, wall_conflicts + ink_conflicts, sum(
                     _segment_bbox_intersects(
                         segment_at(coordinate), bounds, clearance=-50.0
                     )
@@ -2647,9 +2718,11 @@ def _move_room_dimensions_outside_adjacent_rooms(
                 ), abs(coordinate - current)), coordinate))
             # Candidate blocks are temporary ink measurements, not delivered CAD.
             entity.doc.blocks.delete_block(entity.dxf.geometry, safe=False)
-            if scores[-1][0][:3] == (0, 0, 0):
+            if scores[-1][0][:4] == (0, 0, 0, 0):
                 break
         _score, selected = min(scores)
+        if _score[0]:
+            raise ValueError(f"CAD_DIMENSION_VIEWPORT_NO_CAPACITY: {_xdata_value(entity, 'dim_id')}")
         entity.dxf.defpoint = (
             selected if vertical else float(origin.x),
             selected if horizontal else float(origin.y),
@@ -3077,9 +3150,14 @@ def _wrap_rcp_room_labels(room_labels: Sequence[Any], room_id: str,
 
 def _wrap_architectural_room_names(entities: list[Any], clearance_mm: float,
                                   callouts: list[_ArchitecturalRoomPaperCallout] | None = None) -> None:
-    boundaries = {_xdata_value(entity, "room_id"): _entity_bounds((entity,))
-                  for entity in entities if entity.dxftype() == "LWPOLYLINE"
-                  and "ROOM" in _xdata_values(entity)}
+    boundaries: dict[str, Bounds] = {}
+    for boundary in entities:
+        if boundary.dxftype() != "LWPOLYLINE" or "ROOM" not in _xdata_values(boundary):
+            continue
+        boundary_room_id = _xdata_value(boundary, "room_id")
+        if not boundary_room_id:
+            raise ValueError(f"ARCH_ROOM_LABEL_MISSING_SOURCE: handle={boundary.dxf.handle}; room_id is required")
+        boundaries[boundary_room_id] = _entity_bounds((boundary,))
     external_rooms: set[str] = set()
     for index, entity in enumerate(entities):
         if entity.dxftype() not in {"TEXT", "MTEXT"} or "ROOM" not in _xdata_values(entity):
@@ -3092,9 +3170,7 @@ def _wrap_architectural_room_names(entities: list[Any], clearance_mm: float,
             _set_xdata_property(entity, "room_label_field", "area")
             continue
         source_name = _xdata_value(entity, "name") or value
-        style = "SCAFFOLD-ROOM-ARIAL"
-        if style not in entity.doc.styles:
-            entity.doc.styles.new(style, dxfattribs={"font": "Arial.ttf"})
+        style = apply_cad_font_style(entity.doc, "SCAFFOLD-ROOM-REGULAR")
         if entity.dxftype() == "TEXT":
             replacement = entity.doc.modelspace().add_mtext(source_name, dxfattribs={
                 "layer": entity.dxf.layer, "style": style,
@@ -3117,6 +3193,8 @@ def _wrap_architectural_room_names(entities: list[Any], clearance_mm: float,
                 raise ValueError(f"ARCH_ROOM_LABEL_NEEDS_DETAIL: room={room_id}; {exc}") from exc
             external_rooms.add(room_id)
     for room_id in sorted(external_rooms):
+        if callouts is None:
+            raise ValueError(f"ARCH_ROOM_LABEL_NEEDS_DETAIL: room={room_id}; external collector is required")
         room_labels = [entity for entity in entities if entity.dxftype() in {"TEXT", "MTEXT"}
                        and "ROOM" in _xdata_values(entity) and _xdata_value(entity, "room_id") == room_id]
         _defer_architectural_room_label(room_labels, room_id, boundaries, callouts,
@@ -3710,8 +3788,8 @@ def _local_power_bank_limits(layout: Any, sheet: CadSheetContract, viewport: Any
     return min(b[0] for b in boxes), max(b[1] for b in boxes)
 
 
-def _paper_annotation_text(layout: Any) -> tuple[Any, ...]:
-    texts = []
+def _paper_annotation_text(layout: Any) -> tuple[DXFGraphic, ...]:
+    texts: list[DXFGraphic] = []
     for entity in layout:
         parts = ([entity] if entity.dxftype() in {"TEXT", "MTEXT", "ATTRIB"} else
                  [part for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}]
@@ -3850,7 +3928,7 @@ def _draw_rcp_paper_notes(layout: Any, sheet: CadSheetContract,
     for rows, cursor, lower_limit in groups:
         for row in rows:
             height = 3.0 if "RCP_LEGEND" in _xdata_values(row) else 2.5
-            font = fonts.make_font("Arial.ttf", height)
+            font = canonical_cad_font(height)
             lines: list[str] = []
             for paragraph in row.plain_text().splitlines():
                 line = ""
@@ -3879,6 +3957,11 @@ def _draw_rcp_paper_notes(layout: Any, sheet: CadSheetContract,
             if bounds[1] < lower_limit or bounds[2] > left + width + 2.0 + .01:
                 raise ValueError(f"{sheet.sheet_id} RCP notes need a readable continuation sheet")
             cursor = bounds[1] - 1.5
+
+
+class _JointPlanOptions(TypedDict, total=False):
+    leader_trunk_tolerance_mm: float
+    max_plan_attempts: int
 
 
 @dataclass
@@ -3980,7 +4063,7 @@ def _draw_rcp_room_paper_callout_attempt(
         fixed_ink = _overview_routing_ink(fixed_ink, sheet)
         if _context is not None:
             _context.fixed_ink = fixed_ink
-    side_travel_costs = None
+    side_travel_costs: Mapping[str, Mapping[AnnotationSide, float]] | None = None
     device_paper_anchors: dict[str, tuple[tuple[float, float], ...]] = {}
     device_outline_circles: dict[str, CircularAnnotationObstacle] = {}
     if four_sided_power:
@@ -3997,9 +4080,12 @@ def _draw_rcp_room_paper_callout_attempt(
                           view_bounds[1] - policy.bottom_annotation_band_height_mm + 1.,
                           view_bounds[2] + policy.annotation_rail_width_mm - 1.0,
                           view_bounds[3] + policy.top_annotation_band_height_mm - 1.)
-        side_travel_costs = {}
+        measured_side_travel_costs: dict[str, dict[AnnotationSide, float]] = {}
+        side_travel_costs = measured_side_travel_costs
         cached_costs = _context.side_travel_costs if _context is not None else None
         if cached_costs is not None:
+            if _context is None:
+                raise ValueError(f"{sheet.sheet_id}: cached rail costs require their source context")
             side_travel_costs = cached_costs
             device_paper_anchors.update(_context.device_paper_anchors or {})
             device_outline_circles.update(_context.device_outline_circles or {})
@@ -4051,7 +4137,7 @@ def _draw_rcp_room_paper_callout_attempt(
                 device_paper_anchors[identity] = paper_anchors
             if not any(math.isfinite(value) for value in costs.values()):
                 raise ValueError(f"{sheet.sheet_id} source {identity} needs a source-backed detail: no clear static rail path")
-            side_travel_costs[identity] = costs
+            measured_side_travel_costs[identity] = costs
         if _context is not None and cached_costs is None:
             _context.side_travel_costs = side_travel_costs
             _context.device_paper_anchors = device_paper_anchors
@@ -4063,25 +4149,27 @@ def _draw_rcp_room_paper_callout_attempt(
         return min(points, key=lambda point: min(point[0] - view_bounds[0], view_bounds[2] - point[0]))
 
     measured_widths = {
-        identity: max(fonts.make_font("Arial.ttf", 3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5)
+        identity: max(canonical_cad_font(3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5)
                       .text_width(row.name), 0.0 if isinstance(row, _RcpDevicePaperCallout) and row.compact_reference
-                      else fonts.make_font("Arial.ttf", 2.5).text_width(
+                      else canonical_cad_font(2.5).text_width(
                           row.reference if isinstance(row, _RcpDevicePaperCallout) else
                           row.area if isinstance(row, _ArchitecturalRoomPaperCallout) else row.ceiling)) + 2.0
         for identity, row in sources.items()
-    } if device_plan else None
-    measured_vertical_bounds = None
+    }
+    measured_vertical_bounds = {}
+    secondary_pitches = {}
     measured_pitch = sheet.model_kind == "lighting_rcp" or four_sided_power and any(
         isinstance(row, _PowerDevicePaperCallout) and row.compact_reference for row in sources.values())
-    if device_plan:
-        measured_vertical_bounds = {}
-        secondary_metrics = fonts.make_font("Arial.ttf", 2.5).measurements
+    if sources:
+        secondary_metrics = canonical_cad_font(2.5).measurements
         for identity, row in sources.items():
             compact = isinstance(row, _RcpDevicePaperCallout) and row.compact_reference
-            primary_metrics = fonts.make_font("Arial.ttf", 3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5).measurements
+            primary_metrics = canonical_cad_font(3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5).measurements
+            pitch = math.ceil((secondary_metrics.cap_height + primary_metrics.descender_height + .5)*100.)/100. + .01
+            secondary_pitches[identity] = pitch
             lower = -primary_metrics.descender_height
             if not compact:
-                lower = min(lower, -4.0-secondary_metrics.descender_height)
+                lower = min(lower, -pitch-secondary_metrics.descender_height)
             # Protect the actual one/two-line envelope, with paper rounding
             # slack, rather than reserving a hidden second line for codes.
             measured_vertical_bounds[identity] = (lower-.1, primary_metrics.cap_height+.1)
@@ -4107,7 +4195,7 @@ def _draw_rcp_room_paper_callout_attempt(
             # RCP notes own their bands; power labels have separate reservations.
             top_annotation_band_height_mm=policy.top_annotation_band_height_mm if four_sided_power else 0.0,
             bottom_annotation_band_height_mm=policy.bottom_annotation_band_height_mm if four_sided_power else 0.0,
-            # Arial's measured envelope preserves the two-line clearance.
+            # The canonical measured envelope preserves the two-line clearance.
             label_height_mm=3.5, label_step_mm=None if measured_pitch else 11.0,
             follow_anchor_y=four_sided_power or bool(callouts) and all(isinstance(row, _ArchitecturalRoomPaperCallout) for row in callouts),
             measured_label_widths_mm=measured_widths,
@@ -4135,19 +4223,19 @@ def _draw_rcp_room_paper_callout_attempt(
     pending_leaders = []
     alternative_landings: dict[str, tuple[tuple[tuple[float, float], tuple[float, float]], ...]] = {}
     for placement in placements:
-        if placement.side in {"top", "bottom"}:
-            # The shared sanitary rail recipe uses SHX heights; this owner
-            # plots Arial and keeps the same four-mm two-line baseline pitch.
-            placement = replace(placement, secondary_position=(
-                placement.secondary_position[0], placement.primary_position[1] - 4.0,
-            ))
+        # The same measured two-line envelope was reserved before routing.
+        placement = replace(placement, secondary_position=(
+            placement.secondary_position[0],
+            placement.primary_position[1] - secondary_pitches[placement.callout.source_id],
+        ))
         source = sources[placement.callout.source_id]
         is_device = isinstance(source, _RcpDevicePaperCallout)
-        compact = is_device and source.compact_reference
+        compact = isinstance(source, _RcpDevicePaperCallout) and source.compact_reference
         is_architecture = isinstance(source, _ArchitecturalRoomPaperCallout)
         annotation_layer = "A-ANNO" if is_architecture else "E-TEXT"
         _ensure_project_layer(layout.doc, annotation_layer, annotation_layer)
-        secondary = source.reference if is_device else source.area if is_architecture else source.ceiling
+        secondary = (source.reference if isinstance(source, _RcpDevicePaperCallout) else
+                     source.area if isinstance(source, _ArchitecturalRoomPaperCallout) else source.ceiling)
         tags = [
             (code, value) for code, value in source.source_tags
             if not str(value).startswith(("coordinate_frame=", "room_label_field=", "room_label_value="))
@@ -4283,7 +4371,9 @@ def _draw_rcp_room_paper_callout_attempt(
             # An outside corridor would retrace the reserved four-mm landing.
             corridor_x = (max(corridor_x, landing_start[0]) if placement.side == "left"
                           else min(corridor_x, landing_start[0]))
-        candidates = []
+        # Same rectangle-only prefilter; source rings stay with the joint gate.
+        candidate_ink = _FixedInkIndex(obstacles, 1.0)
+        candidates: list[tuple[float, Route]] = []
         own_circle = device_outline_circles.get(source_id)
         source_outline = (CircularAnnotationSource(own_circle.center, own_circle.radius)
                           if own_circle is not None else None)
@@ -4299,10 +4389,9 @@ def _draw_rcp_room_paper_callout_attempt(
                             candidates.append((sum(math.dist(a, b) for a, b in zip(hint, hint[1:])), hint))
             if placement.side in {"top", "bottom"}:
                 start = (landing[0] - 4.0, landing[1])
-                points = (anchor, (anchor[0], landing[1]), start, landing)
+                points: Route = (anchor, (anchor[0], landing[1]), start, landing)
                 segments = [(a, b) for a, b in zip(points, points[1:]) if math.dist(a, b) > .01]
-                if not any(_segment_bbox_intersects(segment, box, clearance=1.0)
-                           for segment in segments for box in obstacles):
+                if candidate_ink.clear(points):
                     candidates.append((sum(math.dist(a, b) for a, b in segments), points))
                 continue
             ys = {anchor[1], *(edge + delta for bounds in obstacles
@@ -4319,8 +4408,7 @@ def _draw_rcp_room_paper_callout_attempt(
                 if device_plan and abs(corridor_x - landing[0]) < 4.0:
                     continue
                 segments = [(a, b) for a, b in zip(points, points[1:], strict=False) if math.dist(a, b) > .01]
-                if any(_segment_bbox_intersects(segment, bounds, clearance=1.0)
-                       for segment in segments for bounds in obstacles):
+                if not candidate_ink.clear(points):
                     continue
                 candidates.append((sum(math.dist(a, b) for a, b in segments), points))
         if device_plan or architecture_plan:
@@ -4385,6 +4473,11 @@ def _draw_rcp_room_paper_callout_attempt(
             # if a configured layer is heavier than the usual 0.13mm.
             plotted_parallel_spacing = max(0.5, 0.3 + max(weights, default=0.0))
         try:
+            joint_options: _JointPlanOptions = {}
+            if joint_plan and policy.allow_annotation_crossings:
+                joint_options["leader_trunk_tolerance_mm"] = plotted_parallel_spacing
+            if _context is not None:
+                joint_options["max_plan_attempts"] = _context.max_plan_attempts
             planned_points.update(route_orthogonal_annotations(joint_requests, bounds=routing_bounds if four_sided_power else rcp_routing_bounds if sheet.model_kind == "lighting_rcp" else (
                 view_bounds[0] - policy.annotation_rail_gutter_mm + 1.5,
                 view_bounds[1] - policy.bottom_annotation_band_height_mm + 1. if four_sided_power else view_bounds[1] + 1.,
@@ -4393,9 +4486,7 @@ def _draw_rcp_room_paper_callout_attempt(
             ), repair_future_conflicts=four_sided_power, search_budget=search_budget,
                 allow_leader_crossings=joint_plan and policy.allow_annotation_crossings,
             # Routing is already in physical paper coordinates, not model mm.
-            **({"leader_trunk_tolerance_mm": plotted_parallel_spacing}
-               if joint_plan and policy.allow_annotation_crossings else {}),
-            **({"max_plan_attempts": _context.max_plan_attempts} if _context is not None else {})))
+            **joint_options))
         except AnnotationJointPlanningExceeded as error:
             if _context is not None:
                 raise
@@ -4441,6 +4532,7 @@ def _move_north_markers_to_paper(
     """Keep each sheet's orientation annotation out of other model views."""
 
     scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+    north = []
     for entity in entities:
         if "WCS_NORTH" not in _xdata_values(entity):
             continue
@@ -4469,7 +4561,82 @@ def _move_north_markers_to_paper(
             for tag in entity.get_xdata(APPID_SCAFFOLD)
         ])
         layout.add_entity(projected)
+        north.append(projected)
         modelspace.delete_entity(entity)
+    if north:
+        _fit_paper_north_to_plotted_text(north, layout, viewport)
+
+
+def _fit_paper_north_to_plotted_text(
+    north: Sequence[Any], layout: Any, viewport: Any,
+) -> None:
+    """Pack the rigid annotation group against final, visible glyph occupancy."""
+    cx, cy = viewport.dxf.center.x, viewport.dxf.center.y
+    clip = (cx-viewport.dxf.width/2, cy-viewport.dxf.height/2,
+            cx+viewport.dxf.width/2, cy+viewport.dxf.height/2)
+    matrix = viewport.get_transformation_matrix()
+    occupied = []
+    for entity in layout.doc.modelspace():
+        if "WCS_NORTH" in _xdata_values(entity) or entity.dxf.get("invisible", 0):
+            continue
+        layer = layout.doc.layers.get(entity.dxf.layer)
+        if (layer.is_off() or layer.is_frozen() or not layer.dxf.plot
+                or str(entity.dxf.layer).casefold() in {str(n).casefold() for n in viewport.frozen_layers}):
+            continue
+        for text in _paper_annotation_text((entity,)):
+            projected = text.copy()
+            projected.transform(matrix)
+            bounds = _entity_bounds((projected,))
+            if _bounds_overlap(bounds, clip):
+                occupied.append((max(bounds[0], clip[0]), max(bounds[1], clip[1]),
+                                 min(bounds[2], clip[2]), min(bounds[3], clip[3])))
+    occupied.extend(_entity_bounds((text,)) for text in _paper_annotation_text(layout)
+                    if "WCS_NORTH" not in _xdata_values(text))
+    group = _entity_bounds(north)
+    gap = 1.0  # Paper millimetres; no glyph-size or source-geometry change.
+    low_x, high_x = clip[0]+gap-group[0], clip[2]-gap-group[2]
+    low_y, high_y = clip[1]+gap-group[1], clip[3]-gap-group[3]
+
+    def clear(dx: float, dy: float) -> bool:
+        moved = (group[0]+dx, group[1]+dy, group[2]+dx, group[3]+dy)
+        return not any(_bounds_overlap(moved, (b[0]-gap, b[1]-gap, b[2]+gap, b[3]+gap)) for b in occupied)
+
+    # Preserve an already clear position. Only a colliding group needs packing.
+    if clear(0., 0.):
+        return
+    if low_x > high_x or low_y > high_y:
+        raise ValueError(f"{layout.name}: CAD_NORTH_ANNOTATION_NO_CAPACITY")
+    epsilon = 1e-7
+    xs = {low_x, high_x, max(low_x, min(high_x, 0.))}
+    for bounds in occupied:
+        xs.update(max(low_x, min(high_x, x)) for x in
+                  (bounds[0]-gap-group[2]-epsilon, bounds[2]+gap-group[0]+epsilon))
+    candidates = []
+    # Sweep finite obstacle boundaries, merging forbidden Y intervals. This is
+    # deterministic rectangle packing, not another routing/search budget.
+    for dx in sorted(xs):
+        excluded = sorted((max(low_y, b[1]-gap-group[3]), min(high_y, b[3]+gap-group[1]))
+                          for b in occupied
+                          if group[2]+dx >= b[0]-gap and group[0]+dx <= b[2]+gap
+                          and b[3]+gap-group[1] >= low_y and b[1]-gap-group[3] <= high_y)
+        cursor = low_y
+        intervals = []
+        for start, end in excluded:
+            if start > cursor:
+                intervals.append((cursor, start-epsilon))
+            cursor = max(cursor, end+epsilon)
+        if cursor <= high_y:
+            intervals.append((cursor, high_y))
+        for start, end in intervals:
+            if start <= end:
+                dy = max(start, min(end, 0.))
+                if clear(dx, dy):
+                    candidates.append((dx*dx+dy*dy, abs(dy), abs(dx), dy, dx))
+    if not candidates:
+        raise ValueError(f"{layout.name}: CAD_NORTH_ANNOTATION_NO_CAPACITY")
+    _, _, _, dy, dx = min(candidates)
+    for entity in north:
+        entity.translate(dx, dy, 0.)
 
 
 def _draw_sanitary_paper_callouts(
@@ -4606,7 +4773,7 @@ def _draw_sanitary_paper_callouts(
             APPID_SCAFFOLD,
             [*xdata, (1000, "callout_endpoint=dot")],
         )
-        label_bounds = []
+        label_bounds: list[Bounds] = []
         for text, position, height, role in (
             (placement.callout.display_name, placement.primary_position, 3.0, "name"),
             (placement.callout.display_id, placement.secondary_position, 2.5, "reference"),
@@ -4697,10 +4864,11 @@ def _draw_sanitary_paper_callouts(
 
 
     if pending_sanitary_leaders:
+        sanitary_policy = _required_viewport_policy(sheet)
         ink = _collect_callout_routing_ink(layout, sheet, viewport)
-        routing_bounds = (viewport_left-float(sheet.viewport_policy.annotation_rail_width_mm)+1.,
+        routing_bounds = (viewport_left-float(sanitary_policy.annotation_rail_width_mm)+1.,
                           viewport_bottom-annotation_band_height+1.,
-                          viewport_right+float(sheet.viewport_policy.annotation_rail_width_mm)-1.,
+                          viewport_right+float(sanitary_policy.annotation_rail_width_mm)-1.,
                           viewport_top+top_annotation_band_height-1.)
         search_budget = AnnotationSearchBudget()
         requests = []
@@ -4716,7 +4884,7 @@ def _draw_sanitary_paper_callouts(
         routes = route_orthogonal_annotations(requests,
             bounds=routing_bounds,
             repair_future_conflicts=True, search_budget=search_budget,
-            allow_leader_crossings=bool(sheet.viewport_policy.allow_annotation_crossings),
+            allow_leader_crossings=bool(sanitary_policy.allow_annotation_crossings),
             leader_trunk_tolerance_mm=max(.5, .3+weight/100.))
         for placement, leader, _ in pending_sanitary_leaders:
             leader.set_points(routes[placement.callout.source_id], format="xy")
@@ -5335,13 +5503,16 @@ def _draw_rcp_overview_legend(layout: Any, sheet: CadSheetContract, viewport: An
               ("SW - Switch", "RCP_OVERVIEW_LEGEND", "legend_code=SW", 1, 0)]
     values.extend((f"Detail: {target} (1:50)", "RCP_OVERVIEW_LINK", f"detail_sheet_id={target}",
                    index % 3, 1+index//3) for index, target in enumerate(sheet.rcp_detail_sheet_ids))
+    baseline, required = annotation_legend_vertical_layout(1+math.ceil(len(sheet.rcp_detail_sheet_ids)/3))
+    if required > policy.bottom_legend_reserved_height_mm:
+        raise ValueError(f"{sheet.sheet_id}: RCP legend exceeds its readable reservation")
     for text, marker, identity, column, row in values:
         entity = layout.add_text(text, dxfattribs={"layer": "E-TEXT", "style": style, "height": 3.})
-        entity.set_placement(Vec2(10+column*133, bottom+2+row*5))
+        entity.set_placement(Vec2(10+column*133, bottom+baseline+row*5))
         entity.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, identity, f"cad_sheet_id={sheet.sheet_id}"))
         bounds = _entity_bounds((entity,))
         if (bounds[2] > 10+column*133+125 or bounds[1] < bottom+1
-                or bounds[3] > bottom+policy.bottom_legend_reserved_height_mm):
+                or bounds[3] > bottom+policy.bottom_legend_reserved_height_mm-1.):
             raise ValueError(f"{sheet.sheet_id}: RCP legend exceeds its readable reservation")
 
 
@@ -5358,12 +5529,12 @@ def _power_overview_catalog(
         raise ValueError(f"{sheet.sheet_id}: incomplete source-backed power details")
     rotation = Matrix44.z_rotate(math.radians(-building_rotation_deg))
     crops = {}
-    for identity, row in details.items():
+    for detail_id, row in details.items():
         if row.viewport_crop_bounds_mm is None:
-            raise ValueError(f"{identity}: missing power source crop")
+            raise ValueError(f"{detail_id}: missing power source crop")
         left, bottom, right, top = row.viewport_crop_bounds_mm
         corners = [rotation.transform((x, y, 0)) for x in (left, right) for y in (bottom, top)]
-        crops[identity] = (min(p.x for p in corners), min(p.y for p in corners),
+        crops[detail_id] = (min(p.x for p in corners), min(p.y for p in corners),
                            max(p.x for p in corners), max(p.y for p in corners))
     targets = {}
     legends = set()
@@ -5391,24 +5562,23 @@ def _draw_power_overview_legend(
 ) -> None:
     if sheet.power_annotation_mode != "linked_overview":
         return
-    style = "SCAFFOLD-POWER-ARIAL"
-    if style not in layout.doc.styles:
-        layout.doc.styles.new(style, dxfattribs={"font": "Arial.ttf"})
+    style = apply_cad_font_style(layout.doc, "SCAFFOLD-POWER-REGULAR")
     policy = sheet.viewport_policy
     if policy is None:
         raise ValueError(f"{sheet.sheet_id}: missing legend reservation")
     viewport = next(row for row in layout.query("VIEWPORT") if row.dxf.id > 1 and row.dxf.status > 0)
     band_bottom = (viewport.dxf.center.y-viewport.dxf.height/2-policy.bottom_annotation_band_height_mm)
     row_count = math.ceil(len(legends)/3)+math.ceil(len(sheet.power_detail_sheet_ids)/3)
-    if row_count*5 > policy.bottom_legend_reserved_height_mm:
+    baseline, required = annotation_legend_vertical_layout(row_count)
+    if required > policy.bottom_legend_reserved_height_mm:
         raise ValueError(f"{sheet.sheet_id}: actual legend exceeds its reserved source inventory")
     rows = []
     for index, (semantic, value) in enumerate(legends):
-        rows.append((value, (10+index%3*133, band_bottom+2+index//3*5),
+        rows.append((value, (10+index%3*133, band_bottom+baseline+index//3*5),
                      ("POWER_OVERVIEW_LEGEND", f"semantic_type={semantic}"), 125.0))
     for index, target in enumerate(sheet.power_detail_sheet_ids):
         rows.append((f"Detail: {target} (1:50)",
-                     (10+index%3*133, band_bottom+2+(math.ceil(len(legends)/3)+index//3)*5),
+                     (10+index%3*133, band_bottom+baseline+(math.ceil(len(legends)/3)+index//3)*5),
                      ("POWER_OVERVIEW_LINK", f"detail_sheet_id={target}"), 125.0))
     for text, position, tags, width in rows:
         entity = layout.add_text(text, dxfattribs={"layer": "E-TEXT", "style": style, "height": 3})
@@ -5416,7 +5586,7 @@ def _draw_power_overview_legend(
         entity.set_xdata(APPID_SCAFFOLD, xdata_strings(*tags, f"cad_sheet_id={sheet.sheet_id}"))
         box = _entity_bounds((entity,))
         if (box[2] > position[0]+width or box[1] < band_bottom+1
-                or box[3] > band_bottom+policy.bottom_legend_reserved_height_mm):
+                or box[3] > band_bottom+policy.bottom_legend_reserved_height_mm-1.):
             raise ValueError(f"{sheet.sheet_id}: power legend needs a readable continuation")
 
 
@@ -5469,7 +5639,7 @@ def _reflow_power_annotations(
         and entity.dxf.handle not in movable_handles
     ]
     fixed_ink_bounds.extend(_entity_bounds((symbol,)) for symbol in symbols.values())
-    boundaries = []
+    boundaries: list[tuple[Point, Point]] = []
     for entity in entities:
         source_layer = _xdata_value(entity, "source_layer") or str(entity.dxf.layer)
         if entity.dxftype() == "DIMENSION":
@@ -5486,7 +5656,7 @@ def _reflow_power_annotations(
          max(a[0], b[0]) + 1.0, max(a[1], b[1]) + 1.0)
         for a, b in boundaries
     )
-    offsets = (
+    offsets: tuple[Point, ...] = (
         (350.0, 350.0),
         (-350.0, 350.0),
         (350.0, -350.0),
@@ -5724,9 +5894,7 @@ def _draw_panel_page(document: Any, modelspace: Any, sheet: CadSheetContract,
     scale = PANEL_MODEL_PER_PAPER_MM
     grid_layer = _direct_layer(document, "E-PANEL", sheet)
     text_layer = _direct_layer(document, "E-TEXT", sheet)
-    style = "SCAFFOLD-PANEL-ARIAL"
-    if style not in document.styles:
-        document.styles.new(style, dxfattribs={"font": "Arial.ttf"})
+    style = apply_cad_font_style(document, "SCAFFOLD-PANEL-REGULAR")
     count = 0
     for cell in page.cells:
         x, top, width, height = cell.x * scale, cell.top * scale, cell.width * scale, cell.height * scale
@@ -5760,9 +5928,7 @@ def _draw_sanitary_schedule_page(document: Any, modelspace: Any, sheet: CadSheet
                                  page: SchedulePage) -> tuple[tuple[float, float, float, float], int, set[str]]:
     scale = SANITARY_SCHEDULE_SCALE
     layer = _direct_layer(document, "P-ANNO", sheet)
-    style = "SCAFFOLD-SANITARY-SCHEDULE-ARIAL"
-    if style not in document.styles:
-        document.styles.new(style, dxfattribs={"font": "Arial.ttf"})
+    style = apply_cad_font_style(document, "SCAFFOLD-SANITARY-SCHEDULE-REGULAR")
     count = 0
     for cell in page.cells:
         x, top, width, height = (value * scale for value in (cell.x, cell.top, cell.width, cell.height))
@@ -5857,8 +6023,8 @@ def _draw_schedule_for_sheet(
         )
     if sheet.model_kind in {"fixture_schedule", "pipe_route_schedule"}:
         presentation = sanitary_presentation or build_sanitary_schedule_presentation(drawing_set_payload)
-        page = next(page for page in presentation.pages if page.sheet_id == sheet.sheet_id)
-        return _draw_sanitary_schedule_page(document, modelspace, sheet, presentation, page)
+        schedule_page = next(page for page in presentation.pages if page.sheet_id == sheet.sheet_id)
+        return _draw_sanitary_schedule_page(document, modelspace, sheet, presentation, schedule_page)
     return None
 
 
@@ -5868,6 +6034,7 @@ def _draw_structural_preliminary(
     *,
     sheet: CadSheetContract,
     drawing_set_payload: Mapping[str, Any],
+    building_rotation_deg: float = 0.0,
 ) -> tuple[tuple[float, float, float, float], int, set[str]]:
     composition = _mapping(drawing_set_payload.get("composition"))
     footings = sorted(
@@ -5901,16 +6068,16 @@ def _draw_structural_preliminary(
         ):
             x = float(x_value)
             y = float(y_value)
-            half_w = float(width) / 2.0
-            half_l = float(length) / 2.0
+            width_mm, length_mm = float(width), float(length)
+            rotation = Matrix44.z_rotate(math.radians(-building_rotation_deg))
+            corners = [rotation.transform(point) for point in (
+                (x, y, 0.0), (x + width_mm, y, 0.0),
+                (x + width_mm, y + length_mm, 0.0), (x, y + length_mm, 0.0),
+            )]
+            center = rotation.transform((x + width_mm / 2.0, y + length_mm / 2.0, 0.0))
             layer = _direct_layer(document, "S-FOOT", sheet)
             entity = modelspace.add_lwpolyline(
-                (
-                    (x - half_w, y - half_l),
-                    (x + half_w, y - half_l),
-                    (x + half_w, y + half_l),
-                    (x - half_w, y + half_l),
-                ),
+                [(point.x, point.y) for point in corners],
                 close=True,
                 dxfattribs={"layer": layer},
             )
@@ -5925,16 +6092,16 @@ def _draw_structural_preliminary(
                     f"source_status={footing.get('source_status') or 'needs_engineer_input'}",
                 ),
             )
-            bounds.append((x - half_w, y - half_l, x + half_w, y + half_l))
-            coordinate_bounds.append(
-                (x - half_w, y - half_l, x + half_w, y + half_l)
-            )
+            rectangle_bounds = (min(p.x for p in corners), min(p.y for p in corners),
+                                max(p.x for p in corners), max(p.y for p in corners))
+            bounds.append(rectangle_bounds)
+            coordinate_bounds.append(rectangle_bounds)
             entity_count += 1
             _draw_text(
                 document,
                 modelspace,
                 f"F{index:02d}",
-                (x, y),
+                (center.x, center.y),
                 height=250.0,
                 base_layer="S-ANNO",
                 marker="STRUCTURAL_FOOTING_LABEL",
@@ -6070,6 +6237,7 @@ def _render_discipline(
                 modelspace,
                 sheet=sheet,
                 drawing_set_payload=drawing_set_payload,
+                building_rotation_deg=package_contract.coordinate_system.building_rotation_deg,
             )
 
         projected_entities: list[Any] = []
@@ -6451,7 +6619,7 @@ def _render_discipline(
                         ),
                     ],
                 )
-    content = assembler.write_buffer()
+    content = assembler.write_buffer(input_data=input_data)
     return DisciplineDxfArtifact(
         discipline=discipline_contract.discipline,
         file_name=discipline_contract.file_name,

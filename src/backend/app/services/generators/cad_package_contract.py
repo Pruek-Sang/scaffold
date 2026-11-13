@@ -16,6 +16,7 @@ from app.services.generators.drawing_set_model import (
     DrawingSetModelError,
     _polygon_area,
     _room_points,
+    _optional_number,
 )
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
@@ -26,11 +27,12 @@ from app.services.generators.drawing_conventions import (
     SHEET_MARGIN_MM,
     TITLE_BLOCK_HEIGHT_MM,
     WET_ROOM_CONTEXT_MARGIN_MM,
+    RCP_BASELINE_NOTE, RCP_FINISH_GAP_NOTE, RCP_FINISH_EXPLICIT_NOTE,
     expand_plan_bounds_for_coordination_evidence,
 )
 
 
-SCHEMA = "scaffold.cad_package_contract/1"
+SCHEMA = "scaffold.cad_package_contract/2"
 TRUTH_MANIFEST_SCHEMA = "scaffold.cad_truth_manifest/1"
 ALLOWED_SOURCE_STATUSES = {
     "calculated",
@@ -322,6 +324,55 @@ def source_door_swing(opening: Mapping[str, Any]) -> tuple[str, str] | None:
     if side not in {"left", "right"} or direction not in {"inward", "outward"}:
         return None
     return side, direction
+
+
+def wet_room_source_context(
+    room_bounds: tuple[float, float, float, float],
+    room_id: str,
+    floor_source: Mapping[str, Any] | None = None,
+) -> tuple[tuple[float, float, float, float], frozenset[str]]:
+    """Keep the complete connected source door, without changing its geometry."""
+    from app.services.generators.architectural_plan_geometry import opening_endpoints, wall_geometry
+
+    left, bottom, right, top = room_bounds
+    points = [(left-WET_ROOM_CONTEXT_MARGIN_MM, bottom-WET_ROOM_CONTEXT_MARGIN_MM),
+              (right+WET_ROOM_CONTEXT_MARGIN_MM, top+WET_ROOM_CONTEXT_MARGIN_MM)]
+    floor = _mapping(floor_source)
+    walls = {str(row.get("id")): row for row in _rows(floor.get("wall_segments"))}
+    connected: set[str] = set()
+    for opening in _rows(floor.get("openings")):
+        if (opening.get("opening_type") != "door" or room_id not in
+                {str(opening.get("room_id") or ""), str(opening.get("connects_to_room_id") or "")}):
+            continue
+        identity = str(opening.get("id") or "")
+        host = walls.get(str(opening.get("host_wall_segment_id") or ""))
+        if not identity or host is None:
+            raise ValueError(f"CAD_WET_CONNECTED_OPENING_HOST_MISSING: {identity}")
+        first, second = opening_endpoints(dict(host), dict(opening))
+        connected.add(identity)
+        points.extend((first, second))
+        swing = source_door_swing(opening)
+        if swing is None:
+            continue
+        side, direction = swing
+        hinge, closed = (first, second) if side == "left" else (second, first)
+        _start, _end, _length, ux, uy = wall_geometry(dict(host))
+        width = math.dist(first, second)
+        sign = -1.0 if direction == "outward" else 1.0
+        leaf = (hinge[0]-uy*width*sign, hinge[1]+ux*width*sign)
+        points.extend((hinge, leaf))
+        angles = sorted((math.atan2(closed[1]-hinge[1], closed[0]-hinge[0]) % math.tau,
+                         math.atan2(leaf[1]-hinge[1], leaf[0]-hinge[0]) % math.tau))
+        start, end = angles
+        if end-start > math.pi:
+            start, end = end, start+math.tau
+        # Oblique hosts can put an arc extremum between the leaf endpoints.
+        for index in range(9):
+            angle = index*math.pi/2
+            if start <= angle <= end:
+                points.append((hinge[0]+width*math.cos(angle), hinge[1]+width*math.sin(angle)))
+    return ((min(point[0] for point in points), min(point[1] for point in points),
+             max(point[0] for point in points), max(point[1] for point in points)), frozenset(connected))
 
 
 def _has_source_opening_width(opening: Mapping[str, Any]) -> bool:
@@ -646,12 +697,12 @@ def _architecture_contract(
             for index, section in enumerate(section_lines, start=1):
                 start = (section["start_x_mm"], section["start_y_mm"])
                 end = (section["end_x_mm"], section["end_y_mm"])
-                for floor in source_floors:
-                    hosts = {str(row["id"]): row for row in floor.wall_segments}
-                    by_id = {str(row["id"]): row for row in floor.openings}
-                    for opening in section_wall_projection(floor, start, end)[1]:
+                for source_floor in source_floors:
+                    hosts = {str(row["id"]): row for row in source_floor.wall_segments}
+                    by_id = {str(row["id"]): row for row in source_floor.openings}
+                    for opening in section_wall_projection(source_floor, start, end)[1]:
                         if (opening.cut_bounds is not None and opening_section_detail(
-                                by_id[opening.opening_id], hosts[opening.wall_id], floor.level_z_mm,
+                                by_id[opening.opening_id], hosts[opening.wall_id], source_floor.level_z_mm,
                                 start, end) is None):
                             affected_sheets.add(f"A-50{index}")
         except (KeyError, TypeError, ValueError):
@@ -696,16 +747,16 @@ def _architecture_contract(
 
 
 def _rcp_finish_note_reservation(rows: Sequence[str], width_mm: float) -> float:
-    """Reserve actual Arial MTEXT envelopes before viewport/scale selection."""
+    """Reserve actual canonical MTEXT envelopes before viewport/scale selection."""
     if not rows:
         return 0.
     import ezdxf
     from ezdxf import bbox
-    from ezdxf.fonts import fonts
+    from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font
 
     document = ezdxf.new()
-    document.styles.new("RCP-FINISH", dxfattribs={"font": "Arial.ttf"})
-    font = fonts.make_font("Arial.ttf", 2.5)
+    apply_cad_font_style(document, "RCP-FINISH")
+    font = canonical_cad_font(2.5)
     required = 0.
     for row in rows:
         lines, line = [], ""
@@ -725,6 +776,18 @@ def _rcp_finish_note_reservation(rows: Sequence[str], width_mm: float) -> float:
         bounds = bbox.extents((text,))
         required += float(bounds.extmax.y - bounds.extmin.y) + 1.5
     return required
+
+
+def annotation_legend_vertical_layout(row_count: int) -> tuple[float, float]:
+    """Baseline offset and band height from actual glyphs, with 1mm insets."""
+    from app.services.generators.cad_font_profile import canonical_cad_font
+
+    if type(row_count) is not int or row_count <= 0:
+        raise ValueError("Annotation legend requires a positive row inventory")
+    metrics = canonical_cad_font(3.).measurements
+    baseline = 1. + metrics.descender_height
+    required = baseline + (row_count-1)*5. + metrics.cap_height + 1.
+    return baseline, max(row_count*5., math.ceil(required*10.)/10.)
 
 
 def _electrical_contract(
@@ -771,6 +834,26 @@ def _electrical_contract(
             top_annotation_band_height_mm=16.0, bottom_annotation_band_height_mm=32.0,
             allow_annotation_crossings=True,
         )
+        top_notes: list[str] = []
+        source_lights = {str(row.get("id")): row for row in devices
+                         if lighting_plan_device_kind(str(row.get("device_type"))) == "lighting_fixture"}
+        for switch in devices:
+            properties = _mapping(switch.get("properties"))
+            if (switch.get("floor_number") != floor or not properties.get("stair_shaft_id")
+                    or lighting_plan_device_kind(str(switch.get("device_type"))) != "switch"):
+                continue
+            controlled = properties.get("controlled_device_ids", properties.get("controls", properties.get("controlled_devices", [])))
+            if not isinstance(controlled, list):
+                raise ValueError("RCP_CONTROL_SOURCE_NEEDS_DATA")
+            for identity in controlled:
+                light = source_lights.get(str(identity))
+                if light is not None and light.get("floor_number") != floor:
+                    top_notes.append(f"{switch.get('label')} TO {light.get('label')} / E-1{int(light['floor_number']):02d}")
+        top_notes.extend((RCP_FINISH_GAP_NOTE if floor in missing_finish_floors else RCP_FINISH_EXPLICIT_NOTE,
+                          RCP_BASELINE_NOTE))
+        measured_top = _rcp_finish_note_reservation(top_notes, usable_cad_viewport_size_mm(rcp_policy)[0]-4.) + 1.5
+        rcp_policy = replace(rcp_policy, top_annotation_band_height_mm=max(
+            rcp_policy.top_annotation_band_height_mm, math.ceil(measured_top*10.)/10.))
         finish_notes = [f"{room.get('name', 'Room')}: {finishes[str(room['id'])].label}"
                         for row in floor_rows if row.get("floor_number") == floor
                         for room in _rows(row.get("rooms")) if str(room.get("id")) in finishes]
@@ -817,8 +900,9 @@ def _electrical_contract(
         ceiling_devices = [row for row in devices if row.get("floor_number") == floor
                            and lighting_plan_device_kind(str(row.get("device_type"))) is not None]
         rcp = next(row for row in sheets if row.sheet_id == f"E-1{floor:02d}")
-        rcp_policy = rcp.viewport_policy
-        assert rcp_policy is not None
+        selected_rcp_policy = rcp.viewport_policy
+        assert selected_rcp_policy is not None
+        rcp_policy = selected_rcp_policy
         rail_height = usable_cad_viewport_size_mm(rcp_policy)[1] - 2 * rcp_policy.annotation_rail_gutter_mm
         # Worst-case full-name reservations: no dependence on UUID/routing order.
         if len(floor_rooms) + len(ceiling_devices) > 2 * int(rail_height // 11.0):
@@ -849,7 +933,7 @@ def _electrical_contract(
                             allowed_scales=(50,), allowed_twists_deg=(0,), oversize_fallback="fail_closed"),
                         viewport_crop_mode="source_rcp_room", viewport_crop_source_id=room_id,
                         viewport_crop_bounds_mm=bounds, rcp_annotation_mode="full_detail"))
-            footer_height = 5 * (1 + math.ceil(len(details)/3))
+            _, footer_height = annotation_legend_vertical_layout(1 + math.ceil(len(details)/3))
             sheets[sheets.index(rcp)] = replace(rcp, drawing_title=rcp.drawing_title+" - OVERVIEW",
                 rcp_annotation_mode="linked_overview", rcp_detail_sheet_ids=tuple(row.sheet_id for row in details),
                 viewport_policy=replace(rcp_policy, bottom_legend_reserved_height_mm=footer_height,
@@ -858,6 +942,7 @@ def _electrical_contract(
             overview_index = next(index for index, row in enumerate(sheets) if row.sheet_id == rcp.sheet_id)
             sheets[overview_index+1:overview_index+1] = details
         if needs_power_zones:
+            assert floor_bounds is not None
             zone_policy = replace(power_policy, allowed_scales=(50,), allowed_twists_deg=(0,),
                                   oversize_fallback="fail_closed")
             initial_zones = _sanitary_plan_zone_bounds(
@@ -883,7 +968,7 @@ def _electrical_contract(
                 floor_types = {(str(row.get("device_type")), str(row.get("label") or "").split('-')[0])
                                for row in power_devices if row.get("floor_number") == floor}
                 legend_rows = math.ceil(len(floor_types)/3)
-                footer_height = 5*(legend_rows+math.ceil(len(targets)/3))
+                _, footer_height = annotation_legend_vertical_layout(legend_rows+math.ceil(len(targets)/3))
                 overview = next(row for row in sheets if row.sheet_id == f"E-2{floor:02d}")
                 overview_policy = replace(power_policy,
                     paper_format="A2", preferred_scale=100, allowed_scales=(100,),
@@ -1007,6 +1092,47 @@ def with_sanitary_schedule_pages(package: CadPackageContract, presentation: Any)
     return replace(package, files=tuple(files))
 
 
+def with_sanitary_fixture_source_gaps(
+    package: CadPackageContract, composition: Mapping[str, Any],
+) -> CadPackageContract:
+    """Nominal fixture dimensions do not prove physical installation support."""
+    fixtures = _rows(composition.get("fixtures"))
+    if not fixtures:
+        return package
+    definitions = (
+        ("SANITARY_FIXTURE_HOST_SOURCE_GAP",
+         "Fixture symbols have nominal footprints; physical host/mounting selection requires engineer input.",
+         "drawing_set.composition.fixtures[*].presentation.host_status"),
+        ("SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+         "Fixture route endpoints are source anchors, not verified physical outlets; connection selection requires engineer input.",
+         "drawing_set.composition.fixtures[*].presentation.port_status"),
+        ("SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+         "Nominal placement does not approve installation clearances; verify selected products, door sweeps and shower zone/tray intent.",
+         "drawing_set.composition.fixtures[*].presentation"),
+    )
+    pending = tuple(EngineeringGap(code, "sanitary", "blocking", message, source_path)
+                    for code, message, source_path in definitions)
+    codes = {gap.code for gap in pending}
+    files = []
+    for file in package.files:
+        if file.discipline != "sanitary":
+            files.append(file)
+            continue
+        sheets = []
+        for sheet in file.sheets:
+            selected = [row for row in fixtures if sheet.floor_number is None
+                        or row.get("floor_number") == sheet.floor_number]
+            if sheet.model_kind == "wet_room_detail":
+                selected = [row for row in selected if str(row.get("room_id") or "") == sheet.viewport_crop_source_id]
+            sheets.append(replace(sheet, source_status="needs_engineer_input",
+                gap_codes=tuple(sorted(set(sheet.gap_codes) | codes))) if selected else sheet)
+        existing = {gap.code for gap in file.gaps}
+        files.append(replace(file, sheets=tuple(sheets),
+            gaps=(*file.gaps, *(gap for gap in pending if gap.code not in existing)),
+            final_status="NEEDS_ENGINEER_INPUT"))
+    return replace(package, files=tuple(files))
+
+
 def with_electrical_source_gaps(
     package: CadPackageContract,
     topology: Mapping[str, Any] | None,
@@ -1125,9 +1251,10 @@ def _floor_device_coordination_bounds(
         try:
             if isinstance(x, bool) or isinstance(y, bool):
                 raise ValueError("Boolean coordinate")
-            point = float(x), float(y)
-            if not all(math.isfinite(value) for value in point):
+            parsed_x, parsed_y = _optional_number(x), _optional_number(y)
+            if parsed_x is None or parsed_y is None:
                 raise ValueError("Nonfinite coordinate")
+            point = parsed_x, parsed_y
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("Floor device coordination extent requires finite source coordinates") from exc
         points.append(point)
@@ -1379,7 +1506,7 @@ def _density_limited_power_zone_bounds(
             middle = (box[axis]+box[axis+2])/2
             low, high = list(box), list(box)
             low[axis+2], high[axis] = middle+overlap, middle-overlap
-            children = (tuple(low), tuple(high))
+            children = ((low[0], low[1], low[2], low[3]), (high[0], high[1], high[2], high[3]))
             candidates.append((max(count(child) for child in children), axis, children))
         if depth >= 8 or not candidates:
             raise ValueError("Power detail density cannot be split with source context; engineer input required")
@@ -1464,8 +1591,9 @@ def _fixture_coordination_envelope(fixture: Mapping[str, Any]) -> tuple[float, f
     try:
         if any(isinstance(value, bool) for value in values):
             raise ValueError("Boolean dimension")
-        x, y, width, depth, rotation = (float(value) for value in values)
-        if not all(math.isfinite(value) for value in (x, y, width, depth, rotation)) or min(width, depth) <= 0:
+        x, y, width, depth, rotation = (_optional_number(value) for value in values)
+        if (x is None or y is None or width is None or depth is None or rotation is None
+                or min(width, depth) <= 0):
             raise ValueError("Nonfinite/nonpositive dimension")
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"CAD_WET_ROOM_DETAIL_FOOTPRINT_INVALID: {identifier}") from exc
@@ -1705,12 +1833,11 @@ def _sanitary_contract(
             continue
         detail_policy = wet_room_viewport_policy
         detail_crops: tuple[tuple[float, float, float, float] | None, ...] = (None,)
-        crop_sizes = sorted((
-            max(point[0] for point in points) - min(point[0] for point in points)
-            + 2 * WET_ROOM_CONTEXT_MARGIN_MM,
-            max(point[1] for point in points) - min(point[1] for point in points)
-            + 2 * WET_ROOM_CONTEXT_MARGIN_MM,
-        ))
+        floor_source = next(row for row in _rows(composition.get("floors")) if row["floor_number"] == floor)
+        context, _connected = wet_room_source_context(
+            (min(point[0] for point in points), min(point[1] for point in points),
+             max(point[0] for point in points), max(point[1] for point in points)), room_id, floor_source)
+        crop_sizes = sorted((context[2]-context[0], context[3]-context[1]))
         larger_paper = replace(wet_room_viewport_policy, paper_format="A2")
         larger_width, larger_height = cad_paper_size_mm(larger_paper)
         larger_paper = replace(
@@ -2158,8 +2285,12 @@ def build_cad_package_contract(
             "assumptions-and-gaps.pdf",
             "SCAFFOLD.dws",
             "plot-styles/SCAFFOLD-MONO.ctb",
+            "fonts/cad-font-profile.json",
+            "fonts/Sarabun-Regular.ttf",
+            "fonts/OFL-Sarabun.txt",
         ),
     )
     if sanitary_presentation is not None:
         package = with_sanitary_schedule_pages(package, sanitary_presentation)
+    package = with_sanitary_fixture_source_gaps(package, composition)
     return paginate_basis_notes(package)

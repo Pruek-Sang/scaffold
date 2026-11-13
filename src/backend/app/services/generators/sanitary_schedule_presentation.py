@@ -12,7 +12,7 @@ import math
 from typing import Any, Literal, Mapping, Sequence
 import uuid
 
-from ezdxf.fonts import fonts
+from app.services.generators.cad_font_profile import canonical_cad_font
 
 from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.sanitary_annotation_layout import fixture_display_name
@@ -176,7 +176,7 @@ def schedule_rows(payload: Mapping[str, Any]) -> tuple[tuple[ScheduleRow, ...], 
 
 
 def _wrap(text: str, width: float, height: float) -> tuple[str, ...]:
-    font = fonts.make_font("Arial.ttf", height)
+    font = canonical_cad_font(height)
     available = width - 2.0
     lines = []
     for paragraph in text.splitlines() or [""]:
@@ -225,7 +225,7 @@ def _pages(base_id: str, kind: str, title: str, columns: Sequence[ScheduleColumn
     note_lines = _wrap(note, BODY_RIGHT - BODY_LEFT, TEXT_HEIGHT)
     note_height = len(note_lines) * TEXT_HEIGHT * LINE_HEIGHT_FACTOR + 4.0
     limit = BODY_BOTTOM + note_height + 4.0
-    pages = []
+    pages: list[SchedulePage] = []
 
     def heading() -> tuple[list[ScheduleCell], float]:
         cells = [ScheduleCell(BODY_LEFT, BODY_TOP, BODY_RIGHT - BODY_LEFT, 12,

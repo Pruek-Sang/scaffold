@@ -267,6 +267,17 @@ jobs:
           DATABASE_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:${DATABASE_PORT}/scaffold_ci" >> "$GITHUB_ENV"
 
+      - name: Setup Node for actual API workbook consumer
+        if: matrix.shard <= 4
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install actual frontend workbook consumer
+        if: matrix.shard <= 4
+        working-directory: src/frontend
+        run: npm ci --ignore-scripts --no-audit --fund=false
+
       - name: Validate receipt auditor
         run: python -m pytest scratch/ci/test_cad_shards.py -q --tb=short
 
@@ -359,11 +370,13 @@ jobs:
         run: >-
           python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py
           src/backend/tests/unit/test_phase28i_cad_font_readback.py -q
+          src/backend/tests/unit/test_phase28i_actual_routing_work.py::test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs
+          --basetemp scratch/cad-font-current
           --junitxml=scratch/cad-canonical-font-profile.xml
       - name: Read actual CAD truth and resolved font glyphs
         run: >-
           python scratch/diagnose_phase28i_cad_font_landing.py
-          --package src/backend/tests/fixtures/phase28i_rcp_full_floor_generated_20261027.zip
+          --package scratch/cad-font-current/test_actual_failed_source_repl0/actual-frozen-source-after.zip
           --output scratch/cad-font-landing-diagnostic.json
       - name: Upload critical font geometry diagnostic
         if: ${{ !cancelled() }}

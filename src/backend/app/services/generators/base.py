@@ -379,9 +379,13 @@ class DXFFloorInput:
     wall_segments: list[dict[str, Any]]
     openings: list[dict[str, Any]]
     slab_thickness_mm: float | None = None
+    floor_plate_source: dict[str, object] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DXFFloorInput:
+        profile = data.get("floor_plate_source")
+        if profile is not None and not isinstance(profile, dict):
+            raise ValueError("FLOOR_PLATE_SOURCE: expected a floor profile mapping")
         return cls(
             floor_id=uuid.UUID(str(data["floor_id"])),
             floor_number=int(data["floor_number"]),
@@ -397,6 +401,7 @@ class DXFFloorInput:
                 if data.get("slab_thickness_mm") is not None
                 else None
             ),
+            floor_plate_source=deepcopy(profile),
         )
 
 
@@ -494,6 +499,31 @@ class DXFSectionLineInput:
 
 
 @dataclass
+class DXFColumnInput:
+    id: uuid.UUID
+    floor_id: uuid.UUID
+    column_label: str
+    x_mm: float
+    y_mm: float
+    width_mm: float
+    depth_mm: float
+    height_mm: float
+    source_status: str
+    source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DXFColumnInput:
+        return cls(
+            id=uuid.UUID(str(data["id"])), floor_id=uuid.UUID(str(data["floor_id"])),
+            column_label=str(data["column_label"]),
+            x_mm=data["x_mm"], y_mm=data["y_mm"], width_mm=data["width_mm"],
+            depth_mm=data["depth_mm"], height_mm=data["height_mm"],
+            source_status=str(data.get("source_status") or "needs_data"),
+            source_ref=deepcopy(data.get("source_ref", {})),
+        )
+
+
+@dataclass
 class DXFCompositionInput:
     building_id: uuid.UUID
     profile: str
@@ -510,6 +540,7 @@ class DXFCompositionInput:
     footings: DXFFootingInput | None = None
     section_lines: list[DXFSectionLineInput] = field(default_factory=list)
     stair_shafts: list[dict[str, Any]] = field(default_factory=list)
+    columns: list[DXFColumnInput] = field(default_factory=list)
 
     @property
     def stair_sources(self) -> list[dict[str, Any]]:
@@ -548,6 +579,7 @@ class DXFCompositionInput:
                 for row in data.get("section_lines", [])
             ],
             stair_shafts=stairs,
+            columns=[DXFColumnInput.from_dict(row) for row in data.get("columns", [])],
         )
 
 

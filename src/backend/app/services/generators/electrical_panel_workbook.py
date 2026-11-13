@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import ceil, isfinite
 import re
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from ezdxf.fonts import fonts
 from openpyxl import Workbook
@@ -37,7 +37,7 @@ def _physical_tracks(spans: list[float], *, quantum: float, encoding: float) -> 
     return tracks
 
 
-def _set_physical_columns(sheet: Worksheet, widths_mm: list[float]) -> None:
+def _set_physical_columns(sheet: Worksheet, widths_mm: Sequence[float]) -> None:
     # Excel 16 native PDF calibration: Courier New 10 is the column metric,
     # while every visible cell retains its own explicit Arial font.
     widths = _physical_tracks([mm * MM_TO_POINTS for mm in widths_mm], quantum=0.6, encoding=1 / 6)

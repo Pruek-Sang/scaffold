@@ -4,20 +4,57 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Iterator
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from typing import Any, SupportsFloat, SupportsIndex
+
+from typing_extensions import Buffer
 
 from ezdxf.math import Vec2
 from ezdxf.math.clipping import ConcaveClippingPolygon2d
+from shapely.geometry import GeometryCollection, LineString, MultiLineString, Polygon, box as shape_box
+from shapely.geometry.base import BaseGeometry
+from shapely.geometry.polygon import orient
 
 from app.services.generators.base import DXFFloorInput
 from app.services.generators.cad_package_contract import MIN_RENDERABLE_OPENING_SPAN_MM
+from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 
 logger = logging.getLogger("scaffold.generators.architectural_plan_geometry")
 
 Point = tuple[float, float]
 LineSegment = tuple[Point, Point]
+
+
+def _floor_plate_region(floor: DXFFloorInput) -> BaseGeometry | None:
+    if floor.floor_plate_source is None:
+        return None
+    return read_floor_plate_region_mm(floor.floor_plate_source,
+        floor_id=str(floor.floor_id), floor_number=floor.floor_number)
+
+
+def _line_parts(geometry: BaseGeometry) -> Iterator[LineString]:
+    if isinstance(geometry, LineString) and not geometry.is_empty:
+        yield geometry
+    elif isinstance(geometry, (MultiLineString, GeometryCollection)):
+        for part in geometry.geoms:
+            yield from _line_parts(part)
+
+
+def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    result: list[tuple[float, float]] = []
+    for left, right in sorted(intervals):
+        if result and left <= result[-1][1]:
+            result[-1] = (result[-1][0], max(result[-1][1], right))
+        else:
+            result.append((left, right))
+    return result
+
+
+def _source_dimension(value: object) -> float:
+    if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+        raise TypeError("expected numeric source dimension")
+    return float(value)
 
 
 @dataclass(frozen=True)
@@ -30,12 +67,13 @@ class ElevationFacade:
     view_min_mm: float
     view_max_mm: float
     walls: tuple[tuple[DXFFloorInput, dict[str, Any]], ...]
+    wall_regions: dict[str, BaseGeometry] = field(default_factory=dict)
 
     @property
     def width_mm(self) -> float:
         return self.view_max_mm - self.view_min_mm
 
-    def project(self, point: Point) -> float:
+    def project(self, point: Sequence[float]) -> float:
         coordinate = point[self.axis]
         return self.view_max_mm - coordinate if self.reverse else coordinate - self.view_min_mm
 
@@ -50,11 +88,81 @@ class ElevationFacade:
         return f"{self.role} ELEVATION - {bearing.upper()}"
 
 
+def _visible_elevation_walls(
+    floors: list[DXFFloorInput], axis: int, reverse: bool,
+    view_min: float, view_max: float, near_maximum: bool,
+) -> tuple[tuple[tuple[DXFFloorInput, dict[str, Any]], ...], dict[str, BaseGeometry]]:
+    """Clip source centre-plane faces against genuinely nearer projected wall domains."""
+    profiles = []
+    depth_axis = 1-axis
+    for floor in floors:
+        for wall in floor.wall_segments:
+            if not wall.get("is_exterior"):
+                continue
+            start, end, *_ = wall_geometry(wall)
+            u = [view_max-p[axis] if reverse else p[axis]-view_min for p in (start, end)]
+            if abs(u[1]-u[0]) <= MIN_RENDERABLE_OPENING_SPAN_MM:
+                continue
+            bottom, height = floor.level_z_mm, _source_dimension(wall["height_mm"])
+            if (isinstance(wall["height_mm"], bool) or isinstance(bottom, bool)
+                    or not all(math.isfinite(v) for v in (*start, *end, bottom, height)) or height <= 0):
+                raise ValueError("Invalid elevation wall source dimensions")
+            slope = (end[depth_axis]-start[depth_axis])/(u[1]-u[0])
+            profiles.append((floor, wall, min(u), max(u), bottom, bottom+height,
+                             slope, start[depth_axis]-slope*u[0]))
+    selected = []
+    regions = {}
+    for floor, wall, left, right, bottom, top, slope, intercept in profiles:
+        region = shape_box(left, bottom, right, top)
+        for other in profiles:
+            if other[1] is wall:
+                continue
+            lo, hi = max(left, other[2]), min(right, other[3])
+            low, high = max(bottom, other[4]), min(top, other[5])
+            if hi-lo <= 1e-6 or high-low <= 1e-6:
+                continue
+            sign = 1. if near_maximum else -1.
+            gradient = sign*(other[6]-slope)
+            constant = sign*(other[7]-intercept)
+            if abs(gradient) <= 1e-12:
+                if constant <= 1e-6:
+                    continue  # Coplanar source faces retain their legitimate owners.
+            else:
+                crossing = (1e-6-constant)/gradient
+                if gradient > 0:
+                    lo = max(lo, crossing)
+                else:
+                    hi = min(hi, crossing)
+            if hi-lo > 1e-6:
+                region = region.difference(shape_box(lo, low, hi, high))
+        if not region.is_empty and region.area > 1e-6:
+            selected.append((floor, wall))
+            regions[str(wall["id"])] = region
+    return tuple(selected), regions
+
+
+def elevation_region_rings(region: BaseGeometry) -> Iterator[tuple[tuple[Point, ...], bool]]:
+    """Preserve disconnected visible contours and holes, not a replacement bbox."""
+    if region.is_empty:
+        return
+    if isinstance(region, Polygon):
+        region = orient(region, sign=1.)
+        yield tuple(region.exterior.coords)[:-1], False
+        for ring in region.interiors:
+            yield tuple(ring.coords)[:-1], True
+    elif hasattr(region, "geoms"):
+        for part in region.geoms:
+            yield from elevation_region_rings(part)
+
+
 def elevation_facades(floors: list[DXFFloorInput]) -> tuple[ElevationFacade, ...]:
-    """Use each storey's envelope but one building-wide projection origin."""
+    """Keep one source projection origin and actual depth-visible wall regions."""
     envelopes = []
     for floor in floors:
         points = list(floor.footprint)
+        region = _floor_plate_region(floor)
+        if region is not None:
+            points.extend(point for ring, hole in elevation_region_rings(region) if not hole for point in ring)
         for wall in floor.wall_segments:
             start, end, *_ = wall_geometry(wall)
             points.extend((start, end))
@@ -75,17 +183,12 @@ def elevation_facades(floors: list[DXFFloorInput]) -> tuple[ElevationFacade, ...
         ("WEST", "RIGHT", 6, 0, 0, 1, True),
         ("EAST", "LEFT", 2, 0, 2, 1, False),
     ):
-        selected = []
-        for floor, envelope in envelopes:
-            for wall in floor.wall_segments:
-                if not wall.get("is_exterior"):
-                    continue
-                start, end, *_ = wall_geometry(wall)
-                if max(abs(p[face_axis] - envelope[bound_index]) for p in (start, end)) <= 250.0:
-                    selected.append((floor, wall))
+        selected, regions = _visible_elevation_walls(
+            [floor for floor, _ in envelopes], axis, reverse, bounds[axis], bounds[axis+2],
+            direction in {"NORTH", "EAST"})
         if selected and bounds[axis + 2] - bounds[axis] > 1.0:
             facades.append(ElevationFacade(direction, role, bearing, axis, reverse,
-                                           bounds[axis], bounds[axis + 2], tuple(selected)))
+                                           bounds[axis], bounds[axis + 2], selected, regions))
     return tuple(facades)
 
 
@@ -125,7 +228,7 @@ def elevation_opening_spans(
                        wall.get("height_mm"), floor.level_z_mm)
                 if any(isinstance(value, bool) for value in raw):
                     raise ValueError("boolean geometry")
-                sill, height, wall_height, level = (float(value) for value in raw)
+                sill, height, wall_height, level = (_source_dimension(value) for value in raw)
                 if not all(math.isfinite(value) for value in (sill, height, wall_height, level)):
                     raise ValueError("nonfinite geometry")
                 if sill < 0 or height <= 0 or wall_height <= 0 or sill + height > wall_height + 1e-6:
@@ -134,6 +237,76 @@ def elevation_opening_spans(
                 raise ValueError(f"Opening {opening_id} has invalid elevation dimensions: {exc}") from exc
             spans[opening_id] = (first, second, level + sill, level + sill + height)
     return spans
+
+
+@dataclass(frozen=True)
+class ElevationDimensionSource:
+    """A projected source measurement,not a physical floor/assembly design."""
+
+    dim_id: str
+    direction: str
+    kind: str
+    first: Point
+    second: Point
+    source_ids: tuple[str, ...]
+    source_path: str
+
+    @property
+    def value_mm(self) -> float:
+        return math.dist(self.first, self.second)
+
+    def proof_entry(self) -> dict[str, Any]:
+        return {"dim_id": self.dim_id, "source": "persisted_geometry",
+            "source_path": self.source_path, "source_ids": list(self.source_ids),
+            "derivation": "source_endpoint_projection" if self.kind == "wall_span" else "source_level_difference",
+            "entity_type": "elevation", "entity_name": self.direction, "axis": self.kind,
+            "value_m": self.value_mm/1000, "expected_mm": self.value_mm,
+            "tolerance_mm": 1.0, "source_status": "preliminary", "discipline": "architecture"}
+
+
+def elevation_dimension_sources(
+    floors: list[DXFFloorInput], facade: ElevationFacade,
+) -> tuple[ElevationDimensionSource, ...]:
+    """Measure wall extrema and actual FFLs;never borrow roof/slab bounds."""
+    points: list[tuple[float, str]] = []
+    tops: list[tuple[float, str]] = []
+    levels: list[tuple[float, str]] = []
+    for floor in floors:
+        if isinstance(floor.level_z_mm, bool) or not math.isfinite(floor.level_z_mm):
+            raise ValueError("Invalid source floor level for elevation dimension")
+        levels.append((floor.level_z_mm, str(floor.floor_id)))
+        for wall in floor.wall_segments:
+            values = [wall.get(key) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "height_mm")]
+            if any(isinstance(v, bool) or v is None for v in values):
+                raise ValueError("Missing/boolean wall dimension source")
+            numbers = [_source_dimension(v) for v in values]
+            if not all(math.isfinite(v) for v in numbers) or numbers[4] <= 0:
+                raise ValueError("Invalid wall dimension source")
+            identity = str(wall["id"])
+            points.extend((facade.project(point), identity) for point in (numbers[:2], numbers[2:4]))
+            tops.append((floor.level_z_mm+numbers[4], identity))
+    if not points or not levels:
+        return ()
+    low, high = min(p[0] for p in points), max(p[0] for p in points)
+    levels.sort()
+    base, top = levels[0][0], max(v[0] for v in tops)
+    if high <= low or top <= base or len({identity for _, identity in levels}) != len(levels):
+        raise ValueError("Degenerate/duplicate elevation dimension source")
+    prefix = f"elevation-{facade.direction}"
+    wall_ids = tuple(sorted({identity for position, identity in points if position in (low, high)}))
+    height_ids = tuple(sorted({levels[0][1], *(identity for z, identity in tops if z == top)}))
+    result = [
+        ElevationDimensionSource(prefix+"-wall-span", facade.direction, "wall_span", (low, base), (high, base),
+            wall_ids, "dxf_composition.floors[*].wall_segments[*].endpoints_mm"),
+        ElevationDimensionSource(prefix+"-wall-height", facade.direction, "wall_height", (low, base), (low, top),
+            height_ids, "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm"),
+    ]
+    for (a, aid), (b, bid) in zip(levels, levels[1:]):
+        if b <= a:
+            raise ValueError("Non-increasing FFL dimension source")
+        result.append(ElevationDimensionSource(f"{prefix}-ffl-{aid}-{bid}", facade.direction, "ffl_interval",
+            (low, a), (low, b), (aid, bid), "dxf_composition.floors[*].level_z_mm"))
+    return tuple(result)
 
 
 def elevation_wall_heights(floors: list[DXFFloorInput]) -> dict[str, float]:
@@ -146,7 +319,7 @@ def elevation_wall_heights(floors: list[DXFFloorInput]) -> dict[str, float]:
             try:
                 if any(isinstance(value, bool) for value in raw):
                     raise ValueError("boolean dimensions")
-                height, level = map(float, raw)
+                height, level = map(_source_dimension, raw)
                 if not all(math.isfinite(value) for value in (height, level)) or height <= 0:
                     raise ValueError("nonpositive or nonfinite height")
             except (TypeError, ValueError) as exc:
@@ -162,6 +335,7 @@ class ElevationSlabProfile:
     floor_id: str
     floor_number: int
     bounds: tuple[float, float, float, float]
+    span_index: int | None = None
 
 
 def elevation_storey_projection(
@@ -178,6 +352,18 @@ def elevation_storey_projection(
             continue
         if isinstance(thickness, bool) or not math.isfinite(thickness) or thickness < 0:
             raise ValueError(f"Elevation floor {floor_id} has invalid slab thickness")
+        region = _floor_plate_region(floor)
+        if region is not None:
+            intervals = []
+            for ring, hole in elevation_region_rings(region):
+                if not hole:
+                    projected = [facade.project(point) for point in ring]
+                    intervals.append((min(projected), max(projected)))
+            for index, (left, right) in enumerate(_merge_intervals(intervals)):
+                if right-left > MIN_RENDERABLE_OPENING_SPAN_MM:
+                    slabs.append(ElevationSlabProfile(floor_id, floor.floor_number,
+                        (left, floor.level_z_mm-thickness, right, floor.level_z_mm), index))
+            continue
         points = floor.footprint
         if (len(points) < 3 or not all(math.isfinite(value) for point in points for value in point)
                 or abs(sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(points, points[1:]+points[:1]))) <= 1e-6):
@@ -191,18 +377,21 @@ def elevation_storey_projection(
         # The frozen export adapter defines the floor level as slab top/FFL.
         slabs.append(ElevationSlabProfile(floor_id, floor.floor_number,
             (left, floor.level_z_mm-thickness, right, floor.level_z_mm)))
-    by_floor = {slab.floor_id: slab for slab in slabs}
+    by_floor: dict[str, list[ElevationSlabProfile]] = {}
+    for slab in slabs:
+        by_floor.setdefault(slab.floor_id, []).append(slab)
     ordered = sorted(floors.values(), key=lambda row: row.level_z_mm)
     for lower, upper in zip(ordered, ordered[1:]):
-        slab = by_floor.get(str(upper.floor_id))
-        if slab is None:
+        upper_slabs = by_floor.get(str(upper.floor_id), [])
+        if not upper_slabs:
             continue
         for floor, wall in facade.walls:
             if floor.floor_id != lower.floor_id:
                 continue
             start, end, *_ = wall_geometry(wall)
             left, right = sorted((facade.project(start), facade.project(end)))
-            if min(right, slab.bounds[2])-max(left, slab.bounds[0]) <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            if not any(min(right, slab.bounds[2])-max(left, slab.bounds[0]) > MIN_RENDERABLE_OPENING_SPAN_MM
+                       for slab in upper_slabs):
                 continue
             face_axis = 1-facade.axis
             aligned = False
@@ -218,7 +407,7 @@ def elevation_storey_projection(
             if not aligned:
                 continue  # A setback is not a same-plane wall/slab junction.
             top = lower.level_z_mm + wall_heights[str(wall["id"])]
-            if abs(top-slab.bounds[1]) > 1.0:
+            if abs(top-upper_slabs[0].bounds[1]) > 1.0:
                 gaps.add(f"STOREY_JUNCTION_UNRESOLVED:L{lower.floor_number}-L{upper.floor_number}")
     return tuple(slabs), tuple(sorted(gaps))
 
@@ -238,6 +427,21 @@ def section_slab_projection(
         return (), (f"FLOOR_SLAB_SOURCE_MISSING:L{floor.floor_number}",)
     if isinstance(thickness, bool) or not math.isfinite(thickness) or thickness < 0:
         raise ValueError("Section slab has invalid thickness")
+    region = _floor_plate_region(floor)
+    if region is not None:
+        for polygon in proposed_voids:
+            void = Polygon(polygon)
+            if not void.is_valid or region.intersection(void).area > 1e-6:
+                raise ValueError("FLOOR_PLATE_SOURCE: section void differs from frozen floor profile")
+        origin, destination = Vec2(start), Vec2(end)
+        unit = (destination-origin).normalize()
+        intervals = []
+        for line in _line_parts(region.intersection(LineString([start, end]))):
+            values = [(Vec2(point)-origin).dot(unit) for point in line.coords]
+            left, right = min(values), max(values)
+            if right-left > MIN_RENDERABLE_OPENING_SPAN_MM:
+                intervals.append((left, right))
+        return tuple((left, level-thickness, right, level) for left,right in _merge_intervals(intervals)), ()
     points = floor.footprint
     if (len(points) < 3 or not all(math.isfinite(v) and not isinstance(v, bool) for p in points for v in p)
             or abs(sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(points, points[1:]+points[:1]))) <= 1e-6):
@@ -249,7 +453,7 @@ def section_slab_projection(
         left, right = sorted(((first-origin).dot(unit), (second-origin).dot(unit)))
         if right-left > MIN_RENDERABLE_OPENING_SPAN_MM:
             spans.append((left, level-thickness, right, level))
-    merged = []
+    merged: list[tuple[float, float, float, float]] = []
     for span in sorted(spans):
         if merged and abs(merged[-1][2]-span[0]) <= 1e-6:
             merged[-1] = (merged[-1][0], span[1], span[2], span[3])
@@ -329,10 +533,10 @@ def section_wall_projection(
                 "thickness_mm", "height_mm")] + [floor.level_z_mm]
             if any(isinstance(v, bool) for v in raw):
                 raise ValueError("boolean dimensions")
-            values = tuple(map(float, raw))
+            values = tuple(map(_source_dimension, raw))
             if not all(math.isfinite(v) for v in values) or values[4] <= 0 or values[5] <= 0:
                 raise ValueError("invalid physical dimensions")
-            a, b = values[:2], values[2:4]
+            a, b = (values[0], values[1]), (values[2], values[3])
             if math.dist(a, b) <= MIN_RENDERABLE_OPENING_SPAN_MM or not identity or identity in hosts:
                 raise ValueError("invalid wall segment/identity")
         except (TypeError, ValueError) as exc:
@@ -353,10 +557,10 @@ def section_wall_projection(
             raise ValueError(f"Section opening {identity} has a host on the wrong floor")
         first, second = opening_endpoints(wall, opening)
         try:
-            raw = opening.get("sill_height_mm"), opening.get("height_mm")
-            if any(isinstance(v, bool) for v in raw):
+            opening_raw = opening.get("sill_height_mm"), opening.get("height_mm")
+            if any(isinstance(v, bool) for v in opening_raw):
                 raise ValueError("boolean dimensions")
-            sill, height = map(float, raw)
+            sill, height = map(_source_dimension, opening_raw)
             if (not all(math.isfinite(v) for v in (sill, height)) or sill < 0 or height <= 0
                     or sill+height > wall_height+1e-6):
                 raise ValueError("vertical span outside host")
@@ -379,19 +583,20 @@ def section_wall_projection(
             continue
         bounds = (span[0], floor.level_z_mm, span[1], floor.level_z_mm+height)
         solids = [bounds]
-        for opening in openings:
-            if opening.wall_id != identity or opening.cut_bounds is None:
+        for aperture_profile in openings:
+            if aperture_profile.wall_id != identity or aperture_profile.cut_bounds is None:
                 continue
             next_solids = []
             for left, bottom, right, top in solids:
-                a, b, c, d = opening.cut_bounds
-                a, b, c, d = max(a, left), max(b, bottom), min(c, right), min(d, top)
-                if c <= a or d <= b:
+                cut_left, cut_bottom, cut_right, cut_top = aperture_profile.cut_bounds
+                cut_left, cut_bottom, cut_right, cut_top = (
+                    max(cut_left, left), max(cut_bottom, bottom), min(cut_right, right), min(cut_top, top))
+                if cut_right <= cut_left or cut_top <= cut_bottom:
                     next_solids.append((left, bottom, right, top))
                     continue
                 # Partition material, not the void; no wall edges traverse the aperture.
-                for box in ((left, bottom, a, top), (c, bottom, right, top),
-                            (a, bottom, c, b), (a, d, c, top)):
+                for box in ((left, bottom, cut_left, top), (cut_right, bottom, right, top),
+                            (cut_left, bottom, cut_right, cut_bottom), (cut_left, cut_top, cut_right, top)):
                     if box[2]-box[0] > 1e-6 and box[3]-box[1] > 1e-6:
                         next_solids.append(box)
             solids = next_solids
@@ -443,7 +648,7 @@ def opening_endpoints(wall: dict[str, Any], opening: dict[str, Any]) -> LineSegm
         raw.extend(opening.get(key) for key in ("position_along_wall_mm", "width_mm"))
         if any(isinstance(value, bool) for value in raw):
             raise ValueError("boolean geometry")
-        values = [float(value) for value in raw]
+        values = [_source_dimension(value) for value in raw]
         if not all(math.isfinite(value) for value in values):
             raise ValueError("nonfinite geometry")
         start, _end, length, ux, uy = wall_geometry(wall)

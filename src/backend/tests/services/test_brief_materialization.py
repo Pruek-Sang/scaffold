@@ -649,6 +649,56 @@ async def test_spec_1floor(
 class TestBriefMaterialization:
     """Suite: materialize_brief_to_rooms() behaviour."""
 
+    async def test_protected_nullable_opening_subtype_survives_real_database_replay(
+        self, auto_apply_migrations, test_session: AsyncSession, test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        await materialize_brief_to_rooms(db=test_session, project=test_project, project_spec=test_spec_2floor)
+        opening = (await test_session.execute(select(Opening).where(
+            Opening.project_id == test_project.id, Opening.opening_type == "window")
+            .order_by(Opening.id))).scalars().first()
+        assert opening is not None
+        opening.opening_subtype = None
+        opening.source, opening.status = "engineer", "confirmed"
+        await test_session.flush()
+        fields = ("id", "room_id", "wall_segment_id", "floor_id", "opening_type", "opening_subtype",
+                  "width_m", "height_m", "sill_height_m", "position_along_wall_m", "source", "status")
+        before = deepcopy({key: getattr(opening, key) for key in fields})
+        await materialize_brief_to_rooms(db=test_session, project=test_project, project_spec=test_spec_2floor)
+        await test_session.refresh(opening)
+        assert {key: getattr(opening, key) for key in fields} == before
+        assert opening.opening_subtype is None
+
+    async def test_actual_missing_stair_floor_level_rejects_before_opening_replacement(
+        self, auto_apply_migrations, test_session: AsyncSession, test_project: Project,
+        test_spec_2floor: ProjectSpec,
+    ) -> None:
+        from app.services.brief_materialization import _refresh_preliminary_floor_openings
+        from app.services.calculators.opening_layout import OpeningAssemblyInputError
+        from app.services.calculators.layout_engine import select_layout_variant
+
+        await materialize_brief_to_rooms(db=test_session, project=test_project, project_spec=test_spec_2floor)
+        floor = (await test_session.execute(select(Floor).where(
+            Floor.project_id == test_project.id, Floor.floor_number == 1))).scalar_one()
+        stairs = list((await test_session.execute(select(StairShaft).where(
+            StairShaft.project_id == test_project.id))).scalars().all())
+        assert stairs
+        rows = list((await test_session.execute(select(Opening).where(
+            Opening.floor_id == floor.id).order_by(Opening.id))).scalars().all())
+        assert rows
+        before = [(row.id, row.wall_segment_id, row.width_m, row.height_m, row.position_along_wall_m) for row in rows]
+        floor.level_z_m = None
+        await test_session.flush()
+        with pytest.raises(OpeningAssemblyInputError, match="stair passage requires source floor level"):
+            await _refresh_preliminary_floor_openings(db=test_session, project=test_project,
+                project_spec=test_spec_2floor, floor=floor, stair_sources=stairs,
+                layout_variant=select_layout_variant(test_spec_2floor.spec_json, test_project.id))
+        retained = list((await test_session.execute(select(Opening).where(
+            Opening.floor_id == floor.id).order_by(Opening.id))).scalars().all())
+        assert [(row.id, row.wall_segment_id, row.width_m, row.height_m, row.position_along_wall_m)
+                for row in retained] == before
+        assert floor.level_z_m is None
+
     async def test_owned_opening_selection_survives_database_and_frozen_run(
         self, auto_apply_migrations, test_session: AsyncSession, test_project: Project,
         test_spec_2floor: ProjectSpec,

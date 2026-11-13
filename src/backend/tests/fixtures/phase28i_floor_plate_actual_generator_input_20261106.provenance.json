@@ -1,0 +1,10 @@
+{
+  "scope": "ACTUAL_LOCAL_NEW_RUN_API_GENERATOR_INPUT_NOT_CLOUD_OR_NATIVE_PROOF",
+  "captured_by": "tests/integration/test_phase28i_floor_plate_new_run.py",
+  "raw_log": "scratch/phase28i-floor-new-run-full-export-capture-20261106.log",
+  "source": "scratch/phase28i-floor-new-run-full-export-capture-20261106-temp/test_new_real_run_freezes_floo0/actual-new-floor-generator-input.json",
+  "capture_bytes": 3563185,
+  "sha256": "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df",
+  "engineering_source": "Real Brief/Run/PG and _build_generator_input; all calculator/BOQ/profile assertions passed before actual HTTP Generate failed stair-envelope containment.",
+  "modifications": "None; copied verbatim. This is an input, not an expected result or successful CAD export."
+}

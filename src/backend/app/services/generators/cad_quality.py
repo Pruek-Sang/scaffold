@@ -16,6 +16,13 @@ import zipfile
 from io import BytesIO, StringIO
 from typing import Any, cast
 
+from ezdxf.entities import Dimension
+
+from app.services.generators.cad_font_readback import (
+    CadFontReadbackError,
+    cad_font_profile_required,
+    verify_cad_font_package,
+)
 from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
 from app.services.generators.drawing_sheet_scorecard import (
@@ -374,6 +381,11 @@ def _dimension_graphics_errors(
     for dimension in document.modelspace().query("DIMENSION"):
         identity = _extract_dim_id_from_xdata(dimension) or dimension.dxf.handle
         context = f"CAD_DIMENSION_GRAPHICS: {label}/{identity}"
+        if dimension.has_xdata(APPID_SCAFFOLD):
+            lengths = [len(str(tag.value).encode("utf-8")) for tag in dimension.get_xdata(APPID_SCAFFOLD)
+                       if tag.code == 1000]
+            if lengths and max(lengths) > 255:
+                errors.append(f"{context}: XDATA string exceeds 255 bytes ({max(lengths)} bytes)")
         try:
             style = dimension.get_dim_style()
             settings = style.dxf.all_existing_dxf_attribs()
@@ -391,10 +403,25 @@ def _dimension_graphics_errors(
                 continue
             part = texts[0]
             text = part.plain_text().strip()
-            sheet = _extract_xdata_value(dimension, "cad_sheet_id") or ""
-            scale = (scales or {}).get(sheet, default_scale)
-            if sheet and sheet in document.layouts:
-                for viewport in document.layout(sheet).query("VIEWPORT"):
+            sheet = (_extract_xdata_value(dimension, "cad_sheet_id")
+                     or _extract_xdata_value(dimension, "sheet_layout") or "")
+            scale = default_scale
+            if sheet:
+                if sheet not in document.layouts or sheet == "Model":
+                    raise ValueError(f"unresolved dimension owner layout {sheet}")
+                viewports = [v for v in document.layout(sheet).query("VIEWPORT")
+                             if int(v.dxf.id) > 1 and int(v.dxf.status) > 0]
+                if len(viewports) != 1:
+                    raise ValueError(f"{sheet}: expected one active owning viewport, found {len(viewports)}")
+                viewport = viewports[0]
+                paper_height, view_height = float(viewport.dxf.height), float(viewport.dxf.view_height)
+                if not all(math.isfinite(v) and v > 0 for v in (paper_height, view_height)):
+                    raise ValueError(f"{sheet}: nonpositive/nonfinite viewport ratio")
+                scale = view_height / paper_height
+                declared = (scales or {}).get(sheet)
+                if declared is not None and not math.isclose(scale, declared, abs_tol=1e-6):
+                    errors.append(f"{context}: {sheet} declared scale differs from actual viewport 1:{scale:g}")
+                for viewport in viewports:
                     if (int(viewport.dxf.id) > 1 and int(viewport.dxf.status) > 0
                             and dimension.dxf.layer.casefold() in {name.casefold() for name in viewport.frozen_layers}):
                         errors.append(f"{context}: dimension layer frozen in {sheet}")
@@ -434,6 +461,8 @@ def _dimension_graphics_errors(
 def _read_dxf_dimension_measurements(
     dxf_bytes: bytes,
     floor_label: Any,
+    *,
+    source_layouts: set[str] | None = None,
 ) -> tuple[dict[str, float], list[str]]:
     try:
         import ezdxf
@@ -457,6 +486,11 @@ def _read_dxf_dimension_measurements(
     errors: list[str] = []
     measurements: dict[str, float] = {}
     for index, entity in enumerate(doc.modelspace().query("DIMENSION"), start=1):
+        owner = _extract_xdata_value(entity, "sheet_layout") or "Layout1"
+        if owner not in doc.layouts:
+            errors.append(f"Floor {floor_label}: DIMENSION #{index} unresolved source layout {owner}")
+        if source_layouts is not None and owner not in source_layouts:
+            continue
         dim_id = _extract_dim_id_from_xdata(entity)
         if not dim_id:
             errors.append(f"Floor {floor_label}: DIMENSION #{index} missing SCAFFOLD dim_id XDATA")
@@ -469,6 +503,8 @@ def _read_dxf_dimension_measurements(
         if measurement is None:
             errors.append(f"Floor {floor_label}: DIMENSION {dim_id} has no measurement")
             continue
+        if dim_id in measurements:
+            errors.append(f"Floor {floor_label}: duplicate DIMENSION dim_id {dim_id}")
         measurements[dim_id] = float(measurement)
     return measurements, errors
 
@@ -1251,6 +1287,16 @@ def verify_dxf_zip_quality(
         }
 
     schema = manifest.get("schema", "")
+    # Metrics must not depend on another caller warming process-global fonts.
+    if cad_font_profile_required(manifest.get("cad_package_contract"), bundle):
+        try:
+            font_proof = verify_cad_font_package(zip_bytes)
+        except CadFontReadbackError as exc:
+            zf.close()
+            return {"verdict": "FAIL", "checks": [{"check": "cad_font_package", "pass": False,
+                    "error_code": exc.code}], "errors": [str(exc)]}
+        checks.append({"check": "cad_font_package", "pass": True,
+                       "profile_id": font_proof["profile_id"], "font_sha256": font_proof["font_sha256"]})
     if not schema.startswith("scaffold.dxf.manifest/"):
         errors.append(f"Invalid manifest schema: {schema}")
     elif schema == "scaffold.dxf.manifest/1":
@@ -1315,16 +1361,35 @@ def verify_dxf_zip_quality(
                       for row in discipline.get("sheets", [])}
             graphics_errors = _dimension_graphics_errors(document, name, scales=scales)
             for sheet in discipline.get("sheets", []):
-                if sheet.get("model_kind") != "floor_plan":
+                kind = sheet.get("model_kind")
+                if kind not in {"floor_plan", "building_elevations"}:
                     continue
-                source_floor = next(row for row in manifest.get("floors", [])
-                                    if row["floor_number"] == sheet["floor_number"])
-                expected, source_errors = _read_dxf_dimension_measurements(
-                    bundle[source_floor["dxf_file"]], sheet["floor_number"])
-                graphics_errors.extend(source_errors)
+                expected: dict[str, float] = {}
+                for source_floor in manifest.get("floors", []):
+                    if kind == "floor_plan":
+                        if source_floor["floor_number"] != sheet["floor_number"]:
+                            continue
+                        source_layouts = {"Layout1"}
+                    else:
+                        source_layouts = {row["layout_name"] for row in source_floor.get("auxiliary_sheets", [])
+                                          if row.get("model_kind") == "building_elevation"}
+                        if not source_layouts:
+                            continue
+                    source_values, source_errors = _read_dxf_dimension_measurements(
+                        bundle[source_floor["dxf_file"]], source_floor["floor_number"],
+                        source_layouts=source_layouts)
+                    graphics_errors.extend(source_errors)
+                    if expected.keys() & source_values.keys():
+                        graphics_errors.append(f"CAD_DIMENSION_GRAPHICS: {name}/{sheet['sheet_id']}: "
+                                               "duplicate source dimension IDs across floors")
+                    expected.update(source_values)
                 dimensions = [e for e in document.modelspace().query("DIMENSION")
                               if _extract_xdata_value(e, "cad_sheet_id") == sheet["sheet_id"]]
-                actual = {_extract_dim_id_from_xdata(e): float(e.get_measurement()) for e in dimensions}
+                actual = {}
+                for dimension in dimensions:
+                    if not isinstance(dimension, Dimension):
+                        raise ValueError("Dimension measurement requires an actual DXF DIMENSION entity")
+                    actual[_extract_dim_id_from_xdata(dimension)] = float(dimension.get_measurement())
                 if not expected or actual.keys() != expected.keys() or len(actual) != len(dimensions):
                     graphics_errors.append(f"CAD_DIMENSION_GRAPHICS: {name}/{sheet['sheet_id']}: "
                                            "missing/duplicate/unexpected source dimension IDs")
@@ -1764,7 +1829,14 @@ def _check_drawing_set_proofs(
                         scale=float(floor["drawing_scale"].split(":")[1]),
                     ))
                 registry = manifest.get("cad_package_contract") or {}
-                rotation = float((registry.get("coordinate_system") or {}).get("building_rotation_deg", 0))
+                rotation = 0.0
+                if registry:
+                    path = registry["proofs"]["package_contract"]
+                    contract_bytes = bundle[path]
+                    if hashlib.sha256(contract_bytes).hexdigest() != registry["proof_hashes"]["package_contract"]:
+                        raise ValueError("stair coordinate contract hash mismatch")
+                    contract = json.loads(contract_bytes)
+                    rotation = float(contract["coordinate_system"]["building_rotation_deg"])
                 for discipline in registry.get("discipline_files", []):
                     document = ezdxf.read(StringIO(bundle[discipline["file_name"]].decode("utf-8", errors="strict")))
                     for sheet in discipline.get("sheets", []):
@@ -1776,6 +1848,8 @@ def _check_drawing_set_proofs(
                             sheet_id=sheet["sheet_id"], rotation_deg=rotation,
                             translation=tuple(sheet["presentation_bay_translation_mm"]),
                             active_layers=set(sheet["active_layers"]),
+                            source_crop_bounds_mm=(tuple(sheet["viewport_crop_bounds_mm"])
+                                if sheet.get("viewport_crop_mode") else None),
                         ))
             except (ezdxf.DXFError, KeyError, TypeError, ValueError, UnicodeDecodeError) as exc:
                 stair_errors.append(f"CAD_STAIR_PLAN: unable to verify delivered geometry: {exc}")

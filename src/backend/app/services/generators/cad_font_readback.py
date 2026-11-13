@@ -12,17 +12,29 @@ import zipfile
 import ezdxf
 from ezdxf.entities import MText
 from ezdxf.lldxf.const import DXFError
+from ezdxf.fonts.ttfonts import TTFontRenderer
 from fontTools.ttLib import TTFont
 
 from app.services.generators.cad_font_profile import (
     FONT_FAMILY, FONT_FILENAME, FONT_SHA256, FONT_VERSION,
     LICENSE_FILENAME, LICENSE_SHA256, MEASUREMENT_VERSIONS, UPSTREAM_COMMIT,
+    canonical_cad_font,
+    CadFontProfileError,
 )
 
 
 PROFILE_MEMBER = 'fonts/cad-font-profile.json'
 _TEXT_TYPES = frozenset({'TEXT', 'MTEXT', 'ATTRIB', 'ATTDEF'})
 _INLINE_FACE = re.compile(r'\\[fF]')
+
+
+def cad_font_profile_required(package_metadata: object, bundle: Mapping[str, bytes]) -> bool:
+    """Legacy archives stay explicit; canonical styles cannot downgrade evidence."""
+    return ((isinstance(package_metadata, Mapping) and (
+        package_metadata.get('schema') == 'scaffold.cad_package_contract/2'
+        or 'font_profile' in package_metadata)) or PROFILE_MEMBER in bundle
+        or any(name.lower().endswith('.dxf') and FONT_FILENAME.encode() in body
+               for name, body in bundle.items()))
 
 
 class CadFontReadbackError(ValueError):
@@ -92,6 +104,18 @@ def verify_cad_font_members(bundle: Mapping[str, bytes]) -> dict[str, object]:
     if extras:
         raise CadFontReadbackError('CAD_FONT_UNDECLARED_ASSET', ', '.join(extras))
     coverage = _font_coverage(bundle[f'fonts/{FONT_FILENAME}'])
+    # Independent geometry readers run in fresh processes, not the producer's
+    # font cache. Bind the exact same verified resource before any bbox call.
+    try:
+        font = canonical_cad_font(1.)
+    except CadFontProfileError as error:
+        raise CadFontReadbackError(error.code, str(error)) from error
+    renderer = font.glyph_cache
+    if not isinstance(renderer, TTFontRenderer):
+        raise CadFontReadbackError('CAD_FONT_RUNTIME_BINDING_UNVERIFIABLE', FONT_FILENAME)
+    stream = renderer.font.reader.file
+    if not isinstance(stream, io.BytesIO) or stream.closed or sha256(stream.getvalue()).hexdigest() != FONT_SHA256:
+        raise CadFontReadbackError('CAD_FONT_RUNTIME_BINDING_MISMATCH', FONT_FILENAME)
     names = sorted(name for name in bundle if name.lower().endswith('.dxf'))
     if not names:
         raise CadFontReadbackError('CAD_FONT_DRAWING_MISSING', 'no DXF members')

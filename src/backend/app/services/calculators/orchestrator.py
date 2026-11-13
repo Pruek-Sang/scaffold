@@ -374,11 +374,11 @@ def _derived_residential_loads(
             policy_key = "bathroom"
         if policy_key in room_count_policy or area is not None:
             fixed_count = room_count_policy.get(policy_key)
-            light_count = (
-                fixed_count
-                if fixed_count is not None
-                else max(1, math.ceil(area * lights_per_sqm))
-            )
+            if fixed_count is not None:
+                light_count = fixed_count
+            else:
+                assert area is not None
+                light_count = max(1, math.ceil(area * lights_per_sqm))
             floor_lights.setdefault(floor, []).append((room_id, light_count))
             light_count_basis[room_id] = {
                 "room_type": key,
@@ -474,7 +474,7 @@ def _derived_residential_loads(
 
         for group in stair_lighting_groups(spatial_source, profile["stair_lighting_policy"]):
             loads.append({
-                "name": f"Stair Lighting {group['stair_shaft_id']}",
+                "name": f"Stair Lighting {group.get('stair_label') or group['stair_shaft_id']}",
                 "type": "lighting",
                 "quantity": group["light_quantity"],
                 "power_w": light_w,
@@ -1433,6 +1433,21 @@ def _calc_civil(
     total_live *= inventory_multiplier
     total_dead *= inventory_multiplier
 
+    from app.services.calculators.floor_plate_source import floor_slab_basis
+
+    floor_geometry = spec.get("architecture_geometry")
+    slab_basis = floor_slab_basis(floor_geometry) if isinstance(floor_geometry, dict) else None
+    slab_replacement: dict[str, object] = {}
+    if slab_basis is not None:
+        plate_weight = sum(row["net_area_m2"] * row["slab_thickness_m"] for row in slab_basis) * concrete_unit_weight
+        room_slab_weight = sum(row["area_m2"] for row in room_loads) * inventory_multiplier * slab_dead
+        correction = plate_weight - room_slab_weight
+        total_dead += correction
+        slab_replacement = {"floor_slab_basis": slab_basis,
+            "floor_slab_self_weight_kn": round(plate_weight, 3),
+            "floor_slab_self_weight_correction_kn": round(correction, 3)}
+        warnings.append("Floor plate proposal replaces room-only slab self-weight; engineer review required.")
+
     # Water tank load
     tank: dict[str, Any] = {}
     if spec.get("has_water_tank", True):
@@ -1492,6 +1507,12 @@ def _calc_civil(
     minimum_columns = int(profile["minimum_preliminary_column_count"])
     represented_room_count = len(room_loads) * inventory_multiplier
     column_count = max(represented_room_count // 2, minimum_columns)
+    column_source: dict[str, Any] = {}
+    foundation_policy = spec.get("foundation_policy")
+    if foundation_policy is not None:
+        from app.services.calculators.foundation_source import foundation_support_basis
+        column_source = foundation_support_basis(spec.get("architecture_geometry", {}), foundation_policy)
+        column_count = column_source["column_count"]
     load_per_column = dead_live_combo / column_count
     soil_q = float(
         civil_spec.get(
@@ -1509,6 +1530,9 @@ def _calc_civil(
             "soil_test_required": bool(profile["soil_test_required"]),
         }
     )
+    if foundation_policy is not None:
+        footing["required_area_exact_m2"] = load_per_column / soil_q
+        footing["width_m"] = math.ceil(math.sqrt(max(footing["required_area_exact_m2"], footing["required_area_m2"]))*1000)/1000
     civil_seismic = civil_spec.get("seismic")
     seismic_design = (
         dict(civil_seismic)
@@ -1518,6 +1542,7 @@ def _calc_civil(
 
     return {
         "calculation_profile": profile,
+        **slab_replacement,
         "inventory_scope": (
             "all_floors" if has_floor_lineage else "per_floor_template"
         ),
@@ -1548,6 +1573,7 @@ def _calc_civil(
             "load_per_column_kn": round(load_per_column, 3),
             "method": str(profile["column_count_method"]),
             "source_status": "derived_preliminary",
+            **column_source,
         },
         "footing": footing,
         "materials": {
@@ -1558,7 +1584,7 @@ def _calc_civil(
         "seismic_design": seismic_design,
         "water_tank_load": tank,
         "solar_roof_load": solar_load,
-        "hvac_roof_load_kn": round(hvac_roof_load_kn, 3),
+        "hvac_roof_load_kn": (hvac_roof_load_kn if foundation_policy is not None else round(hvac_roof_load_kn, 3)),
         "warnings": warnings,
     }
 
@@ -2348,16 +2374,23 @@ def _calc_boq(
     civil_spec = civil_spec if isinstance(civil_spec, dict) else {}
     slab_t = float(civil_spec.get("slab_thickness_m") or 0.15)
     repeats = 1 if has_floor_lineage else floors
+    from app.services.calculators.floor_plate_source import floor_slab_basis
+
+    floor_geometry = spec.get("architecture_geometry")
+    slab_basis = floor_slab_basis(floor_geometry) if isinstance(floor_geometry, dict) else None
+    slab_volume = (sum(row["net_area_m2"] * row["slab_thickness_m"] for row in slab_basis)
+                   if slab_basis is not None else concrete_volume(1.0, slab_t, total_area) * repeats)
     add_item(
         item="Concrete floor slab",
         description="Concrete floor slab",
-        quantity=concrete_volume(1.0, slab_t, total_area) * repeats,
+        quantity=slab_volume,
         unit="m3",
         discipline="civil",
         section="concrete",
         kind="concrete",
         catalog_code="CIV-CONCRETE-FLOOR-SLAB",
-        source_field="civil.room_loads|slab_thickness_m",
+        source_field=("architecture_geometry.floors[*].floor_plate_source|slab_thickness_m"
+                      if slab_basis is not None else "civil.room_loads|slab_thickness_m"),
     )
 
     warnings: list[str] = []

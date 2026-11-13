@@ -45,13 +45,13 @@ class ProtectedProgramSource:
 async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UUID,
         program: list[list[RoomProgramDefinition]], world_origin_m: tuple[float, float],
         stairs: Sequence[StairShaft], replay_spec_id: uuid.UUID | None = None) -> ProtectedProgramSource | None:
-    protected_ids = set()
-    for model in (Room, RoomBoundaryVertex, WallSegment, Opening):
-        identity = model.id if model is Room else model.room_id
-        query = select(identity).where(model.project_id == project_id,
+    room_query = select(Room.id).where(Room.project_id == project_id,
+        Room.status.in_(("confirmed", "verified")) | Room.source.in_(("user", "engineer")))
+    protected_ids: set[uuid.UUID] = set((await db.execute(room_query)).scalars().all())
+    for model in (RoomBoundaryVertex, WallSegment, Opening):
+        query = select(model.room_id).where(model.project_id == project_id,
             (model.status.in_(("confirmed", "verified"))) | (model.source.in_(("user", "engineer"))))
-        if model is not Room:
-            query = query.where(model.design_run_id.is_(None))
+        query = query.where(model.design_run_id.is_(None))
         protected_ids.update((await db.execute(query)).scalars().all())
     locked_stairs = [row for row in stairs if is_protected(row)]
     if not protected_ids and not locked_stairs and replay_spec_id is None:
@@ -74,8 +74,8 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         Assumption.field_path == "program.room_profile"))).scalars().all()
     known = {"residential_preliminary": {}, **dict(PRELIMINARY_PROFILES)}
     selected = set()
-    for row in profiles:
-        prefix, separator, _reason = row.assumption_text.partition(":")
+    for assumption in profiles:
+        prefix, separator, _reason = assumption.assumption_text.partition(":")
         profile = prefix.removeprefix("Selected ")
         if not separator or prefix == profile or profile not in known:
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: unknown recorded source profile")
@@ -96,7 +96,10 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
     openings = (await db.execute(select(Opening).where(Opening.project_id == project_id,
         Opening.room_id.in_(protected_ids), Opening.design_run_id.is_(None)))).scalars().all()
     ox, oy = map(lambda value: Decimal(str(value)), world_origin_m)
-    fixed, internal, exterior, entries = {}, [], [], set()
+    fixed: dict[uuid.UUID, tuple[float, float, float, float]] = {}
+    internal: list[tuple[uuid.UUID, int, int, float, float, float]] = []
+    exterior: list[tuple[uuid.UUID, float, float, float, float]] = []
+    entries: set[uuid.UUID] = set()
     for identity in sorted(protected_ids, key=str):
         room, number = by_id[identity]
         definition = definitions.get((number, room.room_code))
@@ -115,8 +118,10 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         if definition["dimension_source"] == "brief" and (Decimal(str(definition["width_m"])),
                 Decimal(str(definition["length_m"]))) != (width, height):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: explicit Brief changes protected source dimensions")
-        definition.update(width_m=float(width), length_m=float(height), dimension_source="protected_source",
-            dimension_rule="actual_protected_room_rectangle/1")
+        definition["width_m"] = float(width)
+        definition["length_m"] = float(height)
+        definition["dimension_source"] = "protected_source"
+        definition["dimension_rule"] = "actual_protected_room_rectangle/1"
         synthetic = program_room_id(number, room.room_code)
         fixed[synthetic] = (float(x0-ox), float(y0-oy), float(width), float(height))
         expected = {1: (x0, y0, x1, y0), 2: (x1, y0, x1, y1),
@@ -124,8 +129,8 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         hosts = {row.id: row for row in walls if row.room_id == identity}
         if len(hosts) != 4 or {row.segment_order for row in hosts.values()} != set(expected):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected wall source is incomplete")
-        for wall in hosts.values():
-            if (wall.start_x_m, wall.start_y_m, wall.end_x_m, wall.end_y_m) != expected[wall.segment_order]:
+        for source_wall in hosts.values():
+            if (source_wall.start_x_m, source_wall.start_y_m, source_wall.end_x_m, source_wall.end_y_m) != expected[source_wall.segment_order]:
                 raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected wall/boundary geometry mismatch")
         for opening in (row for row in openings if row.room_id == identity):
             wall = hosts.get(opening.wall_segment_id)
@@ -156,7 +161,8 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
                 outer = coordinate+outward*(wall.thickness_m/2+Decimal("0.0001"))
                 lo, hi = sorted((coordinate, outer))
                 rectangle = (start, lo, end, hi) if axis == 1 else (lo, start, hi, end)
-                exterior.append((synthetic, *(float(value) for value in rectangle)))
+                exterior.append((synthetic, float(rectangle[0]), float(rectangle[1]),
+                                 float(rectangle[2]), float(rectangle[3])))
     incoming = []
     incoming_rows = (await db.execute(select(Opening, WallSegment).join(
         WallSegment, WallSegment.id == Opening.wall_segment_id).where(
@@ -187,12 +193,12 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         origin_axis, origin_span = (oy, ox) if axis == 1 else (ox, oy)
         local_coordinate, local_start, local_end = coordinate-origin_axis, start-origin_span, end-origin_span
         target_id = program_room_id(target[1], target[0].room_code)
-        rectangle = fixed[target_id]
+        target_rectangle = fixed[target_id]
         side = int(order in (2, 3))
-        expected_plane = rectangle[axis]+(1-side)*rectangle[axis+2]
+        expected_plane = target_rectangle[axis]+(1-side)*target_rectangle[axis+2]
         if (abs(float(local_coordinate)-expected_plane) > 1e-8
-                or float(local_start) < rectangle[1-axis]-1e-8
-                or float(local_end) > rectangle[1-axis]+rectangle[3-axis]+1e-8):
+                or float(local_start) < target_rectangle[1-axis]-1e-8
+                or float(local_end) > target_rectangle[1-axis]+target_rectangle[3-axis]+1e-8):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture misses destination boundary")
         internal.append((program_room_id(host[1], host[0].room_code), axis, side,
                          float(local_coordinate), float(local_start), float(local_end)))

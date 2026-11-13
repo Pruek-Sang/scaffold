@@ -2,70 +2,81 @@
 
 Scope: current generator layer names vs `drawing_conventions.py`, `format_validators.py`, and CAD Quality/Composition docs.
 
-Key risk: if live data emits electrical/sanitary entities, current validators may fail or tests may not exercise those entities.
+Inventory only: historical doc aliases and declarations do not prove general runtime emissions. Empty validator registries are NOT_EVALUATED, not PASS. This local probe has no MEP source.
 
 | layer | in_generator_emit_path | in_current_probe_entities | in_drawing_conventions | in_format_validator | in_cad_quality_doc_expected | verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| A-ANNO | False | True | True | True | True | OK |
-| A-ANNO-NOTE | False | False | False | True | False | MISMATCH |
-| A-CEIL | False | True | True | True | False | OK |
-| A-DIMS | False | True | True | True | False | OK |
-| A-DOOR | False | True | True | True | False | OK |
-| A-ELEV | False | False | True | True | False | OK |
-| A-FIXT | False | True | True | True | False | OK |
-| A-GRID | False | True | True | True | False | OK |
-| A-GRID-IDEN | False | False | False | True | False | MISMATCH |
-| A-NORTH | False | False | False | True | False | MISMATCH |
-| A-OPENING | False | False | False | True | False | MISMATCH |
-| A-ROOF | False | False | True | True | False | OK |
-| A-ROOM | False | True | True | True | False | OK |
-| A-ROOM-AREA | False | False | False | True | False | MISMATCH |
-| A-ROOM-NAME | False | False | False | True | False | MISMATCH |
-| A-ROOM-TEXT | False | False | False | True | False | MISMATCH |
-| A-TEXT | False | False | False | True | False | MISMATCH |
-| A-TITLE | True | False | False | True | True | MISMATCH |
-| A-WALL | False | True | True | True | False | OK |
-| A-WALL-HATCH | False | False | True | True | False | OK |
-| A-WIND | False | True | True | True | False | OK |
-| A-WINDOW | False | False | False | True | False | MISMATCH |
-| C-BEAM | False | False | True | True | False | OK |
-| C-COL | False | False | True | True | False | OK |
-| C-DIMS | False | False | True | True | False | OK |
-| C-FOOT | False | False | True | True | False | OK |
-| C-GRID | False | False | True | True | False | OK |
-| C-REBAR | False | False | True | True | False | OK |
-| C-ROAD | False | False | True | True | False | OK |
-| C-SETBACK | False | False | True | True | False | OK |
-| C-SITE | False | False | True | True | False | OK |
-| C-TEXT | False | False | True | True | False | OK |
-| E-CIRC | False | False | True | True | True | OK |
-| E-DIMS | False | False | True | True | False | OK |
-| E-LIGHT | False | True | True | True | False | OK |
-| E-LITE | True | False | False | True | True | MISMATCH |
-| E-PANEL | False | False | True | True | False | OK |
-| E-POWER | False | False | True | True | False | OK |
-| E-POWR | True | False | False | True | True | MISMATCH |
-| E-TEXT | False | True | True | True | False | OK |
-| S-DIMS | False | False | False | True | False | MISMATCH |
-| S-FIXT | False | False | True | True | True | OK |
-| S-PIPE | False | False | True | True | False | OK |
-| S-PIPE-CW | True | False | False | True | True | MISMATCH |
-| S-PIPE-DR | True | False | False | True | True | MISMATCH |
-| S-PIPE-VT | False | False | False | True | True | MISMATCH |
-| S-RISER | False | False | True | True | False | OK |
-| S-TEXT | False | False | True | True | False | OK |
-| S-VENT | False | False | True | True | False | OK |
-| X-DIMS | False | False | False | True | False | MISMATCH |
-| X-GRID | False | False | False | True | False | MISMATCH |
-| X-NORT | False | True | True | True | False | OK |
-| X-NORTH | False | False | False | True | False | MISMATCH |
-| X-ROAD | False | False | False | True | False | MISMATCH |
-| X-ROOF | False | False | False | True | False | MISMATCH |
-| X-SCAL-BAR | True | False | False | True | True | MISMATCH |
-| X-SCBAR | False | True | True | True | False | OK |
-| X-SITE | False | False | False | True | False | MISMATCH |
-| X-TBLK | False | True | True | True | True | OK |
-| X-TEXT | False | False | False | True | False | MISMATCH |
-| X-VPORT | False | True | True | True | False | OK |
+| A-ANNO | NOT_SCANNED; actual emissions listed separately | True | True | False | True | NOT_EVALUATED |
+| A-CEIL | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-DIMS | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-DIMS-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-DIMS-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-DOOR | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-DOOR-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-DOOR-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-ELEV | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-FIXT | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-FIXT-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-FIXT-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-GRID | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-GRID-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-GRID-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-OPEN-FRAME | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-OPEN-GLAZ | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-OPEN-TONE | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-ROOF | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-ROOF-EDGE | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-ROOF-HATCH | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-ROOM | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-ROOM-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-ROOM-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-STAIR | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-STAIR-OVERHEAD | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-TITLE | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| A-WALL | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-WALL-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-WALL-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-WALL-HATCH | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| A-WIND | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| A-WIND-F1 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| A-WIND-F2 | NOT_SCANNED; actual emissions listed separately | True | False | False | False | MISMATCH |
+| C-BEAM | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-COL | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-DIMS | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-FOOT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-GRID | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-REBAR | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-ROAD | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-SETBACK | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-SITE | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| C-TEXT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| E-CIRC | NOT_SCANNED; actual emissions listed separately | False | True | False | True | NOT_EVALUATED |
+| E-DIMS | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| E-LIGHT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| E-LITE | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| E-PANEL | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| E-POWER | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| E-POWR | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| E-TEXT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-ANNO | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-BEAM | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-COLS | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-DIMS | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-FIXT | NOT_SCANNED; actual emissions listed separately | False | True | False | True | NOT_EVALUATED |
+| S-FOOT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-GRID | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-PIPE | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-PIPE-CW | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| S-PIPE-DR | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| S-PIPE-VT | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| S-REBAR | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-RISER | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-TEXT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| S-VENT | NOT_SCANNED; actual emissions listed separately | False | True | False | False | NOT_EVALUATED |
+| X-NORT | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| X-SCAL-BAR | NOT_SCANNED; actual emissions listed separately | False | False | False | True | NOT_EVALUATED |
+| X-SCBAR | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
+| X-TBLK | NOT_SCANNED; actual emissions listed separately | True | True | False | True | NOT_EVALUATED |
+| X-VPORT | NOT_SCANNED; actual emissions listed separately | True | True | False | False | NOT_EVALUATED |
 
-Canonical decision needed: Claude should lock E/S/C/X layer names once, then Cipher should update generator, conventions, validators, and CAD quality parser together.
+Use current drawing_conventions.py and independent quality checks as authority. No external reviewer or live proof is implied by this inventory.

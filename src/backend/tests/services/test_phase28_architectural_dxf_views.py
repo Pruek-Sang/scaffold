@@ -247,7 +247,7 @@ def test_roof_renderer_does_not_fall_back_when_frozen_geometry_is_corrupt():
         draw_roof_plan_view(doc.modelspace(), DXFRoofInput(planes=[plane]), offset_x=0, offset_y=0, audit_tag="local-unit")
 
 
-@pytest.mark.parametrize("material,scale", [("metal_sheet", 50), ("concrete_tile", 100)])
+@pytest.mark.parametrize("material,scale", [("metal_sheet", 50), ("concrete_tile", 100), ("metal_sheet_solar_ready", 50)])
 def test_roof_covering_has_editable_clipped_material_pattern_at_actual_paper_scale(material, scale):
     import math
     from app.services.generators.discipline_dxf_package import _normalize_text_for_scale
@@ -278,12 +278,13 @@ def test_roof_covering_has_editable_clipped_material_pattern_at_actual_paper_sca
         assert hatch.dxf.layer == "A-ROOF-HATCH"
         assert hatch.dxf.solid_fill == 0
         lines = hatch.pattern.lines
-        assert len(lines) == (1 if material == "metal_sheet" else 3)
+        is_metal = material in {"metal_sheet", "metal_sheet_solar_ready"}
+        assert len(lines) == (1 if is_metal else 3)
         fall = face["fall_direction_xy"]
         baseline = lines[0]
         angle = math.radians(baseline.angle)
         unit = (math.cos(angle), math.sin(angle))
-        if material == "metal_sheet":
+        if is_metal:
             assert abs(unit[0]*fall[1]-unit[1]*fall[0]) < 1e-8
             assert baseline.offset.magnitude / scale == pytest.approx(3)
             assert not baseline.dash_length_items
@@ -387,7 +388,7 @@ def test_roof_pattern_transforms_with_boundary_without_changing_paper_recipe(mat
         assert line.dash_length_items == dashes
 
 
-@pytest.mark.parametrize("material", ["metal_sheet", "concrete_tile"])
+@pytest.mark.parametrize("material", ["metal_sheet", "concrete_tile", "metal_sheet_solar_ready"])
 @pytest.mark.asyncio
 async def test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_material_tag(material):
     solved = solve_rectangular_roof(
@@ -419,7 +420,7 @@ async def test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_materia
         items = [item for path in strokes for item in path["items"] if item[0] == "l"]
         vertical = [item for item in items if abs(item[1].x-item[2].x) < 0.01]
         horizontal = [item for item in items if abs(item[1].y-item[2].y) < 0.01]
-        if material == "metal_sheet":
+        if material in {"metal_sheet", "metal_sheet_solar_ready"}:
             assert vertical and not horizontal
             rows = sorted(set(round(item[1].x, 4) for item in vertical))
             assert all(b-a == pytest.approx(3*mm, abs=0.002) for a, b in zip(rows, rows[1:]))
@@ -544,7 +545,7 @@ def test_frozen_roof_notes_wrap_without_shrinking_or_losing_source(scale):
 
 
 @pytest.mark.parametrize("family", ["gable_roof", "hip_roof", "mono_pitch"])
-@pytest.mark.parametrize("material", ["concrete_tile", "metal_sheet"])
+@pytest.mark.parametrize("material", ["concrete_tile", "metal_sheet", "metal_sheet_solar_ready"])
 def test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern(family, material):
     from app.services.calculators.roof_geometry import build_roof_edge_trim
     from app.services.generators.dxf_section_elevation_views import draw_elevation_views
@@ -1718,6 +1719,8 @@ def test_elevation_rejects_opening_assigned_to_a_host_on_another_floor():
 @pytest.mark.asyncio
 async def test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details(tmp_path):
     import re
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import ContentStream, FloatObject
     from app.services.calculators.opening_layout import OpeningAssemblyProfile, OpeningSectionAssemblyProfile
     from app.services.calculators.roof_geometry import build_roof_edge_trim
     from app.services.generators.cad_truth_gate import (
@@ -1892,24 +1895,65 @@ async def test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details(tm
         bad = build_discipline_cad_truth_report(manifest, corrupt_bundle)
         assert any(":elevation_storey_projection:" in row["check"] and not row["pass"]
                    for row in bad["checks"]), action
+    south_slabs = [entity for entity in _entities_with_xdata(document, "ELEVATION_SLAB")
+                   if "direction=SOUTH" in _xdata(entity)]
+    assert len(south_slabs) == len(source.dxf_composition.floors) == 2
+    slab_sizes = []
+    for entity in south_slabs:
+        points = list(entity.get_points("xy"))
+        width = max(p[0] for p in points)-min(p[0] for p in points)
+        height = max(p[1] for p in points)-min(p[1] for p in points)
+        floor_id = next(tag.split("=", 1)[1] for tag in _xdata(entity) if tag.startswith("floor_id="))
+        floor = next(f for f in source.dxf_composition.floors if str(f.floor_id) == floor_id)
+        assert height == pytest.approx(floor.slab_thickness_mm, abs=1e-6, rel=0)
+        slab_sizes.append((width, height))
+    with fitz.open(stream=pdf.content, filetype="pdf") as original:
+        scales = {int(value) for value in re.findall(r"SCALE 1:(\d+)", original[0].get_text())}
+        assert len(scales) == 1
+        factor = 72/25.4/scales.pop()
+        original_text = [page.get_text() for page in original]
+        untouched_drawings = [page.get_drawings() for page in list(original)[1:]]
+    # Select actual source-checked contours at the delivered scale, not a fixed 1:50.
+    def mutate_source_rectangle(sizes, action):
+        writer = PdfWriter()
+        writer.clone_document_from_reader(PdfReader(io.BytesIO(pdf.content)))
+        page = writer.pages[0]
+        contents = ContentStream(page.get_contents(), writer)
+        operations = list(contents.operations)
+        candidates = [i for i, (values, operator) in enumerate(operations) if operator == b"re"
+                      and i+1 < len(operations) and operations[i+1][1] == b"S"
+                      and any(abs(float(values[2])-width*factor) < .01
+                              and abs(float(values[3])-height*factor) < .01 for width, height in sizes)]
+        assert len(candidates) == len(sizes) == 2, "Mutation must select the two actual source contours"
+        index = candidates[0]
+        values = list(operations[index][0])
+        if action == "delete":
+            operations[index] = ([], b"n")
+        else:
+            coordinate, delta_mm = (0, 100) if action == "displace" else (3, 40)
+            values[coordinate] = FloatObject(float(values[coordinate])+delta_mm*factor)
+            operations[index] = (values, b"re")
+        contents.operations = operations
+        page.replace_contents(contents)
+        output = io.BytesIO()
+        writer.write(output)
+        mutated_pdf = output.getvalue()
+        with fitz.open(stream=mutated_pdf, filetype="pdf") as reopened:
+            assert len(reopened) == 4 and not reopened.is_repaired, action
+            assert [p.get_text() for p in reopened] == original_text, action
+            assert [p.get_drawings() for p in list(reopened)[1:]] == untouched_drawings, action
+        return mutated_pdf
+
     for action in ("delete", "displace", "thickness"):
-        changed = fitz.open(stream=pdf.content, filetype="pdf")
-        page = changed[0]
-        xref = page.get_contents()[0]
-        stream = changed.xref_stream(xref)
-        number = rb"[-+]?\d*\.?\d+"
-        pattern = rb"n ("+number+rb") ("+number+rb") ("+number+rb") ("+number+rb") re S"
-        candidates = [hit for hit in re.finditer(pattern, stream)
-                      if abs(float(hit[4])-150/50*72/25.4) < .01 and float(hit[3]) > 6000/50*72/25.4]
-        assert len(candidates) == 2, "Mutation must touch real PDF slab contours, not metadata"
-        hit = candidates[0]
-        replacement = (f"n {float(hit[1])+100/50*72/25.4 if action == 'displace' else float(hit[1])} "
-                       f"{float(hit[2])} {float(hit[3])} "
-                       f"{float(hit[4])+40/50*72/25.4 if action == 'thickness' else float(hit[4])} re S").encode()
-        changed.update_stream(xref, stream[:hit.start()]+(b"" if action == "delete" else replacement)+stream[hit.end():])
-        bad = verify_elevation_pdf_against_cad(changed.tobytes(), result.content)
-        assert any(row["check"].endswith(":storey_geometry") and not row["pass"] for row in bad["checks"]), action
-        changed.close()
+        mutated_pdf = mutate_source_rectangle(slab_sizes, action)
+        bad = verify_elevation_pdf_against_cad(mutated_pdf, result.content)
+        expected_errors = ["A2:SOUTH:geometry", "A2:SOUTH:storey_geometry"]
+        if action == "delete":
+            expected_errors.append("A2:SOUTH:contour_inventory")
+        expected_errors.append("A2:SOUTH:dimension_ink")
+        assert bad["errors"] == expected_errors, (action, bad["errors"])
+        dimension, = [row for row in bad["checks"] if row["check"] == "A2:SOUTH:dimension_ink"]
+        assert dimension["detail"] == {"issues": ["Wall registration unproven"]}, action
     for action in ("delete", "wrong_drop", "displace", "wrong_plane"):
         changed = ezdxf.read(io.StringIO(bundle["A-ARCH.dxf"].decode()))
         entity = _entities_with_xdata(changed, "ELEVATION_FASCIA")[0]
@@ -2018,20 +2062,18 @@ async def test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details(tm
                    for check in verdict["checks"]), (marker, action)
 
     # Mutate an actual PDF inner-frame vector, not the generator metadata.
-    doc = fitz.open(stream=pdf.content, filetype="pdf")
-    page = doc[0]
-    xref = page.get_contents()[0]
-    stream = doc.xref_stream(xref)
+    frame_sizes = []
+    for entity in frames:
+        if "direction=SOUTH" in _xdata(entity):
+            points = list(entity.get_points("xy"))
+            frame_sizes.append((max(p[0] for p in points)-min(p[0] for p in points),
+                                max(p[1] for p in points)-min(p[1] for p in points)))
+    bad_pdf = verify_elevation_pdf_against_cad(mutate_source_rectangle(frame_sizes, "delete"), result.content)
+    assert bad_pdf["verdict"] == "FAIL"
+    assert bad_pdf["errors"] == ["A2:SOUTH:geometry", "A2:SOUTH:storey_geometry",
+                                 "A2:SOUTH:contour_inventory", "A2:SOUTH:dimension_ink"]
     number = rb"[-+]?\d*\.?\d+"
     pattern = rb"n (" + number + rb") (" + number + rb") (" + number + rb") (" + number + rb") re S"
-    hit = next(hit for hit in re.finditer(pattern, stream)
-               if abs(float(hit[3]) - 1120 / 50 * mm) < .01
-               and abs(float(hit[4]) - 1120 / 50 * mm) < .01)
-    doc.update_stream(xref, stream[:hit.start()] + stream[hit.end():])
-    bad_pdf = verify_elevation_pdf_against_cad(doc.tobytes(), result.content)
-    assert bad_pdf["verdict"] == "FAIL"
-    assert "A2:SOUTH:geometry" in bad_pdf["errors"]
-    doc.close()
     for mutation in ("erase_tone", "black_tone", "erase_glazing"):
         doc = fitz.open(stream=pdf.content, filetype="pdf")
         xref = doc[0].get_contents()[0]
@@ -2780,8 +2822,9 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
 
     verdict = verify_dxf_zip_quality(generated.content)
     assert verdict["errors"] == [
+        "CAD_ROOF_SOURCE: 'solved_geometry'",
         "Auxiliary sheets below local Phase 28 contract: RCP-F1, SECTION-A-A, SECTION-B-B, "
-        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2"]
+        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2, ROOF-PLAN"]
     assert not _entities_with_xdata(document, "ELEVATION_ROOF_PROFILE")
     assert len(_entities_with_xdata(document, "ELEVATION_ROOF_GAP")) == 4
 
@@ -2904,8 +2947,9 @@ async def test_section_projects_nearest_source_opening_and_footing_when_cut_miss
         document, "footing_id=" + str(_stable_uuid("footing-1"))
     )
     assert verify_dxf_zip_quality(generated.content)["errors"] == [
+        "CAD_ROOF_SOURCE: 'solved_geometry'",
         "Auxiliary sheets below local Phase 28 contract: RCP-F1, SECTION-B-B, "
-        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2"]
+        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2, ROOF-PLAN"]
     assert not _entities_with_xdata(document, "ELEVATION_ROOF_PROFILE")
     assert len(_entities_with_xdata(document, "ELEVATION_ROOF_GAP")) == 4
 
@@ -3109,6 +3153,12 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
         "semantic_categories"
     ]
     assert scorecards["sheet_count"] == manifest["auxiliary_sheet_count"]
+    roof, = [row for row in scorecards["scorecards"] if row["model_kind"] == "roof_plan"]
+    assert roof["local_verdict"] == roof["semantic_presence_verdict"] == "FAIL"
+    assert "roof_geometry_source_unavailable" in roof["hard_failures"]
+    edges, = [c for c in roof["criteria"] if c["name"] == "ridge_and_hip_geometry"]
+    assert edges["pass"] is False and edges["evidence"] == {"source_bound": False}
+    assert scorecards["errors"][0] == "CAD_ROOF_SOURCE: 'solved_geometry'"
     assert all(
         scorecard["semantic_presence_score"] >= 80.0
         and scorecard["semantic_presence_verdict"] == (
@@ -3121,7 +3171,7 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
             for category in scorecard["category_scores"].values()
         )
         for scorecard in scorecards["scorecards"]
-        if scorecard["model_kind"] != "building_elevation"
+        if scorecard["model_kind"] not in {"building_elevation", "roof_plan"}
     )
 
     with zipfile.ZipFile(io.BytesIO(generated.content)) as package:

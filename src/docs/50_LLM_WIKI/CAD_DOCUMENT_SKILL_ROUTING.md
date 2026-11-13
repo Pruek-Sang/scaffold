@@ -7,6 +7,16 @@ SCAFFOLD source models, business formulas, file placement or acceptance contract
 Canonical worktree: D:/Linux_Work/SCAFFOLD_canvas_detail. Do not mistake an
 index of D:/Linux_Work/SCAFFOLD for an index of this dirty worktree.
 
+Verify the actual graph target before trusting symbol results. On2026-11-06,
+MCP returned a949file index/stale line4030 while canonical CLI status showed
+2599files and current cad_truth_gate.py function line5815. A successful CLI
+sync does not retarget an already running MCP server. Use
+`codegraph status D:/Linux_Work/SCAFFOLD_canvas_detail` and an explicit
+`--path D:/Linux_Work/SCAFFOLD_canvas_detail` for CLI query/context. Exact
+symbol queries can rank historical scratch copies first:retain only the
+intended src/backend path and confirm against the current file before editing.
+Do not delete historical evidence or relabel an old graph as current.
+
 ## Required Skills By Task
 
 | Task | Skill entry point | Required application |
@@ -14,14 +24,17 @@ index of D:/Linux_Work/SCAFFOLD for an index of this dirty worktree.
 |CAD/DXF/scale/native quality|[scaffold-cad-quality-gate](C:/Users/Welcome/.config/opencode/skills/scaffold-cad-quality-gate/SKILL.md)|25-row evidence matrix; actual dimensions/viewport/scale-bar; no parser-only PASS|
 |Code/document relationships|[graphify-windows](C:/Users/Welcome/.agents/skills/graphify/SKILL.md)|Use local deterministic graph and canonical CodeGraph; topology is navigation, not runtime proof|
 |Canvas/frontend/domain|[aether-scaffold](C:/Users/Welcome/.codex/skills/aether-scaffold/SKILL.md)|Frozen BIM objects and run identity; verify repo stack instead of stale skill defaults|
-|PDF inspection/rendering|[pdf](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/pdf/26.1022.11436/skills/pdf/SKILL.md)|Read logical values AND inspect plotted pages, physical scale, clipping and glyphs|
-|XLSX/formula inspection|[spreadsheets](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/spreadsheets/26.1022.11436/skills/spreadsheets/SKILL.md)|Distinguish formulas/cached results; source totals, rounding, phase cells and print layout; do not replace existing generator framework|
+|PDF inspection/rendering|[pdf](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/pdf/26.1112.11217/skills/pdf/SKILL.md)|Read logical values AND inspect plotted pages, physical scale, clipping and glyphs|
+|XLSX/formula inspection|[spreadsheets](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/spreadsheets/26.1112.11217/skills/spreadsheets/SKILL.md)|Distinguish formulas/cached results; source totals, rounding, phase cells and print layout; do not replace existing generator framework|
 |UI/live verification|[webapp-testing](C:/Users/Welcome/.agents/skills/webapp-testing/SKILL.md)|Use existing Playwright/live contracts; same downloaded bytes and user isolation, no mocked live acceptance|
-|Native AutoCAD UI|[computer-use](C:/Users/Welcome/.codex/plugins/cache/openai-bundled/computer-use/26.1021.22027/skills/computer-use/SKILL.md)|Read runtime guidance before UI control; native open/plot alone is not engineering acceptance|
+|Native AutoCAD UI|[computer-use](C:/Users/Welcome/.codex/plugins/cache/openai-bundled/computer-use/26.1106.51428/skills/computer-use/SKILL.md)|Read runtime guidance before UI control; native open/plot alone is not engineering acceptance|
 |New UI visual direction only|[awesome-design-md](C:/Users/Welcome/.codex/skills/awesome-design-md/SKILL.md)|Conditional, no unrelated redesign during CAD closure; domain rules above inspiration|
 
 Read the applicable SKILL.md and its required references, not only its name.
-Paths are verified on this host; after plugin version changes re-resolve them.
+PDF/XLSX links re-resolved to installed26.1112.11217versions2026-11-13.
+Computer-use re-resolved to installed26.1106.51428.
+Earlier26.1025/26.1023versions are historical.After plugin version changes
+re-resolve them and verify every required file, not only a version string.
 Unavailable skills must be reported, not silently claimed as read.
 
 ## Continuation And Review

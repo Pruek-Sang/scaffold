@@ -14,6 +14,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.calculators.civil import resolve_structural_profile
+from app.services.calculators.floor_plate_source import floor_slab_basis
 from app.services.calculators.evidence_contract import (
     CALCULATION_EVIDENCE_SCHEMA_V1,
     CALCULATION_EVIDENCE_SCHEMA_V2,
@@ -24,6 +25,8 @@ from app.services.calculators.evidence_contract import (
 
 EVIDENCE_SCHEMA = CALCULATION_EVIDENCE_SCHEMA_V2
 STRUCTURAL_FORMULA_ID = "scaffold.structural.preliminary-gravity-loads/1"
+FLOOR_STRUCTURAL_FORMULA_ID = "scaffold.structural.preliminary-gravity-loads/2"
+FOUNDATION_STRUCTURAL_FORMULA_ID = "scaffold.structural.preliminary-gravity-loads/3"
 
 
 class StructuralCalculationEvidenceError(ValueError):
@@ -94,7 +97,20 @@ def resolve_structural_document_source(
         "soil_bearing_kpa": soil_bearing_kpa,
         "seismic_design": seismic_design,
     }
+    formula_id = STRUCTURAL_FORMULA_ID
+    geometry = runtime_snapshot.get("architecture_geometry")
+    if isinstance(geometry, dict) and "floors" in geometry and floor_slab_basis(geometry) is not None:
+        inputs["architecture_geometry"] = deepcopy(geometry)
+        formula_id = FLOOR_STRUCTURAL_FORMULA_ID
+    if runtime_snapshot.get("foundation_policy") is not None:
+        inputs["foundation_policy"] = runtime_snapshot["foundation_policy"]
+        inputs["architecture_geometry"] = deepcopy(geometry)
+        formula_id = FOUNDATION_STRUCTURAL_FORMULA_ID
     expected = _calculate_expected_outputs(inputs)
+    if formula_id == FOUNDATION_STRUCTURAL_FORMULA_ID:
+        precision_errors = _foundation_precision_errors(resolved, expected)
+        if precision_errors:
+            raise StructuralCalculationEvidenceError("; ".join(precision_errors))
     _assert_structural_matches(resolved, expected)
 
     resolved.update(deepcopy(expected))
@@ -114,7 +130,7 @@ def resolve_structural_document_source(
         "entries": [
             {
                 "evidence_id": "structural.gravity_loads",
-                "formula_id": STRUCTURAL_FORMULA_ID,
+                "formula_id": formula_id,
                 "inputs": inputs,
                 "outputs": expected,
                 "unit": "mixed",
@@ -124,6 +140,11 @@ def resolve_structural_document_source(
                     {"source_field": "civil.water_tank_load"},
                     {"source_field": "civil.solar_roof_load"},
                     {"source_field": "civil.hvac_roof_load_kn"},
+                    *([{"source_field": "architecture_geometry.floors[*].floor_plate_source|slab_thickness_m"}]
+                      if formula_id in {FLOOR_STRUCTURAL_FORMULA_ID, FOUNDATION_STRUCTURAL_FORMULA_ID} else []),
+                    *([{"source_field": "architecture_geometry.ancillary_geometry.footings[*].column_id"},
+                       {"source_field": "foundation_policy"}]
+                      if formula_id == FOUNDATION_STRUCTURAL_FORMULA_ID else []),
                 ],
                 "status": "calculated",
             }
@@ -145,21 +166,23 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     entries = manifest.get("entries")
     if not isinstance(entries, list):
         return ["manifest entries must be a list"]
-    aggregate = next(
-        (
+    aggregates = [
             entry
             for entry in entries
             if isinstance(entry, dict)
-            and entry.get("formula_id") == STRUCTURAL_FORMULA_ID
-        ),
-        None,
-    )
-    if not isinstance(aggregate, dict):
-        return ["structural aggregate evidence is missing"]
+            and entry.get("formula_id") in {STRUCTURAL_FORMULA_ID, FLOOR_STRUCTURAL_FORMULA_ID, FOUNDATION_STRUCTURAL_FORMULA_ID}
+    ]
+    if len(aggregates) != 1:
+        return ["structural aggregate evidence is missing or duplicated"]
+    aggregate = aggregates[0]
     inputs = aggregate.get("inputs")
     outputs = aggregate.get("outputs")
     if not isinstance(inputs, dict) or not isinstance(outputs, dict):
         return ["structural aggregate inputs/outputs are invalid"]
+    if (aggregate["formula_id"] in {FLOOR_STRUCTURAL_FORMULA_ID, FOUNDATION_STRUCTURAL_FORMULA_ID}) != ("architecture_geometry" in inputs):
+        return ["structural floor source does not match formula version"]
+    if (aggregate["formula_id"] == FOUNDATION_STRUCTURAL_FORMULA_ID) != ("foundation_policy" in inputs):
+        return ["structural foundation policy does not match formula version"]
 
     try:
         profile = _required_mapping(
@@ -168,6 +191,8 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         _verify_profile_hash(profile)
         expected = _calculate_expected_outputs(inputs)
         _collect_output_mismatches(outputs, expected, errors)
+        if aggregate["formula_id"] == FOUNDATION_STRUCTURAL_FORMULA_ID:
+            errors.extend(_foundation_precision_errors(outputs, expected))
     except StructuralCalculationEvidenceError as exc:
         errors.append(str(exc))
 
@@ -175,6 +200,21 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         errors.append("manifest_hash does not match payload")
     if schema == EVIDENCE_SCHEMA:
         errors.extend(verify_evidence_contract(manifest))
+    return errors
+
+
+def _foundation_precision_errors(actual: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    errors = []
+    for path, tolerance in (("foundation_concrete_volume_m3", 0.0000005),
+                            ("footing.required_area_exact_m2", 1e-10)):
+        actual_value: Any = actual
+        expected_value: Any = expected
+        for key in path.split("."):
+            actual_value = actual_value.get(key) if isinstance(actual_value, dict) else None
+            expected_value = expected_value[key]
+        if (not isinstance(actual_value, (int, float)) or isinstance(actual_value, bool)
+                or not math.isfinite(actual_value) or abs(actual_value-expected_value) > tolerance):
+            errors.append(f"foundation precision {path} does not reconcile")
     return errors
 
 
@@ -259,6 +299,21 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
 
     base_dead *= multiplier
     base_live *= multiplier
+    slab_replacement: dict[str, Any] = {}
+    if "architecture_geometry" in inputs:
+        try:
+            basis = floor_slab_basis(_required_mapping(inputs["architecture_geometry"], "architecture_geometry"))
+            if basis is None:
+                raise ValueError("validated floor profiles are missing")
+        except ValueError as error:
+            raise StructuralCalculationEvidenceError(str(error)) from error
+        plate_weight = sum(row["net_area_m2"] * row["slab_thickness_m"] for row in basis) * unit_weight
+        old_weight = sum(room["area_m2"] for room in rooms) * multiplier * slab_thickness * unit_weight
+        correction = plate_weight - old_weight
+        base_dead += correction
+        slab_replacement = {"floor_slab_basis": basis,
+            "floor_slab_self_weight_kn": round(plate_weight, 3),
+            "floor_slab_self_weight_correction_kn": round(correction, 3)}
     supplemental = _required_mapping(
         inputs.get("supplemental_dead_loads_kn"),
         "supplemental_dead_loads_kn",
@@ -276,6 +331,14 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
         "profile.minimum_preliminary_column_count",
     )
     column_count = max(len(expected_rooms) * multiplier // 2, minimum_columns)
+    column_source: dict[str, Any] = {}
+    if "foundation_policy" in inputs:
+        from app.services.calculators.foundation_source import foundation_support_basis
+        try:
+            column_source = foundation_support_basis(inputs["architecture_geometry"], inputs["foundation_policy"])
+        except ValueError as error:
+            raise StructuralCalculationEvidenceError(str(error)) from error
+        column_count = column_source["column_count"]
     load_per_column = dead_live_total / column_count
     soil = _positive_float(inputs.get("soil_bearing_kpa"), "soil_bearing_kpa")
     area = load_per_column / soil
@@ -288,6 +351,21 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
         "source_status": "derived_preliminary",
         "soil_test_required": bool(profile.get("soil_test_required", True)),
     }
+    if "foundation_policy" in inputs:
+        footing["required_area_exact_m2"] = area
+        footing["width_m"] = math.ceil(math.sqrt(max(area, footing["required_area_m2"]))*1000)/1000
+    foundation_quantity: dict[str, Any] = {}
+    if "foundation_policy" in inputs:
+        source_footings = inputs["architecture_geometry"]["ancillary_geometry"]["footings"]
+        volume = 0.0
+        for source in source_footings:
+            width = _positive_float(source.get("width_m"), f"footing.{source['id']}.width_m")
+            length = _positive_float(source.get("length_m"), f"footing.{source['id']}.length_m")
+            depth = _positive_float(source.get("depth_m"), f"footing.{source['id']}.depth_m")
+            if source.get("bearing_capacity_kpa") != soil or width*length < area:
+                raise StructuralCalculationEvidenceError(f"Footing {source['id']} geometry/bearing does not reconcile to civil basis.")
+            volume += width*length*depth
+        foundation_quantity["foundation_concrete_volume_m3"] = round(volume, 6)
     if soil < 50.0:
         footing["warning"] = (
             f"Allowable bearing capacity {soil:.0f} kPa is very low - "
@@ -296,6 +374,8 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "dead_load_components_kn_m2": components,
+        **foundation_quantity,
+        **slab_replacement,
         "total_dead_load_kn_m2": round(total_dead_per_area, 3),
         "slab_dead_load_kn_m2": round(components["slab"], 2),
         "room_loads": expected_rooms,
@@ -318,6 +398,7 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
                 profile.get("column_count_method"), "profile.column_count_method"
             ),
             "source_status": "derived_preliminary",
+            **column_source,
         },
         "footing": footing,
         "materials": {

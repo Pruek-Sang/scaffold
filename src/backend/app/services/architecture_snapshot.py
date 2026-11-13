@@ -474,6 +474,7 @@ def build_architecture_geometry_snapshot(
     openings: Sequence[Any],
     lineage_by_room: dict[uuid.UUID, str],
     ancillary_geometry: Mapping[str, Sequence[Any]] | None = None,
+    floor_plate_policy: str | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -522,15 +523,16 @@ def build_architecture_geometry_snapshot(
             _serialize_ancillary_row(row, fields) for row in rows
         ]
 
+    serialized_floors = [
+        _serialize_floor(floor)
+        for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
+    ]
     payload = {
         "schema": ARCHITECTURE_SNAPSHOT_SCHEMA,
         "project_id": str(project_id),
         "spec_id": str(spec_id),
         "design_run_id": str(design_run_id),
-        "floors": [
-            _serialize_floor(floor)
-            for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
-        ],
+        "floors": serialized_floors,
         "rooms": [
             _serialize_room(room)
             for room in sorted(room_list, key=lambda row: row.sort_order)
@@ -546,6 +548,14 @@ def build_architecture_geometry_snapshot(
     from app.services.calculators.stair_access import validate_stair_access_snapshot
 
     validate_stair_access_snapshot(payload)
+    if floor_plate_policy is not None:
+        from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE, derive_floor_plate_sources
+
+        if floor_plate_policy != FLOOR_PLATE_RULE:
+            raise ValueError("FLOOR_PLATE_SOURCE: unsupported explicit snapshot policy")
+        profiles = {str(row["floor_id"]): row for row in derive_floor_plate_sources(payload)}
+        for floor in serialized_floors:
+            floor["floor_plate_source"] = deepcopy(profiles[floor["id"]])
     return payload
 
 
@@ -613,6 +623,11 @@ def load_architecture_geometry_snapshot(
     if set(ancillary_rows) != set(ANCILLARY_GEOMETRY_FIELDS):
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
 
+    from app.services.calculators.floor_plate_source import validate_floor_plate_sources
+
+    validated_profiles = validate_floor_plate_sources(payload)
+    floor_profiles = {str(row["floor_id"]): row for row in validated_profiles or []}
+
     floors = [
         SimpleNamespace(
             id=_required_uuid(row, "id"),
@@ -625,6 +640,8 @@ def load_architecture_geometry_snapshot(
             slab_thickness_m=_decimal(row.get("slab_thickness_m")),
             status=str(row.get("status") or "preliminary"),
             source_spec_id=_required_uuid(row, "source_spec_id"),
+            **({"floor_plate_source": deepcopy(floor_profiles[row["id"]])}
+               if validated_profiles is not None else {}),
         )
         for row in floor_rows
     ]

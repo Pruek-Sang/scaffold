@@ -1,0 +1,231 @@
+"""Authorized new-run floor source must reach quantities and CAD without mocks."""
+from copy import deepcopy
+from dataclasses import asdict
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import uuid
+from zipfile import ZipFile
+
+import pytest
+import ezdxf
+from shapely.geometry import Polygon
+from shapely import union_all
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.models.run_results import DesignRun
+from app.services.exports import ExportService, _build_generator_input
+from tests.integration.test_phase28h_design_run_roundtrip import (
+    _create_brief_spec, _run_design,
+    canonical_standard_profile as canonical_standard_profile,
+)
+
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
+    "auto_apply_migrations", "canonical_standard_profile", "async_client",
+    "auth_headers_fixture", "project_factory")]
+
+
+async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity(request, tmp_path):
+    path = Path(__file__).parents[1] / "fixtures/phase28i_report_20261016_recorded_input.json"
+    raw = path.read_bytes()
+    assert sha256(raw).hexdigest() == "a9b119ff1ebf86ca1ee500abd9fc3bdef14fd16cba1bfd8472dc8c7b00615915"
+    recorded = json.loads(raw)
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I authorized NEW floor source")
+    brief = await _create_brief_spec(client, headers, project["id"], content=recorded["prompt"])
+    run, calculations, boq = await _run_design(client, headers, project["id"], brief["spec_id"])
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as session:
+        saved = await session.get(DesignRun, uuid.UUID(run["id"]))
+        assert saved is not None
+        snapshot = deepcopy(saved.input_snapshot)
+        (tmp_path / "actual-new-run-floor-source.json").write_text(
+            json.dumps(snapshot, indent=2), encoding="utf-8")
+        architecture = snapshot["architecture_geometry"]
+        assert architecture["project_id"] == project["id"]
+        assert architecture["spec_id"] == brief["spec_id"]
+        assert architecture["design_run_id"] == run["id"]
+        assert len(architecture["floors"]) == 2
+        missing = [f["floor_number"] for f in architecture["floors"]
+                   if not isinstance(f.get("floor_plate_source"), dict)]
+        assert missing == [], f"FLOOR_PLATE_SOURCE_MISSING: actual NEW run {run['id']}, floors={missing}"
+        assert snapshot["floor_plate_policy"] == "SCAFFOLD-NEW-RUN-PRELIMINARY-FLOOR/1"
+        disclosures = snapshot["derived_floor_assumptions"]
+        assert len(disclosures) == len(architecture["floors"])
+        for disclosure in disclosures:
+            owner, = [floor for floor in architecture["floors"] if floor["id"] == disclosure["floor_id"]]
+            assert disclosure["source_rule"] == snapshot["floor_plate_policy"]
+            assert disclosure["profile_sha256"] == owner["floor_plate_source"]["profile_sha256"]
+            assert disclosure["net_area_m2"] == owner["floor_plate_source"]["net_area_m2"]
+            assert disclosure["statement"] in saved.assumptions
+            assert disclosure["statement"] in run["result_summary"]["warnings"]
+            assert "engineer review" in disclosure["statement"]
+        net_volume = 0.0
+        for floor in architecture["floors"]:
+            profile = floor["floor_plate_source"]
+            assert profile["schema"] == "scaffold.floor_plate/1"
+            assert profile["source_status"] == "derived_preliminary"
+            assert profile["review_status"] == "needs_engineer_review"
+            assert profile["floor_id"] == floor["id"]
+            assert profile["source_room_ids"] == sorted(
+                r["id"] for r in architecture["rooms"] if r["floor_id"] == floor["id"])
+            polygons = [Polygon(r["exterior_m"], r["holes_m"]) for r in profile["regions"]]
+            assert polygons and all(p.is_valid and p.area > 0 for p in polygons)
+            geometry = union_all(polygons)
+            assert geometry.area == pytest.approx(profile["net_area_m2"], abs=1e-9)
+            assert sum(p.area for p in polygons) == pytest.approx(geometry.area, abs=1e-9)
+            net_volume += geometry.area * floor["slab_thickness_m"]
+            for shaft in architecture["ancillary_geometry"]["stair_shafts"]:
+                if floor["floor_number"] != shaft["top_floor_number"]:
+                    continue
+                void = shaft["properties"]["stair_geometry"]["upper_void_vertices_mm"]
+                opening = Polygon([(v[0]/1000, v[1]/1000) for v in void])
+                assert geometry.intersection(opening).area <= 1e-9, "FLOOR_PLATE_UPPER_STAIR_VOID_FILLED"
+        slab, = [row for row in boq["items"] if row.get("price_snapshot", {}).get(
+            "quantity_evidence_id") == "boq.concrete.floor_slab"]
+        assert slab["unit"] == "m3"
+        assert slab["quantity"] == pytest.approx(round(net_volume, 3), abs=1e-9)
+        civil = calculations["civil"]
+        stair_sources = {s["id"]: s for s in architecture["ancillary_geometry"]["stair_shafts"]}
+        stair_circuits = {c["circuit_id"]: c for c in calculations["electrical"]["circuits"]
+                          if c["source_ref"].get("stair_shaft_id")}
+        assert len(stair_circuits) == len(stair_sources) == 1
+        for c in stair_circuits.values():
+            shaft = stair_sources[c["source_ref"]["stair_shaft_id"]]
+            assert c["name"] == f"Stair Lighting {shaft['shaft_label']}"
+            assert c["stair_lighting_group"]["stair_label"] == shaft["shaft_label"]
+            assert c["source_ref"]["stair_geometry_sha256"] == shaft["properties"]["stair_geometry"]["geometry_sha256"]
+        footing_source = architecture["ancillary_geometry"]["footings"]
+        support_ids = sorted({f["column_id"] for f in footing_source})
+        foundation_errors = []
+        if civil["column_basis"]["column_count"] != len(support_ids):
+            foundation_errors.append({"error": "SUPPORT_COUNT", "source": len(support_ids),
+                                      "civil": civil["column_basis"]["column_count"]})
+        for f in footing_source:
+            if f["bearing_capacity_kpa"] != civil["footing"]["soil_bearing_kpa"]:
+                foundation_errors.append({"error": "BEARING_SOURCE", "id": f["id"],
+                    "source": f["bearing_capacity_kpa"], "civil": civil["footing"]["soil_bearing_kpa"]})
+            if f["width_m"]*f["length_m"] < civil["footing"]["required_area_m2"]:
+                foundation_errors.append({"error": "FOOTING_AREA", "id": f["id"],
+                    "source": f["width_m"]*f["length_m"], "required": civil["footing"]["required_area_m2"]})
+        assert foundation_errors == [], ("NEW_RUN_FOUNDATION_SOURCE_NOT_COORDINATED", foundation_errors)
+        assert snapshot["foundation_policy"] == "SCAFFOLD-NEW-RUN-PRELIMINARY-FOUNDATION/1"
+        assert civil["column_basis"]["source_column_ids"] == support_ids
+        assert civil["floor_slab_self_weight_kn"] == pytest.approx(
+            round(net_volume * civil["calculation_profile"]["reinforced_concrete_unit_weight_kn_m3"], 3), abs=1e-9)
+        assert civil["calculation_evidence_manifest"]["entries"][0]["formula_id"] == "scaffold.structural.preliminary-gravity-loads/3"
+        disclosure = snapshot["derived_foundation_assumption"]
+        assert disclosure["source_rule"] == snapshot["foundation_policy"]
+        assert disclosure["statement"] in saved.assumptions
+        assert disclosure["statement"] in run["result_summary"]["warnings"]
+        assert disclosure["review_status"] == "needs_engineer_review"
+        volume = sum(f["width_m"]*f["length_m"]*f["depth_m"] for f in footing_source)
+        assert civil["foundation_concrete_volume_m3"] == pytest.approx(round(volume, 6), abs=1e-9)
+        assert disclosure["concrete_volume_m3"] == pytest.approx(round(volume, 6), abs=1e-9)
+        assert {r["footing_id"] for r in disclosure["rows"]} == {f["id"] for f in footing_source}
+        for row in disclosure["rows"]:
+            f, = [f for f in footing_source if f["id"] == row["footing_id"]]
+            assert row["after"] == {key: f[key] for key in row["after"]}
+            assert row["before"] == f["properties"]["previous_geometry"]
+        assert calculations["architecture"]["rooms"]
+        loaded = await ExportService()._load_generation_data(session, uuid.UUID(run["id"]))
+        mapped = _build_generator_input(*loaded)
+        (tmp_path / "actual-new-floor-generator-input.json").write_text(
+            json.dumps(asdict(mapped), indent=2, default=str), encoding="utf-8")
+        assert mapped.dxf_composition is not None
+        source_columns = {row["id"]: row for row in architecture["ancillary_geometry"]["columns"]}
+        column_payload = asdict(mapped.dxf_composition).get("columns", [])
+        assert {str(row["id"]) for row in column_payload} == set(source_columns), (
+            "CAD_COLUMN_SOURCE_TRANSPORT_MISSING", sorted(source_columns), column_payload)
+        assert len(column_payload) == len(source_columns)
+        for column in column_payload:
+            original = source_columns[str(column["id"])]
+            assert str(column["floor_id"]) == original["floor_id"]
+            for target, source in (("x_mm", "x_m"), ("y_mm", "y_m"),
+                                   ("width_mm", "section_width_m"),
+                                   ("depth_mm", "section_depth_m"), ("height_mm", "height_m")):
+                assert column[target] == pytest.approx(original[source]*1000, abs=1e-9)
+            assert column["source_status"] == original["status"]
+            assert column["source_ref"]["source_id"] == original["id"]
+            assert column["source_ref"]["source_spec_id"] == brief["spec_id"]
+        for floor in mapped.dxf_composition.floors:
+            original, = [r for r in architecture["floors"] if r["id"] == str(floor.floor_id)]
+            assert floor.floor_plate_source == original["floor_plate_source"]
+        assert saved.input_snapshot == snapshot
+    generated = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-DXF", headers=headers)
+    (tmp_path / "actual-floor-export-response.json").write_text(json.dumps({
+        "status": generated.status_code, "body": generated.json()}, indent=2), encoding="utf-8")
+    assert generated.status_code == 200, generated.text
+    export = generated.json()
+    downloaded = await client.get(f"/api/v1/exports/{export['id']}/download", headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    content = downloaded.content
+    (tmp_path / "actual-new-floor-package.zip").write_bytes(content)
+    from app.services.generators.cad_truth_gate import verify_cad_package_truth
+    truth = verify_cad_package_truth(content)
+    (tmp_path / "actual-new-floor-independent-truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
+    assert truth["verdict"] == "PASS", truth["errors"]
+    with ZipFile(io.BytesIO(content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["design_run_id"] == run["id"]
+        assert manifest["export_id"] == export["id"]
+        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
+        topology = json.loads(archive.read("proofs/electrical_topology_model.json"))
+        electrical = ezdxf.read(io.StringIO(archive.read("E-ELECTRICAL.dxf").decode("utf-8-sig")))
+        for identity, original in stair_circuits.items():
+            delivered, = [c for c in topology["circuits"] if c["circuit_id"] == identity]
+            assert delivered["description"] == original["name"]
+            assert delivered["source_ref"]["stair_shaft_id"] == original["source_ref"]["stair_shaft_id"]
+            descriptions = []
+            for text in electrical.modelspace().query("MTEXT"):
+                if not text.has_xdata("SCAFFOLD"):
+                    continue
+                tags = dict(str(t.value).split("=",1) for t in text.get_xdata("SCAFFOLD")
+                            if t.code == 1000 and "=" in str(t.value))
+                if tags.get("circuit_id") == identity and tags.get("schedule_field", "").endswith("description"):
+                    assert tags["cad_sheet_id"].startswith("E-602")
+                    assert tags["display_truncated"] == "false"
+                    descriptions.append(" ".join(text.plain_text().split()))
+            assert descriptions == [original["name"]], ("STAIR_SCHEDULE_SOURCE_NAME_MISMATCH", identity, descriptions)
+        exported_columns = {row["id"]: row for row in model["composition"]["columns"]}
+        assert set(exported_columns) == set(source_columns)
+        assert len(model["composition"]["columns"]) == len(source_columns)
+        for identity, column in exported_columns.items():
+            original = source_columns[identity]
+            assert column["floor_id"] == original["floor_id"]
+            assert column["x_mm"] == pytest.approx(original["x_m"]*1000, abs=1e-9)
+            assert column["y_mm"] == pytest.approx(original["y_m"]*1000, abs=1e-9)
+            assert column["source_status"] == original["status"]
+            assert column["source_ref"]["source_id"] == identity
+        entries = [e for e in model["source_map"]["entries"] if e["entity_type"] == "structural_column"]
+        assert {e["entity_id"] for e in entries} == set(source_columns)
+        assert len(entries) == len(source_columns)
+        assert not [w for w in model["validation"]["warnings"]
+                    if w["code"] == "column_intersection_needs_source_geometry"]
+        from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+        structural = ezdxf.read(io.StringIO(archive.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8")))
+        contours = {}
+        for entity in structural.modelspace().query("LWPOLYLINE"):
+            if not entity.has_xdata(APPID_SCAFFOLD):
+                continue
+            tags = [str(t.value) for t in entity.get_xdata(APPID_SCAFFOLD)]
+            if "STRUCTURAL_FOOTING_SOURCE" in tags:
+                identity = next(t.split("=", 1)[1] for t in tags if t.startswith("footing_id="))
+                assert identity not in contours
+                contours[identity] = entity
+        source_footings = model["composition"]["footings"]["footings"]
+        assert set(contours) == {f["id"] for f in source_footings}
+        for f in source_footings:
+            x,y,w,length = (f[k] for k in ("x_mm", "y_mm", "width_mm", "length_mm"))
+            expected = ((x,y), (x+w,y), (x+w,y+length), (x,y+length))
+            observed = tuple(value for point in contours[f["id"]].get_points("xy") for value in point)
+            assert contours[f["id"]].closed
+            assert observed == pytest.approx(tuple(value for point in expected for value in point), abs=1e-9), (
+                "CAD_FOUNDATION_BOUNDS_DIFFER_FROM_SOURCE", f["id"], observed, expected)
+        assert {floor["floor_id"]:floor["floor_plate_source"] for floor in model["composition"]["floors"]} == {
+            floor["id"]:floor["floor_plate_source"] for floor in architecture["floors"]}
+        assert {"A-ARCH.dxf", "E-ELECTRICAL.dxf", "P-SANITARY.dxf"} <= set(archive.namelist())
+    assert path.read_bytes() == raw

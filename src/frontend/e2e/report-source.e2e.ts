@@ -221,6 +221,59 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
       page1_frame_sha256: createHash("sha256").update(firstPdfFrame).digest("hex"),
       page2_frame_sha256: createHash("sha256").update(secondPdfFrame).digest("hex"),
     }, null, 2));
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const electricalExports: Array<{ doc_code: string; export_id: string; filename: string; sha256: string }> = [];
+    for (const code of ["SLD", "FLR-PLAN-DXF"]) {
+      const card = page.getByTestId("document-card").filter({ hasText: code });
+      await expect(card).toHaveCount(1);
+      const generatedResponse = page.waitForResponse(response => new URL(response.url()).pathname
+        === `/api/v1/design-runs/${run.id}/exports/${code}` && response.request().method() === "POST",
+      { timeout: 180_000 });
+      await card.getByRole("button", { name: "Generate", exact: true }).click();
+      const generatedHttp = await generatedResponse;
+      expect(generatedHttp.status()).toBe(200);
+      const generated = await generatedHttp.json() as typeof exported;
+      expect(generated.metadata.house_manifest.project_id).toBe(projectId);
+      expect(generated.metadata.house_manifest.spec_id).toBe(briefBody.spec_id);
+      expect(generated.metadata.house_manifest.design_run_id).toBe(run.id);
+      await card.getByRole("button", { name: "Preview", exact: true }).click();
+      await expect(dialog).toHaveAttribute("data-preview-export-id", generated.id);
+      await expect(dialog).toHaveAttribute("data-preview-object-url", /^blob:/);
+      let preview: Buffer | undefined;
+      if (code === "SLD") {
+        await expect(dialog.getByTestId("pdf-preview-canvas")).toHaveAttribute("data-rendered", "true");
+        expect(Number(await dialog.getByTestId("pdf-preview-canvas").getAttribute("data-pixel-coverage"))).toBeGreaterThan(0.001);
+        const url = await dialog.getAttribute("data-preview-object-url");
+        const bytes = await page.evaluate(async blobUrl => {
+          const actual = await fetch(blobUrl!);
+          if (!actual.ok) throw new Error(`Actual SLD Preview returned ${actual.status}`);
+          return Array.from(new Uint8Array(await actual.arrayBuffer()));
+        }, url);
+        preview = Buffer.from(bytes);
+      } else {
+        await expect(dialog.getByText("E-ELECTRICAL.dxf", { exact: false }).first()).toBeVisible();
+      }
+      const actualDownload = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: /^Download / }).click();
+      const file = await actualDownload;
+      const filename = code === "SLD" ? "SLD-browser.pdf" : "CAD-browser.zip";
+      await file.saveAs(testInfo.outputPath(filename));
+      const content = await readFile(testInfo.outputPath(filename));
+      expect(content.subarray(0, code === "SLD" ? 5 : 2).toString("ascii")).toBe(code === "SLD" ? "%PDF-" : "PK");
+      if (preview) expect(content.equals(preview), "SLD Preview and browser Download must use identical bytes").toBe(true);
+      const sha256 = createHash("sha256").update(content).digest("hex");
+      const manifestRows = generated.metadata.house_manifest.documents.filter(row => row.doc_code === code);
+      expect(manifestRows).toHaveLength(1);
+      expect(manifestRows[0]!.export_id).toBe(generated.id);
+      expect(manifestRows[0]!.file_hash_sha256).toBe(sha256);
+      electricalExports.push({ doc_code: code, export_id: generated.id, filename, sha256 });
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    }
+    await writeFile(testInfo.outputPath("actual-sld-cad-ui-readback.json"), JSON.stringify({
+      project_id: projectId, spec_id: briefBody.spec_id, design_run_id: run.id,
+      electrical: electrical!.output_data, exports: electricalExports,
+      scope: "ACTUAL_UI_GENERATE_PREVIEW_DOWNLOAD_REQUIRES_SEPARATE_FILE_CONTENT_GATE",
+    }, null, 2));
   } finally {
     if (projectId && accessToken) {
       const headers = { Authorization: `Bearer ${accessToken}` };

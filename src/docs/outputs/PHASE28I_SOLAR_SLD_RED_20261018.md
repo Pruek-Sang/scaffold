@@ -1,5 +1,26 @@
 # Phase28I - Actual Solar SLD Source-Warning RED
 
+## Current Display Completeness Repair - 2026-11-13
+
+Existing whole SLD/Solar modules:18PASS2FAIL20.95s. Ready/installed still omit
+all3source limitation strings from visible ink;old known R16-E601-2,not a new
+calculation defect. Logs/XML:scratch/phase28i-current-sld. RCA unchanged:
+_solar_contract preserves warnings in topology.solar but SLDGenerator never
+draws them. Add readable wrapped warnings from that same payload on schedule
+pages,with pagination reserving their measured height. Do not alter source
+warnings,limits,equipment,PV quantities or promote provisional approval.
+Keep original unit/API none/ready/installed and altered-output controls;
+no mocked warnings or special project IDs. Business correctness stays deferred;
+this is source-to-visible-document completeness required by the current scope.
+
+After producer repair:21PASS2FAIL20.98s. Both remaining failures are reader
+negative-control PRECONDITIONS:they append white/tiny warnings to an actual
+PDF that now already contains readable warnings,so the reader correctly finds
+the original visible text. Before inserting each altered-output control,remove
+only real warning ink on that COPY and prove all source messages are absent.
+Then assert metadata-only/white/tiny remain unreadable;unchanged original PDF
+must still expose every warning. Do not weaken the reader or product criteria.
+
 ## Task Identity
 
 2026-10-18, Artesia self-inspection, active Phase28I/R16-E601-2.

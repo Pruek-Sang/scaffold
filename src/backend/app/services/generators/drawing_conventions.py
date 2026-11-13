@@ -25,6 +25,9 @@ PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM = 18.0
 # 2.5 mm dimension text plus font ascent/descender and its above-line gap.
 PLAN_DIMENSION_INK_RESERVE_PAPER_MM = 4.0
 WET_ROOM_CONTEXT_MARGIN_MM = 600.0
+RCP_BASELINE_NOTE = "RCP BASELINE - VERIFY SWITCHING, CIRCUITS, CEILING LEVELS AND COORDINATION"
+RCP_FINISH_GAP_NOTE = "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED"
+RCP_FINISH_EXPLICIT_NOTE = "CEILING FINISHES - EXPLICIT SOURCE / SEE ROOM TAGS"
 PLAN_ZONE_CONTEXT_MARGIN_MM = 600.0
 PLAN_ZONE_OVERLAP_MM = 1000.0
 PLAN_COORDINATION_NORTH_RESERVE_X_MM = 2000.0
@@ -52,6 +55,15 @@ SCALE_BAR_SEGMENTS = 5
 SCALE_BAR_MODEL_LENGTH_M = 5.0
 
 APPID_SCAFFOLD = "SCAFFOLD"
+
+
+def elevation_dimstyle_attributes(scale: int) -> dict[str, Any]:
+    """Locked ELEV paper profile,shared by assemblers and standalone contributors."""
+    if scale not in PLAN_DRAWING_SCALES:
+        raise ValueError("Unsupported elevation dimension scale")
+    return {"dimscale": scale, "dimtxt": 2.5, "dimasz": 3.0, "dimexo": .625,
+            "dimexe": 1.25, "dimdec": 0, "dimblk": "", "dimtad": 1, "dimgap": 1.0,
+            "dimlunit": 2, "dimzin": 8, "dimlwd": 13, "dimlwe": 13}
 
 
 def canonical_sanitary_pipe_type(route_type: str) -> str:

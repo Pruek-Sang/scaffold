@@ -739,6 +739,8 @@ class Footing(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     Foundation elements under columns and walls.  At least one of
     column_id or wall_segment_id should be non-null (application-level
     validation).
+    x_m/y_m are the lower-left local plan corner; width/length extend along
+    positive X/Y. Column positions are centers, not interchangeable origins.
     """
 
     __tablename__ = "footings"

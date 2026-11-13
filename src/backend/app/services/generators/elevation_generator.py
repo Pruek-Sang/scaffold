@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import io
 import math
+from dataclasses import asdict
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import LineString, box
 
 from app.services.generators.architectural_plan_geometry import (
     ElevationFacade, elevation_facades, elevation_opening_spans, wall_geometry,
     elevation_wall_heights, elevation_storey_projection,
+    elevation_region_rings,
+    elevation_dimension_sources,
 )
 from app.services.generators.base import BaseGenerator, DXFFloorInput, GeneratorInput, GeneratorResult
+from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
 from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag, extract_orientation
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
@@ -84,6 +89,8 @@ class ElevationGenerator(BaseGenerator):
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         composition = input_data.dxf_composition
         floors = composition.floors if composition else []
+        unframed_ids = validate_stair_passage_drawing_sources(
+            [asdict(floor) for floor in floors], composition.stair_sources if composition else [])
         # Preflight the complete source before starting any page. Legacy flat
         # openings have no host/floor identity and cannot prove an elevation.
         spans = elevation_opening_spans(floors)
@@ -102,7 +109,13 @@ class ElevationGenerator(BaseGenerator):
                 if any(isinstance(value, bool) for value in raw):
                     raise ValueError("Boolean elevation wall dimensions")
                 try:
-                    height, level = map(float, raw)
+                    raw_height, raw_level = raw
+                    if raw_height is None:
+                        raise TypeError("Missing wall height")
+                    height = float(raw_height)
+                    if raw_level is None:
+                        raise TypeError("Missing floor level")
+                    level = float(raw_level)
                 except (TypeError, ValueError) as exc:
                     raise ValueError("Missing elevation wall dimensions") from exc
                 if not math.isfinite(height) or not math.isfinite(level) or height <= 0:
@@ -110,7 +123,7 @@ class ElevationGenerator(BaseGenerator):
             for opening in floor.openings:
                 if str(opening.get("host_wall_segment_id")) not in hosts:
                     gaps.append(f"OPENING_HOST_MISSING:{opening.get('id')}")
-                elif opening_facade_detail(opening, (0, 0, float(opening["width_mm"]),
+                elif str(opening["id"]) not in unframed_ids and opening_facade_detail(opening, (0, 0, float(opening["width_mm"]),
                                                      float(opening["height_mm"]))) is None:
                     gaps.append("OPENING_ASSEMBLY_MISSING")
         if len(facades) not in (0, 4):
@@ -142,6 +155,7 @@ class ElevationGenerator(BaseGenerator):
                                metadata={"elevation_view_count": len(facades), "audit_tag": audit_tag,
                                          "convention_version": CONVENTION_VERSION, "sheet_size": "A3",
                                          "source_status": source_status, "gaps": sorted(set(gaps)),
+                                         "source_unframed_opening_ids": sorted(unframed_ids),
                                          "projection_source": "frozen_dxf_composition",
                                          "pages": pages})
 
@@ -200,8 +214,8 @@ class ElevationGenerator(BaseGenerator):
             left, right = sorted((facade.project(start), facade.project(end)))
             walls.append((left, floor.level_z_mm, right, floor.level_z_mm + float(wall["height_mm"])))
         slabs, _storey_gaps = elevation_storey_projection(facade, elevation_wall_heights(floors))
-        roof = []
-        coverings = []
+        roof: list[tuple[float, float, float, float]] = []
+        coverings: list[tuple[dict[str, Any], dict[str, Any]]] = []
         fascia_faces = []
         for plane, solved in roof_models:
             edges, surfaces = roof_elevation_projection(solved, facade.direction, facade.project)
@@ -219,19 +233,36 @@ class ElevationGenerator(BaseGenerator):
         # Reserve a 50 mm datum band and header/footer before fitting. Never
         # change world coordinates or print a scale unlike the drawing ratio.
         scale = next((denominator for denominator in (50, 75, 100, 150, 200, 250, 500)
-                      if (max_x - min_x) / denominator <= 310
-                      and (max_z - min_z) / denominator <= 157), None)
+                      if (max_x - min_x) / denominator <= 296
+                      and (max_z - min_z) / denominator <= 147), None)
         if scale is None:
             raise ValueError("Elevation exceeds supported sheet scales; detail partition required")
-        origin_x = 20 + (310 - (max_x - min_x) / scale) / 2 - min_x / scale
-        origin_z = 95 + (157 - (max_z - min_z) / scale) / 2 - min_z / scale
+        origin_x = 34 + (296 - (max_x - min_x) / scale) / 2 - min_x / scale
+        origin_z = 105 + (147 - (max_z - min_z) / scale) / 2 - min_z / scale
         self._sheet_frame(canvas, source, facade.title(extract_orientation(source.spec_json)),
                           index, count, scale, status, gaps)
         canvas.setStrokeGray(0.05)
         canvas.setLineWidth(.35 * mm)
-        for left, bottom, right, top in walls:
-            canvas.rect((origin_x + left / scale) * mm, (origin_z + bottom / scale) * mm,
-                        (right - left) / scale * mm, (top - bottom) / scale * mm, fill=0, stroke=1)
+        def draw_region(region: Any, *, fill: bool = False) -> None:
+            if (region.geom_type == "Polygon" and not region.interiors
+                    and region.equals(box(*region.bounds))):
+                left, bottom, right, top = region.bounds
+                canvas.rect((origin_x+left/scale)*mm, (origin_z+bottom/scale)*mm,
+                            (right-left)/scale*mm, (top-bottom)/scale*mm,
+                            fill=fill, stroke=not fill)
+                return
+            path = canvas.beginPath()
+            found = False
+            for ring, _hole in elevation_region_rings(region):
+                found = True
+                path.moveTo((origin_x+ring[0][0]/scale)*mm, (origin_z+ring[0][1]/scale)*mm)
+                for x, z in ring[1:]:
+                    path.lineTo((origin_x+x/scale)*mm, (origin_z+z/scale)*mm)
+                path.close()
+            if found:
+                canvas.drawPath(path, stroke=not fill, fill=fill, fillMode=0)
+        for _floor, wall in facade.walls:
+            draw_region(facade.wall_regions[str(wall["id"])])
         canvas.setLineWidth(.18 * mm)
         for slab in slabs:
             left, bottom, right, top = slab.bounds
@@ -247,24 +278,30 @@ class ElevationGenerator(BaseGenerator):
                 opening_id = str(opening["id"])
                 first, second, bottom, top = spans[opening_id]
                 left, right = sorted((facade.project(first), facade.project(second)))
-                canvas.rect((origin_x + left / scale) * mm, (origin_z + bottom / scale) * mm,
-                            (right - left) / scale * mm, (top - bottom) / scale * mm, fill=0, stroke=1)
+                visible_host = facade.wall_regions[str(opening["host_wall_segment_id"])]
+                aperture = box(left, bottom, right, top).intersection(visible_host)
+                if aperture.is_empty or aperture.area <= 1e-6:
+                    continue
+                draw_region(aperture)
                 detail = opening_facade_detail(opening, (left, bottom, right, top))
                 if detail is not None:
                     canvas.saveState()
                     canvas.setLineWidth(.18 * mm)
                     for _marker, (x0, z0, x1, z1) in detail.contours:
-                        canvas.rect((origin_x + x0 / scale) * mm, (origin_z + z0 / scale) * mm,
-                                    (x1 - x0) / scale * mm, (z1 - z0) / scale * mm, fill=0, stroke=1)
+                        draw_region(box(x0, z0, x1, z1).intersection(visible_host))
                     canvas.setStrokeGray(GLAZING_GRAY)
                     canvas.setLineWidth(.13 * mm)
                     for a, b in detail.glazing:
-                        canvas.line((origin_x + a[0] / scale) * mm, (origin_z + a[1] / scale) * mm,
-                                    (origin_x + b[0] / scale) * mm, (origin_z + b[1] / scale) * mm)
+                        clipped = LineString([a, b]).intersection(visible_host)
+                        pieces = list(clipped.geoms) if hasattr(clipped, "geoms") else [clipped]
+                        for piece in pieces:
+                            if piece.geom_type == "LineString" and piece.length > 1e-6:
+                                a, b = piece.coords[0], piece.coords[-1]
+                                canvas.line((origin_x+a[0]/scale)*mm, (origin_z+a[1]/scale)*mm,
+                                            (origin_x+b[0]/scale)*mm, (origin_z+b[1]/scale)*mm)
                     canvas.setFillGray(RECESS_GRAY)
                     for x0, z0, x1, z1 in detail.tone_bands:
-                        canvas.rect((origin_x + x0 / scale) * mm, (origin_z + z0 / scale) * mm,
-                                    (x1 - x0) / scale * mm, (z1 - z0) / scale * mm, fill=1, stroke=0)
+                        draw_region(box(x0, z0, x1, z1).intersection(visible_host), fill=True)
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})
@@ -307,10 +344,45 @@ class ElevationGenerator(BaseGenerator):
         canvas.restoreState()
         for floor in floors:
             y = origin_z + floor.level_z_mm / scale
-            end = origin_x + facade.width_mm / scale
+            floor_end = origin_x + facade.width_mm / scale
             canvas.setLineWidth(.13 * mm)
-            canvas.line(origin_x * mm, y * mm, (end + 4) * mm, y * mm)
-            self._text(canvas, end + 6, y + 1, f"FFL L{floor.floor_number} {floor.level_z_mm / 1000:+.3f} m")
+            canvas.line(origin_x * mm, y * mm, (floor_end + 4) * mm, y * mm)
+            self._text(canvas, floor_end + 6, y + 1, f"FFL L{floor.floor_number} {floor.level_z_mm / 1000:+.3f} m")
+        dimension_sources = elevation_dimension_sources(floors, facade)
+        canvas.saveState()
+        canvas.setStrokeGray(.05)
+        canvas.setFillGray(.05)
+        canvas.setLineWidth(.13*mm)
+        canvas.setFont(get_pdf_font_name(), 2.5*mm)
+        for source_dimension in dimension_sources:
+            first, second = source_dimension.first, source_dimension.second
+            a = (origin_x+first[0]/scale, origin_z+first[1]/scale)
+            b = (origin_x+second[0]/scale, origin_z+second[1]/scale)
+            horizontal = source_dimension.kind == "wall_span"
+            shift = (0., -8.) if horizontal else (-16. if source_dimension.kind == "wall_height" else -8., 0.)
+            start = (a[0]+shift[0], a[1]+shift[1])
+            end = (b[0]+shift[0], b[1]+shift[1])
+            canvas.line(start[0]*mm, start[1]*mm, end[0]*mm, end[1]*mm)
+            for p, q in ((a, start), (b, end)):
+                canvas.line(p[0]*mm, p[1]*mm, q[0]*mm, q[1]*mm)
+            for p, sign in ((start, 1), (end, -1)):
+                path = canvas.beginPath()
+                path.moveTo(p[0]*mm, p[1]*mm)
+                if horizontal:
+                    path.lineTo((p[0]+sign*3)*mm, (p[1]+.5)*mm)
+                    path.lineTo((p[0]+sign*3)*mm, (p[1]-.5)*mm)
+                else:
+                    path.lineTo((p[0]+.5)*mm, (p[1]+sign*3)*mm)
+                    path.lineTo((p[0]-.5)*mm, (p[1]+sign*3)*mm)
+                path.close()
+                canvas.drawPath(path, fill=1, stroke=0)
+            canvas.saveState()
+            canvas.translate((start[0]+end[0])/2*mm, (start[1]+end[1])/2*mm)
+            if not horizontal:
+                canvas.rotate(90)
+            canvas.drawCentredString(0, 1.5*mm, f"{source_dimension.value_mm:.0f}")
+            canvas.restoreState()
+        canvas.restoreState()
         canvas.setLineWidth(.18 * mm)
         bar_x, bar_y, bar_w = 20., 89., 5000 / scale
         canvas.line(bar_x * mm, bar_y * mm, (bar_x + bar_w) * mm, bar_y * mm)
@@ -319,4 +391,5 @@ class ElevationGenerator(BaseGenerator):
             canvas.line(x * mm, (bar_y - 1) * mm, x * mm, (bar_y + 1) * mm)
         self._text(canvas, bar_x + bar_w + 4, bar_y - 1, f"5 m / 1:{scale}")
         return {"direction": facade.direction, "scale_denominator": scale,
-                "opening_inventory": inventory}
+                "opening_inventory": inventory,
+                "dimension_inventory": [row.proof_entry() for row in dimension_sources]}

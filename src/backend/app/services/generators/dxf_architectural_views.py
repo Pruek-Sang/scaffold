@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from ezdxf import bbox
+from ezdxf.entities import MText, Text
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
 from ezdxf.math import Vec2
@@ -24,6 +25,7 @@ from app.services.generators.base import (
 )
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
+    RCP_BASELINE_NOTE, RCP_FINISH_GAP_NOTE, RCP_FINISH_EXPLICIT_NOTE,
     canonical_sanitary_pipe_type,
     north_arrow_rotation_deg,
     xdata_strings,
@@ -56,6 +58,7 @@ class ArchitecturalSheetView:
     source_status: str
     source_refs: tuple[str, ...]
     model_kind: str
+    dimension_sources: tuple[dict[str, Any], ...] = ()
 
 
 def _value(item: object, key: str, default: object = None) -> object:
@@ -483,11 +486,12 @@ def draw_electrical_sld_view(
     max_x = max(position[0] for position in positions.values()) + 3000.0
     max_y = max(position[1] for position in positions.values()) + 1400.0
     note = msp.add_mtext(
-        (
+        "\\P".join([
             f"{topology.service_type} | CONNECTED {topology.connected_load_va:g} VA | "
             f"DEMAND {topology.demand_load_va:g} VA | "
-            "PRELIMINARY ENGINEER BASELINE - VERIFY PROTECTION AND UTILITY APPROVAL"
-        ),
+            "PRELIMINARY ENGINEER BASELINE - VERIFY PROTECTION AND UTILITY APPROVAL",
+            *topology.solar_limitation_messages,
+        ]),
         dxfattribs={
             "layer": "E-TEXT",
             "char_height": 220.0,
@@ -802,7 +806,7 @@ def _stair_device_polygon(floor: DXFFloorInput, device: DXFDeviceInput, stair_so
 
 def _rcp_devices_for_floor(
     floor: DXFFloorInput, devices: list[DXFDeviceInput],
-    room_polygons: list[tuple[str, str, list[tuple[float, float]]]],
+    room_polygons: Sequence[tuple[object, object, list[tuple[float, float]]]],
     stair_sources: list[dict] | None = None,
 ) -> list[DXFDeviceInput]:
     placeable = [device for device in devices if lighting_plan_device_kind(device.device_type)]
@@ -1134,18 +1138,17 @@ def draw_reflected_ceiling_view(
         finish = finishes.get(str(room_id))
         if finish is None:
             continue
-        row = msp.add_text(f"{room_name}: {finish.label}",
+        finish_label = msp.add_text(f"{room_name}: {finish.label}",
                            dxfattribs={"layer": "E-TEXT", "height": 120.0})
-        row.set_placement(Vec2(max_x + offset_x + 900., max_y + offset_y - index * 230.))
-        row.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        finish_label.set_placement(Vec2(max_x + offset_x + 900., max_y + offset_y - index * 230.))
+        finish_label.set_xdata(APPID_SCAFFOLD, xdata_strings(
             "RCP_MATERIAL_SCHEDULE", "RCP_FINISH", f"sheet_layout={layout_name}",
             f"row={index}", *finish.source_tags, audit_tag))
         entity_count += 1
 
     missing_finishes = {str(identity) for identity, _, _ in room_polygons} - set(finishes)
     ceiling_note = msp.add_text(
-        "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" if missing_finishes else
-        "CEILING FINISHES - EXPLICIT SOURCE / SEE ROOM TAGS",
+        RCP_FINISH_GAP_NOTE if missing_finishes else RCP_FINISH_EXPLICIT_NOTE,
         dxfattribs={"layer": "A-ANNO", "height": 150.0},
     )
     ceiling_note.set_placement(Vec2(min_x + offset_x, max_y + offset_y + 850.0))
@@ -1163,7 +1166,7 @@ def draw_reflected_ceiling_view(
     entity_count += 1
 
     note = msp.add_text(
-        "RCP BASELINE - VERIFY SWITCHING, CIRCUITS, CEILING LEVELS AND COORDINATION",
+        RCP_BASELINE_NOTE,
         dxfattribs={"layer": "A-ANNO", "height": 180.0},
     )
     note.set_placement(Vec2(min_x + offset_x, max_y + offset_y + 500.0))
@@ -1409,8 +1412,8 @@ def _draw_solved_roof_plane(
             count += 1
     for key, marker in (("ridges", "ROOF_RIDGE"), ("hips", "ROOF_HIP"), ("eaves", "ROOF_EAVE"), ("verges", "ROOF_VERGE")):
         for edge in solved[key]:
-            entity = msp.add_line(paper_model_point(edge[0]), paper_model_point(edge[1]), dxfattribs={"layer": "A-ROOF"})
-            entity.set_xdata(APPID_SCAFFOLD, tags(marker))
+            edge_entity = msp.add_line(paper_model_point(edge[0]), paper_model_point(edge[1]), dxfattribs={"layer": "A-ROOF"})
+            edge_entity.set_xdata(APPID_SCAFFOLD, tags(marker))
             count += 1
     pitch = solved["inputs"]["slope_deg"]
     overhang_m = solved["inputs"]["overhang_mm"]/1000.0
@@ -1423,14 +1426,15 @@ def _draw_solved_roof_plane(
         ("ROOF_MATERIAL_NOTE", roof_covering_note(str(plane.get("material") or ""))),
     ]
     for index, (marker, text) in enumerate(notes):
+        note_entity: MText | Text
         if marker in {"ROOF_NOTE", "ROOF_MATERIAL_NOTE"}:
-            entity = msp.add_mtext(text, dxfattribs={"layer": "A-ANNO", "char_height": 150.0,
+            note_entity = msp.add_mtext(text, dxfattribs={"layer": "A-ANNO", "char_height": 150.0,
                                                    "width": min(14000.0, max(width, 5000.0))})
-            entity.set_location((min_x, min_y-850.0-index*320.0))
+            note_entity.set_location((min_x, min_y-850.0-index*320.0))
         else:
-            entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
-            entity.set_placement(Vec2(min_x, min_y-850.0-index*320.0))
-        entity.set_xdata(APPID_SCAFFOLD, tags(marker))
+            note_entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+            note_entity.set_placement(Vec2(min_x, min_y-850.0-index*320.0))
+        note_entity.set_xdata(APPID_SCAFFOLD, tags(marker))
         count += 1
     count += _add_measurement_annotation(msp, start=(min_x, min_y-320), end=(max_x, min_y-320),
         label=f"{width/1000:.2f} m", layer="A-DIMS", xdata=tags("ROOF_DIMENSION", f"width_mm={width:g}"))
@@ -1453,9 +1457,9 @@ def draw_roof_plan_view(
     if roof is None:
         return None
     for plane in roof.planes:
-        properties = plane.get("properties")
-        if isinstance(properties, dict) and "solved_geometry" in properties:
-            validate_frozen_roof_geometry(properties["solved_geometry"], plane.get("vertices", []))
+        source_properties = plane.get("properties")
+        if isinstance(source_properties, dict) and "solved_geometry" in source_properties:
+            validate_frozen_roof_geometry(source_properties["solved_geometry"], plane.get("vertices", []))
     valid_planes = [
         plane for plane in roof.planes if len(plane.get("vertices", [])) >= 3
     ]

@@ -653,6 +653,8 @@ def _compare_sanitary_to_dxf(
                         coordinate_mismatches.append(f"{path}: source missing, got {observed!r}")
                     continue
                 try:
+                    if observed is None:
+                        raise TypeError("Missing delivered coordinate")
                     wanted, actual_value = float(source_value)*1000., float(observed)
                 except (TypeError, ValueError, OverflowError):
                     coordinate_mismatches.append(f"{path}: invalid/missing numeric coordinate")

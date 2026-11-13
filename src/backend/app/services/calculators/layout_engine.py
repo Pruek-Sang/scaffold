@@ -271,16 +271,17 @@ def generate_layout(
     # mirroring. Propagate moved rooms as obstacles to avoid column overlaps.
     ordered_reservations = tuple(sorted(reservations, key=lambda r: (r.y, r.x, r.source_id)))
     occupied = list(ordered_reservations)
-    for room in layout_rooms if ordered_reservations else []:
+    for positioned_room in layout_rooms if ordered_reservations else []:
         while True:
             collisions = [obstacle for obstacle in occupied if (
-                min(room.x + room.width, obstacle.x + obstacle.width) > max(room.x, obstacle.x) + 1e-8
-                and min(room.y + room.length, obstacle.y + obstacle.length) > max(room.y, obstacle.y) + 1e-8
+                min(positioned_room.x + positioned_room.width, obstacle.x + obstacle.width) > max(positioned_room.x, obstacle.x) + 1e-8
+                and min(positioned_room.y + positioned_room.length, obstacle.y + obstacle.length) > max(positioned_room.y, obstacle.y) + 1e-8
             )]
             if not collisions:
                 break
-            room.y = max(obstacle.y + obstacle.length for obstacle in collisions)
-        occupied.append(LayoutReservation(str(room.room_id), room.x, room.y, room.width, room.length))
+            positioned_room.y = max(obstacle.y + obstacle.length for obstacle in collisions)
+        occupied.append(LayoutReservation(str(positioned_room.room_id), positioned_room.x, positioned_room.y,
+                                          positioned_room.width, positioned_room.length))
 
     content_width = max(content_width, max((r.x + r.width for r in ordered_reservations), default=0.0))
     content_length = max(
@@ -316,8 +317,8 @@ def generate_layout(
 
             positions = place_fixed_rooms(layout_rooms, ordered_reservations, hard_bounds_m, variant, WET_ROOM_TYPES,
                 public_access_floor=floor_number if require_public_access else None, protected_layout=protected_layout)
-            for room, (x, y) in zip(layout_rooms, positions, strict=True):
-                room.x, room.y = x, y
+            for resolved_room, (x, y) in zip(layout_rooms, positions, strict=True):
+                resolved_room.x, resolved_room.y = x, y
             content_width = max([r.x+r.width for r in layout_rooms]+[r.x+r.width for r in ordered_reservations], default=0.)
             content_length = max([r.y+r.length for r in layout_rooms]+[r.y+r.length for r in ordered_reservations], default=0.)
     if require_public_access and not public_access_complete():

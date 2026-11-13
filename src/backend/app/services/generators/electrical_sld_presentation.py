@@ -9,7 +9,10 @@ from __future__ import annotations
 import math
 from typing import Any, Sequence
 
-from ezdxf.fonts import fonts
+from ezdxf import bbox
+from ezdxf.tools.text_size import mtext_size
+
+from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font
 
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.electrical_symbol_registry import (
@@ -81,8 +84,7 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
         semantic_type = _data(device)["semantic_type"]
         doc = entity.doc
         style_name = "SCAFFOLD-SLD-SANS"
-        if style_name not in doc.styles:
-            doc.styles.new(style_name, dxfattribs={"font": "Arial.ttf"})
+        apply_cad_font_style(doc, style_name)
         entity.dxf.style = style_name
         entity.dxf.char_height = 2.5 * model_per_paper_mm
         unit = SLD_PAPER_UNITS_MM[semantic_type]
@@ -115,7 +117,7 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
         width = float(entity.dxf.width)
         if width <= 0:
             raise ValueError("SLD caption has no usable width")
-        font = fonts.make_font("Arial.ttf", float(entity.dxf.char_height))
+        font = canonical_cad_font(float(entity.dxf.char_height))
         wrapped: list[str] = []
         paragraphs = entity.text.split("\\P")
         if semantic_type in {"pv_array", "dc_isolator", "inverter", "ac_isolator", "pv_protection", "future_connection"}:
@@ -157,3 +159,19 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
         end = _port(target, _data(target)["semantic_type"], data["to_port"])
         points = [(float(row[0]), float(row[1])) for row in entity.get_points("xy")]
         entity.set_points(_retarget(points, start, end))
+
+    notes = [entity for entity in entities if entity.dxftype() == "MTEXT"
+             and _data(entity).get("sheet_layout") == "E-SLD"
+             and any(tag.code == 1000 and tag.value == "E_SLD_NOTE"
+                     for tag in entity.get_xdata(APPID_SCAFFOLD))]
+    if notes:
+        body = bbox.extents([entity for entity in entities if entity not in notes], fast=True)
+        if not body.has_data:
+            raise ValueError("SLD disclosure band has no measurable drawing body")
+        top = float(body.extmax.y)
+        for note in notes:
+            height = float(mtext_size(note).total_height)
+            if not math.isfinite(height) or height <= 0:
+                raise ValueError("SLD disclosure text has no measurable height")
+            top += 3.0 * model_per_paper_mm + height
+            note.set_location((float(note.dxf.insert.x), top), attachment_point=1)

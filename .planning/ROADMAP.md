@@ -1,5 +1,98 @@
 # Roadmap — SCAFFOLD Thai Residential BIM Platform
 
+## Current Foundation Source Repair - 2026-11-07
+
+Read current packet/FOUNDATION_SOURCE_ALIGNMENT RCA. User-authorized NEW runs
+now use actual isolated support IDs/one soil profile/preliminary sizing and
+unpriced quantities,without editing old/protected source. Genuine RED before
+general source-corner,spatial-reader,snapshot and numeric evidence repairs.
+Current4a4bfd92...surrounding982PASS/native41/cold41/RCP18PASS;actual API ZIP
+357dd363...,printed four1785mmfootings at1:100verified. Scoped not full Goal.
+S101structural detailing remains preliminary;original9source-gap sheets/full
+registered regression/per-instance Ref80/exact-SHA CI/Cloud/live remain OPEN.
+No deploy;Goal ACTIVE;all owned executions terminal. Deferred scopes retained.
+
+## Current Column Source Transport - 2026-11-07
+
+Read current INDEX_AND_METADATA packet/REMAINING_SOURCE_TRANSPORT RCA.
+Actual transport2RED then typed source/schema/map repair;spatial7RED2controls
+before finite/source/whole XYcontainment validation. First10PASS;expanded267/1
+caught introduced empty-column public semantic-hash regression,not a bad test.
+Original assertion retained/new+old2RED before normalization of ONLYempty field.
+Fresh surrounding-fixed269PASS200.98s,0error/skip,Ruff/backend mypy248PASS.
+Actual API ZIP903d5384...has4actual columns/4source entries/0false missing-column
+warnings;original9source-gap sheets unchanged. Source5c782bb2...needs full/current
+native/all-instance Ref80/exact-SHA CI/Cloud/live. Prior1f5full3652/API61/native41
+is historical after C1edits. No source dimensions/engineering/scale/budgets
+changed,legacy absent data not invented. Goal ACTIVE,no push/deploy/uploads.
+
+## Current Complete Local CAD And API - 2026-11-07
+
+Read src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md.
+Actual redundant float-key5RED preceded general integer-edge cache repair;
+original grid/costs/routes/source/scale/ink/default64s/3.8M/100000cache retained.
+Full registered CAD3652PASS/10956events and API61PASS/183events,0FAIL/ERROR/
+SKIP/XFAIL;independent complete/disjoint/JUnit/source/dependency/HEAD audits
+exit0. Same-source whole5-8CADrecovery plus SHA-bound terminal1-4copies;original
+interrupted logs retained. Final1f5aece3...unchanged;full-suite freeze ENDED.
+Current actual API ZIPf1552fb8...nativev2TERMINAL exit0:41pagesA9/E17/P13/S2,
+cold41/RCP18PASS,8AUDIT0/0,12fonts restored exact file/registry;source unchanged.
+Execution/native freezes ENDED after audits. Fresh41gallery/Latest index preserve
+old report bytes/images/comments. Initial detached launcher PATHerror before
+native operations retained,not productRED. Native is not source/Ref80approval.
+Next source/schema RCA:PHASE28I_REMAINING_SOURCE_TRANSPORT_RCA_20261107.md:
+4actual column IDs/floors/provenance lost at export;50mmstorey junction and21
+opening section-depth intents missing. No invented fillers/source values.
+Nine current source-gap scorecards/all-instance Ref80/exact-SHA CI/deploy/
+Cloud/live remain OPEN. Goal ACTIVE,deferred scopes unchanged,no push/deploy.
+Earlier checkpoints below retain their historical source,not current status.
+
+## Current Complete CAD / Native41 / API Still FAIL - 2026-11-07
+
+Authority:src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md.
+Both full registered executions/audits TERMINAL,source d297d2e9...unchanged:
+CAD3647PASS10941events/audit exit0;API60PASS1FAIL183events/audit exit1,
+0error/skip/xfail. Freeze ENDED only after audits and final source checks.
+Endpoint redundant-work RED preceded equivalent ordering repair;both fresh
+same-source whole CAD/proof repetitions now pass. Actual canonical-basic API
+still reaches E201candidate_conflicts/owner41/1020030states/64.000s. No stable
+throughput closure from scoped success;no budget/source/scale relaxation.
+Actual current two-floor API ZIP756b2494...native41/cold41/RCP18PASS,8AUDIT0/0,
+12fonts restored;new41page gallery/current Latest index,older comments retained.
+NEW-run preliminary floor approval preserved with disclosure/void/quantity
+checks;old snapshots unchanged. Nine current source gaps,each-instance Ref80,
+exact-SHA hosted CI/deploy/Cloud/live remain. Goal ACTIVE,deferred scopes
+unchanged,no commit/push/deploy/Actions artifact upload or external reviewers.
+
+## Current Endpoint Work / Full Deadline Still Open - 2026-11-07
+
+Read current E201INDEX_AND_METADATA review packet under src/docs/outputs.
+Full source42e4ae54...TERMINAL CAD3645PASS1FAIL/API60PASS1FAIL,independently
+audited with complete real inventories/events. Former canonical APIfailure
+now passes,but brief-default and second same-source CADrepeat still hit64s.
+New endpoint-work RED1FAIL ->minimal ordering repair ->first1PASS;exact route/
+states/geometry preserved,component timing essentially unchanged. Not stable
+throughput acceptance. Fresh registered endpoint8CAD/4serial API runs under
+scratch/phase28i-e201-endpoint-full-{cad,api}-20261107;source freeze until
+both terminal/audited. Nine source gaps/all-instance Ref80/exact-SHA hosted
+CI/deploy/Cloud/live remain. NEW-run-only disclosed floors approved;no legacy
+reconstruction. Goal ACTIVE,deferred scopes unchanged,no deploy/reviewers.
+
+## Current Final Ink / E201 Work Capture - 2026-11-07
+
+Goal ACTIVE. Read src/docs/outputs/PHASE28I_WET_FINAL_INK_REVIEW_PACKET_20261107.md
+and PHASE28I_E201_ROUTING_THROUGHPUT_RCA_20261027.md latest section.
+Real P702RED ->bounded numerical lane ->32whole-producer PASS/96events,
+independently audited. Exact semantic regression native42/cold42/RCP32PASS,
+8AUDIT0/0,12fonts restored;42unedited separate regression images in vault.
+Original full baselineCAD3613PASS8FAIL/API60PASS1FAIL retained.Fresh registered
+8CAD/4serial API executions/source freeze in progress;new APIgroup1againFAIL.
+Actual E201after-exception45requests now captured;independent hint-subdomain
+counts quantify redundant geometry comparisons.T2-T4repair still OPEN,no
+budget/constraint/scale/source waiver. Retain original source gaps/all-instance
+Ref80/full/exact-SHA CI/deploy/Cloud/live. Deferred scopes unchanged.No deploy.
+Older checkpoints below retain historical scope,not current live process status.
+
 ## Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27
 
 Goal ACTIVE;full original Ref80/exact-scale/value/bathroom B1-B10 retained.

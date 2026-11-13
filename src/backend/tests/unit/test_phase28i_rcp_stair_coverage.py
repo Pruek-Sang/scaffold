@@ -12,12 +12,15 @@ import ezdxf
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_package_contract import build_cad_package_contract, cad_paper_size_mm
-from app.services.generators.cad_truth_gate import expected_sheet_paper_contract, verify_cad_package_truth
+from app.services.generators.cad_truth_gate import (
+    expected_sheet_paper_contract, verify_cad_package_truth, _verify_rcp_linked_overviews,
+)
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
 from app.services.generators.cad_rendered_drafting_gate import _active_viewport, _visible_viewport_entities
 from app.services.generators.cad_truth_gate import _xdata_mapping, _xdata_markers
+from tests.helpers.report_power_export import verify_downloaded_power_sheets, verify_downloaded_rcp_sheets
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_semantic_rcp_stair_source_20261027.zip"
@@ -134,6 +137,15 @@ async def test_actual_semantic_source_generates_complete_truth_checked_cad(tmp_p
     with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
         document = ezdxf.read(io.StringIO(archive.read("E-ELECTRICAL.dxf").decode("utf-8")))
         package = json.loads(archive.read("proofs/cad_package_contract.json"))
+        manifest = json.loads(archive.read("manifest.json"))
+        historical = FIXTURE.with_name("phase28i_rcp_full_floor_canonical_generated_20261028.zip")
+        assert sha256(historical.read_bytes()).hexdigest() == "fe8d8e170f6f116abeacb9006b2a03f9a808671477cc1454f9909f4998c9c8af"
+        with zipfile.ZipFile(historical) as original:
+            for name in ("proofs/calculation_truth_audit.json", "proofs/standards_report.json",
+                         "proofs/drawing_set_model.json", "proofs/drawing_set_source_map.json"):
+                assert archive.read(name) == original.read(name), f"Frozen source changed: {name}"
+        assert {key: manifest[key] for key in ("project_id", "spec_id", "design_run_id", "export_id")} == {
+            key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id", "export_id")}
     electrical = next(row for row in package["files"] if row["discipline"] == "electrical")
     for sheet in electrical["sheets"]:
         if sheet["model_kind"] != "lighting_rcp":
@@ -145,4 +157,14 @@ async def test_actual_semantic_source_generates_complete_truth_checked_cad(tmp_p
         assert not foreign, (sheet["sheet_id"], foreign)
     truth = verify_cad_package_truth(result.content)
     assert truth["verdict"] == "PASS", truth["errors"]
+    checks, errors = [], []
+    _verify_rcp_linked_overviews(document=document, file_name="E-ELECTRICAL.dxf",
+        composition=build_drawing_set_model(source).to_payload()["composition"],
+        contract=electrical, checks=checks, errors=errors)
+    assert checks and all(row["pass"] for row in checks) and not errors, (checks, errors)
+    rcp_rows = verify_downloaded_rcp_sheets(result.content, source)
+    power_rows = verify_downloaded_power_sheets(result.content, source, manifest["export_id"])
+    assert rcp_rows and power_rows
+    assert {row["sheet_id"]: row["critical_failures"] for row in (*rcp_rows, *power_rows)
+            if row["critical_failures"]} == {}, (rcp_rows, power_rows)
     assert before == json.dumps(asdict(source), sort_keys=True, default=str)

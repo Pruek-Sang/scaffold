@@ -2336,6 +2336,9 @@ def test_package_contract_is_discipline_based_and_model_driven() -> None:
         "assumptions-and-gaps.pdf",
         "SCAFFOLD.dws",
         "plot-styles/SCAFFOLD-MONO.ctb",
+        "fonts/cad-font-profile.json",
+        "fonts/Sarabun-Regular.ttf",
+        "fonts/OFL-Sarabun.txt",
     }
 
 
@@ -2486,7 +2489,7 @@ def test_contract_payload_is_deterministic_and_contains_required_lineage() -> No
     second = build_cad_package_contract(_drawing_payload()).to_payload()
 
     assert first == second
-    assert first["schema"] == "scaffold.cad_package_contract/1"
+    assert first["schema"] == "scaffold.cad_package_contract/2"
     assert first["lineage"]["design_run_id"] == "30000000-0000-0000-0000-000000000001"
     assert first["drawing_model_hash"] == "a" * 64
     assert "HVAC" in first["unsupported_capabilities"]
@@ -2579,7 +2582,8 @@ def test_a2_dxf_plot_contract_is_sheet_specific_not_a_whitelist(mutation):
     reopened = ezdxf.read(io.StringIO(stream.getvalue()))
     checks, errors = [], []
     _verify_sheet_contracts(document=reopened, file_name="T-TEST.dxf", discipline="test",
-        contract=contract, sheet_summaries=[], lineage={}, drawing_model_hash="", checks=checks, errors=errors)
+        contract=contract, sheet_summaries=[], lineage={}, drawing_model_hash="", composition={},
+        checks=checks, errors=errors)
     plot_check = next(row for row in checks if row["check"].endswith(":plot_style_contract"))
     assert plot_check["pass"] is (mutation is None), plot_check
 
@@ -2611,7 +2615,7 @@ def test_rendered_drafting_gate_reads_exact_dxf_and_png_sheet_set(
         document=document, file_name="T-TEST.dxf", discipline="test",
         contract=manifest["cad_package_contract"]["discipline_files"][0],
         sheet_summaries=[], lineage={}, drawing_model_hash="",
-        checks=checks, errors=errors,
+        composition={}, checks=checks, errors=errors,
     )
     plot_check = next(row for row in checks if row["check"].endswith(":plot_style_contract"))
     expected_pass = (
@@ -3341,7 +3345,9 @@ def test_rcp_reader_capacity_matches_physical_full_name_reservations(count, requ
 @pytest.mark.parametrize("mutation", [None, "legend", "link", "detail", "symbol", "overview_symbol", "hidden_symbol", "name", "reference", "scale", "crop", "mode"])
 def test_rcp_linked_reader_checks_actual_dxf_detail_ink(mutation) -> None:
     from app.services.generators.cad_truth_gate import _verify_rcp_linked_overviews
-    from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
+    from app.services.generators.cad_package_contract import (
+        CadSheetContract, CadViewportPolicy, annotation_legend_vertical_layout,
+    )
     from app.services.generators.dxf_architectural_views import _add_light_symbol
     from app.services.generators.discipline_dxf_package import (
         _draw_rcp_overview_legend, _reflow_rcp_device_annotations,
@@ -3364,7 +3370,8 @@ def test_rcp_linked_reader_checks_actual_dxf_detail_ink(mutation) -> None:
     vp = layout.add_viewport(center=(210, 190), size=(300, 160), view_center_point=(2000, 2500), view_height=8000)
     sheet = CadSheetContract("E-101", "E-101", "RCP", "lighting_rcp", 1, (), "derived_preliminary", "1:50",
         rcp_annotation_mode="linked_overview", rcp_detail_sheet_ids=("E-101-R01",),
-        viewport_policy=CadViewportPolicy(bottom_annotation_band_height_mm=42, bottom_legend_reserved_height_mm=10))
+        viewport_policy=CadViewportPolicy(bottom_annotation_band_height_mm=32+annotation_legend_vertical_layout(2)[1],
+            bottom_legend_reserved_height_mm=annotation_legend_vertical_layout(2)[1]))
     _draw_rcp_overview_legend(layout, sheet, vp)
     detail_layout = document.layouts.new("E-101-R01")
     detail_layout.add_viewport(center=(210, 190), size=(300, 160), view_center_point=(2000, 2500), view_height=8000)
@@ -3691,7 +3698,7 @@ def test_rcp_crop_requires_actual_room_source_in_truth_and_rendered_readers(twis
     checks, errors = [], []
     _verify_sheet_contracts(document=reopened, file_name="T-TEST.dxf", discipline="electrical",
         contract=manifest["cad_package_contract"]["discipline_files"][0], sheet_summaries=[], lineage={},
-        drawing_model_hash="", checks=checks, errors=errors)
+        drawing_model_hash="", composition={}, checks=checks, errors=errors)
     check, = [row for row in checks if row["check"].endswith(":source_proven_detail_crop")]
     assert check["pass"] == (mutation is None), check
     actual_view = next(row for row in reopened.layout("T-001").query("VIEWPORT") if row.dxf.id > 1)

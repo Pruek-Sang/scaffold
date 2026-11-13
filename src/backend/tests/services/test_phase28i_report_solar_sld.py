@@ -13,6 +13,18 @@ from tests.helpers.report_sld_pdf import render_actual_sld
 from tests.helpers.report_solar_sld import solar_source_controls, solar_warning_visibility, solar_warnings
 
 
+def _remove_warning_ink(document, solar) -> None:
+    """Prepare a negative COPY; product output now legitimately has warnings."""
+    warnings = solar_warnings(solar)
+    for page in document:
+        for row in warnings:
+            for rectangle in page.search_for(row["message"]):
+                page.add_redact_annot(rectangle, fill=(1, 1, 1))
+        page.apply_redactions()
+    assert all(not row["present_in_page_text"]
+               for row in solar_warning_visibility(document, solar))
+
+
 @pytest.mark.parametrize("intent", ["none", "ready", "installed"])
 @pytest.mark.parametrize("audit", ["source_intent_quantities", "warning_disclosure"])
 async def test_actual_solar_sld_source_and_limitations(tmp_path: Path, intent: str, audit: str):
@@ -34,7 +46,8 @@ async def test_solar_warning_reader_does_not_accept_pdf_metadata_instead_of_visi
     source = await recompute_panel_input(3, solar_intent="ready")
     document, _topology = await render_actual_sld(source, tmp_path)
     with document, pymupdf.open(stream=document.tobytes(), filetype="pdf") as altered:
-        before = solar_warning_visibility(document, source.calc_results["solar"])
+        _remove_warning_ink(altered, source.calc_results["solar"])
+        before = solar_warning_visibility(altered, source.calc_results["solar"])
         altered.set_metadata({**altered.metadata, "subject": " ".join(row["message"] for row in solar_warnings(source.calc_results["solar"]))})
         assert solar_warning_visibility(altered, source.calc_results["solar"]) == before
 
@@ -57,6 +70,7 @@ async def test_solar_warning_reader_visible_small_and_white_controls(tmp_path: P
     source = await recompute_panel_input(3, solar_intent="ready")
     document, _topology = await render_actual_sld(source, tmp_path)
     with document, pymupdf.open(stream=document.tobytes(), filetype="pdf") as altered:
+        _remove_warning_ink(altered, source.calc_results["solar"])
         actual_font = next(path for path in THAI_FONT_CANDIDATES if path.is_file())
         page = altered.new_page(width=document[0].rect.width, height=document[0].rect.height)
         page.insert_font(fontname="SolarReaderControl", fontfile=str(actual_font))
