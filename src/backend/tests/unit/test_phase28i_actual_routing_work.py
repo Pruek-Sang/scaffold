@@ -246,6 +246,43 @@ def _independent_conflict(left, right, crossings, tolerance):
     return False
 
 
+def _historical_sld_with_measured_disclosure_band(body):
+    from ezdxf import bbox
+    from ezdxf.tools.text_size import mtext_size
+    from app.services.generators.cad_font_profile import canonical_cad_font
+
+    canonical_cad_font(1.)
+    document = ezdxf.read(io.StringIO(body.decode("utf-8-sig")))
+    def data(entity):
+        return dict(str(tag.value).split("=", 1) for tag in entity.get_xdata("SCAFFOLD")
+                    if tag.code == 1000 and "=" in str(tag.value)) if entity.has_xdata("SCAFFOLD") else {}
+    entities = [entity for entity in document.modelspace() if data(entity).get("cad_sheet_id") == "E-601"]
+    note, = [entity for entity in entities if entity.dxftype() == "MTEXT"
+             and any(tag.value == "E_SLD_NOTE" for tag in entity.get_xdata("SCAFFOLD"))]
+    viewport, = [entity for entity in document.layout("E-601").query("VIEWPORT") if entity.dxf.id > 1]
+    scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+    assert scale > 0 and note.dxf.attachment_point == 1
+    drawing = bbox.extents([entity for entity in entities if entity is not note], fast=True)
+    target_y = float(drawing.extmax.y) + 3.0 * scale + float(mtext_size(note).total_height)
+    note.set_location((float(note.dxf.insert.x), target_y), attachment_point=1)
+    fitted = bbox.extents(entities, fast=True)
+    center_y = (float(fitted.extmin.y) + float(fitted.extmax.y)) / 2
+    replacements = {note.dxf.handle: (20, target_y), viewport.dxf.handle: (22, center_y)}
+    changed = set()
+    result = []
+    # Only the approved header Y and its recentered viewport Y may differ.
+    for group in _content_with_unordered_class_metadata(body):
+        handle = next((value for code, value in group if code == 5), None)
+        replacement = replacements.get(handle)
+        if replacement is not None:
+            changed.add(handle)
+            group = tuple((code, str(replacement[1]) if code == replacement[0] else value)
+                          for code, value in group)
+        result.append(group)
+    assert changed == set(replacements)
+    return tuple(result)
+
+
 @pytest.mark.parametrize("crossings", (False, True))
 @pytest.mark.parametrize("tolerance", (.01, .5))
 @pytest.mark.parametrize("transform", ("original", "reverse", "quarter_turn"))
@@ -281,7 +318,7 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
         assert build_drawing_set_model(source).to_payload() == json.loads(previous.read(model_path))
         before_truth = verify_cad_package_truth(members["before-package.zip"])
         historical_failures = assert_archived_foundation_defects(members["before-package.zip"], before_truth)
-        assert {r["check"] for r in before_truth["checks"] if not r["pass"]} == historical_failures
+        assert {r["check"] for r in before_truth["checks"] if not r["pass"]} == historical_failures, before_truth["errors"]
         assert len(before_truth["errors"]) == len(historical_failures) == 8
         result = await DXFGenerator().generate(source)
         assert asdict(source) == original
@@ -297,6 +334,8 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
                 expected_content = _content_with_unordered_class_metadata(previous.read(name))
                 if name == "S-STRUCTURAL-PRELIM.dxf":
                     expected_content = _corrected_historical_foundation_content(previous.read(name), source)
+                elif name == "E-ELECTRICAL.dxf":
+                    expected_content = _historical_sld_with_measured_disclosure_band(previous.read(name))
                 assert _content_with_unordered_class_metadata(current.read(name)) == expected_content, name
                 assert _class_keys(current.read(name)) == sorted(_class_keys(current.read(name)))
             for name in (model_path, "proofs/calculation_truth_audit.json", "proofs/standards_report.json"):

@@ -6,6 +6,22 @@ Goal ACTIVE. Artesia self-review,no external reviewers or subagents.
 
 ## Current Full Execution - 2026-11-13
 
+CURRENT HOSTED RESULTS:0b52877canary43435103549TERMINAL CAD3728PASS16FAIL;
+API68executedPASS calls but independent APIaggregate FAILS dependency mismatch
+between shard pools. Required43435251446FAIL:typing2errors and serial unit/
+semantic timeouts;integration incorrectly skipped298files(string threshold).
+No deploy. Source freezes ENDED after terminal receipts/audit failures.
+Bounded repair318PASS248.26s;same-CI SQLAlchemy2.1.8/mypy2.4.1now249PASS,
+Ruff/actionlintPASS. Reuse complete8way observer/auditor for whole unit/semantic,
+retain all selectors and actual dependency comparison;pin installer/record
+inventories,include2missing real DWS readers,numerical-only1e-9mm roof tolerance,
+update actual requirements reader. Linux old-facade exception UNPROVEN;new
+diagnostic includes full truth errors,does not accept the extra negative.
+SLD same-run actual local API2PASS234.73s;fresh1P/3Pnative41/cold41/RCP18EACH
+PASS,8AUDIT0/0and12font releases each. Vault41images replaced IN PLACE using
+actual1PZIPf209f7de...,original gallery body/comment hash unchanged. These images
+bind0b52877,not a future followup commit or Cloud application deployment.
+
 Final candidate checkpoint:48PASS55.63s for SLD/Solar/browser-contract/CI
 coverage and mypy249PASS after genuine native E601header-overlap RCA.
 Final paper-font adapter now measures disclosure height and body bounds;

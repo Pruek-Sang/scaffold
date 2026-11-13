@@ -171,7 +171,10 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
             WallSegment.design_run_id.is_(None)).order_by(Opening.id))).all() if protected_ids else []
     for opening, wall in incoming_rows:
         host = by_id.get(opening.room_id)
-        target = by_id.get(opening.connects_to_room_id)
+        destination_id = opening.connects_to_room_id
+        if destination_id is None:
+            raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture has no destination")
+        target = by_id.get(destination_id)
         if (opening.opening_type != "door" or host is None or target is None or host[1] != target[1]
                 or wall.project_id != project_id or wall.room_id != opening.room_id
                 or wall.floor_id != opening.floor_id or host[0].floor_id != opening.floor_id):
@@ -202,7 +205,7 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture misses destination boundary")
         internal.append((program_room_id(host[1], host[0].room_code), axis, side,
                          float(local_coordinate), float(local_start), float(local_end)))
-        incoming.append(ProtectedIncomingAperture(opening.id, opening.room_id, opening.connects_to_room_id,
+        incoming.append(ProtectedIncomingAperture(opening.id, opening.room_id, destination_id,
             wall.id, order, coordinate, start, end))
     return ProtectedProgramSource(candidate, ProtectedLayoutConstraints(fixed, tuple(internal), tuple(exterior), frozenset(entries)),
         frozenset(protected_ids), profile, tuple(incoming))

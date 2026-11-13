@@ -2,6 +2,17 @@
 
 ## Current Full Regression Verification - 2026-11-13
 
+- [x] Push0b52877and run actual hosted8CAD/4API:3728PASS16FAIL/68APIpassed
+  calls;independent dependency aggregation correctly FAILS. Required CI also
+  FAILs,not deploy. Diagnose all16outcomes and preserve actual logs/receipts.
+- [x] Followup RCA/3genuine CI-routing RED ->318boundedPASS;CI-ORMmypy249,
+  Ruff/actionlintPASS. Keep exact inventory and use8way whole unit/semantic,
+  not timeout suppression;include2missing DWS readers,actual requirements and
+  1e-9model-mm-only arithmetic equality. Original engineering rules unchanged.
+- [x] Actual0b1P/3PAPI/native41/cold41/RCP18each;vault41updated IN PLACE.
+- [ ] Resolve Linux archived-facade exception and hosted dependency difference;
+  fresh full exact-SHA Required/CAD/Cloud/UI proof. No accepted extra negative.
+
 - [x] Actual native E601header overlap RCA and genuine multiscale RED before
   measured final-font disclosure band repair;bounded final48PASS55.63s,
   mypy249PASS. Preserve prior negative,do not call new native PASS yet.

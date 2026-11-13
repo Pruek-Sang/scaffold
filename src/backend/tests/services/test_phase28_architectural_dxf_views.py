@@ -541,7 +541,8 @@ def test_frozen_roof_notes_wrap_without_shrinking_or_losing_source(scale):
         assert box.size.x / solution.scale <= 280.01
         assert box.extmax.y < min(point[1] for point in solved["boundary_mm"])
     for first, second in zip(boxes, boxes[1:]):
-        assert first.extmin.y - second.extmax.y >= solution.scale
+        gap = first.extmin.y - second.extmax.y
+        assert gap >= solution.scale or math.isclose(gap, solution.scale, rel_tol=0, abs_tol=1e-9)
 
 
 @pytest.mark.parametrize("family", ["gable_roof", "hip_roof", "mono_pitch"])

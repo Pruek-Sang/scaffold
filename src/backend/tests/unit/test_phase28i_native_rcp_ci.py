@@ -7,6 +7,7 @@ import io
 import json
 import os
 import runpy
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -209,7 +210,14 @@ def test_native_ci_both_reader_environments_install_actual_arc_dependencies():
     steps = [step for job in workflow['jobs'].values() for step in job.get('steps', []) if step.get('name') in wanted]
     assert len(steps) == len(wanted) == 2
     for step in steps:
-        assert 'shapely==2.1.2' in step['run'] and 'networkx==3.6.1' in step['run'], step['name']
+        command = shlex.split(step['run'])
+        pins = set(command)
+        if '-r' in command:
+            requirement = command[command.index('-r') + 1]
+            path = (ROOT / requirement).resolve()
+            assert path.is_relative_to(ROOT)
+            pins.update(line.split('#', 1)[0].strip() for line in path.read_text(encoding='utf-8').splitlines())
+        assert {'shapely==2.1.2', 'networkx==3.6.1'} <= pins, step['name']
 
 
 @pytest.fixture(scope='module')

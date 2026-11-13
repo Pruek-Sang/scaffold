@@ -3,12 +3,53 @@ from __future__ import annotations
 
 from pathlib import Path
 import shlex
+import runpy
 
 import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[4]
+
+
+@pytest.mark.golden_fast
+def test_required_integration_compares_numeric_file_count_and_runs_manual_acceptance() -> None:
+    job = yaml.safe_load((ROOT / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))["jobs"]["integration"]
+    expression = " ".join(job["if"].split())
+    assert "fromJSON(needs.detect.outputs.file_count || '0') >= 5" in expression, "CI_NUMERIC_FILE_THRESHOLD_REQUIRED_298_IS_NOT_LESS_THAN_5"
+    assert "github.event_name == 'workflow_dispatch'" in expression, "CI_MANUAL_ACCEPTANCE_MUST_EXECUTE_INTEGRATION"
+    assert "needs.detect.outputs.risk_paths == 'true'" in expression
+    assert not job.get("continue-on-error", False)
+
+
+@pytest.mark.golden_fast
+@pytest.mark.parametrize("job_name,suite", [("test-backend", "unit"), ("document-semantic-gate", "semantic")])
+def test_required_whole_python_suites_are_complete_audited_partitions(job_name: str, suite: str) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"][job_name]
+    strategy = job.get("strategy", {})
+    assert strategy.get("matrix", {}).get("group") == list(range(1, 9)), ("CI_SERIAL_WHOLE_SUITE_TIMEOUT", job_name)
+    assert strategy.get("fail-fast") is False
+    commands = [step["run"] for step in job["steps"] if "run" in step]
+    assert any("scratch/ci/cad_shards.py run" in command and f"--suite {suite}" in command for command in commands)
+    runner = runpy.run_path(str(ROOT / "scratch/ci/cad_shards.py"))
+    assert runner["GROUPS"].get(suite) == 8
+    configured = runner["SUITES"].get(suite, ())
+    if suite == "unit":
+        assert configured == ("src/backend/tests/unit/",)
+    else:
+        assert {
+            "src/backend/tests/generators", "src/backend/tests/semantic",
+            "src/backend/tests/services/test_phase27_electrical_models.py",
+            "src/backend/tests/services/test_sanitary_annotation_layout.py",
+            "src/backend/tests/services/test_phase28i_cad_truth_contracts.py",
+            "src/backend/tests/unit/test_electrical_placement_model.py",
+        } <= set(configured)
+    aggregate = workflow["jobs"].get("python-suite-audit", {})
+    assert job_name in aggregate.get("needs", [])
+    assert aggregate.get("if") == "${{ always() && (needs.test-backend.result != 'skipped' || needs.document-semantic-gate.result != 'skipped') }}"
+    assert not aggregate.get("continue-on-error", False)
+    assert "python-suite-audit" in workflow["jobs"]["ci-pass"]["needs"]
 
 
 @pytest.mark.golden_fast

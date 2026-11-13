@@ -2,6 +2,63 @@
 
 ## Current Root-Cause Repair - 2026-11-13
 
+### Actual Hosted Candidate 0b52877 - RCA Before Followup
+
+Followup bounded outcome318PASS248.26s after3genuine routing-gate RED1.46s.
+Includes complete golden/protocol/DWS controls,roof precision and exact old
+CAD/source replay/fresh byte repeat plus real PostgreSQL incoming protected
+aperture tests. Same-CI-ORM mypy249PASS. Initial routing test setup omitted DB:
+3setupERROR retained separately,NOT counted as RED;explicit real DB retry
+proved3assertion FAIL before workflow repair. Actionlint/RuffPASS.
+Eight bounded unit/semantic partitions reuse the existing observer/auditor,
+original selector inventory retained;manual integration always runs,numeric
+count usesfromJSON. Auditor stays required on either participating job failure,
+but unrelated frontend-only scopes do not gain a fake missing-receipt failure.
+Two DWS readers now staged as actual code,not generated/stub replacements.
+Archived header expectation changes only two measured Yfields,not E601omission.
+Still need fresh Linux diagnostics/full exact-SHA CI/deploy/Cloud/UI.
+
+All owned0b52877executions/audits are now TERMINAL;source freeze ENDED.
+Canary43435103549:actual API68PASS;CAD3728PASS16FAIL/3744executed.
+All8CAD/4APIreceipts retained in scratch/phase28i-release-hosted-receipts;
+no current hosted PASS. Required43435251446FAIL,deploy never dispatched.
+Real local same-run SLD1P/3P2PASS234.73s;native41/cold41/RCP18eachPASS,
+8AUDIT0/0and12font releases PER phase. Vault41images replaced IN PLACE at
+ZIPf209f7de...,body/comment SHA unchanged. These are0b52877local API proof,
+not deployed browser evidence.
+
+|Root|Actual RED / owner / bounded repair|
+|---|---|
+|13DWS failures|Two real scratch/inspect_canonical_dws_{readback,usage}.py readers existed locally and in SOURCE_PATHS but were absent from Git. Include exact inspected readers,never substitute/suppress tests.|
+|Native dependency guard1FAIL|test_phase28i_native_rcp_ci expects inline pinned packages although final gate now installs the actual backend requirements containing both exact pins. Parse the invoked requirements and retain exact version assertions.|
+|Roof spacing1FAIL|Actual50mmrequired gap is49.99999999999977mm after float subtraction. Keep1paper-mm rule;permit ONLY absolute1e-9model-mm numerical equality,not physical clearance reduction.|
+|Archived facade1FAIL|Actual old before-package has extra elevation_opening_projection:source on Linux,not in cold local. Root still UNPROVEN. Add full truth errors to assertion diagnostics;do not accept/add this failure to historical expectations.|
+|Typing2errors|Mypy2.4.1alone on local ORM passes249;isolated SQLAlchemy2.1.8matching CI reproduces both OptionalUUIDerrors174/205. SQL IN filtering does not narrow Python nullable destination. Explicitly reject null before lookup/immutable aperture construction;no cast/ignore.|
+|Integration gate skipped|Actual detect log hasfile_count=298/risk=false but job skipped. String threshold compared'298'>='5';use numeric fromJSON and run manual acceptance explicitly. Official GitHub expression contract confirms typed conversion.|
+|Required test timeouts|unit cancelled at10minutes/23percent;semantic cancelled at15minutes. Keep original target inventories,split existing full suites into8bounded jobs using same observed phase/inventory auditor;require complete/disjoint aggregate,not partial green or higher engine budgets.|
+
+Raw complete traces:scratch/phase28i-release-hosted-cad{1,2,3,6,7,8}.log,
+phase28i-release-required-{lint,detect,backend}.log and hosted JUnit receipts.
+Followup:RED guards before CI/orchestration changes,then bounded real tests/
+same-ORM typing,actual hosted rerun. CADphysics/source/values remain fixed.
+
+Independent hosted API aggregate correctly REFUSES the68passed calls because
+dependency fingerprints differ between shard pools(9e2f44a8/4c6c949a),although
+all runtime installed-package lines match. Pool1/2logs showpip26.2.2while the
+other pool has no upgrade notice. Preserve strict hash comparison;pin the
+installer across isolated jobs and retain exact dependency inventories in new
+receipts so remaining differences are diagnosable. API68is therefore executed
+PASS calls,NOT a successful cross-shard dependency audit.
+
+New isolated local source replay1FAIL122.17s reaches the unchanged-CAD check:
+actual full electrical raw-tag diff has EXACTLY two changed entities/fields:
+E601MTEXT headerYand E601viewport centerY. These implement the approved
+measured disclosure band;all other electrical/raw source values are identical.
+Adapt only the historical expected header/center via independent paper-band
+measurement,never omit E601 or loosen its source/port/table assertions. Keep
+fresh repeat byte equality. Linux archived-facade exception still UNPROVEN;
+full error strings now included without accepting the extra failure.
+
 ### Added User Contract: CAD And Web SLD Content Parity
 
 Final bounded verification after measured header-band and real Node-consumer

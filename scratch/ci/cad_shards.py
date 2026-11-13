@@ -22,6 +22,32 @@ SMOKE = tuple(UNIT + name for name in (
     "test_phase28i_wet_dimension_crop.py", "test_phase28i_wet_crop_metadata.py",
     "test_phase28i_lineage_north_fit.py"))
 SUITES = {
+    "unit": ("src/backend/tests/unit/",),
+    "semantic": (
+        "src/backend/tests/generators", "src/backend/tests/semantic",
+        "src/backend/tests/services/test_phase27_electrical_models.py",
+        "src/backend/tests/services/test_sanitary_annotation_layout.py",
+        "src/backend/tests/services/test_phase28i_cad_truth_contracts.py",
+        "src/backend/tests/unit/test_electrical_placement_model.py",
+        *("src/backend/tests/services/test_phase28_mep_dxf_mapper.py::" + name for name in (
+            "test_power_room_dimension_keeps_native_device_source_clear",
+            "test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry",
+            "test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings",
+            "test_power_paper_leader_clears_actual_round_device_corner",
+            "test_power_horizontal_landing_reaches_a_real_wide_name_glyph",
+            "test_dense_power_horizontal_landings_clear_neighboring_measured_glyphs",
+            "test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit",
+            "test_viewport_fit_reserves_actual_a3_information_band",
+            "test_sanitary_overview_reserves_real_title_and_warning_ink_before_scale",
+            "test_power_footer_legend_uses_reserved_band_not_information_height",
+            "test_dedicated_pump_projection_consumes_calculated_quantity_once",
+            "test_dedicated_pump_projection_rejects_snapshot_quantity_mismatch",
+            "test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance",
+            "test_dedicated_pump_quantity_rejects_invalid_calculation_count",
+            "test_repeated_projection_reference_preserves_external_source_without_nesting",
+            "test_sanitary_projection_preserves_unrelated_architectural_furniture",
+        )),
+    ),
     "cad": (
         "src/backend/tests/services/test_sanitary_annotation_layout.py",
         "src/backend/tests/services/test_phase28i_power_static_feedback.py",
@@ -142,7 +168,7 @@ SUITES = {
             "src/backend/tests/semantic/test_phase28i_rcp_export_coverage.py",),
     "smoke": SMOKE,
 }
-GROUPS = {"cad": 8, "api": 4, "smoke": 8}
+GROUPS = {"cad": 8, "api": 4, "smoke": 8, "unit": 8, "semantic": 8}
 SOURCE_PATHS = (
     "src/backend", "src/ai", "src/shared", "src/database", "src/frontend",
     "src/deploy", "Docker", ".github", ".gitattributes", "AGENTS.md", "pyproject.toml",
@@ -291,10 +317,13 @@ def run(args: argparse.Namespace) -> int:
                "--junitxml", str(output.with_suffix(".xml")),
                "--basetemp", str(output.parent / f"{args.suite}-{args.group}-temp"),
                *SUITES[args.suite]]
+    if args.coverage:
+        command.extend(["--cov=app", f"--cov-report=xml:coverage/backend-unit-{args.group}.xml", "--cov-report=term"])
     if args.collect_only:
         command.append("--collect-only")
-    dependencies = digest(sorted((dist.metadata["Name"].lower(), dist.version)
-                                 for dist in distributions() if dist.metadata["Name"]))
+    dependency_inventory = sorted((dist.metadata["Name"].lower(), dist.version)
+                                  for dist in distributions() if dist.metadata["Name"])
+    dependencies = digest(dependency_inventory)
     code = int(pytest.main(command, plugins=[observer]))
     source_after, clean_after = source_state()
     record = {
@@ -304,6 +333,7 @@ def run(args: argparse.Namespace) -> int:
         "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
         "mode": "local" if args.local else "ci", "source_before": source_before,
         "source_after": source_after, "dependencies": dependencies,
+        "dependency_inventory": dependency_inventory,
         "clean_before": clean_before, "clean_after": clean_after,
         "inventory": observer.inventory, "assigned": observer.assigned,
         "events": observer.events, "collection_errors": observer.collection_errors,
@@ -325,17 +355,21 @@ def main() -> int:
     execute.add_argument("--output", type=Path, required=True)
     execute.add_argument("--local", action="store_true")
     execute.add_argument("--collect-only", action="store_true")
+    execute.add_argument("--coverage", action="store_true")
     aggregate = sub.add_parser("audit")
     aggregate.add_argument("--directory", type=Path, required=True)
     aggregate.add_argument("--output", type=Path, required=True)
     aggregate.add_argument("--local-smoke", action="store_true")
+    aggregate.add_argument("--suites", nargs="+", choices=SUITES)
     args = parser.parse_args()
     if args.command == "run":
         return run(args)
     records = [json.loads(path.read_text(encoding="utf-8"))
                for path in sorted(args.directory.rglob("*.json"))]
     mode = "local" if args.local_smoke else "ci"
-    suites = ("smoke",) if args.local_smoke else ("cad", "api")
+    require(not args.local_smoke or args.suites is None, "SMOKE_SUITE_OVERRIDE_FORBIDDEN")
+    suites = ("smoke",) if args.local_smoke else tuple(args.suites or ("cad", "api"))
+    require(len(suites) == len(set(suites)) and (args.local_smoke or "smoke" not in suites), "INVALID_AUDIT_SUITES")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require(args.local_smoke or revision == os.environ.get("GITHUB_SHA"), "AUDIT_SHA_MISMATCH")
     require(all(isinstance(row, dict) and row.get("suite") in suites for row in records),

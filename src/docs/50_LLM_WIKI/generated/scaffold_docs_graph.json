@@ -3682,7 +3682,7 @@
         "Current Scoped Outcomes",
         "Next Required Gates"
       ],
-      "bytes": 34731,
+      "bytes": 35884,
       "extension": ".md"
     },
     {
@@ -7531,6 +7531,7 @@
       "headings": [
         "Phase28I - Actual SLD PDF Source, Text And Bus-Port RED",
         "Current Root-Cause Repair - 2026-11-13",
+        "Actual Hosted Candidate 0b52877 - RCA Before Followup",
         "Added User Contract: CAD And Web SLD Content Parity",
         "Task Identity",
         "Authority References And Context Receipt",
@@ -7542,7 +7543,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 18291,
+      "bytes": 23098,
       "extension": ".md"
     },
     {

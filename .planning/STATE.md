@@ -2,6 +2,15 @@
 
 ## Current Full Execution - 2026-11-13
 
+CURRENT0b52877hosted43435103549TERMINAL:CAD3728PASS16FAIL/API68passed calls,
+but dependency aggregation FAIL(not whole PASS). Required43435251446FAIL:
+2typeerrors,unit10m/semantic15mtimeouts,integration skipped298file count.
+Followup genuine3routingRED ->318boundedPASS248.26s,sameCI-ORMmypy249PASS,
+Ruff/actionlintPASS. Eight-way whole unit/semantic with strict inventory/event
+audits,real missing DWS readers included;remaining Linux archived-facade root
+UNPROVEN. New full/exact-SHA CI/Cloud still required. Native actual0b1P/3P41/
+cold41/RCP18eachPASS;41vaultimages updated in place,comments preserved.
+
 Final bounded candidate:SLD/Solar/header-band/browser-contract/CI48PASS55.63s;
 mypy249PASS. Actual native E601header overlap retained as genuine negative,
 measured final-font band repaired;new native/hosted execution OPEN. Real Node
