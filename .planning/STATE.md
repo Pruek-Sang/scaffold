@@ -1,16 +1,17 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
-## Current Checkpoint - 2026-11-16
+## Current Checkpoint - 2026-11-17
 
-CURRENT CI01:configuration2RED then whole CI104PASS;entire integration tree
-registered in8parallel groups with required fail-closed phase/identity/source
-receipt audit. Local138nodes exactly/disjointly assigned18/18/17/17/17/17/17/17,
-ZERO execution events,not integration PASS. Whole frontend167PASS/static/build/
-final formatPASS;67source/type/runtimeASTs unchanged by trivia formatting.
-Ruff/Mypy254/Actionlint3workflowsPASS. Coherent branch candidate pending normal
-commit/push to existing PR115;current remote edde6a48...is older. No CD/main
-merge authorized by diagnostic push. Original BatchB2FAIL/source/Ref80/full/
-native/exact-SHA Cloud/live remain OPEN;read integrity RCA CI01 for receipts.
+CURRENT RT01:2actual work REDs before fixed-ink-first pruning/bounded2048entry
+immutable interval cache. Whole10modules588PASS715.49s,cold original replay1
+PASS257.61s(overlap),real PG/API4PASS530.18s,cold22DXFs0audit/fix/all source
+rooms/walls/openings/devices exact/owned0. Complete5DXFs+3numeric/model proofs
+fresh BYTErepeat;not wholeZIP/native/Cloud. Same319hint hash,no scale/value/
+source/64s/3800000state changes. Ruff5/Mypy254/ActionlintPASS;1317unchanged
+then freeze ENDED. OriginalBatchB2FAIL21.34s/fresh25row qualityFAIL remain.
+CI02+RT01 normal branch commit/push pending on PR115;old36ff87ee hosted CI/
+CAD FAIL is not this source. All22integration/source/Ref80/full/native/exact-
+SHA Cloud/live remain OPEN. No main merge/CD/native/gallery;Goal ACTIVE.
 
 NEWEST BB02B:explicit roof drainage layout+sourceID now survives JSON/DB PDF
 adapters and same-source A7/CAD delivery. Shared validator rejects conflicting

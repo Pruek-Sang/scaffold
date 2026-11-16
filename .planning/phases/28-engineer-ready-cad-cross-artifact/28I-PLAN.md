@@ -2,16 +2,33 @@
 
 ## Authorized PDF/A Addition - 2026-11-14
 
-CI01 diagnostic execution2026-11-16:whole integration inventory must run in8
-groups with independent DB services/dynamic ports and required complete-phase/
-identity/source receipt audit. Keep all138current nodes;collection18/18/17/17/
-17/17/17/17 proves exact disjoint assignment,not execution. Config2RED before
-repair;whole current CI104PASS. Whole frontend167PASS/static/build/format,
-67ASTs unchanged by trivia formatting;Ruff/Mypy254/ActionlintPASS. Assemble all
-required changed source/readers/ICC license/validator/action/CI/docs into the
-existing codex branch,not scratch histories. Normal PR115push for diagnostic
-CI only,no main merge or CD. Actual hosted run/SHA/runner/terminal audit still
-required;BatchB2FAIL/source/Ref80/full/native/exact-SHA Cloud/live gates unchanged.
+RT01 execution2026-11-17:retain original64s/3800000state/source/scale/clearance
+contracts. Actual hint predicate/duplicate interval work2RED before pure exact
+pruning+bounded2048entry immutable interval cache. Same319hint output hash;
+whole10modules588PASS715.49s,cold original replay1PASS(overlap),real PG/API4
+PASS530.18s,independent cold22DXFs0audit/fix/all room/wall/opening/device fields
+exact/owned projects0. Raw5DXFs+3proofs fresh BYTErepeat,not wholeZIP or native.
+Ruff5/Mypy254/ActionlintPASS;1317unchanged then freeze ENDED before checkpoints.
+OriginalBatchB2FAIL21.34s/refreshed matrixFAIL remain. Push coherent CI02+RT01
+candidate on existing branch for actual full hosted diagnostics,no CD/main.
+All22integration/BB01-03/source/Ref80/full/native/exact-SHA Cloud/live and PDF-A
+scope unchanged. Previous interruption from stale pause handling is INCOMPLETE,
+not engineeringRED/PASS;entire cold retry above completed after active resume.
+
+CI02 diagnostic2026-11-17:keep whole8group integration and complete receipt
+audit;normal PR115branch push36ff87ee produced actual CI43900405927/CAD
+43900454449FAIL,CD skipped. API72PASS exact branch;other full lanes remain
+FAIL (unit12routing setupERROR,semantic/CAD shared legacy capture helper
+failures plus BatchB2). Integration8logs116PASS22FAIL and missing receipts:
+fix root-relative workflow output,not runner semantics. Legacy RoofPlane
+helper must retain ALL original fields plus ONLY absent optional-null ID/
+layout keys;fixture unchanged,explicit layouts retained. After2RED1PASS,
+whole6affected modules262PASS916.27s;actual workflow-style collect writes
+correct JSON/XML,138collected17assigned0events,NOT integration PASS. Freeze
+1317unchanged then ENDED;Actionlint/RuffPASS. CI02 local only;next close real
+64s routing and all22integration roots mapped in integrity RCA,then current
+full/native/exact-SHA CI/deploy/Cloud/live. Ref80/source/scale/value/anti-cheat/
+PDF-A and all original scope unchanged. No new gallery or production redesign.
 
 NEWEST BB02B scoped shared-consumer closure2026-11-16:preserve explicit roof
 layout/sourceID through JSON/DB PDF adapters;A7 plots same actual mm gutter/

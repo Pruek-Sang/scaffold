@@ -150,7 +150,7 @@
         "Continuation And Review",
         "Second Brain And Local Retrieval"
       ],
-      "bytes": 13811,
+      "bytes": 14515,
       "extension": ".md"
     },
     {
@@ -3589,6 +3589,8 @@
       "headings": [
         "Phase28I - Document Integrity And Historical Test Promotion",
         "Current Execution",
+        "RT01 Actual Hint Predicate And Interval Work RCA - 2026-11-17",
+        "CI02 Terminal Hosted RCA And Dependency Repair - 2026-11-17",
         "CI01 Coherent Candidate And Complete Hosted Integration - 2026-11-16",
         "BB02B Shared Roof Drainage Delivery RCA - 2026-11-16",
         "C2 Source Decision And Whole-Unit Followup - 2026-11-16",
@@ -3614,11 +3616,9 @@
         "BatchB Independent Source Inventory - 2026-11-16",
         "FR05 End-To-End Wet Frame Handoff RED - 2026-11-16",
         "Current Full-Run Replay Difference - 2026-11-15",
-        "Execution History And Remaining Work",
-        "Genuine Final-Crop Context RED - 2026-11-15",
-        "Authority And Scope"
+        "Execution History And Remaining Work"
       ],
-      "bytes": 141306,
+      "bytes": 153489,
       "extension": ".md"
     },
     {
@@ -3709,7 +3709,7 @@
       "group": "outputs",
       "headings": [
         "E201 Indexed Ink And Class Metadata Review Packet",
-        "Current Checkpoint - 2026-11-16",
+        "Current Checkpoint - 2026-11-17",
         "Earlier LC And Engineer ZIP Checkpoint",
         "Earlier Checkpoint (Not Current Acceptance)",
         "Historical Bounded Receipts (Not The Current Failure Inventory)",
@@ -3727,7 +3727,7 @@
         "Current Scoped Outcomes",
         "Next Required Gates"
       ],
-      "bytes": 50964,
+      "bytes": 52455,
       "extension": ".md"
     },
     {

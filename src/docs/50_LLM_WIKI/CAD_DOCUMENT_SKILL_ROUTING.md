@@ -40,14 +40,24 @@ Unavailable skills must be reported, not silently claimed as read.
 
 ## Continuation And Review
 
-CURRENT CI01:integrity RCA coherent candidate/integration checkpoint. Whole
-integration tree8groups plus required fail-closed phase/identity/source audit;
-config2RED then104PASS. Local138node exact disjoint collection has ZERO runtime
-events,not integration PASS. Whole frontend167PASS/static/build/format and
-67ASTs unchanged by trivia formatting;Ruff/Mypy254/ActionlintPASS. Candidate
-normal branch commit/push pending on PR115,not main/CD. Preserve original
-BatchB/source/Ref80/full/native/exact-SHA Cloud/live OPEN gates. Read actual
-hosted job identities/results before claiming execution;no huge CAD uploads.
+CURRENT RT01:read integrity RCA actual-hint/interval work.2genuine RED before
+pure exact pruning/bounded immutable interval cache;whole10modules588PASS,
+cold original replay1PASS(overlap),real PG/API4PASS/cold22DXFs0audit/fix/all
+source rooms/walls/openings/devices exact/owned0. Same319hint hash,5DXF+3proof
+fresh BYTErepeat;not wholeZIP/native/Cloud. Budget/geometry/scale unchanged.
+1317unchanged then freeze ENDED,Ruff5/Mypy254/ActionlintPASS. CI02+RT01 branch
+push pending,original2BatchB/matrixFAIL and22integration/source/Ref80/full/
+native/exact-SHA Cloud/live OPEN. No new gallery;read actual hosted identities.
+
+CURRENT CI02:integrity RCA terminal hosted/dependency checkpoint. Actual
+CI43900405927/CAD43900454449FAIL at candidate36ff87ee,CD skipped. Exact branch
+whole API72PASS is HOSTED,not deployed Cloud/UI. Unit12routingERROR;semantic/
+CAD legacy helper and BatchBFAIL;integration8logs116PASS22FAIL,receipt path
+defect. Local path/optional-null helper2RED1PASS then whole6modules262PASS,
+original fields/fixture/explicit source preserved. Workflow-style collection
+writes correct JSON/XML,138/17/0events,not PASS. Freeze1317unchanged then ENDED.
+CI02 local,not new hosted/deploy/native proof. Read RCA for all22integration
+roots and real64s routing;source/Ref80/full/native/exact-SHA Cloud remain OPEN.
 
 NEWEST BB02B:integrity RCA shared roof drainage delivery. SourceID/layout
 retained in JSON/DB PDF adapters,same mm geometry/diameters in A7/CAD;reject

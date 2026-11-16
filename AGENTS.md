@@ -8,14 +8,16 @@ links and canonical CodeGraph/docs-graph/RAG routes. Artesia self-review only;
 no Claude/GLM/GPT reviewer/subagent calls for this work.
 PDF/A is in-scope:read PHASE28I_SLD_PDF_RED_20261018.md current execution.
 Current integrity RCA:PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md.
-CURRENT CI01:read its coherent-candidate/integration checkpoint. Config2RED
-before8group whole-integration matrix+required receipt auditor;current whole
-CI104PASS. Local138integration nodes assigned exactly once across8groups,
-ZERO execution events,not integration PASS. Frontend whole167PASS plus lint/
-type/build/format;67ASTs unchanged by trivia formatting. Ruff/Mypy254 and
-Actionlint3workflowsPASS. Branch candidate assembly/push pending;PR115 old
-head edde6a48...is not these fixes. Diagnostic CI only,no CD/main merge.
-Original BatchB2FAIL/source/Ref80/full/native/exact-SHA Cloud/live remain OPEN.
+CURRENT RT01:read actual-hint/interval RCA. Real2RED before exact fixed-ink-first
+pruning/bounded2048entry pure immutable union cache. Same319hint geometry hash;
+whole10modules588PASS715.49s,fresh cold original replay1PASS257.61s(overlap),
+real PG/API4PASS530.18s,cold22DXFs0audit/fix/all rooms-walls-openings-devices
+exact/owned0. Raw5DXF+3proof fresh BYTErepeat,not wholeZIP/native/Cloud. No
+source/coordinates/scale/clearance/64s/3800000state change. Ruff5/Mypy254/
+ActionlintPASS;1317unchanged then freeze ENDED before checkpoints. BatchB2FAIL
+21.34s/matrixFAIL remain;22integration/source/Ref80/full/native/exact-SHA
+Cloud/live OPEN. CI02+RT01 new branch push pending;last remote36ff87ee CI
+43900405927/CAD43900454449FAIL/CD skipped,not current closure. No new gallery.
 NEWEST BB02B:read shared roof drainage delivery RCA in that file. Explicit
 layout/ID no longer lost by JSON/DB PDF adapters;A7 draws same mm paths and
 diameters as CAD. Reject competing legacy outlet sources BEFORE coercion;

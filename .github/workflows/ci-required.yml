@@ -487,7 +487,7 @@ jobs:
       - name: Run integration tests
         run: >-
           python ../../scratch/ci/cad_shards.py run --suite integration --group ${{ matrix.group }}
-          --output ../../scratch/integration-suite-evidence/integration-${{ matrix.group }}.json
+          --output scratch/integration-suite-evidence/integration-${{ matrix.group }}.json
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
           ENVIRONMENT: test

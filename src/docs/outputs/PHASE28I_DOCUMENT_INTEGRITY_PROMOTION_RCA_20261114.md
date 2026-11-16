@@ -2,6 +2,186 @@
 
 ## Current Execution
 
+### RT01 Actual Hint Predicate And Interval Work RCA - 2026-11-17
+
+CURRENT RT01 SCOPED LOCAL RESULT:WHOLE10affected modules588PASS715.49s,
+0FAIL/ERROR/SKIP;scratch/phase28i-rt01-current.xml/log. Fresh-process original
+failed-source node separately1PASS257.61s at -rt01-cold.xml/log;this node and
+focused4controls OVERLAP588,not additive. Complete5DXFs and3model/calculation/
+standards proofs pass raw/source checks and actual second-generation BYTErepeat.
+Cold ZIP2748fb9d50a738315b370880141deaa45cf848a4478d83e873abc9bc76baf981;
+outer-ZIP-byte repeat is NOT claimed.
+
+Real PostgreSQL/Brief/run/Generate/Download original WHOLE4case API family:
+4PASS530.18s at scratch/phase28i-rt01-api.xml/log. Onefloor,twofloor,canonical
+basic,protected expanded4bed/3bath source all retained. Independent cold saved
+byte audit:scratch/inspect_phase28i_rt01_delivery.py ->-rt01-api-cold.json/log,
+22AC1024/mm DXFs0audit errors/fixes;ALL delivered floor/profile/room/wall/
+opening/device fields exact against external captured source by ID (array
+ordering independent),all critical readbacks bound to actual downloaded ZIP
+hash/export identity. All4owned projects independently absent. This is REAL
+LOCAL API,NOT manual UI/native/Cloud. Existing isolated PG55439 recovered WAL
+after host shutdown and is healthy;not a Neon/production outage or a test RED.
+
+Current original BatchB2full-positive assertions STILL FAIL21.34s at
+scratch/phase28i-rt01-batchb.xml/log. Refreshed25row matrix exit1/qualityFAIL/
+truthPASS,LOCAL_DECLARED_PROBE only;truth does NOT override full quality.
+Original22integration failures/source/Ref80/full/native/exact-SHA CI/deploy/
+Cloud/live remain required. No new images/gallery/human-edit approval.
+Ruff5PASS/Actionlint3workflowsPASS/backendMypy254PASS. All owned executions
+terminal;original71dedbdb...1317source/dependency freeze verified unchanged
+through cold/API/negative/matrix checks,then ENDED BEFORE checkpoint edits.
+Next:coherent CI02+RT01 branch candidate commit/push,actual hosted terminal
+proof under unchanged64s/3800000states;no main merge or CD on known failures.
+
+Previous CI02 turn is PROGRESS:actual full hosted diagnosis and262affected
+localPASS after two dependency fixes;not full Goal acceptance. No execution
+freeze active before RT01. Read original CI12setupERROR full XML traces;two
+real64s exhausted historical replays reach horizontal hint preparation after
+959087/3800000states. Do not increase time/states,change geometry or skip nodes.
+
+Actual retained source e5d282f5...fixture,45requests/111anchors,profiled WITHOUT
+replacing core logic:319returned hints,exact complete-output SHA256
+c7891cca7565387e9b5b53bc5dff7c9bd2c97f08aa611413286bd21f00716572.
+scratch/profile_phase28i_actual_hint_work.py and -rt01-hint-baseline.stdout.log.
+The latter is original mixed dependency-loader/profile STDOUT,not JSON;renamed
+without changing its bytes after format inspection. stderr remains .log.
+111FixedInkIndex constructions/40unique static contexts,16590interval union
+builds;6.80s instrumented hints,NOT full routing/runtime acceptance or a proven
+single cause for64s. clear_hint spends work proving path simplicity/source
+outline before the exact static ink predicate can reject blocked paths.
+Per-object/per-search axis caches also repeatedly sort identical immutable
+interval tuples across contexts. Both functions are pure geometry predicates;
+results need not change to eliminate duplicate work.
+
+Root owners BEFORE implementation:
+- orthogonal_annotation_route.horizontal_landing_route_hints.clear_hint:
+  exact fixed-ink pruning must precede more expensive path-shape/source tests.
+- orthogonal_annotation_route._axis_interval_index and its hint/A* callers:
+  bounded immutable interval-union memoization,full tuple key/no rounding;
+  retain the existing Sequence API and exact closed/tiny-gap semantics. No
+  global source-ID/project cache or budget relaxation.
+
+Acceptance:actual-source deterministic work RED first (unnecessary simplicity
+checks/repeated sorting),then byte-identical319hint outputs and independent
+naive physical ink checks. Whole routing/actual raw replay/current controls,
+unchanged source/dependency freeze and saved-CAD proof required. Cold/warm,
+mutable-sequence/custom-clearance/nextafter-gap/cache-bound controls must reject
+wrong cache ownership or coordinate normalization. Actual64s closure requires
+original real replay AND later hosted execution,not just a faster microprofile.
+All22integration/BatchB/source/Ref80/native/exact-SHA Cloud/Goal gates remain.
+
+RT01 deterministic actual-source RED:scratch/phase28i-rt01-hint-red.xml/log,
+2FAIL22.33s BEFORE product changes. Same319hint SHA matches the frozen baseline.
+Observed53762simple checks versus1282exact-ink-clear paths,and16590sorts for
+511distinct interval inputs. This measures duplicate work,not a simulated
+clock/geometry replacement. Implement fixed-ink-first pruning and bounded
+2048entry pure interval-union cache with immutable snapshots of Sequence input;
+keep complete float endpoints and original output ordering/shape. Additional
+actual-source cold/warm/mutable input/nextafter/tiny-gap/eviction controls must
+retain naive membership and ensure no translated source reuses another union.
+
+Focused RT01 after repair:scratch/phase28i-rt01-hint-focused.xml/log,4PASS14.47s.
+Same complete319hint SHA;simple checks1426==exact-ink-clear1426,sorts514for514
+distinct inputs. Extra closed-interval queries reflect earlier exact-ink pruning,
+NOT changed returned geometry. Real cold/warm/mutable-source/nextafter/2048entry
+eviction controls pass. No timer/state/coordinate/scale/source edits. This is
+verified work reduction,NOT yet original whole replay or hosted timeout closure.
+
+RT01 resume:the first cold replay was forcibly stopped by Artesia's stale pause
+handling AFTER the user had reactivated the Goal. This was an execution-control
+mistake,not an engineering failure or PASS. Original session60860 exited1,no
+terminal JUnit;partial ZIP is NOT acceptance. All owned processes confirmed
+absent and original71dedbdb...1317file/dependency freeze verified unchanged.
+User reactivated again;Goal confirmed ACTIVE. Retry the ENTIRE original node
+under the same unchanged source,not partial-output reuse. Reuse its owned
+scratch baseline/output paths only after absolute-path containment check;
+no duplicate backup sets and no runtime/test/CI/dependency edits during retry.
+
+### CI02 Terminal Hosted RCA And Dependency Repair - 2026-11-17
+
+CURRENT CI02 SCOPED RESULT:whole6affected modules262PASS916.27s,0FAIL/ERROR/
+SKIP,actual registered PDFs/archive/workbook/DXF/consumer mutations,not just
+the3new controls. scratch/phase28i-ci02-dependency-current.xml/log. Genuine
+RED2FAIL/1PASS5.23s remains at -red.xml/log. Actionlint3workflows/Ruff3PASS.
+Exact workflow-style invocation FROM src/backend,root-relative output,now
+writes JSON and XML INSIDE checkout/scratch/phase28i-ci02-integration-output.
+Its receipt has138collected/17assigned/ZERO events/collect_only true/exit0,
+source unchanged;NOT integration execution or PASS. Final source/dependency
+freeze4f7013c0d7e49926967e2960441ba0e2ed172c5199f9b0e934e1952724a0b5c4,
+1317files verified unchanged through all checks,all actual processes terminal,
+then freeze ENDED BEFORE checkpoint edits. One nonblocking py-spy sample during
+the long execution observed ezdxf.ascii_tags_loader,not a stopped process or
+proof of a single bottleneck. No production model,fixture,budget,geometry,
+scale or engineering assertion changed in CI02. New helper/CI changes remain
+local,not a second hosted result. Original source/Ref80/full/native/exact-SHA
+Cloud/live/Goal requirements remain OPEN;no deploy or new native/gallery.
+
+Previous turn PROGRESS:coherent122file candidate committed/pushed36ff87ee9e82,
+then actual GitHub CI Required43900405927 and explicit CAD canary43900454449
+completed FAILURE. All jobs terminal before further source/test/CI edits.
+Missing local watch handle does not mean interrupted tests:GitHub is terminal.
+No production deploy;trigger-cd SKIPPED. Keep full Goal ACTIVE,not complete.
+
+Actual compact JSON/JUnit downloaded once to scratch/phase28i-ci01-hosted-receipts;
+full independent inventory/identity/source audit is
+scratch/phase28i-ci01-hosted-audit.json (exit1,FAIL_RELEASE_NOT_READY). Unit:
+2423PASS/12setupERROR;semantic1638PASS/31FAIL/85setupERROR;CAD4119PASS/29FAIL/
+85setupERROR;API72PASS across ALL4groups. NO skipped test cases. Each of those
+four suite assignments is an exact disjoint union of its full inventory.
+Counts overlap between lanes,NOT additive. Integration terminal8job logs:
+116PASS/22FAIL,138cases total,but JSON/JUnit upload absent;do not claim complete
+phase/inventory proof for that lane. Whole regression remains FAIL.
+
+CI Required receipts identify actual PR merge cb00dd6d...,NOT branch36ff87ee...;
+manual CAD/API receipts identify exact branch36ff87ee.... BOTH source fingerprint
+5ed70b78490eaea7c72b27d7f396bc32f8b78f5a7d4ea7ac3e49015187ee6fdd and dependency
+fingerprint79a8f392662714e01ca110e7e78c8552fa3606c3960b002a9a3d660469629bbc agree.
+Do not relabel PR merge execution as exact-branch SHA or hosted API as deployed
+Cloud/browser/native proof. Actual GitHub runner names recorded by job API.
+
+Confirmed RCA BEFORE repair:
+1. Integration receipt output path in ci-required.yml is ../../scratch while
+   cad_shards.run deliberately changes cwd to repo root BEFORE resolving its
+   output. Existing unit/semantic use root-relative scratch. New integration
+   path therefore writes /home/runner/work/scratch,not checkout/scratch,and all
+  8uploads fail. Correct workflow/root-relative contract,not runner semantics;
+   add configuration RED tying run output to exact upload JSON/XML paths.
+2. BB02B added optional RoofPlane.roof_plane_id/drainage_layout=None. The
+   test-only captured_pdf_source helper asserts asdict equals historical JSON
+   with neither key. Independent direct dataclass read proves EXACTLY these
+   two added null fields,ALL captured source fields unchanged. Preserve fixture
+   bytes and all original values;bounded expectation migration only for absent
+   optional-null keys. Never erase supplied IDs/layouts or weaken production
+   source validation. Add actual legacy/non-null/deep-copy regression controls
+   and prove RED before changing the helper;rerun original consumers.
+3. Unit12ERROR share two real64s annotation budget exhaustion events in
+   test_phase28i_actual_routing_work historical generated-archive fixture:
+   horizontal_hint_generation/opposite_hint,959087/3800000states. This is real
+   unresolved throughput,not a skip or a reason to increase engineering budget.
+4. Original BatchB full-positive2FAIL remain. Integration22FAIL must each be
+   investigated:4site-layout infeasibility,2Brief site-area confirmation,
+  4facade baseline5950vs5800,1compact profile identity,2locked-source Decimal
+   JSON serialization,1electrical ownership migration rollback,1counter/door
+   overlap,1parking900mm portal versus1700mm depicted car,2sanitary readback,
+  4RCP_STAIR_FLOOR_SOURCE_CONFLICT. Failures can share roots;classify before
+   product/expected-side fixes. Full traces remain in eight exact hosted logs.
+
+CI02 acceptance:configuration/helper RED first;repair only their proven roots,
+retain all source/scale/routing/geometry/full-positive assertions,then rerun
+whole affected modules and actual consumers. Preserve old FAIL receipts and
+remaining issues in place;no broad-green,Ref80,native,deploy or Goal closure.
+
+CI02 genuine RED before repairs:scratch/phase28i-ci02-dependency-red.xml/log,
+2FAIL/1PASS5.23s. Exact output-vs-upload path assertion fails (root-relative
+runner writes D:/scratch instead of checkout/scratch);legacy actual capture
+fails only on added null roof fields. Explicit non-null actual-roof layout
+control already PASSES and must stay preserved. No DB connection needed;
+local55439currently has no listener,not a Neon outage or an engineering RED.
+Repair:workflow output now follows existing root-relative runner contract;
+helper compares every original field plus ONLY absent optional null roof
+keys. Original fixture bytes and production models/budgets are unchanged.
+
 ### CI01 Coherent Candidate And Complete Hosted Integration - 2026-11-16
 
 CURRENT CI01 LOCAL CHECKPOINT:configuration RED2FAIL/2PASS1.86s before the

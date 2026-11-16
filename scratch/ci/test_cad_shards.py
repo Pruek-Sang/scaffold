@@ -5,6 +5,7 @@ import copy
 import ast
 import importlib.util
 from pathlib import Path
+import shlex
 
 import pytest
 import yaml
@@ -43,6 +44,13 @@ def test_whole_integration_tree_and_receipt_audit_are_required_without_artifact_
     paths = upload["path"].splitlines()
     assert len(paths) == 2 and all("${{ matrix.group }}" in value for value in paths)
     assert all(value.endswith((".json", ".xml")) and "**" not in value for value in paths)
+    command, = [step["run"] for step in workflow["jobs"]["integration"]["steps"]
+                if "scratch/ci/cad_shards.py run" in str(step.get("run", ""))]
+    arguments = shlex.split(command.replace("${{ matrix.group }}", "4"))
+    output = (root / arguments[arguments.index("--output")+1]).resolve()
+    uploaded = [(root / value.replace("${{ matrix.group }}", "4")).resolve() for value in paths]
+    assert uploaded == [output, output.with_suffix(".xml")], (
+        "CI_INTEGRATION_RECEIPT_UPLOAD_PATH_DIFFERS_FROM_ROOT_RELATIVE_RUNNER", output, uploaded)
 
 
 @pytest.mark.parametrize("lane", ["cad", "semantic"])

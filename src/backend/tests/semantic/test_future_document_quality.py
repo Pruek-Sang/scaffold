@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO, StringIO
 from dataclasses import asdict
+from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -37,7 +38,7 @@ PDF_CODES = tuple(sorted(code for code, factory in DOCUMENT_GENERATORS.items()
 
 
 def captured_pdf_source(raw: bytes) -> GeneratorInput:
-    """Restore actual serialized dataclasses exactly, without loading new defaults."""
+    """Restore all captured values; absent optional roof fields remain null."""
     payload = json.loads(raw)
     source = GeneratorInput.from_dict(payload)
     restored = dict(payload["geometry_data"])
@@ -57,8 +58,43 @@ def captured_pdf_source(raw: bytes) -> GeneratorInput:
         restored["site_footprint"] = SiteFootprintModel(**{
             **footprint, "regions": tuple(FootprintRegion(**region) for region in footprint["regions"])})
     source.geometry_data = geometry.GeometryData(**restored)
-    assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(payload["geometry_data"], sort_keys=True)
+    expected_geometry = deepcopy(payload["geometry_data"])
+    for roof in expected_geometry["roof_planes"]:
+        roof.setdefault("roof_plane_id", None)
+        roof.setdefault("drainage_layout", None)
+    assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected_geometry, sort_keys=True)
     return source
+
+
+@pytest.mark.current
+@pytest.mark.parametrize("roof_source", ["legacy_absent", "explicit_layout"])
+def test_captured_geometry_restoration_preserves_all_values_and_optional_roof_source(roof_source: str) -> None:
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    payload = json.loads(raw)
+    original_geometry = deepcopy(payload["geometry_data"])
+    if roof_source == "explicit_layout":
+        from tests.helpers.report_roof_drainage import explicit_plan_layout
+
+        for row in payload["geometry_data"]["roof_planes"]:
+            identity = str(uuid.uuid4())
+            row["roof_plane_id"] = identity
+            row["drainage_layout"] = explicit_plan_layout({"id": identity,
+                "properties": {"solved_geometry": row["solved_geometry"]}})
+    expected = deepcopy(payload["geometry_data"])
+    for row in expected["roof_planes"]:
+        row.setdefault("roof_plane_id", None)
+        row.setdefault("drainage_layout", None)
+    encoded = json.dumps(payload).encode()
+    source = captured_pdf_source(encoded)
+    assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected, sort_keys=True)
+    assert fixture.read_bytes() == raw
+    assert json.loads(raw)["geometry_data"] == original_geometry
+    if roof_source == "explicit_layout":
+        untouched = captured_pdf_source(encoded)
+        source.geometry_data.roof_planes[0].drainage_layout["outlets"][0]["diameter_mm"] += 10
+        assert json.dumps(asdict(untouched.geometry_data), sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
 @pytest.mark.current

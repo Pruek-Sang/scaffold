@@ -217,6 +217,12 @@ def _route_bounds(points: Sequence[Point]) -> tuple[Bounds, ...]:
 
 def _axis_interval_index(intervals: Sequence[tuple[float, float]]) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Index the exact union of closed ink intervals without rounding endpoints."""
+    return _cached_axis_interval_index(tuple((start, end) for start, end in intervals))
+
+
+@lru_cache(maxsize=2048)
+def _cached_axis_interval_index(intervals: tuple[tuple[float, float], ...]) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    # Hints and A* queries share exact unions,not source identity or rounded ink.
     merged: list[tuple[float, float]] = []
     for start, end in sorted(intervals):
         if merged and start <= merged[-1][1]:
@@ -392,9 +398,9 @@ def horizontal_landing_route_hints(
 
     def clear_hint(points: Route) -> bool:
         return (all(bounds[0] <= p[0] <= bounds[2] and bounds[1] <= p[1] <= bounds[3] for p in points)
+                and ink.clear(points)
                 and _route_is_simple(points)
                 and _source_route_clear(points, source_outline)
-                and ink.clear(points)
                 and _route_is_clear(points[:-1], strip, 0.))
 
     def departure(points: Route) -> tuple[int, int]:

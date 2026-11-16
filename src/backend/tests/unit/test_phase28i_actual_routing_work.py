@@ -1,11 +1,13 @@
 """Real retained routing source: exact masks, bounded work and unchanged CAD."""
 import cProfile
+from collections import Counter
 from dataclasses import asdict
 from hashlib import sha256
 import io
 import json
 import math
 from pathlib import Path
+import sys
 from zipfile import ZipFile
 
 import pytest
@@ -52,6 +54,68 @@ def captured_source():
     assert routing.AnnotationSearchBudget().max_expansions == 3_800_000
     assert routing.AnnotationSearchBudget().timeout_seconds == 64.
     return record, members, domains
+
+
+@pytest.fixture(scope="module")
+def actual_hint_work(captured_source):
+    _, members, _ = captured_source
+    capture = json.loads(members["failure-context.json"])
+    frame = next(row for row in capture["frames"] if row["function"] == "route_orthogonal_annotations")
+    simple_code = routing._route_is_simple.__code__
+    clear_code = routing._FixedInkIndex.clear.__code__
+    sorts = Counter()
+    counters = Counter()
+
+    def observe(current, event, value):
+        parent = current.f_back
+        if event == "call" and current.f_code is simple_code and parent.f_code.co_name == "clear_hint":
+            counters["simple_checks"] += 1
+        elif event == "return" and current.f_code is clear_code and parent.f_code.co_name == "clear_hint":
+            counters["ink_clear"] += value is True
+        elif (event == "c_call" and value is sorted
+              and current.f_code.co_name.endswith("axis_interval_index")
+              and current.f_code.co_filename == routing._axis_interval_index.__code__.co_filename):
+            sorts[tuple(current.f_locals["intervals"])] += 1
+
+    assert sys.getprofile() is None, "Do not replace an existing diagnostic observer"
+    budget = routing.AnnotationSearchBudget()
+    output = []
+    sys.setprofile(observe)
+    try:
+        for row in frame["requests"]:
+            circles = tuple(routing.CircularAnnotationObstacle(tuple(c["center"]), c["radius"], c["clearance_mm"])
+                            for c in row["circular_obstacles"])
+            source = row["source_outline"]
+            outline = routing.CircularAnnotationSource(tuple(source["center"]), source["radius"]) if source else None
+            for raw_anchor in row["anchors"]:
+                anchor = tuple(raw_anchor)
+                for raw_start, raw_landing in ((row["landing_start"], row["landing"]), *row["alternative_landings"]):
+                    start, landing = tuple(raw_start), tuple(raw_landing)
+                    hints = routing.horizontal_landing_route_hints(anchor, start, landing,
+                        bounds=tuple(frame["options"]["bounds"]), obstacles=tuple(map(tuple, row["obstacles"])),
+                        circular_obstacles=circles, clearance_mm=frame["options"]["clearance_mm"],
+                        search_budget=budget, source_id=row["source_id"], source_outline=outline)
+                    output.append((row["source_id"], anchor, start, landing, hints))
+    finally:
+        sys.setprofile(None)
+    assert len(frame["requests"]) == 45 and len(output) == 111
+    assert sum(len(row[-1]) for row in output) == 319
+    assert sha256(json.dumps(output, separators=(",", ":")).encode()).hexdigest() == (
+        "c7891cca7565387e9b5b53bc5dff7c9bd2c97f08aa611413286bd21f00716572")
+    assert budget.max_expansions == 3_800_000 and budget.timeout_seconds == 64. and budget.expansions == 0
+    report = {**counters, "interval_sorts": sum(sorts.values()), "distinct_interval_inputs": len(sorts)}
+    print(json.dumps(report))
+    return report
+
+
+def test_actual_blocked_hint_ink_is_pruned_before_expensive_path_shape(actual_hint_work):
+    assert actual_hint_work["simple_checks"] <= actual_hint_work["ink_clear"], (
+        "ACTUAL_HINT_SHAPE_WORK_BEFORE_EXACT_FIXED_INK_PRUNING", actual_hint_work)
+
+
+def test_actual_identical_closed_interval_unions_are_not_repeatedly_sorted(actual_hint_work):
+    assert actual_hint_work["interval_sorts"] <= actual_hint_work["distinct_interval_inputs"], (
+        "ACTUAL_HINT_DUPLICATE_IMMUTABLE_INTERVAL_SORTING", actual_hint_work)
 
 
 def test_actual_hint_conflict_masks_do_not_repeat_identical_owned_ink(captured_source):

@@ -17,6 +17,53 @@ FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_joint_ink_20261021.zip"
 FIXTURE_SHA = "a5da8cb83d6cf22f9e709d0ba42b076d2d155c3a0f0c3a68608dc6c7fd85fc0e"
 
 
+def test_interval_union_cache_snapshots_mutable_input_and_retains_exact_endpoints():
+    cache = routing._cached_axis_interval_index
+    cache.cache_clear()
+    captured = actual_requests()
+    rows = captured["requests"][0]["obstacles"]
+    intervals = [[left-1., right+1.] for left, _, right, _ in rows]
+    original = tuple(tuple(interval) for interval in intervals)
+    first = routing._axis_interval_index(intervals)
+    cold = cache.cache_info()
+    assert cold.misses == 1 and cold.currsize == 1 and cold.maxsize == 2048
+    assert routing._axis_interval_index(original) == first
+    assert cache.cache_info().hits == cold.hits+1
+    outermost = max(range(len(intervals)), key=lambda index: intervals[index][1])
+    edge = intervals[outermost][1]
+    intervals[outermost][1] = math.nextafter(edge, math.inf)
+    changed = routing._axis_interval_index(intervals)
+    assert cache.cache_info().misses == cold.misses+1
+    assert not routing._axis_interval_clear(changed, intervals[outermost][1], intervals[outermost][1])
+    assert routing._axis_interval_clear(first, intervals[outermost][1], intervals[outermost][1])
+    for ink, source in ((first, original), (changed, intervals)):
+        edges = {value for interval in source for value in interval}
+        probes = {value for edge_value in edges
+                  for value in (edge_value, math.nextafter(edge_value, -math.inf), math.nextafter(edge_value, math.inf))}
+        for point in probes:
+            assert routing._axis_interval_clear(ink, point, point) == all(
+                point < left or point > right for left, right in source)
+    assert tuple(tuple(interval) for interval in intervals) != original
+    assert routing._axis_interval_index(original) == first
+
+
+def test_interval_union_cache_is_bounded_and_cannot_reuse_a_translated_source_union():
+    cache = routing._cached_axis_interval_index
+    cache.cache_clear()
+    captured = actual_requests()
+    source = captured["requests"][0]["obstacles"][0]
+    left, right = source[0]-1., source[2]+1.
+    baseline = routing._axis_interval_index(((left, right),))
+    for index in range(2050):
+        shift = (index+1)*.125
+        current = routing._axis_interval_index(((left+shift, right+shift),))
+        assert current == ((left+shift,), (right+shift,))
+    assert cache.cache_info().maxsize == cache.cache_info().currsize == 2048
+    misses = cache.cache_info().misses
+    assert routing._axis_interval_index(((left, right),)) == baseline == ((left,), (right,))
+    assert cache.cache_info().misses == misses+1
+
+
 def actual_requests():
     raw = FIXTURE.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == FIXTURE_SHA

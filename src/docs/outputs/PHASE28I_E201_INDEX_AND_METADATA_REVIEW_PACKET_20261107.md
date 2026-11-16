@@ -1,10 +1,31 @@
 # E201 Indexed Ink And Class Metadata Review Packet
 
-Status:LOCAL_ROOF_SOURCE_SCOPED_PASS;SOURCE_FULL_NATIVE_CLOUD_OPEN.
+Status:HOSTED_FULL_DIAGNOSTIC_FAIL;RT01_SCOPED_LOCAL_PASS;GOAL_OPEN.
 Canonical D:/Linux_Work/SCAFFOLD_canvas_detail,branch codex/phase28-engineer-ready-cad.
 Goal ACTIVE. Artesia self-review,no external reviewers or subagents.
 
-## Current Checkpoint - 2026-11-16
+## Current Checkpoint - 2026-11-17
+
+RT01:read integrity RCA exact hint/interval work.2RED before pure pruning and
+bounded2048entry exact immutable interval cache. Same319hint hash,whole10
+modules588PASS715.49s,cold original replay1PASS(overlap),real API4PASS530.18s,
+cold22DXFs0audit/fix/all source room/wall/opening/device fields exact/owned0.
+Raw5DXFs+3proofs fresh BYTErepeat,not wholeZIP/native/Cloud. 64s/3800000states/
+source/scale/clearance unchanged. Ruff5/Mypy254/ActionlintPASS;1317unchanged then
+freeze ENDED. OriginalBatchB2FAIL21.34s/matrixFAIL remain;22integration/source/
+Ref80/full/native/exact-SHA Cloud/live OPEN. Next coherent branch push for
+actual hosted diagnostics,no main/CD/new gallery. Earlier counts keep scopes.
+
+CI02:read integrity RCA Terminal Hosted RCA And Dependency Repair. Candidate
+36ff87ee pushed;actual CI43900405927/CAD43900454449FAIL/CD skipped. Exact branch
+API72PASS across4groups,not deployed Cloud. Unit12routingERROR,originalBatchB
+2FAIL and22integrationFAIL remain;legacy helper caused many repeated semantic/
+CAD setup failures. Root path/optional-null helper2RED1PASS before repair;
+whole6affected modules262PASS916.27s,0ERROR/SKIP. Actual workflow-style collect
+writes correct JSON/XML,138/17/0events,NOT integration PASS. Source/dependency
+freeze1317unchanged then ENDED;Actionlint/RuffPASS. CI02 still local,no new
+native/gallery/deploy/full acceptance. Original source/Ref80/full/native/exact-
+SHA Cloud/live/PDF-A gates remain. Earlier checkpoints retain original scopes.
 
 NEWEST BB02B:explicit drainage plan/sourceID shared across JSON/DB PDF adapters
 and A7/CAD;conflicting legacy outlets rejected before coercion,all engineering
