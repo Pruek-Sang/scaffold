@@ -25,9 +25,11 @@ from app.services.generators.drawing_conventions import (
     build_audit_tag,
 )
 from app.services.generators.geometry_loader import (
-    GeometryData, load_geometry, validate_frozen_roof_geometry,
+    GeometryData, load_geometry, roof_drainage_layout_source, validate_frozen_roof_geometry,
 )
+from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.roof_material_presentation import (
     make_roof_covering_hatch, roof_covering_note, roof_covering_segments,
 )
@@ -98,6 +100,16 @@ class RoofPlanGenerator(BaseGenerator):
             "geometry_source_status": getattr(geo, "source_status", "preliminary"),
             "db_row_statuses": getattr(geo, "db_row_statuses", {}),
         }
+        layouts = [layout for roof in geo.roof_planes
+                   if (layout := validate_roof_drainage_layout(roof_drainage_layout_source(roof))) is not None]
+        if layouts:
+            source_data_contract["drainage_layouts"] = [{
+                "roof_plane_id": layout.roof_plane_id, "layout_sha256": layout.layout_sha256,
+                "roof_geometry_sha256": layout.roof_geometry_sha256,
+                "source_status": layout.source_status, "scope": "plan_geometry_not_hydraulic_approval",
+                "gutters": len(layout.gutters), "outlets": len(layout.outlets),
+                "flow_paths": len(layout.flow_paths),
+            } for layout in layouts]
 
         self._draw_roof_sheet(
             c=c,
@@ -109,9 +121,10 @@ class RoofPlanGenerator(BaseGenerator):
             geo=geo,
         )
 
+        page_count = c.getPageNumber()
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -123,6 +136,7 @@ class RoofPlanGenerator(BaseGenerator):
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
+                "sheet_count": page_count,
                 "source_status": source_status,
                 "source_data_contract": source_data_contract,
             },
@@ -373,6 +387,25 @@ class RoofPlanGenerator(BaseGenerator):
                 c.setLineWidth((0.35 if key == "eaves" else 0.25)*mm)
                 for edge in solved[key]:
                     c.line(*project(edge[0]), *project(edge[1]))
+            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
+            if drainage is not None:
+                c.saveState()
+                c.setStrokeColorRGB(0, 0, 0)
+                for sources, weight in ((drainage.gutters, .25), (drainage.flow_paths, .13)):
+                    c.setLineWidth(weight*mm)
+                    c.setDash() if weight == .25 else c.setDash(mm, mm)
+                    for source in sources:
+                        path = c.beginPath()
+                        path.moveTo(*project(list(source.points_mm[0])))
+                        for point in source.points_mm[1:]:
+                            path.lineTo(*project(list(point)))
+                        c.drawPath(path, fill=0, stroke=1)
+                c.setDash()
+                c.setLineWidth(.25*mm)
+                for outlet in drainage.outlets:
+                    c.circle(*project(list(outlet.position_mm)), outlet.diameter_mm/2/scale*mm,
+                             fill=0, stroke=1)
+                c.restoreState()
             lower_left = project(solved["boundary_mm"][0])
             lower_right = project(solved["boundary_mm"][1])
             upper_left = project(solved["boundary_mm"][3])
@@ -394,6 +427,7 @@ class RoofPlanGenerator(BaseGenerator):
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(_font(), 2.5*mm)
         y = 97*mm
+        note_lines: list[str] = []
         for roof, solved in roofs:
             notes = [
                 f"{roof.plane_label}: {solved['roof_family'].replace('_', ' ').upper()} / PITCH {solved['inputs']['slope_deg']:g} DEG / {str(roof.material).replace('_', ' ').upper()}",
@@ -401,12 +435,32 @@ class RoofPlanGenerator(BaseGenerator):
                 f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / HIGH EL {solved['ridge_elevation_mm']/1000:.3f}m",
                 roof_covering_note(roof.material),
             ]
+            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
+            if drainage is not None:
+                notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")
+                notes.extend(f"{outlet.id}: DIA {outlet.diameter_mm:g} mm"
+                             for outlet in drainage.outlets)
             notes += [gap.replace("_", " ") for gap in sorted(set(roof.gaps) | set(solved["gaps"]))]
             for note in notes:
-                if y < 70*mm or stringWidth(note, _font(), 2.5*mm) > page_w-24*mm:
-                    raise ValueError("NEEDS_ENGINEER_INPUT: roof notes require a continuation sheet")
-                c.drawString(12*mm, y, note)
-                y -= 4.5*mm
+                line = ""
+                for word in note.split():
+                    if stringWidth(word, _font(), 2.5*mm) > page_w-24*mm:
+                        raise ValueError("NEEDS_ENGINEER_INPUT: roof note token exceeds readable sheet width")
+                    candidate = f"{line} {word}" if line else word
+                    if line and stringWidth(candidate, _font(), 2.5*mm) > page_w-24*mm:
+                        note_lines.append(line)
+                        line = word
+                    else:
+                        line = candidate
+                if line:
+                    note_lines.append(line)
+        first_page_count = math.floor((97-70)/4.5) + 1
+        for note in note_lines[:first_page_count]:
+            c.drawString(12*mm, y, note)
+            y -= 4.5*mm
+        overflow = note_lines[first_page_count:]
+        if overflow:
+            c.drawString(12*mm, 66*mm, "SOURCE NOTES CONTINUED ON FOLLOWING SHEET(S)")
         # Paper-space trace is human-readable; full identifiers remain PDF metadata.
         c.setFont(_font(bold=True), 3*mm)
         c.drawString(12*mm, 59*mm, "NOT FOR CONSTRUCTION")
@@ -445,6 +499,22 @@ class RoofPlanGenerator(BaseGenerator):
         for index, (text, font, size) in enumerate(printed_rows):
             c.setFont(font, size)
             c.drawString(tb_x+4*mm, tb_y+tb_h-(8+index*6.8)*mm, text)
+
+        # Continue source text only; the measured overview geometry is untouched.
+        top, bottom, leading = page_h-34*mm, 34*mm, 4.5*mm
+        capacity = math.floor((top-bottom)/leading) + 1
+        for start in range(0, len(overflow), capacity):
+            c.showPage()
+            self._draw_sheet_background(c, page_size)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.setFont(_font(bold=True), 3*mm)
+            c.drawString(12*mm, page_h-18*mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
+            c.setFont(_font(), 2.5*mm)
+            for index, line in enumerate(overflow[start:start+capacity]):
+                c.drawString(12*mm, top-index*leading, line)
+            c.drawString(12*mm, 22*mm,
+                f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
+            c.drawString(12*mm, 16*mm, f"RUN {input_data.design_run_id} / SOURCE: {source_status}")
 
     def _draw_slope_arrow(
         self,

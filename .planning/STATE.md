@@ -1,5 +1,207 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Current Checkpoint - 2026-11-16
+
+CURRENT CI01:configuration2RED then whole CI104PASS;entire integration tree
+registered in8parallel groups with required fail-closed phase/identity/source
+receipt audit. Local138nodes exactly/disjointly assigned18/18/17/17/17/17/17/17,
+ZERO execution events,not integration PASS. Whole frontend167PASS/static/build/
+final formatPASS;67source/type/runtimeASTs unchanged by trivia formatting.
+Ruff/Mypy254/Actionlint3workflowsPASS. Coherent branch candidate pending normal
+commit/push to existing PR115;current remote edde6a48...is older. No CD/main
+merge authorized by diagnostic push. Original BatchB2FAIL/source/Ref80/full/
+native/exact-SHA Cloud/live remain OPEN;read integrity RCA CI01 for receipts.
+
+NEWEST BB02B:explicit roof drainage layout+sourceID now survives JSON/DB PDF
+adapters and same-source A7/CAD delivery. Shared validator rejects conflicting
+legacy outlets before permissive conversion;all hydraulic/structural gaps
+retained. 447affectedPASS570.79s,current stronger reader/CI115PASS29.92s
+(overlap),real owned-input API1PASS132.72s. Cold2pageA7/PDF-A2b1.30.4/CAD truth
+PASS/owned0;actual2PNGs inspected,NOT native/gallery/default design proof.
+No-layout2page complete text/vector/page-bounds exact against pre-fix output.
+Three test-only reporting/stronger-oracle changes,no runtime/dependency drift;
+final1317source/deps unchanged then freeze ENDED. Ruff9/Mypy254PASS. BatchB
+original2FAIL16.20s/fresh25row qualityFAIL remain;full BB01/BB02-BB03/source/
+Ref80/all-current/native/exact-SHA CI/Cloud OPEN. No new commit/push/deploy.
+
+NEWEST C2:NEW unlocked AI preliminary walls are privately captured to actual
+next slab underside only for full net-slab coverage. Old/locked/structural/
+void/setback source unchanged. Both real API cases changed6walls2.8->2.85m,
+preserved18lower walls;gross one-side source area delta0.930000m2 disclosed,
+not deduplicated masonry BOQ or structural approval. Reader rejects drift.
+After API1RED/loader1RED/reader+CI4RED:whole affected280PASS285.39s,real API
+2PASS158.22s,cold6DXFs0audit/fix/44wall sources exact/owned projects0. New
+module/full API file in CI lanes,NOT hosted execution. PRE-C2 full unit2400
+PASS independently audited7200phases,not full post-C2 verification. Current
+BatchB original2FAIL18.63s remain. Freezee723ef58...1314unchanged then ENDED
+before checkpoint changes;Ruff9/Mypy254PASS. Source/Ref80/all-current/native/
+exact-SHA CI/Cloud remain OPEN. Goal ACTIVE,no commit/push/deploy/new gallery.
+
+NEWEST BB02A/RH01:whole affected322PASS128.34s;actual PG/API3PASS153.47s,
+including nullable/existing-floor roof-host source and full2floor CAD download.
+R16-A301-1 mapper dropped real floor_id/null;now retained,nonnull FK validated,
+legacy-null hash stable/real FK hashed. Explicit optional mm drainage PLAN
+consumer/validator/independent saved-DXF source-item reader added after REDs;
+no outlets/capacities/structural values invented and source gaps retained.
+Cold6DXFs0audit/fix,6roof projections/18visible gaps,3owned projects0;no-source
+31complete entity-tag sequences/view contract exact,not wholeDXFbyte proof.
+Roof-host module/API2cases registered after2CI REDs,not hosted execution.
+Freeze7bdef118...1312unchanged then ENDED before checkpoints;Ruff/Mypy253PASS.
+Original BatchB2FAIL16.92s and fresh25row quality matrixFAIL/exit1 retained.
+BB01/full BB02-BB03/source/Ref80/all-current/native/exact-SHA CI/Cloud OPEN.
+Goal ACTIVE,no commit/push/deploy;do not infer full acceptance from scoped counts.
+Read integrity RCA Latest Roof Source Closure and root release scope-audit.
+
+Earlier FR06/07:complete unit2351audited2349PASS2FAIL/7053phases,0ERROR/SKIP/XFAIL;
+host-interrupted5/7/8recovered on identical source,not partial dots. Both old
+archive omissions independently proven150/2000mm in final-frame strips;
+archive bytes/FAIL retained and actual-source restoration controls reject the
+diagnosis. Helper1RED before correction;final whole affected178PASS347.64s,
+fresh one-floor real API1PASS153.27s/cold5DXFs0fixes/2wet views/owned0. CI actual
+10/15minute timeout annotations led to2configurationRED,30minute job ceilings,
+and direct-core selectorRED2before whole sanitary_spatial_basis registration.
+No engineering/routing budget changed. Freeze349c7eb0...1311unchanged then
+ENDED;Ruff/Mypy252/ActionlintPASS. Current unit2354COLLECTED ONLY,not whole
+reexecuted;old2351FAIL remains,not green promotion. Full current lanes/BB01-03/
+source/Ref80/native/exact-SHA CI/Cloud remain OPEN. Goal ACTIVE,no push/deploy.
+Current integrity RCA FR06/FR07 and scope audit own exact receipts.
+
+Earlier RR03H:whole110PASS458.77s,0FAIL/ERROR/SKIP. Original replay now proves
+all5DXFs plus actual second-generation BYTErepeat and3historical source proofs.
+Every14334retained raw records compared;source notes/style/NTS-only removals
+independently bounded,16actual floor mutations rejected. Cold5DXFs/550owners
+0fixes/8fresh files BYTEexact;762producer files/dependencies matched across
+independent generations. No production/fixture change for H. Freeze
+d0c2f400...1311unchanged then ENDED;backendRuff/Mypy252PASS. No commit/deploy.
+Original8CAD FAILs all have scoped repairs,NOT a new whole-registered result.
+Source/BatchB/Ref80/full/native/exact-SHA CI/Cloud remain OPEN. Goal ACTIVE.
+Use integrity RCA Latest Scoped Closure/floor-raw-final.xml/full-raw-cold.json;
+93FAIL and all checkpoint counts below are historical scopes,not current.
+
+RR01-03 latest:old expected ATTRIBowner5RED then8PASS;whole unit27PASS1FAIL
+atA-ARCH remains. Adjacent paper2PASS after explicitDB retry;first combined
+run2setupERROR was missing env,not engineering/Neon RED. Cold550rawowners/
+5DXFs0fixes,P2584/S482exact raw groups,5DXF+3proof freshBYTErepeat;6source roof
+views/E12circuits38symbols37connections9notes verified. Expected-side only,
+current raw330still exact. Freezea60bcd7b...1307unchanged then ENDED,Ruff3.
+A/E/floor raw migration/BatchB/full/source/Ref80/native/CI/Cloud OPEN.
+
+PD01-03whole11modules126PASS723s;actualAPI E3source vectors/names/devices/glyphs
+1:50 and floorPDF2A3pages1:75against same-runCADdimensions. Real1percent scale/
+missing-vector controls and same-source paper-capacity checked. General paper
+oracle repaired after4RED;no production PDF/calculation/value change.
+Cold BOTH PDFs4pages PDF-A2b1.30.4PASS,4PNGs inspected,owned projects0,Ruff6.
+Freeze8e746e25...1307unchanged through final audits then ENDED. EL89PASS real
+calculator1P/3PCAD+XLSX/headers/mutations. Independent oldsemantic25now23have
+scopedPASS/2BatchBroof oldnodes unresolved;220unexecuted still unproven.
+Strict raw replay/BatchB/source/Ref80/full/native/exact-SHA CI/Cloud remain
+OPEN. No new commit/push/deploy. Goal ACTIVE,FAIL_RELEASE_NOT_READY.
+Current integrity RCA and scratch/phase28i-pdf-physical-cold.json own evidence.
+
+### Earlier LC And Engineer ZIP Checkpoint
+
+Current authority:integrity RCA Current Execution and
+scratch/phase28i-release-pdfa-current-audit.json. Latest LCfixture IDs:2RED then
+24PASS24.98s,actualPDF label/stroke/scale plus label-removal negative and
+all-DXF-dimension inventories. Freeze01b090ad...1305unchanged then ENDED.
+Old semantic25FAIL:18scoped reruns PASS/7oldnodes unresolved;220unexecuted,
+not current whole-suite failure count. Full/source/native/CI/Cloud still OPEN.
+EngineerZIP409RCA:
+9fixture statuses ignored by normalizer;actualAPI1RED/unit3RED before fix.
+Related116PASS,both original ZIP API cases1PASS each,cold50entries/32payloads/
+6DXFs0fixes/8XLSX/8PDF-A2bPASS. Freezefc3a7973...unchanged then ENDED.
+Mypy252/Ruff4PASS;not full Brief/native/CI/Cloud closure.
+Earlier P702809PASS,SLD95PASS,ceiling43PASS;
+fresh1P/3PAPI2PASS269.48s+cold source/raw-DXF/PDF-A2b/frontend readback.
+Seven original8CAD failures resolved SCOPED LOCAL;raw replay/full/current
+semantic/unit/API/native/Ref80/exact-SHA CI/Cloud OPEN. Whole diagnostic run
+interrupted twice by actual host shutdown;partial results are not PASS.
+All owned executions terminal,freeze ENDED;Goal ACTIVE,not deployed.
+
+### Earlier Checkpoint (Historical)
+
+Current final-crop source checkpoint2026-11-15:Goal ACTIVE;release FAIL_RELEASE_NOT_READY.
+RCA:src/docs/outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md.
+All3historical wall/opening placeholders are now real source-to-ink tests:
+21A/E/P/floor views(11cropped),10full closed material-region views,all source
+wall/opening IDs,thickness/apertures/geometry/XDATA and25real ink mutations.
+Initial150PASS286.74s before final-crop production repair is historical.
+
+New actual API1PASS1FAIL exposed P703missing600mm:final dimension framing
+moved crop25mm beyond the source selector. Exact captured-input RED1FAIL88.52s,
+then runtime-reader deletion RED1PASS1FAIL97.03s preceded both bounded repairs.
+Final context imports only real newly relevant walls/hatches/complete joinery;
+Source positions,scale,numbers,budgets and geometric PASS criteria stay intact.
+Runtime truth also checks final crop;malformed final bounds fail closed.
+
+Whole related890unique cases:887PASS3FAIL427.23s,0ERROR/SKIP. All new source/
+crop/runtime controls pass. Three stale non-power-A3 expectations hit the
+previously authorized E601A2/NTS contract;unchanged contract SHA was proved.
+Exact test-only correction3PASS5.16s;do NOT relabel the old890run green or
+call these separate results a current full regression.
+
+Fresh actual1P/3PAPI2PASS361.74s,exit0;independent saved-byte cold audit PASS:
+each18circuits/4disciplines/41sheets/32payloads/6raw-DXF roundtrips and21/10/21
+plan-source views. Same downloaded SLDs validate pinned veraPDF1.30.4/2b
+DIRECTLY in API tests and cold audit. Source/CAD/PDF/ports/metadata/frontend
+reader agree;owned projects0. No native/browser/Cloud acceptance claimed.
+Receipts:scratch/phase28i-wet-final-context-{final.xml,sld-policy-fixed.xml,
+api-current.xml,api-cold.json}. Frozen1305files SHA256
+bafeca61251758a78493905dbd73084cab53e13f21fec3aa45a3c2035512f17e
+verified unchanged through API/cold audits. Runtime/deps identical to890run;
+only2test files changed. Freeze ENDED before checkpoints;all owned jobs terminal.
+Mypy252/Ruff PASS. Actual failed input is one pinned regression fixture.
+
+Old BatchB20PASS2FAIL remains OPEN:complete declared source is still required;
+do not invent source,erase gaps or narrow full PASS assertions.
+DI03-DI06 have bounded LOCAL/API evidence,not native/Cloud/Ref80 closure.
+Original source/Ref80/current full regression/fresh native/exact-SHA hosted/
+Cloud/live and hydraulic/catalog safety remain OPEN. No commit/push/deploy.
+Business redesign/pricing/human CADediting remain deferred;counts overlap.
+
+### Earlier Scoped Results (Historical)
+
+LATEST EXECUTED:roof-reader full source datum fixed AFTER actual2RED. Whole
+roof/facade48PASS193.95s;current real1P/3PAPI cold readerPASS6roofviews/18notes
+each,no producer/source/scale/tolerance change. PDF/A shared serializer now
+explicit in15registry PDFs/review generators/CADassumptions;main matrix12PDF
+PASS3FAIL(A7note continuation,PUMPledger needs_data,SLDsource UUIDtoken width).
+Actual1P/3Pall-page raw text/vector/link/exact-pixel preservation and removed
+XMP/ICC/font controls5PASS21.73s. Adjacent5wholemodules174PASS6FAIL174.63s;
+legacy DXFsource RCPownership/metadata/wall-height errors still need RCA,not
+regression-free. Mypy250/RuffPASS;all owned executions terminal,no deploy.
+Full/roles+assumptions compliance/native/exact-SHA CI/Cloud/Ref80 OPEN. Source-
+capture typed geometry fixed in TESTreplay only;no invented source/defaults.
+This supersedes older roof-cold-fail/PDF-implementation-open checkpoints below.
+
+PDF/A is explicitly INCLUDED by the user in this Goal. Target PDF/A-2b;
+PA01-PA07 contract/baseline in SLD_PDF_RED RCA and active28I-PLAN/Goal attachment.
+Real current API SLD.pdf veraPDF1.30.4exit1:3rules/2144checks,missing XMP/RGB
+OutputIntent/stream EOL. Automated compliance/finalization/CI/Cloud OPEN,not
+PASS or DEFERRED. Business redesign/pricing and human CADediting stay deferred.
+Latest bounded actual receipts:architecture174PASS,SLD/plot/browser contracts
+124PASS,fresh NEW1P/3PAPI2PASS453.799swith full package truth+declared delivery
+checks. Roof-note production added/source controls and CIregistration81PASS;
+current real-API roof cold reader still fails a75mm projection datum mismatch,
+not waived or classified as source geometry wrong without RCA. These supersede
+the older roof-note-unimplemented/79PASS/API244.72s checkpoint below;not full
+regression/native/Cloud. All owned executions terminal;Goal ACTIVE,no deploy.
+
+Current authority:INDEX_AND_METADATA packet and SLD_PDF_RED RCA. edde6a4hosted
+executions terminal,API68independent auditPASS/CAD3751PASS1FAIL/RequiredFAIL.
+No deployment. Real roof-centroid2RED then general ordered addition;13PASSon
+each runtime/full archived CAD+numeric/repeat replayPASS385.61s,mypy249PASS.
+Surrounding33PASS2FAIL(roof elevation/section source-gap notes,unimplemented).
+SLDfive omissions repaired LOCAL:shared9field source notes/readable PDFpaging,
+actual APIA3capacity2RED before explicit A2profile;final related79PASS106.40s,
+NEW1P/3PAPI2PASS244.72s and separate current cold consumerPASSboth;mypy249PASS.
+Not full/native/Cloud. Historical E601byte oracle needs source-bound approved
+note/A2presentation update;semantic33FAIL7oldSKIP/unit+integrationtimeoutsOPEN.
+RedisCloud one-shot actual SET/GET/TTL3600PASS,existing data untouched;not
+retention/Cloud-product acceptance. All owned local executions terminal.
+GoalACTIVE,no full/native/exact-SHA CI/Cloud/Ref80completion claim. Old counts
+below are historical. No external reviewers or duplicate vault galleries.
+
 ## Current Full Execution - 2026-11-13
 
 CURRENT0b52877hosted43435103549TERMINAL:CAD3728PASS16FAIL/API68passed calls,

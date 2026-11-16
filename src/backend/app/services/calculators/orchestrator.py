@@ -177,6 +177,11 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
     gfa = total_nua if has_floor_lineage else total_nua * floors
     circ = circulation_area(total_nua)
 
+    from app.services.calculators.wall_datum_source import read_wall_datum_basis
+
+    geometry = spec.get("architecture_geometry")
+    wall_basis = read_wall_datum_basis(geometry) if isinstance(geometry, dict) else None
+
     return {
         "rooms": room_results,
         "total_nua_m2": round(total_nua, 2),
@@ -185,6 +190,7 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
         "usable_m2": round(total_nua - circ, 2),
         "floor_count": floors,
         "room_inventory_scope": inventory_scope,
+        **({"wall_datum_basis": wall_basis} if wall_basis is not None else {}),
         "warnings": [],
     }
 
@@ -1595,6 +1601,7 @@ def _calc_civil(
 def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     """Calculate sanitary/plumbing results."""
     from app.services.mep_design_basis import sanitary_slope_for_diameter
+    from app.services.sanitary_supply_source import resolve_supply_input_roles
 
     from app.services.calculators.sanitary import (
         daily_water_demand,
@@ -1672,24 +1679,9 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         )
         or 100
     )
-    supply_size = int(
-        _nested(
-            sanitary,
-            "water_supply",
-            "pipe_size_branch",
-            default=profile.get("supply_diameter_mm", 20),
-        )
-        or 20
-    )
-    riser_supply_size = int(
-        _nested(
-            sanitary,
-            "water_supply",
-            "pipe_size_riser",
-            default=profile.get("riser_supply_diameter_mm", 25),
-        )
-        or 25
-    )
+    supply_roles = resolve_supply_input_roles(sanitary, profile)
+    supply_size = int(supply_roles["branch"]["nominal_mm"])
+    riser_supply_size = int(supply_roles["riser"]["nominal_mm"])
     slope_min = str(profile.get("minimum_slope", "1:50") or "1:50")
     slope_by_diameter_raw = profile.get("slope_by_diameter_mm", {})
     slope_by_diameter = (
@@ -1794,6 +1786,8 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         "vent_diameter_mm": vent_size,
         "supply_diameter_mm": supply_size,
         "riser_supply_diameter_mm": riser_supply_size,
+        "main_supply_diameter_mm": supply_roles["main"]["nominal_mm"],
+        "supply_input_roles": supply_roles,
         "minimum_slope": slope_min,
         "soil_slope_label": sanitary_slope_for_diameter(slope_rules, soil_size),
         "drain_material": str(profile.get("drain_material") or "PVC"),

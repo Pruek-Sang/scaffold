@@ -36,6 +36,7 @@ from app.services.generators.geometry_loader import (
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
 from app.services.generators.ceiling_finish_model import read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.lighting_rcp_pdf")
 
@@ -424,7 +425,7 @@ class LightingRCPGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),

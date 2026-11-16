@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { DOCUMENTS } from "../src/components/documentsCatalog";
 
 interface ExportResponse {
@@ -150,6 +152,19 @@ for (const definition of pdfDefinitions) {
         expect(bytes.equals(previewBytes), "Saved download must equal the actual preview bytes").toBe(true);
         expect(createHash("sha256").update(bytes).digest("hex")).toBe(hash);
         Object.assign(evidence, { browser_download_path: path, browser_download_sha256: hash });
+      });
+
+      await stage("archival_same_download_bytes", async () => {
+        const path = testInfo.outputPath(`${definition.code}-browser.pdf`);
+        const output = testInfo.outputPath("pdfa-validation.json");
+        const validator = resolve("../backend/tests/helpers/pdfa_validator.py");
+        const python = process.env.SCAFFOLD_PYTHON ?? (process.platform === "win32" ? "py" : "python3");
+        const args = [...(python === "py" ? ["-3"] : []), validator, "--pdf", path, "--output", output];
+        execFileSync(python, args, { timeout: 200_000, stdio: "pipe" });
+        const receipt = JSON.parse(await readFile(output, "utf-8")) as { sha256: string; exit_code: number };
+        expect(receipt.sha256).toBe(hash);
+        expect(receipt.exit_code).toBe(0);
+        Object.assign(evidence, { archival: receipt });
       });
 
       await stage("actual_all_page_paint", async () => {

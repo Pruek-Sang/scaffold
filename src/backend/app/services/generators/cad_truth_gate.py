@@ -86,7 +86,15 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
                          and policy.get("preferred_scale") == 25
                          and tuple(policy.get("allowed_scales") or ()) == (25,)
                          and bool(scale_fields) and all(value == "1:25" for value in scale_fields))
-        if power_overview or full_wet_room:
+        sld_summary = (sheet.get("model_kind") == "electrical_single_line_diagram"
+                       and bool(scale_fields) and all(value == "NTS" for value in scale_fields)
+                       and all(key in sheet and sheet[key] is None for key in (
+                           "viewport_crop_mode", "viewport_crop_source_id", "viewport_crop_bounds_mm"))
+                       and policy.get("oversize_fallback") == "fail_closed"
+                       and policy.get("preferred_scale") is None
+                       and tuple(policy.get("allowed_scales") or ()) == ()
+                       and tuple(policy.get("allowed_twists_deg") or ()) == (0,))
+        if power_overview or full_wet_room or sld_summary:
             return (594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
     return None
 
@@ -4214,6 +4222,39 @@ def _verify_plan_coordinate_parity(
         target = _plan_source_geometry(sanitary, sheet_id)
         source_room = {key: values for key, values in source.items() if key[2:] == ("room_id", room_id)}
         target_room = {key: values for key, values in target.items() if key[2:] == ("room_id", room_id)}
+        viewports = [row for row in sanitary.layout(sheet_id).query("VIEWPORT")
+                     if int(row.dxf.id) > 1 and int(row.dxf.status) > 0]
+        final_crop = None
+        final_frame = sheet.get("viewport_crop")
+        final_crop_source = "contract_summary" if final_frame is not None else None
+        if len(viewports) == 1:
+            viewport_data = _xdata_mapping(viewports[0])
+            raw_frame = viewport_data.get("viewport_crop_bounds_mm")
+            if raw_frame is not None:
+                # Immutable source contracts do not contain the fitted frame.
+                # Use delivered viewport XDATA, whose source crop and physical
+                # coverage are also checked by _verify_sheet_contracts.
+                final_crop_source = "active_viewport_xdata"
+                final_frame = {}
+                if (viewport_data.get("viewport_crop_mode") == "source_wet_room"
+                        and viewport_data.get("viewport_crop_source_kind") == "room_boundary"
+                        and viewport_data.get("viewport_crop_source_id") == room_id):
+                    final_frame = {"bounds_mm": raw_frame.split(",")}
+        final_crop_valid = final_frame is None or isinstance(final_frame, Mapping)
+        raw_final_crop = final_frame.get("bounds_mm") if isinstance(final_frame, Mapping) else None
+        if final_frame is not None and raw_final_crop is None:
+            final_crop_valid = False
+        if raw_final_crop is not None:
+            try:
+                if not isinstance(raw_final_crop, (list, tuple)) or len(raw_final_crop) != 4:
+                    raise ValueError("invalid final detail frame")
+                if any(isinstance(value, bool) for value in raw_final_crop):
+                    raise ValueError("boolean final detail frame")
+                final_crop = tuple(float(value) for value in raw_final_crop)
+                final_crop_valid = (all(math.isfinite(value) for value in final_crop)
+                    and final_crop[0] < final_crop[2] and final_crop[1] < final_crop[3])
+            except (TypeError, ValueError, OverflowError):
+                final_crop_valid = False
         room_bounds = [bounds for key, values in source_room.items() if key[1] == "A-ROOM" for bounds in values]
         crop = None
         if room_bounds:
@@ -4226,14 +4267,15 @@ def _verify_plan_coordinate_parity(
                 max(b[2] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
                 max(b[3] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
             )
+            source_relevance = final_crop if final_crop_valid and final_crop is not None else crop
             source_room = {
                 key: relevant
                 for key, values in source_room.items()
                 if (relevant := [
                     bounds for bounds in values
                     if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"} or not (
-                        bounds[2] < crop[0] or bounds[0] > crop[2]
-                        or bounds[3] < crop[1] or bounds[1] > crop[3]
+                        bounds[2] < source_relevance[0] or bounds[0] > source_relevance[2]
+                        or bounds[3] < source_relevance[1] or bounds[1] > source_relevance[3]
                     )
                 ])
             }
@@ -4284,11 +4326,9 @@ def _verify_plan_coordinate_parity(
                     subdivision_crop_valid = source_crop[0] < source_crop[2] and source_crop[1] < source_crop[3]
             except (TypeError, ValueError, OverflowError):
                 subdivision_crop_valid = False
-        viewports = [row for row in sanitary.layout(sheet_id).query("VIEWPORT")
-                     if int(row.dxf.id) > 1 and int(row.dxf.status) > 0]
         expected_walls, plotted_walls = {}, {}
         wall_context_matches = False
-        if crop is not None and len(viewports) == 1 and subdivision_crop_valid:
+        if crop is not None and len(viewports) == 1 and subdivision_crop_valid and final_crop_valid:
             viewport = viewports[0]
             matrix = viewport.get_transformation_matrix()
             center = viewport.dxf.center
@@ -4296,8 +4336,11 @@ def _verify_plan_coordinate_parity(
                             center.x+viewport.dxf.width/2, center.y+viewport.dxf.height/2)
 
             def intersects_detail(bounds: tuple[float, float, float, float]) -> bool:
-                if (bounds[2] < crop[0] or bounds[0] > crop[2]
-                        or bounds[3] < crop[1] or bounds[1] > crop[3]):
+                # Numeric framing may move blank margins beyond the provisional
+                # room crop. That newly exposed source ink remains mandatory.
+                relevant_crop = final_crop if final_crop is not None else crop
+                if (bounds[2] < relevant_crop[0] or bounds[0] > relevant_crop[2]
+                        or bounds[3] < relevant_crop[1] or bounds[1] > relevant_crop[3]):
                     return False
                 corners = [matrix.transform((x, y, 0)) for x, y in (
                     (bounds[0], bounds[1]), (bounds[0], bounds[3]),
@@ -4311,7 +4354,7 @@ def _verify_plan_coordinate_parity(
             # Parent-plan walls are shared context regardless of their room ID.
             # Compare complete source edges; clipping must not rescale or redraw them.
             wall_source = _plan_source_geometry(
-                sanitary, parent_sheet, source_crop_bounds_mm=source_crop,
+                sanitary, parent_sheet, source_crop_bounds_mm=source_crop if final_crop is None else None,
                 building_rotation_deg=building_rotation_deg,
             )
             expected_walls = {key: relevant for key, values in wall_source.items()
@@ -4319,7 +4362,7 @@ def _verify_plan_coordinate_parity(
                               and (relevant := [bounds for bounds in values if intersects_detail(bounds)])}
             plotted_walls = {key: relevant for key, values in _plan_source_geometry(
                 sanitary, sheet_id, plotted_viewport=viewport,
-                source_crop_bounds_mm=source_crop, building_rotation_deg=building_rotation_deg,
+                source_crop_bounds_mm=source_crop if final_crop is None else None, building_rotation_deg=building_rotation_deg,
             ).items() if key[1] in {"A-WALL", "A-WALL-HATCH"}
                 and (relevant := [bounds for bounds in values if intersects_detail(bounds)])}
             wall_context_matches = _geometry_maps_equal(expected_walls, plotted_walls, tolerance_mm)
@@ -4339,6 +4382,9 @@ def _verify_plan_coordinate_parity(
                       "plotted_wall_edges": sum(map(len, plotted_walls.values())),
                       "source_subdivision_crop_mm": source_crop,
                       "subdivision_crop_valid": subdivision_crop_valid,
+                      "final_crop_mm": final_crop,
+                      "final_crop_source": final_crop_source,
+                      "final_crop_valid": final_crop_valid,
                       "wall_context_matches": wall_context_matches},
         )
 

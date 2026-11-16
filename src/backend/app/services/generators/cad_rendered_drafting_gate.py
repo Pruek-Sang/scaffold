@@ -23,7 +23,8 @@ import numpy as np
 from ezdxf import bbox, disassemble
 from ezdxf.entities import Attrib, DXFGraphic
 from ezdxf.lldxf.const import VSF_NON_RECTANGULAR_CLIPPING, VSF_PERSPECTIVE_MODE
-from ezdxf.tools.text_size import mtext_size
+from ezdxf.tools.text_size import WordSizeDetector, mtext_size
+from ezdxf.tools.text_layout import LayoutAlignment
 
 from app.services.generators.cad_truth_gate import (
     MINIMUM_DRAFTING_SCORE,
@@ -1722,6 +1723,26 @@ def _power_device_annotation_errors(
     return tuple(errors)
 
 
+def _mtext_word_bounds(entity: Any) -> tuple[tuple[float, float, float, float], ...]:
+    """Measure actual word columns in WCS, not the unused MText container width."""
+    detector = WordSizeDetector()
+    layout = detector.measure(entity)
+    layout.place(align=LayoutAlignment(entity.dxf.attachment_point))
+    detector.word_boxes().clear()
+    layout.render()
+    matrix = entity.ucs().matrix
+    result = []
+    for low, high in detector.word_boxes():
+        corners = [matrix.transform((x, y, 0.0))
+                   for x in (low.x, high.x) for y in (low.y, high.y)]
+        bounds = (min(p.x for p in corners), min(p.y for p in corners),
+                  max(p.x for p in corners), max(p.y for p in corners))
+        if not all(math.isfinite(value) for value in bounds):
+            raise ValueError(f"CAD_TEXT_WORD_BOUNDS_NONFINITE: {entity.dxf.handle}")
+        result.append(bounds)
+    return tuple(result)
+
+
 def _sld_geometry_metrics(
     document: Any,
     entities: Sequence[Any],
@@ -1890,9 +1911,13 @@ def _sld_geometry_metrics(
         symbol_bounds = _entity_bounds(device) if device is not None else None
         if text_bounds is not None and symbol_bounds is not None and _overlap_ratio(text_bounds, symbol_bounds) >= 0.10:
             label_symbol_overlaps += 1
-        if text_bounds is not None and any(
-            _segment_intersects_expanded_bounds(segment, text_bounds, 0.0)
-            for connection in connections for segment in _polyline_segments(connection)
+        word_bounds = _mtext_word_bounds(entity) if entity.dxftype() == "MTEXT" else ()
+        # An unmeasurable caption retains the earlier conservative box check.
+        if not word_bounds and text_bounds is not None:
+            word_bounds = (text_bounds,)
+        if any(
+            _segment_intersects_expanded_bounds(segment, bounds, 0.0)
+            for bounds in word_bounds for connection in connections for segment in _polyline_segments(connection)
         ):
             wire_label_collisions += 1
     tight_spacing = 0

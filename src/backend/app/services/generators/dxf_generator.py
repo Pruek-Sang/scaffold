@@ -9,7 +9,7 @@ import logging
 import math
 import uuid
 import zipfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -48,11 +48,14 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
+from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA, build_archive_inventory
 from app.services.generators.cad_package_contract import (
     MIN_RENDERABLE_OPENING_SPAN_MM,
     build_cad_package_contract,
+    electrical_sld_viewport_policy,
     orientation_source_status_from_spec,
     paper_source_status_label,
+    usable_cad_viewport_size_mm,
     source_door_swing,
     with_electrical_source_gaps,
     with_panel_schedule_pages,
@@ -79,6 +82,7 @@ from app.services.generators.cross_artifact_verifier import (
 from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.discipline_dxf_package import (
     _fit_elevation_presentation,
+    _normalize_text_for_scale,
     build_discipline_dxf_artifacts,
 )
 from app.services.generators.drawing_conventions import (
@@ -2331,6 +2335,8 @@ class DXFGenerator(BaseGenerator):
                 str(export_id),
             )
 
+            self._finalize_auxiliary_sld(
+                asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
             content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
@@ -2535,6 +2541,8 @@ class DXFGenerator(BaseGenerator):
                 0,
                 frozen_layers=_LEGACY_FLOOR_PLAN_FROZEN_LAYERS,
             )
+            self._finalize_auxiliary_sld(
+                asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
             content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
@@ -3029,8 +3037,12 @@ class DXFGenerator(BaseGenerator):
                         str(export_id),
                     )
 
+                    # Discipline composition consumes source views, not another
+                    # export's fitted paper glyphs and imported font resources.
+                    legacy_floor_bytes[floor.floor_number] = asm.write_buffer(input_data=input_data)
+                    self._finalize_auxiliary_sld(
+                        asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
                     floor_dxf_bytes = asm.write_buffer(input_data=input_data)
-                    legacy_floor_bytes[floor.floor_number] = floor_dxf_bytes
                     file_path = f"dxf/floor-{floor.floor_number}.dxf"
                     zf.writestr(file_path, floor_dxf_bytes)
 
@@ -3115,7 +3127,7 @@ class DXFGenerator(BaseGenerator):
                     else str(design_run_id)
                 )
                 manifest: dict[str, Any] = {
-                    "schema": "scaffold.dxf.manifest/2",
+                    "schema": MANIFEST_SCHEMA,
                     "project_id": lineage["project_id"],
                     "spec_id": lineage["spec_id"],
                     "spec_version": input_data.spec_version,
@@ -3308,6 +3320,9 @@ class DXFGenerator(BaseGenerator):
             bundle[discipline_truth_path] = discipline_truth_bytes
             bundle[acceptance_path] = acceptance_bytes
             verdict_data = build_cross_artifact_verdict(manifest, bundle)
+            bundle["proofs/cross_artifact_verdict.json"] = json.dumps(verdict_data, indent=2).encode("utf-8")
+            manifest["archive_integrity"] = build_archive_inventory(bundle)
+            bundle["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
             # Re-open ZIP, re-write everything plus the verdict
             final_buf = io.BytesIO()
             with zipfile.ZipFile(
@@ -3315,10 +3330,6 @@ class DXFGenerator(BaseGenerator):
             ) as zf_out:
                 for name, data in bundle.items():
                     zf_out.writestr(name, data)
-                zf_out.writestr(
-                    "proofs/cross_artifact_verdict.json",
-                    json.dumps(verdict_data, indent=2),
-                )
 
             content = final_buf.getvalue()
 
@@ -4039,6 +4050,43 @@ class DXFGenerator(BaseGenerator):
             )
         return summaries
 
+    def _finalize_auxiliary_sld(
+        self, asm: CompositeAssembler, input_data: GeneratorInput,
+        summaries: list[dict[str, object]], audit_tag: str,
+        design_run_id: uuid.UUID, export_id: uuid.UUID,
+    ) -> None:
+        """Fit delivered schematics only after downstream source views are frozen."""
+        for summary in summaries:
+            if summary["model_kind"] != "electrical_single_line_diagram":
+                continue
+            layout_name = str(summary["layout_name"])
+            entities = [entity for entity in asm.msp if entity.has_xdata(APPID_SCAFFOLD)
+                        and f"sheet_layout={layout_name}" in {
+                            str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}]
+            policy = electrical_sld_viewport_policy()
+            fitted_bounds, solution = _normalize_text_for_scale(
+                entities, "NTS", viewport_policy=policy,
+                sheet_context=f"{layout_name} (standalone)", model_kind=str(summary["model_kind"]))
+            # Auxiliary views share legacy layers, so layer freezing cannot
+            # isolate their ink. Move only the NTS bay beyond all source views.
+            other_ink = bbox.extents([entity for entity in asm.msp if entity not in entities], fast=True)
+            if other_ink.has_data:
+                paper_width, _paper_height = usable_cad_viewport_size_mm(policy)
+                center_x = (fitted_bounds[0] + fitted_bounds[2]) / 2
+                translation = max(0., float(other_ink.extmax.x)
+                    + (paper_width / 2 + 5.) * solution.scale - center_x)
+                for entity in entities:
+                    entity.translate(translation, 0., 0.)
+                fitted_bounds = (fitted_bounds[0] + translation, fitted_bounds[1],
+                                 fitted_bounds[2] + translation, fitted_bounds[3])
+            self._draw_paper_space(
+                asm.doc, input_data, audit_tag, 1, design_run_id, export_id,
+                fitted_bounds, solution.scale, 0, layout_name=layout_name,
+                sheet_number=str(summary["sheet_number"]), drawing_title=str(summary["drawing_title"]),
+                source_status=str(summary["source_status"]),
+                viewport_policy={**asdict(policy), "display_scale": "NTS"})
+            summary.update(drawing_scale=f"1:{solution.scale}", display_scale="NTS")
+
     def _draw_paper_space(
         self,
         doc: Any,
@@ -4287,7 +4335,7 @@ class DXFGenerator(BaseGenerator):
                     floor_number,
                     floor_count,
                 ),
-                "SCALE": f"1:{drawing_scale}",
+                "SCALE": display_scale,
                 "DATE": snapshot_time.strftime("%Y-%m-%d") if snapshot_time else "NOT PROVIDED",
                 "AUDIT_TAG": "SCAFFOLD TRACE - SEE MANIFEST",
                 "DESIGN_RUN_ID": "TRACE: SEE MANIFEST",
@@ -4296,6 +4344,9 @@ class DXFGenerator(BaseGenerator):
                 "LOD_STATUS": "LOD 200",
             }
         )
+        # New compound children inherit layout ownership until explicitly rebound.
+        for attribute in block_ref.attribs:
+            attribute.dxf.owner = block_ref.dxf.handle
         # Some preview/render engines ignore an ATTRIB invisibility flag. Keep
         # opaque database UUIDs in machine-readable XDATA/manifest only.
         block_ref.set_xdata(

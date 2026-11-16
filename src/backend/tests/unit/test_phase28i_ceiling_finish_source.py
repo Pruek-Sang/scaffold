@@ -286,6 +286,14 @@ def test_absent_finish_retains_real_gap_instead_of_inventing_a_unit_fixture_mate
     from app.services.generators.cad_quality import verify_dxf_zip_quality
 
     data = _source()
+    baseline = verify_dxf_zip_quality(real_trace_export(data))
+    base_check = next(row for row in baseline["checks"] if row["check"] == "drawing_sheet_scorecard_local_contract")
+    base_details = {row["layout_name"]: row for row in base_check["failed_sheet_details"]}
+    roof_layouts = {f"ELEV-{direction}" for direction in ("SOUTH", "NORTH", "WEST", "EAST")} | {"ROOF-PLAN"}
+    assert baseline["local_verdict"] == "FAIL" and set(base_check["failed_sheets"]) == roof_layouts
+    for layout, detail in base_details.items():
+        assert {row["name"] for row in detail["failed_criteria"]} == {
+            "no_unresolved_source_markers", "drainage_system" if layout == "ROOF-PLAN" else "source_openings"}
     data.spec_json.pop("architecture")
     for floor in data.dxf_composition.floors:
         for room in floor.rooms:
@@ -294,9 +302,26 @@ def test_absent_finish_retains_real_gap_instead_of_inventing_a_unit_fixture_mate
     report = verify_dxf_zip_quality(content)
     assert report["local_verdict"] == "FAIL"
     check = next(row for row in report["checks"] if row["check"] == "drawing_sheet_scorecard_local_contract")
-    assert check["failed_sheets"] == ["RCP-F1", "RCP-F2"]
-    assert all("unresolved_source_status:needs_data" in row["hard_failures"]
-               for row in check["failed_sheet_details"])
+    ceilings = {f"RCP-F{floor.floor_number}" for floor in data.dxf_composition.floors}
+    assert set(check["failed_sheets"]) == roof_layouts | ceilings
+    assert len(check["failed_sheets"]) == len(roof_layouts) + len(ceilings)
+    details = {row["layout_name"]: row for row in check["failed_sheet_details"]}
+    for layout in ceilings:
+        assert details[layout]["source_status"] == "needs_data"
+        assert set(details[layout]["hard_failures"]) == {
+            "unresolved_source_status:needs_data", "unresolved_entity_source_status"}
+    for layout in roof_layouts:
+        for field in ("source_status", "hard_failures"):
+            assert details[layout][field] == base_details[layout][field]
+        assert {row["name"] for row in details[layout]["failed_criteria"]} == {
+            row["name"] for row in base_details[layout]["failed_criteria"]}
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        for floor in data.dxf_composition.floors:
+            document = ezdxf.read(StringIO(archive.read(f"dxf/floor-{floor.floor_number}.dxf").decode("utf-8")))
+            for entity in document.modelspace():
+                assert not entity.has_xdata("SCAFFOLD") or not any(t.value == "RCP_FINISH" for t in entity.get_xdata("SCAFFOLD"))
+                if entity.dxftype() in {"TEXT", "MTEXT"}:
+                    assert "UNIT-GYPSUM-PAINTED" not in entity.plain_text()
 
 
 def test_device_inventory_without_room_source_cannot_resolve_the_finish_gap():

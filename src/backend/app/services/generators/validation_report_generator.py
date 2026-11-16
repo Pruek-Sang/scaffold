@@ -34,6 +34,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.validation_report")
 
@@ -288,7 +289,7 @@ class ValidationReportGenerator(BaseGenerator):
 
         doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
 
         return GeneratorResult(
             document_code=self.document_code(),

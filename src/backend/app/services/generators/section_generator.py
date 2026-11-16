@@ -29,6 +29,7 @@ from app.services.generators.geometry_loader import (
     load_geometry,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.section_pdf")
 
@@ -128,7 +129,7 @@ class SectionGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),

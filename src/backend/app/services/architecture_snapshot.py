@@ -475,6 +475,7 @@ def build_architecture_geometry_snapshot(
     lineage_by_room: dict[uuid.UUID, str],
     ancillary_geometry: Mapping[str, Sequence[Any]] | None = None,
     floor_plate_policy: str | None = None,
+    wall_datum_policy: str | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -556,6 +557,10 @@ def build_architecture_geometry_snapshot(
         profiles = {str(row["floor_id"]): row for row in derive_floor_plate_sources(payload)}
         for floor in serialized_floors:
             floor["floor_plate_source"] = deepcopy(profiles[floor["id"]])
+    if wall_datum_policy is not None:
+        from app.services.calculators.wall_datum_source import propose_wall_datum
+
+        payload = propose_wall_datum(payload, wall_datum_policy)
     return payload
 
 
@@ -624,8 +629,10 @@ def load_architecture_geometry_snapshot(
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
 
     from app.services.calculators.floor_plate_source import validate_floor_plate_sources
+    from app.services.calculators.wall_datum_source import read_wall_datum_basis
 
     validated_profiles = validate_floor_plate_sources(payload)
+    read_wall_datum_basis(payload)
     floor_profiles = {str(row["floor_id"]): row for row in validated_profiles or []}
 
     floors = [

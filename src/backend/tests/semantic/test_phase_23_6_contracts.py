@@ -11,14 +11,12 @@ Run manually with:
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import uuid
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import openpyxl
 import pytest
 from pypdf import PdfReader
 
@@ -31,6 +29,11 @@ from app.services.generators.section_generator import SectionGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
 from app.services.generators.validation_report_generator import (
     ValidationReportGenerator,
+)
+from app.services.generators.electrical_models import ElectricalModelError
+from tests.helpers.report_panel_cad import (
+    assert_panel_workbook_headers, recompute_panel_input, render_actual_panel,
+    verify_panel_values,
 )
 
 pytestmark = [pytest.mark.future]
@@ -109,14 +112,14 @@ class TestA6BuildingSections:
         content = _generate_pdf(SectionGenerator, _build_input())
         assert content[:5] == b"%PDF-", "A6 must produce valid PDF header"
         text = _extract_text(content).lower()
-        assert "a-a" in text, f"Expected section ID 'A-A' in A6 PDF"
+        assert "a-a" in text, "Expected section ID 'A-A' in A6 PDF"
 
     def test_a6_has_floor_elevation_labels(self) -> None:
         """A6 must show FFL labels per floor."""
         content = _generate_pdf(SectionGenerator, _build_input())
         text = _extract_text(content)
         assert "ffl" in text.lower() or "+0.00" in text or "+3.20" in text, (
-            f"Expected FFL labels in A6 PDF"
+            "Expected FFL labels in A6 PDF"
         )
 
     def test_a6_has_floor_names_and_scale(self) -> None:
@@ -124,10 +127,10 @@ class TestA6BuildingSections:
         content = _generate_pdf(SectionGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "ground floor" in text or "floor 2" in text, (
-            f"Expected floor names in A6 PDF"
+            "Expected floor names in A6 PDF"
         )
         assert "scale" in text, (
-            f"Expected drawing scale annotation in A6 PDF"
+            "Expected drawing scale annotation in A6 PDF"
         )
 
     def test_a6_has_ground_line_and_foundation(self) -> None:
@@ -135,7 +138,7 @@ class TestA6BuildingSections:
         content = _generate_pdf(SectionGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "ground" in text or "foundation" in text or "gl" in text, (
-            f"Expected ground line/foundation reference in A6 PDF"
+            "Expected ground line/foundation reference in A6 PDF"
         )
 
     def test_a6_pdf_is_a3_landscape(self) -> None:
@@ -178,21 +181,21 @@ class TestA7RoofPlan:
         assert content[:5] == b"%PDF-", "A7 must produce valid PDF header"
         text = _extract_text(content)
         assert "25" in text or "slope" in text.lower(), (
-            f"Expected slope angle/label in A7 PDF"
+            "Expected slope angle/label in A7 PDF"
         )
 
     def test_a7_has_roof_type_and_material(self) -> None:
         """A7 must show roof plane label from fixture data."""
         content = _generate_pdf(RoofPlanGenerator, _build_input())
         text = _extract_text(content).lower()
-        assert "r1" in text, f"Expected roof plane label 'R1' in A7 PDF"
+        assert "r1" in text, "Expected roof plane label 'R1' in A7 PDF"
 
     def test_a7_has_ridge_and_eave_elevations(self) -> None:
         """A7 must show ridge elevation values."""
         content = _generate_pdf(RoofPlanGenerator, _build_input())
         text = _extract_text(content)
         assert "ridge" in text.lower() or "7.55" in text, (
-            f"Expected ridge elevation in A7 PDF"
+            "Expected ridge elevation in A7 PDF"
         )
 
     def test_a7_has_eave_and_material_info(self) -> None:
@@ -201,10 +204,10 @@ class TestA7RoofPlan:
         text = _extract_text(content)
         text_lower = text.lower()
         assert "eave" in text_lower, (
-            f"Expected eave elevation in A7 PDF"
+            "Expected eave elevation in A7 PDF"
         )
         assert "metal" in text_lower or "eave" in text_lower, (
-            f"Expected roof material label in A7 PDF"
+            "Expected roof material label in A7 PDF"
         )
 
     def test_a7_has_source_status(self) -> None:
@@ -252,27 +255,27 @@ class TestC4FoundationPlan:
         content = _generate_pdf(FoundationPlanGenerator, _build_input())
         text = _extract_text(content)
         assert "A" in text or "Grid" in text or "Axis" in text, (
-            f"Expected grid labels in C4 PDF"
+            "Expected grid labels in C4 PDF"
         )
 
     def test_c4_has_footing_tags(self) -> None:
         """C4 must show footing tags (F1, F2, etc.)."""
         content = _generate_pdf(FoundationPlanGenerator, _build_input())
         text = _extract_text(content)
-        assert "F1" in text, f"Expected footing label 'F1' in C4 PDF"
+        assert "F1" in text, "Expected footing label 'F1' in C4 PDF"
 
     def test_c4_has_footing_dimensions(self) -> None:
         """C4 must show footing dimensions from fixture data."""
         content = _generate_pdf(FoundationPlanGenerator, _build_input())
         text = _extract_text(content)
-        assert "1.2" in text, f"Expected footing dimension in C4 PDF"
+        assert "1.2" in text, "Expected footing dimension in C4 PDF"
 
     def test_c4_has_soil_bearing_data(self) -> None:
         """C4 must show bearing capacity or soil type."""
         content = _generate_pdf(FoundationPlanGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "kpa" in text or "150" in text or "bearing" in text or "soil" in text, (
-            f"Expected bearing/soil data in C4 PDF"
+            "Expected bearing/soil data in C4 PDF"
         )
 
     def test_c4_has_footing_label_and_size(self) -> None:
@@ -280,10 +283,10 @@ class TestC4FoundationPlan:
         content = _generate_pdf(FoundationPlanGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "f1" in text, (
-            f"Expected footing label 'F1' in C4 PDF"
+            "Expected footing label 'F1' in C4 PDF"
         )
         assert "1.2" in text, (
-            f"Expected footing dimension in C4 PDF"
+            "Expected footing dimension in C4 PDF"
         )
 
     def test_c4_has_source_status(self) -> None:
@@ -329,14 +332,14 @@ class TestX3SitePlan:
         """X3 must draw setback lines with labels."""
         content = _generate_pdf(SitePlanGenerator, _build_input())
         text = _extract_text(content).lower()
-        assert "setback" in text, f"Expected setback labels in X3 PDF"
+        assert "setback" in text, "Expected setback labels in X3 PDF"
 
     def test_x3_has_lot_boundary(self) -> None:
         """X3 must show lot boundary labels."""
         content = _generate_pdf(SitePlanGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "lot" in text or "boundary" in text or "site boundary" in text, (
-            f"Expected lot/boundary labels in X3 PDF"
+            "Expected lot/boundary labels in X3 PDF"
         )
 
     def test_x3_has_road_frontage(self) -> None:
@@ -344,21 +347,21 @@ class TestX3SitePlan:
         content = _generate_pdf(SitePlanGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "road" in text or "frontage" in text, (
-            f"Expected road frontage in X3 PDF"
+            "Expected road frontage in X3 PDF"
         )
 
     def test_x3_has_orientation(self) -> None:
         """X3 must show north arrow/orientation."""
         content = _generate_pdf(SitePlanGenerator, _build_input())
         text = _extract_text(content).lower()
-        assert "north" in text, f"Expected north arrow in X3 PDF"
+        assert "north" in text, "Expected north arrow in X3 PDF"
 
     def test_x3_has_lot_width_and_depth(self) -> None:
         """X3 must show lot dimensions."""
         content = _generate_pdf(SitePlanGenerator, _build_input())
         text = _extract_text(content).lower()
         assert "lot width" in text and "lot depth" in text, (
-            f"Expected lot width/depth dimensions in X3 PDF"
+            "Expected lot width/depth dimensions in X3 PDF"
         )
 
     def test_x3_has_source_status(self) -> None:
@@ -445,58 +448,54 @@ class TestX2ValidationReport:
 class TestE2PhaseSplit:
     """E2 Load Schedule — NOW IMPLEMENTED with phase columns."""
 
-    def test_e2_has_service_type_declaration(self) -> None:
-        """E2 must show service type (1Φ or 3Φ)."""
+    def test_e2_has_service_type_declaration(self, tmp_path: Path) -> None:
+        """A real-calculator1P variation must agree across CAD and actual XLSX."""
         from app.services.generators.schedule_generator import ScheduleGenerator
         gen = ScheduleGenerator("LOAD-SCHEDULE")
-        gen_input = _build_input()
-        gen_input.calc_results = {
-            "electrical": {
-                "service_type": "1ph-220v",
-                "main_breaker_a": 63,
-                "main_current_a": 45.2,
-                "total_demand_w": 3000,
-                "circuits": [
-                    {"name": "Lighting", "type": "lighting", "power_w": 1200, "current_a": 5.45, "wire_mm2": "2.5", "mcb_a": 10, "utilization_pct": 55},
-                    {"name": "Outlet Living", "type": "outlet", "power_w": 2400, "current_a": 10.9, "wire_mm2": "2.5", "mcb_a": 16, "utilization_pct": 68},
-                ],
-            }
-        }
+        gen_input = asyncio.run(recompute_panel_input(1))
         result = asyncio.run(gen.generate(gen_input))
         assert result.file_format == "xlsx"
-        # Verify XLSX can be opened
-        wb = openpyxl.load_workbook(io.BytesIO(result.content))
-        ws = wb.active
-        all_text = " ".join(str(c or "") for row in ws.iter_rows(values_only=True) for c in row)
-        assert "1Φ" in all_text or "220V" in all_text or "service" in all_text.lower(), (
-            "E2 must declare service type"
+        document, workbook, model = asyncio.run(
+            render_actual_panel(gen_input, tmp_path, workbook_bytes=result.content)
         )
+        proof = verify_panel_values(document, workbook, model, gen_input.calc_results["electrical"])
+        assert proof["phase_count"] == 1
+        assert_panel_workbook_headers(workbook, model)
 
-    def test_e2_has_phase_column_when_3ph(self) -> None:
-        """E2 must show L1/L2/L3 columns for 3-phase circuits."""
+    def test_e2_has_phase_column_when_3ph(self, tmp_path: Path) -> None:
+        """A real-calculator3P variation must print every phase and source value."""
         from app.services.generators.schedule_generator import ScheduleGenerator
         gen = ScheduleGenerator("LOAD-SCHEDULE")
-        gen_input = _build_input()
-        gen_input.calc_results = {
-            "electrical": {
-                "service_type": "3ph-380v",
-                "main_breaker_a": 100,
-                "main_current_a": 80.5,
-                "total_demand_w": 10000,
-                "circuits": [
-                    {"name": "AC Unit", "type": "ac", "phase": "3ph", "power_w": 10000, "current_a": 15.2, "wire_mm2": "4", "mcb_a": 20, "utilization_pct": 76},
-                    {"name": "Lighting", "type": "lighting", "power_w": 1200, "current_a": 5.45, "wire_mm2": "2.5", "mcb_a": 10, "utilization_pct": 55},
-                ],
-            }
-        }
+        gen_input = asyncio.run(recompute_panel_input(3))
         result = asyncio.run(gen.generate(gen_input))
-        wb = openpyxl.load_workbook(io.BytesIO(result.content))
-        ws = wb.active
-        all_text = " ".join(str(c or "") for row in ws.iter_rows(values_only=True) for c in row)
-        # Must have 3-phase indicator
-        assert "3Φ" in all_text or "3ph" in all_text.lower() or "L1" in all_text, (
-            "E2 must show 3-phase columns for 3-phase circuits"
+        document, workbook, model = asyncio.run(
+            render_actual_panel(gen_input, tmp_path, workbook_bytes=result.content)
         )
+        proof = verify_panel_values(document, workbook, model, gen_input.calc_results["electrical"])
+        assert proof["phase_count"] == 3
+        assert_panel_workbook_headers(workbook, model)
+
+        from openpyxl import load_workbook
+        from app.services.generators.panel_workbook_registry import read_panel_registry
+
+        page = next(row for row in read_panel_registry(workbook)["pages"] if row["kind"] == "main")
+        phase_header = next(row for row in page["cells"] if row["field"] == "column_header"
+                            and workbook[page["sheet_name"]][row["address"]].value == "B VA")
+        workbook[page["sheet_name"]][phase_header["address"]] = "X VA"
+        serialized = BytesIO()
+        workbook.save(serialized)
+        reread = load_workbook(BytesIO(serialized.getvalue()))
+        with pytest.raises(AssertionError, match="PANEL_COLUMN_SCHEMA"):
+            assert_panel_workbook_headers(reread, model)
+
+    @pytest.mark.parametrize("phase_count", [1, 3])
+    def test_e2_still_rejects_main_current_drift(self, phase_count: int) -> None:
+        from app.services.generators.schedule_generator import ScheduleGenerator
+
+        source = asyncio.run(recompute_panel_input(phase_count))
+        source.calc_results["electrical"]["main_current_a"] += 1.0
+        with pytest.raises(ElectricalModelError, match="Electrical main current does not reconcile with circuit phase demand"):
+            asyncio.run(ScheduleGenerator("LOAD-SCHEDULE").generate(source))
 
 
 # ── A2 Building Elevations — NOW IMPLEMENTED ────────────────────────────────

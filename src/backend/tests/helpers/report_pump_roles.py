@@ -99,7 +99,27 @@ def verify_pump_arithmetic(document, model, source) -> dict:
                   (1, "Calculation flow", float(q), 5e-11),
                   (1, "Total head", model.pump_head_m, .00005),
                   (1, "Calculated input power", model.pump_power_w, .00005),
-                  (1, "Main supply", model.pipe_sizes_mm["supply"], .00005)]
+                  (1, "Supply branch", sanitary["route_constraints"]["supply_diameter_mm"], .00005)]
+    main = sanitary["route_constraints"].get("main_supply_diameter_mm")
+    assert model.pipe_sizes_mm["supply"] == main
+    assert model.pipe_sizes_mm["branch_supply"] == sanitary["route_constraints"]["supply_diameter_mm"]
+    if main is not None:
+        quantities.append((1, "Main supply", main, .00005))
+    else:
+        page = document[1]
+        headings = page.search_for("System")
+        labels = [rect for rect in page.search_for("Main supply")
+                  if any(abs(rect.x0 - heading.x0) < .1 for heading in headings)]
+        assert len(labels) == 1, "PUMP_LEGACY_MAIN_ROW_INVENTORY"
+        label = labels[0]
+        pending = [rect for rect in page.search_for("NEEDS INPUT") if rect.x0 > label.x1
+                   and label.y0 <= (rect.y0 + rect.y1) / 2 <= label.y1]
+        assert len(pending) == 1 and page.rect.contains(pending[0]), "PUMP_LEGACY_MAIN_MUST_SHOW_MISSING_IN_OWN_CELL"
+        assert model.engineer_review_required and any("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT" in note for note in model.source_notes)
+    riser = sanitary["route_constraints"].get("riser_supply_diameter_mm")
+    assert model.pipe_sizes_mm["riser_supply"] == riser
+    if riser is not None:
+        quantities.append((1, "Supply riser", riser, .00005))
     cells = []
     for page_index, label, expected, tolerance in quantities:
         cell = pump_numeric_cell(document[page_index], label)

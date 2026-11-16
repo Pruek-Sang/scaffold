@@ -163,6 +163,9 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
       - name: Run document semantic gate
         if: env.CANARY_SCOPE == 'full'
         run: pytest tests/generators tests/semantic -v --tb=short
@@ -269,14 +272,12 @@ jobs:
           DATABASE_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:${DATABASE_PORT}/scaffold_ci" >> "$GITHUB_ENV"
 
-      - name: Setup Node for actual API workbook consumer
-        if: matrix.shard <= 4
+      - name: Setup Node for actual CAD and workbook consumers
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install actual frontend workbook consumer
-        if: matrix.shard <= 4
+      - name: Install actual frontend file consumers
         working-directory: src/frontend
         run: npm ci --ignore-scripts --no-audit --fund=false
 
@@ -300,6 +301,9 @@ jobs:
           python src/database/seeds/seed_roles.py
           python src/database/seeds/seed_standard_profiles.py
           python src/database/seeds/seed_catalog_price_v2.py
+
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
 
       - name: Execute CAD node partition
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}

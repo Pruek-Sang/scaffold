@@ -1,0 +1,13 @@
+name: Pinned independent PDF-A validator
+description: Install SHA-verified veraPDF 1.30.4 for blocking PDF-A2b checks
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Install and verify official pinned CLI
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: python scratch/ci/install_verapdf.py --directory "$RUNNER_TEMP/scaffold-verapdf-1.30.4"

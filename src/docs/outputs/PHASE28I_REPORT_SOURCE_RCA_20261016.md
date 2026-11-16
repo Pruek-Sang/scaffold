@@ -430,6 +430,80 @@ regions must be supported explicitly, not forced into named rooms or bbox fill.
 
 ### Roof Section / Elevation Source-Gap RCA Before Tests - 2026-10-18
 
+Roof cold-reader datum RCA2026-11-14 BEFORE repair:actual new1P/3PAPI package
+truth passes,but tests/helpers/report_roof_views.py::verify_roof_view_geometry
+uses wall centerline extrema only. Producer architectural_plan_geometry.py::
+elevation_facades includes supplied footprint AND validated floor-plate exterior
+components AND wall endpoints. Current actual source has75mmouter wall strips;
+NORTHexpected[-500,6300]vsdelivered[-425,6375]therefore differs by75mmin
+the reader's local Xorigin,not roof XYZ/hash. Independent full facade reader
+already applies the full-source envelope. Do NOT move production geometry or
+increase Hausdorff tolerance. Add genuine RED using both existing immutable
+full-profile actual-API archives,then read the complete source envelope with
+independent arithmetic/schema validation. Keep physical source coordinates,
+exact ground width and current tolerances;mutated roof75mmshifts and invalid
+profile hash/owner/units must still be rejected. Reopen both current newAPI
+ZIPs and bind results to hashes after the reader-only correction.
+Executed genuine RED2FAIL5.82s using immutable one-floor/expanded archives
+before reader edit;earlier attempt missing DATABASE_URL is retained separately
+as setup ERROR,not engineering RED. Corrected complete source datum/schema
+readback plus whole roof/facade modules48PASS193.95s;actual +/-75mmroof shifts
+and invalid profile units/owner/hash rejected,old fixture bytes unchanged.
+No producer coordinate/scale/value/tolerance changes. Current real1P/3PAPI
+ZIPs now independently cold-read:full package truth PASS,6roof views/18existing
+coordination notices per case,source/ZIPsha and lineage bound in
+scratch/phase28i-release-roof-gap-current-api-cold.json. Captured composition
+list order differs from canonical model order;exact canonical serialization
+is used ONLY for source-lineage equality,XYZ oracle uses captured input itself.
+Initial strict unsorted serialization comparison failed as a diagnostic,not a
+production defect. No native/Cloud/full-source/Ref80approval inferred.
+
+Current bounded closure2026-11-14:original two positive source-disclosure tests
+reconfirmed RED2FAIL5.42s at scratch/phase28i-release-roof-gap-red.{log,xml}.
+Twelve missing elevation and six missing finite-section note instances refer
+to the three EXISTING source gap codes,not new engineering calculations.
+Owners:_draw_frozen_roof_edges callers draw_elevation_views/draw_section_views
+omit these notes;fit_elevation_gap_notes/fit_section_gap_notes omit their marker.
+Reuse their measured source-note rail,emit per-plane/per-affected-view visible
+text/code/hash bindings,and retain all source/profile coordinates and quantities.
+Existing source-only reader controls must remove only producer notes on a COPY
+before inserting white/hidden/readable controls,not assume production stays
+broken. Add final50/100/250paper-scale row/overlap/source-identity checks.
+Register the full module in CADshards and a routing guard:old3752inventory did
+not include these positives. Source assemblies/bearing/Ref80remain OPEN even
+after note visibility is repaired. Do not count disclosure as engineered support.
+Context:AGENTS/current Goal/PLAN/packet,CADquality+graphskills,current docs514/
+6472,RAG ctx_df66a115fd_0023and canonical dxf_section_elevation_views inspected.
+First repair run35PASS3FAIL29.64s:the original two missing-note cases now pass;
+three NEWscale controls wrongly assumed3total gaps. Actual immutable source
+contains6gap codes;the old reader intentionally selects only3coordination gaps.
+Do not suppress the other3source disclosures to satisfy the bad count. Replace
+the test's literal3with exact complete source-plane/gap Counter,keep every
+message/hash/height/row-distance/geometry assertion. This is test-authoring
+correction,not three additional production REDs. CIprotocol whole80PASS22.00s.
+Corrected complete source inventory/scale/readback cohort38PASS33.54s.
+Finite off-roof source-line control then exposed1ORACLE RED5.00s:producer
+correctly emits neither cut nor roof-specific note when line misses the roof,
+but roof_gap_readback incorrectly demanded notes for all plane/section pairs.
+Use the existing independent finite source-face intersection to select affected
+sections before checking notes. Do NOT add fictitious notes/cuts to production.
+Register both roof-source and view modules with exact CIselector guards.
+Expanded architecture/source cohort210PASS3FAIL348.98s and full actual-API-
+source replay expose an upstream SLDpaper reader omission,not a roof geometry
+failure. Actual E601layout is594x420/ISO_full_bleed_A2,correct PC3/CTB;but
+cad_truth_gate.expected_sheet_paper_contract returnsNone because only RCP/
+power/wet A2scopes were admitted. New approved NTS SLDprofile was omitted.
+Keep exact physical/media/device/style checks;add ONLY electrical SLD/NTS/
+uncropped/fail_closed/default-scale/default-twist A2scope,with wrong-scope
+negatives. Strengthen downloaded SLD/CAD reader to require FULL package truth,
+not just SLDcontent/ports. Prior API2PASS was bounded content,not full truth.
+Actual predicate RED1FAIL8PASS6.95s and missing-full-truth-gate RED1FAIL1.54s
+precede repair. Reader now requires full recomputed package truth PASS AND
+declared TRUTH_VERIFIED delivery state;old bytes with embedded FAIL must not
+be relabelled accepted after only changing the external reader. Regenerate
+through the normal producer. Keep CTB/PC3/media/dimensions/flags exact;only
+approved SLD/NTS/A2scope is added,not all larger papers or arbitrary scales.
+
 Executed [roof-view source/XYZ packet](PHASE28I_ROOF_VIEWS_RED_20261018.md):
 unit2FAIL8PASS/API2FAIL,0errors/skips. Actual4elevation roof/fascia and2finite
 roof-section XYZ controls match source; all3source coordination gaps are absent

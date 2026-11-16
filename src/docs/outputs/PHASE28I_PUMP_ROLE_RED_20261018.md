@@ -1,5 +1,99 @@
 # Phase28I - Main Versus Branch Pump Source-Role RED
 
+## Current Root Repair Contract - 2026-11-14
+
+Current final-crop source checkpoint2026-11-15:Goal ACTIVE;release FAIL_RELEASE_NOT_READY.
+RCA:src/docs/outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md.
+All3historical wall/opening placeholders are now real source-to-ink tests:
+21A/E/P/floor views(11cropped),10full closed material-region views,all source
+wall/opening IDs,thickness/apertures/geometry/XDATA and25real ink mutations.
+Initial150PASS286.74s before final-crop production repair is historical.
+
+New actual API1PASS1FAIL exposed P703missing600mm:final dimension framing
+moved crop25mm beyond the source selector. Exact captured-input RED1FAIL88.52s,
+then runtime-reader deletion RED1PASS1FAIL97.03s preceded both bounded repairs.
+Final context imports only real newly relevant walls/hatches/complete joinery;
+Source positions,scale,numbers,budgets and geometric PASS criteria stay intact.
+Runtime truth also checks final crop;malformed final bounds fail closed.
+
+Whole related890unique cases:887PASS3FAIL427.23s,0ERROR/SKIP. All new source/
+crop/runtime controls pass. Three stale non-power-A3 expectations hit the
+previously authorized E601A2/NTS contract;unchanged contract SHA was proved.
+Exact test-only correction3PASS5.16s;do NOT relabel the old890run green or
+call these separate results a current full regression.
+
+Fresh actual1P/3PAPI2PASS361.74s,exit0;independent saved-byte cold audit PASS:
+each18circuits/4disciplines/41sheets/32payloads/6raw-DXF roundtrips and21/10/21
+plan-source views. Same downloaded SLDs validate pinned veraPDF1.30.4/2b
+DIRECTLY in API tests and cold audit. Source/CAD/PDF/ports/metadata/frontend
+reader agree;owned projects0. No native/browser/Cloud acceptance claimed.
+Receipts:scratch/phase28i-wet-final-context-{final.xml,sld-policy-fixed.xml,
+api-current.xml,api-cold.json}. Frozen1305files SHA256
+bafeca61251758a78493905dbd73084cab53e13f21fec3aa45a3c2035512f17e
+verified unchanged through API/cold audits. Runtime/deps identical to890run;
+only2test files changed. Freeze ENDED before checkpoints;all owned jobs terminal.
+Mypy252/Ruff PASS. Actual failed input is one pinned regression fixture.
+
+Old BatchB20PASS2FAIL remains OPEN:complete declared source is still required;
+do not invent source,erase gaps or narrow full PASS assertions.
+DI03-DI06 have bounded LOCAL/API evidence,not native/Cloud/Ref80 closure.
+Original source/Ref80/current full regression/fresh native/exact-SHA hosted/
+Cloud/live and hydraulic/catalog safety remain OPEN. No commit/push/deploy.
+Business redesign/pricing/human CADediting remain deferred;counts overlap.
+
+Genuine RED before corresponding roots:14input/source,3coherently rehashed
+evidence and1frozen fractional-main failures. Initial587=585PASS2FAIL384.13s
+exposed two test-oracle defects:MuPDF Main-label search also matched disclosure
+note;exact legacy dict omitted new main/provenance. Reader now anchors to
+actual System column,retains exact old14values PLUS new fields. Removing only
+the Main row label while leaving disclosure text must FAIL;not a global-text
+fallback or dropped assertion. Targeted3PASS9.08s,then final587PASS above.
+No production/scale/font/tolerance change for these two test-oracle fixes.
+
+### Historical Execution Sequence And Root Contract (Not Current Failures)
+
+Executed after genuine14source RED and3rehashed evidence RED:local31PASS8.55s.
+Actual DB/API main-role3cases and page-layout control PASS;the old numeric
+control is RED exactly Main25(actual)versus branch20(expected). This proves
+the earlier parity oracle mislabeled branch,not new rounding/quantity loss.
+Update that oracle to the DISTINCT main source field and raw snapshot input;
+ADD branch/riser cell comparisons instead of dropping the original check.
+Receipt:phase28i-release-pump-api-current.{log,xml},actual exit1/4PASS1FAIL.
+No hosted/deploy/full acceptance yet. Register the new whole source/role/evidence
+modules in CAD/semantic lanes and pin validator in all actual PDF consumers,
+including Required integration and the CD whole-backend gate discovered now.
+
+Current327cohort318PASS9FAIL re-proves all three old role boundaries before
+production repair. Main sizing is NOT being inferred. Existing _nested reads
+only nested dictionaries and cannot read dotted/property sanitary input. This
+also silently discarded the existing riser32 input in favour of profile25.
+Add a scoped sanitary supply-input resolver for main/branch/riser:unwrap known
+property values,retain input representation/source/unit,prefer canonical nested
+edits over legacy DEFAULTS,refuse contradictory explicit inputs/invalid nominal
+values or units. Missing main has NO invented default;frozen profile may supply
+an explicitly configured main only. Existing branch/riser profile fallback stays
+traceable;never change fixture branch diameter to match main.
+
+_calc_sanitary emits main_supply_diameter_mm only from that source,keeps generic
+supply_diameter_mm as branch for route compatibility,and records supply_input_roles
+for independent evidence reconciliation. sanitary_document validates and freezes
+the optional main and all emitted role/basis values;old manifests without the
+new fields remain immutable/readable. Ledger already preserves full constraint
+mapping. Pump model schema/2 gives pipe_sizes_mm.supply the explicit MAIN role
+(nullable when absent),and distinct branch_supply/riser_supply. No renderer
+recalculation or spec->legacy-calculation backfill. Historical captures lacking
+calculated main must show NEEDS INPUT visibly,retain branch/riser values and
+engineer-review disclosure. Current new runs retain main25/branch20/riser32 and
+canonical revisions32/20 or32/25 exactly. Preserve all existing arithmetic,
+source-status,hash,scale/font/bbox/archival checks;update the old parity-only
+API expectation that incorrectly compared Main supply to branch after its RED.
+
+Acceptance:actual old14case unit and3API nominal-role tests;new input-format,
+invalid/conflicting input,missing-main legacy and rehashed evidence-corruption
+controls RED before each corresponding repair. Same source values in actual
+PDF cells,real PDF/A validator,current complete surrounding regression and
+exact-owned DB cleanup. No inferred catalog/pressure/velocity/pump safety PASS.
+
 ## Task Identity
 
 2026-10-18, Artesia self-inspection. Phase28I/R16-PUMP-2, Goal ACTIVE,

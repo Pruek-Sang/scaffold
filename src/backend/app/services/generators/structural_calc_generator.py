@@ -27,6 +27,7 @@ from app.services.calculators.structural_document import (
 )
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 
 GOLD = colors.HexColor("#111827")
@@ -130,7 +131,7 @@ class StructuralCalcGenerator(BaseGenerator):
             canvas.restoreState()
 
         doc.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         footing = resolved["footing"]
         columns = resolved["column_basis"]
         materials = resolved["materials"]

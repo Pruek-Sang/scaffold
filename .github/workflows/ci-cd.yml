@@ -244,7 +244,19 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://${{ env.CI_DB_USER }}:${{ env.CI_DB_PASSWORD }}@${{ env.CI_DB_HOST }}:${{ job.services.postgres.ports['5432'] }}/${{ env.CI_DB_NAME }}
 
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
       # --- Backend tests ---
+      - name: Setup Node for actual CAD and workbook consumers
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install actual frontend file consumers
+        working-directory: src/frontend
+        run: npm ci --ignore-scripts --no-audit --fund=false
+
       - name: Run Phase 28I price-book mutation regression
         working-directory: src/backend
         run: >-
@@ -1427,6 +1439,9 @@ jobs:
           monthly-reservation-bytes: ${{ vars.GCS_EVIDENCE_FALLBACK_MONTHLY_RESERVATION_BYTES || '10737418240' }}
       - name: Install deps (httpx + file parsers)
         run: pip install httpx requests pytest pytest-asyncio openpyxl ezdxf pypdf PyMuPDF numpy redis reportlab "sqlalchemy[asyncio]>=2.0.0,<3.0.0"
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
       - name: Install LibreOffice calculation engine
         run: |
           sudo apt-get update
@@ -1718,6 +1733,9 @@ jobs:
           LIVE_API_URL: ${{ needs.deploy.outputs.gateway_url }}
           REPORT_SOURCE_OUTPUT_DIR: test-results/report-source
           REPORT_SOURCE_JUNIT: test-results/report-source.xml
+
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
 
       - name: Verify every PDF paints and downloads through deployed UI
         working-directory: src/frontend

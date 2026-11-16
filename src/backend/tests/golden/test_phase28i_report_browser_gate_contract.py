@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import ast
 import shlex
 import runpy
 
@@ -10,6 +11,73 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[4]
+
+
+@pytest.mark.golden_fast
+@pytest.mark.parametrize("workflow,job_name", [
+    ("ci-required.yml", "document-semantic-gate"),
+    ("ci-required.yml", "integration"),
+    ("ci-cd.yml", "backend-test-gate"),
+    ("github-hosted-canary.yml", "cad-shards"),
+])
+def test_actual_cad_consumers_require_real_frontend_dependencies(workflow, job_name):
+    job = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"][job_name]
+    steps = job["steps"]
+    nodes = [step for step in steps if str(step.get("uses", "")).startswith("actions/setup-node@")]
+    installs = [step for step in steps if str(step.get("run", "")).strip().startswith("npm ci")
+                and str(step.get("working-directory", "")).endswith("src/frontend")]
+    assert len(nodes) == len(installs) == 1, ("CAD_CI_FRONTEND_READER_DEPENDENCIES_MISSING", workflow, job_name)
+    for step in (*nodes, *installs):
+        assert "if" not in step and not step.get("continue-on-error", False), (workflow, job_name, step)
+    assert steps.index(nodes[0]) < steps.index(installs[0])
+    assert any("pytest" in str(step.get("run", "")) or "cad_shards.py run" in str(step.get("run", ""))
+               for step in steps[steps.index(installs[0])+1:])
+
+
+@pytest.mark.golden_fast
+@pytest.mark.parametrize("workflow,job_name", [
+    ("ci-required.yml", "document-semantic-gate"),
+    ("ci-required.yml", "integration"),
+    ("ci-cd.yml", "backend-test-gate"),
+    ("github-hosted-canary.yml", "backend-canary"),
+    ("github-hosted-canary.yml", "cad-shards"),
+    ("ci-cd.yml", "post-deploy-live-file-open"),
+    ("ci-cd.yml", "post-deploy-live-e2e"),
+])
+def test_actual_pdf_consumers_require_the_same_pinned_validator(workflow, job_name):
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+    job = jobs[job_name]
+    steps = job["steps"]
+    installs = [step for step in steps if step.get("uses") == "./.github/actions/setup-verapdf"]
+    assert len(installs) == 1, ("PDFA_CI_VALIDATOR_NOT_INSTALLED", workflow, job_name)
+    assert not installs[0].get("continue-on-error", False) and "if" not in installs[0]
+    assert not job.get("continue-on-error", False)
+    assert any("pytest" in str(step.get("run", "")) or "cad_shards.py run" in str(step.get("run", ""))
+               or "e2e:pdf-incident" in str(step.get("run", "")) for step in steps[steps.index(installs[0]) + 1:])
+
+
+@pytest.mark.golden_fast
+def test_pdfa_controls_and_same_browser_bytes_are_blocking_not_metadata_only():
+    runner = runpy.run_path(str(ROOT / "scratch/ci/cad_shards.py"))
+    module = "src/backend/tests/services/test_pdf_archival.py"
+    assert all(module in runner["SUITES"][lane] for lane in ("cad", "semantic")), "PDFA_CONTROL_INVENTORY_MISSING"
+    browser = (ROOT / "src/frontend/e2e/pdf-incident.e2e.ts").read_text(encoding="utf-8")
+    assert 'stage("archival_same_download_bytes"' in browser and 'pdfa_validator.py' in browser
+    assert 'execFileSync(' in browser and '"--pdf", path' in browser
+    live = (ROOT / "scratch/test_live_file_open_artifacts.py").read_text(encoding="utf-8")
+    assert 'validate_pdfa_file(' in live, "PDFA_LIVE_FINAL_BYTES_NOT_VALIDATED"
+
+
+@pytest.mark.golden_fast
+def test_downloaded_sld_cad_gate_requires_full_package_truth_not_only_content() -> None:
+    tree = ast.parse((ROOT / 'src/backend/tests/helpers/report_sld_pdf.py').read_text(encoding='utf-8'))
+    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == 'verify_downloaded_cad_sld_parity')
+    calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == 'verify_cad_package_truth']
+    assert len(calls) == 1, 'SLD_DOWNLOADED_GATE_MISSING_FULL_SOURCE_TRUTH'
+    assertions = [ast.unparse(node.test) for node in ast.walk(function) if isinstance(node, ast.Assert)]
+    assert "truth['verdict'] == 'PASS'" in assertions, 'SLD_DOWNLOADED_GATE_DOES_NOT_REQUIRE_SOURCE_TRUTH_PASS'
 
 
 @pytest.mark.golden_fast

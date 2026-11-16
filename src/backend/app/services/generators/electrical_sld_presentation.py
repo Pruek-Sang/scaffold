@@ -10,7 +10,6 @@ import math
 from typing import Any, Sequence
 
 from ezdxf import bbox
-from ezdxf.tools.text_size import mtext_size
 
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font
 
@@ -170,8 +169,11 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
             raise ValueError("SLD disclosure band has no measurable drawing body")
         top = float(body.extmax.y)
         for note in notes:
-            height = float(mtext_size(note).total_height)
-            if not math.isfinite(height) or height <= 0:
+            measured = bbox.extents([note], fast=False)
+            if not measured.has_data:
+                raise ValueError("SLD disclosure text has no measurable ink")
+            bottom_offset = float(note.dxf.insert.y) - float(measured.extmin.y)
+            if not math.isfinite(bottom_offset) or bottom_offset <= 0:
                 raise ValueError("SLD disclosure text has no measurable height")
-            top += 3.0 * model_per_paper_mm + height
+            top += 3.0 * model_per_paper_mm + bottom_offset
             note.set_location((float(note.dxf.insert.x), top), attachment_point=1)

@@ -70,6 +70,33 @@ async def recompute_panel_input(phase_count: int, *, solar_intent: str | None = 
     )
 
 
+def assert_panel_workbook_headers(workbook: Any, model: dict[str, Any]) -> None:
+    """Read every main-page header in order; professional abbreviations are exact."""
+    errors = check_workbook_panel_source(workbook, model)
+    assert errors == [], f"PANEL_WORKBOOK_SOURCE: {errors}"
+    index = read_panel_registry(workbook)
+    pages = [page for page in index["pages"] if page["kind"] == "main"]
+    assert pages, "PANEL_MAIN_PAGE_MISSING"
+    assert model["phase_count"] in {1, 3}
+    if model["phase_count"] == 1:
+        expected = ["CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA",
+                    "CONDUCTORS + PE", "TYPE", "SIZE", "TYPE", "VA"]
+    elif set(model["panel_layout"]["circuit_slots"]) != {row["circuit_id"] for row in model["circuits"]}:
+        expected = ["CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA",
+                    "CONDUCTORS + PE", "WAYS", "A VA", "B VA", "C VA"]
+    else:
+        assert model["phase_count"] == 3
+        expected = ["DESCRIPTION", "BKR A", "P", "SLOT", "ODD", "EVEN", "ODD",
+                    "EVEN", "ODD", "EVEN", "SLOT", "P", "BKR A", "DESCRIPTION"]
+    for page in pages:
+        sheet = workbook[page["sheet_name"]]
+        actual = [" ".join(str(sheet[cell["address"]].value or "").split())
+                  for cell in page["cells"] if cell["field"] == "column_header"]
+        assert actual == expected, ("PANEL_COLUMN_SCHEMA", sheet.title, actual, expected)
+        visible = " ".join(str(cell.value or "") for row in sheet for cell in row)
+        assert model["voltage_label"] in visible, ("PANEL_VISIBLE_VOLTAGE", sheet.title)
+
+
 async def render_actual_panel(source: GeneratorInput, directory: Path, *, workbook_bytes: bytes | None = None) -> tuple[Any, Any, dict[str, Any]]:
     before = json.dumps(asdict(source), sort_keys=True, default=str)
     topology, panel = build_electrical_models(source)

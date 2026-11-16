@@ -984,6 +984,9 @@ def _electrical_contract(
                     scale="1:100",
                     viewport_policy=overview_policy,
                     required_features=(*overview.required_features, "full_name_legend", "enlarged_sheet_links"))
+    # The complete SLD includes a readable source-grounding/real-power rail.
+    # Its schematic paper profile is separate from the physical plan scales.
+    sld_policy = electrical_sld_viewport_policy()
     sheets.extend(
         (
             _sheet(
@@ -993,6 +996,7 @@ def _electrical_contract(
                 "electrical_single_line_diagram",
                 ("utility", "meter", "main_protection", "panel_bus", "branches", "neutral_ground", "earth", "solar_state"),
                 scale="NTS",
+                viewport_policy=sld_policy,
             ),
             _sheet(
                 "E-602",
@@ -1339,6 +1343,16 @@ def _sanitary_floor_coordination_bounds(
         min(point[1] for point in points),
         max(point[0] for point in points),
         max(point[1] for point in points),
+    )
+
+
+def electrical_sld_viewport_policy() -> CadViewportPolicy:
+    """Share the readable schematic paper profile across every export path."""
+    width, height = cad_paper_size_mm({"paper_format": "A2"})
+    return CadViewportPolicy(
+        paper_format="A2", drawing_zone_width_mm=width - 2 * SHEET_MARGIN_MM,
+        drawing_zone_height_mm=height - 2 * SHEET_MARGIN_MM - TITLE_BLOCK_HEIGHT_MM - 7.0,
+        oversize_fallback="fail_closed",
     )
 
 

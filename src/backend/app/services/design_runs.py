@@ -30,6 +30,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
+from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
 from app.services.calculators.foundation_source import FOUNDATION_RULE, align_preliminary_foundations
 from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
@@ -377,7 +378,8 @@ async def create_design_run(
         price_book_id=resolved_price_book_id,
         created_by=user_id,
         status="pending",
-        input_snapshot={"floor_plate_policy": FLOOR_PLATE_RULE, "foundation_policy": FOUNDATION_RULE},
+        input_snapshot={"floor_plate_policy": FLOOR_PLATE_RULE, "foundation_policy": FOUNDATION_RULE,
+                        "wall_datum_policy": WALL_DATUM_RULE},
     )
     db.add(run)
     await db.commit()
@@ -426,6 +428,8 @@ async def execute_design_run(
     floor_plate_policy = (initial_snapshot.get("floor_plate_policy")
                           if isinstance(initial_snapshot, dict) else None)
     foundation_policy = (initial_snapshot.get("foundation_policy")
+                         if isinstance(initial_snapshot, dict) else None)
+    wall_datum_policy = (initial_snapshot.get("wall_datum_policy")
                          if isinstance(initial_snapshot, dict) else None)
 
     # ── 2. Mark running ──────────────────────────────────────────────────
@@ -594,8 +598,15 @@ async def execute_design_run(
                 lineage_by_room=architecture_geometry.lineage_by_room,
                 ancillary_geometry=ancillary_geometry,
                 floor_plate_policy=floor_plate_policy,
+                wall_datum_policy=wall_datum_policy,
             )
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        wall_assumptions = []
+        if wall_datum_policy is not None:
+            runtime_snapshot["wall_datum_policy"] = wall_datum_policy
+            runtime_snapshot["derived_wall_datum"] = deepcopy(architecture_snapshot["wall_datum_basis"])
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+            wall_assumptions.append(architecture_snapshot["wall_datum_basis"]["statement"])
         if foundation_policy is not None:
             runtime_snapshot["foundation_policy"] = foundation_policy
             house_spec["foundation_policy"] = foundation_policy
@@ -630,7 +641,7 @@ async def execute_design_run(
         # BOQ counts doors/windows from the same immutable geometry consumed by
         # PDF and DXF. The calculator never synthesizes openings independently.
         house_spec["openings"] = list(architecture_snapshot.get("openings", []))
-        run.assumptions = [*runtime_spec.assumptions(), *[row["statement"] for row in floor_assumptions]]
+        run.assumptions = [*runtime_spec.assumptions(), *[row["statement"] for row in floor_assumptions], *wall_assumptions]
         await db.flush()
 
         # ── 5. Run calculator engine ─────────────────────────────────────
@@ -694,7 +705,7 @@ async def execute_design_run(
         )
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
-        all_warnings: list[str] = [row["statement"] for row in floor_assumptions]
+        all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
         if foundation_policy is not None:
             all_warnings.append(runtime_snapshot["derived_foundation_assumption"]["statement"])
         calc_results_created: dict[str, CalcResult] = {}

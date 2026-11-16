@@ -18,6 +18,9 @@ from typing import Any, cast
 
 from ezdxf.entities import Dimension
 
+from app.services.generators.cad_archive_integrity import (
+    LEGACY_MANIFEST_SCHEMA, MANIFEST_SCHEMA, archive_path_errors, check_archive_inventory,
+)
 from app.services.generators.cad_font_readback import (
     CadFontReadbackError,
     cad_font_profile_required,
@@ -983,7 +986,7 @@ def _check_floor_dxf_contract(
                 str(attribute.dxf.tag): float(attribute.dxf.height)
                 for attribute in auxiliary_title_blocks[0].attribs
             }
-        expected_auxiliary_scale = str(auxiliary.get("drawing_scale", ""))
+        expected_auxiliary_scale = str(auxiliary.get("display_scale", auxiliary.get("drawing_scale", "")))
         expected_auxiliary_status = str(auxiliary.get("source_status", "needs_data"))
         auxiliary_title_xdata = (
             {
@@ -996,6 +999,9 @@ def _check_floor_dxf_contract(
         )
         auxiliary_title_ok = (
             len(auxiliary_title_blocks) == 1
+            and (auxiliary.get("display_scale") is None
+                 or (auxiliary.get("model_kind") == "electrical_single_line_diagram"
+                     and auxiliary["display_scale"] == "NTS"))
             and auxiliary_title_attrs.get("SHEET_NUMBER")
             == str(auxiliary.get("sheet_number", ""))
             and auxiliary_title_attrs.get("DRAWING_TITLE")
@@ -1270,6 +1276,11 @@ def verify_dxf_zip_quality(
         return {"verdict": "FAIL", "checks": [], "errors": ["Not a valid ZIP file"]}
 
     names = zf.namelist()
+    path_errors = archive_path_errors(names)
+    if path_errors:
+        zf.close()
+        return {"verdict": "FAIL", "checks": [{"check": "archive_integrity", "pass": False}],
+                "errors": path_errors, "archive_integrity_status": "FAIL"}
     bundle = {name: zf.read(name) for name in names}
 
     if "manifest.json" not in names:
@@ -1278,7 +1289,7 @@ def verify_dxf_zip_quality(
 
     try:
         manifest = json.loads(bundle["manifest.json"])
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as exc:
         zf.close()
         return {
             "verdict": "FAIL",
@@ -1286,7 +1297,13 @@ def verify_dxf_zip_quality(
             "errors": [f"manifest.json is invalid: {exc}"],
         }
 
+    if not isinstance(manifest, dict):
+        zf.close()
+        return {"verdict": "FAIL", "checks": [], "errors": ["manifest.json must be a mapping"]}
     schema = manifest.get("schema", "")
+    inventory_checks, inventory_errors, archive_integrity_status = check_archive_inventory(manifest, bundle)
+    checks.extend(inventory_checks)
+    errors.extend(inventory_errors)
     # Metrics must not depend on another caller warming process-global fonts.
     if cad_font_profile_required(manifest.get("cad_package_contract"), bundle):
         try:
@@ -1297,14 +1314,15 @@ def verify_dxf_zip_quality(
                     "error_code": exc.code}], "errors": [str(exc)]}
         checks.append({"check": "cad_font_package", "pass": True,
                        "profile_id": font_proof["profile_id"], "font_sha256": font_proof["font_sha256"]})
-    if not schema.startswith("scaffold.dxf.manifest/"):
-        errors.append(f"Invalid manifest schema: {schema}")
-    elif schema == "scaffold.dxf.manifest/1":
+    schema_ok = isinstance(schema, str) and schema in {LEGACY_MANIFEST_SCHEMA, MANIFEST_SCHEMA}
+    if schema == "scaffold.dxf.manifest/1":
         errors.append("Manifest schema v1 - missing proofs/proof_hashes (requires v2)")
+    elif not schema_ok:
+        errors.append(f"Invalid or unsupported manifest schema: {schema}")
     checks.append({
         "check": "manifest_schema",
         "value": schema,
-        "pass": schema >= "scaffold.dxf.manifest/2",
+        "pass": schema_ok,
     })
 
     building_id = manifest.get("building_id", "")
@@ -1589,6 +1607,7 @@ def verify_dxf_zip_quality(
         "errors": errors,
         "warnings": cross_report.get("warnings", []),
         "cross_artifact": cross_report,
+        "archive_integrity_status": archive_integrity_status,
     }
 
 

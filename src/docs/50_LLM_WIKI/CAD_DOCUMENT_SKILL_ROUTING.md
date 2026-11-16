@@ -23,6 +23,7 @@ Do not delete historical evidence or relabel an old graph as current.
 |---|---|---|
 |CAD/DXF/scale/native quality|[scaffold-cad-quality-gate](C:/Users/Welcome/.config/opencode/skills/scaffold-cad-quality-gate/SKILL.md)|25-row evidence matrix; actual dimensions/viewport/scale-bar; no parser-only PASS|
 |Code/document relationships|[graphify-windows](C:/Users/Welcome/.agents/skills/graphify/SKILL.md)|Use local deterministic graph and canonical CodeGraph; topology is navigation, not runtime proof|
+|CI deadlines/runner/live evidence|[scaffold-ci-feedback-ladder](C:/Users/Welcome/.codex/memories/skills/scaffold-ci-feedback-ladder/SKILL.md)|Verify current workflow/job annotations/runner_name;cached self-hosted examples are historical,not authority. Keep local tests distinct from hosted/deployed proof;entry back to AGENTS is above|
 |Canvas/frontend/domain|[aether-scaffold](C:/Users/Welcome/.codex/skills/aether-scaffold/SKILL.md)|Frozen BIM objects and run identity; verify repo stack instead of stale skill defaults|
 |PDF inspection/rendering|[pdf](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/pdf/26.1112.11217/skills/pdf/SKILL.md)|Read logical values AND inspect plotted pages, physical scale, clipping and glyphs|
 |XLSX/formula inspection|[spreadsheets](C:/Users/Welcome/.codex/plugins/cache/openai-primary-runtime/spreadsheets/26.1112.11217/skills/spreadsheets/SKILL.md)|Distinguish formulas/cached results; source totals, rounding, phase cells and print layout; do not replace existing generator framework|
@@ -38,6 +39,116 @@ re-resolve them and verify every required file, not only a version string.
 Unavailable skills must be reported, not silently claimed as read.
 
 ## Continuation And Review
+
+CURRENT CI01:integrity RCA coherent candidate/integration checkpoint. Whole
+integration tree8groups plus required fail-closed phase/identity/source audit;
+config2RED then104PASS. Local138node exact disjoint collection has ZERO runtime
+events,not integration PASS. Whole frontend167PASS/static/build/format and
+67ASTs unchanged by trivia formatting;Ruff/Mypy254/ActionlintPASS. Candidate
+normal branch commit/push pending on PR115,not main/CD. Preserve original
+BatchB/source/Ref80/full/native/exact-SHA Cloud/live OPEN gates. Read actual
+hosted job identities/results before claiming execution;no huge CAD uploads.
+
+NEWEST BB02B:integrity RCA shared roof drainage delivery. SourceID/layout
+retained in JSON/DB PDF adapters,same mm geometry/diameters in A7/CAD;reject
+conflicting legacy values before conversion,retain all engineering gaps.
+447affectedPASS/current stronger reader+CI115PASS(overlap)/real API1PASS;
+cold2pagePDF-A2b1.30.4/CAD truth/owned0 and complete no-layout observable
+compatibility. Final1317unchanged then freeze ENDED,Ruff9/Mypy254PASS. Actual
+two PDF PNGs inspected,NOT native/gallery/default design approval. Original
+BatchB2FAIL/quality matrixFAIL remain;full source/Ref80/all-current/native/
+exact-SHA CI/Cloud OPEN. No new commit/push/deploy. Whole new modules in CI lanes.
+
+NEWEST C2:integrity RCA C2 execution2026-11-16. Approved NEW unlocked source
+walls privately proposed to actual next slab underside,complete net coverage
+only;protected/old/void/setback source unchanged. Source basis/quantities/
+disclosure validated on load. Whole affected280PASS/API2PASS/cold6DXFs/
+44walls exact/owned0;Ruff9/Mypy254PASS,1314files unchanged then freeze ENDED.
+Current BatchB2FAIL remain;PRE-C2 complete unit2400PASS is not post-C2 full
+green. Whole CAD module/API file registered,NOT hosted. No new gallery/native,
+commit/push/deploy. Original source/Ref80/full/native/exact-SHA Cloud gates OPEN.
+
+NEWEST BB02A/RH01:read integrity RCA Latest Roof Source Closure. Typed optional
+mm drainage PLAN source/consumer/source-map/independent saved-DXF reader;
+real roof floor_id/null transport repaired with FK/hash compatibility guards.
+Whole affected322PASS/API3PASS/cold6DXFs0fixes/6roof views/18visible gaps/owned0.
+No invented source or cleared engineering gap. CI host-module/API selectors
+repaired after2RED,not hosted proof. Freeze7bdef118...1312unchanged then ENDED;
+Ruff/Mypy253PASS. Original BatchB2FAIL and fresh25row matrixFAIL remain;full
+BB02/shared PDF/legacy consumers/source/Ref80/all-current/native/Cloud OPEN.
+No commit/push/deploy. Never publish declared UNIT layout as actual API output.
+
+Earlier FR06/07:read integrity RCA actual complete unit2351audit2349PASS2FAIL/
+7053phases,0ERROR/SKIP/XFAIL. Historical150/2000mm source-wall omissions now
+independently proved;keep archive FAIL and restoration-negative controls.
+Helper1RED before correction;whole affected178PASS/fresh real API1PASS/cold
+5DXFs0fixes/2wet views/owned0. Actual hosted job annotations prove10/15m
+timeouts,not queue speculation;2RED then30m JOB ceilings. CAD selector2RED
+before whole spatial-basis registration. Freeze349c7eb0...1311unchanged then
+ENDED;Ruff/Mypy252/ActionlintPASS. Current unit2354COLLECTED ONLY,not full-green.
+Full current/BB01-03/source/Ref80/native/exact-SHA CI/Cloud remain OPEN.
+No commit/push/deploy;do not merge old/new fingerprinted test receipts.
+
+NEWEST RR03H:read integrity RCA Latest Scoped Closure. Whole110PASS458.77s,
+0FAIL/ERROR/SKIP;original replay now reaches real fresh BYTErepeat across all
+5DXFs/3proofs. Complete14334retained raw records/source-bound additions and
+NTS-only removals validated;16floor mutation controls reject. No production/
+fixture change for H. Cold5DXFs/550owners0fixes/8fresh files exact;762producer
+files/dependencies match. Freeze d0c2f400...1311unchanged then ENDED;
+backendRuff/Mypy252PASS. Prior93FAIL is historical. Standalone A2/NTS/source
+boundary/2.5mm/3mm/bay isolation/adaptiveACI7 still covered. No deploy/native/
+Cloud claim. Original8CAD FAILs all have scoped repairs,NOT full regression.
+Source/BatchB/Ref80/full/native/exact-SHA CI/Cloud remain OPEN.
+
+Newest RR01-RR03:read integrity RCA Raw Replay Followup. Expected historical
+ATTRIBowner repair only(5RED->8PASS),current comparator still exact330. Whole
+unit27PASS1FAIL(A-ARCH),adjacent paper2PASS explicit localDB retry. Cold5DXFs/
+550rawowners0fixes,P2584/S482all raw groups exact after bounded old repairs;
+5DXF+3proof freshBYTErepeat and source roof/SLDreadback. FullA/E/floor/raw/
+BatchB/Ref80/currentwhole/native/exact-SHA CI/Cloud remain OPEN. Always set
+DATABASE_URL for semantic tests:autouse seed_roles needs isolated DB even
+when the selected function itself does not query it. Never count setup asRED.
+
+Latest2026-11-16:integrity RCA Latest Scoped Closure. EL89PASS real calculator
+1P/3PCAD+XLSX/headers/mutations;PDwhole126PASS actual PDF source/paper/physical
+scale/embeddedglyph/dimension/capacity and corrupted-file controls. Cold BOTH
+downloaded PDFs4pages PDF-A2bPASS,4PNGs inspected;1307source files unchanged
+then freeze ENDED. Independent oldsemantic25now23scopedPASS/2BatchBroof
+oldnodes unresolved;220unexecuted and strict raw replay/source/Ref80/full/
+native/exact-SHA CI/Cloud still OPEN. Never call this whole green or LOD proof.
+
+Newest LCfixture contract:current integrity RCA LC01-LC03.2originalRED before
+UNITroom IDs;whole24PASS plus actualPDF scale/labels/strokes/removal negative
+and strict full DXFdimension inventory. Oldsemantic25FAIL has18scopedPASS/
+7oldunresolved;220unexecuted and whole/source/native/CI/Cloud remain OPEN.
+
+Latest EngineerZIP status RCA2026-11-15:read integrity RCA EZ01-EZ03.
+Real9fixture provenance statuses ignored after bounded coordinate placement;
+API1RED/unit3RED before generic declared-status fallback.116relatedPASS,
+both old ZIPcasesPASS,cold50entries/32CADpayloads/6DXFs/8XLSX/8PDF-A2bPASS.
+Source/numbers/geometry/defaults and missing-source rejection unchanged;
+still full/native/exact-SHA CI/Cloud OPEN. Earlier scopes below are historical.
+
+PDF/A addition2026-11-14:read
+[current RCA/acceptance](../outputs/PHASE28I_SLD_PDF_RED_20261018.md).
+Use shared pdf_archival serialization and pinned veraPDF1.30.4/PDF-A2b;
+the CI installer is scratch/ci/install_verapdf.py,action setup-verapdf.
+Same-byte browser/download checks are mandatory;35local cases do not replace
+actual hosted/Cloud proof. Current integrity followup:read
+PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md. All3wall/opening
+placeholders promoted. Actual P703600mmfinal-crop omission and runtime gate
+blindness repaired after separate real REDs. Related890:887PASS3stale A3-only
+FAIL;explicit E601A2/NTSexpectation correction3PASS,not a whole green rerun.
+Fresh1P/3PAPI2PASS361.74s+cold21/10/21source views,32payloads/41sheets/18circuits/
+6rawDXFs and direct PDF-A2b each. LatestBatchB20PASS2FAIL remains OPEN.
+DI03-DI06LOCAL/API evidence does not close full/native/Ref80/hosted/Cloud.
+Latest2026-11-15read current integrity RCA/scope-audit:P702809PASS,SLD95PASS,
+ceiling43PASS;freshAPI2PASS269.48s+cold same-byte/source/PDF-A2b proof. Original
+8CAD failures now7scoped resolved/1raw replay OPEN. Whole interrupted local
+diagnostic,source/Ref80/native/exact-SHA CI/Cloud remain OPEN. No new gallery.
+Read PUMP_ROLE_RED RCA;distinct
+provenance/legacy NEEDS INPUT are required,not hydraulic/catalog approval.
+Production requires no Java;the independent validator is test-only.
 
 For the17Oct web PDF incident, read
 `src/docs/outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md`: fresh local all-PDF

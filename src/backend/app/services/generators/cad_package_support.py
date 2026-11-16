@@ -6,6 +6,8 @@ They do not read the Brief, query the database, or derive engineering values.
 
 from __future__ import annotations
 
+from app.services.generators.pdf_archival import finalize_archival_pdf
+
 import hashlib
 import io
 import json
@@ -17,6 +19,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.cad_package_contract import CadPackageContract
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 
 CAD_CROSS_ARTIFACT_TRACE_SCHEMA = "scaffold.cad_cross_artifact_trace/1"
@@ -273,7 +276,7 @@ def build_assumptions_and_gaps_pdf(
             if y < 48.0:
                 canvas.showPage()
                 y = top
-            canvas.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+            canvas.setFont(get_pdf_font_name(bold=bold), size)
             canvas.drawString(left, y, line)
             y -= size + 3.0
 
@@ -326,4 +329,4 @@ def build_assumptions_and_gaps_pdf(
     for capability in contract.unsupported_capabilities:
         draw_line(f"{capability}: NOT GENERATED")
     canvas.save()
-    return buffer.getvalue()
+    return finalize_archival_pdf(buffer.getvalue())

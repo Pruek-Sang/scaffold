@@ -1,0 +1,155 @@
+"""Lossless archival serialization for internally generated PDFs.
+
+Conformance is independently checked with veraPDF in acceptance tests; adding
+an identification packet alone is never a validation result.
+"""
+from __future__ import annotations
+
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from xml.dom import minidom
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject, BooleanObject, ByteStringObject, DecodedStreamObject, DictionaryObject,
+    NameObject, NumberObject, StreamObject, TextStringObject,
+)
+
+ICC_PATH = Path(__file__).resolve().parents[2] / "assets/color_profiles/sRGB2014.icc"
+ICC_SHA256 = "384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a"
+NS = {"x": "adobe:ns:meta/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+      "dc": "http://purl.org/dc/elements/1.1/", "pdf": "http://ns.adobe.com/pdf/1.3/",
+      "xmp": "http://ns.adobe.com/xap/1.0/", "pdfaid": "http://www.aiim.org/pdfa/ns/id/"}
+
+
+def _archival_metadata(reader: PdfReader) -> bytes:
+    catalog = reader.trailer["/Root"]
+    if not isinstance(catalog, DictionaryObject):
+        raise ValueError("PDF_ARCHIVAL: invalid document catalog")
+    previous = catalog.get("/Metadata")
+    if previous is not None:
+        stream = previous.get_object()
+        if not isinstance(stream, StreamObject):
+            raise ValueError("PDF_ARCHIVAL: invalid existing XML metadata stream")
+        data = stream.get_data()
+        if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+            raise ValueError("PDF_ARCHIVAL: unsafe existing XML metadata")
+        doc = minidom.parseString(data)
+    else:
+        doc = minidom.parseString(f'<x:xmpmeta xmlns:x="{NS["x"]}"/>')
+    matches = doc.getElementsByTagNameNS(NS["rdf"], "RDF")
+    rdf = matches[0] if matches else doc.createElementNS(NS["rdf"], "rdf:RDF")
+    if not matches:
+        if doc.documentElement is None:
+            raise ValueError("PDF_ARCHIVAL: XML metadata has no root")
+        doc.documentElement.appendChild(rdf)
+    rdf.setAttribute("xmlns:rdf", NS["rdf"])
+    description = doc.createElementNS(NS["rdf"], "rdf:Description")
+    description.setAttributeNS(NS["rdf"], "rdf:about", "")
+    for prefix, uri in NS.items():
+        description.setAttribute("xmlns:" + prefix, uri)
+    rdf.appendChild(description)
+
+    def set_value(prefix: str, field: str, value: str, container: str | None = None) -> None:
+        for owner in rdf.getElementsByTagNameNS(NS["rdf"], "Description"):
+            if owner.hasAttributeNS(NS[prefix], field):
+                owner.removeAttributeNS(NS[prefix], field)
+            for old in list(owner.childNodes):
+                if old.namespaceURI == NS[prefix] and old.localName == field:
+                    owner.removeChild(old)
+        element = doc.createElementNS(NS[prefix], prefix + ":" + field)
+        description.appendChild(element)
+        if container is not None:
+            sequence = doc.createElementNS(NS["rdf"], "rdf:" + container)
+            element.appendChild(sequence)
+            element = doc.createElementNS(NS["rdf"], "rdf:li")
+            sequence.appendChild(element)
+            if container == "Alt":
+                element.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:lang", "x-default")
+        element.appendChild(doc.createTextNode(value))
+
+    set_value("pdfaid", "part", "2")
+    set_value("pdfaid", "conformance", "B")
+    info = reader.metadata
+    if info is not None:
+        for key, prefix, field, container in (
+            ("/Title", "dc", "title", "Alt"), ("/Author", "dc", "creator", "Seq"),
+            ("/Subject", "dc", "description", "Alt"), ("/Keywords", "pdf", "Keywords", None),
+            ("/Producer", "pdf", "Producer", None), ("/Creator", "xmp", "CreatorTool", None),
+        ):
+            value = info.get(key)
+            if value is not None:
+                set_value(prefix, field, str(value), container)
+        for value, field in ((info.creation_date, "CreateDate"), (info.modification_date, "ModifyDate")):
+            if value is not None:
+                set_value("xmp", field, value.isoformat())
+    encoded = doc.toxml(encoding="utf-8")
+    assert isinstance(encoded, bytes)
+    return encoded
+
+
+def finalize_archival_pdf(content: bytes) -> bytes:
+    """Preserve all page/vector/text streams; add archival metadata and colour basis."""
+    reader = PdfReader(BytesIO(content), strict=True)
+    if reader.is_encrypted:
+        raise ValueError("PDF_ARCHIVAL: encrypted source must not be rewritten")
+    root = reader.trailer["/Root"]
+    if not isinstance(root, DictionaryObject):
+        raise ValueError("PDF_ARCHIVAL: invalid document catalog")
+    form_ref = root.get("/AcroForm")
+    form = form_ref.get_object() if form_ref is not None else DictionaryObject()
+    if not isinstance(form, DictionaryObject):
+        raise ValueError("PDF_ARCHIVAL: invalid form dictionary")
+    pending = list(form.get("/Fields", []))
+    signature = False
+    while pending:
+        entry = pending.pop().get_object()
+        if not isinstance(entry, DictionaryObject):
+            raise ValueError("PDF_ARCHIVAL: invalid form field")
+        signature = signature or entry.get("/FT") == "/Sig"
+        pending.extend(entry.get("/Kids", []))
+    if "/Perms" in root or signature:
+        raise ValueError("PDF_ARCHIVAL: signed/signature-bearing source must not be rewritten")
+    profile = ICC_PATH.read_bytes()
+    if sha256(profile).hexdigest() != ICC_SHA256:
+        raise ValueError("PDF_ARCHIVAL: pinned ICC profile checksum mismatch")
+    writer = PdfWriter()
+    writer.clone_document_from_reader(reader)
+    writer.pdf_header = "%PDF-1.7"
+    metadata = DecodedStreamObject()
+    metadata.set_data(_archival_metadata(reader))
+    metadata.update({NameObject("/Type"): NameObject("/Metadata"), NameObject("/Subtype"): NameObject("/XML")})
+    writer.root_object[NameObject("/Metadata")] = writer._add_object(metadata)
+    icc = DecodedStreamObject()
+    icc.set_data(profile)
+    icc[NameObject("/N")] = NumberObject(3)
+    intent = DictionaryObject({NameObject("/Type"): NameObject("/OutputIntent"),
+        NameObject("/S"): NameObject("/GTS_PDFA1"),
+        NameObject("/OutputConditionIdentifier"): TextStringObject("sRGB2014"),
+        NameObject("/Info"): TextStringObject("sRGB2014 (International Color Consortium)"),
+        NameObject("/DestOutputProfile"): writer._add_object(icc)})
+    writer.root_object[NameObject("/OutputIntents")] = ArrayObject([writer._add_object(intent)])
+    for page in writer.pages:
+        if "/Group" not in page:
+            page[NameObject("/Group")] = DictionaryObject({
+                NameObject("/S"): NameObject("/Transparency"),
+                NameObject("/CS"): NameObject("/DeviceRGB"),
+                NameObject("/I"): BooleanObject(True),
+            })
+    if "/ID" not in reader.trailer:
+        identity = ByteStringObject(sha256(content).digest()[:16])
+        writer._ID = ArrayObject([identity, identity])
+    output = BytesIO()
+    writer.write(output)
+    result = output.getvalue()
+    reopened = PdfReader(BytesIO(result), strict=True)
+    if len(reopened.pages) != len(reader.pages):
+        raise ValueError("PDF_ARCHIVAL: page inventory changed")
+    for before, after in zip(reader.pages, reopened.pages, strict=True):
+        a, b = before.get_contents(), after.get_contents()
+        if ((a.get_data() if a is not None else b"") != (b.get_data() if b is not None else b"")
+                or before.mediabox != after.mediabox or before.cropbox != after.cropbox
+                or before.rotation != after.rotation):
+            raise ValueError("PDF_ARCHIVAL: page stream, boxes or rotation changed")
+    return result

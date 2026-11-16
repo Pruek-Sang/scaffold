@@ -845,6 +845,15 @@ async def test_mep_defaults_come_from_frozen_standard_profile_rules() -> None:
         "supply_diameter_mm": 25,
         "riser_supply_diameter_mm": 25,
         "minimum_slope": "1:60",
+        "main_supply_diameter_mm": None,
+        "supply_input_roles": {
+            "main": {"nominal_mm": None, "input_path": "sanitary.water_supply.pipe_size_main",
+                     "representation": "missing", "source": "needs_data", "unit": "mm"},
+            "branch": {"nominal_mm": 25, "input_path": "sanitary.water_supply.pipe_size_branch",
+                       "representation": "frozen_profile", "source": "frozen_profile", "unit": "mm"},
+            "riser": {"nominal_mm": 25, "input_path": "sanitary.water_supply.pipe_size_riser",
+                      "representation": "frozen_profile", "source": "frozen_profile", "unit": "mm"},
+        },
         "soil_slope_label": "1:110",
         "slope_by_diameter_mm": {
             "65": "1:65",

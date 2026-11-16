@@ -7,6 +7,64 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+import yaml
+
+
+@pytest.mark.parametrize("job_name,suite", [
+    ("test-backend", "unit"), ("document-semantic-gate", "semantic"),
+    ("integration", "integration"),
+])
+def test_actual_hosted_python_gates_allow_the_complete_measured_inventory(job_name, suite):
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"][job_name]
+    assert job["timeout-minutes"] == 30, (
+        "HOSTED_FULL_INVENTORY_DEADLINE_TOO_SHORT", job_name, job["timeout-minutes"])
+    assert job["strategy"]["matrix"]["group"] == list(range(1, 9))
+    assert job["strategy"]["max-parallel"] == 8 and job["strategy"]["fail-fast"] is False
+    command, = [step["run"] for step in job["steps"]
+                if "scratch/ci/cad_shards.py run" in str(step.get("run", ""))]
+    assert f"--suite {suite} --group ${{{{ matrix.group }}}}" in command
+
+
+def test_whole_integration_tree_and_receipt_audit_are_required_without_artifact_dumping():
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
+    runner = load_runner()
+    assert runner.SUITES.get("integration") == ("src/backend/tests/integration/",), "CI_INTEGRATION_WHOLE_TREE_MISSING"
+    assert runner.GROUPS["integration"] == 8
+    assert "integration-suite-audit" in workflow["jobs"]["ci-pass"]["needs"], "CI_INTEGRATION_AUDITOR_NOT_REQUIRED"
+    audit_job = workflow["jobs"]["integration-suite-audit"]
+    assert "always()" in audit_job["if"] and "integration" in audit_job["needs"]
+    assert any("--suites integration" in str(step.get("run", "")) for step in audit_job["steps"])
+    upload, = [step["with"] for step in workflow["jobs"]["integration"]["steps"]
+               if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert upload["retention-days"] == 2 and upload["if-no-files-found"] == "error"
+    paths = upload["path"].splitlines()
+    assert len(paths) == 2 and all("${{ matrix.group }}" in value for value in paths)
+    assert all(value.endswith((".json", ".xml")) and "**" not in value for value in paths)
+
+
+@pytest.mark.parametrize("lane", ["cad", "semantic"])
+def test_complete_archive_and_boq_contracts_are_selected(lane):
+    configured = set(load_runner().SUITES[lane])
+    assert "src/backend/tests/services/test_phase28i_archive_integrity.py" in configured, "ARCHIVE_INTEGRITY_CI_INVENTORY_MISSING"
+    if lane == "cad":
+        prefix = "src/backend/tests/semantic/test_future_document_quality.py::"
+        assert {prefix + name for name in (
+            "test_xlsx_exports_preserve_formulas_units_and_totals",
+            "test_actual_boq_reader_rejects_single_cell_corruption",
+            "test_zip_manifest_hashes_match_archive_entries",
+        )} <= configured, "BOQ_ZIP_CURRENT_CONTRACT_CI_INVENTORY_MISSING"
+
+
+@pytest.mark.parametrize("lane", ["cad", "semantic"])
+def test_whole_pump_nominal_source_and_evidence_regressions_are_not_omitted(lane):
+    assert {
+        "src/backend/tests/services/test_phase28i_pump_supply_source.py",
+        "src/backend/tests/services/test_phase28i_report_pump_roles.py",
+        "src/backend/tests/services/test_phase28_calculation_evidence.py",
+    } <= set(load_runner().SUITES[lane]), "PUMP_SOURCE_ROLE_EVIDENCE_CI_INVENTORY_MISSING"
 
 
 @pytest.mark.parametrize("core", (
@@ -94,9 +152,61 @@ def test_protected_source_real_db_class_runs_in_api_lane():
     assert entry in load_runner().SUITES["api"], "CAD_API_CI_MISSING_REAL_DB_PROTECTED_SOURCE_CLASS"
 
 
+@pytest.mark.parametrize("module", ["test_phase28i_report_roof_views.py", "test_phase28i_report_roof_source.py",
+                                    "test_phase28i_report_roof_host.py"])
+def test_actual_roof_source_note_geometry_and_ink_controls_run_in_cad_lane(module):
+    assert "src/backend/tests/services/" + module in load_runner().SUITES["cad"], (
+        "CAD_CI_MISSING_ACTUAL_ROOF_SOURCE_GAP_AND_GEOMETRY_CONTROLS")
+
+
+def test_real_roof_host_fk_snapshot_and_export_variations_run_in_api_lane():
+    entry = ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
+             "::test_phase28i_report_actual_roof_floor_identity_transport")
+    assert entry in load_runner().SUITES["api"], "CAD_API_CI_MISSING_REAL_ROOF_HOST_FK_TRANSPORT"
+
+
+def test_wall_datum_source_controls_run_in_cad_and_real_api_lanes():
+    suites = load_runner().SUITES
+    assert "src/backend/tests/unit/test_phase28i_wall_datum_source.py" in suites["cad"], (
+        "CAD_CI_MISSING_NEW_RUN_WALL_DATUM_SOURCE_CONTROLS")
+    assert "src/backend/tests/integration/test_phase28i_floor_plate_new_run.py" in suites["api"], (
+        "CAD_API_CI_MISSING_NEW_RUN_WALL_DATUM_CAPTURE_AND_DOWNLOAD")
+
+
+def test_shared_roof_drainage_pdf_cad_consumers_have_whole_ci_modules():
+    suites=load_runner().SUITES
+    for lane in ("cad","api"):
+        folder="unit" if lane=="cad" else "integration"
+        assert f"src/backend/tests/{folder}/test_phase28i_roof_drainage_delivery.py" in suites[lane], (
+            "CAD_CI_MISSING_SHARED_ROOF_DRAINAGE_DELIVERY",lane)
+
+
 def test_actual_stair_hosted_passage_runs_in_api_lane():
     entry = "src/backend/tests/integration/test_phase28i_stair_hosted_access.py"
     assert entry in load_runner().SUITES["api"], "CAD_API_CI_MISSING_REAL_HOSTED_STAIR_PASSAGE"
+
+
+@pytest.mark.parametrize("entry", [
+    "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_exports_round_trip_without_geometry_loss",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_actual_titleblock_raw_owner_roundtrip",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_round_trip_rejects_changed_actual_records",
+    "src/backend/tests/semantic/test_v1_1_catalog_guard.py::test_current_dxf_roundtrip_requirement_is_executable",
+])
+def test_actual_roundtrip_and_corruption_controls_run_in_cad_lane(entry):
+    assert entry in load_runner().SUITES["cad"], f"CAD_CI_MISSING_ACTUAL_ROUNDTRIP:{entry}"
+
+
+@pytest.mark.parametrize("entry", [
+    "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_door_and_window_blocks_carry_object_xdata",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_actual_plan_source_reader_rejects_changed_ink",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_actual_wet_final_frame_preserves_newly_visible_source_context",
+    "src/backend/tests/semantic/test_future_document_quality.py::test_actual_final_crop_truth_rejects_newly_visible_wall_loss",
+    "src/backend/tests/semantic/test_v1_1_catalog_guard.py::test_current_wall_opening_requirements_are_executable",
+])
+def test_actual_wall_opening_and_corruption_controls_run_in_cad_lane(entry):
+    assert entry in load_runner().SUITES["cad"], f"CAD_CI_MISSING_ACTUAL_WALL_OPENING:{entry}"
 
 
 def test_exact_recorded_prompt_current_api_replay_runs_in_api_lane():

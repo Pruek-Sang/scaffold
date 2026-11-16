@@ -1605,6 +1605,7 @@ class TestDXFGenerator:
         self, sample_input: GeneratorInput
     ) -> None:
         floor_ids = [uuid.uuid4(), uuid.uuid4()]
+        room_ids = [uuid.uuid4(), uuid.uuid4()]
         sample_input.dxf_composition = DXFCompositionInput(
             building_id=sample_input.project_id,
             profile="architectural_baseline",
@@ -1620,7 +1621,7 @@ class TestDXFGenerator:
                     footprint=[],
                     rooms=[
                         {
-                            "id": uuid.uuid4(),
+                            "id": room_ids[floor_number - 1],
                             "name": f"Room F{floor_number}",
                             "type": "living_room",
                             "boundary_vertices": [
@@ -1647,6 +1648,7 @@ class TestDXFGenerator:
                     x_mm=2000.0,
                     y_mm=2000.0,
                     floor_number=1,
+                    room_id=str(room_ids[0]),
                     source_status="derived_preliminary",
                 )
             ],
@@ -1700,13 +1702,13 @@ class TestDXFGenerator:
                 layout = document.layout("Layout1")
                 lineage_values = [
                     str(tag.value)
-                    for entity in document.modelspace()
-                    if entity.has_xdata("SCAFFOLD")
-                    for tag in entity.get_xdata("SCAFFOLD")
+                    for tag in document.rootdict[f"SCAFFOLD_LINEAGE_F{floor_manifest['floor_number']}"].tags
                 ]
                 assert f"project_id:{sample_input.project_id}" in lineage_values
                 assert f"spec_id:{sample_input.spec_id}" in lineage_values
                 assert f"design_run_id:{sample_input.design_run_id}" in lineage_values
+                assert f"export_id:{sample_input.export_id}" in lineage_values
+                assert f"floor:{floor_manifest['floor_number']}" in lineage_values
                 viewports = [
                     entity
                     for entity in layout
@@ -2117,7 +2119,30 @@ class TestDXFGenerator:
             for entity in document.modelspace().query('TEXT[layer=="S-TEXT"]')
         ]
 
-        assert len(fixture_entities) == 2
+        roles = {}
+        for entity in fixture_entities:
+            tags = [str(value) for _code, value in entity.get_xdata("SCAFFOLD")]
+            role, = [value.split("=", 1)[1] for value in tags if value.startswith("contour_role=")]
+            assert role not in roles
+            roles[role] = entity
+            assert "recipe_id=SCAFFOLD-SAN-CONTOUR/1" in tags
+        assert {role: entity.dxftype() for role, entity in roles.items()} == {
+            "source_connection_reference": "CIRCLE", "bowl_outer": "LWPOLYLINE",
+            "seat_inner": "LWPOLYLINE", "cistern": "LWPOLYLINE", "flush_mark": "LINE",
+        }
+        anchor = roles["source_connection_reference"]
+        assert (anchor.dxf.center.x, anchor.dxf.center.y) == pytest.approx((1200., 1400.))
+        assert anchor.dxf.radius == pytest.approx(37.5)
+        for role in ("bowl_outer", "seat_inner", "cistern"):
+            contour = roles[role]
+            assert contour.closed
+            bulges = [float(point[2]) for point in contour.get_points("xyb")]
+            assert sum(bulge != 0 for bulge in bulges) == (0 if role == "cistern" else 4)
+        # Declared preliminary WC500x700 rotated90deg about the source anchor.
+        from ezdxf import bbox
+        bounds = bbox.extents([roles["bowl_outer"], roles["cistern"]])
+        assert (bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y) == pytest.approx(
+            (850., 1150., 1550., 1650.), abs=1e-6)
         assert "TOILET DN100 COLD_WATER" in fixture_labels
         assert manifest is not None
         assert manifest["floors"][0]["source_status_by_discipline"]["sanitary"] == (
@@ -2189,6 +2214,7 @@ class TestDXFArchitecturalBaseline:
                     y_mm=2500.0,
                     floor_number=floor_number,
                     label=f"LT-F{floor_number}-01",
+                    room_id=str(rooms[0]["id"]),
                     source_status="calculated",
                 )
             )
@@ -2292,7 +2318,14 @@ class TestDXFArchitecturalBaseline:
             ) == 1
 
         text_values = [entity.dxf.text for entity in modelspace.query("TEXT")]
-        assert "Living 1 / CLG 2.70m" in text_values
+        for room in source_rooms:
+            for field, expected in (("name", room["name"]), ("ceiling", "CLG 2.70m")):
+                labels = [entity for entity in modelspace.query("MTEXT")
+                          if entity.has_xdata("SCAFFOLD") and
+                          {"RCP_ROOM", f"room_id={room['id']}", f"room_label_field={field}"} <=
+                          {str(tag.value) for tag in entity.get_xdata("SCAFFOLD")}]
+                assert len(labels) == 1
+                assert labels[0].plain_text() == expected
         assert "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" in text_values
         assert any(
             "HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values
@@ -2562,6 +2595,8 @@ class TestDXFSourceGeometry:
                 "status": "preliminary",
             },
         ]
+        for wall in wall_rows:
+            wall.update(height_mm=2800.0, level_z_mm=0.0)
         opening_rows = [
             {
                 "id": door_id,
@@ -2570,6 +2605,8 @@ class TestDXFSourceGeometry:
                 "host_wall_segment_id": wall_ids[0],
                 "position_along_wall_mm": 1000.0,
                 "width_mm": 900.0,
+                "height_mm": 2100.0,
+                "sill_height_mm": 0.0,
                 "swing_direction": "inward",
                 "swing_side": "left",
                 "status": "preliminary",
@@ -2581,6 +2618,8 @@ class TestDXFSourceGeometry:
                 "host_wall_segment_id": wall_ids[1],
                 "position_along_wall_mm": 700.0,
                 "width_mm": 1200.0,
+                "height_mm": 1200.0,
+                "sill_height_mm": 900.0,
                 "status": "preliminary",
             },
         ]

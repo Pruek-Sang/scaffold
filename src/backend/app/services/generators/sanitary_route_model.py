@@ -715,7 +715,9 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
             )
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
-        source_status = _source_status_from_ref(source_ref, default="needs_data")
+        source_status = _source_status_from_ref(
+            source_ref, default=_string(fixture.get("source_status") or "needs_data")
+        )
         if raw_x_m is None or raw_y_m is None:
             # The point is deterministically placed from a persisted room or
             # program-derived room. It is usable as a preliminary layout, but

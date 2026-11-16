@@ -135,6 +135,24 @@ class ElectricalTopologyModel:
     panel_layout: dict[str, Any] = field(default_factory=dict)
 
     @property
+    def summary_note_messages(self) -> dict[str, str]:
+        """Format shared source fields without changing the frozen model payload."""
+        messages = {
+            "grounding.system": f"System: {self.grounding['system']}",
+            "grounding.earth_bar": f"Earth bar: {self.grounding['earth_bar']}",
+            "grounding.earth_electrode": f"Electrode: {self.grounding['earth_electrode']}",
+            "grounding.earth_resistance_ohm": f"Target: <= {self.grounding['earth_resistance_ohm']:g} ohm",
+            "grounding.elcb_rcd": str(self.grounding["elcb_rcd"]),
+            "demand_load_va": f"Demand: {self.demand_load_va:g} VA",
+            "connected_load_va": f"Connected: {self.connected_load_va:g} VA",
+        }
+        if self.demand_power_kw is not None:
+            messages["demand_power_kw"] = f"Demand real power: {self.demand_power_kw:g} kW"
+        if self.connected_power_kw is not None:
+            messages["connected_power_kw"] = f"Connected real power: {self.connected_power_kw:g} kW"
+        return messages
+
+    @property
     def solar_limitation_messages(self) -> list[str]:
         """Source disclosures shared by CAD/PDF, not new sizing calculations."""
         messages = [str(message) for message in self.solar.get("warnings") or []]

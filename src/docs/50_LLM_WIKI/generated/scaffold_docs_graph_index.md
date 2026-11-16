@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `514`
-- Edges: `6471`
+- Nodes: `515`
+- Edges: `6491`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -203,6 +203,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md): Phase28I Dimension Cache And Roof Compatibility Review
 - [src/docs/outputs/PHASE28I_DIMENSION_OUTBOARD_BAND_RCA_20261026.md](../../outputs/PHASE28I_DIMENSION_OUTBOARD_BAND_RCA_20261026.md): Dimension Outboard Band RCA
 - [src/docs/outputs/PHASE28I_DISCIPLINE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_DISCIPLINE_TYPE_RCA_20261029.md): Discipline Projector Type And Source Contract RCA
+- [src/docs/outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md](../../outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md): Phase28I - Document Integrity And Historical Test Promotion
 - [src/docs/outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md](../../outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md): Actual DXF Class Order Determinism RCA
 - [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md): Same-Source DXF Metadata Repeatability RCA
 - [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md): DXF Repeat Metadata Review Packet

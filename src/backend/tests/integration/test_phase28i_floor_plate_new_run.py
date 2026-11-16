@@ -14,6 +14,7 @@ from shapely.geometry import Polygon
 from shapely import union_all
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.models.geometry_runtime import WallSegment
 from app.models.run_results import DesignRun
 from app.services.exports import ExportService, _build_generator_input
 from tests.integration.test_phase28h_design_run_roundtrip import (
@@ -25,6 +26,63 @@ from tests.integration.test_phase28h_design_run_roundtrip import (
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
     "auto_apply_migrations", "canonical_standard_profile", "async_client",
     "auth_headers_fixture", "project_factory")]
+
+
+async def test_new_run_wall_tops_follow_actual_slab_and_preserve_disclosed_source(request, tmp_path):
+    """Real Brief/DB capture;not a manufactured geometry/calculator response."""
+    from shapely.geometry import LineString
+
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I NEW wall slab datum")
+    (tmp_path / "owned-project.json").write_text(json.dumps({"project_id": project["id"]}), encoding="utf-8")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        "two floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 10 m depth 20 m "
+        "facing north north aligns with front budget 2.5 million 4 people parking 1 car "
+        "architecture electrical sanitary structural BOQ gable roof solar-ready"))
+    run, calculations, _boq = await _run_design(client, headers, project["id"], brief["spec_id"])
+    snapshot = run["input_snapshot"]
+    (tmp_path / "snapshot.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+    geometry = snapshot["architecture_geometry"]
+    floors = sorted(geometry["floors"], key=lambda row: row["level_z_m"])
+    assert len(floors) == 2
+    lower, upper = floors
+    region = union_all([Polygon(row["exterior_m"], row["holes_m"])
+                        for row in upper["floor_plate_source"]["regions"]])
+    target = upper["level_z_m"]-upper["slab_thickness_m"]-lower["level_z_m"]
+    candidates = []
+    for wall in geometry["walls"]:
+        if wall["floor_id"] != lower["id"]:
+            continue
+        line = LineString([(wall["start_x_m"], wall["start_y_m"]),
+                           (wall["end_x_m"], wall["end_y_m"])])
+        strip = line.buffer(wall["thickness_m"]/2, cap_style=2)
+        if region.buffer(1e-9).covers(strip):
+            candidates.append(wall)
+    assert candidates, "NEW_RUN_WALL_DATUM_COVERAGE_EMPTY"
+    mismatches = [{"wall_id": wall["id"], "actual_m": wall["height_m"], "expected_m": target}
+                  for wall in candidates if abs(wall["height_m"]-target) > 1e-9]
+    assert mismatches == [], ("NEW_RUN_WALL_DATUM_MISMATCH", mismatches)
+    assert snapshot["wall_datum_policy"] == "SCAFFOLD-NEW-RUN-PRELIMINARY-WALL-DATUM/1"
+    disclosure = snapshot["derived_wall_datum"]
+    assert disclosure["review_status"] == "needs_engineer_review"
+    assert disclosure["statement"] in run["result_summary"]["warnings"]
+    assert disclosure["changes"] and set(row["wall_id"] for row in disclosure["changes"]) >= {w["id"] for w in candidates}
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as session:
+        saved = await session.get(DesignRun, uuid.UUID(run["id"]))
+        assert saved is not None and disclosure["statement"] in saved.assumptions
+        source = _build_generator_input(*await ExportService()._load_generation_data(session, uuid.UUID(run["id"])))
+        for row in disclosure["changes"]:
+            editable = await session.get(WallSegment, uuid.UUID(row["wall_id"]))
+            assert editable is not None and editable.design_run_id is None
+            assert float(editable.height_m) == row["before_height_m"], "WALL_DATUM_MUTATED_EDITABLE_SOURCE"
+    (tmp_path / "source-input.json").write_text(json.dumps(asdict(source), default=str), encoding="utf-8")
+    (tmp_path / "source-readback.json").write_text(json.dumps({"run": run, "calculations": calculations}, default=str), encoding="utf-8")
+    transported = {str(wall["id"]): wall for floor in source.dxf_composition.floors for wall in floor.wall_segments}
+    for wall in candidates:
+        assert transported[wall["id"]]["height_mm"] == pytest.approx(wall["height_m"]*1000., abs=1e-9)
+    assert calculations["architecture"]["wall_datum_basis"] == disclosure
 
 
 async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity(request, tmp_path):
@@ -45,6 +103,12 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
         (tmp_path / "actual-new-run-floor-source.json").write_text(
             json.dumps(snapshot, indent=2), encoding="utf-8")
         architecture = snapshot["architecture_geometry"]
+        wall_basis = snapshot["derived_wall_datum"]
+        assert wall_basis == architecture["wall_datum_basis"] == calculations["architecture"]["wall_datum_basis"]
+        assert wall_basis["changes"]
+        assert wall_basis["statement"] in saved.assumptions
+        assert wall_basis["statement"] in run["result_summary"]["warnings"]
+        assert wall_basis["review_status"] == "needs_engineer_review"
         assert architecture["project_id"] == project["id"]
         assert architecture["spec_id"] == brief["spec_id"]
         assert architecture["design_run_id"] == run["id"]
@@ -173,6 +237,20 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
         assert manifest["design_run_id"] == run["id"]
         assert manifest["export_id"] == export["id"]
         model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
+        delivered_walls = {str(w["id"]): w for floor in model["composition"]["floors"] for w in floor["wall_segments"]}
+        assert set(delivered_walls) == {w["id"] for w in architecture["walls"]}
+        for original in architecture["walls"]:
+            delivered = delivered_walls[original["id"]]
+            for target, key in (("height_mm", "height_m"), ("thickness_mm", "thickness_m"),
+                                ("start_x_mm", "start_x_m"), ("start_y_mm", "start_y_m"),
+                                ("end_x_mm", "end_x_m"), ("end_y_mm", "end_y_m")):
+                assert delivered[target] == pytest.approx(original[key]*1000., abs=1e-9), (
+                    "CAD_WALL_DATUM_SOURCE_DRIFT", original["id"], target)
+        for row in wall_basis["changes"]:
+            wall = delivered_walls[row["wall_id"]]
+            length = ((wall["end_x_mm"]-wall["start_x_mm"])**2+
+                      (wall["end_y_mm"]-wall["start_y_mm"])**2)**.5/1000.
+            assert row["gross_side_area_after_m2"] == pytest.approx(length*wall["height_mm"]/1000., abs=1e-9)
         topology = json.loads(archive.read("proofs/electrical_topology_model.json"))
         electrical = ezdxf.read(io.StringIO(archive.read("E-ELECTRICAL.dxf").decode("utf-8-sig")))
         for identity, original in stair_circuits.items():

@@ -28,6 +28,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.site_footprint import (
     FootprintSourceError, SiteFootprintModel, simple_region,
 )
@@ -142,7 +143,7 @@ class SitePlanGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),

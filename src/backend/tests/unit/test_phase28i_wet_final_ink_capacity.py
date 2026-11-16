@@ -1,5 +1,6 @@
 """Actual connected-door context and final dimension ink must share paper capacity."""
 from copy import deepcopy
+from collections import Counter
 from dataclasses import asdict, replace
 from hashlib import sha256
 import io
@@ -11,6 +12,7 @@ from zipfile import ZipFile
 import ezdxf
 from ezdxf import bbox
 import pytest
+from shapely.geometry import LineString, box
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_package_contract import build_cad_package_contract
@@ -29,6 +31,34 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 def tags(entity):
     return dict(str(tag.value).split("=", 1) for tag in entity.get_xdata("SCAFFOLD")
                 if tag.code == 1000 and "=" in str(tag.value)) if entity.has_xdata("SCAFFOLD") else {}
+
+
+def _assert_final_wall_context(source_document, document, sheet_id, final_bounds):
+    crop = box(*final_bounds)
+
+    def segments(candidate, projected):
+        result = Counter()
+        for wall in candidate.modelspace().query("LINE"):
+            data = tags(wall)
+            if (data.get("source_layer") if projected else wall.dxf.layer) != "A-WALL":
+                continue
+            if projected and data.get("cad_sheet_id") != sheet_id:
+                continue
+            if not wall.has_xdata("SCAFFOLD") or not any(t.value == "WALL" for t in wall.get_xdata("SCAFFOLD")):
+                continue
+            assert wall.dxf.start.z == wall.dxf.end.z == 0.0
+            clipped = LineString([tuple(wall.dxf.start)[:2], tuple(wall.dxf.end)[:2]]).intersection(crop)
+            if clipped.length <= 1e-6:
+                continue
+            assert clipped.geom_type == "LineString" and len(clipped.coords) == 2
+            result[(data["wall_id"], data["room_id"], data["source_status"],
+                    tuple(sorted((round(x, 6), round(y, 6)) for x, y in clipped.coords)))] += 1
+        return result
+
+    expected, actual = segments(source_document, False), segments(document, True)
+    assert expected, "WET_FINAL_WALL_SOURCE_EMPTY"
+    assert actual == expected, ("WET_FINAL_WALL_SOURCE", sheet_id,
+                                "missing", expected-actual, "extra", actual-expected)
 
 
 @pytest.fixture(scope="module")
@@ -117,3 +147,24 @@ def test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change
     metrics = _model_metrics(document, summary, {})
     assert metrics["viewport_clipped_entity_count"] == 0, metrics["viewport_clipped_entity_examples"]
     assert metrics["dimension_geometry_collision_count"] == 0, metrics["dimension_geometry_collision_examples"]
+    final_bounds = summary["viewport_crop"]["bounds_mm"]
+    _assert_final_wall_context(floors[sheet.floor_number], document, sheet_id, final_bounds)
+    if sheet_id == "P-702" and twist == 0:
+        for corruption in ("deleted", "moved", "duplicated", "wrong_id"):
+            changed = ezdxf.read(io.StringIO(artifact.content.decode("utf-8-sig")))
+            crop = box(*final_bounds)
+            target = next(wall for wall in changed.modelspace().query("LINE")
+                if tags(wall).get("cad_sheet_id") == sheet_id
+                and tags(wall).get("source_layer") == "A-WALL"
+                and LineString([tuple(wall.dxf.start)[:2], tuple(wall.dxf.end)[:2]]).intersection(crop).length > 1e-6)
+            if corruption == "deleted":
+                changed.modelspace().delete_entity(target)
+            elif corruption == "moved":
+                target.translate(1.0, 1.0, 0.0)
+            elif corruption == "duplicated":
+                changed.modelspace().add_entity(target.copy())
+            else:
+                target.set_xdata("SCAFFOLD", [(t.code, "wall_id=unbound-wall" if str(t.value).startswith("wall_id=") else t.value)
+                                              for t in target.get_xdata("SCAFFOLD")])
+            with pytest.raises(AssertionError, match="WET_FINAL_WALL_SOURCE"):
+                _assert_final_wall_context(floors[sheet.floor_number], changed, sheet_id, final_bounds)

@@ -136,6 +136,17 @@ async def test_actual_engine_export_delivers_readback_verified_font_without_sour
         assert identity['sha256'] == sha256(archive.read(PROFILE_MEMBER)).hexdigest()
         assert manifest['drawing_set']['model_hash'] == source_model_hash
     truth = verify_cad_package_truth(result.content)
+    sanitary = next(row for row in manifest['cad_package_contract']['discipline_files']
+                    if row['discipline'] == 'sanitary')
+    details = [row for row in sanitary['sheets'] if row['model_kind'] == 'wet_room_detail']
+    assert details
+    for sheet in details:
+        check, = [row for row in truth['checks']
+                  if row['check'] == f"{sanitary['file_name']}:{sheet['sheet_id']}:detail_wcs_coordinate_parity"]
+        assert check['evidence']['final_crop_mm'] == pytest.approx(sheet['viewport_crop']['bounds_mm']), (
+            'TOP_LEVEL_GATE_IGNORES_ACTUAL_WET_FRAME', sheet['sheet_id'], check)
+        assert check['evidence']['final_crop_valid'] is True
+        assert check['evidence']['expected_wall_edges'] == check['evidence']['plotted_wall_edges']
     assert truth['verdict'] == 'PASS', truth['errors']
     assert any(row['check'] == 'canonical_cad_font_readback' and row['pass'] for row in truth['checks'])
     assert before == json.dumps(asdict(source), sort_keys=True, default=str)
@@ -179,3 +190,49 @@ raise SystemExit(0 if report['verdict']=='PASS' else 1)
         assert rejected['verdict'] == 'FAIL', mutation
         checks = [row for row in rejected['checks'] if row['check'] == 'canonical_cad_font_readback']
         assert len(checks) == 1 and not checks[0]['pass'], (mutation, checks)
+
+    for mutation in ('missing_wall', 'invalid_final_frame'):
+        document = ezdxf.read(io.StringIO(members[sanitary['file_name']].decode('utf-8')))
+        sheet = details[0]
+        frame = sheet['viewport_crop']['bounds_mm']
+        if mutation == 'missing_wall':
+            candidates = []
+            for entity in document.modelspace():
+                if (_xdata_value(entity, 'cad_sheet_id') != sheet['sheet_id']
+                        or _xdata_value(entity, 'source_layer') != 'A-WALL'):
+                    continue
+                bounds = bbox.extents([entity], fast=False)
+                if (bounds.has_data and frame[0] <= bounds.extmin.x <= bounds.extmax.x <= frame[2]
+                        and frame[1] <= bounds.extmin.y <= bounds.extmax.y <= frame[3]):
+                    candidates.append(entity)
+            assert candidates, 'ACTUAL_WET_FRAME_HAS_NO_SOURCE_WALL_CONTROL'
+            document.modelspace().delete_entity(candidates[0])
+            expected_check = 'detail_wcs_coordinate_parity'
+        else:
+            viewport, = [row for row in document.layout(sheet['sheet_id']).query('VIEWPORT')
+                         if row.dxf.id > 1 and row.dxf.status > 0]
+            tags = list(viewport.get_xdata('SCAFFOLD'))
+            assert sum(tag.code == 1000 and str(tag.value).startswith('viewport_crop_bounds_mm=')
+                       for tag in tags) == 1
+            viewport.set_xdata('SCAFFOLD', [(tag.code, 'viewport_crop_bounds_mm=nan,0,1,1'
+                if tag.code == 1000 and str(tag.value).startswith('viewport_crop_bounds_mm=')
+                else tag.value) for tag in tags])
+            expected_check = 'source_proven_detail_crop'
+        output = io.StringIO()
+        document.write(output)
+        payload = output.getvalue().encode('utf-8')
+        changed_manifest = deepcopy(manifest)
+        row, = [row for row in changed_manifest['cad_package_contract']['discipline_files']
+                if row['file_name'] == sanitary['file_name']]
+        row['sha256'] = sha256(payload).hexdigest()
+        altered = {**members, sanitary['file_name']: payload,
+                   'manifest.json': json.dumps(changed_manifest).encode('utf-8')}
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for name, body in altered.items():
+                archive.writestr(name, body)
+        rejected = verify_cad_package_truth(stream.getvalue())
+        check, = [row for row in rejected['checks']
+                  if row['check'] == f"{sanitary['file_name']}:{sheet['sheet_id']}:{expected_check}"]
+        assert rejected['verdict'] == 'FAIL' and check['pass'] is False, (mutation, check)
+    assert before == json.dumps(asdict(source), sort_keys=True, default=str)

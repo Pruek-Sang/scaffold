@@ -37,6 +37,7 @@ from reportlab.platypus import (
 from app.core.money import sum_thb
 from app.services.generators.drawing_conventions import extract_orientation
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -449,6 +450,8 @@ class OwnerSummaryGenerator(BaseGenerator):
                 solar_table.setStyle(
                     TableStyle(
                         [
+                            ("FONTNAME", (0, 0), (-1, -1), get_pdf_font_name()),
+                            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
                             ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
                             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
                             ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
@@ -498,7 +501,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         # Build PDF with PRELIMINARY watermark on every page
         doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
 
         metadata: dict[str, Any] = {
             "gfa_m2": gfa,

@@ -23,7 +23,13 @@ SMOKE = tuple(UNIT + name for name in (
     "test_phase28i_lineage_north_fit.py"))
 SUITES = {
     "unit": ("src/backend/tests/unit/",),
+    "integration": ("src/backend/tests/integration/",),
     "semantic": (
+        "src/backend/tests/services/test_phase28i_archive_integrity.py",
+        "src/backend/tests/services/test_phase28i_pump_supply_source.py",
+        "src/backend/tests/services/test_phase28i_report_pump_roles.py",
+        "src/backend/tests/services/test_phase28_calculation_evidence.py",
+        "src/backend/tests/services/test_pdf_archival.py",
         "src/backend/tests/generators", "src/backend/tests/semantic",
         "src/backend/tests/services/test_phase27_electrical_models.py",
         "src/backend/tests/services/test_sanitary_annotation_layout.py",
@@ -49,6 +55,26 @@ SUITES = {
         )),
     ),
     "cad": (
+        "src/backend/tests/services/test_phase28i_archive_integrity.py",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_actual_boq_reader_rejects_single_cell_corruption",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_zip_manifest_hashes_match_archive_entries",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_exports_round_trip_without_geometry_loss",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_actual_titleblock_raw_owner_roundtrip",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_round_trip_rejects_changed_actual_records",
+        "src/backend/tests/semantic/test_v1_1_catalog_guard.py::test_current_dxf_roundtrip_requirement_is_executable",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_dxf_door_and_window_blocks_carry_object_xdata",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_actual_plan_source_reader_rejects_changed_ink",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_actual_wet_final_frame_preserves_newly_visible_source_context",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_actual_final_crop_truth_rejects_newly_visible_wall_loss",
+        "src/backend/tests/semantic/test_v1_1_catalog_guard.py::test_current_wall_opening_requirements_are_executable",
+        "src/backend/tests/services/test_phase28i_pump_supply_source.py",
+        "src/backend/tests/services/test_phase28i_report_pump_roles.py",
+        "src/backend/tests/services/test_phase28_calculation_evidence.py",
+        "src/backend/tests/services/test_pdf_archival.py",
+        "src/backend/tests/semantic/test_future_document_quality.py::test_pdf_exports_validate_against_pdfa_profile",
         "scratch/test_phase28i_roof_runtime_replay.py",
         "src/backend/tests/services/test_sanitary_annotation_layout.py",
         "src/backend/tests/services/test_phase28i_power_static_feedback.py",
@@ -62,6 +88,9 @@ SUITES = {
         "src/backend/tests/services/test_phase28i_public_layout_power_crop.py",
         "src/backend/tests/services/test_phase28i_report_sanitary_source.py",
         "src/backend/tests/services/test_phase28i_report_sld_pdf.py",
+        "src/backend/tests/services/test_phase28i_report_roof_views.py",
+        "src/backend/tests/services/test_phase28i_report_roof_source.py",
+        "src/backend/tests/services/test_phase28i_report_roof_host.py",
         "src/backend/tests/services/test_phase28i_report_solar_sld.py",
         "src/backend/tests/test_generators.py::TestSLDGenerator",
         "src/backend/tests/services/test_phase27_sanitary_route_model.py",
@@ -109,14 +138,17 @@ SUITES = {
             "test_phase28i_north_cross_space.py",
             "test_phase28i_cold_native_font.py",
             "test_phase28i_roof_source_eligibility.py",
+            "test_phase28i_roof_drainage_delivery.py",
             "test_phase28i_dimension_graphics_readback.py",
             "test_phase28i_facade_visibility.py",
             "test_phase28i_unframed_stair_passage.py",
             "test_phase28i_dxf_repeat_metadata.py",
             "test_phase28i_floor_plate_source.py",
+            "test_phase28i_wall_datum_source.py",
             "test_phase28i_floor_plate_projection.py",
             "test_phase28i_floor_plate_facade_datum.py",
             "test_phase28i_sanitary_installation_disclosure.py",
+            "test_phase28i_sanitary_spatial_basis.py",
             "test_phase28i_wet_shared_opening_context.py",
             "test_phase28i_wet_final_ink_capacity.py",
             "test_phase28i_floor_plate_stair_support.py",
@@ -156,6 +188,8 @@ SUITES = {
     "api": ("src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
             "::test_phase28i_report_actual_complete_power_export",
             "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
+            "::test_phase28i_report_actual_roof_floor_identity_transport",
+            "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
             "::test_phase28i_report_actual_panel_download_and_cad_component",
             "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
             "::test_phase28i_report_actual_sld_pdf_readability_and_ports",
@@ -165,11 +199,12 @@ SUITES = {
             "src/backend/tests/integration/test_phase28i_stair_hosted_access.py",
             "src/backend/tests/integration/test_phase28i_recorded_prompt_public_access.py",
             "src/backend/tests/integration/test_phase28i_floor_plate_new_run.py",
+            "src/backend/tests/integration/test_phase28i_roof_drainage_delivery.py",
             "src/backend/tests/services/test_phase28i_stair_sketch_materialization.py",
             "src/backend/tests/semantic/test_phase28i_rcp_export_coverage.py",),
     "smoke": SMOKE,
 }
-GROUPS = {"cad": 8, "api": 4, "smoke": 8, "unit": 8, "semantic": 8}
+GROUPS = {"cad": 8, "api": 4, "smoke": 8, "unit": 8, "semantic": 8, "integration": 8}
 SOURCE_PATHS = (
     "src/backend", "src/ai", "src/shared", "src/database", "src/frontend",
     "src/deploy", "Docker", ".github", ".gitattributes", "AGENTS.md", "pyproject.toml",

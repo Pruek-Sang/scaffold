@@ -8,7 +8,9 @@ import zipfile
 
 import ezdxf
 import pytest
-from tests.helpers.archived_sanitary_defects import assert_archived_sanitary_defects
+from tests.helpers.archived_sanitary_defects import (
+    archived_wet_wall_context_gaps, assert_archived_sanitary_defects, assert_archived_wet_context_defects,
+)
 from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
 
 from app.services.generators.cad_font_readback import verify_cad_font_package
@@ -47,6 +49,79 @@ def test_canonical_generated_package_preserves_real_legacy_source_and_calculatio
             assert json.loads(legacy.read(name)) == json.loads(current.read(name)), name
         assert 'fonts/cad-font-profile.json' not in legacy.namelist()
         assert json.loads(current.read('proofs/cad_package_contract.json'))['schema'] == 'scaffold.cad_package_contract/2'
+
+
+def test_archived_reader_names_the_actual_final_frame_wall_omission():
+    body, _document, _composition, _contract = actual_package()
+    truth = verify_cad_package_truth(body)
+    diagnosed = assert_archived_sanitary_defects(body, truth,
+        expected_sheets=set("P-000 P-201 P-211 P-212 P-202 P-213 P-401 P-601 P-602 P-602-02 P-701 P-702 P-703".split()),
+        expected_openings=(("P-702", "c95464ed-5b0b-4a17-9ca6-218ccd5df00e"),
+                           ("P-703", "a997ffe5-e030-4ed8-be53-fef22fea1fc4")))
+    assert "P-SANITARY.dxf:P-702:detail_wcs_coordinate_parity" in diagnosed, (
+        "ARCHIVED_READER_OMITS_INDEPENDENT_FINAL_FRAME_WALL_DEFECT", diagnosed)
+
+
+@pytest.mark.parametrize("filename,digest,length,bounds,wall_id,room_id", [
+    ("phase28i_floor_plate_api_one_floor_20261106.zip",
+     "bfcf4b1ee1bc7731e3bef625d916b7c074de210afa5740f0f491562d4bfec350", 150., (3800., 6875., 3950., 6875.),
+     "fbc445da-e4a2-498d-a7c3-1b56f9f67574", "44a99766-ee05-4b5e-aff0-dc89cdc1d428"),
+    ("phase28i_rcp_full_floor_canonical_generated_20261028.zip",
+     "fe8d8e170f6f116abeacb9006b2a03f9a808671477cc1454f9909f4998c9c8af", 2000., (1872., 6900., 3872., 6900.),
+     "29e25311-438d-45f4-84ac-3db1c9040b3a", "6c2715a0-8393-4780-93cd-ee7852da18a2"),
+])
+def test_archived_context_gap_has_exact_geometry_and_source_restoration_control(
+    filename, digest, length, bounds, wall_id, room_id, tmp_path,
+):
+    path = FIXTURE.with_name(filename)
+    original = path.read_bytes()
+    assert sha256(original).hexdigest() == digest
+    truth = verify_cad_package_truth(original)
+    gap, = archived_wet_wall_context_gaps(original)
+    assert gap["sheet_id"] == "P-702" and gap["parent_sheet_id"] == "P-201"
+    assert (gap["wall_id"], gap["room_id"]) == (wall_id, room_id)
+    assert gap["scale"] == 25. and gap["missing_length_mm"] == pytest.approx(length, abs=1e-4)
+    assert gap["missing_bounds_mm"] == pytest.approx(bounds, abs=1e-4)
+    key = "P-SANITARY.dxf:P-702:detail_wcs_coordinate_parity"
+    assert assert_archived_wet_context_defects(original, truth) == {key}
+    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+        bundle = {name: archive.read(name) for name in archive.namelist()}
+    document = ezdxf.read(io.StringIO(bundle["P-SANITARY.dxf"].decode("utf-8-sig")))
+    layer = next(entity.dxf.layer for entity in document.modelspace()
+                 if data(entity).get("cad_sheet_id") == gap["sheet_id"]
+                 and data(entity).get("source_layer") == "A-WALL")
+    assert len(gap["source_handles"]) == 1
+    for handle in gap["source_handles"]:
+        source = document.entitydb[handle]
+        assert source.dxftype() == "LINE" and data(source)["cad_sheet_id"] == gap["parent_sheet_id"]
+        restored = source.copy()
+        restored.dxf.layer = layer
+        restored.set_xdata("SCAFFOLD", [(tag.code, f"cad_sheet_id={gap['sheet_id']}"
+            if tag.code == 1000 and str(tag.value).startswith("cad_sheet_id=") else tag.value)
+            for tag in restored.get_xdata("SCAFFOLD")])
+        document.modelspace().add_entity(restored)
+    output = io.StringIO()
+    document.write(output)
+    bundle["P-SANITARY.dxf"] = output.getvalue().encode("utf-8")
+    manifest = json.loads(bundle["manifest.json"])
+    file, = [row for row in manifest["cad_package_contract"]["discipline_files"]
+             if row["file_name"] == "P-SANITARY.dxf"]
+    file["sha256"] = sha256(bundle["P-SANITARY.dxf"]).hexdigest()
+    bundle["manifest.json"] = json.dumps(manifest).encode("utf-8")
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, body in bundle.items():
+            archive.writestr(name, body)
+    control = stream.getvalue()
+    (tmp_path / "source-wall-restoration-control-not-delivery.zip").write_bytes(control)
+    assert archived_wet_wall_context_gaps(control) == []
+    recomputed = verify_cad_package_truth(control)
+    assert recomputed["verdict"] == "FAIL"
+    assert assert_archived_wet_context_defects(control, recomputed) == set()
+    with zipfile.ZipFile(io.BytesIO(original)) as before, zipfile.ZipFile(io.BytesIO(control)) as after:
+        for name in ("proofs/drawing_set_model.json", "proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
+            assert before.read(name) == after.read(name)
+    assert path.read_bytes() == original
 
 
 def test_historical_full_floor_package_retains_rcp_but_exposes_missing_facades():

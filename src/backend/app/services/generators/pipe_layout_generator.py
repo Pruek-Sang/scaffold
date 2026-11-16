@@ -24,6 +24,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitaryRoom,
@@ -88,7 +89,7 @@ class PipeLayoutGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
 
         return GeneratorResult(
             document_code=self.document_code(),

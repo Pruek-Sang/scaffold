@@ -1112,6 +1112,7 @@ def _map_dxf_composition(
         roof_planes.append(
             {
                 "id": plane.id,
+                "floor_id": str(plane.floor_id) if getattr(plane, "floor_id", None) is not None else None,
                 "label": plane.plane_label,
                 "roof_type_code": str(getattr(plane, "roof_type_code", None) or "roof"),
                 "slope_deg": float(plane.slope_deg),

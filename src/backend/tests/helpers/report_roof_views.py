@@ -9,6 +9,7 @@ import ezdxf
 from shapely.geometry import LineString, MultiPoint, Polygon
 from shapely.ops import unary_union
 
+from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 from app.services.generators.dxf_generator import CompositeAssembler
 from app.services.generators.dxf_section_elevation_views import draw_elevation_views, draw_section_views
 from tests.helpers.report_rcp_cad import data, markers
@@ -103,10 +104,21 @@ def verify_roof_view_geometry(document, composition):
     for entity in roofs:
         plane = planes[data(entity)["roof_plane_id"]]
         assert data(entity).get("geometry_sha256") == plane["properties"]["solved_geometry"]["geometry_sha256"], "R16-ROOF_VIEW_SOURCE_HASH"
-    wall_points = [(wall[f"{end}_x_mm"], wall[f"{end}_y_mm"])
-                   for floor in composition.floors for wall in floor.wall_segments for end in ("start", "end")]
-    minima = tuple(min(point[i] for point in wall_points) for i in range(2))
-    maxima = tuple(max(point[i] for point in wall_points) for i in range(2))
+    # The view datum covers the supplied floor exterior, not just wall centrelines.
+    source_points = []
+    for floor in composition.floors:
+        source_points.extend(floor.footprint)
+        profile = floor.floor_plate_source
+        if profile is not None:
+            read_floor_plate_region_mm(profile, floor_id=str(floor.floor_id), floor_number=floor.floor_number)
+            source_points.extend((point[0] * 1000., point[1] * 1000.)
+                                 for region in profile["regions"] for point in region["exterior_m"])
+        source_points.extend((wall[f"{end}_x_mm"], wall[f"{end}_y_mm"])
+                             for wall in floor.wall_segments for end in ("start", "end"))
+    assert source_points and all(math.isfinite(value) for point in source_points for value in point), (
+        "R16-ROOF_VIEW_INVALID_SOURCE_DATUM")
+    minima = tuple(min(point[i] for point in source_points) for i in range(2))
+    maxima = tuple(max(point[i] for point in source_points) for i in range(2))
     rows = []
     for direction, eye in EYES.items():
         grounds = [row for row in entities if "ELEVATION_GROUND" in markers(row) and data(row)["direction"] == direction]
@@ -114,6 +126,11 @@ def verify_roof_view_geometry(document, composition):
         ground = grounds[0].dxf.start
         axis = 0 if direction in {"NORTH", "SOUTH"} else 1
         reverse = direction in {"NORTH", "WEST"}
+        assert grounds[0].dxftype() == "LINE"
+        ground_end = grounds[0].dxf.end
+        assert abs(ground_end.y - ground.y) < 1e-5 and abs(
+            ground_end.x - ground.x - (maxima[axis] - minima[axis])) < 1e-5, (
+                "R16-ROOF_VIEW_GROUND_DATUM", direction)
         def project(point):
             return maxima[axis]-point[axis] if reverse else point[axis]-minima[axis]
         for identity, plane in planes.items():
@@ -161,7 +178,8 @@ def verify_roof_view_geometry(document, composition):
                 continue
             measured = _same_ink(actual, expected, f"{layout}/{identity}")
             rows.append({"view": layout, "roof_id": identity, **measured})
-    return {"views": rows, "scope": "EDITABLE_ROOF_SOURCE_XYZ_AND_FASCIA_NOT_BEARING_SLAB_OR_NATIVE_APPROVAL"}
+    return {"views": rows, "facade_source_bounds_mm": [*minima, *maxima],
+            "scope": "EDITABLE_ROOF_SOURCE_XYZ_AND_FASCIA_NOT_BEARING_SLAB_OR_NATIVE_APPROVAL"}
 
 
 def _visible_note(document, entity):
@@ -177,11 +195,14 @@ def _visible_note(document, entity):
 def roof_gap_readback(document, composition):
     entities = list(document.modelspace())
     layouts = [*(f"ELEV-{direction}" for direction in EYES), *(f"SECTION-{row.section_id}" for row in composition.section_lines)]
+    sections = {f"SECTION-{row.section_id}": row for row in composition.section_lines}
     rows = []
     for plane in composition.roof.planes:
         gaps = sorted(COORDINATION_GAPS.intersection(plane["properties"].get("gaps", [])))
         assert gaps, "R16-ROOF_EXPECTED_SOURCE_COORDINATION_GAPS"
         for layout in layouts:
+            if layout in sections and not _section_expected(plane['properties']['solved_geometry'], sections[layout]):
+                continue
             for code in gaps:
                 notes = [row for row in entities if row.dxftype() in {"TEXT", "MTEXT"}
                          and data(row).get("roof_plane_id") == str(plane["id"]) and data(row).get("sheet_layout") == layout

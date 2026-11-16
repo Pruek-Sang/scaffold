@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 514,
-  "edge_count": 6471,
+  "node_count": 515,
+  "edge_count": 6491,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -150,7 +150,7 @@
         "Continuation And Review",
         "Second Brain And Local Retrieval"
       ],
-      "bytes": 6018,
+      "bytes": 13811,
       "extension": ".md"
     },
     {
@@ -3581,6 +3581,47 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "kind": "document",
+      "label": "Phase28I - Document Integrity And Historical Test Promotion",
+      "path": "src/docs/outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md",
+      "group": "outputs",
+      "headings": [
+        "Phase28I - Document Integrity And Historical Test Promotion",
+        "Current Execution",
+        "CI01 Coherent Candidate And Complete Hosted Integration - 2026-11-16",
+        "BB02B Shared Roof Drainage Delivery RCA - 2026-11-16",
+        "C2 Source Decision And Whole-Unit Followup - 2026-11-16",
+        "Latest Roof Source Closure BB02A/RH01 - 2026-11-16",
+        "Earlier FR06/FR07 Scoped Closure - 2026-11-16",
+        "FR06 Current Registered Unit Execution And Hosted Deadline RCA - 2026-11-16",
+        "FR07 Historical Final-Frame Expectations RCA - 2026-11-16",
+        "Latest FR05 Scoped Closure - 2026-11-16",
+        "RR03H Standalone Complete Migration Contract - 2026-11-16",
+        "Latest Scoped Closure - 2026-11-16",
+        "RR03E Result And RR03F Root Cause - 2026-11-16",
+        "Raw Replay Followup - 2026-11-16",
+        "Latest Scoped Closure - 2026-11-16",
+        "Electrical Legacy Contract Followup - Scoped Local Repair",
+        "PDF Format And Physical Scale Followup - Investigation",
+        "Legacy Room Identity Contract - Scoped Local Repair",
+        "Engineer ZIP Source Completeness Repair - 2026-11-15",
+        "Earlier P702 And SLD Scoped Checkpoint",
+        "Earlier Source-Context Checkpoint",
+        "Fixture Baseline And Retained Raw Evidence",
+        "BatchB Engine Capability Dependency - 2026-11-15",
+        "BB02A Plan-Geometry Source Consumer - 2026-11-16",
+        "BatchB Independent Source Inventory - 2026-11-16",
+        "FR05 End-To-End Wet Frame Handoff RED - 2026-11-16",
+        "Current Full-Run Replay Difference - 2026-11-15",
+        "Execution History And Remaining Work",
+        "Genuine Final-Crop Context RED - 2026-11-15",
+        "Authority And Scope"
+      ],
+      "bytes": 141306,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md",
       "kind": "document",
       "label": "Actual DXF Class Order Determinism RCA",
@@ -3668,6 +3709,10 @@
       "group": "outputs",
       "headings": [
         "E201 Indexed Ink And Class Metadata Review Packet",
+        "Current Checkpoint - 2026-11-16",
+        "Earlier LC And Engineer ZIP Checkpoint",
+        "Earlier Checkpoint (Not Current Acceptance)",
+        "Historical Bounded Receipts (Not The Current Failure Inventory)",
         "Current Full Execution - 2026-11-13",
         "Historical Recovery Notes - Closed At Terminal Audit",
         "Current Foundation Source Alignment - 2026-11-07",
@@ -3682,7 +3727,7 @@
         "Current Scoped Outcomes",
         "Next Required Gates"
       ],
-      "bytes": 36144,
+      "bytes": 50964,
       "extension": ".md"
     },
     {
@@ -6138,6 +6183,8 @@
       "group": "outputs",
       "headings": [
         "Phase28I - Main Versus Branch Pump Source-Role RED",
+        "Current Root Repair Contract - 2026-11-14",
+        "Historical Execution Sequence And Root Contract (Not Current Failures)",
         "Task Identity",
         "Authority References",
         "Acceptance Contract",
@@ -6150,7 +6197,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 11352,
+      "bytes": 17601,
       "extension": ".md"
     },
     {
@@ -6702,7 +6749,7 @@
         "6. PUMP Evidence Gap Remains Explicit",
         "Main Versus Branch Role RCA Before New Tests - 2026-10-18"
       ],
-      "bytes": 73102,
+      "bytes": 78641,
       "extension": ".md"
     },
     {
@@ -7530,6 +7577,13 @@
       "group": "outputs",
       "headings": [
         "Phase28I - Actual SLD PDF Source, Text And Bus-Port RED",
+        "PDF/A Scope, Baseline And Closure Contract - 2026-11-14",
+        "Actual Baseline And RCA",
+        "Current Execution (Supersedes Intermediate Counts Below)",
+        "Historical Baseline",
+        "Source-Backed Dependency Map Before Implementation",
+        "Acceptance And Work Order",
+        "Hosted edde6a4 RCA And Redis Activity - 2026-11-14",
         "Current Root-Cause Repair - 2026-11-13",
         "Actual Hosted Candidate 0b52877 - RCA Before Followup",
         "Added User Contract: CAD And Web SLD Content Parity",
@@ -7543,7 +7597,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 25571,
+      "bytes": 55777,
       "extension": ".md"
     },
     {
@@ -12590,6 +12644,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md",
       "relation": "contains"
     },
@@ -14715,6 +14774,11 @@
     },
     {
       "source": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
       "target": "topic_security",
       "relation": "mentions"
     },
@@ -14731,6 +14795,16 @@
     {
       "source": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
       "target": "doc_src_docs_governance_skill_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "target": "doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md",
       "relation": "references"
     },
     {
@@ -23019,6 +23093,66 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_observability",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md",
       "target": "topic_bim_model",
       "relation": "mentions"
@@ -23262,6 +23396,11 @@
       "source": "doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md",
       "target": "topic_security",
       "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
     },
     {
       "source": "doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md",
@@ -30484,6 +30623,11 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_pump_role_red_20261018_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_quality_audit_qualification_20261029_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -34770,6 +34914,11 @@
     },
     {
       "source": "doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md",
       "target": "topic_failure",
       "relation": "mentions"
     },
@@ -34786,6 +34935,11 @@
     {
       "source": "doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md",
       "target": "doc_src_docs_50_llm_wiki_index_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
       "relation": "references"
     },
     {

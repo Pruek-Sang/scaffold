@@ -49,7 +49,7 @@ class PumpCalculationModel:
     pump_power_formula: str
     fixture_profile_id: str
     demand_profile_id: str
-    pipe_sizes_mm: dict[str, float]
+    pipe_sizes_mm: dict[str, float | None]
     minimum_slope: str
     engineer_review_required: bool
     source_notes: list[str] = field(default_factory=list)
@@ -65,13 +65,17 @@ class PumpCalculationModel:
         return payload
 
 
-SCHEMA_PUMP_CALCULATION = "scaffold.pump_calculation_model/1"
+SCHEMA_PUMP_CALCULATION = "scaffold.pump_calculation_model/2"
 EXPECTED_DAILY_DEMAND_FORMULA = (
     "Q_day_L=occupants*demand_L_per_person_day+special_demand_L"
 )
 EXPECTED_PUMP_POWER_FORMULA = (
     "P_W=rho_kg_m3*g_m_s2*Q_m3_s*H_m/eta"
 )
+PUMP_HYDRAULIC_FIELDS = frozenset({
+    "demand_basis", "daily_demand_l", "tank", "wsfu", "dfu_total",
+    "fixture_count", "fixtures", "pump_basis", "pump_power_w", "route_constraints",
+})
 
 
 def build_pump_calculation_model(
@@ -287,11 +291,17 @@ def build_pump_calculation_model(
         absolute_tolerance=0.15,
     )
 
-    pipe_sizes = {
-        "supply": _positive_float(
+    pipe_sizes: dict[str, float | None] = {
+        "supply": (_positive_int(route_constraints["main_supply_diameter_mm"],
+                                   "route_constraints.main_supply_diameter_mm")
+                   if route_constraints.get("main_supply_diameter_mm") is not None else None),
+        "branch_supply": _positive_float(
             route_constraints.get("supply_diameter_mm"),
             "route_constraints.supply_diameter_mm",
         ),
+        "riser_supply": (_positive_float(route_constraints["riser_supply_diameter_mm"],
+                                         "route_constraints.riser_supply_diameter_mm")
+                         if route_constraints.get("riser_supply_diameter_mm") is not None else None),
         "waste": _positive_float(
             route_constraints.get("waste_diameter_mm"),
             "route_constraints.waste_diameter_mm",
@@ -331,6 +341,19 @@ def build_pump_calculation_model(
         raise PumpCalculationModelError(
             f"sanitary source_status={source_status!r} cannot support PUMP-CALC"
         )
+    notes = [
+        "Values are calculator/ledger outputs; the PDF renderer performs no sizing.",
+        "Pipe velocities and final pump selection require route and manufacturer data.",
+    ]
+    if pipe_sizes["supply"] is None:
+        notes.append("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT: absent from frozen calculation; branch is not a main.")
+    ledger = input_data.house_ledger.get("sanitary", {})
+    geometry_status = str(ledger.get("source_status") or "") if isinstance(ledger, dict) else ""
+    if geometry_status and geometry_status != source_status:
+        notes.append(
+            f"GEOMETRY SOURCE STATUS: {geometry_status}; hydraulic basis: {source_status}. "
+            "Geometry status is independent of hydraulic calculations; engineer review remains required."
+        )
     return PumpCalculationModel(
         schema=SCHEMA_PUMP_CALCULATION,
         source_status=source_status,
@@ -364,11 +387,8 @@ def build_pump_calculation_model(
         minimum_slope=minimum_slope,
         engineer_review_required=bool(
             pump_basis.get("engineer_review_required", True)
-        ),
-        source_notes=[
-            "Values are calculator/ledger outputs; the PDF renderer performs no sizing.",
-            "Pipe velocities and final pump selection require route and manufacturer data.",
-        ],
+        ) or pipe_sizes["supply"] is None or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
+        source_notes=notes,
     )
 
 
@@ -381,8 +401,15 @@ def _sanitary_source(input_data: GeneratorInput) -> dict[str, Any]:
         else None
     )
     merged = dict(calc)
+    complete_calc = all(key in calc and calc[key] not in (None, "", [], {}) for key in PUMP_HYDRAULIC_FIELDS)
     if isinstance(ledger, dict):
         for key, value in ledger.items():
+            if complete_calc and key in PUMP_HYDRAULIC_FIELDS:
+                if key != "fixtures" and value not in (None, "", [], {}) and value != calc[key]:
+                    raise PumpCalculationModelError(f"conflicting hydraulic source: sanitary.{key}")
+                continue
+            if complete_calc and key == "source_status":
+                continue
             # Fixture placement is a drawing concern. It can add x/y/rotation
             # without WSFU/DFU, so it must never replace the calculator's
             # fixture-unit snapshot used by demand and pump equations.

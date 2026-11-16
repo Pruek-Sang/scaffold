@@ -18,7 +18,9 @@ Key assertions:
 from __future__ import annotations
 
 import hashlib
+import json
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
@@ -28,6 +30,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.drawing_export import Export
+from app.services.cross_artifact_trace import verify_engineer_package_bytes
 from app.services.package_bundles import PACKAGE_DOCUMENT_CODES
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
@@ -256,6 +259,58 @@ def _get_zip_info(content: bytes) -> list[tuple[str, int]]:
         return [(info.filename, info.file_size) for info in zf.infolist()]
 
 
+async def _capture_engineer_source_traces(
+    engine: AsyncEngine, design_run_id: str, destination: Path,
+) -> None:
+    """Retain real persisted traces before fixture cleanup destroys the evidence."""
+    from sqlalchemy import select
+
+    from app.models.run_results import DesignRun
+    from app.services import cross_artifact_trace as trace_schema
+
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+    async with factory() as session:
+        exports = (await session.execute(
+            select(Export).where(Export.design_run_id == design_run_id)
+        )).scalars().all()
+        run = await session.get(DesignRun, design_run_id)
+        assert run is not None
+        snapshots = run.input_snapshot
+
+    metadata = {
+        str(export.export_metadata.get("document_code")): export.export_metadata
+        for export in exports
+    }
+    groups = (
+        ("SLD", "electrical_artifact_trace", "circuits",
+         trace_schema._ELECTRICAL_REQUIRED_FIELDS),
+        ("PIPE-LAYOUT", "sanitary_artifact_trace", "fixtures",
+         trace_schema._SANITARY_FIXTURE_REQUIRED_FIELDS),
+        ("PIPE-LAYOUT", "sanitary_artifact_trace", "routes",
+         trace_schema._SANITARY_ROUTE_REQUIRED_FIELDS),
+    )
+    issues = []
+    for code, trace_key, collection, fields in groups:
+        trace = metadata.get(code, {}).get(trace_key, {})
+        for index, row in enumerate(trace.get(collection, [])):
+            missing = [field for field in fields
+                       if row.get(field) is None or row.get(field) == ""
+                       or row.get(field) == [] or row.get(field) == {}]
+            status = str(row.get("source_status") or "").strip().lower()
+            if status in trace_schema._REJECTED_SOURCE_STATUSES:
+                missing.append("source_status:rejected")
+            if not (row.get("source_ref") or {}).get("source_table"):
+                missing.append("source_ref.source_table")
+            if missing:
+                issues.append({"document": code, "collection": collection,
+                               "row_index": index, "missing": missing, "row": row})
+    destination.write_text(json.dumps({
+        "design_run_id": design_run_id, "input_snapshot": snapshots,
+        "metadata": metadata, "incomplete_rows": issues,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"ENGINEER_SOURCE_DIAGNOSTIC {destination}: {len(issues)} incomplete rows")
+
+
 # ── Test Classes ──────────────────────────────────────────────────────────
 
 
@@ -270,6 +325,7 @@ class TestPackageOpen:
         test_user: dict[str, Any],
         design_run: dict[str, Any],
         async_client: AsyncClient,
+        tmp_path: Path,
     ) -> None:
         """Package ZIP for each audience must open and pass testzip()."""
         headers = await _setup_role_and_headers(test_engine, test_user, "Project Owner")
@@ -306,6 +362,12 @@ class TestPackageOpen:
                 f"Signoff failed: {signoff_resp.status_code}: {signoff_resp.text[:300]}"
             )
 
+        if audience == "engineer":
+            await _capture_engineer_source_traces(
+                test_engine, str(design_run["design_run_id"]),
+                tmp_path / "engineer-source-diagnostic.json",
+            )
+
         content = await _download_package(
             async_client=async_client,
             project_id=str(design_run["project_id"]),
@@ -318,6 +380,18 @@ class TestPackageOpen:
             assert test_result is None, (
                 f"ZIP corruption detected in '{audience}' package: {test_result}"
             )
+            if audience == "engineer":
+                assert verify_engineer_package_bytes(content) == []
+                manifest = json.loads(zf.read("manifest.json"))
+                assert manifest["cross_artifact_parity"]["actual_source_completeness"] == {
+                    "electrical_pct": 100.0, "sanitary_pct": 100.0, "overall_pct": 100.0,
+                }
+                captured = json.loads((tmp_path / "engineer-source-diagnostic.json").read_text(encoding="utf-8"))
+                assert captured["incomplete_rows"] == []
+                trace = captured["metadata"]["PIPE-LAYOUT"]["sanitary_artifact_trace"]
+                assert trace["fixtures"]
+                assert {row["source_status"] for row in trace["fixtures"]} == {"derived_preliminary"}
+                (tmp_path / "engineer-package.zip").write_bytes(content)
 
 
 class TestManifest:

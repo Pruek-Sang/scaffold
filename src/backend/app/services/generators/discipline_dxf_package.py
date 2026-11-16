@@ -914,6 +914,63 @@ def _translate_bounds(
     )
 
 
+def _complete_wet_room_final_context(
+    document: Any,
+    modelspace: Any,
+    groups: Sequence[_SourceGroup],
+    *,
+    sheet: CadSheetContract,
+    discipline: str,
+    bounds: tuple[float, float, float, float],
+    building_rotation_deg: float,
+    presentation_translation: tuple[float, float],
+) -> tuple[list[Any], set[str], tuple[_SourceGroup, ...]]:
+    """Revisit real physical context and retain its source identity for closure."""
+    added: list[Any] = []
+    layers: set[str] = set()
+    completed_groups: list[_SourceGroup] = []
+    for group in groups:
+        retained = {id(entity) for entity in group.entities}
+        sources = _select_sanitary_entities(
+            group.document, {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"},
+        )
+        matrix = Matrix44.chain(
+            Matrix44.translate(*group.translation, 0.0),
+            Matrix44.z_rotate(math.radians(-building_rotation_deg if group.apply_wcs_rotation else 0.0)),
+            Matrix44.translate(*presentation_translation, 0.0),
+        )
+        selected = []
+        joinery: dict[str, list[tuple[Any, tuple[float, float, float, float]]]] = {}
+        for entity in sources:
+            projected = entity.copy()
+            projected.transform(matrix)
+            entity_bounds = _entity_bounds((projected,))
+            if entity.dxf.layer in {"A-WALL", "A-WALL-HATCH"}:
+                if id(entity) not in retained and _bounds_overlap(entity_bounds, bounds):
+                    selected.append(entity)
+            elif opening_id := _xdata_value(entity, "opening_id"):
+                joinery.setdefault(opening_id, []).append((entity, entity_bounds))
+        # Do not import a partial neighboring door/window merely because one
+        # primitive touches the new margin. Preserve its complete source symbol.
+        for parts in joinery.values():
+            if all(_bounds_within(part_bounds, bounds) for _, part_bounds in parts):
+                selected.extend(entity for entity, _ in parts if id(entity) not in retained)
+        completed_groups.append(replace(group, entities=(*group.entities, *selected)))
+        if not selected:
+            continue
+        projected, projected_layers = _project_group(
+            document, modelspace, replace(group, entities=tuple(selected)),
+            sheet=sheet, discipline=discipline, building_rotation_deg=building_rotation_deg,
+        )
+        if presentation_translation != (0.0, 0.0):
+            translation = Matrix44.translate(*presentation_translation, 0.0)
+            for entity in projected:
+                entity.transform(translation)
+        added.extend(projected)
+        layers.update(projected_layers)
+    return added, layers, tuple(completed_groups)
+
+
 def _presentation_bay_translation(
     sheet: CadSheetContract,
     sheet_index: int,
@@ -6478,12 +6535,48 @@ def _render_discipline(
                 viewport_policy=sheet.viewport_policy,
                 sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
             )
-        actual_scale = viewport_solution.scale
-        display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         if sheet.model_kind == "wet_room_detail" and viewport_crop is not None:
+            # New physical context can obstruct a previously legal numeral lane.
+            # Each nonterminal pass retains more finite source entities, so it
+            # cannot repeatedly import the same wall or raise routing budgets.
+            source_capacity = sum(len(group.document.modelspace()) for group in groups)
+            for _context_pass in range(source_capacity + 1):
+                context, context_layers, groups = _complete_wet_room_final_context(
+                    document, modelspace, groups, sheet=sheet,
+                    discipline=discipline_contract.discipline, bounds=model_bounds,
+                    building_rotation_deg=package_contract.coordinate_system.building_rotation_deg,
+                    presentation_translation=presentation_translation,
+                )
+                if not context:
+                    break
+                sheet_entities.extend(context)
+                active_layers.update(context_layers)
+                entity_count += len(context)
+                model_bounds, viewport_solution = _normalize_text_for_scale(
+                    sheet_entities, sheet.scale,
+                    minimum_paper_height_mm=_MIN_PAPER_TEXT_HEIGHT_MM,
+                    viewport_policy=sheet.viewport_policy,
+                    viewport_bounds=viewport_bounds,
+                    sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
+                    model_kind=sheet.model_kind,
+                )
+                sheet_entities = [entity for entity in sheet_entities if entity.is_alive]
+            else:
+                raise ValueError(f"{sheet.sheet_id}: wet-room source context did not converge")
+            # Planning keeps conservative obstacles from earlier frames. Only
+            # copies wholly outside the final declared crop can be discarded.
+            obsolete_context = [entity for entity in sheet_entities
+                if _xdata_value(entity, "source_layer") in {"A-WALL", "A-WALL-HATCH"}
+                and not _bounds_overlap(_entity_bounds((entity,)), model_bounds)]
+            for entity in obsolete_context:
+                modelspace.delete_entity(entity)
+            sheet_entities = [entity for entity in sheet_entities if entity.is_alive]
+            entity_count -= len(obsolete_context)
             viewport_crop = {**viewport_crop, "bounds_mm": model_bounds,
                 "source_bounds_mm": (viewport_crop["source_bounds_mm"]
                     if viewport_crop["source_bounds_mm"] is not None else viewport_crop["bounds_mm"])}
+        actual_scale = viewport_solution.scale
+        display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         draw_paper_space(
             document,
             input_data,

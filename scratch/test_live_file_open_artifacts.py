@@ -35,6 +35,7 @@ import hashlib
 import importlib.util
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import shutil
@@ -67,6 +68,7 @@ from tests.helpers.format_validators import (  # noqa: E402
     canonical_cad_layer,
     is_registered_cad_layer,
 )
+from tests.helpers.pdfa_validator import validate_pdfa_file  # noqa: E402
 from tests.helpers.document_semantic_expectations import (  # noqa: E402
     DOCUMENT_SEMANTIC_EXPECTATIONS,
     CAD_DISCIPLINE_EXPECTATIONS,
@@ -575,6 +577,19 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
     path = os.path.join(EVIDENCE_DIR, f"{test_name}_{ts}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(evidence, fh, indent=2, ensure_ascii=False)
+
+
+def _validate_archival_download(body: bytes, doc_code: str, export_id: str) -> None:
+    directory = Path(EVIDENCE_DIR) / "pdfa"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{hashlib.sha256(body).hexdigest()}.pdf"
+    path.write_bytes(body)
+    receipt = validate_pdfa_file(path)
+    _save_evidence_json(f"pdfa-{doc_code}", {
+        **receipt, "document_code": doc_code, "export_id": export_id,
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+    })
 
 
 def _probe_gateway_health(
@@ -2510,6 +2525,7 @@ class TestPDFExport:
             _oracle_verdicts["ELEVATION-PDF-CAD-TRUTH-ORACLE"] = evidence["verdict"]
             assert evidence["verdict"] == "PASS", failures
 
+        _validate_archival_download(body, doc_code, export_id)
         # Format-level validation using imported helper
         validate_pdf_format(
             body, expected_paper_size=expected_paper_size, check_font=check_font
@@ -3405,6 +3421,7 @@ class TestAdvancedDocumentProof:
         body: bytes = dl.content
         sha = _sha256(body)
 
+        _validate_archival_download(body, doc_code, export_id)
         # Format-level structural validation for advanced PDF exports
         validate_pdf_format(body, expected_paper_size="A3", check_font="Sarabun")
 
@@ -3851,6 +3868,11 @@ class TestAudienceZipPackages:
 
         with zf:
             names = zf.namelist()
+            for member in names:
+                if member.lower().endswith(".pdf"):
+                    raw_pdf = zf.read(member)
+                    code = f"{audience}-package-{hashlib.sha256(raw_pdf).hexdigest()[:16]}"
+                    _validate_archival_download(raw_pdf, code, member)
             assert len(names) > 0, f"{audience} ZIP has 0 files"
 
             # Mojibake check on filenames

@@ -25,6 +25,7 @@ from app.services.generators.cad_package_contract import paper_source_status_lab
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag, extract_orientation
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.opening_assembly_geometry import (
     opening_facade_detail, GLAZING_GRAY, RECESS_GRAY,
 )
@@ -149,7 +150,7 @@ class ElevationGenerator(BaseGenerator):
             self._text(canvas, 25, 160, "FROZEN_FACADE_SOURCE_MISSING", 3)
             self._text(canvas, 25, 151, "Wall, opening host and FFL source required; no guessed placement.")
         canvas.save()
-        content = buffer.getvalue()
+        content = finalize_archival_pdf(buffer.getvalue())
         return GeneratorResult(document_code=self.document_code(), document_name=self.document_name(),
                                file_format="pdf", content=content, file_size_bytes=len(content),
                                metadata={"elevation_view_count": len(facades), "audit_tag": audit_tag,
@@ -244,6 +245,8 @@ class ElevationGenerator(BaseGenerator):
         canvas.setStrokeGray(0.05)
         canvas.setLineWidth(.35 * mm)
         def draw_region(region: Any, *, fill: bool = False) -> None:
+            if region.is_empty:
+                return
             if (region.geom_type == "Polygon" and not region.interiors
                     and region.equals(box(*region.bounds))):
                 left, bottom, right, top = region.bounds

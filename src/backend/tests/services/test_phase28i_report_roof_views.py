@@ -2,16 +2,80 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from collections import Counter
 import hashlib
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
+from zipfile import ZipFile
 
+import ezdxf
 import pytest
 
+from app.services.generators.base import DXFCompositionInput
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD, xdata_strings
 from tests.helpers.report_architectural_cad import recorded_architecture_composition
-from tests.helpers.report_rcp_cad import markers
+from tests.helpers.report_rcp_cad import markers, data
 from tests.helpers.report_roof_views import render_actual_roof_views, roof_gap_readback, verify_roof_view_geometry
+from tests.unit.test_phase28i_floor_plate_facade_datum import CASES
+
+
+@pytest.fixture(params=CASES, ids=[case[0] for case in CASES])
+def downloaded_roof_source(request):
+    case, name, expected_sha = request.param
+    path = Path(__file__).resolve().parents[1] / "fixtures" / name
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == expected_sha
+    with ZipFile(BytesIO(raw)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        registry = manifest["drawing_set"]
+        model = archive.read(registry["proofs"]["model"])
+        assert hashlib.sha256(model).hexdigest() == registry["proof_hashes"]["model"]
+        composition = DXFCompositionInput.from_dict(json.loads(model)["composition"])
+        document = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
+    assert any(floor.floor_plate_source is not None for floor in composition.floors)
+    return case, path, raw, composition, document
+
+
+def test_actual_download_roof_projection_uses_full_floor_profile_datum(downloaded_roof_source):
+    case, path, raw, composition, document = downloaded_roof_source
+    before = asdict(composition)
+    result = verify_roof_view_geometry(document, composition)
+    actual_pairs = {(row["view"], row["roof_id"]) for row in result["views"]}
+    expected_pairs = {(f"ELEV-{direction}", str(plane["id"]))
+                      for direction in ("NORTH", "SOUTH", "WEST", "EAST")
+                      for plane in composition.roof.planes}
+    assert expected_pairs <= actual_pairs, (case, result)
+    assert len(actual_pairs) == len(result["views"])
+    assert asdict(composition) == before and path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("shift", [-75., 75.])
+def test_full_profile_reader_rejects_actual_roof_displacement(downloaded_roof_source, tmp_path, shift):
+    _case, path, raw, composition, document = downloaded_roof_source
+    verify_roof_view_geometry(document, composition)
+    entity = next(row for row in document.modelspace() if "ELEVATION_ROOF_PROFILE" in markers(row))
+    entity.translate(shift, 0, 0)
+    altered = tmp_path / "altered-roof-not-original-download.dxf"
+    document.saveas(altered)
+    with pytest.raises(AssertionError, match="R16-ROOF_VIEW_GEOMETRY"):
+        verify_roof_view_geometry(ezdxf.readfile(altered), composition)
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("field,value,message", [
+    ("profile_sha256", "0" * 64, "floor profile hash"),
+    ("floor_id", "00000000-0000-0000-0000-000000000001", "floor profile owner"),
+    ("units", "mm", "floor profile units"),
+])
+def test_roof_reader_rejects_invalid_supplied_profile(downloaded_roof_source, field, value, message):
+    _case, path, raw, composition, document = downloaded_roof_source
+    profile = next(floor.floor_plate_source for floor in composition.floors
+                   if floor.floor_plate_source is not None)
+    profile[field] = value
+    with pytest.raises(ValueError, match=message):
+        verify_roof_view_geometry(document, composition)
+    assert path.read_bytes() == raw
 
 
 @pytest.fixture
@@ -62,6 +126,11 @@ def test_roof_view_geometry_reader_detects_altered_actual_ink(composition, tmp_p
 def test_roof_gap_reader_accepts_real_text_not_invisible_metadata(composition, tmp_path: Path, mode: str):
     document = actual(composition, tmp_path)
     rows = roof_gap_readback(document, composition)
+    assert rows and all(row["visible"] for row in rows)
+    for entity in list(document.modelspace()):
+        if markers(entity) & {"SECTION_ROOF_SOURCE_GAP", "ELEVATION_ROOF_SOURCE_GAP"}:
+            document.modelspace().delete_entity(entity)
+    rows = roof_gap_readback(document, composition)
     assert rows and all(not row["visible"] for row in rows)
     layer = "READER-CONTROL-NOT-PRODUCT"
     document.layers.new(layer, dxfattribs={"color": 7, "plot": 0 if mode == "hidden_layer" else 1})
@@ -74,3 +143,63 @@ def test_roof_gap_reader_accepts_real_text_not_invisible_metadata(composition, t
     observed = roof_gap_readback(document, composition)
     assert len(observed) == len(rows) and all(row["visible"] is (mode == "visible") for row in observed)
     document.saveas(tmp_path / "altered-reader-control-not-product.dxf")
+
+
+@pytest.mark.parametrize("scale", [50., 100., 250.])
+def test_actual_source_gap_rows_remain_readable_separate_and_source_bound(composition, tmp_path, scale):
+    from ezdxf import bbox
+    from app.services.generators.dxf_section_elevation_views import (
+        fit_elevation_gap_notes, fit_section_gap_notes, fit_elevation_dimension_lanes,
+    )
+    document = actual(composition, tmp_path)
+    before = asdict(composition)
+    expected = roof_gap_readback(document, composition)
+    assert len(expected) == 18 and all(row['visible'] for row in expected)
+    for layout in sorted({row['view'] for row in expected}):
+        entities = [entity for entity in document.modelspace() if data(entity).get('sheet_layout') == layout]
+        if layout.startswith('ELEV-'):
+            fit_elevation_dimension_lanes(entities, scale)
+            fit_elevation_gap_notes(entities, scale)
+        else:
+            fit_section_gap_notes(entities, scale)
+        notes = [entity for entity in entities
+                 if markers(entity) & {'SECTION_ROOF_SOURCE_GAP', 'ELEVATION_ROOF_SOURCE_GAP'}]
+        plane_ids = {row['roof_id'] for row in expected if row['view'] == layout}
+        expected_notes = {(str(plane['id']), code) for plane in composition.roof.planes
+                          if str(plane['id']) in plane_ids for code in plane['properties']['gaps']}
+        assert Counter((data(note)['roof_plane_id'], data(note)['gap_code']) for note in notes) == Counter(
+            {identity: 1 for identity in expected_notes}), ('ROOF_SOURCE_GAP_NOTE_INVENTORY', layout)
+        rectangles = []
+        for note in notes:
+            binding = data(note)
+            plane, = [plane for plane in composition.roof.planes if str(plane['id']) == binding['roof_plane_id']]
+            assert binding['geometry_sha256'] == plane['properties']['solved_geometry']['geometry_sha256']
+            assert binding['gap_code'] in plane['properties']['gaps']
+            assert note.dxf.text == binding['gap_code'].replace('_', ' ')
+            assert note.dxf.height / scale >= 2.5
+            box = bbox.extents([note], fast=False)
+            rectangles.append((box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y))
+        ordered = sorted(rectangles, key=lambda box: box[1])
+        assert all(upper[1] - lower[3] >= scale for lower, upper in zip(ordered, ordered[1:])), (
+            'ROOF_SOURCE_GAP_NOTE_ROWS_TOUCH_OR_OVERLAP', layout, scale, ordered)
+    path = tmp_path / 'actual-final-scale-source-gaps.dxf'
+    document.saveas(path)
+    import ezdxf
+    reopened = ezdxf.readfile(path)
+    assert all(row['visible'] for row in roof_gap_readback(reopened, composition))
+    verify_roof_view_geometry(reopened, composition)
+    assert asdict(composition) == before
+
+
+def test_section_outside_actual_roof_does_not_invent_a_cut_or_gap_note(composition, tmp_path):
+    from dataclasses import replace
+    variant = replace(composition, section_lines=[replace(section,
+        start_x_mm=section.start_x_mm + 100000., end_x_mm=section.end_x_mm + 100000.)
+        for section in composition.section_lines])
+    document = actual(variant, tmp_path)
+    verify_roof_view_geometry(document, variant)
+    assert not any(markers(entity) & {"SECTION_ROOF_PROFILE", "SECTION_ROOF_SOURCE_GAP"}
+                   for entity in document.modelspace())
+    rows = roof_gap_readback(document, variant)
+    assert rows and all(row['view'].startswith('ELEV-') and row['visible'] for row in rows), (
+        'ROOF_SOURCE_GAP_ORACLE_INVENTS_UNAFFECTED_SECTION', rows)

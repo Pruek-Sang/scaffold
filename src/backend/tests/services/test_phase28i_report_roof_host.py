@@ -69,3 +69,40 @@ def test_roof_host_reader_rejects_altered_actual_output(recorded_input, corrupti
             composition.roof.planes.append(deepcopy(composition.roof.planes[0]))
         with pytest.raises(AssertionError, match="R16-ROOF_HOST_INVENTORY"):
             roof_host_readback(architecture, composition)
+
+
+def test_null_roof_host_extension_preserves_legacy_hash_but_real_fk_is_hashed(recorded_input):
+    from app.services.generators.drawing_set_model import _canonical_composition_payload, drawing_set_semantic_hash
+
+    composition = recorded_architecture_composition(recorded_input)
+    payload = _canonical_composition_payload(composition)
+    for plane in payload["roof"]["planes"]:
+        plane.pop("floor_id", None)
+    def digest(value):
+        return drawing_set_semantic_hash(schema="scaffold.drawing_set_model/1",
+            source_status="derived_preliminary", composition=value)
+    original = digest(payload)
+    with_null = deepcopy(payload)
+    with_null["roof"]["planes"][0]["floor_id"] = None
+    assert digest(with_null) == original, "NULL_ROOF_HOST_BREAKS_LEGACY_SEMANTIC_HASH"
+    with_host = deepcopy(payload)
+    with_host["roof"]["planes"][0]["floor_id"] = str(composition.floors[-1].floor_id)
+    assert digest(with_host) != original
+    changed_host = deepcopy(with_host)
+    changed_host["roof"]["planes"][0]["floor_id"] = str(composition.floors[0].floor_id)
+    assert digest(changed_host) != digest(with_host)
+
+
+def test_roof_host_foreign_fk_is_rejected_before_drawing(recorded_input):
+    from app.services.generators.drawing_set_model import _validate_site_roof_and_footings
+
+    composition = recorded_architecture_composition(recorded_input)
+    plane = composition.roof.planes[0]
+    plane["floor_id"] = "00000000-0000-0000-0000-000000000000"
+    issues = []
+    wall_ids = {str(wall["id"]) for floor in composition.floors for wall in floor.wall_segments}
+    _validate_site_roof_and_footings(composition, wall_ids, issues)
+    failures = [issue for issue in issues if issue.code == "roof_floor_missing"]
+    assert len(failures) == 1, "UNKNOWN_ROOF_HOST_FK_ACCEPTED"
+    assert failures[0].source_path == "dxf_composition.roof.planes[0].floor_id"
+    assert failures[0].entity_id == str(plane["id"])

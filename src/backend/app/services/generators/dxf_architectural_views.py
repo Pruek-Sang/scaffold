@@ -44,6 +44,9 @@ from app.services.generators.rcp_control_geometry import (
 from app.services.generators.roof_material_presentation import (
     RECIPE_VERSION, make_roof_covering_hatch, roof_covering_note,
 )
+from app.services.generators.roof_drainage_model import (
+    PLAN_SCOPE, RoofFlowPath, validate_roof_drainage_layout,
+)
 
 
 @dataclass(frozen=True)
@@ -490,6 +493,7 @@ def draw_electrical_sld_view(
             f"{topology.service_type} | CONNECTED {topology.connected_load_va:g} VA | "
             f"DEMAND {topology.demand_load_va:g} VA | "
             "PRELIMINARY ENGINEER BASELINE - VERIFY PROTECTION AND UTILITY APPROVAL",
+            *topology.summary_note_messages.values(),
             *topology.solar_limitation_messages,
         ]),
         dxfattribs={
@@ -1366,6 +1370,7 @@ def _draw_solved_roof_plane(
     solved = validate_frozen_roof_geometry(
         plane["properties"]["solved_geometry"], plane["vertices"]
     )
+    drainage = validate_roof_drainage_layout(plane)
     actual_hash = solved["geometry_sha256"]
     source_boundary = solved["boundary_mm"]
     plane_id = str(plane.get("id") or plane.get("label") or "roof")
@@ -1374,9 +1379,9 @@ def _draw_solved_roof_plane(
     def paper_model_point(point: list[float]) -> tuple[float, float]:
         return point[0]+offset_x, point[1]+offset_y
 
-    def tags(marker: str, *extra: str) -> list[tuple[int, str]]:
+    def tags(marker: str, *extra: str, source_status: str = "derived_preliminary") -> list[tuple[int, str]]:
         return xdata_strings(marker, "sheet_layout=ROOF-PLAN", f"roof_plane_id={plane_id}",
-                             f"geometry_sha256={actual_hash}", "source_status=derived_preliminary", *extra, audit_tag)
+                             f"geometry_sha256={actual_hash}", f"source_status={source_status}", *extra, audit_tag)
 
     boundary_points = [paper_model_point(point) for point in source_boundary]
     boundary = msp.add_lwpolyline(boundary_points, close=True, dxfattribs={"layer": "A-ROOF"})
@@ -1399,7 +1404,12 @@ def _draw_solved_roof_plane(
                 "graphic_notation_only=true", f"material={plane['material']}",
             ))
             count += 1
-        anchor = (sum(point[0] for point in vertices)/len(vertices), sum(point[1] for point in vertices)/len(vertices))
+        # Preserve frozen v1 arrow ink across Python's float-sum algorithms.
+        anchor_x = anchor_y = 0.0
+        for x, y in vertices:
+            anchor_x += x
+            anchor_y += y
+        anchor = (anchor_x / len(vertices), anchor_y / len(vertices))
         fall_x, fall_y = face["fall_direction_xy"]
         length = min(width, depth)*0.12
         end = (anchor[0]+fall_x*length, anchor[1]+fall_y*length)
@@ -1414,6 +1424,29 @@ def _draw_solved_roof_plane(
         for edge in solved[key]:
             edge_entity = msp.add_line(paper_model_point(edge[0]), paper_model_point(edge[1]), dxfattribs={"layer": "A-ROOF"})
             edge_entity.set_xdata(APPID_SCAFFOLD, tags(marker))
+            count += 1
+    if drainage is not None:
+        layout_tags = (f"layout_scope={PLAN_SCOPE}", f"layout_sha256={drainage.layout_sha256}",
+                       f"source_path={drainage.source_path}")
+        for marker, items in (("ROOF_GUTTER", drainage.gutters), ("ROOF_DRAIN_FLOW", drainage.flow_paths)):
+            for item in items:
+                entity = msp.add_lwpolyline(
+                    [(x+offset_x, y+offset_y) for x, y in item.points_mm],
+                    dxfattribs={"layer": "A-ROOF"},
+                )
+                targets = ((f"roof_face_id={item.roof_face_id}", f"gutter_id={item.gutter_id}",
+                            f"outlet_id={item.outlet_id}") if isinstance(item, RoofFlowPath) else ())
+                entity.set_xdata(APPID_SCAFFOLD, tags(marker, *layout_tags, *targets,
+                    f"drainage_item_id={item.id}", source_status=drainage.source_status))
+                count += 1
+        for outlet in drainage.outlets:
+            circle = msp.add_circle(
+                (outlet.position_mm[0]+offset_x, outlet.position_mm[1]+offset_y),
+                radius=outlet.diameter_mm/2, dxfattribs={"layer": "A-ROOF"},
+            )
+            circle.set_xdata(APPID_SCAFFOLD, tags("ROOF_DOWNSPOUT", *layout_tags,
+                f"drainage_item_id={outlet.id}", f"gutter_id={outlet.gutter_id}",
+                f"diameter_mm={outlet.diameter_mm:g}", source_status=drainage.source_status))
             count += 1
     pitch = solved["inputs"]["slope_deg"]
     overhang_m = solved["inputs"]["overhang_mm"]/1000.0
@@ -1460,6 +1493,7 @@ def draw_roof_plan_view(
         source_properties = plane.get("properties")
         if isinstance(source_properties, dict) and "solved_geometry" in source_properties:
             validate_frozen_roof_geometry(source_properties["solved_geometry"], plane.get("vertices", []))
+        validate_roof_drainage_layout(plane)
     valid_planes = [
         plane for plane in roof.planes if len(plane.get("vertices", [])) >= 3
     ]

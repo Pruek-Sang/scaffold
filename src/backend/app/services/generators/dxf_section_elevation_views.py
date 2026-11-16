@@ -155,6 +155,7 @@ def _status(values: Iterable[str]) -> str:
 _ELEVATION_GAP_NOTE_MARKERS = frozenset({
     "ELEVATION_DETAIL_GAP", "ELEVATION_FASCIA_GAP", "ELEVATION_STOREY_GAP",
     "ELEVATION_ROOF_GAP", "ELEVATION_ROOF_MATERIAL_GAP",
+    "ELEVATION_ROOF_SOURCE_GAP",
 })
 
 
@@ -190,6 +191,7 @@ def fit_section_gap_notes(entities: Iterable[Any], scale: float) -> None:
     _fit_source_note_rail(entities, scale, frozenset({
         "SECTION_SLAB_GAP", "SECTION_OPENING_ASSEMBLY_GAP",
         "SECTION_STAIR_COORDINATION_GAP", "SECTION_NOTE",
+        "SECTION_ROOF_SOURCE_GAP",
     }), "Section")
 
 
@@ -351,6 +353,27 @@ def _draw_frozen_roof_edges(msp: Modelspace, plane: dict[str, Any], solved: dict
         ))
         count += 1
     return count
+
+
+def _draw_roof_source_gaps(
+    msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any], *,
+    layout_name: str, marker: str, offset_x: float, offset_y: float, audit_tag: str,
+) -> int:
+    gaps = plane["properties"].get("gaps", [])
+    if not isinstance(gaps, (list, tuple)) or any(not isinstance(code, str) or not code.strip() for code in gaps):
+        raise ValueError("Roof source gap codes must be nonempty strings")
+    codes = sorted(set(gaps))
+    plane_id = str(plane.get("id", plane.get("label", "roof")))
+    for code in codes:
+        note = msp.add_text(code.replace("_", " "), dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        note.set_placement(Vec2(offset_x, offset_y - 500.0))
+        note.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            marker, f"sheet_layout={layout_name}", f"roof_plane_id={plane_id}",
+            f"geometry_sha256={solved['geometry_sha256']}", f"gap_code={code}",
+            "source_table=scaffold.roof_planes.properties.gaps", f"source_id={plane_id}",
+            "source_status=needs_engineer_input", audit_tag,
+        ))
+    return len(codes)
 
 
 def draw_section_views(
@@ -796,6 +819,11 @@ def draw_section_views(
                     audit_tag=audit_tag, extra="projection_status=cut",
                 )
                 if cuts:
+                    entity_count += _draw_roof_source_gaps(
+                        msp, plane, solved, layout_name=f"SECTION-{section.section_id}",
+                        marker="SECTION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=base_y,
+                        audit_tag=audit_tag,
+                    )
                     source_refs.append(str(plane.get("id", plane.get("label", "roof"))))
                     statuses.append("derived_preliminary")
         elif roof_levels:
@@ -1182,6 +1210,11 @@ def draw_elevation_views(
                     msp, plane, solved, edges, offset_x=cursor_x, offset_y=offset_y,
                     marker="ELEVATION_ROOF_PROFILE", layout_name=f"ELEV-{direction}",
                     audit_tag=audit_tag, extra=f"direction={direction}",
+                )
+                entity_count += _draw_roof_source_gaps(
+                    msp, plane, solved, layout_name=f"ELEV-{direction}",
+                    marker="ELEVATION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=offset_y,
+                    audit_tag=audit_tag,
                 )
                 source_refs.append(str(plane.get("id", plane.get("label", "roof"))))
                 statuses.append("derived_preliminary")

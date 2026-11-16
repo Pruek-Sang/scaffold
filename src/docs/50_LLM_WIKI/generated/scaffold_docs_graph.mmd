@@ -155,6 +155,7 @@ graph TD
   doc_src_docs_outputs_phase28i_dimension_cache_review_packet_20261105_md[Phase28I Dimension Cache And Roof Compatibility Review]
   doc_src_docs_outputs_phase28i_dimension_outboard_band_rca_20261026_md[Dimension Outboard Band RCA]
   doc_src_docs_outputs_phase28i_discipline_type_rca_20261029_md[Discipline Projector Type And Source Contract RCA]
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md[Phase28I - Document Integrity And Historical Test Promotion]
   doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md[Actual DXF Class Order Determinism RCA]
   doc_src_docs_outputs_phase28i_dxf_repeat_metadata_rca_20261106_md[Same-Source DXF Metadata Repeatability RCA]
   doc_src_docs_outputs_phase28i_dxf_repeat_metadata_review_packet_20261106_md[DXF Repeat Metadata Review Packet]
@@ -668,6 +669,7 @@ graph TD
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_dimension_cache_review_packet_20261105_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_dimension_outboard_band_rca_20261026_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_discipline_type_rca_20261029_md
+  group_outputs -- contains --> doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_dxf_repeat_metadata_rca_20261106_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_dxf_repeat_metadata_review_packet_20261106_md
@@ -1093,10 +1095,13 @@ graph TD
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- mentions --> topic_frontend
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- mentions --> topic_storage
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- mentions --> topic_realtime
+  doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- mentions --> topic_failure
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- mentions --> topic_security
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_50_llm_wiki_agent_graph_tooling_md
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_50_llm_wiki_context_router_md
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_governance_skill_md
+  doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md
+  doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md
   doc_src_docs_50_llm_wiki_cad_document_skill_routing_md -- references --> doc_src_docs_outputs_phase28i_web_pdf_incident_20261018_md
   doc_src_docs_50_llm_wiki_claude_opus_operating_contract_md -- mentions --> topic_bim_model
   doc_src_docs_50_llm_wiki_claude_opus_operating_contract_md -- mentions --> topic_documents
@@ -2754,6 +2759,18 @@ graph TD
   doc_src_docs_outputs_phase28i_discipline_type_rca_20261029_md -- mentions --> topic_realtime
   doc_src_docs_outputs_phase28i_discipline_type_rca_20261029_md -- mentions --> topic_failure
   doc_src_docs_outputs_phase28i_discipline_type_rca_20261029_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_brief
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_bim_model
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_documents
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_validation
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_realtime
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_failure
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_observability
+  doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md -- mentions --> topic_security
   doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md -- mentions --> topic_bim_model
   doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md -- mentions --> topic_documents
@@ -2803,6 +2820,7 @@ graph TD
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- mentions --> topic_failure
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- mentions --> topic_observability
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- references --> doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- references --> doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- references --> doc_src_docs_outputs_phase28i_e201_routing_throughput_rca_20261027_md
   doc_src_docs_outputs_phase28i_e201_index_and_metadata_review_packet_20261107_md -- references --> doc_src_docs_outputs_phase28i_foundation_source_alignment_rca_20261107_md
@@ -4247,6 +4265,7 @@ graph TD
   doc_src_docs_outputs_phase28i_pump_role_red_20261018_md -- mentions --> topic_realtime
   doc_src_docs_outputs_phase28i_pump_role_red_20261018_md -- mentions --> topic_failure
   doc_src_docs_outputs_phase28i_pump_role_red_20261018_md -- mentions --> topic_security
+  doc_src_docs_outputs_phase28i_pump_role_red_20261018_md -- references --> doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md
   doc_src_docs_outputs_phase28i_quality_audit_qualification_20261029_md -- mentions --> topic_brief
   doc_src_docs_outputs_phase28i_quality_audit_qualification_20261029_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_quality_audit_qualification_20261029_md -- mentions --> topic_documents
@@ -5104,10 +5123,12 @@ graph TD
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_live_test
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_frontend
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_storage
+  doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_realtime
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_failure
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_observability
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- mentions --> topic_security
   doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- references --> doc_src_docs_50_llm_wiki_index_md
+  doc_src_docs_outputs_phase28i_sld_pdf_red_20261018_md -- references --> doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md
   doc_src_docs_outputs_phase28i_snapshot_wall_lineage_review_packet_20261009_md -- mentions --> topic_brief
   doc_src_docs_outputs_phase28i_snapshot_wall_lineage_review_packet_20261009_md -- mentions --> topic_geometry
   doc_src_docs_outputs_phase28i_snapshot_wall_lineage_review_packet_20261009_md -- mentions --> topic_documents

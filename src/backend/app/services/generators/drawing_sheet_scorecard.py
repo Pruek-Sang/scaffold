@@ -11,7 +11,7 @@ from io import StringIO
 import hashlib
 import json
 import math
-from typing import Any
+from typing import Any, Callable
 
 import ezdxf
 
@@ -20,6 +20,9 @@ from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
 )
 from app.services.generators.electrical_model_proof import check_electrical_topology_proof
+from app.services.generators.roof_drainage_model import (
+    PLAN_SCOPE, RoofDrainageLayout, RoofFlowPath, RoofOutlet, validate_roof_drainage_layout,
+)
 
 SEMANTIC_CATEGORY_WEIGHTS = {
     "source_traceability": 25,
@@ -599,10 +602,68 @@ def _read_roof_edge_source(
                                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not math.isfinite(v) for v in point) for point in edge)):
                         raise ValueError(f"{identity}: invalid {field} coordinates")
-            source[identity] = solved
+            source[identity] = {**solved, "_drainage_layout": validate_roof_drainage_layout(plane)}
         return source, []
     except (KeyError, TypeError, ValueError, UnicodeError) as error:
         return None, [f"CAD_ROOF_SOURCE: {error}"]
+
+
+def _check_roof_drainage_inventory(
+    entities: list[Any], layout: RoofDrainageLayout, offset: tuple[float, float],
+    visible: Callable[[Any], bool], properties: Callable[[Any], dict[str, str]],
+) -> tuple[list[str], dict[str, Any]]:
+    """Compare every delivered editable path/circle to its bound source item."""
+    failures: list[str] = []
+    counts = {}
+    dx, dy = offset
+    for marker, collection in (("ROOF_GUTTER", layout.gutters),
+                               ("ROOF_DOWNSPOUT", layout.outlets),
+                               ("ROOF_DRAIN_FLOW", layout.flow_paths)):
+        expected = {item.id: item for item in collection}
+        rows = [row for row in entities if _marker(_xdata_values(row)) == marker]
+        counts[marker] = {"expected": len(expected), "actual": len(rows)}
+        remaining = dict(expected)
+        for entity in rows:
+            attributes = properties(entity)
+            identity = attributes.get("drainage_item_id", "<missing>")
+            item = remaining.pop(identity, None)
+            prefix = f"roof_drainage:{layout.roof_plane_id}:{marker}:{identity}"
+            if (item is None or not visible(entity)
+                    or attributes.get("layout_sha256") != layout.layout_sha256
+                    or attributes.get("geometry_sha256") != layout.roof_geometry_sha256
+                    or attributes.get("source_status") != layout.source_status
+                    or attributes.get("source_path") != layout.source_path
+                    or attributes.get("layout_scope") != PLAN_SCOPE):
+                failures.append(prefix+":binding_or_visibility")
+                continue
+            if isinstance(item, RoofOutlet):
+                valid = marker == "ROOF_DOWNSPOUT" and entity.dxftype() == "CIRCLE"
+                if valid:
+                    valid = (math.isclose(entity.dxf.center.x-dx, item.position_mm[0], rel_tol=0., abs_tol=1e-6)
+                        and math.isclose(entity.dxf.center.y-dy, item.position_mm[1], rel_tol=0., abs_tol=1e-6)
+                        and math.isclose(entity.dxf.center.z, 0., rel_tol=0., abs_tol=1e-6)
+                        and math.isclose(entity.dxf.radius, item.diameter_mm/2, rel_tol=0., abs_tol=1e-6)
+                        and attributes.get("gutter_id") == item.gutter_id
+                        and attributes.get("diameter_mm") == f"{item.diameter_mm:g}")
+            else:
+                valid = entity.dxftype() == "LWPOLYLINE" and not entity.closed
+                if valid:
+                    points = list(entity.get_points("xy"))
+                    valid = (not entity.has_arc and entity.dxf.get("const_width", 0.) == 0.
+                        and all(p[2] == p[3] == 0. for p in entity.get_points("xyseb"))
+                        and entity.dxf.get("elevation", 0.) == 0.
+                        and len(points) == len(item.points_mm)
+                        and all(math.isclose(a[0]-dx, b[0], rel_tol=0., abs_tol=1e-6)
+                            and math.isclose(a[1]-dy, b[1], rel_tol=0., abs_tol=1e-6)
+                            for a, b in zip(points, item.points_mm)))
+                if isinstance(item, RoofFlowPath):
+                    valid = (valid and attributes.get("roof_face_id") == item.roof_face_id
+                        and attributes.get("gutter_id") == item.gutter_id
+                        and attributes.get("outlet_id") == item.outlet_id)
+            if not valid or tuple(entity.dxf.get("extrusion", (0., 0., 1.))) != (0., 0., 1.):
+                failures.append(prefix+":geometry")
+        failures.extend(f"roof_drainage:{layout.roof_plane_id}:{marker}:{key}:missing" for key in remaining)
+    return failures, {"scope": PLAN_SCOPE, "layout_sha256": layout.layout_sha256, "counts": counts}
 
 
 def _check_roof_edge_inventory(
@@ -677,8 +738,16 @@ def _check_roof_edge_inventory(
             if remaining:
                 failures.append(f"roof_source_edge_missing:{identity}:{marker}")
         evidence["planes"][identity] = counts
+        drainage = solved.get("_drainage_layout")
+        if isinstance(drainage, RoofDrainageLayout):
+            drainage_failures, drainage_evidence = _check_roof_drainage_inventory(
+                owned, drainage, (dx, dy), visible, properties)
+            failures.extend(drainage_failures)
+            evidence["planes"][identity]["drainage"] = drainage_evidence
     foreign = [e.dxf.handle for e in entities
-               if _marker(_xdata_values(e)) in {*_ROOF_EDGE_FIELDS, "ROOF_PLANE"}
+               if (_marker(_xdata_values(e)) in {*_ROOF_EDGE_FIELDS, "ROOF_PLANE"}
+                   or (_marker(_xdata_values(e)) in {"ROOF_GUTTER", "ROOF_DOWNSPOUT", "ROOF_DRAIN_FLOW"}
+                       and "layout_sha256" in properties(e)))
                and properties(e).get("roof_plane_id") not in source]
     if foreign:
         failures.append(f"roof_source_foreign_geometry:{foreign}")

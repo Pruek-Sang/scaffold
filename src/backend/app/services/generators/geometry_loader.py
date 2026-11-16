@@ -167,6 +167,37 @@ class RoofPlane:
     solved_geometry: dict[str, Any] | None = None
     edge_trim: dict[str, Any] | None = None
     gaps: tuple[str, ...] = ()
+    roof_plane_id: str | None = None
+    drainage_layout: dict[str, Any] | None = None
+
+
+def roof_drainage_layout_source(roof: RoofPlane) -> dict[str, Any]:
+    """Adapt stored metres to the shared mm plan contract;never derive a layout."""
+    properties: dict[str, Any] = {"solved_geometry": roof.solved_geometry}
+    if roof.drainage_layout is not None:
+        properties["drainage_layout"] = roof.drainage_layout
+    return {"id": roof.roof_plane_id,
+        "vertices": [tuple(value*1000 for value in point) for point in roof.boundary_vertices],
+        "properties": properties,
+        "downspout_positions": [{"x_mm":x*1000,"y_mm":y*1000} for x,y in roof.downspout_positions]}
+
+
+def _validate_roof_drainage_sources(planes: list[RoofPlane]) -> None:
+    from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
+
+    for roof in planes:
+        if roof.drainage_layout is not None:
+            validate_roof_drainage_layout(roof_drainage_layout_source(roof))
+
+
+def _validate_raw_roof_drainage(source_id: object, properties: dict[str, Any],
+                                vertices: list[tuple[float, float, float]]) -> None:
+    """Check original legacy values before permissive legacy numeric conversion."""
+    from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
+
+    if "drainage_layout" in properties:
+        validate_roof_drainage_layout({"id": source_id, "properties": properties,
+            "vertices": [tuple(value*1000 for value in point) for point in vertices]})
 
 
 @dataclass
@@ -283,6 +314,8 @@ def _parse_floors(data: dict[str, Any]) -> list[FloorLevel]:
             logger.warning("_parse_floors: skipping non-dict item: %s", type(item).__name__)
             continue
         props = item.get("properties", {})
+        if "drainage_layout" in props and not isinstance(props["drainage_layout"], dict):
+            raise ValueError("ROOF_DRAINAGE_SOURCE: properties.drainage_layout: expected mapping")
         floor = FloorLevel(
             floor_number=int(safe_float(item.get("floor_number", 1), 1)),
             name=str(item.get("name", f"Floor {item.get('floor_number', 1)}")),
@@ -367,6 +400,8 @@ def _parse_roof_planes(data: dict[str, Any]) -> list[RoofPlane]:
             solved_geometry=deepcopy(props.get("solved_geometry")),
             edge_trim=deepcopy(props.get("edge_trim")),
             gaps=tuple(props.get("gaps") or ()),
+            roof_plane_id=str(item["id"]) if item.get("id") is not None else None,
+            drainage_layout=deepcopy(props.get("drainage_layout")),
         )
         result.append(plane)
     return result
@@ -418,6 +453,7 @@ def _assign_roof_boundaries(data: dict[str, Any], planes: list[RoofPlane]) -> No
             if isinstance(v, dict)
         ]
         planes[i].boundary_vertices = vertices_list
+        _validate_raw_roof_drainage(plane_id, raw_plane.get("properties") or {}, vertices_list)
 
 
 def _parse_structural_grids(data: dict[str, Any]) -> list[StructuralGrid]:
@@ -661,6 +697,7 @@ def load_geometry(data: dict[str, Any] | None) -> GeometryData:
 
     planes = _parse_roof_planes(data)
     _assign_roof_boundaries(data, planes)
+    _validate_roof_drainage_sources(planes)
     footprint = build_site_footprint(data)
 
     return GeometryData(
@@ -850,6 +887,9 @@ async def load_geometry_from_db(
         )
         boundary = [(float(v.x_m), float(v.y_m), float(v.z_m or 0)) for v in plane_vertices]
         props = rp.properties or {}
+        _validate_raw_roof_drainage(str(rp.id), props, boundary)
+        if "drainage_layout" in props and not isinstance(props["drainage_layout"], dict):
+            raise ValueError("ROOF_DRAINAGE_SOURCE: properties.drainage_layout: expected mapping")
         ds_raw = props.get("downspout_positions", [])
         downspouts = [(float(ds["x_m"]), float(ds["y_m"])) for ds in ds_raw if isinstance(ds, dict) and "x_m" in ds and "y_m" in ds]
         roof_planes.append(RoofPlane(
@@ -867,7 +907,11 @@ async def load_geometry_from_db(
             solved_geometry=deepcopy(props.get("solved_geometry")),
             edge_trim=deepcopy(props.get("edge_trim")),
             gaps=tuple(props.get("gaps") or ()),
+            roof_plane_id=str(rp.id),
+            drainage_layout=deepcopy(props.get("drainage_layout")),
         ))
+
+    _validate_roof_drainage_sources(roof_planes)
 
     # ── 5. StructuralGrids ───────────────────────────────────────────────────
     sg_result = await db.execute(

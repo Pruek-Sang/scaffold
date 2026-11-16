@@ -17,6 +17,7 @@ from app.models.run_results import DesignRun
 from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 # reportlab is already a project dependency
 from reportlab.lib.pagesizes import A4
@@ -221,7 +222,7 @@ def _generate_cover_pdf(
 
     c.showPage()
     c.save()
-    return buf.getvalue()
+    return finalize_archival_pdf(buf.getvalue())
 
 
 async def build_project_package(

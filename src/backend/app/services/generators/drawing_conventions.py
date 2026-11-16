@@ -264,8 +264,8 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("E-LIGHT",      2, "CONTINUOUS", "Light fixtures",                             25),
     LayerSpec("E-POWER",      5, "CONTINUOUS", "Receptacles / outlets",                      25),
     LayerSpec("E-CIRC",       1, "DASHED",     "Circuit / home-run lines",                   18),
-    LayerSpec("E-PANEL",      2, "CONTINUOUS", "Panelboard symbols",                         25),
-    LayerSpec("E-TEXT",       2, "CONTINUOUS", "Electrical text/labels",                     13),
+    LayerSpec("E-PANEL",      7, "CONTINUOUS", "Panelboard symbols",                         25),
+    LayerSpec("E-TEXT",       7, "CONTINUOUS", "Electrical text/labels",                     13),
     LayerSpec("E-DIMS",       2, "CONTINUOUS", "Electrical dims (rare)",                     13),
     # ── Plumbing / sanitary package v2 (P-*) ─────────────────────────────
     # The discipline ZIP uses P for plumbing.  Legacy per-floor DXFs retain
@@ -311,7 +311,7 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     # These are paper-space entities.  ACI 6 stays black under the packaged
     # CTB and in the local DXF rasterizer; ACI 7 is treated as a white
     # foreground colour by the latter and makes title data unreadable.
-    LayerSpec("X-TBLK",       6, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
+    LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
     LayerSpec("X-NORT",       6, "CONTINUOUS", "North arrow",                                25),
     LayerSpec("X-SCBAR",      6, "CONTINUOUS", "Scale bar",                                  25),
     LayerSpec("X-VPORT",      7, "CONTINUOUS", "Paper-space viewport frames (non-plot)",       0),

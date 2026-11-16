@@ -281,7 +281,7 @@ def test_power_overview_outline_reader_requires_actual_own_visible_circle(twist,
 @pytest.mark.parametrize("twist", (0, 90))
 @pytest.mark.parametrize("building_rotation", (0, 90, 37))
 @pytest.mark.parametrize("subdivided", (False, True))
-@pytest.mark.parametrize("mutation", (None, "missing", "shifted", "hidden", "frozen", "nonplot", "invalid_crop", "missing_layout"))
+@pytest.mark.parametrize("mutation", (None, "missing", "shifted", "hidden", "frozen", "nonplot", "invalid_crop", "missing_layout", "invalid_final_crop", "missing_final_crop_bounds"))
 def test_wet_detail_parity_requires_neighbor_owned_wall_ink(
     twist: int, building_rotation: int, subdivided: bool, mutation: str | None,
 ) -> None:
@@ -342,6 +342,10 @@ def test_wet_detail_parity_requires_neighbor_owned_wall_ink(
         detail["viewport_crop_bounds_mm"] = (700, 200, 3000, 2800)
     if mutation == "invalid_crop":
         detail["viewport_crop_bounds_mm"] = (700, 200, float("nan"), 2800)
+    elif mutation == "invalid_final_crop":
+        detail["viewport_crop"] = {"bounds_mm": (0, 0, float("nan"), 3000)}
+    elif mutation == "missing_final_crop_bounds":
+        detail["viewport_crop"] = {"source_id": "bath-1"}
     checks, errors = [], []
     _verify_plan_coordinate_parity(
         documents={"A-ARCH.dxf": ezdxf.new(), "P-SANITARY.dxf": delivered},
@@ -1808,7 +1812,12 @@ def test_power_overview_grows_paper_instead_of_reducing_approved_scale(depth):
     assert drawing == before
     sheets = next(f for f in package.files if f.discipline == "electrical").sheets
     for sheet in sheets:
-        if sheet.model_kind != "power_plan":
+        if sheet.model_kind == "electrical_single_line_diagram":
+            assert sheet.scale == "NTS" and sheet.viewport_policy.paper_format == "A2"
+            assert sheet.viewport_policy.preferred_scale is None
+            assert sheet.viewport_policy.allowed_twists_deg == (0,)
+            assert sheet.viewport_policy.oversize_fallback == "fail_closed"
+        elif sheet.model_kind != "power_plan":
             assert sheet.viewport_policy is None or sheet.viewport_policy.paper_format == "A3"
         elif sheet.viewport_crop_mode:
             assert sheet.scale == "1:50" and sheet.viewport_policy.paper_format == "A3"

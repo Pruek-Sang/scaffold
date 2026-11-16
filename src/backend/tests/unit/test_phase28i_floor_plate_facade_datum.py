@@ -13,6 +13,7 @@ import pytest
 from app.services.generators.cad_truth_gate import _verify_elevation_opening_projection, verify_cad_package_truth
 from app.services.generators.cad_font_readback import verify_cad_font_package
 from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
+from tests.helpers.archived_sanitary_defects import assert_archived_wet_context_defects
 
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -175,6 +176,7 @@ def test_actual_download_preserves_facade_truth_and_rejects_undisclosed_installa
         expected_failures.add(f"P-SANITARY.dxf:P-702:connected_opening:{identifier}")
     assert truth["verdict"] == "FAIL"
     expected_failures |= assert_archived_foundation_defects(raw, truth)
+    expected_failures |= assert_archived_wet_context_defects(raw, truth)
     failed = {row["check"] for row in truth["checks"] if not row["pass"]}
     assert failed == expected_failures, truth["errors"]
     facade = [row for row in truth["checks"]

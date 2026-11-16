@@ -15,11 +15,13 @@ import zipfile
 import asyncio
 from typing import Any, Callable
 
+from app.services.calculators.roof_geometry import solve_rectangular_roof
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
     DXFFixtureInput,
     DXFFloorInput,
+    DXFRoofInput,
     GeneratorInput,
 )
 from app.services.generators.cad_quality import verify_dxf_zip_quality
@@ -196,9 +198,27 @@ def _make_input(source_status: str = "preliminary") -> GeneratorInput:
     )
     composition = data.dxf_composition
     assert composition is not None
+    roof_id = str(declared_trace_id("batch-b", "roof"))
+    solved_roof = solve_rectangular_roof(
+        footprint_mm=[(-75., -75.), (8575., -75.), (8575., 6075.), (-75., 6075.)],
+        roof_type="gable_roof", slope_deg=30., eave_elevation_mm=6000., overhang_mm=0.,
+    )
+    composition.roof = DXFRoofInput(planes=[{
+        "id": roof_id, "label": "DECLARED UNIT ROOF", "roof_type_code": "gable_roof",
+        "slope_deg": 30., "slope_direction_deg": 90., "overhang_mm": 0.,
+        "material": "concrete_tile", "eave_elevation_mm": solved_roof["eave_elevation_mm"],
+        "ridge_elevation_mm": solved_roof["ridge_elevation_mm"],
+        "vertices": [point[:2] for point in solved_roof["boundary_mm"]],
+        "properties": {"solved_geometry": solved_roof, "gaps": solved_roof["gaps"]},
+        "source_status": "preliminary",
+        "source_ref": {"source_table": "declared_unit_roof", "source_id": roof_id},
+    }])
     for floor in composition.floors:
         floor.wall_segments = [wall for room in floor.rooms
                                for wall in declared_room_walls("batch-b", room, height_mm=3000.)]
+        # These independent UNIT room volumes have no shared walls.
+        for wall in floor.wall_segments:
+            wall["is_exterior"] = True
         for room in floor.rooms:
             room["ceiling_finish"] = {
                 "schema": "scaffold.ceiling_finish/1",
@@ -275,13 +295,16 @@ def _mutate_first_floor_dxf(
 class TestBatchBPositive:
     """Positive tests — prove product emits correct data."""
 
-    def test_manifest_schema_v2(self) -> None:
-        """Manifest must use schema v2 (supports proofs/hashes)."""
+    def test_manifest_schema_v3(self) -> None:
+        """Current manifest includes all v2 proofs plus final payload inventory."""
+        from tests.helpers.cad_archive_readback import assert_complete_inventory
+
         zip_bytes = _generate_zip(_make_input())
         manifest = _load_manifest(zip_bytes)
-        assert manifest["schema"] == "scaffold.dxf.manifest/2", (
-            f"Expected schema v2, got {manifest['schema']}"
+        assert manifest["schema"] == "scaffold.dxf.manifest/3", (
+            f"Expected schema v3, got {manifest['schema']}"
         )
+        assert_complete_inventory(zip_bytes)
 
     def test_building_id_differs_from_design_run_id(self) -> None:
         """building_id MUST differ from design_run_id."""
@@ -379,6 +402,33 @@ class TestBatchBPositive:
 
 class TestBatchBNegative:
     """Negative tests — prove parser catches contract violations."""
+
+    def test_oracle_rejects_missing_roof_profile_source(self) -> None:
+        source = _make_input()
+        assert source.dxf_composition is not None
+        source.dxf_composition.roof = None
+        raw = _generate_zip(source)
+        result = verify_dxf_zip_quality(raw)
+        assert result["verdict"] == "FAIL"
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            cards = json.loads(archive.read(manifest["sheet_scorecards"]["proof"]))
+        elevations = [row for row in cards["scorecards"] if row["model_kind"] == "building_elevation"]
+        assert len(elevations) == 4
+        assert all("missing_required_geometry:roof_profile" in row["hard_failures"] for row in elevations)
+
+    def test_oracle_rejects_missing_exterior_dimension_source(self) -> None:
+        source = _make_input()
+        assert source.dxf_composition is not None
+        for floor in source.dxf_composition.floors:
+            for wall in floor.wall_segments:
+                wall.pop("is_exterior")
+        source_hash = declared_placement_hash(source.dxf_composition)
+        for device in source.dxf_composition.devices:
+            device.source_ref["source_model_hash"] = source_hash
+        result = verify_dxf_zip_quality(_generate_zip(source))
+        assert result["verdict"] == "FAIL"
+        assert any("CAD_DIMENSION_GRAPHICS: A-ARCH.dxf/A-401" in error for error in result["errors"])
 
     def test_oracle_catches_missing_proofs(self) -> None:
         """Oracle must FAIL if proofs/ is missing."""

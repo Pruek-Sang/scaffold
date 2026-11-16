@@ -24,6 +24,7 @@ from app.services.generators.base import (
     required_generator_lineage,
 )
 from app.services.generators.stair_presentation import StairSurfaceError, validate_stair_surfaces
+from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
 from app.services.calculators.floor_plate_source import (
     FloorPlateSourceError, read_floor_plate_region_mm, validate_floor_plate_sources,
 )
@@ -188,6 +189,14 @@ def drawing_set_semantic_hash(
     if isinstance(semantic_composition, dict):
         if semantic_composition.get("columns") == []:
             semantic_composition.pop("columns")
+        roof = semantic_composition.get("roof")
+        planes = roof.get("planes") if isinstance(roof, dict) else None
+        if isinstance(planes, list):
+            for plane in planes:
+                if isinstance(plane, dict) and plane.get("floor_id") is None:
+                    # Unknown legacy ownership has no new physical meaning.
+                    # Keep explicit null in the model, not in its semantic hash.
+                    plane.pop("floor_id", None)
         floors = semantic_composition.get("floors")
         if isinstance(floors, list):
             for floor in floors:
@@ -1339,12 +1348,21 @@ def _validate_site_roof_and_footings(
     if composition.roof is not None:
         for index, plane in enumerate(composition.roof.planes):
             path = f"dxf_composition.roof.planes[{index}]"
+            floor_id = _value(plane, "floor_id")
+            if floor_id is not None and str(floor_id) not in floor_ids:
+                issues.append(_error("roof_floor_missing", path+".floor_id",
+                    "roof references a floor outside this drawing composition", _text(_value(plane, "id"))))
             points = _points(_value(plane, "vertices", []))
             if len(points) < 3 or abs(_polygon_area(points)) <= 1.0:
                 issues.append(_error("invalid_roof_plane", path, "roof plane requires a non-degenerate boundary", _text(_value(plane, "id"))))
             slope = _optional_number(_value(plane, "slope_deg"))
             if slope is None or slope <= 0 or slope >= 90:
                 issues.append(_error("invalid_roof_slope", path, "roof slope must be between 0 and 90 degrees", _text(_value(plane, "id"))))
+            try:
+                validate_roof_drainage_layout(plane)
+            except ValueError as exc:
+                issues.append(_error("invalid_roof_drainage_source", path+".properties.drainage_layout",
+                    str(exc), _text(_value(plane, "id"))))
     if composition.footings is not None:
         for index, footing in enumerate(composition.footings.footings):
             path = f"dxf_composition.footings[{index}]"
@@ -1570,6 +1588,19 @@ def _build_source_map(
                 section["source_ref"],
             )
         )
+    roof = composition.get("roof") or {}
+    for plane_index, plane in enumerate(roof.get("planes", [])):
+        drainage = validate_roof_drainage_layout(plane)
+        if drainage is None:
+            continue
+        raw = plane["properties"]["drainage_layout"]
+        for kind, key in (("gutter", "gutters"), ("outlet", "outlets"), ("flow_path", "flow_paths")):
+            for index, item in enumerate(raw[key]):
+                path = f"dxf_composition.roof.planes[{plane_index}].properties.drainage_layout.{key}[{index}]"
+                entries.append(_source_entry("roof_drainage_"+kind,
+                    drainage.roof_plane_id+":"+item["id"], path, drainage.source_status,
+                    {"source_id": drainage.roof_plane_id, "source_item_id": item["id"],
+                     "source_path": path, "roof_geometry_sha256": drainage.roof_geometry_sha256}))
     return {
         "schema": SOURCE_MAP_SCHEMA,
         "lineage": dict(lineage),

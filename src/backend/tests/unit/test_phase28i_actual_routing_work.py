@@ -9,8 +9,10 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+import pytest_asyncio
 from ezdxf.lldxf.tagger import ascii_tags_loader
 from ezdxf.lldxf.tags import group_tags
+from ezdxf.lldxf.tagwriter import TagCollector, TagWriter
 import ezdxf
 
 from app.services.generators import orthogonal_annotation_route as routing
@@ -20,6 +22,9 @@ from app.services.generators.cad_export_metadata import serialize_cad_document
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dxf_generator import DXFGenerator
 from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
+from tests.helpers.historical_architecture_raw import assert_architecture_raw_migration
+from tests.helpers.historical_electrical_raw import assert_electrical_raw_migration
+from tests.helpers.historical_floor_raw import assert_floor_raw_migration
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_e201_actual_budget_source_20261107.zip"
@@ -302,8 +307,20 @@ def test_actual_owned_options_keep_every_bit_against_independent_geometry(captur
     assert actual == expected
 
 
+@pytest_asyncio.fixture(scope="module")
+async def actual_raw_replay(captured_source):
+    record, members, _domains = captured_source
+    raw = json.loads(members["source-input.json"])
+    raw["export_id"] = record["reference_export_id"]
+    source = GeneratorInput.from_dict(raw)
+    before = asdict(source)
+    result = await DXFGenerator().generate(source)
+    assert asdict(source) == before
+    return source, result.content
+
+
 @pytest.mark.asyncio
-async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs(captured_source, tmp_path):
+async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs(captured_source, actual_raw_replay, tmp_path):
     record, members, _domains = captured_source
     raw = json.loads(members["source-input.json"])
     with ZipFile(io.BytesIO(members["before-package.zip"])) as previous:
@@ -320,28 +337,705 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
         historical_failures = assert_archived_foundation_defects(members["before-package.zip"], before_truth)
         assert {r["check"] for r in before_truth["checks"] if not r["pass"]} == historical_failures, before_truth["errors"]
         assert len(before_truth["errors"]) == len(historical_failures) == 8
-        result = await DXFGenerator().generate(source)
+        actual_source, content = actual_raw_replay
+        assert asdict(actual_source) == original
         assert asdict(source) == original
-        (tmp_path / "actual-frozen-source-after.zip").write_bytes(result.content)
-        truth = verify_cad_package_truth(result.content)
+        (tmp_path / "actual-frozen-source-after.zip").write_bytes(content)
+        truth = verify_cad_package_truth(content)
         assert truth["verdict"] == "PASS" and truth["truth_score"] == 100. and truth["errors"] == []
-        with ZipFile(io.BytesIO(result.content)) as current:
+        with ZipFile(io.BytesIO(content)) as current:
             expected_cad = {floor["dxf_file"] for floor in manifest["floors"]} | {
                 row["file_name"] for row in manifest["cad_package_contract"]["discipline_files"]}
             assert expected_cad == {name for name in current.namelist() if name.endswith(".dxf")}
             assert expected_cad == {name for name in previous.namelist() if name.endswith(".dxf")}
             for name in sorted(expected_cad):
-                expected_content = _content_with_unordered_class_metadata(previous.read(name))
-                if name == "S-STRUCTURAL-PRELIM.dxf":
-                    expected_content = _corrected_historical_foundation_content(previous.read(name), source)
+                expected_content = _historical_reference_content(name, previous.read(name), source)
+                actual_content = _content_with_unordered_class_metadata(current.read(name))
+                if name == "A-ARCH.dxf":
+                    assert_architecture_raw_migration(expected_content, actual_content,
+                        previous.read(name), current.read(name), source.dxf_composition)
                 elif name == "E-ELECTRICAL.dxf":
-                    expected_content = _historical_sld_with_measured_disclosure_band(previous.read(name))
-                assert _content_with_unordered_class_metadata(current.read(name)) == expected_content, name
+                    assert_electrical_raw_migration(expected_content, actual_content,
+                        previous.read(name), current.read(name), source)
+                elif name.startswith("dxf/floor-"):
+                    assert_floor_raw_migration(expected_content, actual_content,
+                        previous.read(name), current.read(name), source)
+                else:
+                    assert actual_content == expected_content, name
                 assert _class_keys(current.read(name)) == sorted(_class_keys(current.read(name)))
             for name in (model_path, "proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
                 assert current.read(name) == previous.read(name), f"ACTUAL_ROUTING_SOURCE_REGRESSION: {name}"
         repeated = await DXFGenerator().generate(source)
         assert asdict(source) == original
-        with ZipFile(io.BytesIO(result.content)) as first, ZipFile(io.BytesIO(repeated.content)) as second:
+        with ZipFile(io.BytesIO(content)) as first, ZipFile(io.BytesIO(repeated.content)) as second:
             for name in (*sorted(expected_cad), model_path, "proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
                 assert first.read(name) == second.read(name), f"ACTUAL_ROUTING_FRESH_BYTE_NONDETERMINISM: {name}"
+
+
+def _architecture_raw_case(captured_source, actual_raw_replay):
+    _record, members, _domains = captured_source
+    source, content = actual_raw_replay
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
+        old, new = previous.read("A-ARCH.dxf"), current.read("A-ARCH.dxf")
+    return source, old, new, _historical_reference_content("A-ARCH.dxf", old, source)
+
+
+def _floor_raw_case(captured_source, actual_raw_replay):
+    _record, members, _domains = captured_source
+    source, content = actual_raw_replay
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
+        old, new = previous.read("dxf/floor-1.dxf"), current.read("dxf/floor-1.dxf")
+    return source, old, new, _historical_reference_content("dxf/floor-1.dxf", old, source)
+
+
+def test_actual_floor_raw_migration_checks_every_record(captured_source, actual_raw_replay, tmp_path):
+    source, old, new, expected = _floor_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    result = assert_floor_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
+    assert result == {"raw_records_compared": 2139, "added_source_notes": 36, "added_styles": 1,
+        "removed_nts_scale_bar_records": 6, "bijective_handles": 2102, "source_sld_model_records": 114,
+        "source_roof_views": 6, "recreated_paper_records": 18, "changed_paper_coordinates": 47}
+    (tmp_path / "floor-raw-migration.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    assert asdict(source) == before
+
+
+@pytest.mark.parametrize("mutation,error", [
+    ("house_line", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+    ("roof_vertex", "R16-ROOF_VIEW_GEOMETRY"),
+    ("dimension", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+    ("missing_note", "HISTORICAL_A_SOURCE_NOTE_INVENTORY"),
+    ("note_text", "HISTORICAL_A_SOURCE_NOTE_TEXT"),
+    ("font_style", "HISTORICAL_FLOOR_NEW_STYLE"),
+    ("owner", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+    ("port", "STANDALONE_SLD_TOPOLOGY_OR_PORTS"),
+    ("caption", "STANDALONE_SLD_CAPTION_SOURCE"),
+    ("symbol_size", "STANDALONE_SLD_SYMBOL_PHYSICAL_SIZE"),
+    ("printed_scale", "STANDALONE_SLD_TITLEBLOCK_SCALE"),
+    ("paper_media", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+    ("roof_view_scale", "HISTORICAL_A_VIEWPORT_SCALE"),
+    ("handseed", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+    ("removed_house_line", "HISTORICAL_FLOOR_RAW_RECORD_INVENTORY"),
+    ("class_flags", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
+])
+def test_floor_migration_rejects_actual_raw_corruptions(captured_source, actual_raw_replay, mutation, error):
+    from tests.helpers.report_rcp_cad import data, markers
+    source, old, new, expected = _floor_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    result = assert_floor_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
+    assert result["raw_records_compared"] == 2139 and result["source_sld_model_records"] == 114
+    document = ezdxf.read(io.StringIO(new.decode("utf-8-sig")))
+    groups = [tuple((tag.code, tag.value) for tag in group)
+              for group in group_tags(ascii_tags_loader(io.StringIO(new.decode("utf-8-sig"))))]
+    def index_of(entity):
+        return next(index for index, group in enumerate(groups) if (5, entity.dxf.handle) in group)
+    def change(entity, code, replacement):
+        index = index_of(entity)
+        at = next(at for at, (candidate, _value) in enumerate(groups[index]) if candidate == code)
+        record = list(groups[index])
+        record[at] = code, str(replacement)
+        groups[index] = tuple(record)
+    house = next(entity for entity in document.modelspace() if entity.dxftype() == "LINE" and entity.dxf.layer == "A-WALL")
+    if mutation == "house_line":
+        change(house, 10, house.dxf.start.x + 1.)
+    elif mutation == "roof_vertex":
+        entity = next(entity for entity in document.modelspace() if "ELEVATION_ROOF_PROFILE" in markers(entity))
+        change(entity, 20, entity.get_points("xy")[0][1] + 1.)
+    elif mutation == "dimension":
+        entity = next(iter(document.modelspace().query("DIMENSION")))
+        change(entity, 13, entity.dxf.defpoint2.x + 1.)
+    elif mutation in {"missing_note", "note_text"}:
+        entity = next(entity for entity in document.modelspace() if "ELEVATION_ROOF_SOURCE_GAP" in markers(entity))
+        if mutation == "missing_note":
+            del groups[index_of(entity)]
+        else:
+            change(entity, 1, "WRONG SOURCE NOTE")
+    elif mutation == "font_style":
+        change(document.styles.get("SCAFFOLD-SLD-SANS"), 3, "WRONG-FONT.ttf")
+    elif mutation == "owner":
+        index = next(index for index, group in enumerate(groups) if group[0] == (0, "ATTRIB"))
+        groups[index] = tuple((code, document.styles.get("Standard").dxf.handle if code == 330 else value)
+                              for code, value in groups[index])
+    elif mutation == "port":
+        entity = next(entity for entity in document.modelspace() if data(entity).get("connection_id"))
+        change(entity, 10, entity.get_points("xy")[0][0] + 1.)
+    elif mutation == "caption":
+        entity = next(entity for entity in document.modelspace() if "E_SLD_LABEL" in markers(entity))
+        index = index_of(entity)
+        groups[index] = _replace_raw_mtext(groups[index], entity.text + " WRONG")
+    elif mutation == "symbol_size":
+        entity = next(entity for entity in document.modelspace() if data(entity).get("topology_device_id") and entity.dxftype() == "INSERT")
+        change(entity, 41, entity.dxf.xscale * 1.01)
+    elif mutation == "printed_scale":
+        title, = list(document.layout("E-SLD").query("INSERT"))
+        change(title.get_attrib("SCALE"), 1, "1:150")
+    elif mutation == "paper_media":
+        change(document.layout("E-SLD").dxf_layout, 4, "ISO_full_bleed_A3_(420.00_x_297.00_MM)")
+    elif mutation == "roof_view_scale":
+        viewport, = [entity for entity in document.layout("SECTION-A-A").query("VIEWPORT") if entity.dxf.id > 1]
+        change(viewport, 45, viewport.dxf.view_height * 1.01)
+    elif mutation == "handseed":
+        header = list(groups[0])
+        at = header.index((9, "$HANDSEED")) + 1
+        assert header[at][0] == 5
+        header[at] = 5, format(int(header[at][1], 16) + 1, "X")
+        groups[0] = tuple(header)
+    elif mutation == "removed_house_line":
+        del groups[index_of(house)]
+    else:
+        index = next(index for index, group in enumerate(groups) if group[0] == (0, "CLASS"))
+        groups[index] = tuple((code, str(int(value) + 1) if code == 90 else value) for code, value in groups[index])
+    damaged = _serialize_raw_groups(groups)
+    with pytest.raises(AssertionError, match=error):
+        assert_floor_raw_migration(expected, _content_with_unordered_class_metadata(damaged), old, damaged, source)
+    assert asdict(source) == before
+
+
+def _serialize_raw_groups(groups):
+    stream = io.StringIO()
+    writer = TagWriter(stream, dxfversion="AC1024")
+    for group in groups:
+        for code, value in group:
+            writer.write_tag2(code, value)
+    content = stream.getvalue().encode("utf-8")
+    assert tuple(tuple((tag.code, tag.value) for tag in group)
+                 for group in group_tags(ascii_tags_loader(io.StringIO(content.decode())))) == tuple(groups)
+    return content
+
+
+def _replace_raw_mtext(record, text):
+    chunks = [(3, text[index:index + 250]) for index in range(0, len(text), 250)]
+    assert chunks
+    chunks[-1] = 1, chunks[-1][1]
+    result, written = [], False
+    for code, value in record:
+        if code in {1, 3}:
+            if not written:
+                result.extend(chunks)
+                written = True
+        else:
+            result.append((code, value))
+    assert written
+    return tuple(result)
+
+
+@pytest.fixture(scope="module")
+def actual_standalone_sld(captured_source):
+    from uuid import UUID
+    from app.services.generators.dxf_generator import CompositeAssembler
+    from app.services.generators.electrical_models import build_electrical_models
+    from tests.helpers.report_rcp_cad import data
+    record, members, _domains = captured_source
+    raw = json.loads(members["source-input.json"])
+    raw["export_id"] = record["reference_export_id"]
+    source = GeneratorInput.from_dict(raw)
+    before = asdict(source)
+    topology, _panel = build_electrical_models(source)
+    assembler = CompositeAssembler()
+    summaries = DXFGenerator()._draw_auxiliary_views(
+        assembler, source, source.dxf_composition.floors, "LOCAL_ACTUAL_STANDALONE_SLD_COMPONENT_NOT_FULL_EXPORT",
+        UUID(str(source.design_run_id)), UUID(str(source.export_id)), "north",
+        start_offset_x=1000., include_roof=False, include_site=False,
+        include_sanitary=False, include_electrical=True, include_sections=False,
+        include_elevations=False, electrical_topology=topology)
+    assert asdict(source) == before
+    assert {row["layout_name"] for row in summaries} == {"E-SLD", "RCP-F1"}
+    other_before = tuple(tuple(TagCollector.dxftags(entity)) for entity in assembler.msp
+                         if data(entity).get("sheet_layout") != "E-SLD")
+    assert other_before
+    DXFGenerator()._finalize_auxiliary_sld(
+        assembler, source, summaries, "LOCAL_ACTUAL_STANDALONE_SLD_COMPONENT_NOT_FULL_EXPORT",
+        UUID(str(source.design_run_id)), UUID(str(source.export_id)))
+    assert asdict(source) == before
+    assert other_before == tuple(tuple(TagCollector.dxftags(entity)) for entity in assembler.msp
+                                 if data(entity).get("sheet_layout") != "E-SLD"), "STANDALONE_SLD_CHANGED_OTHER_SOURCE_VIEW"
+    content = assembler.write_buffer(input_data=source)
+    return (ezdxf.read(io.StringIO(content.decode("utf-8-sig"))), topology,
+            next(row for row in summaries if row["layout_name"] == "E-SLD"))
+
+
+@pytest.mark.parametrize("requirement", ("summary", "captions", "schematic_scale"))
+def test_actual_standalone_sld_uses_final_paper_contract(actual_standalone_sld, requirement):
+    from collections import Counter
+    from ezdxf import bbox
+    from tests.helpers.report_rcp_cad import data, markers
+    from tests.helpers.report_sld_pdf import verify_sld_summary_cad
+    document, topology, summary = actual_standalone_sld
+    layout = document.layout("E-SLD")
+    viewport, = [entity for entity in layout.query("VIEWPORT") if entity.dxf.id > 1]
+    scale = viewport.dxf.view_height / viewport.dxf.height
+    entities = [entity for entity in document.modelspace() if data(entity).get("sheet_layout") == "E-SLD"]
+    if requirement == "summary":
+        rows = verify_sld_summary_cad(document, topology, entities, scale=scale, viewport=viewport)
+        assert len(rows) == len(topology.summary_note_messages) == 9
+        note, = [entity for entity in entities if "E_SLD_NOTE" in markers(entity)]
+        measured = bbox.extents([note], fast=False)
+        body = bbox.extents([entity for entity in entities if entity is not note], fast=False)
+        assert measured.extmin.y >= body.extmax.y + 3. * scale - 1e-7, "STANDALONE_SLD_SUMMARY_BODY_CLEARANCE"
+    elif requirement == "captions":
+        labels = [entity for entity in entities if "E_SLD_LABEL" in markers(entity)]
+        assert Counter(data(entity)["topology_device_id"] for entity in labels) == Counter(
+            {device.device_id: 1 for device in topology.devices})
+        for label in labels:
+            assert label.dxf.char_height / scale >= 2.5 - 1e-9, (
+                "STANDALONE_SLD_CAPTION_TINY", data(label)["topology_device_id"], label.dxf.char_height / scale)
+    else:
+        assert summary.get("display_scale") == "NTS", "STANDALONE_SLD_FALSE_PHYSICAL_SCALE"
+        assert summary["drawing_scale"] == f"1:{scale:g}", "STANDALONE_SLD_INTERNAL_TRANSFORM_MISMATCH"
+        title, = list(layout.query("INSERT"))
+        assert title.get_attrib_text("SCALE") == "NTS", "STANDALONE_SLD_TITLEBLOCK_SCALE"
+        assert not [entity for entity in layout if "SCALE_BAR" in markers(entity)], "STANDALONE_SLD_METRIC_SCALE_BAR"
+
+
+def test_actual_standalone_sld_source_ports_and_ink_readback(actual_standalone_sld):
+    from tests.helpers.report_standalone_sld import verify_standalone_sld
+    document, topology, summary = actual_standalone_sld
+    result = verify_standalone_sld(document, topology, summary)
+    assert result == {"symbols": 38, "captions": 38, "connections": 37,
+        "source_summary_fields": 9, "paper_mm": (594., 420.), "display_scale": "NTS",
+        "model_per_paper_mm": 150., "minimum_caption_mm": 2.5, "summary_clearance_mm": 3.}
+
+
+@pytest.mark.parametrize("layer_name", ("E-TEXT", "E-PANEL", "X-TBLK"))
+@pytest.mark.parametrize("background,foreground", (("#ffffff", "#000000"), ("#000000", "#ffffff")))
+def test_actual_sld_ink_has_adaptive_contrast_on_light_and_dark(actual_standalone_sld, layer_name, background, foreground):
+    from ezdxf.addons.drawing.properties import RenderContext
+    document, _topology, _summary = actual_standalone_sld
+    layer = document.layers.get(layer_name)
+    assert layer.dxf.color == 7 and not layer.dxf.hasattr("true_color"), (
+        "SLD_ADAPTIVE_CONTRAST_LAYER", layer_name, layer.dxf.color)
+    layout = document.layout("E-SLD") if layer_name == "X-TBLK" else document.modelspace()
+    entities = [entity for entity in layout if entity.dxf.layer == layer_name]
+    assert entities
+    context = RenderContext(document)
+    context.set_current_layout(layout)
+    context.current_layout_properties.set_colors(background, foreground)
+    for entity in entities:
+        assert not entity.dxf.hasattr("true_color"), ("SLD_CONTRAST_TRUECOLOR_OVERRIDE", entity.dxf.handle)
+        assert context.resolve_color(entity)[:7].casefold() == foreground, (
+            "SLD_CONTRAST_RESOLVED_INK", entity.dxf.handle, background, context.resolve_color(entity))
+
+
+@pytest.mark.parametrize("mutation,error", [
+    ("caption", "STANDALONE_SLD_CAPTION_TINY"),
+    ("branch_load", "STANDALONE_SLD_CAPTION_SOURCE"),
+    ("summary_ink", "STANDALONE_SLD_SUMMARY_BODY_CLEARANCE"),
+    ("viewport_ratio", "STANDALONE_SLD_INTERNAL_TRANSFORM_MISMATCH"),
+    ("port", "STANDALONE_SLD_TOPOLOGY_OR_PORTS"),
+    ("paper_scale", "STANDALONE_SLD_TITLEBLOCK_SCALE"),
+    ("symbol_size", "STANDALONE_SLD_SYMBOL_PHYSICAL_SIZE"),
+    ("foreign_view", "STANDALONE_SLD_FOREIGN_VIEW_INK"),
+])
+def test_standalone_sld_reader_rejects_real_mutations(actual_standalone_sld, mutation, error):
+    from tests.helpers.report_rcp_cad import data, markers
+    from tests.helpers.report_standalone_sld import verify_standalone_sld
+    original, topology, summary = actual_standalone_sld
+    assert verify_standalone_sld(original, topology, summary)["source_summary_fields"] == 9
+    stream = io.StringIO()
+    original.write(stream)
+    document = ezdxf.read(io.StringIO(stream.getvalue()))
+    entities = [entity for entity in document.modelspace() if data(entity).get("sheet_layout") == "E-SLD"]
+    if mutation == "caption":
+        next(entity for entity in entities if "E_SLD_LABEL" in markers(entity)).dxf.char_height /= 2
+    elif mutation == "branch_load":
+        entity = next(entity for entity in entities if "E_SLD_LABEL" in markers(entity)
+                      and data(entity).get("semantic_type") == "load_terminal")
+        device = next(device for device in topology.devices if device.device_id == data(entity)["topology_device_id"])
+        token = f"{device.attributes['load_va']}VA"
+        assert entity.text.count(token) == 1
+        entity.text = entity.text.replace(token, f"{float(device.attributes['load_va']) + 1.}VA")
+    elif mutation == "summary_ink":
+        entity = next(entity for entity in entities if "E_SLD_NOTE" in markers(entity))
+        entity.translate(0., -150., 0.)
+    elif mutation == "viewport_ratio":
+        viewport, = [entity for entity in document.layout("E-SLD").query("VIEWPORT") if entity.dxf.id > 1]
+        viewport.dxf.view_height *= 1.01
+    elif mutation == "port":
+        entity = next(entity for entity in entities if data(entity).get("connection_id"))
+        points = [tuple(point) for point in entity.get_points("xy")]
+        points[0] = points[0][0] + 1., points[0][1]
+        entity.set_points(points)
+    elif mutation == "paper_scale":
+        title, = list(document.layout("E-SLD").query("INSERT"))
+        title.get_attrib("SCALE").dxf.text = "1:150"
+    elif mutation == "foreign_view":
+        entity = next(entity for entity in document.modelspace()
+                      if data(entity).get("sheet_layout") == "RCP-F1" and entity.dxftype() == "LINE")
+        viewport, = [entity for entity in document.layout("E-SLD").query("VIEWPORT") if entity.dxf.id > 1]
+        center = viewport.dxf.view_center_point
+        entity.translate(center.x - entity.dxf.start.x, center.y - entity.dxf.start.y, 0.)
+    else:
+        next(entity for entity in entities if entity.dxftype() == "INSERT").dxf.xscale *= 1.01
+    with pytest.raises(AssertionError, match=error):
+        verify_standalone_sld(document, topology, summary)
+
+
+@pytest.mark.parametrize("mutation,expected_check", [
+    ("none", None), ("internal_ratio", "auxiliary_sheet_scale_and_fit"),
+    ("printed_ratio", "auxiliary_sheet_title_block"), ("false_display", "auxiliary_sheet_title_block"),
+])
+def test_actual_standalone_auxiliary_gate_keeps_numeric_and_display_contracts(actual_standalone_sld, mutation, expected_check):
+    from app.services.generators.cad_quality import _check_floor_dxf_contract
+    from tests.helpers.report_rcp_cad import data
+    original, topology, summary = actual_standalone_sld
+    stream = io.StringIO()
+    original.write(stream)
+    document = ezdxf.read(io.StringIO(stream.getvalue()))
+    actual_summary = dict(summary)
+    title, = list(document.layout("E-SLD").query("INSERT"))
+    lineage = {key: data(title)[key] for key in ("design_run_id", "export_id")}
+    if mutation == "internal_ratio":
+        actual_summary["drawing_scale"] = "1:100"
+    elif mutation == "printed_ratio":
+        title.get_attrib("SCALE").dxf.text = "1:150"
+    elif mutation == "false_display":
+        actual_summary["display_scale"] = "1:100"
+        title.get_attrib("SCALE").dxf.text = "1:100"
+    stream = io.StringIO()
+    document.write(stream)
+    checks, _component_errors = _check_floor_dxf_contract(stream.getvalue().encode("utf-8"),
+        {"floor_number": 1, "drawing_scale": "1:100", "auxiliary_sheets": [actual_summary]}, 1,
+        electrical_topology=topology.to_payload(), lineage=lineage)
+    auxiliary = {row["check"]: row for row in checks if row.get("layout") == "E-SLD"}
+    assert set(auxiliary) == {"auxiliary_sheet_entity_lineage", "auxiliary_sheet_title_block",
+        "auxiliary_sheet_viewport", "auxiliary_sheet_scale_and_fit"}
+    assert {key for key, row in auxiliary.items() if not row["pass"]} == (
+        set() if expected_check is None else {expected_check})
+
+
+def _electrical_raw_case(captured_source, actual_raw_replay):
+    _record, members, _domains = captured_source
+    source, content = actual_raw_replay
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
+        old, new = previous.read("E-ELECTRICAL.dxf"), current.read("E-ELECTRICAL.dxf")
+    return source, old, new, _historical_reference_content("E-ELECTRICAL.dxf", old, source)
+
+
+def test_actual_electrical_raw_migration_checks_complete_record_inventory(captured_source, actual_raw_replay, tmp_path):
+    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    evidence = assert_electrical_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
+    assert evidence == {"raw_records_compared": 6588, "source_symbols": 38, "source_connections": 37,
+        "source_circuits": 12, "labels": 38, "connection_vertices": 114,
+        "summary_fields": 9, "paper_mm": (594., 420.), "schematic": "NTS"}
+    (tmp_path / "electrical-raw-migration.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+    assert asdict(source) == before
+
+
+@pytest.mark.parametrize("mutation,error", [
+    ("symbol_scale", "HISTORICAL_E_SYMBOL_PHYSICAL_SIZE"),
+    ("connection_endpoint", "HISTORICAL_E_CONNECTION_GEOMETRY"),
+    ("label_text", "HISTORICAL_E_LABEL_SOURCE_TEXT"),
+    ("label_position", "HISTORICAL_E_LABEL_ANCHOR"),
+    ("label_height", "HISTORICAL_E_LABEL_PHYSICAL_SIZE"),
+    ("missing_label", "HISTORICAL_E_SOURCE_LABEL_INVENTORY"),
+    ("missing_summary", "HISTORICAL_E_SUMMARY_NOTE_INVENTORY"),
+    ("summary_load", "HISTORICAL_E_SUMMARY_SOURCE_FIELDS"),
+    ("summary_grounding", "HISTORICAL_E_SUMMARY_SOURCE_FIELDS"),
+    ("paper_width", "HISTORICAL_E_A2_PAPER"),
+    ("paper_media", "HISTORICAL_E_A2_MEDIA"),
+    ("viewport_ratio", "HISTORICAL_E_NTS_PRESENTATION_RATIO"),
+    ("viewport_clip", "HISTORICAL_E_VIEWPORT_CLIPS_INK"),
+    ("owner", "HISTORICAL_E_RAW_TAG_CHANGED"),
+    ("panel_load", "HISTORICAL_E_RAW_TAG_CHANGED"),
+    ("unaffected_plan", "HISTORICAL_E_RAW_TAG_CHANGED"),
+    ("symbol_definition", "HISTORICAL_E_RAW_TAG_CHANGED"),
+    ("model_hash", "HISTORICAL_E_SOURCE_MODEL_HASH"),
+    ("layer_color", "HISTORICAL_E_RAW_TAG_CHANGED"),
+])
+def test_electrical_migration_rejects_real_raw_corruption(captured_source, actual_raw_replay, mutation, error):
+    from app.services.generators.electrical_models import build_electrical_models
+    from tests.helpers.report_rcp_cad import data, markers
+    from tests.helpers.report_sld_pdf import expected_sld_summary_notes
+    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    baseline = assert_electrical_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
+    assert baseline["raw_records_compared"] == 6588 and baseline["source_circuits"] == 12
+    document = ezdxf.read(io.StringIO(new.decode("utf-8-sig")))
+    entities = [entity for entity in document.modelspace() if data(entity).get("cad_sheet_id") == "E-601"]
+    groups = [tuple((tag.code, tag.value) for tag in group)
+              for group in group_tags(ascii_tags_loader(io.StringIO(new.decode("utf-8-sig"))))]
+    def index_of(entity):
+        return next(index for index, group in enumerate(groups) if (5, entity.dxf.handle) in group)
+    def change(entity, code, replacement):
+        index = index_of(entity)
+        position = next(at for at, (tag, _value) in enumerate(groups[index]) if tag == code)
+        row = list(groups[index])
+        row[position] = code, str(replacement)
+        groups[index] = tuple(row)
+    symbol = next(entity for entity in entities if entity.dxftype() == "INSERT")
+    label = next(entity for entity in entities if "E_SLD_LABEL" in markers(entity))
+    note = next(entity for entity in entities if "E_SLD_NOTE" in markers(entity))
+    viewport, = [entity for entity in document.layout("E-601").query("VIEWPORT") if entity.dxf.id > 1]
+    if mutation == "symbol_scale":
+        change(symbol, 41, symbol.dxf.xscale + .1)
+    elif mutation == "connection_endpoint":
+        connection = next(entity for entity in entities if data(entity).get("connection_id"))
+        change(connection, 10, connection.get_points("xy")[0][0] + 1.)
+    elif mutation == "label_text":
+        index = index_of(label)
+        groups[index] = _replace_raw_mtext(groups[index], label.text + " WRONG")
+    elif mutation == "label_position":
+        change(label, 10, label.dxf.insert.x + 1.)
+    elif mutation == "label_height":
+        change(label, 40, label.dxf.char_height + 1.)
+    elif mutation in {"missing_label", "missing_summary"}:
+        del groups[index_of(label if mutation == "missing_label" else note)]
+    elif mutation in {"summary_load", "summary_grounding"}:
+        topology, _panel = build_electrical_models(source)
+        summary = expected_sld_summary_notes(topology)
+        original = summary["connected_load_va" if mutation == "summary_load" else "grounding.system"]
+        replacement = f"Connected: {topology.connected_load_va + 1:g} VA" if mutation == "summary_load" else "System: WRONG"
+        assert note.text.count(original) == 1
+        index = index_of(note)
+        groups[index] = _replace_raw_mtext(groups[index], note.text.replace(original, replacement))
+    elif mutation == "paper_width":
+        change(document.layout("E-601").dxf_layout, 44, 595.)
+    elif mutation == "paper_media":
+        change(document.layout("E-601").dxf_layout, 4, "ISO_full_bleed_A3_(420.00_x_297.00_MM)")
+    elif mutation == "viewport_ratio":
+        change(viewport, 45, viewport.dxf.view_height * 1.01)
+    elif mutation == "viewport_clip":
+        change(viewport, 12, viewport.dxf.view_center_point.x + 2. * viewport.dxf.view_height)
+    elif mutation == "owner":
+        index = next(index for index, group in enumerate(groups) if group[0] == (0, "ATTRIB"))
+        style = next(entity for entity in document.styles)
+        groups[index] = tuple((code, style.dxf.handle if code == 330 else value) for code, value in groups[index])
+    elif mutation == "panel_load":
+        cell = next(entity for entity in document.modelspace() if entity.dxftype() == "MTEXT"
+                    and data(entity).get("cad_sheet_id") == "E-602" and data(entity).get("schedule_field") == "main_load_va")
+        prefix, delimiter, number = cell.text.rpartition(";")
+        assert delimiter and math.isfinite(float(number))
+        index = index_of(cell)
+        groups[index] = _replace_raw_mtext(groups[index], prefix + delimiter + str(float(number) + 1.))
+    elif mutation == "unaffected_plan":
+        entity = next(entity for entity in document.modelspace() if entity.dxftype() == "LWPOLYLINE"
+                      and data(entity).get("cad_sheet_id") == "E-201")
+        change(entity, 10, entity.get_points("xy")[0][0] + 1.)
+    elif mutation == "symbol_definition":
+        entity = next(entity for block in document.blocks if block.name.startswith("SCAFFOLD-E-")
+                      for entity in block if entity.dxftype() == "LINE")
+        change(entity, 10, entity.dxf.start.x + 1.)
+    elif mutation == "layer_color":
+        change(document.layers.get("E-TEXT"), 62, 3)
+    else:
+        index = index_of(symbol)
+        assert sum(code == 1000 and value.startswith("source_model_hash=") for code, value in groups[index]) == 1
+        groups[index] = tuple((code, "source_model_hash=" + "0" * 64 if code == 1000 and value.startswith("source_model_hash=") else value)
+                              for code, value in groups[index])
+    damaged = _serialize_raw_groups(groups)
+    with pytest.raises(AssertionError, match=error):
+        assert_electrical_raw_migration(expected, _content_with_unordered_class_metadata(damaged), old, damaged, source)
+    assert asdict(source) == before
+
+
+def test_actual_architecture_raw_migration_checks_complete_record_inventory(captured_source, actual_raw_replay, tmp_path):
+    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    evidence = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new),
+        old, new, source.dxf_composition)
+    assert evidence == {"raw_records_compared": 2541, "added_source_notes": 36,
+        "bijective_handle_count": 2504, "translated_records": 820,
+        "coordinates_compared": 3968, "source_roof_views": 6, "unreferenced_dimension_blocks": 64}
+    (tmp_path / "architecture-raw-migration.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+    assert asdict(source) == before
+
+
+@pytest.mark.parametrize("mutation,error", [
+    ("wall_vertex", "HISTORICAL_A_GEOMETRY_CHANGED"),
+    ("roof_vertex", "R16-ROOF_VIEW_GEOMETRY"),
+    ("hatch_vertex", "HISTORICAL_A_GEOMETRY_CHANGED"),
+    ("hatch_pattern", "HISTORICAL_A_GEOMETRY_CHANGED"),
+    ("dimension_definition", "HISTORICAL_A_GEOMETRY_CHANGED"),
+    ("unused_dimension_vertex", "HISTORICAL_A_GEOMETRY_CHANGED"),
+    ("attribute_owner", "HISTORICAL_A_RAW_TAG_CHANGED"),
+    ("missing_source_note", "HISTORICAL_A_SOURCE_NOTE_INVENTORY"),
+    ("source_note_text", "HISTORICAL_A_SOURCE_NOTE_TEXT"),
+    ("source_note_height", "HISTORICAL_A_SOURCE_NOTE_FONT"),
+    ("viewport_scale", "HISTORICAL_A_VIEWPORT_SCALE"),
+    ("level_label", "HISTORICAL_A_RAW_TAG_CHANGED"),
+    ("class_flags", "HISTORICAL_A_RAW_TAG_CHANGED"),
+])
+def test_architecture_migration_rejects_real_raw_corruption(captured_source, actual_raw_replay, mutation, error):
+    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
+    before = asdict(source)
+    baseline = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source.dxf_composition)
+    assert baseline["raw_records_compared"] == 2541 and baseline["coordinates_compared"] == 3968
+    groups = [tuple((tag.code, tag.value) for tag in group)
+              for group in group_tags(ascii_tags_loader(io.StringIO(new.decode("utf-8-sig"))))]
+    def find(kind, marker=None):
+        return next(index for index, group in enumerate(groups) if group[0] == (0, kind)
+                    and (marker is None or (1000, marker) in group))
+    numeric = True
+    occurrence = 0
+    delta = 1.
+    if mutation == "wall_vertex":
+        index, code = find("LWPOLYLINE", "ELEVATION_WALL"), 10
+    elif mutation == "roof_vertex":
+        index, code = find("LWPOLYLINE", "ELEVATION_ROOF_PROFILE"), 20
+    elif mutation in {"hatch_vertex", "hatch_pattern"}:
+        index = (find("HATCH", "SECTION_WALL_POCHE") if mutation == "hatch_vertex" else
+                 next(index for index, group in enumerate(groups) if group[0] == (0, "HATCH")
+                      and any(tag == 44 for tag, _ in group)
+                      and any(tag == 1000 and value.startswith(("sheet_layout=ELEV-", "sheet_layout=SECTION-"))
+                              for tag, value in group)))
+        code, occurrence = (10, 1) if mutation == "hatch_vertex" else (44, 0)
+    elif mutation == "dimension_definition":
+        index, code = find("DIMENSION", "ELEVATION_DIMENSION"), 13
+    elif mutation == "unused_dimension_vertex":
+        references = {value for group in groups if group[0] in {(0, "INSERT"), (0, "DIMENSION")}
+                      for tag, value in group if tag == 2}
+        block = None
+        for index, group in enumerate(groups):
+            if group[0] == (0, "BLOCK"):
+                block = next(value for tag, value in group if tag == 2)
+            if block and block.startswith("*D") and block not in references and group[0] == (0, "LINE"):
+                break
+        else:
+            raise AssertionError("ACTUAL_UNREFERENCED_DIMENSION_LINE_MISSING")
+        code = 10
+    elif mutation == "attribute_owner":
+        index, code, numeric = find("ATTRIB"), 330, False
+        replacement = next(value for tag, value in groups[find("STYLE")] if tag == 5)
+    elif mutation in {"missing_source_note", "source_note_text", "source_note_height"}:
+        index = find("TEXT", "ELEVATION_ROOF_SOURCE_GAP")
+        if mutation == "missing_source_note":
+            del groups[index]
+        elif mutation == "source_note_text":
+            code, numeric, replacement = 1, False, "MISSING SOURCE NOTE"
+        else:
+            code, delta = 40, -1.
+    elif mutation == "viewport_scale":
+        document = ezdxf.read(io.StringIO(new.decode("utf-8-sig")))
+        viewport, = [entity for entity in document.layout("A-401").query("VIEWPORT") if entity.dxf.id > 1]
+        index = next(index for index, group in enumerate(groups) if (5, viewport.dxf.handle) in group)
+        code, delta = 45, -.01 * viewport.dxf.view_height
+    elif mutation == "level_label":
+        index, code, numeric, replacement = find("TEXT", "ELEVATION_LEVEL_LABEL"), 1, False, "WRONG FFL +99.000 m"
+    else:
+        index, code = find("CLASS"), 90
+    if mutation != "missing_source_note":
+        positions = [at for at, (tag, _value) in enumerate(groups[index]) if tag == code]
+        assert len(positions) > occurrence, ("ACTUAL_MUTATION_FIELD_MISSING", mutation, index, code)
+        target = positions[occurrence]
+        row = list(groups[index])
+        row[target] = code, (str(int(row[target][1]) + 1) if code == 90 else
+                             str(float(row[target][1]) + delta)) if numeric else replacement
+        groups[index] = tuple(row)
+    damaged = _serialize_raw_groups(groups)
+    with pytest.raises(AssertionError, match=error):
+        assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(damaged), old, damaged, source.dxf_composition)
+    assert asdict(source) == before
+
+
+def _historical_reference_content(name, body, source):
+    if name == "S-STRUCTURAL-PRELIM.dxf":
+        groups = _corrected_historical_foundation_content(body, source)
+    elif name == "E-ELECTRICAL.dxf":
+        groups = _historical_sld_with_measured_disclosure_band(body)
+    else:
+        groups = _content_with_unordered_class_metadata(body)
+    return _historical_insert_child_owners(_historical_adaptive_layer_colors(groups))
+
+
+def _historical_adaptive_layer_colors(groups):
+    """Migrate only user-approved semantic layer colors in historical expected tags."""
+    result = []
+    old_colors = {"E-TEXT": 2, "E-PANEL": 2, "X-TBLK": 6}
+    for group in groups:
+        if group[0] == (0, "LAYER"):
+            name = next(value for code, value in group if code == 2)
+            base = next((base for base in old_colors if name == base or name.startswith(base + "-")), None)
+            if base:
+                color, = [value for code, value in group if code == 62]
+                assert int(color) in {old_colors[base], 7}, ("HISTORICAL_UNEXPECTED_LAYER_COLOR", name, color)
+                group = tuple((code, "7" if code == 62 else value) for code, value in group)
+        result.append(group)
+    return tuple(result)
+
+
+def _historical_insert_child_owners(groups):
+    """Migrate the proven old layout alias in expected bytes,never current output."""
+    result = []
+    parent = None
+    for group in groups:
+        kind = group[0][1]
+        if kind == "ATTRIB":
+            assert parent is not None, "HISTORICAL_ATTRIB_WITHOUT_INSERT"
+            owners = [value for code, value in group if code == 330]
+            assert len(owners) == 1 and owners[0] in parent, (
+                "HISTORICAL_ATTRIB_UNRECOGNIZED_OWNER", owners, parent)
+            group = tuple((code, parent[0] if code == 330 else value) for code, value in group)
+        elif kind == "SEQEND" and parent is not None:
+            owners = [value for code, value in group if code == 330]
+            assert len(owners) == 1 and owners[0] in parent, "HISTORICAL_SEQEND_UNRECOGNIZED_OWNER"
+            parent = None
+        else:
+            assert parent is None, "HISTORICAL_ATTRIB_SEQUENCE_NOT_CLOSED"
+            if kind == "INSERT" and (66, "1") in group:
+                handle, = [value for code, value in group if code == 5]
+                owner, = [value for code, value in group if code == 330]
+                parent = handle, owner
+        result.append(group)
+    assert parent is None, "HISTORICAL_ATTRIB_SEQUENCE_NOT_CLOSED"
+    return tuple(result)
+
+
+@pytest.mark.parametrize("member,count", [
+    ("A-ARCH.dxf", 88), ("E-ELECTRICAL.dxf", 231), ("P-SANITARY.dxf", 88),
+    ("S-STRUCTURAL-PRELIM.dxf", 22), ("dxf/floor-1.dxf", 121),
+])
+def test_historical_expected_raw_attributes_keep_exact_insert_parent(captured_source, member, count):
+    record, members, _domains = captured_source
+    raw = json.loads(members["source-input.json"])
+    raw["export_id"] = record["reference_export_id"]
+    source = GeneratorInput.from_dict(raw)
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as archive:
+        body = archive.read(member)
+    original = ezdxf.read(io.StringIO(body.decode("utf-8-sig")))
+    parents = {child.dxf.handle: entity.dxf.handle for entity in original.entitydb.values()
+               if entity.is_alive and entity.dxftype() == "INSERT" for child in entity.attribs}
+    assert len(parents) == count
+    expected = _historical_reference_content(member, body, source)
+    observed = {}
+    for group in expected:
+        if group[0] != (0, "ATTRIB"):
+            continue
+        child, = [value for code, value in group if code == 5]
+        owner, = [value for code, value in group if code == 330]
+        assert child not in observed
+        observed[child] = owner
+    assert observed == parents, ("HISTORICAL_EXPECTED_ATTRIB_OWNER", member, observed, parents)
+
+
+def test_historical_owner_migration_preserves_every_other_raw_tag(captured_source):
+    _record, members, _domains = captured_source
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as archive:
+        for name in sorted(path for path in archive.namelist() if path.endswith(".dxf")):
+            original = _content_with_unordered_class_metadata(archive.read(name))
+            migrated = _historical_insert_child_owners(original)
+            assert len(original) == len(migrated)
+            for before, after in zip(original, migrated, strict=True):
+                assert len(before) == len(after)
+                if before[0] != (0, "ATTRIB"):
+                    assert before == after, ("HISTORICAL_NON_ATTRIB_CHANGED", name)
+                    continue
+                assert [(code, value) for code, value in before if code != 330] == [
+                    (code, value) for code, value in after if code != 330]
+
+
+@pytest.mark.parametrize("mutation", ["foreign_owner", "missing_seqend"])
+def test_historical_owner_migration_rejects_unproved_raw_alias(captured_source, mutation):
+    _record, members, _domains = captured_source
+    with ZipFile(io.BytesIO(members["before-package.zip"])) as archive:
+        groups = list(_content_with_unordered_class_metadata(archive.read("P-SANITARY.dxf")))
+    if mutation == "foreign_owner":
+        style = next(value for group in groups if group[0] == (0, "STYLE")
+                     for code, value in group if code == 5)
+        index = next(index for index, group in enumerate(groups) if group[0] == (0, "ATTRIB"))
+        groups[index] = tuple((code, style if code == 330 else value) for code, value in groups[index])
+        message = "HISTORICAL_ATTRIB_UNRECOGNIZED_OWNER"
+    else:
+        del groups[next(index for index, group in enumerate(groups) if group[0] == (0, "SEQEND"))]
+        message = "HISTORICAL_ATTRIB_SEQUENCE_NOT_CLOSED"
+    with pytest.raises(AssertionError, match=message):
+        _historical_insert_child_owners(groups)

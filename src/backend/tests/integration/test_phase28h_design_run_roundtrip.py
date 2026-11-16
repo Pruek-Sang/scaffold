@@ -1558,7 +1558,11 @@ async def test_phase28i_report_actual_pump_pdf_roundtrip(
                 (1, "Calculation flow", q_m3_s, "0.0000000001"),
                 (1, "Total head", Decimal(str(pump["head_m"])), "0.0001"),
                 (1, "Calculated input power", expected_power, "0.1"),
-                (1, "Main supply", Decimal(str(source["route_constraints"]["supply_diameter_mm"])), "0.0001")]
+                (1, "Main supply", Decimal(str(source["route_constraints"]["main_supply_diameter_mm"])), "0.0001"),
+                (1, "Supply branch", Decimal(str(source["route_constraints"]["supply_diameter_mm"])), "0.0001"),
+                (1, "Supply riser", Decimal(str(source["route_constraints"]["riser_supply_diameter_mm"])), "0.0001")]
+            from tests.helpers.report_pump_roles import input_nominal
+            assert source["route_constraints"]["main_supply_diameter_mm"] == input_nominal(run["input_snapshot"]["sanitary"], "main")
             for page_index, label, expected, precision in rows:
                 actual = _pump_pdf_row_number(document[page_index], label)
                 assert actual == expected.quantize(Decimal(precision), rounding=ROUND_HALF_UP), (
@@ -2304,6 +2308,15 @@ async def test_phase28i_report_actual_sld_pdf_readability_and_ports(
     assert (str(source.project_id), str(source.spec_id), str(source.design_run_id)) == (project["id"], spec["id"], run["id"])
     document, topology = await render_actual_sld(source, tmp_path / "actual", pdf_bytes=downloaded["content"])
     try:
+        from tests.helpers.pdfa_validator import validate_pdfa_file
+
+        archival = validate_pdfa_file(tmp_path / "actual/SLD.pdf")
+        assert archival["sha256"] == downloaded["sha256"]
+        (tmp_path / "sld-pdfa-readback.json").write_text(json.dumps({
+            **archival, "project_id": project["id"], "spec_id": spec["id"],
+            "design_run_id": run["id"], "export_id": downloaded["export_id"],
+            "document_code": "SLD", "scope": "ACTUAL_API_DOWNLOADED_BYTES_NOT_CLOUD",
+        }, indent=2), encoding="utf-8")
         assert topology.phase_count == phase_count
         assert downloaded["metadata"]["topology_model_hash"] == topology.to_payload()["model_hash"]
         values = verify_sld_values(document, topology, calculations["electrical"])
@@ -2328,6 +2341,22 @@ async def test_phase28i_report_actual_sld_pdf_readability_and_ports(
         (tmp_path / "same-run-cad-pdf-parity.json").write_text(json.dumps({
             **parity, "cad_sha256": cad["sha256"], "pdf_sha256": downloaded["sha256"],
             "pdf_export_id": downloaded["export_id"], "pdf_values": values}, indent=2), encoding="utf-8")
+        from tests.helpers.cad_archive_readback import assert_complete_inventory, verify_frontend_archive_readback
+
+        assert_complete_inventory(cad["content"])
+        frontend = verify_frontend_archive_readback(tmp_path / "same-run-cad.zip", tmp_path / "same-run-cad-pdf-parity.json")
+        (tmp_path / "frontend-cad-readback.json").write_text(json.dumps(frontend, indent=2), encoding="utf-8")
+        from tests.helpers.cad_roundtrip_readback import verify_dxf_roundtrip_archive
+
+        roundtrip = verify_dxf_roundtrip_archive(cad["content"], tmp_path / "roundtrip")
+        assert roundtrip["verdict"] == "PASS" and roundtrip["archive_sha256"] == cad["sha256"]
+        from tests.helpers.cad_plan_source_readback import verify_wall_faces, verify_wall_regions, verify_opening_geometry
+
+        plan_source = json.loads(json.dumps(asdict(source), default=str))
+        plan = {name: reader(cad["content"], plan_source) for name, reader in (
+            ("wall_faces", verify_wall_faces), ("wall_regions", verify_wall_regions), ("openings", verify_opening_geometry))}
+        assert all(row["verdict"] == "PASS" and row["archive_sha256"] == cad["sha256"] for row in plan.values())
+        (tmp_path / "plan-source-readback.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     finally:
         document.close()
 
@@ -2405,6 +2434,7 @@ async def test_phase28i_report_actual_pump_main_branch_roles(
     """Real nominal-input revisions, never actual-ID or hydraulic approval."""
     from app.services.exports import ExportService, _build_generator_input
     from tests.helpers.report_pump_roles import input_nominal, pump_role_readback, render_actual_pump, verify_pump_arithmetic
+    from tests.helpers.pdfa_validator import validate_pdfa_file
 
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -2435,6 +2465,7 @@ async def test_phase28i_report_actual_pump_main_branch_roles(
         assert input_nominal(source.spec_json["sanitary"], "main") == main_mm
         assert input_nominal(source.spec_json["sanitary"], "branch") == branch_mm
     document, model = await render_actual_pump(source, tmp_path / "actual", pdf_bytes=artifact["content"])
+    validate_pdfa_file(tmp_path / "actual/PUMP-CALC.pdf")
     with document:
         arithmetic = verify_pump_arithmetic(document, model, source)
         roles = pump_role_readback(document, model, source)
