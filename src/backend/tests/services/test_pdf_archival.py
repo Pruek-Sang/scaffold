@@ -304,3 +304,26 @@ async def test_independent_validator_rejects_removed_archival_obligation(missing
     with pytest.raises(AssertionError, match="PDFA_NONCOMPLIANT"):
         validate_pdfa_file(path)
     assert original.read_bytes() == raw
+
+
+@pytest.mark.parametrize("existing_identity", [False, True])
+def test_archival_preserves_or_derives_deterministic_trailer_identity(existing_identity):
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=300)
+    if existing_identity:
+        writer.generate_file_identifiers()
+    stream = BytesIO()
+    writer.write(stream)
+    original = stream.getvalue()
+    before = PdfReader(BytesIO(original), strict=True)
+    if existing_identity:
+        expected = [item.original_bytes for item in before.trailer["/ID"]]
+    else:
+        assert "/ID" not in before.trailer
+        expected = [sha256(original).digest()[:16]] * 2
+    content = finalize_archival_pdf(original)
+    assert finalize_archival_pdf(original) == content
+    after = PdfReader(BytesIO(content), strict=True)
+    assert [item.original_bytes for item in after.trailer["/ID"]] == expected
+    assert after.pages[0].mediabox == before.pages[0].mediabox
+    assert after.pages[0].cropbox == before.pages[0].cropbox

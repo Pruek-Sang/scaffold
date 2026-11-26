@@ -16,13 +16,13 @@ CONNECTION_NOTE_MARKER = "ROOF_CONNECTION_CHECK"
 
 
 def has_connection_note_source(frame: Any, bearings: Any = None) -> bool:
-    from app.services.generators.roof_bearing_model import HORIZONTAL_SEAT_SCHEMA
+    from app.services.generators.roof_bearing_model import ASSEMBLY_SEAT_SCHEMA, HORIZONTAL_SEAT_SCHEMA
 
     if not isinstance(frame, dict):
         return False
     releases = frame.get("bending_end_releases")
     return ("connection_end_details" in frame or "section_fit" in frame or
-            isinstance(bearings, dict) and bearings.get("schema") == HORIZONTAL_SEAT_SCHEMA or
+            isinstance(bearings, dict) and bearings.get("schema") in (HORIZONTAL_SEAT_SCHEMA, ASSEMBLY_SEAT_SCHEMA) or
             isinstance(releases, list) and any(isinstance(row, dict) and "rotation_capacity" in row
                                                for row in releases))
 
@@ -50,9 +50,16 @@ def connection_note_lines(report: dict[str, Any] | None) -> tuple[str, ...]:
     fit_notes = () if not fit else (
         f"MEMBER ENVELOPES | {len(fit['overlap_pairs'])} OVERLAPPING PAIRS",
     )
-    seat_areas = [row["seat_footprint"]["gross_overlap_mm2"]
+    footprints = [row["seat_footprint"]
                   for row in report.get("bearing_contact_demands", {}).values() if "seat_footprint" in row]
-    seat_notes = (f"EAVE SEATS {len(seat_areas)} | MIN GROSS OVERLAP {min(seat_areas):.6g} MM2",) if seat_areas else ()
+    seat_areas = [row["gross_overlap_mm2"] for row in footprints
+                  if row.get("method") != "fitted_assembly_plate_overlap"]
+    plate_areas = [row["gross_overlap_mm2"] for row in footprints
+                   if row.get("method") == "fitted_assembly_plate_overlap"]
+    seat_notes: tuple[str, ...] = (f"EAVE SEATS {len(seat_areas)} | MIN GROSS OVERLAP {min(seat_areas):.6g} MM2",) if seat_areas else ()
+    if plate_areas:
+        seat_notes += (f"ASSEMBLY SEAT PLATES {len(plate_areas)} | MIN GROSS CONTACT {min(plate_areas):.6g} MM2"
+                       " | GEOMETRY ONLY",)
     ends = [end for rows in report.get("member_on_joint_global_actions", {}).values() for end in rows]
     joint_notes: tuple[str, ...] = ()
     assessment = report.get("fitted_joints")

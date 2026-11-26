@@ -302,7 +302,7 @@ def _make_auxiliary_input() -> GeneratorInput:
     return source
 
 
-def _make_supported_batch_b_input() -> GeneratorInput:
+def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None) -> GeneratorInput:
     """Build the analytical two-storey fixture through the new-run framing proposal."""
     from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
 
@@ -403,6 +403,24 @@ def _make_supported_batch_b_input() -> GeneratorInput:
     profile["gravity_analysis"]["section_fit_by_roof"] = {
         plane["id"]: {**fit_source["body_envelope_source"], "schema": FITTED_FACE_SCHEMA},
     }
+    if assembly_trial is not None:
+        from copy import deepcopy
+
+        assert assembly_trial["roof_plane_id"] == plane["id"]
+        profile["bearing_geometry"] = "fitted_assembly_plate_overlap"
+        gravity = profile["gravity_analysis"]
+        gravity["section_fit_by_roof"] = {plane["id"]: deepcopy(assembly_trial["section_fit"])}
+        gravity["assembly_seats_by_roof"] = {plane["id"]: deepcopy(assembly_trial["seats_by_column"])}
+        gravity["physical_member_self_weight_by_roof"] = {plane["id"]: {
+            "schema": "scaffold.roof_physical_member_self_weight/1", "case": "SELF_WEIGHT",
+        }}
+        if "receiving_plate_weight_source" in assembly_trial:
+            gravity["joint_self_weight_by_roof"] = {
+                plane["id"]: deepcopy(assembly_trial["receiving_plate_weight_source"]),
+            }
+        gravity["combinations"]["STR_GRAVITY"] = {
+            "SELF_WEIGHT": 1.35, "COVERING_DEAD": 1.35, "EQUIPMENT": 1.35, "ROOF_LIVE": 1.5,
+        }
     frozen = propose_roof_framing(snapshot, profile)
     assert read_roof_framing_basis(frozen) is not None
     framed, = frozen["ancillary_geometry"]["roof_planes"]
@@ -1020,3 +1038,74 @@ class TestBatchBNegative:
         result = verify_dxf_zip_quality(tampered)
         assert result["verdict"] == "FAIL"
         assert any("RCP-F1 title block" in error for error in result["errors"])
+
+
+def test_batch_b_recessed_assembly_seats_replay_actual_heads_without_approving_connections():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from app.services.generators.roof_bearing_model import horizontal_seat_footprint, validate_roof_bearings
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    trial_path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_batch_b_recessed_seat_trial.json"
+    trial = json.loads(trial_path.read_bytes())
+    data = _make_supported_batch_b_input(trial)
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    props = plane["properties"]
+    structure = validate_roof_structure_layout(plane)
+    assert structure is not None
+    context = frame_context(composition)
+    bearings = validate_roof_bearings(plane, structure, context)
+    assert len(bearings) == 4
+    eave_ids = {m["id"] for m in props["structure_layout"]["members"] if m["role"] == "eave_beam"}
+    members = {m.id: m for m in structure.members}
+    columns = {str(c.id): c for c in composition.columns}
+    for bearing in bearings:
+        column = columns[bearing.column_id]
+        assert bearing.seat_footprint is not None
+        footprint = bearing.seat_footprint
+        assert footprint["method"] == "fitted_assembly_plate_overlap"
+        assert footprint["gross_overlap_mm2"] == pytest.approx(22500.)
+        assert footprint["column_head_mm2"] == pytest.approx(40000.)
+        assert footprint["centroid_mm"] == pytest.approx([column.x_mm, column.y_mm, 5700.])
+        member = members[bearing.member_id]
+        node = next(point for point in (member.start_mm, member.end_mm)
+                    if point[:2] == (column.x_mm, column.y_mm))
+        assert horizontal_seat_footprint(structure.members, eave_ids, node,
+            (column.x_mm, column.y_mm, column.width_mm, column.depth_mm, 5700.),
+            props["frame_analysis"]["section_fit"]["cuts"]) is None
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    assert len(report["physical_member_self_weight"]["members"]) == 77
+    assert all(row["seat_footprint"]["gross_overlap_mm2"] == pytest.approx(22500.)
+               for row in report["bearing_contact_demands"].values())
+    if "receiving_plate_weight_source" in trial:
+        assert report["joint_self_weight"]["total_weight_kn"] == pytest.approx(4.3792740185)
+    assert report["physical_member_self_weight"]["total_weight_kn"] < report["physical_member_self_weight"]["analytical_axis_weight_kn"]
+    for balance in report["equilibrium"].values():
+        assert balance["residual_force_kn"] == pytest.approx([0., 0., 0.], abs=1e-7)
+        assert balance["residual_moment_knm"] == pytest.approx([0., 0., 0.], abs=1e-7)
+
+    for defect in ("missing_face", "wrong_cut_face", "outside_head", "pocket"):
+        broken = deepcopy(plane)
+        source = broken["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]
+        if defect == "missing_face":
+            source["receiving_faces"].pop()
+        elif defect == "wrong_cut_face":
+            source["receiving_faces"][0]["corners_mm"][0][0] += 1.
+        elif defect == "outside_head":
+            for corner in source["plate_bottom_corners_mm"]:
+                corner[0] += 50.
+        else:
+            source["recess_width_mm"] = 199.
+        with pytest.raises(ValueError, match="ROOF_BEARING_SOURCE"):
+            validate_roof_bearings(broken, structure, context)
+
+    zip_bytes = _generate_zip(data)
+    result = verify_dxf_zip_quality(zip_bytes)
+    assert result["local_verdict"] == "FAIL", "unrated assembly cannot clear the original engineering gap"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)

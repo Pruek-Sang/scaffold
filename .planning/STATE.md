@@ -1,5 +1,94 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Phase 28I execution checkpoint - 2026-11-27 (recessed assembly seats)
+
+Release 1 OPEN; original Batch B paired/unpaired NOT closed. Existing
+canonical worktree and PR #115, parent f77f1339d5c39d808108bee449831e82de76ac1a.
+No plan edit, additional worktree, reset, merge or deploy. PLAN SHA256 remains
+34c94de77d44c70f1180cf2582abc4c5d94155e678f68bc5de051a5b3011f430.
+
+Exact prior hosted CI Required 45876780909 observed 13 failed jobs while
+other jobs still running; Canary 45876780927 completed SUCCESS. Hosted
+Mypy 2.4.1/Python 3.12/pypdf 7.2.0 rejected private writer._ID. Isolated
+7.2.0 actual missing-ID RED reproduced; source trailer identity seeded
+before clone, then reopened identity independently checked. Both no-ID and
+existing-ID cases repeat deterministically. Prior first attempt had DB setup
+ConnectionRefused, not product RED. Pure tests explicitly used --noconftest;
+no production DB writes. Python 3.12 local did not have PyNite; first Batch B
+receipt is dependency failure, not CAD acceptance. Corrected solver env
+3.11 plus isolated pypdf 7.2.0 ran original gates.
+Other hosted failures include actual stair host access width and captured
+source JSON equality/semantic fixture errors; independent open RCA, not
+solved by PDF identity repair. No hosted green claim for new code.
+
+Batch B root: four trial recessed hubs remove both eave ends 111 mm from
+analytical head nodes, beyond the 100 mm half-width of each concrete head.
+Old direct horizontal-member seat is correctly absent. Implemented explicit
+bearing schema /3 fitted_assembly_plate_overlap in draft and frozen reader.
+Bind distinct plate and column identities, all actual incident member cut
+faces, rectangular patch orientation, exterior planes, pocket clearance,
+convex receiving envelope, actual horizontal head level/footprint and source
+digest. Plate contact is geometry only; no thickness, anchor capacity,
+stiffness or whole assembly inferred. CAD/A7 note distinguishes assembly
+seat plates from direct eave seats; candidate search refuses incomplete
+assembly weight objective. Prior schemas and original assertions retained.
+
+Retained exact trial fixture phase28i_batch_b_recessed_seat_trial.json from
+archived CAD and 20261126 hub trial, 77 actual members, 42 nodes, 154 ends,
+four head outlines; same CAD/trial digests as receiving-plate mass sensitivity.
+New actual source regression recovers four 22500 mm2 contacts on 40000 mm2
+heads, rejects missing/moved receiving face, outside-head plate and undersized
+pocket; preserves original structural gap on delivered CAD. Full member
+envelope replay 0 overlap pairs for revised cuts; not full physical clash
+or fabrication check. Explicit partial weight only, old stiffness unchanged.
+
+New real reanalysis receipt scratch/phase28i-batch-b-recessed-reanalysis-20261127.json
+(entry point scratch/phase28i_batch_b_recessed_reanalysis_20261127.py):
+axis weight 33.3872542 kN; cut-body 27.0635890 kN; declared receiving patches
+4.3792740 kN; partial assembly weight 31.4428630 kN, not all plate/seam/anchor
+mass. All 154 weld groups evaluated per G/UP/STR_GRAVITY (462 combinations);
+peak G .894025, UP .154861, STR 1.264145 at N0023/N0025, two failed ends.
+Both x=4500 heads need >=85.763927 kN peak W6-16 stud tension versus 79.285714
+kN design steel screen under STR; x=500 heads >=40.438481 kN. The fixed
+head candidate remains rejected even after revised mass; no full concrete,
+seam, plate, anchor interaction, stiffness or wind verification. Do not
+issue a rating from this screen or suppress structural source markers.
+
+Receipts (local; overlapping, not summed):
+- scratch/phase28i-pdf-identity-red-isolated-20261127.xml: 1 genuine RED / 1 PASS.
+- scratch/phase28i-pdf-identity-green-isolated-20261127.xml: 2 PASS (7.2.0).
+- scratch/phase28i-pdf-identity-legacy-20261127.xml: 2 PASS (6.18.1).
+- scratch/phase28i-batch-b-current-a6-solver-20261127.xml: 4 PASS / 2 original
+  FAIL, 51.66s. A6 both PASS; both original gates still unresolved structure
+  on four elevations and ROOF-PLAN. Before new opt-in assembly geometry.
+- scratch/phase28i-batch-b-recessed-seat-red-20261127.xml: actual retained
+  geometry RED (unsupported profile); -first-20261127.xml 1 PASS before hardening.
+- scratch/phase28i-recessed-seat-regression-20261127.xml: 148 PASS / 1 FAIL,
+  114.90s. Failure was assistant's type annotation edit during CAD producer
+  source freeze; not a semantic PASS, do not promote this mixed-source run.
+- scratch/phase28i-recessed-seat-final-20261127.xml: 1 PASS, 39.59s on final
+  source, no source edit during run. Final same-slice targeted CAD source and
+  negative controls verified. No complete current regression/real DB/API claim.
+- Final pinned Ruff backend PASS; Python 3.12/Mypy 2.4.1 with isolated pypdf
+  7.2.0 full backend 272 files PASS. No test skipped by source changes.
+
+Next existing AR3/AR4: revise actual N0023/N0025 receiver load path and the
+two inadequate fixed head candidates, include whole plate/seam/anchor and
+concrete interaction, physical mass and restraint/stiffness, reanalyse,
+then frozen CAD/A6/A7 and unchanged original paired/unpaired acceptance.
+Keep other CI failures separate by root; never merge on RED. No item 3.
+
+Current touched source SHA256:
+- src/backend/app/services/calculators/roof_connection_welds.py: 220c516ee01d9e5f69e153a3f0147bd4629a4fa5dd5e9d2dd540306be84267cb
+- src/backend/app/services/calculators/roof_framing_draft.py: de6b8ce1f40f8f62c2557037ff0be6345cb6244680fbf8d14b399e86bef40342
+- src/backend/app/services/calculators/roof_framing_search.py: a45e566c9c1ef835c16e866c0df6d5527b0849e948882c75a292ddb9c8f21c6b
+- src/backend/app/services/generators/pdf_archival.py: 0d277121ff9b5bac2c3982efb6779889af5a61b0143a079e4ebeee722ea8ff07
+- src/backend/app/services/generators/roof_bearing_model.py: 4ef9199069f0b763e83fc7595e5ebb3fc703911e11f42924c011b2ffa2ab5043
+- src/backend/tests/generators/test_batch_b_source_dims.py: 2c4a449caf83a9799d3060526b57c4025d0772fb7c214d000c58f829d162535e
+- src/backend/tests/services/test_pdf_archival.py: d73b3d03bbd520b247fa725ff34cbe60d2f8c78da41d6b4f3dfc7abed33d3e7b
+- src/backend/tests/fixtures/phase28i_batch_b_recessed_seat_trial.json: 250a0deef367ed11a28ab88718969287f6c9c8b06ddb3150a2009893547a0d7b
+
+
 ## Phase 28I execution checkpoint - 2026-11-27 (physical cut-body weight)
 
 Release 1 OPEN. Preserve original 28I-PLAN.md (SHA256 unchanged), same
@@ -41,8 +130,13 @@ Receipts local only (overlaps not added):
 Original paired/unpaired Batch B failures remain OPEN (not rerun this slice).
 Actual API/A6/A7 revalidation and complete joint/connection load path remain
 required; no native, exact-SHA hosted CI or CD pass from these receipts.
-Prepare backend-only dependency closure for existing PR; preserve unrelated
-frontend, plan and scratch evidence. No full current source acceptance claimed.
+Backend diagnostic candidate committed and pushed to existing PR #115:
+f77f1339d5c39d808108bee449831e82de76ac1a, 111 files (prior backend dependency
+closure, tests/fixtures, CI selectors, STATE). Redacted staged Gitleaks PASS;
+CRLF-aware staged diff check PASS without changing archived fixture bytes.
+CI Required 45876780909 and Canary 45876780927 observed IN_PROGRESS.
+No hosted PASS, no CD, no merge; preserve unrelated frontend/plan/scratch.
+This post-push status is a local checkpoint, not another commit.
 
 Current changed source SHA256:
 - src/backend/app/services/calculators/roof_frame_analysis.py: e1a774ec4c7125091071ebc92925394e2728fc29e7a44e6c98cd9f6d59611983

@@ -114,6 +114,12 @@ def finalize_archival_pdf(content: bytes) -> bytes:
     profile = ICC_PATH.read_bytes()
     if sha256(profile).hexdigest() != ICC_SHA256:
         raise ValueError("PDF_ARCHIVAL: pinned ICC profile checksum mismatch")
+    # Clone the actual source trailer identity. Seed it on the in-memory
+    # reader when absent, rather than relying on a private writer attribute
+    # whose name changed in pypdf 7.2.
+    if "/ID" not in reader.trailer:
+        identity = ByteStringObject(sha256(content).digest()[:16])
+        reader.trailer[NameObject("/ID")] = ArrayObject([identity, identity])
     writer = PdfWriter()
     writer.clone_document_from_reader(reader)
     writer.pdf_header = "%PDF-1.7"
@@ -137,13 +143,19 @@ def finalize_archival_pdf(content: bytes) -> bytes:
                 NameObject("/CS"): NameObject("/DeviceRGB"),
                 NameObject("/I"): BooleanObject(True),
             })
-    if "/ID" not in reader.trailer:
-        identity = ByteStringObject(sha256(content).digest()[:16])
-        writer._ID = ArrayObject([identity, identity])
     output = BytesIO()
     writer.write(output)
     result = output.getvalue()
     reopened = PdfReader(BytesIO(result), strict=True)
+    source_ids = reader.trailer.get("/ID")
+    actual_ids = reopened.trailer.get("/ID")
+    if (not isinstance(source_ids, ArrayObject) or not isinstance(actual_ids, ArrayObject)
+            or len(source_ids) != 2 or len(actual_ids) != 2
+            or any(not isinstance(item, (ByteStringObject, TextStringObject))
+                   for item in (*source_ids, *actual_ids))
+            or [item.original_bytes for item in actual_ids if isinstance(item, (ByteStringObject, TextStringObject))]
+            != [item.original_bytes for item in source_ids if isinstance(item, (ByteStringObject, TextStringObject))]):
+        raise ValueError("PDF_ARCHIVAL: document identity changed")
     if len(reopened.pages) != len(reader.pages):
         raise ValueError("PDF_ARCHIVAL: page inventory changed")
     for before, after in zip(reader.pages, reopened.pages, strict=True):

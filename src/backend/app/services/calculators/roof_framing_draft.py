@@ -67,7 +67,7 @@ def _profile(raw: Any) -> dict[str, Any]:
     if (not isinstance(raw, dict) or raw.get("schema") != INPUT_SCHEMA
             or not fields <= raw.keys() <= fields | {"gravity_analysis", "bearing_geometry", "station_layout"}):
         _fail("declaration.fields", "unsupported or missing profile fields")
-    if "bearing_geometry" in raw and raw["bearing_geometry"] != "horizontal_eave_bottom_overlap":
+    if "bearing_geometry" in raw and raw["bearing_geometry"] not in ("horizontal_eave_bottom_overlap", "fitted_assembly_plate_overlap"):
         _fail("bearing_geometry", "unsupported physical bearing geometry")
     if "station_layout" in raw and raw["station_layout"] != "subdivide_between_anchors":
         _fail("station_layout", "unsupported framing station layout")
@@ -108,7 +108,7 @@ def _validate_gravity_profile(value: Any) -> None:
                 "axial_compression_rating", "section_bending_rating", "rhs_shear_basis", "connection_end_details",
                 "rhs_member_stability_basis", "combination_ordering", "bending_end_releases_by_roof", "section_fit_by_roof",
                 "joint_assessments_by_roof", "joint_rating_catalog", "joint_self_weight_by_roof",
-                "physical_member_self_weight_by_roof"}
+                "physical_member_self_weight_by_roof", "assembly_seats_by_roof"}
     if not isinstance(value, dict) or set(value) - optional != fields:
         _fail("gravity_analysis", "explicit material, pressure, restraint and combination source required")
     if "joint_rating_catalog" in value:
@@ -390,18 +390,29 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
     if structure is None:
         _fail(owner, "generated member inventory was not validated")
     from app.services.generators.roof_bearing_model import (
+        ASSEMBLY_SEAT_METHOD,
+        ASSEMBLY_SEAT_SCHEMA,
         HORIZONTAL_SEAT_METHOD,
         HORIZONTAL_SEAT_SCHEMA,
+        fitted_assembly_seat_footprint,
         horizontal_seat_footprint,
     )
 
     composition = _bearing_composition(floor_id, floor_level, columns)
     physical = profile.get("bearing_geometry") == HORIZONTAL_SEAT_METHOD
+    assembly = profile.get("bearing_geometry") == ASSEMBLY_SEAT_METHOD
     gravity = profile.get("gravity_analysis", {})
     fit = gravity.get("section_fit_by_roof", {}).get(owner)
     cuts = fit.get("cuts") if fit else None
     if physical and fit is not None and not isinstance(cuts, dict):
         _fail(owner+".supports", "physical eave seat requires its declared body cuts")
+    seats = gravity.get("assembly_seats_by_roof", {}).get(owner)
+    if assembly:
+        if (not isinstance(seats,dict) or set(seats) != {row[0] for row in supports}
+                or not isinstance(cuts,dict) or fit.get("schema") != "scaffold.roof_member_section_fit/2"):
+            _fail(owner+".supports", "assembly seats and fitted cuts must cover every actual support")
+    elif seats is not None:
+        _fail(owner+".supports", "assembly seats require the fitted assembly bearing method")
     source_columns_mm = {column["id"]: column for column in composition["columns"]}
     eave_ids = {row["id"] for row in rows if row["role"] == "eave_beam"}
     bearings = []
@@ -411,7 +422,16 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
         if not candidates:
             _fail(owner+".supports", "column head lacks an explicit shared endpoint")
         footprint = None
-        if physical:
+        if assembly:
+            if not isinstance(cuts, dict) or not isinstance(seats, dict):
+                _fail(owner+".supports", "assembly seats and fitted cuts required")
+            column = source_columns_mm[identity]
+            member_id,station,footprint = fitted_assembly_seat_footprint(
+                structure.members,eave_ids,(at[0],at[1],at[2]),
+                (column["x_mm"],column["y_mm"],column["width_mm"],column["depth_mm"],top),
+                cuts,seats[identity],
+            )
+        elif physical:
             column = source_columns_mm[identity]
             candidate = horizontal_seat_footprint(
                 structure.members, eave_ids, (at[0], at[1], at[2]),
@@ -425,8 +445,10 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
         bearings.append({"id": str(uuid5(NAMESPACE_URL, f"{SCHEMA}:{owner}:bearing:{identity}")),
                          "column_id": identity, "member_id": member_id, "member_station": float(station),
                          "seat_below_axis_mm": depth/2, "evidence_ref": profile["basis_ref"],
-                         **({"seat_footprint": footprint} if footprint is not None else {})})
-    declared_bearings = {"schema": HORIZONTAL_SEAT_SCHEMA if physical else "scaffold.roof_structure_bearings/1",
+                         **({"seat_footprint": footprint} if footprint is not None else {}),
+                         **({"assembly_seat": deepcopy(seats[identity])} if assembly else {})})
+    declared_bearings = {"schema": ASSEMBLY_SEAT_SCHEMA if assembly else
+                         HORIZONTAL_SEAT_SCHEMA if physical else "scaffold.roof_structure_bearings/1",
                         "units": "mm", "roof_plane_id": owner,
                         "structure_layout_sha256": structure.layout_sha256, "bearings": bearings}
     derived["properties"]["structure_bearings"] = declared_bearings
@@ -471,7 +493,7 @@ def propose_roof_framing(snapshot: dict[str, Any], declaration: Any) -> dict[str
                 or any(not isinstance(rows, list) or not rows for rows in releases.values())):
             _fail("gravity_analysis.bending_end_releases_by_roof", "release lists must reference actual roof IDs")
     for field in ("section_fit_by_roof", "joint_assessments_by_roof", "joint_self_weight_by_roof",
-                  "physical_member_self_weight_by_roof"):
+                  "physical_member_self_weight_by_roof", "assembly_seats_by_roof"):
         if field not in gravity:
             continue
         by_roof = gravity[field]

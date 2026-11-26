@@ -1,0 +1,3128 @@
+{
+  "receiving_plate_weight_source": {
+    "case": "SELF_WEIGHT",
+    "joints": [
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -13.777460325558366,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0000:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0000:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434425
+          }
+        ],
+        "node_id": "N0000",
+        "point_mm": [
+          -75.0,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -13.777460325558366,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0001:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0001:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434426
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0001:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434426
+          }
+        ],
+        "node_id": "N0001",
+        "point_mm": [
+          -75.0,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -13.777460325558366,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0002:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0002:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0002:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344246
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              1404.3373863378854,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0002:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344246
+          }
+        ],
+        "node_id": "N0002",
+        "point_mm": [
+          -75.0,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -13.77746032555838,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0003:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0003:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434425
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0003:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344246
+          }
+        ],
+        "node_id": "N0003",
+        "point_mm": [
+          -75.0,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -75.0,
+              4595.662613662115,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0004:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434425
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0004:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434425
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0004:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              -13.77746032555838,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0004:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0004",
+        "point_mm": [
+          -75.0,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -75.0,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0005:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0005:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          },
+          {
+            "centroid_mm": [
+              -13.777460325558394,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0005:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0005",
+        "point_mm": [
+          -75.0,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              -13.777460325558394,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0006:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              -75.0,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0006:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          }
+        ],
+        "node_id": "N0006",
+        "point_mm": [
+          -75.0,
+          6075.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              561.2225396744416,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0007:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              438.77746032555837,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0007:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0007:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0007",
+        "point_mm": [
+          500.0,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              438.77746032555837,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0008:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0008:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              561.2225396744416,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0008:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0008:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0008",
+        "point_mm": [
+          500.0,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              500.0,
+              1336.0848825854857,
+              5705.363562836481
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0009:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              605.0,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0009:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              395.0,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0009:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0009:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0009:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0009",
+        "point_mm": [
+          500.0,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              561.2225396744416,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0010:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              438.77746032555837,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0010:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0010:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0010:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          }
+        ],
+        "node_id": "N0010",
+        "point_mm": [
+          500.0,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              500.0,
+              4663.9151174145145,
+              5705.363562836481
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0011:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0011:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              605.0,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0011:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              395.0,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0011:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0011:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344234
+          }
+        ],
+        "node_id": "N0011",
+        "point_mm": [
+          500.0,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              500.0,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0012:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              561.2225396744416,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0012:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              438.7774603255584,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0012:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0012:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0012",
+        "point_mm": [
+          500.0,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              438.7774603255584,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0013:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              561.2225396744416,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0013:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              500.0,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0013:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0013",
+        "point_mm": [
+          500.0,
+          6075.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0014:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0014:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0014:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0014",
+        "point_mm": [
+          2500.0,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0015:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0015:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0015:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0015:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0015",
+        "point_mm": [
+          2500.0,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0016:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0016:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              1404.3373863378854,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0016:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0016:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0016:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0016",
+        "point_mm": [
+          2500.0,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0017:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0017:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0017:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0017:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0017",
+        "point_mm": [
+          2500.0,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0018:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              4595.662613662115,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0018:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0018:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0018:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0018:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0018",
+        "point_mm": [
+          2500.0,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0019:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2500.0,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0019:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0019:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0019:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0019",
+        "point_mm": [
+          2500.0,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              2500.0,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0020:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              2438.7774603255584,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0020:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              2561.2225396744416,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0020:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0020",
+        "point_mm": [
+          2500.0,
+          6075.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4561.222539674442,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0021:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              4438.777460325558,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0021:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0021:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0021",
+        "point_mm": [
+          4500.0,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4438.777460325558,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0022:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0022:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              4561.222539674442,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0022:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0022:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0022",
+        "point_mm": [
+          4500.0,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4395.0,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0023:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4605.0,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0023:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0023:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              1336.0848825854857,
+              5705.363562836481
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0023:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0023:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0023",
+        "point_mm": [
+          4500.0,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4561.222539674442,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0024:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0024:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0024:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4438.777460325558,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0024:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0024",
+        "point_mm": [
+          4500.0,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4605.0,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0025:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0025:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4395.0,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0025:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0025:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              4663.9151174145145,
+              5705.363562836481
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0025:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0025",
+        "point_mm": [
+          4500.0,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4561.222539674442,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0026:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0026:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0026:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4438.777460325558,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0026:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0026",
+        "point_mm": [
+          4500.0,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              4561.222539674442,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0027:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              4500.0,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0027:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              4438.777460325558,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0027:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0027",
+        "point_mm": [
+          4500.0,
+          6075.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0028:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0028:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0028:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          }
+        ],
+        "node_id": "N0028",
+        "point_mm": [
+          6537.5,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6537.5,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0029:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0029:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0029:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0029:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0029",
+        "point_mm": [
+          6537.5,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0030:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              1404.3373863378854,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0030:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0030:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0030:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0030:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0030",
+        "point_mm": [
+          6537.5,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6537.5,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0031:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0031:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0031:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0031:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0031",
+        "point_mm": [
+          6537.5,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0032:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0032:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              4595.662613662115,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0032:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0032:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0032:receiving:4",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0032",
+        "point_mm": [
+          6537.5,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6537.5,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0033:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0033:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0033:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0033:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0033",
+        "point_mm": [
+          6537.5,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              6476.277460325558,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0034:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              6537.5,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0034:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              6598.722539674442,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0034:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0034",
+        "point_mm": [
+          6537.5,
+          6075.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              -75.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0035:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434435
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              20.662613662114637,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0035:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0035",
+        "point_mm": [
+          8575.0,
+          -75.0,
+          4890.673326026339
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8575.0,
+              808.1626136621146,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0036:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          },
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              712.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0036:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              616.8373863378854,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0036:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434423
+          }
+        ],
+        "node_id": "N0036",
+        "point_mm": [
+          8575.0,
+          712.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8575.0,
+              1876.9051024049163,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0037:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              1404.3373863378854,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0037:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              1935.2125246648438,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0037:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              1500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0037:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0037",
+        "point_mm": [
+          8575.0,
+          1500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              3000.0,
+              6666.025403784438
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0038:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              3095.6626136621144,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0038:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              2904.3373863378856,
+              6610.794568035233
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0038:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0038",
+        "point_mm": [
+          8575.0,
+          3000.0,
+          6666.025403784438
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8575.0,
+              4123.094897595083,
+              6017.6062623324215
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0039:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              4595.662613662115,
+              5744.769164250795
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0039:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              4500.0,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0039:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              4064.787475335156,
+              5800.0
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0039:receiving:3",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0039",
+        "point_mm": [
+          8575.0,
+          4500.0,
+          5800.0
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8575.0,
+              5383.162613662115,
+              5290.105827263965
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0040:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              5191.837386337885,
+              5400.567498762374
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0040:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          },
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              5287.5,
+              5345.3366630131695
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0040:receiving:2",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          }
+        ],
+        "node_id": "N0040",
+        "point_mm": [
+          8575.0,
+          5287.5,
+          5345.3366630131695
+        ]
+      },
+      {
+        "assembly_ref": "Existing hub trial receiving patches only, not full assembly",
+        "components": [
+          {
+            "centroid_mm": [
+              8513.777460325558,
+              6075.0,
+              4890.673326026339
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0041:receiving:0",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.48374344327
+          },
+          {
+            "centroid_mm": [
+              8575.0,
+              5979.337386337885,
+              4945.904161775544
+            ],
+            "density_kn_m3": 76.9739846368715,
+            "id": "N0041:receiving:1",
+            "material_basis_ref": "Trial 12 mm receiving plate; assumed archived steel unit weight",
+            "volume_mm3": 369434.4837434422
+          }
+        ],
+        "node_id": "N0041",
+        "point_mm": [
+          8575.0,
+          6075.0,
+          4890.673326026339
+        ]
+      }
+    ],
+    "schema": "scaffold.roof_joint_self_weight/1"
+  },
+  "roof_plane_id": "a8a03c80-9602-5967-b628-b5ff927507fd",
+  "scope": "retained Batch B receiving-face and plate-contact geometry trial only, no capacity",
+  "seats_by_column": {
+    "3440f61e-51a2-512f-a4c3-4471d4c7aa63": {
+      "assembly_ref": "20261126 Batch B recessed hub and centred WS150 trial geometry; not qualified",
+      "plate_bottom_corners_mm": [
+        [
+          4425.0,
+          1425.0,
+          5700.0
+        ],
+        [
+          4425.0,
+          1575.0,
+          5700.0
+        ],
+        [
+          4575.0,
+          1575.0,
+          5700.0
+        ],
+        [
+          4575.0,
+          1425.0,
+          5700.0
+        ]
+      ],
+      "plate_id": "N0023:WS150-TRIAL",
+      "receiving_faces": [
+        {
+          "corners_mm": [
+            [
+              4389.0,
+              1433.7774603255584,
+              5683.777460325558
+            ],
+            [
+              4389.0,
+              1566.2225396744416,
+              5683.777460325558
+            ],
+            [
+              4389.0,
+              1433.7774603255584,
+              5916.222539674442
+            ],
+            [
+              4389.0,
+              1566.2225396744416,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "0a018315-1507-50e9-9b49-678262780787"
+        },
+        {
+          "corners_mm": [
+            [
+              4611.0,
+              1566.2225396744416,
+              5683.777460325558
+            ],
+            [
+              4611.0,
+              1433.7774603255584,
+              5683.777460325558
+            ],
+            [
+              4611.0,
+              1566.2225396744416,
+              5916.222539674442
+            ],
+            [
+              4611.0,
+              1433.7774603255584,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "19e9b8de-48da-5a58-ab4b-716082555aa2"
+        },
+        {
+          "corners_mm": [
+            [
+              4433.777460325558,
+              1940.2125246648438,
+              5919.954590482011
+            ],
+            [
+              4566.222539674442,
+              1940.2125246648438,
+              5919.954590482011
+            ],
+            [
+              4433.777460325558,
+              1823.9899849904023,
+              6121.257934182832
+            ],
+            [
+              4566.222539674442,
+              1823.9899849904023,
+              6121.257934182832
+            ]
+          ],
+          "end": "start",
+          "member_id": "413c5074-df32-5114-ab36-1a39ddf21fd4"
+        },
+        {
+          "corners_mm": [
+            [
+              4566.222539674442,
+              1389.0,
+              5601.71189098607
+            ],
+            [
+              4433.777460325558,
+              1389.0,
+              5601.71189098607
+            ],
+            [
+              4566.222539674442,
+              1272.7774603255584,
+              5803.015234686892
+            ],
+            [
+              4433.777460325558,
+              1272.7774603255584,
+              5803.015234686892
+            ]
+          ],
+          "end": "end",
+          "member_id": "4d855276-6800-5b3d-af16-e1d75975d369"
+        },
+        {
+          "corners_mm": [
+            [
+              4433.777460325558,
+              1941.2125246648438,
+              5683.777460325558
+            ],
+            [
+              4566.222539674442,
+              1941.2125246648438,
+              5683.777460325558
+            ],
+            [
+              4433.777460325558,
+              1941.2125246648438,
+              5916.222539674442
+            ],
+            [
+              4566.222539674442,
+              1941.2125246648438,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "8d7d9108-0a79-57da-a6b7-f5d948461731"
+        }
+      ],
+      "recess_depth_mm": 220.0,
+      "recess_width_mm": 220.0,
+      "schema": "scaffold.roof_fitted_assembly_seat/1"
+    },
+    "3c67ce78-5960-5840-958e-a77aadb49f87": {
+      "assembly_ref": "20261126 Batch B recessed hub and centred WS150 trial geometry; not qualified",
+      "plate_bottom_corners_mm": [
+        [
+          425.0,
+          4425.0,
+          5700.0
+        ],
+        [
+          425.0,
+          4575.0,
+          5700.0
+        ],
+        [
+          575.0,
+          4575.0,
+          5700.0
+        ],
+        [
+          575.0,
+          4425.0,
+          5700.0
+        ]
+      ],
+      "plate_id": "N0011:WS150-TRIAL",
+      "receiving_faces": [
+        {
+          "corners_mm": [
+            [
+              433.77746032555837,
+              4611.0,
+              5601.71189098607
+            ],
+            [
+              566.2225396744416,
+              4611.0,
+              5601.71189098607
+            ],
+            [
+              433.77746032555837,
+              4727.222539674442,
+              5803.015234686892
+            ],
+            [
+              566.2225396744416,
+              4727.222539674442,
+              5803.015234686892
+            ]
+          ],
+          "end": "start",
+          "member_id": "967ec2fa-749e-5b23-abda-8ee3cd467952"
+        },
+        {
+          "corners_mm": [
+            [
+              566.2225396744416,
+              4058.787475335156,
+              5683.777460325558
+            ],
+            [
+              433.7774603255584,
+              4058.787475335156,
+              5683.777460325558
+            ],
+            [
+              566.2225396744416,
+              4058.787475335156,
+              5916.222539674442
+            ],
+            [
+              433.77746032555837,
+              4058.787475335156,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "9936ae35-f5eb-54ef-b2d0-bec86c811227"
+        },
+        {
+          "corners_mm": [
+            [
+              611.0,
+              4566.222539674442,
+              5683.777460325558
+            ],
+            [
+              611.0,
+              4433.777460325558,
+              5683.777460325558
+            ],
+            [
+              611.0,
+              4566.222539674442,
+              5916.222539674442
+            ],
+            [
+              611.0,
+              4433.777460325558,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "bee4ef8c-b1a9-5ea5-b0d8-bed58ba8a1b6"
+        },
+        {
+          "corners_mm": [
+            [
+              389.0,
+              4433.777460325558,
+              5683.777460325558
+            ],
+            [
+              389.0,
+              4566.222539674442,
+              5683.777460325558
+            ],
+            [
+              389.0,
+              4433.777460325558,
+              5916.222539674442
+            ],
+            [
+              389.0,
+              4566.222539674442,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "c4f5ac0b-3682-5023-bca2-ddfd44215e79"
+        },
+        {
+          "corners_mm": [
+            [
+              566.2225396744416,
+              4059.787475335156,
+              5919.954590482011
+            ],
+            [
+              433.77746032555837,
+              4059.787475335156,
+              5919.954590482011
+            ],
+            [
+              566.2225396744416,
+              4176.010015009598,
+              6121.257934182832
+            ],
+            [
+              433.77746032555837,
+              4176.010015009598,
+              6121.257934182832
+            ]
+          ],
+          "end": "end",
+          "member_id": "fa18c04f-ebdd-5694-8c8a-dd298550d043"
+        }
+      ],
+      "recess_depth_mm": 220.0,
+      "recess_width_mm": 220.0,
+      "schema": "scaffold.roof_fitted_assembly_seat/1"
+    },
+    "3e7666e1-f959-51d4-9756-49a3d116ac07": {
+      "assembly_ref": "20261126 Batch B recessed hub and centred WS150 trial geometry; not qualified",
+      "plate_bottom_corners_mm": [
+        [
+          4425.0,
+          4425.0,
+          5700.0
+        ],
+        [
+          4425.0,
+          4575.0,
+          5700.0
+        ],
+        [
+          4575.0,
+          4575.0,
+          5700.0
+        ],
+        [
+          4575.0,
+          4425.0,
+          5700.0
+        ]
+      ],
+      "plate_id": "N0025:WS150-TRIAL",
+      "receiving_faces": [
+        {
+          "corners_mm": [
+            [
+              4611.0,
+              4566.222539674442,
+              5683.777460325558
+            ],
+            [
+              4611.0,
+              4433.777460325558,
+              5683.777460325558
+            ],
+            [
+              4611.0,
+              4566.222539674442,
+              5916.222539674442
+            ],
+            [
+              4611.0,
+              4433.777460325558,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "02008b9c-c9fc-5645-bac8-3c7ee2f744c6"
+        },
+        {
+          "corners_mm": [
+            [
+              4566.222539674442,
+              4059.787475335156,
+              5919.954590482011
+            ],
+            [
+              4433.777460325558,
+              4059.787475335156,
+              5919.954590482011
+            ],
+            [
+              4566.222539674442,
+              4176.010015009598,
+              6121.257934182832
+            ],
+            [
+              4433.777460325558,
+              4176.010015009598,
+              6121.257934182832
+            ]
+          ],
+          "end": "end",
+          "member_id": "24fcfbb8-3f8e-5652-b9b1-c3792de0e21c"
+        },
+        {
+          "corners_mm": [
+            [
+              4389.0,
+              4433.777460325558,
+              5683.777460325558
+            ],
+            [
+              4389.0,
+              4566.222539674442,
+              5683.777460325558
+            ],
+            [
+              4389.0,
+              4433.777460325558,
+              5916.222539674442
+            ],
+            [
+              4389.0,
+              4566.222539674442,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "74b56c76-4534-5771-a03d-7e423a36c61d"
+        },
+        {
+          "corners_mm": [
+            [
+              4566.222539674442,
+              4058.787475335156,
+              5683.777460325558
+            ],
+            [
+              4433.777460325558,
+              4058.787475335156,
+              5683.777460325558
+            ],
+            [
+              4566.222539674442,
+              4058.787475335156,
+              5916.222539674442
+            ],
+            [
+              4433.777460325558,
+              4058.787475335156,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "8d7d9108-0a79-57da-a6b7-f5d948461731"
+        },
+        {
+          "corners_mm": [
+            [
+              4433.777460325558,
+              4611.0,
+              5601.71189098607
+            ],
+            [
+              4566.222539674442,
+              4611.0,
+              5601.71189098607
+            ],
+            [
+              4433.777460325558,
+              4727.222539674442,
+              5803.015234686892
+            ],
+            [
+              4566.222539674442,
+              4727.222539674442,
+              5803.015234686892
+            ]
+          ],
+          "end": "start",
+          "member_id": "ae1a3f4b-7795-5532-bd7e-d9c2c8147a65"
+        }
+      ],
+      "recess_depth_mm": 220.0,
+      "recess_width_mm": 220.0,
+      "schema": "scaffold.roof_fitted_assembly_seat/1"
+    },
+    "a9831bac-fa0e-584c-91e2-fffb3a048a01": {
+      "assembly_ref": "20261126 Batch B recessed hub and centred WS150 trial geometry; not qualified",
+      "plate_bottom_corners_mm": [
+        [
+          425.0,
+          1425.0,
+          5700.0
+        ],
+        [
+          425.0,
+          1575.0,
+          5700.0
+        ],
+        [
+          575.0,
+          1575.0,
+          5700.0
+        ],
+        [
+          575.0,
+          1425.0,
+          5700.0
+        ]
+      ],
+      "plate_id": "N0009:WS150-TRIAL",
+      "receiving_faces": [
+        {
+          "corners_mm": [
+            [
+              566.2225396744416,
+              1389.0,
+              5601.71189098607
+            ],
+            [
+              433.7774603255584,
+              1389.0,
+              5601.71189098607
+            ],
+            [
+              566.2225396744416,
+              1272.7774603255584,
+              5803.015234686892
+            ],
+            [
+              433.77746032555837,
+              1272.7774603255584,
+              5803.015234686892
+            ]
+          ],
+          "end": "end",
+          "member_id": "3bafeb43-3f2c-5d91-8b80-1c94a52201a4"
+        },
+        {
+          "corners_mm": [
+            [
+              611.0,
+              1566.2225396744416,
+              5683.777460325558
+            ],
+            [
+              611.0,
+              1433.7774603255584,
+              5683.777460325558
+            ],
+            [
+              611.0,
+              1566.2225396744416,
+              5916.222539674442
+            ],
+            [
+              611.0,
+              1433.7774603255584,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "3ed732ce-a2e0-5a71-a0ca-d3133ecf0018"
+        },
+        {
+          "corners_mm": [
+            [
+              389.0,
+              1433.7774603255584,
+              5683.777460325558
+            ],
+            [
+              389.0,
+              1566.2225396744416,
+              5683.777460325558
+            ],
+            [
+              389.0,
+              1433.7774603255584,
+              5916.222539674442
+            ],
+            [
+              389.0,
+              1566.2225396744416,
+              5916.222539674442
+            ]
+          ],
+          "end": "end",
+          "member_id": "7e6b6aad-db21-51fd-ae88-02a99ed45428"
+        },
+        {
+          "corners_mm": [
+            [
+              433.7774603255584,
+              1941.2125246648438,
+              5683.777460325558
+            ],
+            [
+              566.2225396744416,
+              1941.2125246648438,
+              5683.777460325558
+            ],
+            [
+              433.77746032555837,
+              1941.2125246648438,
+              5916.222539674442
+            ],
+            [
+              566.2225396744416,
+              1941.2125246648438,
+              5916.222539674442
+            ]
+          ],
+          "end": "start",
+          "member_id": "9936ae35-f5eb-54ef-b2d0-bec86c811227"
+        },
+        {
+          "corners_mm": [
+            [
+              433.7774603255584,
+              1940.2125246648438,
+              5919.954590482011
+            ],
+            [
+              566.2225396744416,
+              1940.2125246648438,
+              5919.954590482011
+            ],
+            [
+              433.77746032555837,
+              1823.9899849904023,
+              6121.257934182832
+            ],
+            [
+              566.2225396744416,
+              1823.9899849904023,
+              6121.257934182832
+            ]
+          ],
+          "end": "start",
+          "member_id": "d71d94aa-a10a-5778-a86f-effd28b0d7eb"
+        }
+      ],
+      "recess_depth_mm": 220.0,
+      "recess_width_mm": 220.0,
+      "schema": "scaffold.roof_fitted_assembly_seat/1"
+    }
+  },
+  "section_fit": {
+    "basis_ref": "20261126 recessed hub receiving geometry trial",
+    "cuts": {
+      "02008b9c-c9fc-5645-bac8-3c7ee2f744c6": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 111.0
+      },
+      "032c6858-9363-575f-8a31-baa884cbfbcc": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "05b9b35f-7058-5d0a-8587-739e6a9e0089": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 116.46167149841006
+      },
+      "0917cb4a-03ea-5746-8fee-aece235f926e": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 67.22253967444162
+      },
+      "09b7aa12-91f4-5399-a4b8-a03ab7442f38": {
+        "end_mm": 441.21252466484395,
+        "start_mm": 441.21252466484395
+      },
+      "0a018315-1507-50e9-9b49-678262780787": {
+        "end_mm": 111.0,
+        "start_mm": 67.22253967444163
+      },
+      "0b27dfb8-0772-5c52-8525-1dfcf246cf48": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "0b2ff77d-8d3a-596d-8343-669650695f38": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841013
+      },
+      "0f734c90-5ce3-57c7-a1d2-1e964147b521": {
+        "end_mm": 116.46167149841015,
+        "start_mm": 116.46167149841014
+      },
+      "108f8346-bb27-502c-a7e2-499f3204be2e": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "1724d379-1dc5-5087-bfad-0e1dabdb45b9": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841013
+      },
+      "18f2411b-a14f-56df-a2e8-984a846224a1": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "19e9b8de-48da-5a58-ab4b-716082555aa2": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 111.0
+      },
+      "1db1f0c9-ad8c-555c-a1d8-3bfd7282c98f": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "24fcfbb8-3f8e-5652-b9b1-c3792de0e21c": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 116.46167149841006
+      },
+      "2e7137fc-e0d5-5704-857f-cbdf70aa6aba": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "2f31c6e2-d1cb-56f1-843c-515a34ded250": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "317d10a4-db41-5ecc-9c12-7eaa3c7a466e": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "37c0c01b-b6fa-5492-b888-03e06d52e5ee": {
+        "end_mm": 441.21252466484395,
+        "start_mm": 116.46167149841006
+      },
+      "3bafeb43-3f2c-5d91-8b80-1c94a52201a4": {
+        "end_mm": 195.27287432703784,
+        "start_mm": 116.46167149841014
+      },
+      "3ed732ce-a2e0-5a71-a0ca-d3133ecf0018": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 111.0
+      },
+      "413c5074-df32-5114-ab36-1a39ddf21fd4": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 441.21252466484395
+      },
+      "42ece6df-ee64-5526-aeb9-bc04b2a69a7d": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 67.22253967444162
+      },
+      "44f43280-afd3-5973-8d59-dc15b0146b95": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 67.22253967444163
+      },
+      "45f8458a-6353-567f-b290-3bb3ef85de47": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841013
+      },
+      "4d855276-6800-5b3d-af16-e1d75975d369": {
+        "end_mm": 195.27287432703784,
+        "start_mm": 116.46167149841014
+      },
+      "4f0b290f-2d6f-52f2-9592-0fa213b318f0": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "4f4597f4-c6ed-5a18-b561-4917c3dd32a0": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "5548ccf3-f58a-51d8-8169-babb04830543": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "55760593-0d78-5e42-aa14-f262e50f7c9a": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444162
+      },
+      "58c4564e-baa8-586e-8af9-ab67facaead2": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 116.46167149841006
+      },
+      "5a0169fe-8cb4-5441-aa2c-3d59fdbb65c8": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 441.21252466484395
+      },
+      "6098e687-c530-59b3-aac5-1fc2e631d244": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 441.21252466484395
+      },
+      "6436a7c8-95c0-5fe1-9015-901b215b94a5": {
+        "end_mm": 116.46167149841015,
+        "start_mm": 116.46167149841014
+      },
+      "6bd436bf-a18e-59f9-8599-e879f6af0115": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "6d18dfe0-b373-55a6-90d6-6350c69300d4": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "74b56c76-4534-5771-a03d-7e423a36c61d": {
+        "end_mm": 111.0,
+        "start_mm": 67.22253967444163
+      },
+      "79a7fdc0-2134-548d-ad0f-66933ee8019c": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "7e6b6aad-db21-51fd-ae88-02a99ed45428": {
+        "end_mm": 111.0,
+        "start_mm": 67.22253967444163
+      },
+      "82606159-f6da-5f7f-8b8b-8b1f45231dab": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 67.22253967444162
+      },
+      "840b5420-f120-58d5-b1cc-6e1f64ecb84d": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "868b6886-e296-5ec7-845b-809a1e639603": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 116.46167149841006
+      },
+      "89c4f08e-6c84-5d93-95a5-71a0dde4a9d3": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841013
+      },
+      "8c09331d-9952-5edf-80ed-f87eb41d7fae": {
+        "end_mm": 67.22253967444162,
+        "start_mm": 67.22253967444162
+      },
+      "8d7d9108-0a79-57da-a6b7-f5d948461731": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 441.21252466484395
+      },
+      "8d7fb782-14f0-5aa8-ba3f-5c602dda0bef": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "9135b01c-a3c5-5ec5-9092-f3d1057974f6": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 441.21252466484395
+      },
+      "967ec2fa-749e-5b23-abda-8ee3cd467952": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 195.27287432703784
+      },
+      "9685ab03-2468-5cf6-b655-02f6c64cf894": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "96b8517b-4a84-5b52-9235-c05c51773b47": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "97f7e57f-f214-5c8f-8834-7561ed777ded": {
+        "end_mm": 116.46167149841015,
+        "start_mm": 116.46167149841014
+      },
+      "97f9dbf1-4ada-547c-ad17-4db1bfdf3fa0": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "9936ae35-f5eb-54ef-b2d0-bec86c811227": {
+        "end_mm": 441.21252466484395,
+        "start_mm": 441.21252466484395
+      },
+      "9da4f4bf-76f5-56b1-943c-4252e7a8161b": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 441.21252466484395
+      },
+      "9e0b7ced-2095-5901-afdf-fc3eb5e4b236": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      },
+      "a80daef8-9cf5-559a-87da-72d0876b19f8": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "ae1a3f4b-7795-5532-bd7e-d9c2c8147a65": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 195.27287432703784
+      },
+      "aeb98e85-a3d8-5db1-8272-6eb7386165c5": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "af88122b-c7db-5d73-912a-86442bbb78d8": {
+        "end_mm": 441.2125246648439,
+        "start_mm": 441.21252466484395
+      },
+      "b206e0a0-a0e4-5a1b-9770-5411107951d5": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "b66a6c40-35b4-588d-afb1-54cd3ac50f3e": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "bb62b191-f4b1-5533-a5c6-2011f3d46a65": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "bee4ef8c-b1a9-5ea5-b0d8-bed58ba8a1b6": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 111.0
+      },
+      "c1276c99-269a-5327-9cd6-e370b108ffc9": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 441.21252466484395
+      },
+      "c4f5ac0b-3682-5023-bca2-ddfd44215e79": {
+        "end_mm": 111.0,
+        "start_mm": 67.22253967444162
+      },
+      "cd3b4c22-4043-51c3-8741-cf620c95f832": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "d1c9ec16-0257-5d69-9917-fd7f8d0d3d63": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 441.21252466484395
+      },
+      "d3028ef0-a3f6-5c99-a691-30dabbada43b": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "d71d94aa-a10a-5778-a86f-effd28b0d7eb": {
+        "end_mm": 116.46167149841008,
+        "start_mm": 441.21252466484395
+      },
+      "d99de358-1f9c-5aab-bf7b-f44669ff747d": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "dcd12b02-ba1f-5f1f-9594-bb5be56d2794": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "e9c64a70-f46b-5f13-883b-ef1f545bb72b": {
+        "end_mm": 116.46167149841015,
+        "start_mm": 116.46167149841014
+      },
+      "f01906f3-0898-5c24-9686-901dfcc19b6d": {
+        "end_mm": 116.46167149841011,
+        "start_mm": 116.46167149841011
+      },
+      "f185c3ad-a459-5e0f-9033-380cae2fe114": {
+        "end_mm": 67.2225396744416,
+        "start_mm": 67.2225396744416
+      },
+      "f47108b6-b93a-5ae9-9ae9-d5fe8962e695": {
+        "end_mm": 116.46167149841014,
+        "start_mm": 116.46167149841014
+      },
+      "fa18c04f-ebdd-5694-8c8a-dd298550d043": {
+        "end_mm": 441.21252466484395,
+        "start_mm": 116.46167149841008
+      },
+      "fc7307e2-f3a2-5e81-bd0c-f8dd1e416600": {
+        "end_mm": 67.22253967444163,
+        "start_mm": 67.22253967444163
+      }
+    },
+    "schema": "scaffold.roof_member_section_fit/2"
+  },
+  "source_cad_sha256": "81611661ed4af86cefad6d34acb35e7d6c43c4614655252aa3b2f75dece3c417",
+  "source_trial_sha256": "b0ce3f58e03cfee5847c343d6b5487bee60349f0cb768e7fafa04432ad8371b2"
+}
