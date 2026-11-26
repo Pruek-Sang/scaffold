@@ -1258,6 +1258,20 @@ def route_orthogonal_annotation(
     starts = sorted(set(point for point in anchors if in_bounds(point) and clear(point, point)))
     if not starts or not in_bounds(landing) or not clear(landing, landing):
         return None
+    if len(starts) == 1:
+        start = starts[0]
+        origin = departure_entry if departure_entry is not None else start
+        center_origin = source_outline is not None and math.dist(origin, source_outline.center) <= 1e-9
+        # One clear axial segment is the unique compact zero-bend shortest path.
+        if (start != landing and (start[0] == landing[0] or start[1] == landing[1])
+                and clear(start, landing)
+                and (source_outline is None or center_origin or (
+                    _source_segment_clear(origin, start, source_outline)
+                    and _source_segment_clear(start, landing, source_outline)
+                    and (landing_exit is None or _source_segment_clear(landing, landing_exit, source_outline))))):
+            if search_budget is not None:
+                search_budget.check("direct_path", source_id)
+            return (start, landing)
     grid_bounds = (*expanded, *protected_strips, *((circle.center[0] - circle.radius - circle.clearance(clearance_mm),
                                 circle.center[1] - circle.radius - circle.clearance(clearance_mm),
                                 circle.center[0] + circle.radius + circle.clearance(clearance_mm),

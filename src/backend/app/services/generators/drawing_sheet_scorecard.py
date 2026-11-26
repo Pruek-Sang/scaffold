@@ -14,6 +14,9 @@ import math
 from typing import Any, Callable
 
 import ezdxf
+from ezdxf import bbox
+from ezdxf.entities import Viewport
+from ezdxf.math import BoundingBox2d
 
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
@@ -21,8 +24,26 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.electrical_model_proof import check_electrical_topology_proof
 from app.services.generators.roof_drainage_model import (
-    PLAN_SCOPE, RoofDrainageLayout, RoofFlowPath, RoofOutlet, validate_roof_drainage_layout,
+    effective_roof_gap_codes,
+    fitted_structure_gap_codes,
+    HYDRAULICS_SOURCE_PATH,
+    OUTLET_CAPACITY_MARKER,
+    PLAN_SCOPE,
+    RoofDrainageHydraulics,
+    RoofDrainageLayout,
+    RoofFlowPath,
+    RoofOutlet,
+    outlet_capacity_note_lines,
+    validate_roof_drainage_hydraulics,
+    validate_roof_drainage_layout,
 )
+from app.services.generators.roof_structure_model import (
+    ROOF_MEMBER_AXIS,
+    SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+    RoofStructureLayout,
+    validate_roof_structure_layout,
+)
+from app.services.generators.roof_bearing_model import validate_roof_bearings
 
 SEMANTIC_CATEGORY_WEIGHTS = {
     "source_traceability": 25,
@@ -300,6 +321,9 @@ def _score_sheet(
     roof_evidence: dict[str, Any] = {}
     if model_kind == "roof_plan":
         roof_failures, roof_evidence = _check_roof_edge_inventory(document, entities, roof_source, layout_name)
+    if roof_source is not None and model_kind in {"roof_plan", "building_elevation"}:
+        roof_failures.extend(_check_frozen_roof_disclosures(document, entities, roof_source, layout_name,
+                                                         roof_plan=model_kind == "roof_plan"))
     for name, required_markers in engineering_contract:
         marker_pass = required_markers <= markers
         evidence: dict[str, Any] = {"required_markers": sorted(required_markers),
@@ -583,6 +607,9 @@ def _read_roof_edge_source(
             raise ValueError("model semantic binding mismatch")
         if model["lineage"] != {key: str(manifest[key]) for key in ("project_id", "spec_id", "design_run_id", "export_id")}:
             raise ValueError("model lineage mismatch")
+        from app.services.generators.roof_member_search_proof import check_member_search_bundle
+
+        member_search = check_member_search_bundle(manifest, bundle, model["composition"])
         planes = model["composition"]["roof"]["planes"]
         if not isinstance(planes, list) or not planes:
             raise ValueError("no source roof planes")
@@ -591,7 +618,11 @@ def _read_roof_edge_source(
             identity = str(plane["id"])
             if not identity or identity in source:
                 raise ValueError("missing/duplicate roof plane identity")
-            solved = validate_frozen_roof_geometry(plane["properties"]["solved_geometry"], plane["vertices"])
+            props = plane["properties"]
+            solved = validate_frozen_roof_geometry(props["solved_geometry"], plane["vertices"])
+            gaps = props.get("gaps", [])
+            if not isinstance(gaps, list) or any(not isinstance(code, str) or not code.strip() for code in gaps):
+                raise ValueError(f"{identity}: invalid frozen roof gap codes")
             for field in _ROOF_EDGE_FIELDS.values():
                 edges = solved[field]
                 if not isinstance(edges, list):
@@ -602,10 +633,83 @@ def _read_roof_edge_source(
                                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
                                           or not math.isfinite(v) for v in point) for point in edge)):
                         raise ValueError(f"{identity}: invalid {field} coordinates")
-            source[identity] = {**solved, "_drainage_layout": validate_roof_drainage_layout(plane)}
+            layout = validate_roof_drainage_layout(plane)
+            structure = validate_roof_structure_layout(plane)
+            from app.services.calculators.roof_member_calculations import validate_roof_member_calculations
+            from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+            member_report = validate_roof_member_calculations(plane,model["composition"])
+            if member_report is not None and props.get("member_calculation_report") != member_report:
+                raise ValueError(f"ROOF_MEMBER_CALC:{identity}: missing source-bound saved member report")
+            # Search proof already reran the qualified solver and matched every
+            # selected frame source/result and delivered support. Retain its
+            # source ordering for historical v1 models serialized in a ZIP.
+            frame_report = (validate_roof_frame_analysis(plane, model["composition"]) if member_search is None
+                            else props.get("frame_analysis_report"))
+            if frame_report is not None and props.get("frame_analysis_report") != frame_report:
+                raise ValueError(f"ROOF_FRAME_ANALYSIS:{identity}: missing source-bound saved frame report")
+            hydraulics = validate_roof_drainage_hydraulics(plane, layout)
+            source[identity] = {**solved, "gaps": effective_roof_gap_codes((*solved["gaps"], *gaps), hydraulics, frame_report),
+                                "_drainage_layout": layout,
+                                "_hydraulics": hydraulics,
+                                "_structure_layout": structure,
+                                "_frame_report": frame_report,
+                                "_elevation_gaps": effective_roof_gap_codes(
+                                    fitted_structure_gap_codes(plane, gaps), hydraulics, frame_report),
+                                "_structure_bearings": validate_roof_bearings(plane, structure, model["composition"])}
         return source, []
     except (KeyError, TypeError, ValueError, UnicodeError) as error:
         return None, [f"CAD_ROOF_SOURCE: {error}"]
+
+
+_ROOF_PLAN_DISCLOSURES = {
+    "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": ("ROOF_DRAINAGE_NEEDS_DATA", "ROOF DRAINAGE: NEEDS ENGINEER INPUT"),
+    "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": ("ROOF_STRUCTURE_NEEDS_DATA", "ROOF STRUCTURE: NEEDS ENGINEER INPUT"),
+}
+
+
+def _check_frozen_roof_disclosures(
+    document: ezdxf.document.Drawing, entities: list[Any], source: dict[str, dict[str, Any]],
+    layout: str, *, roof_plan: bool,
+) -> list[str]:
+    """A missing warning is not evidence that a frozen gap was resolved."""
+    viewports = ([] if layout not in document.layout_names() else
+        [v for v in document.layout(layout).query("VIEWPORT")
+         if isinstance(v, Viewport) and int(v.dxf.id) > 1 and int(v.dxf.status) > 0])
+    frozen = {name.casefold() for v in viewports for name in v.frozen_layers}
+    notes: dict[tuple[str, str], list[tuple[Any, dict[str, str]]]] = {}
+    marker_codes = {marker: code for code, (marker, _) in _ROOF_PLAN_DISCLOSURES.items()}
+    for entity in entities:
+        tags = _xdata_values(entity)
+        marker = _marker(tags)
+        pairs = [value.split("=", 1) for value in tags if "=" in value]
+        attributes = dict(pairs)
+        if len(attributes) != len(pairs):
+            continue
+        code = (marker_codes.get(marker or "") if roof_plan else
+                attributes.get("gap_code") if marker == "ELEVATION_ROOF_SOURCE_GAP" else None)
+        owner = attributes.get("roof_plane_id")
+        if owner is not None and code is not None:
+            notes.setdefault((owner, code), []).append((entity, attributes))
+
+    failures = []
+    for identity, plane in source.items():
+        expected = ([(code, _ROOF_PLAN_DISCLOSURES[code][1]) for code in plane["gaps"]
+                     if code in _ROOF_PLAN_DISCLOSURES] if roof_plan else
+                    [(code, code.replace("_", " ")) for code in plane["_elevation_gaps"]])
+        for code, text in expected:
+            supplied = notes.get((identity, code), [])
+            if len(supplied) == 1:
+                entity, attrs = supplied[0]
+                layer = document.layers.get(entity.dxf.layer) if entity.dxf.layer in document.layers else None
+                if (entity.dxftype() == "TEXT" and str(entity.dxf.text) == text
+                        and attrs.get("geometry_sha256") == plane["geometry_sha256"]
+                        and not entity.dxf.get("invisible", 0)
+                        and layer is not None and layer.dxf.plot and not layer.is_off() and not layer.is_frozen()
+                        and str(entity.dxf.layer).casefold() not in frozen):
+                    continue
+            failures.append(f"roof_source_gap_disclosure:{identity}:{code}")
+    return failures
 
 
 def _check_roof_drainage_inventory(
@@ -666,6 +770,47 @@ def _check_roof_drainage_inventory(
     return failures, {"scope": PLAN_SCOPE, "layout_sha256": layout.layout_sha256, "counts": counts}
 
 
+def _check_roof_member_inventory(
+    rows: list[Any], layout: RoofStructureLayout, dx: float, dy: float,
+    visible: Callable[[Any], bool], properties: Callable[[Any], dict[str, str]],
+    viewport: Any,
+) -> list[str]:
+    failures: list[str] = []
+    expected = {member.id: (index, member) for index, member in enumerate(layout.members)}
+    for row in rows:
+        attributes = properties(row)
+        identity = attributes.get("roof_member_id", "<missing>")
+        prefix = f"roof_member_axis:{layout.roof_plane_id}:{identity}"
+        source = expected.pop(identity, None)
+        if source is None or row.dxftype() != "LINE" or not visible(row):
+            failures.append(prefix+":inventory_or_visibility")
+            continue
+        index, member = source
+        if (row.dxf.linetype.upper() != "DASHED" or row.dxf.lineweight != 13
+                or attributes.get("geometry_sha256") != layout.roof_geometry_sha256
+                or attributes.get("structure_layout_sha256") != layout.layout_sha256
+                or attributes.get("source_path") != f"{ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]"
+                or attributes.get("source_status") != "explicit_design_input"
+                or attributes.get("width_mm") != f"{member.width_mm:.17g}"
+                or attributes.get("depth_mm") != f"{member.depth_mm:.17g}"):
+            failures.append(prefix+":binding")
+        elif not all(math.isclose(observed, target, abs_tol=1e-6, rel_tol=0.)
+                     for point, axis in ((row.dxf.start, member.start_mm), (row.dxf.end, member.end_mm))
+                     for observed, target in zip(point, (axis[0]+dx, axis[1]+dy, 0.), strict=True)):
+            failures.append(prefix+":geometry")
+        else:
+            width, height = viewport.dxf.width, viewport.dxf.height
+            center = viewport.dxf.center
+            paper = BoundingBox2d(((center.x-width/2, center.y-height/2),
+                                   (center.x+width/2, center.y+height/2)))
+            if (min(width, height, viewport.dxf.view_height) <= 0
+                    or not all(paper.inside(point) for point in viewport.get_transformation_matrix()
+                               .transform_vertices((row.dxf.start, row.dxf.end)))):
+                failures.append(prefix+":outside_viewport")
+    failures.extend(f"roof_member_axis:{layout.roof_plane_id}:{identity}:missing" for identity in expected)
+    return failures
+
+
 def _check_roof_edge_inventory(
     document: Any, entities: list[Any], source: dict[str, dict[str, Any]] | None,
     layout_name: str,
@@ -680,7 +825,8 @@ def _check_roof_edge_inventory(
                  if int(v.dxf.id) > 1 and int(v.dxf.status) > 0]
     if len(viewports) != 1:
         return ["roof_plot_viewport_missing"], evidence
-    frozen_layers = {str(name).casefold() for name in viewports[0].frozen_layers}
+    viewport = viewports[0]
+    frozen_layers = {str(name).casefold() for name in viewport.frozen_layers}
 
     def properties(entity: Any) -> dict[str, str]:
         values = [v.split("=", 1) for v in _xdata_values(entity) if "=" in v]
@@ -703,6 +849,11 @@ def _check_roof_edge_inventory(
         offsets = []
         if len(boundaries) == 1 and boundaries[0].dxftype() == "LWPOLYLINE" and boundaries[0].closed and visible(boundaries[0]):
             boundary = boundaries[0]
+            assessment = solved.get("_frame_report") or {}
+            expected_frame = (assessment["source_sha256"] if
+                              assessment.get("fitted_joints", {}).get("preliminary_source_complete") else None)
+            if properties(boundary).get("assessed_frame_sha256") != expected_frame:
+                failures.append(f"roof_structure_assessment_binding:{identity}")
             actual = list(boundary.get_points("xy"))
             expected = [(p[0], p[1]) for p in solved["boundary_mm"]]
             if len(actual) == len(expected) and properties(boundary).get("geometry_sha256") == solved["geometry_sha256"]:
@@ -744,8 +895,137 @@ def _check_roof_edge_inventory(
                 owned, drainage, (dx, dy), visible, properties)
             failures.extend(drainage_failures)
             evidence["planes"][identity]["drainage"] = drainage_evidence
+        from app.services.calculators.roof_connection_welds import CONNECTION_NOTE_MARKER, connection_note_lines
+
+        expected_connections = connection_note_lines(solved.get("_frame_report"))
+        connection_notes = [e for e in owned if _marker(_xdata_values(e)) == CONNECTION_NOTE_MARKER]
+        if expected_connections:
+            prefix = f"roof_connection_note:{identity}"
+            if len(connection_notes) != 1:
+                failures.append(prefix+":count")
+            else:
+                note = connection_notes[0]
+                attributes = properties(note)
+                if (note.dxftype() != "MTEXT" or not visible(note)
+                        or attributes.get("source_path") != "properties.frame_analysis_report"
+                        or attributes.get("frame_source_sha256") != solved["_frame_report"]["source_sha256"]
+                        or attributes.get("geometry_sha256") != solved["geometry_sha256"]):
+                    failures.append(prefix+":binding_or_visibility")
+                elif tuple(note.plain_text(split=True)) != expected_connections:
+                    failures.append(prefix+":printed_values")
+                else:
+                    width, height = viewport.dxf.width, viewport.dxf.height
+                    extents = bbox.extents([note])
+                    center = viewport.dxf.center
+                    paper_bounds = BoundingBox2d(((center.x-width/2, center.y-height/2),
+                                                  (center.x+width/2, center.y+height/2)))
+                    if (min(width, height, viewport.dxf.view_height) <= 0 or not extents.has_data
+                            or note.dxf.char_height*height/viewport.dxf.view_height < 2.999
+                            or not all(paper_bounds.inside(point) for point in
+                                viewport.get_transformation_matrix().transform_vertices(
+                                    BoundingBox2d((extents.extmin, extents.extmax)).rect_vertices()))):
+                        failures.append(prefix+":paper_bounds_or_text_height")
+        elif connection_notes:
+            failures.append(f"roof_connection_note:{identity}:no_source")
+        hydraulic_notes = [e for e in owned if _marker(_xdata_values(e)) == OUTLET_CAPACITY_MARKER]
+        hydraulics = solved.get("_hydraulics")
+        if isinstance(hydraulics, RoofDrainageHydraulics):
+            if len(hydraulic_notes) != 1:
+                failures.append(f"roof_hydraulic_note:{identity}:count")
+            else:
+                note = hydraulic_notes[0]
+                attributes = properties(note)
+                if (note.dxftype() != "MTEXT" or not visible(note)
+                        or attributes.get("geometry_sha256") != hydraulics.roof_geometry_sha256
+                        or attributes.get("layout_sha256") != hydraulics.layout_sha256
+                        or attributes.get("source_path") != HYDRAULICS_SOURCE_PATH):
+                    failures.append(f"roof_hydraulic_note:{identity}:binding_or_visibility")
+                elif tuple(note.plain_text(split=True)) != outlet_capacity_note_lines(hydraulics):
+                    failures.append(f"roof_hydraulic_note:{identity}:printed_values")
+                else:
+                    width, height = viewport.dxf.width, viewport.dxf.height
+                    view_height = viewport.dxf.view_height
+                    extents = bbox.extents([note])
+                    center = viewport.dxf.center
+                    paper_bounds = BoundingBox2d(((center.x-width/2, center.y-height/2),
+                                                  (center.x+width/2, center.y+height/2)))
+                    if (min(width, height, view_height) <= 0 or not extents.has_data
+                            or note.dxf.char_height * height / view_height < 2.999
+                            or not all(paper_bounds.inside(point) for point in
+                                viewport.get_transformation_matrix().transform_vertices(
+                                    BoundingBox2d((extents.extmin, extents.extmax)).rect_vertices()))):
+                        failures.append(f"roof_hydraulic_note:{identity}:paper_bounds_or_text_height")
+            evidence["planes"][identity]["outlet_checks"] = {
+                item.outlet_id: "sufficient" if item.meets_design_flow else "shortfall"
+                for item in hydraulics.outlets
+            }
+            if hydraulics.conveyance is not None:
+                evidence["planes"][identity]["conveyance_checks"] = {
+                    group: {item.id: "sufficient" if item.meets_design_flow else "shortfall" for item in rows}
+                    for group, rows in (("gutters", hydraulics.conveyance.gutters), ("runs", hydraulics.conveyance.runs))
+                }
+                rated_receivers = {
+                    item.receiver_ref: {
+                        "terminal_run_ids": list(item.terminal_run_ids),
+                        "design_flow_lpm": item.design_flow_lpm,
+                        "capacity_lpm": item.capacity_lpm,
+                        "capacity_ref": item.capacity_ref,
+                        "status": "sufficient" if item.meets_design_flow else "shortfall",
+                    }
+                    for item in hydraulics.conveyance.receivers if item.capacity_lpm is not None
+                }
+                if rated_receivers:
+                    evidence["planes"][identity]["conveyance_checks"]["receivers"] = rated_receivers
+                if hydraulics.conveyance.gutter_grades:
+                    evidence["planes"][identity]["conveyance_checks"]["gutter_grades"] = {
+                        item.gutter_id: {
+                            "outlet_id": item.outlet_id,
+                            "high_z_mm": item.high_z_mm,
+                            "outlet_z_mm": item.outlet_z_mm,
+                            "plan_length_mm": item.plan_length_mm,
+                            "slope": item.slope,
+                            "minimum_slope": item.minimum_slope,
+                            "basis_ref": item.basis_ref,
+                        }
+                        for item in hydraulics.conveyance.gutter_grades
+                    }
+                if hydraulics.conveyance.vertical_drops:
+                    evidence["planes"][identity]["conveyance_checks"]["vertical_drops"] = {
+                        item.outlet_id: {
+                            "run_id": item.run_id, "position_mm": list(item.position_mm),
+                            "top_z_mm": item.top_z_mm, "bottom_z_mm": item.bottom_z_mm,
+                            "basis_ref": item.basis_ref,
+                        }
+                        for item in hydraulics.conveyance.vertical_drops
+                    }
+                if hydraulics.conveyance.run_paths_mm:
+                    evidence["planes"][identity]["conveyance_checks"]["run_paths_mm"] = {
+                        run_id: [list(point) for point in points]
+                        for run_id, points in hydraulics.conveyance.run_paths_mm
+                    }
+                if hydraulics.conveyance.run_slope_checks:
+                    evidence["planes"][identity]["conveyance_checks"]["run_slope_checks"] = {
+                        check.run_id: {
+                            "minimum_slope": check.minimum_slope,
+                            "lowest_segment_slope": check.lowest_segment_slope,
+                            "basis_ref": check.basis_ref,
+                        }
+                        for check in hydraulics.conveyance.run_slope_checks
+                    }
+        elif hydraulic_notes:
+            failures.append(f"roof_hydraulic_note:{identity}:no_source")
+        member_axes = [e for e in owned if _marker(_xdata_values(e)) == ROOF_MEMBER_AXIS]
+        structure = solved.get("_structure_layout")
+        if isinstance(structure, RoofStructureLayout):
+            failures.extend(_check_roof_member_inventory(member_axes, structure, dx, dy, visible, properties, viewport))
+            evidence["planes"][identity]["member_axes"] = {
+                "expected": len(structure.members), "actual": len(member_axes),
+                "layout_sha256": structure.layout_sha256,
+            }
+        elif member_axes:
+            failures.append(f"roof_member_axis:{identity}:no_source")
     foreign = [e.dxf.handle for e in entities
-               if (_marker(_xdata_values(e)) in {*_ROOF_EDGE_FIELDS, "ROOF_PLANE"}
+               if (_marker(_xdata_values(e)) in {*_ROOF_EDGE_FIELDS, "ROOF_PLANE", OUTLET_CAPACITY_MARKER, ROOF_MEMBER_AXIS}
                    or (_marker(_xdata_values(e)) in {"ROOF_GUTTER", "ROOF_DOWNSPOUT", "ROOF_DRAIN_FLOW"}
                        and "layout_sha256" in properties(e)))
                and properties(e).get("roof_plane_id") not in source]

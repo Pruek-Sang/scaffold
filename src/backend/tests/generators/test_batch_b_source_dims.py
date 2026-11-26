@@ -13,10 +13,16 @@ import json
 import zipfile
 
 import asyncio
+from pathlib import Path
 from typing import Any, Callable
 
-from app.services.calculators.roof_geometry import solve_rectangular_roof
+import ezdxf
+import pytest
+
+from app.services.calculators.opening_layout import OpeningAssemblyProfile, OpeningSectionAssemblyProfile
+from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
 from app.services.generators.base import (
+    DXFColumnInput,
     DXFCompositionInput,
     DXFDeviceInput,
     DXFFixtureInput,
@@ -31,6 +37,7 @@ from app.services.generators.floor_plan_pdf_generator import (
 from tests.helpers.declared_trace_sources import (
     declared_placement_hash, declared_room_walls, declared_trace_id, real_trace_export,
 )
+from tests.helpers.report_roof_drainage import declare_batch_b_rated_drainage, explicit_plan_layout
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -251,6 +258,162 @@ def _generate_zip(input_data: GeneratorInput) -> bytes:
     return real_trace_export(input_data)
 
 
+def _make_auxiliary_input() -> GeneratorInput:
+    """Declare coherent facade and roof plan inputs, not roof engineering."""
+    source = _make_input()
+    composition = source.dxf_composition
+    assert composition is not None and composition.roof is not None
+    lower, upper = composition.floors
+    lower.footprint = [(0., 0.), (8500., 0.), (8500., 4000.), (5000., 4000.), (5000., 5000.), (0., 5000.)]
+    lower.slab_thickness_mm = 120.
+    upper.footprint = [(0., 0.), (5000., 0.), (5000., 6000.), (0., 6000.)]
+    upper.slab_thickness_mm = 150.
+    for wall in lower.wall_segments:
+        wall["height_mm"] = 2850.
+    for floor in (lower, upper):
+        for room in floor.rooms:
+            x, y = room["x"] * 1000., room["y"] * 1000.
+            width, length = room["width_m"] * 1000., room["length_m"] * 1000.
+            room["boundary_vertices"] = [(x, y), (x+width, y), (x+width, y+length), (x, y+length)]
+    face = OpeningAssemblyProfile(
+        "DECLARED-UNIT-WINDOW-FACE", "window", 40., 25., 50., 2, True,
+        source_status="explicit_design_input",
+    ).as_dict()
+    depth = OpeningSectionAssemblyProfile(
+        "DECLARED-UNIT-WINDOW-DEPTH", "window", 100., 60., 4., 0.,
+        "explicit_design_input", "declared-batch-b-unit",
+    ).as_dict()
+    upper.openings = [{
+        "id": str(declared_trace_id("batch-b", f"window:{wall['id']}")),
+        "floor_id": str(upper.floor_id), "room_id": wall["room_id"], "host_wall_segment_id": wall["id"],
+        "opening_type": "window", "opening_subtype": "sliding", "source_status": "explicit_design_input",
+        "position_along_wall_mm": 1450., "width_mm": 600., "height_mm": 900., "sill_height_mm": 1050.,
+        "properties": {"assembly_profile": face.copy(), "section_assembly_profile": depth.copy()},
+    } for wall in upper.wall_segments]
+    plane = composition.roof.planes[0]
+    props = plane["properties"]
+    props["edge_trim"] = build_roof_edge_trim(
+        props["solved_geometry"], fascia_drop_mm=220., source_status="explicit_design_input",
+    )
+    props["drainage_layout"] = explicit_plan_layout(plane)
+    source_hash = declared_placement_hash(composition)
+    for device in composition.devices:
+        device.source_ref["source_model_hash"] = source_hash
+    return source
+
+
+def _make_supported_batch_b_input() -> GeneratorInput:
+    """Build the analytical two-storey fixture through the new-run framing proposal."""
+    from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
+
+    source = _make_auxiliary_input()
+    composition = source.dxf_composition
+    assert composition is not None and composition.roof is not None
+    lower, upper = composition.floors
+    plane, = composition.roof.planes
+    columns = []
+    for floor in (lower, upper):
+        height = upper.level_z_mm - lower.level_z_mm if floor is lower else 2700.
+        for index, (x, y) in enumerate(((500., 1500.), (4500., 1500.), (500., 4500.), (4500., 4500.)), 1):
+            identity = declared_trace_id("batch-b", f"support:{floor.floor_number}:{index}")
+            composition.columns.append(DXFColumnInput(
+                identity, floor.floor_id, f"C{index}", x, y, 200., 200., height,
+                "explicit_design_input", {"source_table": "declared_unit_columns", "source_id": str(identity)},
+            ))
+            columns.append({"id": str(identity), "floor_id": str(floor.floor_id), "x_m": x/1000, "y_m": y/1000,
+                            "section_width_m": .2, "section_depth_m": .2, "height_m": height/1000})
+    snapshot = {
+        "project_id": str(source.project_id), "spec_id": str(source.spec_id), "design_run_id": str(source.design_run_id),
+        "floors": [{"id": str(f.floor_id), "level_z_m": f.level_z_mm/1000} for f in (lower, upper)],
+        "ancillary_geometry": {"columns": columns, "roof_planes": [
+            {**plane, "floor_id": str(upper.floor_id), "source": "ai", "status": "preliminary"}]},
+    }
+    # The 4 and 5 mm rows lack a reduced weak-axis moment in the combined-action table.
+    section_ref = ("Steel for Life Blue Book EC3 HFRHS UK v18, 200x100x6.3; "
+                   "https://www.steelforlifebluebook.co.uk/hfrhs/ec3-ukna/section-properties-dimensions-properties")
+    # Blue Book y-y is the major axis; the solver's local depth is +y, so its major inertia is Iz.
+    area_m2 = 35.8e-4
+    torsion_m4 = 1480e-8
+    profile = {"schema": "scaffold.roof_framing_draft_input/1", "profile_id": "BATCH-B-ANALYTICAL",
+               "profile_version": "1", "basis_ref": "Batch B analytical two-storey frame",
+               "bearing_geometry": "horizontal_eave_bottom_overlap",
+               "station_layout": "subdivide_between_anchors",
+               "max_frame_spacing_mm": 3000., "max_purlin_spacing_mm": 1800., "roof_clearance_mm": 50.,
+               "seed_section": {"kind": "rectangular_hollow_catalog", "width_mm": 100., "depth_mm": 200.,
+                                "material": "S355", "basis_ref": section_ref,
+                                "profile_id": "HFRHS-200x100x6.3", "area_m2": area_m2,
+                                "iy_m4": 613e-8, "iz_m4": 1830e-8, "j_m4": torsion_m4}}
+    profile["gravity_analysis"] = {
+        "basis_ref": "Analytical Batch B gravity case", "material_basis_ref": "SCI P362 4.1.2.6; HFRHS v18 mass 28.1 kg/m",
+        "restraint_basis_ref": "Fixed analytical supports", "section_basis_ref": section_ref,
+        "elastic_modulus_mpa": 210000., "poisson_ratio": .3, "unit_weight_kn_m3": 28.1 * 9.80665 / 1000 / area_m2,
+        "torsion_m4": torsion_m4, "projected_dead_kn_m2": .5, "projected_live_kn_m2": 1.,
+        "rhs_shear_basis": {
+            "profile_id": "HFRHS-200x100x6.3", "material": "S355", "yield_mpa": 355., "gamma_m0": 1.,
+            "wt_cm3": 208., "basis_ref": section_ref + "; Blue Book bending tables 8.2.2 UK NA",
+        },
+        "rhs_member_stability_basis": {
+            "profile_id": "HFRHS-200x100x6.3", "material": "S355",
+            "basis_ref": "SCI P362 App D Class 1/2 RHS factor upper bounds with AD552 errata; Blue Book S355 UK v18",
+            "restraint_basis_ref": "Analytical 12 m effective and lateral lengths; all source members shorter",
+            "section_class": 2, "non_torsional_rhs": True, "cm_y": 1., "cm_z": 1.,
+            "lateral_unrestrained_length_m": 12., "lateral_table_length_m": 12.,
+            "local_y_buckling_moment_knm": 49.7, "local_z_buckling_moment_knm": 77.7,
+        },
+        "section_bending_rating": {
+            "profile_id": "HFRHS-200x100x6.3", "material": "S355",
+            "basis_ref": "Steel for Life HFRHS S355 UK v18 https://www.steelforlifebluebook.co.uk/hfrhs/ec3-ukna/bending-s355",
+            "local_y_knm": 49.7, "local_z_knm": 80.9,
+            "linear_interaction_basis_ref": "EC3 6.2.1(7), Eq 6.2; conditional cross-section screen excluding shear/torsion",
+            "reduced_moment_row": {
+                "basis_ref": "Steel for Life HFRHS S355 UK v18 https://www.steelforlifebluebook.co.uk/hfrhs/ec3-ukna/axial-force-bending-s355",
+                "plastic_axial_resistance_kn": 1270., "axial_ratio_limit": .1,
+                "local_y_knm": 49.7, "local_z_knm": 80.9,
+            },
+        },
+        "axial_compression_rating": {
+            "profile_id": "HFRHS-200x100x6.3", "material": "S355",
+            "basis_ref": "Steel for Life HFRHS S355 UK v18 https://www.steelforlifebluebook.co.uk/hfrhs/ec3-ukna/compression-s355",
+            "restraint_basis_ref": "Analytical fixture assumes 12 m effective length about both axes",
+            "axes": {"local_y": {"buckling_length_m": 12., "table_length_m": 12., "resistance_kn": 83.6},
+                     "local_z": {"buckling_length_m": 12., "table_length_m": 12., "resistance_kn": 238.}},
+            "torsional_resistance_kn": 1270.,
+        },
+        "restraints": dict.fromkeys(("DX", "DY", "DZ", "RX", "RY", "RZ"), True),
+        "additional_vertical_pressures": {
+            "UPLIFT": {"upward_kn_m2": 1., "basis_ref": "Analytical uniform upward pressure case"},
+            "EQUIPMENT": {"upward_kn_m2": -.25, "basis_ref": "Analytical uniformly distributed equipment"},
+        },
+        "combinations": {
+            "G": {"SELF_WEIGHT": 1., "COVERING_DEAD": 1., "ROOF_LIVE": 1., "EQUIPMENT": 1.},
+            "UP": {"SELF_WEIGHT": 1., "UPLIFT": 1.},
+        },
+        "vertical_contact_ratings_by_column": {
+            c["id"]: {"compression_kn": 100., "uplift_kn": 50., "basis_ref": "Analytical seat " + c["id"]}
+            for c in columns if c["floor_id"] == str(upper.floor_id)
+        },
+    }
+    # Synthetic body-envelope source only. These cut lengths do not assert
+    # connector geometry, rated seating, restraint or connection capacity.
+    fit_path = Path(__file__).resolve().parents[1] / "fixtures" / "phase28i_batch_b_square_cut_screen.json"
+    fit_source = json.loads(fit_path.read_text(encoding="utf-8"))
+    assert fit_source["roof_plane_id"] == plane["id"]
+    from app.services.calculators.roof_section_fit import FITTED_FACE_SCHEMA
+
+    profile["gravity_analysis"]["section_fit_by_roof"] = {
+        plane["id"]: {**fit_source["body_envelope_source"], "schema": FITTED_FACE_SCHEMA},
+    }
+    frozen = propose_roof_framing(snapshot, profile)
+    assert read_roof_framing_basis(frozen) is not None
+    framed, = frozen["ancillary_geometry"]["roof_planes"]
+    plane["properties"] = framed["properties"]
+    declare_batch_b_rated_drainage(plane)
+    model_hash = declared_placement_hash(composition)
+    for device in composition.devices:
+        device.source_ref["source_model_hash"] = model_hash
+    return source
+
+
 def _load_manifest(zip_bytes: bytes) -> dict:
     """Extract and parse manifest.json from ZIP."""
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
@@ -290,6 +453,23 @@ def _mutate_first_floor_dxf(
 
 
 # ── Positive tests ─────────────────────────────────────────────────────────────
+
+
+def _auxiliary_failure_summary(result: dict[str, Any]) -> dict[str, Any]:
+    for check in result.get("checks", []):
+        if check["check"] == "drawing_sheet_scorecard_local_contract":
+            return {
+                sheet["layout_name"]: {
+                    "hard_failures": sheet["hard_failures"],
+                    "missing_sources": next((
+                        criterion["evidence"]["missing_data_markers"]
+                        for criterion in sheet["failed_criteria"]
+                        if criterion["name"] == "no_unresolved_source_markers"
+                    ), []),
+                }
+                for sheet in check["failed_sheet_details"]
+            }
+    return {}
 
 
 class TestBatchBPositive:
@@ -376,9 +556,51 @@ class TestBatchBPositive:
             )
             assert "architecture" in ssd, "Must include architecture discipline"
 
+    def test_supported_batch_b_uses_physical_eave_seats(self) -> None:
+        """The positive fixture must bind all four bearings to actual horizontal members."""
+        from app.services.generators.roof_bearing_model import HORIZONTAL_SEAT_SCHEMA
+
+        input_data = _make_supported_batch_b_input()
+        composition = input_data.dxf_composition
+        assert composition is not None and composition.roof is not None
+        plane, = composition.roof.planes
+        props = plane["properties"]
+        bearings = props["structure_bearings"]
+        assert bearings["schema"] == HORIZONTAL_SEAT_SCHEMA
+        members = {row["id"]: row for row in props["structure_layout"]["members"]}
+        columns = {str(row.id) for row in composition.columns
+                   if str(row.floor_id) == str(composition.floors[-1].floor_id)}
+        assert len(columns) == 4
+        assert {row["column_id"] for row in bearings["bearings"]} == columns
+        assert len(bearings["bearings"]) == len(columns)
+        for row in bearings["bearings"]:
+            assert members[row["member_id"]]["role"] == "eave_beam"
+            assert row["seat_footprint"]["gross_overlap_mm2"] == pytest.approx(20_000.0)
+
+        from app.services.calculators.roof_section_fit import SCHEMA, section_fit_report
+        from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+        layout = validate_roof_structure_layout(plane)
+        assert layout is not None
+        endpoints = {member.id: {member.start_mm, member.end_mm} for member in layout.members}
+        fit = section_fit_report(layout.members, {
+            "schema": SCHEMA, "basis_ref": "Batch B uncut analytical envelope regression",
+            "cuts": {member_id: {"start_mm": 0.0, "end_mm": 0.0} for member_id in endpoints},
+        })
+        declared_fit = section_fit_report(layout.members, props["frame_analysis"]["section_fit"])
+        assert declared_fit["passes"] and not declared_fit["overlap_pairs"]
+        assert any(value for cuts in props["frame_analysis"]["section_fit"]["cuts"].values()
+                   for value in cuts.values()), "must exercise nontrivial cuts"
+        assert len(endpoints) == 77
+        assert fit["overlap_pairs"]
+        assert not fit["passes"]  # This does not establish assembly or connection fit.
+        for pair in fit["overlap_pairs"]:
+            left, right = pair["member_ids"]
+            assert endpoints[left] & endpoints[right], pair
+
     def test_cad_quality_oracle_passes(self) -> None:
         """CAD quality oracle must return PASS for valid output."""
-        input_data = _make_input()
+        input_data = _make_supported_batch_b_input()
         zip_bytes = _generate_zip(input_data)
         pdf = asyncio.run(FloorPlanPDFGenerator().generate(input_data))
         result = verify_dxf_zip_quality(
@@ -386,15 +608,96 @@ class TestBatchBPositive:
             floor_plan_pdf_bytes=pdf.content,
         )
         assert result["verdict"] == "PASS", (
-            f"Oracle FAIL: {result['errors']}"
+            f"Oracle FAIL: {result['errors']}; {_auxiliary_failure_summary(result)}"
         )
 
     def test_cad_quality_oracle_requires_paired_pdf(self) -> None:
         """A locally valid DXF stays NEEDS_EVIDENCE without its paired PDF."""
-        zip_bytes = _generate_zip(_make_input())
+        input_data = _make_supported_batch_b_input()
+        zip_bytes = _generate_zip(input_data)
         result = verify_dxf_zip_quality(zip_bytes)
-        assert result["local_verdict"] == "PASS"
+        assert result["local_verdict"] == "PASS", _auxiliary_failure_summary(result)
         assert result["verdict"] == "NEEDS_EVIDENCE"
+
+    def test_elevation_source_components_project_at_declared_dimensions(self) -> None:
+        from tests.helpers.report_rcp_cad import data, markers
+
+        source = _make_auxiliary_input()
+        package = _generate_zip(source)
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            scorecards = json.loads(archive.read(manifest["sheet_scorecards"]["proof"]))["scorecards"]
+            roof_card, = [row for row in scorecards if row["layout_name"] == "ROOF-PLAN"]
+            document = ezdxf.read(io.StringIO(archive.read("dxf/floor-1.dxf").decode("utf-8-sig")))
+            roof_member, = [row["dxf_file"] for row in manifest["floors"] if any(
+                sheet["layout_name"] == "ROOF-PLAN" for sheet in row["auxiliary_sheets"])]
+            roof_document = ezdxf.read(io.StringIO(archive.read(roof_member).decode("utf-8-sig")))
+        drainage, = [criterion for criterion in roof_card["criteria"] if criterion["name"] == "drainage_system"]
+        assert drainage["pass"], drainage
+        all_markers = {marker for row in roof_document.modelspace()
+                       if data(row).get("sheet_layout") == "ROOF-PLAN" for marker in markers(row)}
+        assert {"ROOF_GUTTER", "ROOF_DOWNSPOUT", "ROOF_DRAIN_FLOW",
+                "ROOF_STRUCTURE_NEEDS_DATA", "ROOF_DRAINAGE_NEEDS_DATA"} <= all_markers
+        assert roof_card["semantic_presence_verdict"] == "FAIL", "Plan geometry is not hydraulic/structural evidence"
+        verdict = verify_dxf_zip_quality(package)
+        assert verdict["local_verdict"] == "FAIL"
+        failures = _auxiliary_failure_summary(verdict)
+        assert set(failures["ROOF-PLAN"]["missing_sources"]) == {
+            "ROOF_DRAINAGE_NEEDS_DATA", "ROOF_STRUCTURE_NEEDS_DATA",
+        }
+        for direction in ("SOUTH", "NORTH", "WEST", "EAST"):
+            assert failures[f"ELEV-{direction}"]["missing_sources"] == ["ELEVATION_ROOF_SOURCE_GAP"]
+            drawing = [row for row in document.modelspace() if data(row).get("sheet_layout") == f"ELEV-{direction}"]
+            slabs = {data(row)["floor_number"]: row for row in drawing if "ELEVATION_SLAB" in markers(row)}
+            assert set(slabs) == {"1", "2"}, f"{direction}: missing explicit floor slab ink"
+            ffl = {data(row)["floor_id"]: row.dxf.start.y for row in drawing if "ELEVATION_LEVEL" in markers(row)}
+            for number, thickness, width in (("1", 120., 8500.), ("2", 150., 5000.)):
+                row = slabs[number]
+                assert row.dxftype() == "LWPOLYLINE" and row.closed
+                points = list(row.get_points("xy"))
+                xs, ys = zip(*points, strict=True)
+                top = ffl[data(row)["floor_id"]]
+                assert max(ys) == pytest.approx(top)
+                assert min(ys) == pytest.approx(top-thickness)
+                expected_span = width if direction in {"SOUTH", "NORTH"} else (5000. if number == "1" else 6000.)
+                assert max(xs)-min(xs) == pytest.approx(expected_span)
+            assert not any("ELEVATION_STOREY_GAP" in markers(row) for row in drawing)
+            fascia = [row for row in drawing if "ELEVATION_FASCIA" in markers(row)]
+            assert fascia, f"{direction}: no supplied fascia ink"
+            for row in fascia:
+                assert row.dxftype() == "LWPOLYLINE" and row.closed
+                a, b, c, d = list(row.get_points("xy"))
+                assert (a[1]-d[1], b[1]-c[1]) == pytest.approx((220., 220.))
+            openings = [row for row in drawing if "ELEVATION_OPENING" in markers(row)]
+            assert len(openings) == 1, f"{direction}: expected exactly one supplied opening"
+            for opening in openings:
+                assert opening.dxftype() == "LWPOLYLINE" and opening.closed
+                xs, ys = zip(*opening.get_points("xy"), strict=True)
+                assert (max(xs)-min(xs), max(ys)-min(ys)) == pytest.approx((600., 900.))
+                assert min(ys) == pytest.approx(ffl[data(opening)["floor_id"]]+1050.)
+            assert any("ELEVATION_FRAME_INNER" in markers(row) for row in drawing)
+            # Separate the resolved facade components from unresolved engineering.
+            assert any("ELEVATION_ROOF_SOURCE_GAP" in markers(row) for row in drawing)
+            assert not any({"ELEVATION_FASCIA_GAP", "ELEVATION_DETAIL_GAP"} & markers(row) for row in drawing)
+
+    def test_declared_architecture_elevation_pdf_pairs_with_cad(self, tmp_path: Path) -> None:
+        from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
+        from app.services.generators.elevation_generator import ElevationGenerator
+
+        source = _make_auxiliary_input()
+        composition = source.dxf_composition
+        assert composition is not None
+        # Architecture-only pairing on identical facade inputs. The complete
+        # multidisciplinary fixture still has separate, strict quality gates.
+        composition.devices = []
+        composition.fixtures = []
+        package = _generate_zip(source)
+        pdf = asyncio.run(ElevationGenerator().generate(source))
+        parity = verify_elevation_pdf_against_cad(pdf.content, package)
+        (tmp_path / "batch-b-elevation-parity.json").write_text(json.dumps(parity, indent=2), encoding="utf-8")
+        assert parity["verdict"] == "PASS", parity["errors"]
+        (tmp_path / "batch-b-architecture.zip").write_bytes(package)
+        (tmp_path / "batch-b-elevation.pdf").write_bytes(pdf.content)
 
 
 # ── Negative tests ─────────────────────────────────────────────────────────────
@@ -402,6 +705,44 @@ class TestBatchBPositive:
 
 class TestBatchBNegative:
     """Negative tests — prove parser catches contract violations."""
+
+    @pytest.mark.parametrize(("missing", "marker", "faces"), [
+        ("slab", "ELEVATION_STOREY_GAP", {"SOUTH", "NORTH", "WEST", "EAST"}),
+        ("fascia", "ELEVATION_FASCIA_GAP", {"SOUTH", "NORTH", "WEST", "EAST"}),
+        ("frame", "ELEVATION_DETAIL_GAP", {"SOUTH", "NORTH", "WEST", "EAST"}),
+        ("junction", "ELEVATION_STOREY_GAP", {"SOUTH", "WEST"}),
+    ])
+    def test_elevation_keeps_unresolved_component_visible(self, missing: str, marker: str, faces: set[str]) -> None:
+        from app.services.generators.dxf_section_elevation_views import draw_elevation_views
+        from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+        from tests.helpers.report_rcp_cad import data, markers
+
+        source = _make_auxiliary_input()
+        composition = source.dxf_composition
+        assert composition is not None and composition.roof is not None
+        upper = composition.floors[1]
+        if missing == "slab":
+            upper.slab_thickness_mm = None
+        elif missing == "fascia":
+            del composition.roof.planes[0]["properties"]["edge_trim"]
+        elif missing == "frame":
+            for opening in upper.openings:
+                del opening["properties"]["assembly_profile"]
+        else:
+            # Incorrect lower wall / upper slab underside junction.
+            upper.slab_thickness_mm = 100.
+        doc = ezdxf.new()
+        doc.appids.new(APPID_SCAFFOLD)
+        draw_elevation_views(doc.modelspace(), composition.floors, composition.roof,
+                             offset_x=0., offset_y=0., audit_tag="batch-b-missing-source")
+        notices = [row for row in doc.modelspace() if marker in markers(row)]
+        emitted = {data(row)["direction"] for row in notices}
+        assert faces <= emitted
+        assert all(row.dxftype() == "TEXT" and row.dxf.text.strip() and row.dxf.height > 0 for row in notices)
+        if missing in {"slab", "junction"}:
+            expected_gap = ("FLOOR_SLAB_SOURCE_MISSING:L2" if missing == "slab"
+                            else "STOREY_JUNCTION_UNRESOLVED:L1-L2")
+            assert all(data(row)["gap_code"] == expected_gap for row in notices)
 
     def test_oracle_rejects_missing_roof_profile_source(self) -> None:
         source = _make_input()

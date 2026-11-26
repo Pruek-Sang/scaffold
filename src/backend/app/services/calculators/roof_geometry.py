@@ -9,11 +9,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
+
+from shapely import get_parts, line_merge, union_all
+from shapely.errors import GEOSException
+from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon, box
+from shapely.geometry.base import BaseGeometry
+from shapely.geometry.polygon import orient
 
 
 SOLVER_ID = "SCAFFOLD-RECTANGULAR-ROOF/1"
+DECLARED_MONO_SOLVER_ID = "SCAFFOLD-DECLARED-MONO-ROOF/1"
+DECLARED_GABLE_SOLVER_ID = "SCAFFOLD-DECLARED-GABLE-ROOF/1"
 FORMULA_ID = "ROOF-PLANAR-FACE-CROSS-PRODUCT/1"
 EDGE_TRIM_PROFILE_ID = "SCAFFOLD-PRELIMINARY-VERTICAL-FASCIA/1"
 EDGE_TRIM_DEFAULT_DROP_MM = 200.0
@@ -276,6 +284,153 @@ def solve_rectangular_roof(
     return result
 
 
+def _declared_outline(footprint_mm: Sequence[tuple[float,float]], overhang: float) -> tuple[
+    list[tuple[float,float]], Polygon,
+]:
+    if (not isinstance(footprint_mm, (list, tuple)) or len(footprint_mm) < 3
+            or any(not isinstance(point, (list, tuple)) or len(point) != 2 for point in footprint_mm)):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: invalid declared roof outline")
+    points = [(_finite(x,"footprint.x"),_finite(y,"footprint.y")) for x,y in footprint_mm]
+    plan = Polygon(points)
+    if not plan.is_valid or len(set(points)) != len(points) or plan.area <= 0.:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: declared roof outline must be a simple ring")
+    try:
+        cover = plan.buffer(overhang, join_style=2) if overhang else plan
+    except GEOSException as exc:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: roof overhang cannot be offset") from exc
+    if not isinstance(cover, Polygon) or not cover.is_valid or not cover.area or cover.interiors:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported offset roof topology")
+    return points, cover
+
+
+def _declared_ring(cover: Polygon) -> list[tuple[float,float]]:
+    ring = list(orient(cover, sign=1.).exterior.coords)[:-1]
+    first = min(range(len(ring)), key=ring.__getitem__)
+    return ring[first:]+ring[:first]
+
+
+def _declared_result(
+    *, solver_id: str, family: str, inputs: dict[str, Any], boundary: list[Point3],
+    faces: list[dict[str, Any]], ridges: list[list[Point3]], dimensions: list[float],
+) -> dict[str, Any]:
+    eave = inputs["eave_elevation_mm"]
+    edges = [[list(a),list(b)] for a,b in zip(boundary,boundary[1:]+boundary[:1],strict=True)]
+    eaves = [edge for edge in edges if all(point[2] == eave for point in edge)]
+    result = {
+        "schema_version": 1, "solver_id": solver_id, "source_status": "derived_preliminary",
+        "roof_family": family, "units": {"coordinates":"mm","area":"m2","angle":"deg"},
+        "angle_convention": "CCW_FROM_POSITIVE_X",
+        "inputs": inputs, "faces": faces, "boundary_mm": [list(point) for point in boundary],
+        "ridges": [[list(p) for p in edge] for edge in ridges], "hips": [], "eaves": eaves,
+        "verges": [edge for edge in edges if edge not in eaves],
+        "eave_elevation_mm":eave, "ridge_elevation_mm":max(p[2] for face in faces for p in face["vertices_mm"]),
+        "plan_area_m2": math.fsum(face["plan_area_m2"] for face in faces), "plan_dimensions_mm": dimensions,
+        "surface_area_m2":math.fsum(face["surface_area_m2"] for face in faces),
+        "calculation_evidence":{"formula_id":FORMULA_ID,"formula_version":1,"input_units":["mm","deg"],
+                                "output_units":["mm","m2"],"rounding_profile":"UNROUNDED_MODEL_DISPLAY_ONLY",
+                                "authority_status":"ANALYTIC_GEOMETRY_NOT_STRUCTURAL_APPROVAL","authority_clause":None},
+        "gaps":["ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT","ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"],
+    }
+    result["geometry_sha256"] = hashlib.sha256(json.dumps(
+        result,sort_keys=True,separators=(",",":"),allow_nan=False).encode("ascii")).hexdigest()
+    return result
+
+
+def _declared_pitch_inputs(
+    footprint_mm: Sequence[tuple[float,float]], slope_deg: float, eave_elevation_mm: float,
+    overhang_mm: float, slope_direction_deg: float,
+) -> tuple[dict[str, Any], Polygon]:
+    pitch = _finite(slope_deg,"slope_deg")
+    eave = _finite(eave_elevation_mm,"eave_elevation_mm")
+    overhang = _finite(overhang_mm,"overhang_mm")
+    direction = _finite(slope_direction_deg,"slope_direction_deg") % 360.
+    if not 0. < pitch < 90. or overhang < 0. or direction not in (0.,90.,180.,270.):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported pitch, overhang or direction")
+    points,cover = _declared_outline(footprint_mm,overhang)
+    return {"footprint_mm":[list(p) for p in points],"slope_deg":pitch,"eave_elevation_mm":eave,
+            "overhang_mm":overhang,"slope_direction_deg":direction},cover
+
+
+def solve_declared_mono_roof(
+    *, footprint_mm: Sequence[tuple[float,float]], roof_type: str,
+    slope_deg: float, eave_elevation_mm: float, overhang_mm: float, slope_direction_deg: float = 90.,
+) -> dict[str, Any]:
+    """Resolve a mono-pitch plane on an explicitly declared simple polygon."""
+    if roof_type not in {"mono_pitch","mono_pitch_roof"}:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: expected a declared mono-pitch cover")
+    inputs,cover = _declared_pitch_inputs(footprint_mm,slope_deg,eave_elevation_mm,overhang_mm,slope_direction_deg)
+    x0,y0,x1,y1 = cover.bounds
+    eave = inputs["eave_elevation_mm"]
+    direction = inputs["slope_direction_deg"]
+    pitch = math.tan(math.radians(inputs["slope_deg"]))
+    boundary = [(x,y,eave+{0.:x1-x,90.:y1-y,180.:x-x0,270.:y-y0}[direction]*pitch)
+                for x,y in _declared_ring(cover)]
+    return _declared_result(solver_id=DECLARED_MONO_SOLVER_ID,family="mono_pitch",inputs=inputs,
+        boundary=boundary,faces=[_face("F1",boundary)],ridges=[],dimensions=[x1-x0,y1-y0])
+
+
+def solve_declared_gable_roof(
+    *, footprint_mm: Sequence[tuple[float,float]], roof_type: str,
+    slope_deg: float, eave_elevation_mm: float, overhang_mm: float, slope_direction_deg: float = 90.,
+) -> dict[str, Any]:
+    """Clip the two source-pitch planes to a declared roof outline."""
+    if roof_type not in {"gable","gable_roof"}:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: expected a declared gable cover")
+    inputs,cover = _declared_pitch_inputs(footprint_mm,slope_deg,eave_elevation_mm,overhang_mm,slope_direction_deg)
+    points = inputs["footprint_mm"]
+    footprint = Polygon(points)
+    if len(points) == 4 and footprint.equals(box(*footprint.bounds)):
+        return solve_rectangular_roof(roof_type=roof_type,**inputs)
+    x0,y0,x1,y1 = cover.bounds
+    width,depth = x1-x0,y1-y0
+    across = 0 if width < depth else 1
+    low,high = ((x0,x1) if across == 0 else (y0,y1))
+    middle = (low+high)/2.
+    pitch = math.tan(math.radians(inputs["slope_deg"]))
+    eave = inputs["eave_elevation_mm"]
+
+    def lift(p: tuple[float,float]) -> Point3:
+        return p[0],p[1],eave+min(p[across]-low,high-p[across])*pitch
+
+    def polygons(region: BaseGeometry) -> Iterable[Polygon]:
+        if isinstance(region,Polygon) and not region.is_empty:
+            yield region
+        elif isinstance(region,(GeometryCollection,MultiPolygon)):
+            for part in region.geoms:
+                yield from polygons(part)
+
+    parts = (box(x0,y0,middle,y1),box(middle,y0,x1,y1)) if across == 0 else (
+             box(x0,y0,x1,middle),box(x0,middle,x1,y1))
+    sides = [list(polygons(cover.intersection(part))) for part in parts]
+    if (not all(sides) or any(poly.interiors for side in sides for poly in side)
+            or not math.isclose(math.fsum(p.area for side in sides for p in side),
+                                cover.area,rel_tol=1e-12,abs_tol=1e-6)):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported gable plane topology")
+    rings = sorted(_declared_ring(p) for side in sides for p in side)
+    faces = [_face(f"F{index}",[lift(p) for p in ring]) for index,ring in enumerate(rings,1)]
+    shared = line_merge(union_all(sides[0]).boundary.intersection(union_all(sides[1]).boundary))
+    ridges = sorted([lift(min(segment.coords)),lift(max(segment.coords))]
+                    for segment in get_parts(shared) if isinstance(segment,LineString) and segment.length > 1e-7)
+    if not ridges:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: gable roof planes have no shared ridge")
+    ring = _declared_ring(cover)
+    boundary = []
+    for a,b in zip(ring,ring[1:]+ring[:1],strict=True):
+        boundary.append(lift(a))
+        if min(a[across],b[across]) < middle < max(a[across],b[across]):
+            fraction = (middle-a[across])/(b[across]-a[across])
+            other = a[1-across]+fraction*(b[1-across]-a[1-across])
+            boundary.append(lift((middle,other) if across == 0 else (other,middle)))
+    return _declared_result(solver_id=DECLARED_GABLE_SOLVER_ID,family="gable",inputs=inputs,
+        boundary=boundary,faces=faces,ridges=ridges,dimensions=[width,depth])
+
+
+DECLARED_ROOF_SOLVERS: dict[str, Callable[..., dict[str, Any]]] = {
+    DECLARED_MONO_SOLVER_ID: solve_declared_mono_roof,
+    DECLARED_GABLE_SOLVER_ID: solve_declared_gable_roof,
+}
+
+
 def build_roof_edge_trim(
     solved: dict[str, Any], *, fascia_drop_mm: float, source_status: str,
 ) -> dict[str, Any]:
@@ -292,7 +447,8 @@ def build_roof_edge_trim(
     ):
         raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: invalid edge trim source status")
     try:
-        expected_roof = solve_rectangular_roof(
+        solver = DECLARED_ROOF_SOLVERS.get(solved.get("solver_id",""),solve_rectangular_roof)
+        expected_roof = solver(
             roof_type=solved["roof_family"], **solved["inputs"],
         )
     except (KeyError, TypeError) as exc:
@@ -310,7 +466,8 @@ def build_roof_edge_trim(
             if horizontal <= 0:
                 raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: degenerate edge trim")
             nx, ny = -dy / horizontal, dx / horizontal
-            if nx * ((a[0] + b[0]) / 2 - centre[0]) + ny * ((a[1] + b[1]) / 2 - centre[1]) < 0:
+            if (solved["solver_id"] in DECLARED_ROOF_SOLVERS
+                    or nx * ((a[0] + b[0]) / 2 - centre[0]) + ny * ((a[1] + b[1]) / 2 - centre[1]) < 0):
                 nx, ny = -nx, -ny
             faces.append({
                 "id": f"{kind.upper()}-{index}", "edge_kind": kind,

@@ -51,6 +51,7 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
                              sizes: Sequence[tuple[int, int | cp_model.IntVar]],
                              bounds: tuple[int, int], floor_number: int, *,
                              source_entry_rooms: frozenset = frozenset(),
+                             source_fixed_room_ids: frozenset = frozenset(),
                              minimum_sizes: Sequence[tuple[int, int]] | None = None) -> None:
     from app.services.calculators.opening_layout import (
         ENTRY_ROOM_TYPES, MIN_DOOR_CLEAR_WIDTH_M, OPENING_EDGE_CLEARANCE_M,
@@ -59,6 +60,10 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
 
     if not rooms:
         return
+    if floor_number == 1:
+        for index, room in enumerate(rooms):
+            if room.room_type.lower() in {"parking", "garage"} and room.room_id not in source_fixed_room_ids:
+                model.add(ys[index] == 0)
     lower_sizes = minimum_sizes if minimum_sizes is not None else sizes
     private = {i for i, room in enumerate(rooms) if room.room_type.lower() in PRIVATE_TRANSIT_TYPES}
     public = [i for i in range(len(rooms)) if i not in private]
@@ -192,7 +197,8 @@ def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[Layout
         constrain_protected_layout(model, rooms, xs, ys, sizes, protected_layout)
     if public_access_floor is not None:
         _constrain_public_access(model, rooms, xs, ys, sizes, (width, depth), public_access_floor,
-            source_entry_rooms=protected_layout.exterior_entry_rooms if protected_layout is not None else frozenset())
+            source_entry_rooms=protected_layout.exterior_entry_rooms if protected_layout is not None else frozenset(),
+            source_fixed_room_ids=frozenset(protected_layout.fixed_rooms) if protected_layout is not None else frozenset())
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0

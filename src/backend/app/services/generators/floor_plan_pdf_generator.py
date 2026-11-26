@@ -11,6 +11,7 @@ from typing import Any
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
+from reportlab.pdfgen.pathobject import PDFPathObject
 
 from app.services.calculators.layout_engine import generate_layout
 from app.services.generators.architectural_plan_geometry import (
@@ -21,6 +22,7 @@ from app.services.generators.architectural_plan_geometry import (
     wall_key,
 )
 from app.services.generators.base import (
+    DXFSiteBoundaryInput,
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
@@ -35,7 +37,6 @@ from app.services.generators.drawing_conventions import (
     A3_LANDSCAPE_MM,
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
-    SCALE_BAR_LENGTH_MM,
     SCALE_BAR_MODEL_LENGTH_M,
     SCALE_BAR_SEGMENTS,
     SHEET_MARGIN_MM,
@@ -48,7 +49,6 @@ from app.services.generators.drawing_conventions import (
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
-    north_arrow_rotation_deg,
     safe_float,
     safe_int,
     select_floor_plan_drawing_scale,
@@ -343,7 +343,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFont(_pdf_font_name(), 14)
         c.setFillColorRGB(0.2, 0.2, 0.2)
         c.drawCentredString(page_size[0] / 2.0, page_size[1] / 2.0, "No floor plan data available")
-        self._draw_north_arrow(c, page_size[0] - 55 * mm, page_size[1] - 45 * mm, orientation)
+        self._draw_north_arrow(c, page_size[0] - 55 * mm, page_size[1] - 45 * mm, orientation,
+                               site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
         self._draw_title_block(c, page_size, input_data, audit_tag, "NO FLOOR", 1, 1)
         self._draw_scale_bar(c, page_size)
 
@@ -438,7 +439,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             total_h_mm,
         )
 
-        self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation)
+        self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation,
+                               site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
         self._draw_title_block(
             c,
             page_size,
@@ -735,8 +737,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
         c.restoreState()
 
-    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str) -> None:
-        rotation = north_arrow_rotation_deg(orientation)
+    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str,
+                          *, site_boundary: DXFSiteBoundaryInput | None = None) -> None:
+        from app.services.generators.drawing_orientation import resolve_drawing_orientation
+        rotation = resolve_drawing_orientation(orientation, site_boundary).north_arrow_deg
         angle = math.radians(rotation)
         size = 20.0 * mm
         tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
@@ -753,7 +757,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             )
             c.line(tip[0], tip[1], head[0], head[1])
         c.setFont(_pdf_font_name(bold=True), 8)
-        c.drawCentredString(x, y + 15.0 * mm, "N")
+        c.drawCentredString(x + math.cos(angle) * (size + 5.0 * mm),
+                            y + math.sin(angle) * (size + 5.0 * mm) - 1.5 * mm, "N")
 
     def _draw_title_block(
         self,
@@ -828,7 +833,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
-        bar_w = SCALE_BAR_LENGTH_MM * mm
+        if type(drawing_scale) is not int or drawing_scale <= 0:
+            raise ValueError("Scale bar requires a positive integer drawing scale")
+        bar_w = SCALE_BAR_MODEL_LENGTH_M * 1000.0 / drawing_scale * mm
         bar_h = 5.0 * mm
         x = page_w - (SHEET_MARGIN_MM + TITLE_BLOCK_WIDTH_MM) * mm
         y = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 8.0) * mm
@@ -841,7 +848,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
             else:
                 c.setFillColorRGB(1.0, 1.0, 1.0)
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
-            c.rect(x + index * segment_w, y, segment_w, bar_h, fill=1, stroke=1)
+            # Match source-path precision instead of six-significant-digit
+            # rectangle coordinates at the small end of supported scales.
+            path = PDFPathObject(code=[f"n {x + index * segment_w:.10f} {y:.10f} {segment_w:.10f} {bar_h:.10f} re"])
+            c.drawPath(path, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(_pdf_font_name(), SCALE_BAR_FONT_SIZE_PT)
         c.drawString(

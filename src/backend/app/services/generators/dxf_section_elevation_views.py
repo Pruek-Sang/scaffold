@@ -13,20 +13,26 @@ from collections.abc import Iterable
 from typing import Any
 
 from ezdxf import bbox
+from ezdxf.entities import DXFGraphic
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
 from ezdxf.math import Matrix44, Vec2
+from shapely import get_parts, line_merge
 from shapely.affinity import translate
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
+from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 from app.services.generators.base import (
     DXFFloorInput,
     DXFFootingInput,
     DXFRoofInput,
     DXFSectionLineInput,
+    DXFSiteBoundaryInput,
 )
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
+from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     xdata_strings,
@@ -54,6 +60,18 @@ from app.services.generators.roof_material_presentation import (
     RECIPE_VERSION as ROOF_RECIPE_VERSION, make_roof_covering_hatch, roof_elevation_projection,
     transform_roof_covering_hatch, roof_covering_recipe,
     roof_edge_trim_projection,
+)
+from app.services.generators.roof_structure_model import (
+    ELEVATION_AXIS_LEGEND,
+    ELEVATION_AXIS_MARKER,
+    SECTION_AXIS_LEGEND,
+    SECTION_AXIS_MARKER,
+    SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+    Axis2,
+    RoofStructureLayout,
+    cut_roof_member_axis,
+    project_roof_member_elevation,
+    validate_roof_structure_layout,
 )
 from app.services.generators.stair_presentation import validate_stair_surfaces, section_stair_edges
 
@@ -156,6 +174,7 @@ _ELEVATION_GAP_NOTE_MARKERS = frozenset({
     "ELEVATION_DETAIL_GAP", "ELEVATION_FASCIA_GAP", "ELEVATION_STOREY_GAP",
     "ELEVATION_ROOF_GAP", "ELEVATION_ROOF_MATERIAL_GAP",
     "ELEVATION_ROOF_SOURCE_GAP",
+    "ELEVATION_ROOF_MEMBER_LEGEND",
 })
 
 
@@ -186,20 +205,24 @@ def fit_elevation_dimension_lanes(entities: Iterable[Any], scale: float) -> None
         entity.render()
 
 
-def fit_section_gap_notes(entities: Iterable[Any], scale: float) -> None:
+def fit_section_gap_notes(entities: Iterable[Any], scale: float, *, minimum_model_height_mm: float = 0.) -> None:
     """Reserve separate measured rows for source gaps and projection captions."""
     _fit_source_note_rail(entities, scale, frozenset({
         "SECTION_SLAB_GAP", "SECTION_OPENING_ASSEMBLY_GAP",
         "SECTION_STAIR_COORDINATION_GAP", "SECTION_NOTE",
         "SECTION_ROOF_SOURCE_GAP",
-    }), "Section")
+        "SECTION_ROOF_MEMBER_LEGEND",
+    }), "Section", minimum_model_height_mm=minimum_model_height_mm)
 
 
 def _fit_source_note_rail(
     entities: Iterable[Any], scale: float, note_markers: frozenset[str], context: str,
+    *, minimum_model_height_mm: float = 0.,
 ) -> None:
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError(f"{context} warning rail requires a positive paper scale")
+    if not math.isfinite(minimum_model_height_mm) or minimum_model_height_mm < 0:
+        raise ValueError(f"{context} warning rail requires a finite nonnegative model height")
     rows = list(entities)
 
     def markers(entity: Any) -> set[str]:
@@ -224,11 +247,11 @@ def _fit_source_note_rail(
         entity.dxf.text if entity.dxftype() == "TEXT" else entity.plain_text()))
     for entity in notes:
         if entity.dxftype() == "TEXT":
-            entity.dxf.height = max(float(entity.dxf.height), 2.5 * scale)
+            entity.dxf.height = max(2.5 * scale, minimum_model_height_mm)
             entity.dxf.rotation = 0
             entity.set_placement(Vec2(left, top))
         else:
-            entity.dxf.char_height = max(float(entity.dxf.char_height), 2.5 * scale)
+            entity.dxf.char_height = max(2.5 * scale, minimum_model_height_mm)
             entity.set_location(Vec2(left, top), rotation=0)
         measured = bbox.extents([entity], fast=False)
         if not measured.has_data or not all(math.isfinite(value) for value in (
@@ -306,29 +329,33 @@ def _roof_levels(roof: DXFRoofInput | None) -> tuple[float, float] | None:
     return min(eaves), max(ridges)
 
 
-def _roof_face_cut(face: dict[str, Any], start: tuple[float, float],
-                   unit: tuple[float, float], length: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
-    """Intersect a frozen planar face with the finite vertical section plane."""
-    hits: list[tuple[float, float]] = []
+def _roof_face_cuts(face: dict[str, Any], start: tuple[float, float],
+                    unit: tuple[float, float], length: float) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """Intersect the source face with the finite cut, retaining separate spans."""
     vertices = face["vertices_mm"]
-    for first, second in zip(vertices, vertices[1:]+vertices[:1]):
-        d1 = _cross((first[0]-start[0], first[1]-start[1]), unit)
-        d2 = _cross((second[0]-start[0], second[1]-start[1]), unit)
-        if abs(d1) <= 1e-7:
-            hits.append((_projection_distance((first[0], first[1]), start, unit), first[2]))
-        if d1 * d2 < 0:
-            ratio = d1 / (d1-d2)
-            point = (first[0]+ratio*(second[0]-first[0]), first[1]+ratio*(second[1]-first[1]))
-            hits.append((_projection_distance(point, start, unit), first[2]+ratio*(second[2]-first[2])))
-    if len(hits) < 2:
-        return None
-    first, second = min(hits), max(hits)
-    left, right = max(first[0], 0.0), min(second[0], length)
-    if right-left <= 1e-7:
-        return None
+    local = []
+    for x,y,_ in vertices:
+        transverse = _cross((x-start[0],y-start[1]), unit)
+        local.append((_projection_distance((x,y), start, unit),
+                      0. if abs(transverse) <= 1e-7 else transverse))
+    region = Polygon(local)
+    if not region.is_valid or region.area <= 1e-7:
+        raise ValueError(f"Roof cut has invalid face polygon: {face['id']}")
+    intersection = line_merge(region.intersection(LineString([(0.,0.),(length,0.)])))
+    if intersection.is_empty:
+        return []
+    x,y,z = vertices[0]
+    nx,ny,nz = face["normal"]
+    if nz <= 0 or not all(math.isfinite(v) for v in (nx,ny,nz)):
+        raise ValueError(f"Roof cut has invalid plane normal: {face['id']}")
+
     def point_at(distance: float) -> tuple[float, float]:
-        return distance, first[1]+(distance-first[0])/(second[0]-first[0])*(second[1]-first[1])
-    return point_at(left), point_at(right)
+        rise = (nx*(start[0]+distance*unit[0]-x)+ny*(start[1]+distance*unit[1]-y))/nz
+        return distance, z-rise
+
+    spans = sorted((part.bounds[0],part.bounds[2]) for part in get_parts(intersection)
+                   if isinstance(part, LineString) and part.length > 1e-7)
+    return [(point_at(left),point_at(right)) for left,right in spans]
 
 
 def _draw_frozen_roof_edges(msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any],
@@ -358,11 +385,12 @@ def _draw_frozen_roof_edges(msp: Modelspace, plane: dict[str, Any], solved: dict
 def _draw_roof_source_gaps(
     msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any], *,
     layout_name: str, marker: str, offset_x: float, offset_y: float, audit_tag: str,
+    frame_report: dict[str, Any] | None = None,
 ) -> int:
     gaps = plane["properties"].get("gaps", [])
     if not isinstance(gaps, (list, tuple)) or any(not isinstance(code, str) or not code.strip() for code in gaps):
         raise ValueError("Roof source gap codes must be nonempty strings")
-    codes = sorted(set(gaps))
+    codes = plane_roof_gap_codes(plane, gaps, frame_report)
     plane_id = str(plane.get("id", plane.get("label", "roof")))
     for code in codes:
         note = msp.add_text(code.replace("_", " "), dxfattribs={"layer": "A-ANNO", "height": 150.0})
@@ -376,6 +404,37 @@ def _draw_roof_source_gaps(
     return len(codes)
 
 
+def _draw_projected_roof_member_axis(
+    msp: Modelspace, structure: RoofStructureLayout, index: int, axis: Axis2, *,
+    offset_x: float, offset_y: float, marker: str, layout_name: str, audit_tag: str,
+) -> None:
+    a, b = ((x+offset_x, z+offset_y, 0.) for x, z in axis)
+    attributes = {"layer": "A-ROOF", "color": 7, "lineweight": 13}
+    entity: DXFGraphic
+    if a == b:
+        entity = msp.add_point(a, dxfattribs=attributes)
+    else:
+        entity = msp.add_line(a, b, dxfattribs={**attributes, "linetype": "DASHED"})
+    entity.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        marker, f"sheet_layout={layout_name}", f"roof_plane_id={structure.roof_plane_id}",
+        f"roof_member_id={structure.members[index].id}", f"geometry_sha256={structure.roof_geometry_sha256}",
+        f"structure_layout_sha256={structure.layout_sha256}",
+        f"source_path={ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]",
+        "projection_status=axis_cut_only" if marker == SECTION_AXIS_MARKER else "projection_status=hidden_reference",
+        f"direction={layout_name.removeprefix('ELEV-')}" if marker == ELEVATION_AXIS_MARKER else "",
+        "source_status=explicit_design_input", audit_tag,
+    ))
+
+
+def _draw_roof_member_legend(msp: Modelspace, layout: str, audit_tag: str, *, section: bool) -> None:
+    note = msp.add_text(SECTION_AXIS_LEGEND if section else ELEVATION_AXIS_LEGEND,
+                        dxfattribs={"layer": "A-ANNO", "height": 150.0})
+    note.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        "SECTION_ROOF_MEMBER_LEGEND" if section else "ELEVATION_ROOF_MEMBER_LEGEND",
+        f"sheet_layout={layout}", "source_status=derived_preliminary", audit_tag,
+    ))
+
+
 def draw_section_views(
     msp: Modelspace,
     floors: list[DXFFloorInput],
@@ -387,10 +446,13 @@ def draw_section_views(
     offset_y: float,
     audit_tag: str,
     stair_shafts: list[dict[str, Any]] | None = None,
+    frame_reports: dict[str, dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Project persisted section cuts through the canonical wall handoff."""
 
-    unframed_ids = validate_stair_passage_drawing_sources([asdict(floor) for floor in floors], stair_shafts or [])
+    source_floors = [asdict(floor) for floor in floors]
+    unframed_ids = (validate_stair_passage_drawing_sources(source_floors, stair_shafts or [])
+                    | validate_vehicle_opening_sources(source_floors))
     wall_heights = elevation_wall_heights(floors)
     levels = {floor.floor_number: floor.level_z_mm for floor in floors}
     stairs = []
@@ -424,6 +486,7 @@ def draw_section_views(
     cursor_x = offset_x
     roof_levels = _roof_levels(roof)
     frozen_roofs = _frozen_roof_models(roof)
+    structures = [validate_roof_structure_layout(plane) for plane, _ in frozen_roofs]
     footing_rows = footings.footings if footings is not None else []
 
     for section_index, section in enumerate(section_lines, start=1):
@@ -685,134 +748,67 @@ def draw_section_views(
             rendered_opening_ids.add(opening.opening_id)
             entity_count += 2
 
+        projected_footings: list[tuple[tuple[float, float, float, str], Any, float, float]] = []
+        cut_path = LineString((start, end))
+
+        def draw_footing(footing: Any, left: float, right: float, level: float, *,
+                         projection: str, offset_from_cut: float) -> None:
+            depth = _number(_value(footing, "depth_mm"))
+            footing_id = str(_value(footing, "id", ""))
+            _add_rectangle(
+                msp, (cursor_x+left, base_y+level-depth, cursor_x+right, base_y+level),
+                layer="C-FOOT",
+                xdata=xdata_strings(
+                    "SECTION_FOOTING", f"sheet_layout=SECTION-{section.section_id}",
+                    f"footing_id={footing_id}", f"wall_id={_value(footing, 'wall_segment_id', '')}",
+                    f"projection_status={projection}", f"offset_from_cut_mm={offset_from_cut:.1f}",
+                    f"source_status={_value(footing, 'source_status', 'needs_data')}", audit_tag,
+                ),
+            )
+            rendered_footing_ids.add(footing_id)
+
+        lowest_level = min((floor.level_z_mm for floor in floors), default=0.0)
         for footing in footing_rows:
             footing_id = str(_value(footing, "id", ""))
             wall_id = str(_value(footing, "wall_segment_id", ""))
             cut = cut_walls.get(wall_id)
             width = _number(_value(footing, "width_mm"))
             length_mm = _number(_value(footing, "length_mm"), width)
-            depth = _number(_value(footing, "depth_mm"))
-            projection_status = "cut"
-            offset_from_cut = 0.0
-            if cut is not None:
+            x_raw, y_raw = _value(footing, "x_mm"), _value(footing, "y_mm")
+            if x_raw is not None and y_raw is not None and width > 0. and length_mm > 0.:
+                x, y = _number(x_raw), _number(y_raw)
+                footprint = box(x, y, x+width, y+length_mm)
+                intersection = cut_path.intersection(footprint)
+                if intersection.geom_type == "LineString" and intersection.length > 1e-6:
+                    stations = [_projection_distance(point, start, unit) for point in intersection.coords]
+                    draw_footing(footing, min(stations), max(stations), cut[1].level_z_mm if cut else lowest_level,
+                                 projection="cut", offset_from_cut=0.)
+                    entity_count += 1
+                else:
+                    stations = [_projection_distance(point, start, unit) for point in footprint.exterior.coords]
+                    projected_footings.append(((cut_path.distance(footprint), x, y, footing_id),
+                                              footing, min(stations), max(stations)))
+            elif x_raw is None and y_raw is None and cut is not None and width > 0.:
                 distance, floor, _wall = cut
-                level_z_mm = floor.level_z_mm
-            elif (
-                _value(footing, "x_mm") is not None
-                and _value(footing, "y_mm") is not None
-            ):
-                center = (
-                    _number(_value(footing, "x_mm")),
-                    _number(_value(footing, "y_mm")),
-                )
-                offset_from_cut = _distance_to_line(center, start, unit)
-                if offset_from_cut > max(width, length_mm) / 2.0:
-                    continue
-                distance = _projection_distance(center, start, unit)
-                level_z_mm = min((floor.level_z_mm for floor in floors), default=0.0)
-            else:
-                continue
-            _add_rectangle(
-                msp,
-                (
-                    cursor_x + distance - width / 2.0,
-                    base_y + level_z_mm - depth,
-                    cursor_x + distance + width / 2.0,
-                    base_y + level_z_mm,
-                ),
-                layer="C-FOOT",
-                xdata=xdata_strings(
-                    "SECTION_FOOTING",
-                    f"sheet_layout=SECTION-{section.section_id}",
-                    f"footing_id={footing_id}",
-                    f"wall_id={wall_id}",
-                    f"projection_status={projection_status}",
-                    f"offset_from_cut_mm={offset_from_cut:.1f}",
-                    f"source_status={_value(footing, 'source_status', 'needs_data')}",
-                    audit_tag,
-                ),
-            )
-            rendered_footing_ids.add(footing_id)
-            entity_count += 1
+                draw_footing(footing, distance-width/2, distance+width/2, floor.level_z_mm,
+                             projection="cut", offset_from_cut=0.)
+                entity_count += 1
 
-        if not rendered_footing_ids:
-            coordinate_footings = [
-                footing
-                for footing in footing_rows
-                if _value(footing, "x_mm") is not None
-                and _value(footing, "y_mm") is not None
-            ]
-            if coordinate_footings:
-                footing = min(
-                    coordinate_footings,
-                    key=lambda item: _distance_to_line(
-                        (
-                            _number(_value(item, "x_mm")),
-                            _number(_value(item, "y_mm")),
-                        ),
-                        start,
-                        unit,
-                    ),
-                )
-                center = (
-                    _number(_value(footing, "x_mm")),
-                    _number(_value(footing, "y_mm")),
-                )
-                distance = _projection_distance(center, start, unit)
-                offset_from_cut = _distance_to_line(center, start, unit)
-                width = _number(_value(footing, "width_mm"))
-                depth = _number(_value(footing, "depth_mm"))
-                footing_id = str(_value(footing, "id", ""))
-                level_z_mm = min(
-                    (floor.level_z_mm for floor in floors),
-                    default=0.0,
-                )
-                _add_rectangle(
-                    msp,
-                    (
-                        cursor_x + distance - width / 2.0,
-                        base_y + level_z_mm - depth,
-                        cursor_x + distance + width / 2.0,
-                        base_y + level_z_mm,
-                    ),
-                    layer="C-FOOT",
-                    xdata=xdata_strings(
-                        "SECTION_FOOTING",
-                        f"sheet_layout=SECTION-{section.section_id}",
-                        f"footing_id={footing_id}",
-                        "projection_status=projected",
-                        f"offset_from_cut_mm={offset_from_cut:.1f}",
-                        f"source_status={_value(footing, 'source_status', 'needs_data')}",
-                        audit_tag,
-                    ),
-                )
-                projection_note = msp.add_text(
-                    "FOUNDATION IN PROJECTION",
-                    dxfattribs={"layer": "A-ANNO", "height": 200.0},
-                )
-                projection_note.set_placement(
-                    Vec2(
-                        cursor_x + distance - width / 2.0,
-                        base_y + level_z_mm - depth - 180.0,
-                    )
-                )
-                projection_note.set_xdata(
-                    APPID_SCAFFOLD,
-                    xdata_strings(
-                        "SECTION_NOTE",
-                        f"sheet_layout=SECTION-{section.section_id}",
-                        f"footing_id={footing_id}",
-                        "projection_status=projected",
-                        audit_tag,
-                    ),
-                )
-                rendered_footing_ids.add(footing_id)
-                entity_count += 2
+        if not rendered_footing_ids and projected_footings:
+            (offset_from_cut, _, _, footing_id), footing, left, right = min(projected_footings, key=lambda row: row[0])
+            draw_footing(footing, left, right, lowest_level, projection="projected", offset_from_cut=offset_from_cut)
+            projection_note = msp.add_text("FOUNDATION IN PROJECTION",
+                dxfattribs={"layer": "A-ANNO", "height": 200.0})
+            projection_note.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                "SECTION_NOTE", f"sheet_layout=SECTION-{section.section_id}",
+                f"footing_id={footing_id}", "projection_status=projected", audit_tag,
+            ))
+            entity_count += 2
 
         if frozen_roofs:
-            for plane, solved in frozen_roofs:
-                cuts = [roof_cut for face in solved["faces"]
-                        if (roof_cut := _roof_face_cut(face, start, unit, length)) is not None]
+            has_member_cut = False
+            for (plane, solved), structure in zip(frozen_roofs, structures, strict=True):
+                cuts = [span for face in solved["faces"] for span in _roof_face_cuts(face,start,unit,length)]
                 entity_count += _draw_frozen_roof_edges(
                     msp, plane, solved, cuts, offset_x=cursor_x, offset_y=base_y,
                     marker="SECTION_ROOF_PROFILE", layout_name=f"SECTION-{section.section_id}",
@@ -822,10 +818,24 @@ def draw_section_views(
                     entity_count += _draw_roof_source_gaps(
                         msp, plane, solved, layout_name=f"SECTION-{section.section_id}",
                         marker="SECTION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=base_y,
-                        audit_tag=audit_tag,
+                        audit_tag=audit_tag, frame_report=(frame_reports or {}).get(str(plane["id"])),
                     )
                     source_refs.append(str(plane.get("id", plane.get("label", "roof"))))
                     statuses.append("derived_preliminary")
+                if structure is not None:
+                    for index, member in enumerate(structure.members):
+                        axis = cut_roof_member_axis(member, start, end)
+                        if axis is not None:
+                            _draw_projected_roof_member_axis(
+                                msp, structure, index, axis, offset_x=cursor_x, offset_y=base_y,
+                                marker=SECTION_AXIS_MARKER, layout_name=f"SECTION-{section.section_id}",
+                                audit_tag=audit_tag,
+                            )
+                            has_member_cut = True
+                            entity_count += 1
+            if has_member_cut:
+                _draw_roof_member_legend(msp, f"SECTION-{section.section_id}", audit_tag, section=True)
+                entity_count += 1
         elif roof_levels:
             eave, ridge = roof_levels
             roof_xdata = xdata_strings(
@@ -868,7 +878,9 @@ def draw_section_views(
             and f"sheet_layout=SECTION-{section.section_id}" in {
                 str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000
             }]
-        fit_section_gap_notes(section_entities, 50.0)
+        # Preserve editable raw section source at its original 150mm minimum;
+        # the composed sheet refits the rail to its REAL viewport/paper scale.
+        fit_section_gap_notes(section_entities, 50.0, minimum_model_height_mm=150.)
         actual_bounds = bbox.extents(section_entities, fast=False)
         views.append(
             ArchitecturalSheetView(
@@ -938,16 +950,21 @@ def draw_elevation_views(
     offset_y: float,
     audit_tag: str,
     front_orientation: str | None = None,
+    site_boundary: DXFSiteBoundaryInput | None = None,
     stair_shafts: list[dict[str, Any]] | None = None,
+    frame_reports: dict[str, dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Create four source-driven facade projections from exterior walls."""
 
-    unframed_ids = validate_stair_passage_drawing_sources([asdict(floor) for floor in floors], stair_shafts or [])
+    source_floors = [asdict(floor) for floor in floors]
+    unframed_ids = (validate_stair_passage_drawing_sources(source_floors, stair_shafts or [])
+                    | validate_vehicle_opening_sources(source_floors))
     bounds = _building_bounds(floors)
     if bounds is None:
         return []
     roof_levels = _roof_levels(roof)
     frozen_roofs = _frozen_roof_models(roof)
+    structures = [validate_roof_structure_layout(plane) for plane, _ in frozen_roofs]
     wall_heights = elevation_wall_heights(floors)
     facades = elevation_facades(floors)
     storeys = {facade.direction: elevation_storey_projection(facade, wall_heights)
@@ -966,15 +983,16 @@ def draw_elevation_views(
     if front_orientation is not None and front_orientation not in bearings:
         raise ValueError("Elevation frontage must be a normalized compass bearing")
     opening_spans = elevation_opening_spans(floors)
-    # Local +Y is the source model's frontage; WCS rotation does not rotate
-    # these orthographic projections or change their compatibility layout IDs.
+    # Source projection axes/layout IDs stay fixed; source frontage determines
+    # their human role/bearing, not a relabelled or rotated source wall.
+    frame = resolve_drawing_orientation(front_orientation, site_boundary) if front_orientation is not None else None
     views: list[ArchitecturalSheetView] = []
     cursor_x = offset_x
 
     for index, facade in enumerate(facades, start=1):
         direction = facade.direction
         view_axis = "x" if facade.axis == 0 else "y"
-        title_text = facade.title(front_orientation)
+        title_text = facade.title(front_orientation, orientation_frame=frame)
         selected = facade.walls
         width = facade.width_mm
         statuses: list[str] = []
@@ -1204,7 +1222,8 @@ def draw_elevation_views(
             entity_count += 2
 
         if frozen_roofs:
-            for plane, solved in frozen_roofs:
+            has_member_reference = False
+            for (plane, solved), structure in zip(frozen_roofs, structures, strict=True):
                 edges, surfaces = roof_elevation_projection(solved, direction, facade.project)
                 entity_count += _draw_frozen_roof_edges(
                     msp, plane, solved, edges, offset_x=cursor_x, offset_y=offset_y,
@@ -1214,7 +1233,7 @@ def draw_elevation_views(
                 entity_count += _draw_roof_source_gaps(
                     msp, plane, solved, layout_name=f"ELEV-{direction}",
                     marker="ELEVATION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=offset_y,
-                    audit_tag=audit_tag,
+                    audit_tag=audit_tag, frame_report=(frame_reports or {}).get(str(plane["id"])),
                 )
                 source_refs.append(str(plane.get("id", plane.get("label", "roof"))))
                 statuses.append("derived_preliminary")
@@ -1265,6 +1284,20 @@ def draw_elevation_views(
                         "source_status=derived_preliminary", audit_tag))
                     msp.add_entity(roof_hatch)
                     entity_count += 1
+                if structure is not None:
+                    for index, member in enumerate(structure.members):
+                        axis = project_roof_member_elevation(member, facade.project)
+                        if axis is not None:
+                            _draw_projected_roof_member_axis(
+                                msp, structure, index, axis, offset_x=cursor_x, offset_y=offset_y,
+                                marker=ELEVATION_AXIS_MARKER, layout_name=f"ELEV-{direction}",
+                                audit_tag=audit_tag,
+                            )
+                            has_member_reference = True
+                            entity_count += 1
+            if has_member_reference:
+                _draw_roof_member_legend(msp, f"ELEV-{direction}", audit_tag, section=False)
+                entity_count += 1
         else:
             statuses.append("needs_data")
             note = msp.add_text("Roof faces unresolved; no inferred roof profile",

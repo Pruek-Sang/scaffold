@@ -68,6 +68,57 @@ def test_direction_context_with_too_little_visible_landing_fails_not_hides():
         _sheet_source_groups(tiny, "electrical", {2: document}, {})
 
 
+def test_power_zone_contract_keeps_actual_direction_landing_complete():
+    from app.services.generators.cad_package_contract import _power_zone_stair_context
+
+    document, sheet = actual_source()
+    original = next(entity for entity in document.modelspace() if "stair_role=direction_label" in tags(entity))
+    owners = {tag for tag in tags(original) if tag.startswith(("stair_id=", "surface_id="))}
+    edges = [row for row in document.modelspace() if row.dxftype() == "LINE"
+             and "stair_role=surface_edge" in tags(row) and owners <= set(tags(row))]
+    xs = [point.x for edge in edges for point in (edge.dxf.start, edge.dxf.end)]
+    ys = [point.y for edge in edges for point in (edge.dxf.start, edge.dxf.end)]
+    landing = (min(xs), min(ys), max(xs), max(ys))
+    before = deepcopy(original.dxf.all_existing_dxf_attribs())
+    crop, policy = _power_zone_stair_context(sheet.viewport_crop_bounds_mm,
+        sheet.viewport_policy, (landing,), building_rotation_deg=0.)
+    assert crop[0] <= sheet.viewport_crop_bounds_mm[0] and crop[1] <= sheet.viewport_crop_bounds_mm[1]
+    assert crop[2] >= sheet.viewport_crop_bounds_mm[2] and crop[3] >= sheet.viewport_crop_bounds_mm[3]
+    margin = .5*policy.preferred_scale
+    assert crop[0] <= landing[0]-margin and crop[1] <= landing[1]-margin
+    assert crop[2] >= landing[2]+margin and crop[3] >= landing[3]+margin
+    group, = _sheet_source_groups(replace(sheet, viewport_crop_bounds_mm=crop, viewport_policy=policy),
+        "electrical", {2: document}, {})
+    label, = [row for row in group.entities if "stair_role=direction_label" in tags(row)]
+    assert (label.dxf.text, label.dxf.height, label.dxf.style) == (
+        original.dxf.text, original.dxf.height, original.dxf.style)
+    assert original.dxf.all_existing_dxf_attribs() == before
+    disjoint = (landing[2]+100., landing[3]+100., landing[2]+500., landing[3]+500.)
+    assert _power_zone_stair_context(disjoint, sheet.viewport_policy, (landing,),
+        building_rotation_deg=0.) == (disjoint, sheet.viewport_policy)
+
+
+def test_complete_landing_paper_expansion_is_explicitly_recognized():
+    from app.services.generators.cad_package_contract import _power_zone_stair_context
+    from app.services.generators.cad_truth_gate import expected_sheet_paper_contract
+    from dataclasses import asdict
+
+    _document, sheet = actual_source()
+    # A smaller available drawing band is a controlled paper-capacity mutation,
+    # not a change to any source landing or floor geometry.
+    policy = replace(sheet.viewport_policy, drawing_zone_height_mm=60., allowed_scales=(50,))
+    bounds, expanded = _power_zone_stair_context(sheet.viewport_crop_bounds_mm, policy,
+        ((5075., 6575., 6075., 7575.),), building_rotation_deg=0.)
+    assert expanded.paper_format == "A2" and expanded.allowed_scales == (50,)
+    declared = asdict(replace(sheet, viewport_crop_bounds_mm=bounds, viewport_policy=expanded))
+    assert expected_sheet_paper_contract(declared) == (
+        (594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)")
+    for field, value in (("model_kind", "lighting_rcp"), ("floor_number", None),
+                         ("viewport_crop_mode", None), ("viewport_crop_source_id", "F99-POWER-Z01"),
+                         ("viewport_crop_bounds_mm", None), ("scale", "1:100")):
+        assert expected_sheet_paper_contract({**declared, field: value}) is None, field
+
+
 @pytest.mark.parametrize("rotation", [0., 90., 180., 270.])
 def test_actual_projected_direction_text_stays_complete_after_building_rotation(rotation):
     document, sheet = actual_source()

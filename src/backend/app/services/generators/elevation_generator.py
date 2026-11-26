@@ -13,6 +13,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, box
 
+from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 from app.services.generators.architectural_plan_geometry import (
     ElevationFacade, elevation_facades, elevation_opening_spans, wall_geometry,
     elevation_wall_heights, elevation_storey_projection,
@@ -21,8 +22,10 @@ from app.services.generators.architectural_plan_geometry import (
 )
 from app.services.generators.base import BaseGenerator, DXFFloorInput, GeneratorInput, GeneratorResult
 from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
+from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
 from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag, extract_orientation
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -33,6 +36,16 @@ from app.services.generators.roof_material_presentation import (
     make_roof_covering_hatch, roof_covering_recipe, roof_covering_segments, roof_elevation_projection,
     roof_edge_trim_projection,
 )
+from app.services.generators.roof_structure_model import (
+    ELEVATION_AXIS_GRAY,
+    ELEVATION_AXIS_LEGEND,
+    Axis2,
+    RoofStructureLayout,
+    project_roof_member_elevation,
+    validate_roof_structure_layout,
+)
+
+_RoofModel = tuple[dict[str, Any], dict[str, Any], RoofStructureLayout | None]
 
 
 def _wrapped(text: str, width_mm: float, size_mm: float = 2.5) -> list[str]:
@@ -53,19 +66,29 @@ def _wrapped(text: str, width_mm: float, size_mm: float = 2.5) -> list[str]:
     return lines
 
 
-def _roof_models(input_data: GeneratorInput) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[str]]:
+def _roof_models(input_data: GeneratorInput) -> tuple[list[_RoofModel], list[str]]:
+    from app.services.calculators.roof_fitted_joints import assessed_roofs
+
     roof = input_data.dxf_composition.roof if input_data.dxf_composition else None
     if roof is None or not roof.planes:
         return [], ["ROOF_GEOMETRY_MISSING"]
-    models = []
-    gaps = []
+    models: list[_RoofModel] = []
+    gaps: list[str] = []
+    reports = assessed_roofs(input_data.dxf_composition)
     for plane in roof.planes:
-        solved = plane.get("properties", {}).get("solved_geometry")
+        properties = plane.get("properties", {})
+        solved = properties.get("solved_geometry")
         if solved is None:
             return [], ["ROOF_SOLVED_GEOMETRY_MISSING"]
         solved = validate_frozen_roof_geometry(solved, plane["vertices"])
-        models.append((plane, solved))
-        trim = plane.get("properties", {}).get("edge_trim")
+        models.append((plane, solved, validate_roof_structure_layout(plane)))
+        source_gaps = properties.get("gaps", [])
+        if not isinstance(source_gaps, (list, tuple)) or any(
+            not isinstance(code, str) or not code.strip() for code in source_gaps
+        ):
+            raise ValueError("Roof source gap codes must be nonempty strings")
+        gaps.extend(plane_roof_gap_codes(plane, source_gaps, reports.get(str(plane.get("id")))))
+        trim = properties.get("edge_trim")
         if trim is None:
             gaps.append("FASCIA_ASSEMBLY_MISSING")
         else:
@@ -90,8 +113,10 @@ class ElevationGenerator(BaseGenerator):
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         composition = input_data.dxf_composition
         floors = composition.floors if composition else []
-        unframed_ids = validate_stair_passage_drawing_sources(
-            [asdict(floor) for floor in floors], composition.stair_sources if composition else [])
+        source_floors = [asdict(floor) for floor in floors]
+        unframed_ids = (validate_stair_passage_drawing_sources(
+            source_floors, composition.stair_sources if composition else [])
+            | validate_vehicle_opening_sources(source_floors))
         # Preflight the complete source before starting any page. Legacy flat
         # openings have no host/floor identity and cannot prove an elevation.
         spans = elevation_opening_spans(floors)
@@ -183,6 +208,10 @@ class ElevationGenerator(BaseGenerator):
         gap_labels["ROOF_COVERING_PROFILE_MISSING"] = "Roof covering profile missing; no guessed material pattern"
         gap_labels["FASCIA_ASSEMBLY_MISSING"] = "Fascia assembly missing; no inferred edge depth"
         gap_labels["ROOF_EDGE_ASSEMBLY_PRELIMINARY"] = "Fascia preliminary; soffit, fixing and priced BOQ pending"
+        gap_labels["ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT"] = "Roof structure needs engineer input"
+        gap_labels["ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"] = "Roof drainage needs engineer input"
+        gap_labels["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"] = "Roof footprint and support envelope need engineer input"
+        gap_labels["SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT"] = "Soffit assembly needs engineer input"
         left.extend(gap_labels.get(gap, gap) for gap in sorted(set(gaps))
                     if not gap.startswith(("OPENING_HOST_MISSING:", "FLOOR_SLAB_", "STOREY_JUNCTION_")))
         if any(gap.startswith("FLOOR_SLAB_SOURCE_MISSING:") for gap in gaps):
@@ -207,7 +236,7 @@ class ElevationGenerator(BaseGenerator):
 
     def _draw_facade(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
                      facade: ElevationFacade, spans: dict[str, Any],
-                     roof_models: list[tuple[dict[str, Any], dict[str, Any]]],
+                     roof_models: list[_RoofModel],
                      index: int, count: int, status: str, gaps: list[str]) -> dict[str, Any]:
         walls = []
         for floor, wall in facade.walls:
@@ -218,18 +247,24 @@ class ElevationGenerator(BaseGenerator):
         roof: list[tuple[float, float, float, float]] = []
         coverings: list[tuple[dict[str, Any], dict[str, Any]]] = []
         fascia_faces = []
-        for plane, solved in roof_models:
+        member_axes: list[Axis2] = []
+        for plane, solved, structure in roof_models:
             edges, surfaces = roof_elevation_projection(solved, facade.direction, facade.project)
             roof.extend((a[0], a[1], b[0], b[1]) for a, b in edges)
             coverings.extend((plane, surface) for surface in surfaces)
             trim = plane.get("properties", {}).get("edge_trim")
             if trim is not None:
                 fascia_faces.extend(roof_edge_trim_projection(trim, solved, facade.direction, facade.project))
-        xs = [0., facade.width_mm, *[v for edge in roof for v in (edge[0], edge[2])]]
+            if structure is not None:
+                member_axes.extend(axis for member in structure.members
+                    if (axis := project_roof_member_elevation(member, facade.project)) is not None)
+        xs = [0., facade.width_mm, *[v for edge in roof for v in (edge[0], edge[2])],
+              *[x for axis in member_axes for x, _ in axis]]
         zs = [0., *[p[1] for face in fascia_faces for p in face["polygon"]],
               *[v for slab in slabs for v in (slab.bounds[1], slab.bounds[3])],
               *[v for wall in walls for v in (wall[1], wall[3])],
-              *[v for edge in roof for v in (edge[1], edge[3])]]
+              *[v for edge in roof for v in (edge[1], edge[3])],
+              *[z for axis in member_axes for _, z in axis]]
         min_x, max_x, min_z, max_z = min(xs), max(xs), min(zs), max(zs)
         # Reserve a 50 mm datum band and header/footer before fitting. Never
         # change world coordinates or print a scale unlike the drawing ratio.
@@ -240,7 +275,9 @@ class ElevationGenerator(BaseGenerator):
             raise ValueError("Elevation exceeds supported sheet scales; detail partition required")
         origin_x = 34 + (296 - (max_x - min_x) / scale) / 2 - min_x / scale
         origin_z = 105 + (147 - (max_z - min_z) / scale) / 2 - min_z / scale
-        self._sheet_frame(canvas, source, facade.title(extract_orientation(source.spec_json)),
+        orientation = extract_orientation(source.spec_json)
+        frame = resolve_drawing_orientation(orientation, source.dxf_composition.site_boundary if source.dxf_composition else None)
+        self._sheet_frame(canvas, source, facade.title(orientation, orientation_frame=frame),
                           index, count, scale, status, gaps)
         canvas.setStrokeGray(0.05)
         canvas.setLineWidth(.35 * mm)
@@ -345,6 +382,16 @@ class ElevationGenerator(BaseGenerator):
             path.close()
             canvas.drawPath(path, stroke=1, fill=0)
         canvas.restoreState()
+        if member_axes:
+            self._text(canvas, 20, 260, ELEVATION_AXIS_LEGEND)
+            canvas.saveState()
+            canvas.setStrokeGray(ELEVATION_AXIS_GRAY)
+            canvas.setLineWidth(.13*mm)
+            canvas.setDash(2*mm, mm)
+            for (ax, az), (bx, bz) in member_axes:
+                canvas.line((origin_x+ax/scale)*mm, (origin_z+az/scale)*mm,
+                            (origin_x+bx/scale)*mm, (origin_z+bz/scale)*mm)
+            canvas.restoreState()
         for floor in floors:
             y = origin_z + floor.level_z_mm / scale
             floor_end = origin_x + facade.width_mm / scale

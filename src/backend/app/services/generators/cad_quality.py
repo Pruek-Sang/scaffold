@@ -36,7 +36,7 @@ from app.services.generators.electrical_model_proof import (
     check_panel_schedule_proof,
     check_rendered_panel_source,
 )
-from app.services.generators.drawing_set_model import drawing_set_semantic_hash
+from app.services.generators.drawing_set_model import DrawingSetModelError, drawing_set_semantic_hash
 from app.services.generators.stair_plan_proof import check_stair_plan_ink
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
@@ -1804,11 +1804,16 @@ def _check_drawing_set_proofs(
     validation = decoded.get("validation")
     source_map = decoded.get("source_map")
     if model is not None:
-        actual_model_hash = drawing_set_semantic_hash(
-            schema=model.get("schema"),
-            source_status=model.get("source_status"),
-            composition=model.get("composition"),
-        )
+        try:
+            actual_model_hash = drawing_set_semantic_hash(
+                schema=model.get("schema"),
+                source_status=model.get("source_status"),
+                composition=model.get("composition"),
+            )
+        except DrawingSetModelError as error:
+            checks.append({"check": "drawing_set_snapshot_provenance", "pass": False})
+            errors.append(str(error))
+            actual_model_hash = None
         model_hash_ok = (
             actual_model_hash == model.get("model_hash")
             and actual_model_hash == drawing_set.get("model_hash")
@@ -1944,9 +1949,39 @@ def _drawing_source_target_errors(model: dict | None, entries: object) -> list[s
             ("fixtures", "sanitary_fixture", ("fixture_id", "route_id")),
             ("routes", "sanitary_route", ("source_route_id", "route_id")),
             ("stair_shafts", "stair_shaft", ("id", "route_id")),
+            ("columns", "structural_column", ("id", "route_id")),
             ("section_lines", "section_line", ("section_id",)),
         ):
             add_rows(f"dxf_composition.{collection}", composition.get(collection, []), kind, keys)
+        from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
+
+        roof = composition.get("roof") or {}
+        if not isinstance(roof, dict) or not isinstance(roof.get("planes", []), list):
+            raise ValueError("roof planes must be a list")
+        for plane_index, plane in enumerate(roof.get("planes", [])):
+            if not isinstance(plane, dict):
+                raise ValueError(f"roof.planes[{plane_index}] must be a mapping")
+            from app.services.generators.roof_structure_model import validate_roof_structure_layout
+            from app.services.generators.roof_bearing_model import validate_roof_bearings
+
+            structure = validate_roof_structure_layout(plane)
+            bearings = validate_roof_bearings(plane, structure, composition)
+            if structure is not None:
+                prefix = f"dxf_composition.roof.planes[{plane_index}].properties"
+                for collection, kind, identities in (
+                    ("structure_layout.members", "roof_member", tuple(member.id for member in structure.members)),
+                    ("structure_bearings.bearings", "roof_bearing", tuple(bearing.id for bearing in bearings)),
+                ):
+                    for index, identity in enumerate(identities):
+                        expected[f"{prefix}.{collection}[{index}]"] = (kind, f"{structure.roof_plane_id}:{identity}")
+            drainage = validate_roof_drainage_layout(plane)
+            if drainage is None:
+                continue
+            layout = plane["properties"]["drainage_layout"]
+            for kind, collection in (("gutter", "gutters"), ("outlet", "outlets"), ("flow_path", "flow_paths")):
+                for index, item in enumerate(layout[collection]):
+                    path = f"dxf_composition.roof.planes[{plane_index}].properties.drainage_layout.{collection}[{index}]"
+                    expected[path] = (f"roof_drainage_{kind}", f"{drainage.roof_plane_id}:{item['id']}")
     except (TypeError, ValueError) as exc:
         return [f"Drawing set source map target inventory invalid: {exc}"]
     errors: list[str] = []

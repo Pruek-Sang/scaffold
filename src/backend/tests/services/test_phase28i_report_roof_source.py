@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
+from ezdxf import bbox, readfile
+from ezdxf.math import Matrix44
 import pytest
+from shapely.geometry import LineString, Polygon, box
 
 from app.services.generators.base import DXFRoofInput
-from tests.helpers.report_rcp_cad import markers
+from app.services.generators.discipline_dxf_package import _normalize_text_for_scale
+from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_roof_cad import render_actual_roof, verify_roof_source
 from tests.helpers.report_sanitary_cad import retained_sanitary_input
 
@@ -29,6 +34,46 @@ def test_actual_roof_dimension_lines_do_not_cross_their_own_numeric_bounds(actua
     (tmp_path / "roof-readback.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     collisions = [row for plane in result["planes"] for row in plane["collisions"]]
     assert collisions == [], f"R16-A301-2: actual roof dimension line crosses its numerical text bounds: {collisions}"
+
+
+@pytest.mark.parametrize("bearing", [0, 33, 90, 180, 270])
+def test_final_roof_dimensions_keep_numeric_ink_outboard_at_paper_scale(actual_roof, tmp_path, bearing):
+    document = render_actual_roof(actual_roof, tmp_path)
+    entities = list(document.modelspace())
+    for entity in entities:
+        authored_angle = entity.dxf.get("rotation", 0.) if entity.dxftype() in {"TEXT", "MTEXT"} else 0.
+        entity.transform(Matrix44.z_rotate(math.radians(-bearing)))
+        if entity.dxftype() in {"TEXT", "MTEXT"}:
+            entity.dxf.rotation = authored_angle
+    dimensions = [entity for entity in entities if "ROOF_DIMENSION" in markers(entity)]
+    lines_before = {row.dxf.handle: (tuple(row.dxf.start), tuple(row.dxf.end))
+                    for row in dimensions if row.dxftype() == "LINE"}
+    numbers_before = {row.dxf.handle: row.dxf.text for row in dimensions if row.dxftype() == "TEXT"}
+    _, solution = _normalize_text_for_scale(entities, "1:150", model_kind="roof_plan")
+    assert solution.scale == 150
+    final_path = tmp_path / "normalized-roof.dxf"
+    document.saveas(final_path)
+    final = readfile(final_path)
+    visible_roof, = [row for row in final.modelspace() if "ROOF_PLANE" in markers(row)]
+    boundary = Polygon(list(visible_roof.get_points("xy")))
+    assert len(lines_before) == 6 and len(numbers_before) == 2
+    strokes = [LineString([(a[0],a[1]),(b[0],b[1])]) for a,b in lines_before.values()]
+    for handle, (a,b) in lines_before.items():
+        assert (tuple(final.entitydb[handle].dxf.start),tuple(final.entitydb[handle].dxf.end)) == (a,b)
+    for handle, number in numbers_before.items():
+        label = final.entitydb[handle]
+        assert label.dxf.text == number and label.dxf.height/solution.scale >= 2.5
+        bounds = bbox.extents([label], fast=False)
+        ink = box(bounds.extmin.x,bounds.extmin.y,bounds.extmax.x,bounds.extmax.y)
+        clearance_mm = min(ink.distance(stroke) for stroke in strokes)/solution.scale
+        assert clearance_mm >= .95 and not ink.intersects(boundary), (
+            "ROOF_FINAL_INK_COLLISION", bearing, number, clearance_mm)
+        tags = data(label)
+        measured = float(tags["width_mm"] if "width_mm" in tags else tags["depth_mm"])
+        line, = [stroke for stroke in strokes if abs(stroke.length-measured) < 1e-6]
+        (x0,y0),(x1,y1) = line.coords
+        angle_difference = (math.degrees(math.atan2(y1-y0,x1-x0))-label.dxf.rotation+90)%180-90
+        assert abs(angle_difference) < 1e-6
 
 
 @pytest.mark.parametrize("corruption,reason", [("face", "R16-ROOF_FACE_GEOMETRY"),

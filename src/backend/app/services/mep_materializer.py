@@ -76,7 +76,9 @@ def _electrical_owner(record: dict[str, Any], rooms: Sequence[Room]) -> tuple[uu
         if len(floors) != 1:
             raise ValueError("ELECTRICAL_MIXED_FLOOR_OWNERSHIP")
         return selected[0].id if len(selected) == 1 else None, next(iter(floors))
-    raise ValueError("ELECTRICAL_SPATIAL_OWNER_NEEDS_DATA")
+    raise ValueError("NEEDS_ENGINEER_INPUT: ELECTRICAL_SPATIAL_OWNER_NEEDS_DATA: "
+                     "select an actual room or floor placement for "
+                     f"{record.get('type', 'electrical equipment')}; no arbitrary owner assigned")
 
 
 def _segment_length(points: list[tuple[float, float]]) -> float:

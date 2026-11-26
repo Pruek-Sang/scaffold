@@ -181,6 +181,24 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
 
     geometry = spec.get("architecture_geometry")
     wall_basis = read_wall_datum_basis(geometry) if isinstance(geometry, dict) else None
+    from app.services.calculators.roof_storey_surface_source import read_storey_roof_surface_basis
+
+    roof_basis = read_storey_roof_surface_basis(geometry) if isinstance(geometry, dict) else None
+    from app.services.calculators.roof_framing_draft import (
+        calculate_draft_gravity_reactions,
+        calculate_draft_transfer_demands,
+        projected_roof_tributaries,
+        read_roof_framing_basis,
+    )
+
+    framing_basis = read_roof_framing_basis(geometry) if isinstance(geometry, dict) else None
+    gravity_demands = (calculate_draft_gravity_reactions(geometry, framing_basis)
+                       if isinstance(geometry, dict) and framing_basis is not None else {})
+    transfer_demands = (calculate_draft_transfer_demands(geometry, framing_basis, gravity_demands)
+                        if isinstance(geometry, dict) and framing_basis is not None else {})
+    from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
+
+    hydraulic_evidence = read_eave_hydraulic_evidence(geometry) if isinstance(geometry, dict) else None
 
     return {
         "rooms": room_results,
@@ -191,7 +209,15 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
         "floor_count": floors,
         "room_inventory_scope": inventory_scope,
         **({"wall_datum_basis": wall_basis} if wall_basis is not None else {}),
-        "warnings": [],
+        **({"roof_storey_surface_basis": roof_basis} if roof_basis is not None else {}),
+        **({
+            "roof_framing_draft_basis": framing_basis,
+            "roof_projected_tributaries": projected_roof_tributaries(geometry, framing_basis),
+        } if isinstance(geometry, dict) and framing_basis is not None else {}),
+        **({"roof_gravity_analysis": gravity_demands} if gravity_demands else {}),
+        **({"roof_transfer_demands": transfer_demands} if transfer_demands else {}),
+        **({"roof_hydraulic_evidence": hydraulic_evidence} if hydraulic_evidence is not None else {}),
+        "warnings": [row["statement"] for row in framing_basis["roofs"]] if framing_basis is not None else [],
     }
 
 
@@ -701,6 +727,27 @@ def _calc_electrical(
     if spec.get("has_ev", False) and explicit_ev:
         suppressed_derived_types.add("ev_charger")
     if spec.get("has_ev", False) and not explicit_ev:
+        parking = [room for room in spec.get("rooms", [])
+                   if str(room.get("type", room.get("room_type", ""))).lower() == "parking"]
+        ev_owner: dict[str, object] = {}
+        ownership: dict[str, object] = {
+            "ownership_rule": "SCAFFOLD-DERIVED-EV-PARKING/1",
+            "ownership_status": "needs_data",
+            "ownership_issue": "missing_or_ambiguous_source_parking_room",
+            "requires_engineer_signoff": True,
+        }
+        if (len(parking) == 1 and parking[0].get("id")
+                and type(parking[0].get("floor_number")) is int and parking[0]["floor_number"] >= 1):
+            ev_room = parking[0]
+            ev_owner = {"room_ids": [str(ev_room["id"])], "floor_number": ev_room["floor_number"]}
+            ownership = {
+                "ownership_rule": "SCAFFOLD-DERIVED-EV-PARKING/1",
+                "ownership_method": "unique_source_parking_room",
+                "ownership_status": "derived_preliminary",
+                "ownership_room_id": str(ev_room["id"]),
+                "ownership_room_name": ev_room.get("name"),
+                "requires_engineer_signoff": True,
+            }
         ev_w = (
             float(
                 ev.get("charger_power_kw", profile.get("ev_charger_power_kw", 7.0))
@@ -718,10 +765,12 @@ def _calc_electrical(
                 "poles": 3 if phase_count == 3 else 1,
                 "phase": "3PH" if phase_count == 3 else "L1",
                 "requires_rcd": True,
+                **ev_owner,
                 "source_status": "user_provided",
                 "source_ref": {
                     "source_table": "bim.project_specs",
                     "source_field": "has_ev|ev.charger_power_kw",
+                    **ownership,
                 },
             }
         )

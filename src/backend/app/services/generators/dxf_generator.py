@@ -46,6 +46,7 @@ from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
+    DXFSiteBoundaryInput,
     required_generator_lineage,
 )
 from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA, build_archive_inventory
@@ -83,8 +84,10 @@ from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.discipline_dxf_package import (
     _fit_elevation_presentation,
     _normalize_text_for_scale,
+    _select_layout_entities,
     build_discipline_dxf_artifacts,
 )
+from app.services.generators.roof_drainage_model import OUTLET_CAPACITY_MARKER
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
     A3_DRAWING_VIEWPORT_WIDTH_MM,
@@ -112,7 +115,6 @@ from app.services.generators.drawing_conventions import (
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
-    north_arrow_rotation_deg,
     safe_float,
     safe_int,
     select_floor_plan_drawing_scale,
@@ -120,6 +122,7 @@ from app.services.generators.drawing_conventions import (
     xdata_strings,
 )
 from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.stair_presentation import draw_stair_plan
 from app.services.generators.sanitary_fixture_presentation import draw_fixture_contours
 from app.services.generators.drawing_sheet_scorecard import (
@@ -2298,6 +2301,7 @@ class DXFGenerator(BaseGenerator):
                 min_y,
                 orientation,
                 audit_tag,
+                site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
             )
 
             self._draw_paper_space(
@@ -2500,7 +2504,8 @@ class DXFGenerator(BaseGenerator):
                         )
 
                 self._draw_north_arrow(
-                    asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag
+                    asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag,
+                    site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
                 )
 
                 asm.add_anchor(
@@ -2725,6 +2730,17 @@ class DXFGenerator(BaseGenerator):
             with zipfile.ZipFile(
                 zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED
             ) as zf:
+                from app.services.generators.roof_member_search_proof import (
+                    PROOF_MEMBER, build_member_search_proof,
+                )
+
+                member_search_proof = build_member_search_proof(
+                    input_data.spec_json.get("architecture_geometry"), drawing_set_payload["lineage"],
+                )
+                member_search_bytes = (json.dumps(member_search_proof, indent=2, allow_nan=False).encode("utf-8")
+                                       if member_search_proof is not None else None)
+                if member_search_bytes is not None:
+                    zf.writestr(PROOF_MEMBER, member_search_bytes)
                 zf.writestr(
                     drawing_set_proofs["model"],
                     drawing_set_model_json,
@@ -2954,6 +2970,7 @@ class DXFGenerator(BaseGenerator):
                         min_y,
                         orientation,
                         audit_tag,
+                        site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
                     )
 
                     # Validate actual ink against the shared source-selected
@@ -3146,6 +3163,10 @@ class DXFGenerator(BaseGenerator):
                         "proofs": drawing_set_proofs,
                         "proof_hashes": drawing_set_proof_hashes,
                     },
+                    **({"roof_member_search": {
+                        "schema": member_search_proof["schema"], "proof": PROOF_MEMBER,
+                        "sha256": hashlib.sha256(member_search_bytes).hexdigest(),
+                    }} if member_search_proof is not None and member_search_bytes is not None else {}),
                     "cad_package_contract": {
                         "schema": cad_package_payload["schema"],
                         "drawing_model_hash": cad_package_payload[
@@ -3844,8 +3865,9 @@ class DXFGenerator(BaseGenerator):
         offset_y: float,
         orientation: str,
         audit_tag: str,
+        *, site_boundary: DXFSiteBoundaryInput | None = None,
     ) -> None:
-        rotation = north_arrow_rotation_deg(orientation)
+        rotation = resolve_drawing_orientation(orientation, site_boundary).north_arrow_deg
         angle = math.radians(rotation)
         size = 800.0
         # Keep the orientation symbol outside the room footprint. Placing it at
@@ -3898,6 +3920,7 @@ class DXFGenerator(BaseGenerator):
         composition = input_data.dxf_composition
         summaries: list[dict[str, Any]] = []
         views: list[ArchitecturalSheetView] = []
+        roof_plot = None
         cursor_x = start_offset_x
         ceiling_height_m = (
             _spec_number(input_data.spec_json, "architecture", "ceiling_height_m")
@@ -3944,14 +3967,34 @@ class DXFGenerator(BaseGenerator):
                 cursor_x = sanitary_view.bounds[2] + 5000.0
 
         if include_roof:
+            from app.services.calculators.roof_fitted_joints import frame_context
+
             view = draw_roof_plan_view(
                 asm.msp,
                 composition.roof if composition else None,
                 offset_x=cursor_x,
                 offset_y=0.0,
                 audit_tag=audit_tag,
+                frame_context=frame_context(composition) if composition is not None else None,
             )
             if view is not None:
+                from app.services.calculators.roof_connection_welds import has_connection_note_source
+
+                if composition and composition.roof and any(
+                    "drainage_hydraulics" in (plane.get("properties") or {})
+                    or has_connection_note_source(
+                        (plane.get("properties") or {}).get("frame_analysis"),
+                        (plane.get("properties") or {}).get("structure_bearings"),
+                    )
+                    for plane in composition.roof.planes
+                ):
+                    roof_entities = _select_layout_entities(asm.doc, view.layout_name)
+                    fitted_bounds, roof_plot = _normalize_text_for_scale(
+                        roof_entities, f"1:{_select_drawing_scale(view.bounds)}",
+                        sheet_context=f"{view.layout_name} ({OUTLET_CAPACITY_MARKER})",
+                        model_kind=view.model_kind,
+                    )
+                    view = replace(view, bounds=fitted_bounds)
                 views.append(view)
                 cursor_x = view.bounds[2] + 5000.0
 
@@ -3971,6 +4014,9 @@ class DXFGenerator(BaseGenerator):
                 cursor_x = view.bounds[2] + 5000.0
 
         whole_building_floors = building_floors or floors
+        from app.services.calculators.roof_fitted_joints import assessed_roofs
+
+        assessed = assessed_roofs(composition) if include_sections or include_elevations else {}
         if include_sections and composition and composition.section_lines:
             section_views = draw_section_views(
                 asm.msp,
@@ -3982,6 +4028,7 @@ class DXFGenerator(BaseGenerator):
                 offset_y=0.0,
                 audit_tag=audit_tag,
                 stair_shafts=composition.stair_sources,
+                frame_reports=assessed,
             )
             views.extend(section_views)
             if section_views:
@@ -3996,12 +4043,15 @@ class DXFGenerator(BaseGenerator):
                 offset_y=0.0,
                 audit_tag=audit_tag,
                 front_orientation=orientation,
+                site_boundary=composition.site_boundary,
                 stair_shafts=composition.stair_sources,
+                frame_reports=assessed,
             )
             views.extend(elevation_views)
 
         for view in views:
-            drawing_scale = _select_drawing_scale(view.bounds)
+            roof_solution = roof_plot if view.model_kind == "roof_plan" else None
+            drawing_scale = roof_solution.scale if roof_solution else _select_drawing_scale(view.bounds)
             if view.model_kind == "building_elevation":
                 entities = [entity for entity in asm.msp if entity.has_xdata(APPID_SCAFFOLD)
                             and f"sheet_layout={view.layout_name}" in {
@@ -4034,6 +4084,7 @@ class DXFGenerator(BaseGenerator):
                 sheet_number=view.sheet_number,
                 drawing_title=view.drawing_title,
                 source_status=manifest_source_status,
+                viewport_twist_deg=roof_solution.twist_deg if roof_solution else 0,
             )
             summaries.append(
                 {

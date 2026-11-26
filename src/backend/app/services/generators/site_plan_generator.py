@@ -25,6 +25,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    extract_orientation,
 )
 from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -380,7 +381,10 @@ class SitePlanGenerator(BaseGenerator):
                                 "Setback: front/rear/side setbacks shown when site boundary data loaded")
 
         # ── North arrow ───────────────────────────────────────────────────
-        self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm)
+        from app.services.generators.drawing_orientation import resolve_drawing_orientation
+        frame = resolve_drawing_orientation(extract_orientation(input_data.spec_json),
+            input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
+        self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm, rotation=frame.north_arrow_deg)
 
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(
@@ -407,11 +411,12 @@ class SitePlanGenerator(BaseGenerator):
             c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
-    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float) -> None:
+    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, *, rotation: float = 90.) -> None:
         """Draw a north arrow indicator."""
         size = 15.0 * mm
-        tip_x = x
-        tip_y = y + size
+        angle = math.radians(rotation)
+        tip_x = x + math.cos(angle) * size
+        tip_y = y + math.sin(angle) * size
 
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setFillColorRGB(0.05, 0.05, 0.05)
@@ -420,11 +425,12 @@ class SitePlanGenerator(BaseGenerator):
         c.line(x, y, tip_x, tip_y)
         head_angle = math.radians(150)
         for sign in (1, -1):
-            hx = tip_x + math.cos(math.radians(90) + sign * head_angle) * size * 0.35
-            hy = tip_y + math.sin(math.radians(90) + sign * head_angle) * size * 0.35
+            hx = tip_x + math.cos(angle + sign * head_angle) * size * 0.35
+            hy = tip_y + math.sin(angle + sign * head_angle) * size * 0.35
             c.line(tip_x, tip_y, hx, hy)
         c.setFont(_font(bold=True), 7)
-        c.drawCentredString(x, y + 12.0 * mm, "North")
+        c.drawCentredString(x + math.cos(angle) * (size + 5.0 * mm),
+                            y + math.sin(angle) * (size + 5.0 * mm) - 1.5 * mm, "North")
 
     def _draw_source_status_watermark(
         self,

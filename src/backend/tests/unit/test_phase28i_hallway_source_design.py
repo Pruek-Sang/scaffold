@@ -96,6 +96,51 @@ def test_structured_record_replays_exact_dimensions_without_mutating_source(actu
     assert (source, data) == before
 
 
+def test_revision_record_changes_only_verified_owner(actual_hallway_record):
+    from app.services.calculators.hallway_design_source import rebind_hallway_design
+
+    selection, source_id, record = actual_hallway_record
+    original = deepcopy(record)
+    target_id = uuid.uuid4()
+    text = rebind_hallway_design(json.dumps(record), source_spec_id=source_id,
+        target_spec_id=target_id, profile_id=selection.profile_id)
+    assert json.loads(text) == {**record, "source_spec_id": str(target_id)}
+    programme = build_residential_room_program(floor_count=2, bedroom_count=4, bathroom_count=3, car_count=1)
+    assert restore_hallway_design(programme, text, spec_id=target_id, profile_id=selection.profile_id) == selection.program
+    assert record == original
+    with pytest.raises(ValueError, match="invalid recorded preliminary hallway design"):
+        rebind_hallway_design(json.dumps(record), source_spec_id=uuid.uuid4(),
+            target_spec_id=target_id, profile_id=selection.profile_id)
+    corrupt = json.loads(text)
+    corrupt["rooms"][0]["length_m"] += .0001
+    with pytest.raises(ValueError, match="invalid recorded preliminary hallway design"):
+        restore_hallway_design(programme, json.dumps(corrupt), spec_id=target_id, profile_id=selection.profile_id)
+
+
+@pytest.mark.parametrize("edits,expected", [
+    ({"electrical.phases": 3}, True),
+    ({"solar.intent": "installed", "ev.enabled": True}, True),
+    ({"program.layout_variant": "area_rows"}, True),
+    ({"program.bedroom_count": 5}, False),
+    ({"program.room_dimensions.hallway": [1.2, 4.]}, False),
+    ({"site.plot_depth_m": 30.}, False),
+    ({"engineering.floor_to_floor_m": 3.1}, False),
+    ({"stair.rotation_deg": 90}, False),
+    ({"roof.type": "gable"}, False),
+])
+def test_revision_source_carry_requires_unchanged_geometry_intent(edits, expected):
+    from app.services.spec_service import _same_room_geometry_intent, deep_merge
+
+    source = {"program": {"bedroom_count": 4, "bathroom_count": 3,
+        "room_dimensions": {"hallway": [1.2, 5.66]}, "layout_variant": "wet_core_left"},
+        "site": {"plot_width_m": 10., "plot_depth_m": 20.}, "engineering": {"floor_to_floor_m": 3.}}
+    original = deepcopy(source)
+    revision = deep_merge(source, edits)
+    revised_original = deepcopy(revision)
+    assert _same_room_geometry_intent(source, revision) is expected
+    assert source == original and revision == revised_original
+
+
 @pytest.mark.parametrize("corruption", ["foreign_spec", "profile", "rule", "room", "duplicate",
     "floor_bool", "nan_length", "bool_width", "precision", "schema_precision", "shrunk_length", "width", "explicit"])
 def test_record_corruption_never_rewrites_the_program(actual_hallway_record, corruption):

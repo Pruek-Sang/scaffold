@@ -1094,6 +1094,24 @@ def _map_dxf_composition(
         else None
     )
 
+    transfer_by_roof: dict[str, list[dict[str, Any]]] = {}
+    member_search_sha256: str | None = None
+    if isinstance(architecture, dict) and "roof_framing_draft_basis" in architecture:
+        from app.services.calculators.roof_framing_draft import read_roof_framing_basis
+
+        framing_basis = read_roof_framing_basis(architecture)
+        if framing_basis is not None:
+            if "candidate_search" in framing_basis:
+                from app.services.generators.roof_member_search_proof import member_search_digest
+
+                member_search_sha256 = member_search_digest(framing_basis["candidate_search"])
+            for key, expected in (("project_id", design_run.project_id), ("spec_id", design_run.spec_id),
+                                  ("design_run_id", design_run.id)):
+                if framing_basis[key] != str(expected):
+                    raise ValueError(f"ROOF_FRAMING_DRAFT: export {key} differs from selected run")
+            transfer_by_roof = {row["roof_plane_id"]: row["transfer_geometry"] for row in framing_basis["roofs"]
+                                if row.get("transfer_geometry")}
+
     # 5. Roof planes
     roof_planes = []
     roof_verts_map: dict[Any, list[dict[str, Any]]] = {}
@@ -1109,6 +1127,10 @@ def _map_dxf_composition(
         verts = sorted(roof_verts_map.get(plane.id, []), key=lambda x: x["order"])
         # Keep solved faces and trim independent of mutable rows and sibling exports.
         properties = deepcopy(getattr(plane, "properties", None) or {})
+        if member_search_sha256 is not None:
+            from app.services.generators.roof_member_search_proof import BINDING
+
+            properties[BINDING] = member_search_sha256
         roof_planes.append(
             {
                 "id": plane.id,
@@ -1132,6 +1154,8 @@ def _map_dxf_composition(
                     "source_table": "bim.roof_planes",
                     "source_id": str(plane.id),
                     "source_field": "roof_type/slope/material/overhang/boundary",
+                    **({"transfer_geometry": deepcopy(transfer_by_roof[str(plane.id)])}
+                       if str(plane.id) in transfer_by_roof else {}),
                 },
                 "vertices": [(v["x_mm"], v["y_mm"]) for v in verts],
             }

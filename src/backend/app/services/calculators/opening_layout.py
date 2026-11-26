@@ -27,6 +27,8 @@ DEFAULT_WINDOW_WIDTH_M = 1.20
 PUBLIC_ROOM_WINDOW_WIDTH_M = 1.80
 BATHROOM_WINDOW_WIDTH_M = 0.60
 OPENING_EDGE_CLEARANCE_M = 0.10
+VEHICLE_OPEN_FRONT_RULE = "brief_room_frontage_open_vehicle_bay_v1"
+VEHICLE_OPEN_FRONT_SUBTYPE = "vehicle_open_front"
 # Numerical comparison only: far below the source coordinate precision (0.1mm).
 OPENING_NUMERIC_EPS_M = 1e-9
 
@@ -576,11 +578,16 @@ def _best_exterior_wall(
     return max(candidates, key=lambda order: (_wall_length(room, order), -order))
 
 
+def _semantic_room_key(room: RoomLayout) -> tuple[float, float, str, str, float, float]:
+    return (room.y, room.x, room.name, room.room_type, room.width, room.length)
+
+
 def derive_preliminary_openings(
     rooms: list[RoomLayout], *, assembly_selections: Mapping[str, Any] | None = None,
     reserved_wall_spans: Mapping[tuple[uuid.UUID, int], list[tuple[float, float]]] | None = None,
     retained_openings: Sequence[DerivedOpening] = (),
     noneditable_room_ids: frozenset[uuid.UUID] = frozenset(),
+    vehicle_front_y_m: float | None = None,
 ) -> list[DerivedOpening]:
     """Derive flexible draft doors/windows from actual room placement.
 
@@ -719,7 +726,24 @@ def derive_preliminary_openings(
             ).append((reverse_position, reverse_position + door_width))
         parent[second_root] = first_root
 
-    ordered_rooms = sorted(rooms, key=lambda room: str(room.room_id))
+    ordered_rooms = sorted(rooms, key=_semantic_room_key)
+    if vehicle_front_y_m is not None:
+        if isinstance(vehicle_front_y_m, bool) or not math.isfinite(vehicle_front_y_m):
+            raise ValueError("NEEDS_ENGINEER_INPUT: vehicle frontage needs finite source coordinates")
+        for room in ordered_rooms:
+            if room.room_type.lower() not in {"parking", "garage"} or room.room_id in noneditable_room_ids:
+                continue
+            if abs(room.y-vehicle_front_y_m) > 1e-8 or (room.room_id, 1) in adjacency_by_wall:
+                raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: vehicle bay does not contact actual source frontage")
+            width = round(room.width-2*OPENING_EDGE_CLEARANCE_M, 3)
+            position = _fit_opening_position(available_start=0., available_length=room.width,
+                width=width, occupied=occupied_by_wall.get((room.room_id, 1), []))
+            if width <= 0 or position is None:
+                raise ValueError("NEEDS_ENGINEER_INPUT: no source frontage span for preliminary vehicle opening")
+            openings.append(DerivedOpening(room_id=room.room_id, wall_order=1, opening_type="opening",
+                opening_subtype=VEHICLE_OPEN_FRONT_SUBTYPE, width_m=width, height_m=2.1, sill_height_m=0.,
+                position_along_wall_m=position, source_rule=VEHICLE_OPEN_FRONT_RULE))
+            occupied_by_wall.setdefault((room.room_id, 1), []).append((position, position+width))
 
     # Ensure the plan has one explicit exterior entry when the program includes
     # an entry-capable room. This is not used to manufacture doors for bedrooms.
@@ -729,16 +753,14 @@ def derive_preliminary_openings(
             for room in ordered_rooms
             if room.room_type.lower() in ENTRY_ROOM_TYPES
             and room.room_id not in noneditable_room_ids
-            and _best_exterior_wall(room, adjacency_by_wall,
-                occupied_by_wall if reserved_wall_spans else None) is not None
+            and _best_exterior_wall(room, adjacency_by_wall, occupied_by_wall) is not None
         ),
         None,
     )
     has_retained_entry = any(row.opening_type == "door" and row.connects_to_room_id is None
         and room_by_id[row.room_id].room_type.lower() in ENTRY_ROOM_TYPES for row in retained_openings)
     if entry_room is not None and not has_retained_entry:
-        wall_order = _best_exterior_wall(entry_room, adjacency_by_wall,
-            occupied_by_wall if reserved_wall_spans else None)
+        wall_order = _best_exterior_wall(entry_room, adjacency_by_wall, occupied_by_wall)
         assert wall_order is not None
         wall_length = _wall_length(entry_room, wall_order)
         width = min(DEFAULT_DOOR_WIDTH_M,
@@ -830,7 +852,8 @@ def derive_preliminary_openings(
 
     return apply_opening_assembly_selections([
         replace(opening, assembly_profile=_PRELIMINARY_WINDOW
-                if opening.opening_type == "window" else _PRELIMINARY_DOOR)
+                if opening.opening_type == "window" else _PRELIMINARY_DOOR
+                if opening.opening_type == "door" else None)
         for opening in openings
     ], selections)
 

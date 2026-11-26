@@ -75,7 +75,10 @@ def _unique(rows: list[Mapping[str, object]], path: str) -> dict[str, Mapping[st
     return result
 
 
-def derive_floor_plate_sources(snapshot: Mapping[str, object]) -> list[dict[str, object]]:
+def derive_floor_plate_sources(
+    snapshot: Mapping[str, object], *, gross_regions: dict[str, Polygon | MultiPolygon] | None = None,
+    net_regions: dict[str, Polygon | MultiPolygon] | None = None,
+) -> list[dict[str, object]]:
     """Build a proposal explicitly at new-run capture;do not call on export read."""
     lineage = {key: _id(snapshot, key) for key in ("project_id", "spec_id", "design_run_id")}
     floors = _unique(_rows(snapshot.get("floors"), "floors"), "floors")
@@ -176,12 +179,20 @@ def derive_floor_plate_sources(snapshot: Mapping[str, object]) -> list[dict[str,
             source_stairs.append({"shaft_id": shaft_id, "geometry_sha256": geometry["geometry_sha256"],
                                   "landing_ids": landing_ids, "upper_void_applied": upper})
         try:
-            region = normalize(union_all(polygons).difference(union_all(holes)))
+            gross = union_all(polygons)
+            region = normalize(gross.difference(union_all(holes)))
         except GEOSException as error:
             raise FloorPlateSourceError(f"FLOOR_PLATE_SOURCE: topology {identity}: {error}") from error
         _require(isinstance(region, (Polygon, MultiPolygon)) and region.is_valid and not region.is_empty,
                  f"floor {identity} invalid net region")
         assert isinstance(region, (Polygon, MultiPolygon))
+        if net_regions is not None:
+            net_regions[identity] = region
+        if gross_regions is not None:
+            _require(isinstance(gross, (Polygon, MultiPolygon)) and gross.is_valid,
+                     f"floor {identity} invalid gross plan region")
+            assert isinstance(gross, (Polygon, MultiPolygon))
+            gross_regions[identity] = gross
         parts = [region] if isinstance(region, Polygon) else list(region.geoms)
         parts.sort(key=lambda p: tuple(p.exterior.coords))
         regions = [{"exterior_m": [[float(x), float(y)] for x,y in p.exterior.coords[:-1]],
@@ -207,16 +218,28 @@ def derive_floor_plate_sources(snapshot: Mapping[str, object]) -> list[dict[str,
     return result
 
 
-def validate_floor_plate_sources(snapshot: Mapping[str, object]) -> list[dict[str, object]] | None:
+def validate_floor_plate_sources(
+    snapshot: Mapping[str, object], *, gross_regions: dict[str, Polygon | MultiPolygon] | None = None,
+    net_regions: dict[str, Polygon | MultiPolygon] | None = None,
+) -> list[dict[str, object]] | None:
     """Verify supplied profiles against source;absence never triggers derivation."""
     floors = _rows(snapshot.get("floors"), "floors")
     if not any("floor_plate_source" in floor for floor in floors):
         return None
-    expected = derive_floor_plate_sources(snapshot)
+    pending_gross: dict[str, Polygon | MultiPolygon] = {}
+    pending_net: dict[str, Polygon | MultiPolygon] = {}
+    expected = derive_floor_plate_sources(
+        snapshot, gross_regions=pending_gross if gross_regions is not None else None,
+        net_regions=pending_net if net_regions is not None else None,
+    )
     supplied = {_id(floor, "id"): floor.get("floor_plate_source") for floor in floors}
     for profile in expected:
         identity = str(profile["floor_id"])
         _require(supplied.get(identity) == profile, f"floor {identity} profile differs from frozen source")
+    if gross_regions is not None:
+        gross_regions.update(pending_gross)
+    if net_regions is not None:
+        net_regions.update(pending_net)
     return deepcopy(expected)
 
 

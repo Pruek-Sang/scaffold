@@ -147,6 +147,17 @@ def canonical_cad_font(cap_height_mm: float) -> fonts.TrueTypeFont:
         return font
 
 
+def cad_callout_vertical_metrics(primary_height_mm: float, *, compact: bool) -> tuple[tuple[float, float], float]:
+    """Share the plotted one/two-line envelope between admission and drawing."""
+    primary = canonical_cad_font(primary_height_mm).measurements
+    secondary = canonical_cad_font(2.5).measurements
+    pitch = math.ceil((secondary.cap_height + primary.descender_height + .5)*100.)/100. + .01
+    lower = -primary.descender_height
+    if not compact:
+        lower = min(lower, -pitch-secondary.descender_height)
+    return (lower-.1, primary.cap_height+.1), pitch
+
+
 def apply_cad_font_style(document: Drawing, style_name: str) -> str:
     """Explicit opt-in style; this module does not alter existing documents on import."""
     canonical_cad_font(1.)

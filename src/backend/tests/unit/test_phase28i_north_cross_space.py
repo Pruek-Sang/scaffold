@@ -167,6 +167,35 @@ def test_clear_north_is_not_moved_when_grid_layer_is_frozen(actual):
     assert [tuple(TagCollector.dxftags(e)) for e in north] == before
 
 
+def test_north_packing_clears_actual_schematic_target_without_changing_source(actual):
+    doc, _, layout, viewport, north, _, _ = opened(actual, "E-201-Z01")
+    symbols = [entity for entity in doc.modelspace().query("INSERT CIRCLE")
+               if gate._xdata_mapping(entity).get("cad_sheet_id") == layout.name
+               and set(gate._xdata_values(entity)) & {"DEVICE", "RCP_SWITCH", "RCP_LIGHT"}]
+    assert symbols, "Actual immutable package must contain visible schematic targets"
+    matrix = viewport.get_transformation_matrix()
+    # A real source target becomes the exact obstacle, never a dummy rectangle.
+    target = glyph(symbols[0], matrix)
+    group = bbox.extents(north, fast=False)
+    dx = (target[0] + target[2] - group.extmin.x - group.extmax.x) / 2
+    dy = (target[1] + target[3] - group.extmin.y - group.extmax.y) / 2
+    for entity in north:
+        entity.translate(dx, dy, 0.)
+    before = {entity.dxf.handle: tuple(TagCollector.dxftags(entity)) for entity in doc.modelspace()}
+    viewport_before = tuple(TagCollector.dxftags(viewport))
+    vectors = [tuple(entity.dxf.end - entity.dxf.start) for entity in north if entity.dxftype() == "LINE"]
+    assert intersection(tuple(bbox.extents(north, fast=False).extmin)[:2] +
+                        tuple(bbox.extents(north, fast=False).extmax)[:2], target) > 0
+    _fit_paper_north_to_plotted_text(north, layout, viewport)
+    fitted = bbox.extents(north, fast=False)
+    moved = fitted.extmin.x, fitted.extmin.y, fitted.extmax.x, fitted.extmax.y
+    assert intersection(moved, target) == 0, "NORTH_GROUP_BLOCKS_REAL_SCHEMATIC_TARGET"
+    assert {entity.dxf.handle: tuple(TagCollector.dxftags(entity)) for entity in doc.modelspace()} == before
+    assert tuple(TagCollector.dxftags(viewport)) == viewport_before
+    assert [tuple(entity.dxf.end - entity.dxf.start) for entity in north
+            if entity.dxftype() == "LINE"] == pytest.approx(vectors)
+
+
 def test_no_capacity_rejects_without_moving_source_or_marker(actual):
     doc, _, layout, viewport, north, label, grid = opened(actual, "E-201-Z01")
     ink, target = glyph(label), glyph(grid)

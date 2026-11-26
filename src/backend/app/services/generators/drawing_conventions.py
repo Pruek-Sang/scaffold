@@ -469,7 +469,7 @@ def extract_orientation(spec_json: dict[str, Any]) -> str:
 
 
 def north_arrow_rotation_deg(orientation: str) -> float:
-    """Return north-arrow rotation in degrees, CCW from +X."""
+    """Legacy +Y-front angle; source-aware drawings use drawing_orientation."""
 
     return NORTH_ARROW_ROTATION_DEG.get(normalize_orientation(orientation), 90.0)
 

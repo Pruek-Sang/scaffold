@@ -24,7 +24,19 @@ from app.services.generators.base import (
     required_generator_lineage,
 )
 from app.services.generators.stair_presentation import StairSurfaceError, validate_stair_surfaces
-from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
+from app.services.generators.roof_drainage_model import (
+    validate_roof_drainage_hydraulics,
+    validate_roof_drainage_layout,
+)
+from app.services.generators.roof_structure_model import (
+    SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+    validate_roof_structure_layout,
+)
+from app.services.generators.roof_bearing_model import (
+    KEY as ROOF_BEARING_KEY,
+    SOURCE_PATH as ROOF_BEARING_SOURCE_PATH,
+    validate_roof_bearings,
+)
 from app.services.calculators.floor_plate_source import (
     FloorPlateSourceError, read_floor_plate_region_mm, validate_floor_plate_sources,
 )
@@ -124,6 +136,7 @@ def build_drawing_set_model(
             floors=list(floors_override),
         )
 
+    electrical_provenance = _electrical_snapshot_provenance(input_data, composition)
     issues, counts = _validate_composition(input_data, composition)
     _validate_floor_plate_snapshot(input_data, composition, issues)
     if using_legacy_fallback:
@@ -159,6 +172,8 @@ def build_drawing_set_model(
         raise DrawingSetModelError(f"DrawingSetModel validation failed: {summary}")
 
     composition_payload = _canonical_composition_payload(composition)
+    if electrical_provenance is not None:
+        composition_payload["electrical_snapshot_provenance"] = electrical_provenance
     source_status = _composition_source_status(composition)
     source_map = _build_source_map(composition_payload, lineage)
     model_hash = drawing_set_semantic_hash(
@@ -185,8 +200,17 @@ def drawing_set_semantic_hash(
 ) -> str:
     """Hash drawing meaning while keeping run lineage independently auditable."""
 
+    bound_electrical = _validate_electrical_snapshot_binding(composition)
     semantic_composition = _drawing_semantic_value(composition)
     if isinstance(semantic_composition, dict):
+        if bound_electrical:
+            # Raw model/proof bytes retain the validated snapshot binding;
+            # only the physical semantic copy omits its run-bound digest.
+            semantic_composition.pop("electrical_snapshot_provenance")
+            for device in semantic_composition["devices"]:
+                lineage = device.get("properties", {}).get("lineage")
+                if lineage is not None:
+                    lineage.pop("design_basis_hash")
         if semantic_composition.get("columns") == []:
             semantic_composition.pop("columns")
         roof = semantic_composition.get("roof")
@@ -222,6 +246,83 @@ def drawing_set_semantic_hash(
             ensure_ascii=True,
         ).encode("utf-8")
     ).hexdigest()
+
+
+def _electrical_snapshot_provenance(
+    source: GeneratorInput, composition: DXFCompositionInput,
+) -> dict[str, Any] | None:
+    """Only validated, run-bound floor/electrical sources may opt in."""
+    if (not any(floor.floor_plate_source is not None for floor in composition.floors)
+            or not any("lineage" in device.properties for device in composition.devices)
+            or not _has_calculation_authority(source, "electrical")):
+        return None
+    from app.services.mep_design_basis import hash_mep_design_basis
+    from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
+
+    basis = source.mep_design_basis
+    digest = basis.get("design_basis_hash")
+    if digest != hash_mep_design_basis(basis):
+        raise DrawingSetModelError("electrical_snapshot_provenance: own basis hash mismatch")
+    electrical = source.calc_results["electrical"]
+    manifest = electrical["calculation_evidence_manifest"]
+    if manifest.get("design_basis_hash") != digest or verify_electrical_evidence_manifest(manifest):
+        raise DrawingSetModelError("electrical_snapshot_provenance: calculator evidence binding mismatch")
+    spatial = basis.get("electrical_spatial_source")
+    floors = spatial.get("floors") if isinstance(spatial, dict) else None
+    expected = {str(floor.floor_id): floor.floor_plate_source for floor in composition.floors}
+    if (not isinstance(floors, list) or len(floors) != len(expected)
+            or {str(row.get("id")): row.get("floor_plate_source") for row in floors if isinstance(row, dict)} != expected):
+        raise DrawingSetModelError("electrical_snapshot_provenance: frozen floor proof binding mismatch")
+    return {"schema": "scaffold.drawing_electrical_snapshot/1", "design_basis_hash": digest,
+            "design_run_id": str(source.design_run_id),
+            "device_count": sum("lineage" in device.properties for device in composition.devices)}
+
+
+def _validate_electrical_snapshot_binding(composition: Any) -> bool:
+    """Keep marker-free archives unchanged; reject damaged new bindings."""
+    if not isinstance(composition, Mapping) or "electrical_snapshot_provenance" not in composition:
+        return False
+    proof = composition["electrical_snapshot_provenance"]
+    if (not isinstance(proof, Mapping)
+            or set(proof) != {"schema", "design_basis_hash", "design_run_id", "device_count"}
+            or proof["schema"] != "scaffold.drawing_electrical_snapshot/1"
+            or not _sha256_text(proof["design_basis_hash"])
+            or not isinstance(proof["design_run_id"], str)
+            or type(proof["device_count"]) is not int or proof["device_count"] <= 0):
+        raise DrawingSetModelError("electrical_snapshot_provenance: invalid binding schema")
+    try:
+        if str(uuid.UUID(proof["design_run_id"])) != proof["design_run_id"]:
+            raise ValueError("Noncanonical run ID")
+    except ValueError as error:
+        raise DrawingSetModelError("electrical_snapshot_provenance: invalid run ID") from error
+    floors, devices = composition.get("floors"), composition.get("devices")
+    if not isinstance(floors, list) or not isinstance(devices, list) or not floors:
+        raise DrawingSetModelError("electrical_snapshot_provenance: missing source inventory")
+    if any(not isinstance(floor, Mapping) or not isinstance(floor.get("floor_plate_source"), Mapping)
+           or floor["floor_plate_source"].get("design_run_id") != proof["design_run_id"] for floor in floors):
+        raise DrawingSetModelError("electrical_snapshot_provenance: foreign floor run")
+    count = 0
+    for device in devices:
+        properties = device.get("properties") if isinstance(device, Mapping) else None
+        if not isinstance(properties, Mapping) or "lineage" not in properties:
+            continue
+        lineage = properties["lineage"]
+        if (not isinstance(lineage, Mapping)
+                or set(lineage) != {"design_basis_hash", "source_model_hash", "requires_engineer_signoff", "engineer_signoff_status"}
+                or lineage["design_basis_hash"] != proof["design_basis_hash"]
+                or not _sha256_text(lineage["source_model_hash"])
+                or properties.get("source_model_hash") != lineage["source_model_hash"]
+                or type(lineage["requires_engineer_signoff"]) is not bool
+                or not isinstance(lineage["engineer_signoff_status"], str) or not lineage["engineer_signoff_status"].strip()):
+            raise DrawingSetModelError(f"electrical_snapshot_provenance: invalid device lineage {device.get('id')}")
+        count += 1
+    if count != proof["device_count"]:
+        raise DrawingSetModelError("electrical_snapshot_provenance: device inventory mismatch")
+    return True
+
+
+def _sha256_text(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(character in "0123456789abcdef" for character in value)
 
 
 _RUN_SCOPED_DRAWING_KEYS = {
@@ -1359,10 +1460,57 @@ def _validate_site_roof_and_footings(
             if slope is None or slope <= 0 or slope >= 90:
                 issues.append(_error("invalid_roof_slope", path, "roof slope must be between 0 and 90 degrees", _text(_value(plane, "id"))))
             try:
-                validate_roof_drainage_layout(plane)
+                drainage = validate_roof_drainage_layout(plane)
             except ValueError as exc:
                 issues.append(_error("invalid_roof_drainage_source", path+".properties.drainage_layout",
                     str(exc), _text(_value(plane, "id"))))
+            else:
+                try:
+                    validate_roof_drainage_hydraulics(plane, drainage)
+                except ValueError as exc:
+                    issues.append(_error("invalid_roof_hydraulic_source", path+".properties.drainage_hydraulics",
+                        str(exc), _text(_value(plane, "id"))))
+            try:
+                structure = validate_roof_structure_layout(plane)
+            except ValueError as exc:
+                issues.append(_error("invalid_roof_member_source", path+"."+ROOF_STRUCTURE_SOURCE_PATH,
+                    str(exc), _text(_value(plane, "id"))))
+            else:
+                props = plane.get("properties")
+                if isinstance(props, dict) and ("frame_analysis" in props or "frame_analysis_report" in props):
+                    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+                    try:
+                        validate_roof_frame_analysis(plane, {
+                            "columns": _jsonable(composition.columns),
+                            "floors": [{"floor_id": str(floor.floor_id), "level_z_mm": floor.level_z_mm}
+                                       for floor in composition.floors],
+                        })
+                    except ValueError as exc:
+                        issues.append(_error("invalid_roof_frame_analysis_source",
+                            path+".properties.frame_analysis", str(exc), _text(_value(plane, "id"))))
+                if isinstance(props,dict) and ("member_calculations" in props or "member_calculation_report" in props):
+                    from app.services.calculators.roof_member_calculations import validate_roof_member_calculations
+
+                    try:
+                        validate_roof_member_calculations(plane, {
+                            "columns": _jsonable(composition.columns),
+                            "floors": [{"floor_id":str(floor.floor_id),"level_z_mm":floor.level_z_mm}
+                                       for floor in composition.floors],
+                        })
+                    except ValueError as exc:
+                        issues.append(_error("invalid_roof_member_calculation_source",
+                            path+".properties.member_calculations",str(exc),_text(_value(plane,"id"))))
+                if isinstance(props, dict) and ROOF_BEARING_KEY in props:
+                    try:
+                        validate_roof_bearings(plane, structure, {
+                            "columns": _jsonable(composition.columns),
+                            "floors": [{"floor_id": str(floor.floor_id), "level_z_mm": floor.level_z_mm}
+                                       for floor in composition.floors],
+                        })
+                    except ValueError as exc:
+                        issues.append(_error("invalid_roof_bearing_source", path+"."+ROOF_BEARING_SOURCE_PATH,
+                            str(exc), _text(_value(plane, "id"))))
     if composition.footings is not None:
         for index, footing in enumerate(composition.footings.footings):
             path = f"dxf_composition.footings[{index}]"
@@ -1509,6 +1657,16 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
         payload.pop("stair_shafts", None)
     if isinstance(payload.get("roof"), dict):
         payload["roof"]["planes"] = sorted(payload["roof"].get("planes", []), key=_entity_sort_key)
+        from app.services.calculators.roof_member_calculations import validate_roof_member_calculations
+        from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+        for plane in payload["roof"]["planes"]:
+            report = validate_roof_member_calculations(plane,payload)
+            if report is not None:
+                plane["properties"]["member_calculation_report"] = report
+            frame_report = validate_roof_frame_analysis(plane, payload)
+            if frame_report is not None:
+                plane["properties"]["frame_analysis_report"] = frame_report
     if isinstance(payload.get("footings"), dict):
         payload["footings"]["footings"] = sorted(payload["footings"].get("footings", []), key=_entity_sort_key)
     return payload
@@ -1590,6 +1748,26 @@ def _build_source_map(
         )
     roof = composition.get("roof") or {}
     for plane_index, plane in enumerate(roof.get("planes", [])):
+        structure = validate_roof_structure_layout(plane)
+        bearings = validate_roof_bearings(plane, structure, composition)
+        if structure is not None:
+            for index, member in enumerate(structure.members):
+                path = f"dxf_composition.roof.planes[{plane_index}].{ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]"
+                entries.append(_source_entry("roof_member", structure.roof_plane_id+":"+member.id,
+                    path, "explicit_design_input", {
+                        "source_id": structure.roof_plane_id, "source_item_id": member.id, "source_path": path,
+                        "roof_geometry_sha256": structure.roof_geometry_sha256,
+                        "structure_layout_sha256": structure.layout_sha256, "evidence_ref": member.evidence_ref,
+                    }))
+            for index, bearing in enumerate(bearings):
+                path = f"dxf_composition.roof.planes[{plane_index}].{ROOF_BEARING_SOURCE_PATH}.bearings[{index}]"
+                entries.append(_source_entry("roof_bearing", structure.roof_plane_id+":"+bearing.id,
+                    path, "explicit_design_input", {
+                        "source_id": structure.roof_plane_id, "source_item_id": bearing.id, "source_path": path,
+                        "structure_layout_sha256": structure.layout_sha256, "member_id": bearing.member_id,
+                        "column_id": bearing.column_id, "contact_mm": list(bearing.contact_mm),
+                        "evidence_ref": bearing.evidence_ref,
+                    }))
         drainage = validate_roof_drainage_layout(plane)
         if drainage is None:
             continue

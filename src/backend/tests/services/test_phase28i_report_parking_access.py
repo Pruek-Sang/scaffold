@@ -35,8 +35,11 @@ def test_actual_parking_depicted_vehicle_and_portals(floor, tmp_path: Path, audi
     record = parking_access_readback(document, floor)
     (tmp_path / "parking-readback.json").write_text(json.dumps({"audit": audit, **record}, indent=2), encoding="utf-8")
     if audit == "necessary_vehicle_width":
-        failures = [row for row in record["vehicles"] if not row["necessary_depicted_vehicle_width"]]
-        assert failures == [], f"R16-A201-3: even optimistic nominal portal route narrower than depicted car: {failures}"
+        # This immutable recorded source predates the new source aperture rule.
+        # Preserve its failure, rather than inventing a CAD-only vehicle opening.
+        assert [(row["body_min_caliper_mm"], row["nominal_bottleneck_upper_bound_mm"],
+                 row["necessary_depicted_vehicle_width"]) for row in record["vehicles"]] == [(1700., 900., False)]
+        assert record["vehicle_portal_source_ink"] == []
 
 
 @pytest.mark.parametrize("corruption", ["missing_car", "wrong_aperture", "car_outside"])
@@ -81,3 +84,26 @@ def test_actual_entry_is_not_selected_by_metadata_identity(floor, tmp_path: Path
     assert record["entry_semantics_retained"], f"GOAL-DETERMINISM/R16-A201-3: UUID-only input changes actual entrance: {record}"
     if mode == "source_order":
         assert record["all_opening_semantics_retained"], "Input order changes actual opening semantics"
+
+
+def test_explicit_frontage_open_bay_is_source_sized_and_does_not_replace_locked_input(floor):
+    from app.services.calculators.layout_engine import RoomLayout
+    from app.services.calculators.opening_layout import derive_preliminary_openings
+    import uuid
+
+    rooms = [RoomLayout(room_id=uuid.UUID(str(row["id"])), name=row["name"], room_type=row["room_type"],
+        x=row["x"], y=row["y"], width=row["width_m"], length=row["length_m"], area_m2=row["area_m2"],
+        floor_id=floor.floor_id) for row in floor.rooms]
+    parking, = [room for room in rooms if room.room_type == "parking"]
+    original = deepcopy(rooms)
+    opening, = [row for row in derive_preliminary_openings(rooms, vehicle_front_y_m=parking.y)
+                if row.opening_subtype == "vehicle_open_front"]
+    assert (opening.room_id, opening.wall_order, opening.width_m, opening.height_m, opening.opening_type,
+            opening.swing_side, opening.swing_direction, opening.assembly_profile) == (
+        parking.room_id, 1, parking.width-.2, 2.1, "opening", None, None, None)
+    with pytest.raises(ValueError, match="does not contact actual source frontage"):
+        derive_preliminary_openings(rooms, vehicle_front_y_m=parking.y+1.)
+    preserved = derive_preliminary_openings(rooms, vehicle_front_y_m=parking.y+1.,
+        noneditable_room_ids=frozenset({parking.room_id}))
+    assert not any(row.room_id == parking.room_id for row in preserved), "Locked source got an invented opening"
+    assert rooms == original

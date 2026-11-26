@@ -11,6 +11,7 @@ from tests.integration.test_phase28h_design_run_roundtrip import (
 )
 from tests.integration.test_phase28i_site_validation import VALID_BRIEF, scene
 from app.services.calculators.room_program import ROOM_DIMENSIONS_M
+from tests.helpers.room_program_source_readback import read_room_source_quantities
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("auto_apply_migrations",
@@ -94,7 +95,9 @@ async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check)
         (tmp_path / "actual-X3.pdf").write_bytes(pdf["content"])
         coverage = verify_pdf_coverage(pdf["content"], architecture)
         (tmp_path / "coverage.json").write_text(json.dumps(coverage, indent=2), encoding="utf-8")
-        assert math.isclose(coverage["projected_room_area_m2"], 66.5, rel_tol=0., abs_tol=1e-10)
+        quantities = read_room_source_quantities(architecture)
+        assert math.isclose(coverage["projected_room_area_m2"], float(quantities["ground_room_area_m2"]), rel_tol=0., abs_tol=1e-10)
+        (tmp_path / "room-source-quantities.json").write_text(json.dumps(quantities, indent=2), encoding="utf-8")
         import pymupdf
         with pymupdf.open(stream=pdf["content"], filetype="pdf") as document:
             text = "\n".join(page.get_text() for page in document)

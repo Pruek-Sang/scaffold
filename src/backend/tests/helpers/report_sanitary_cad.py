@@ -15,6 +15,7 @@ import ezdxf
 from ezdxf import bbox
 from ezdxf.addons.drawing.properties import RenderContext
 
+from app.services.generators.base import DXFCompositionInput
 from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
 from app.services.generators.discipline_dxf_package import _PaperSanitaryCallout, _draw_sanitary_paper_callouts
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
@@ -22,6 +23,56 @@ from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
 INPUT = Path(__file__).resolve().parents[1] / "fixtures/phase28i_report_20261016_native_sanitary_input.zip"
 INPUT_SHA256 = "4afbfed9214cbea7a1ffa346164adf6c22619e0add2d0069440ecf0fd589b38a"
+
+
+def verify_delivered_sanitary_binding(model, metadata, expected_trace):
+    """Independent downloaded-model readback, not observation of a patched call."""
+    source_hash = expected_trace["route_model_hash"]
+    assert (isinstance(source_hash, str) and len(source_hash) == 64
+            and all(character in "0123456789abcdef" for character in source_hash)), "SANITARY_DELIVERED_SOURCE_HASH"
+    assert metadata["route_model_hash"] == source_hash, "SANITARY_DELIVERED_PDF_HASH"
+    assert metadata["sanitary_artifact_trace"] == expected_trace, "SANITARY_DELIVERED_PDF_SOURCE_VALUES"
+    counts = {}
+    for collection, source_rows, source_id, delivered_id in (
+            ("fixtures", expected_trace["fixtures"], "fixture_id", "fixture_id"),
+            ("routes", expected_trace["routes"], "segment_id", "source_route_id")):
+        delivered = model["composition"][collection]
+        source = {row[source_id]: row for row in source_rows}
+        actual = {row[delivered_id]: row for row in delivered}
+        assert source and len(source) == len(source_rows) and len(actual) == len(delivered), (
+            "SANITARY_DELIVERED_DUPLICATE_OR_EMPTY", collection)
+        assert source.keys() == actual.keys(), ("SANITARY_DELIVERED_SOURCE_INVENTORY", collection)
+        counts[collection] = len(delivered)
+        for identity, row in actual.items():
+            wanted = source[identity]
+            assert row["source_ref"].get("source_model_hash") == source_hash, (
+                "SANITARY_DELIVERED_ROW_HASH", collection, identity)
+            assert row["floor_number"] == wanted["floor_number"], ("SANITARY_DELIVERED_FLOOR", identity)
+            if collection == "fixtures":
+                assert row["fixture_type"] == wanted["fixture_type"] and row["room_id"] == wanted["room_id"], (
+                    "SANITARY_DELIVERED_FIXTURE", identity)
+                assert row["drain_size_mm"] == wanted["drain_diameter_mm"], "SANITARY_DELIVERED_DIAMETER"
+                points = [(wanted["x_m"], wanted["y_m"], None)]
+                vertices = [row]
+            else:
+                assert row["diameter_mm"] == wanted["diameter_mm"], "SANITARY_DELIVERED_DIAMETER"
+                points = [(x, y, wanted["elevations_m"][i] if wanted["elevations_m"] else None)
+                          for i, (x, y) in enumerate(wanted["points"])]
+                vertices = row["vertices"]
+            assert len(points) == len(vertices), ("SANITARY_DELIVERED_VERTEX_COUNT", identity)
+            for index, (xyz, vertex) in enumerate(zip(points, vertices, strict=True)):
+                for axis, value in zip(("x_mm", "y_mm", "z_mm"), xyz, strict=True):
+                    if collection == "fixtures" and axis == "z_mm":
+                        continue
+                    observed = vertex.get(axis)
+                    if value is None:
+                        assert observed is None, ("SANITARY_DELIVERED_MISSING_Z", identity, index)
+                    else:
+                        assert (observed is not None and not isinstance(observed, bool) and math.isfinite(observed)
+                                and math.isclose(value * 1000., observed, rel_tol=0., abs_tol=1e-6)), (
+                                    "SANITARY_DELIVERED_COORDINATE", identity, index, axis, value, observed)
+    return {"scope": "ACTUAL_DELIVERED_SOURCE_BINDING_NOT_CALL_SPY_OR_CLOUD", "source_model_hash": source_hash,
+            "counts": counts}
 
 
 def retained_sanitary_input() -> dict[str, Any]:
@@ -47,7 +98,7 @@ def read_sanitary_document(record: dict[str, Any]) -> Any:
 def render_actual_sanitary_plan_component(source: Any, directory: Path) -> tuple[Any, dict[str, Any]]:
     """Actual production P overview/zone stages on fresh API/DB export input.
 
-    This intentionally scopes four P plan sheets, not the complete exporter.
+    This scopes every contracted P overview/zone, not the complete exporter.
     Its local component stamp is NOT a persisted export ID or downloaded CAD.
     """
     from app.services.generators.base import required_generator_lineage
@@ -74,7 +125,9 @@ def render_actual_sanitary_plan_component(source: Any, directory: Path) -> tuple
     )
     original = next(row for row in contract.files if row.discipline == "sanitary")
     selected = tuple(sheet for sheet in original.sheets if sheet.model_kind in {"sanitary_plan", "sanitary_plan_zone"})
-    assert {row.sheet_id for row in selected} == {"P-201", "P-202", "P-211", "P-212"}
+    assert {row.sheet_id for row in selected if row.model_kind == "sanitary_plan"} == {
+        f"P-2{floor.floor_number:02d}" for floor in component.dxf_composition.floors}
+    assert len({row.sheet_id for row in selected}) == len(selected)
     source_documents = {}
     for floor in component.dxf_composition.floors:
         document, _proof = render_architectural_probe(floor, directory / f"base-floor-{floor.floor_number}")
@@ -99,9 +152,35 @@ def render_actual_sanitary_plan_component(source: Any, directory: Path) -> tuple
               "design_run_id": str(source.design_run_id), "persisted_export_id": None,
               "local_component_stamp": str(local_stamp), "dxf_sha256": artifact.sha256,
               "sheets": artifact.manifest_payload()["sheets"],
+              "contract_sheets": [asdict(row) for row in selected],
               "omitted_sheet_ids": [row.sheet_id for row in original.sheets if row not in selected]}
     (directory / "component-source-readback.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     return ezdxf.readfile(path), record
+
+
+def verify_sanitary_component_inventory(composition: DXFCompositionInput, document: Any, record: dict[str, Any]) -> dict[str, list[str]]:
+    expected = {row["sheet_id"]: row for row in record["contract_sheets"]}
+    actual = {row["sheet_id"]: row for row in record["sheets"]}
+    assert len(expected) == len(record["contract_sheets"]) and len(actual) == len(record["sheets"])
+    assert set(actual) == set(expected), "SANITARY_COMPONENT_SHEET_INVENTORY"
+    floors = {row.floor_number for row in composition.floors}
+    assert {identity for identity, row in expected.items() if row["model_kind"] == "sanitary_plan"} == {
+        f"P-2{number:02d}" for number in floors}, "SANITARY_COMPONENT_SOURCE_FLOOR_INVENTORY"
+    for identity, row in expected.items():
+        assert row["model_kind"] in {"sanitary_plan", "sanitary_plan_zone"}
+        assert actual[identity]["model_kind"] == row["model_kind"]
+        assert actual[identity]["floor_number"] == row["floor_number"] and row["floor_number"] in floors
+        assert document.layout(identity).name == identity, ("SANITARY_COMPONENT_LAYOUT_MISSING", identity)
+    inventories = {}
+    for floor in floors:
+        identity = f"P-2{floor:02d}"
+        fixtures = {str(row.fixture_id or row.id) for row in composition.fixtures if row.floor_number == floor}
+        names = [tags(entity)["fixture_id"] for entity in document.layout(identity)
+                 if tags(entity).get("fixture_id") and tags(entity).get("callout_label_role") == "name"]
+        assert len(names) == len(set(names)) and set(names) == fixtures, (
+            "SANITARY_COMPONENT_SOURCE_FIXTURE_INVENTORY", identity, sorted(fixtures), names)
+        inventories[identity] = sorted(fixtures)
+    return inventories
 
 
 def tags(entity: Any) -> dict[str, str]:

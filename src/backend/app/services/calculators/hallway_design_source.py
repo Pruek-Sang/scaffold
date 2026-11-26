@@ -11,9 +11,7 @@ from app.services.calculators.residential_site_program import HALLWAY_EXTENSION_
 from app.services.calculators.room_program import ROOM_DIMENSION_DECIMAL_PLACES, RoomProgramDefinition
 
 
-def restore_hallway_design(program: list[list[RoomProgramDefinition]], text: str, *,
-        spec_id: uuid.UUID, profile_id: str) -> list[list[RoomProgramDefinition]]:
-    """Do not infer lengths from prose or accept foreign/changed source records."""
+def _read_hallway_record(text: str, *, spec_id: uuid.UUID, profile_id: str) -> dict[str, Any]:
     error = "NEEDS_ENGINEER_RECONFIRMATION: invalid recorded preliminary hallway design"
     try:
         data: Any = json.loads(text)
@@ -25,6 +23,23 @@ def restore_hallway_design(program: list[list[RoomProgramDefinition]], text: str
             or data["profile_id"] != profile_id or profile_id not in profiles
             or not isinstance(data["rooms"], list) or not data["rooms"]):
         raise ValueError(error)
+    return data
+
+
+def rebind_hallway_design(text: str, *, source_spec_id: uuid.UUID,
+        target_spec_id: uuid.UUID, profile_id: str) -> str:
+    """Change only ownership; the materializer must still validate every room."""
+    data = _read_hallway_record(text, spec_id=source_spec_id, profile_id=profile_id)
+    data["source_spec_id"] = str(target_spec_id)
+    return json.dumps(data, sort_keys=True, allow_nan=False)
+
+
+def restore_hallway_design(program: list[list[RoomProgramDefinition]], text: str, *,
+        spec_id: uuid.UUID, profile_id: str) -> list[list[RoomProgramDefinition]]:
+    """Do not infer lengths from prose or accept foreign/changed source records."""
+    error = "NEEDS_ENGINEER_RECONFIRMATION: invalid recorded preliminary hallway design"
+    data = _read_hallway_record(text, spec_id=spec_id, profile_id=profile_id)
+    profiles = dict(PRELIMINARY_PROFILES)
     restored = deepcopy(program)
     rows = {(row["floor_number"], row["room_code"]): row for floor in restored for row in floor}
     for row in rows.values():

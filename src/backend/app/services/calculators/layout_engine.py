@@ -303,7 +303,11 @@ def generate_layout(
                     [(row.room_id, row.connects_to_room_id) for row in openings if row.opening_type == "door"],
                     floor_number=floor_number).status in {"complete", "empty"})
 
-        needs_access_reflow = not public_access_complete()
+        needs_vehicle_reflow = floor_number == 1 and any(
+            room.room_type.lower() in {"parking", "garage"} and abs(room.y) > 1e-8
+            and (protected_layout is None or room.room_id not in protected_layout.fixed_rooms)
+            for room in layout_rooms)
+        needs_access_reflow = not public_access_complete() or needs_vehicle_reflow
     else:
         needs_access_reflow = False
     if hard_bounds_m is not None or needs_access_reflow or protected_layout is not None:

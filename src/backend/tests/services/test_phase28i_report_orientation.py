@@ -8,8 +8,12 @@ from pathlib import Path
 import pytest
 
 from tests.helpers.report_architectural_cad import recorded_architecture_composition
-from tests.helpers.report_orientation_cad import frontage_compass_readback, render_actual_orientation
+from tests.helpers.report_orientation_cad import (
+    frontage_compass_readback, render_actual_orientation, verify_orientation_controls,
+)
 from tests.helpers.report_rcp_cad import markers
+from app.services.generators.base import DXFCompositionInput
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
 
 @pytest.fixture
@@ -18,6 +22,56 @@ def actual_composition():
     raw = path.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == "a9b119ff1ebf86ca1ee500abd9fc3bdef14fd16cba1bfd8472dc8c7b00615915"
     return recorded_architecture_composition(json.loads(raw))
+
+
+@pytest.fixture(scope="module")
+def actual_floor_plate_composition():
+    path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    composition = DXFCompositionInput.from_dict(json.loads(raw)["dxf_composition"])
+    assert len(composition.floors) == 2
+    assert all(floor.floor_plate_source is not None for floor in composition.floors)
+    return composition
+
+
+@pytest.mark.parametrize("orientation", ["north", "east", "south", "west"])
+def test_actual_floor_plate_facade_datum_and_visible_contours(actual_floor_plate_composition, tmp_path, orientation):
+    composition = actual_floor_plate_composition
+    document = render_actual_orientation(composition, orientation, tmp_path)
+    record = verify_orientation_controls(document, composition, orientation)
+    assert {row["direction"] for row in record["projected_walls"]} == {"NORTH", "SOUTH", "EAST", "WEST"}
+
+
+@pytest.mark.parametrize("corruption,reason", [
+    ("missing_wall", "R16-ORIENTATION_FACADE_WALL_INVENTORY"),
+    ("duplicate_wall", "R16-ORIENTATION_FACADE_WALL_PROJECTION"),
+    ("shift_wall", "R16-ORIENTATION_FACADE_WALL_PROJECTION"),
+    ("wrong_floor", "R16-ORIENTATION_FACADE_WALL_SOURCE"),
+    ("short_datum", "R16-ORIENTATION_FACADE_BASELINE"),
+])
+def test_actual_floor_plate_orientation_reader_rejects_corrupt_contours(
+    actual_floor_plate_composition, tmp_path, corruption, reason,
+):
+    composition = actual_floor_plate_composition
+    document = render_actual_orientation(composition, "north", tmp_path)
+    frontage_compass_readback(document, composition, "north")
+    entity = next(row for row in document.modelspace() if "ELEVATION_WALL" in markers(row))
+    if corruption == "missing_wall":
+        document.modelspace().delete_entity(entity)
+    elif corruption == "duplicate_wall":
+        document.modelspace().add_entity(entity.copy())
+    elif corruption == "shift_wall":
+        entity.translate(100, 0, 0)
+    elif corruption == "wrong_floor":
+        entity.set_xdata(APPID_SCAFFOLD, [(tag.code, "floor_id=not-the-source-floor"
+            if str(tag.value).startswith("floor_id=") else tag.value)
+            for tag in entity.get_xdata(APPID_SCAFFOLD)])
+    else:
+        entity = next(row for row in document.modelspace() if "ELEVATION_GROUND" in markers(row))
+        entity.dxf.end = (entity.dxf.end.x - 150, entity.dxf.end.y, 0)
+    with pytest.raises(AssertionError, match=reason):
+        frontage_compass_readback(document, composition, "north")
 
 
 @pytest.mark.parametrize("orientation", ["north", "east", "south", "west"])

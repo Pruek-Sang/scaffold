@@ -476,6 +476,9 @@ def build_architecture_geometry_snapshot(
     ancillary_geometry: Mapping[str, Sequence[Any]] | None = None,
     floor_plate_policy: str | None = None,
     wall_datum_policy: str | None = None,
+    roof_storey_surfaces: dict[str, Any] | None = None,
+    roof_framing_draft: dict[str, Any] | None = None,
+    roof_eave_drainage_draft: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -561,6 +564,22 @@ def build_architecture_geometry_snapshot(
         from app.services.calculators.wall_datum_source import propose_wall_datum
 
         payload = propose_wall_datum(payload, wall_datum_policy)
+    if floor_plate_policy is not None:
+        from app.services.calculators.roof_coverage_source import freeze_roof_storey_coverage
+
+        freeze_roof_storey_coverage(payload)
+    if roof_storey_surfaces is not None:
+        from app.services.calculators.roof_storey_surface_source import propose_storey_roof_surfaces
+
+        payload = propose_storey_roof_surfaces(payload, roof_storey_surfaces)
+    if roof_framing_draft is not None:
+        from app.services.calculators.roof_framing_draft import propose_roof_framing
+
+        payload = propose_roof_framing(payload, roof_framing_draft)
+    if roof_eave_drainage_draft is not None:
+        from app.services.calculators.roof_drainage_draft import freeze_eave_drainage
+
+        payload = freeze_eave_drainage(payload, roof_eave_drainage_draft)
     return payload
 
 
@@ -629,10 +648,21 @@ def load_architecture_geometry_snapshot(
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
 
     from app.services.calculators.floor_plate_source import validate_floor_plate_sources
+    from app.services.calculators.roof_coverage_source import validate_roof_storey_coverage
     from app.services.calculators.wall_datum_source import read_wall_datum_basis
 
     validated_profiles = validate_floor_plate_sources(payload)
     read_wall_datum_basis(payload)
+    validate_roof_storey_coverage(payload)
+    from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+    without_verified_eave_drainage(payload)
+    from app.services.calculators.roof_framing_draft import read_roof_framing_basis
+
+    read_roof_framing_basis(payload)
+    from app.services.calculators.roof_storey_surface_source import read_storey_roof_surface_basis
+
+    read_storey_roof_surface_basis(payload)
     floor_profiles = {str(row["floor_id"]): row for row in validated_profiles or []}
 
     floors = [

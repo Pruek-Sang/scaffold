@@ -21,7 +21,7 @@ from ezdxf import bbox
 from ezdxf.addons import Importer
 from ezdxf.addons.drawing.properties import RenderContext
 from ezdxf.enums import TextEntityAlignment
-from ezdxf.entities import DXFGraphic, get_font_name
+from ezdxf.entities import DXFGraphic, MText, get_font_name
 from ezdxf.fonts import fonts
 from ezdxf.math import Matrix44, Vec2
 
@@ -36,7 +36,7 @@ from app.services.generators.cad_package_contract import (
     annotation_legend_vertical_layout,
     wet_room_source_context,
 )
-from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font
+from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CAD_VIEWPORT_FIT_PADDING,
@@ -77,6 +77,8 @@ from app.services.generators.dxf_section_elevation_views import (
     fit_elevation_dimension_lanes,
     fit_section_gap_notes,
 )
+from app.services.generators.roof_drainage_model import OUTLET_CAPACITY_MARKER
+from app.services.calculators.roof_coverage_source import NOTE as ROOF_COVERAGE_NOTE, OUTLINE as ROOF_COVERAGE_OUTLINE
 from app.services.generators.roof_material_presentation import (
     fit_roof_covering_hatch_to_paper, transform_roof_covering_hatch,
 )
@@ -2230,6 +2232,12 @@ def _normalize_text_for_scale(
 ) -> tuple[tuple[float, float, float, float], _ViewportSolution]:
     """Keep model-space annotations legible at the final fitted scale."""
 
+    preferred_scale = getattr(viewport_policy, "preferred_scale", None)
+    if model_kind == "building_elevations" and preferred_scale:
+        # Auxiliary previews may have fitted these notes to another paper.
+        # Reset source-linked lanes before their provisional extents choose
+        # (or reject) the discipline sheet's declared physical scale.
+        _fit_elevation_presentation(entities, float(preferred_scale))
     if viewport_bounds is None and any(
         entity.dxftype() == "LWPOLYLINE" and "ROOF_PLANE" in _xdata_values(entity)
         and _xdata_value(entity, "geometry_sha256") for entity in entities
@@ -2242,7 +2250,7 @@ def _normalize_text_for_scale(
             _entity_bounds(primary_entities), display_scale,
             viewport_policy=viewport_policy, sheet_context=sheet_context,
         )
-        _fit_frozen_roof_notes(entities, float(primary_solution.scale))
+        _fit_frozen_roof_notes(entities, float(primary_solution.scale), usable_cad_viewport_size_mm(viewport_policy))
     _fit_sanitary_north_to_final_ink(entities, model_kind, viewport_bounds)
     bounds = viewport_bounds or _entity_bounds(entities)
     solution = _select_viewport_solution(
@@ -2302,7 +2310,8 @@ def _normalize_text_for_scale(
         for layout_name in section_layouts:
             fit_section_gap_notes([entity for entity in entities
                 if _xdata_value(entity, "sheet_layout") == layout_name], float(scale))
-        _fit_frozen_roof_notes(entities, float(scale))
+        _fit_frozen_roof_dimensions(entities, float(scale), solution.twist_deg)
+        _fit_frozen_roof_notes(entities, float(scale), usable_cad_viewport_size_mm(viewport_policy))
         for entity in entities:
             if entity.dxftype() == "HATCH" and "ROOF_MATERIAL" in _xdata_values(entity):
                 fit_roof_covering_hatch_to_paper(entity, float(scale))
@@ -4218,18 +4227,14 @@ def _draw_rcp_room_paper_callout_attempt(
     measured_pitch = sheet.model_kind == "lighting_rcp" or four_sided_power and any(
         isinstance(row, _PowerDevicePaperCallout) and row.compact_reference for row in sources.values())
     if sources:
-        secondary_metrics = canonical_cad_font(2.5).measurements
         for identity, row in sources.items():
             compact = isinstance(row, _RcpDevicePaperCallout) and row.compact_reference
-            primary_metrics = canonical_cad_font(3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5).measurements
-            pitch = math.ceil((secondary_metrics.cap_height + primary_metrics.descender_height + .5)*100.)/100. + .01
+            envelope, pitch = cad_callout_vertical_metrics(
+                3.0 if isinstance(row, _RcpDevicePaperCallout) else 3.5, compact=compact)
             secondary_pitches[identity] = pitch
-            lower = -primary_metrics.descender_height
-            if not compact:
-                lower = min(lower, -pitch-secondary_metrics.descender_height)
             # Protect the actual one/two-line envelope, with paper rounding
             # slack, rather than reserving a hidden second line for codes.
-            measured_vertical_bounds[identity] = (lower-.1, primary_metrics.cap_height+.1)
+            measured_vertical_bounds[identity] = envelope
     paper_callouts = [SanitaryPaperCallout(
             source_id=row.room_id, display_id=row.area if isinstance(row, _ArchitecturalRoomPaperCallout) else row.ceiling, fixture_type="room",
             anchor=room_paper_anchor(row), display_name_override=row.name,
@@ -4627,7 +4632,7 @@ def _move_north_markers_to_paper(
 def _fit_paper_north_to_plotted_text(
     north: Sequence[Any], layout: Any, viewport: Any,
 ) -> None:
-    """Pack the rigid annotation group against final, visible glyph occupancy."""
+    """Pack the rigid marker clear of visible glyphs and schematic targets."""
     cx, cy = viewport.dxf.center.x, viewport.dxf.center.y
     clip = (cx-viewport.dxf.width/2, cy-viewport.dxf.height/2,
             cx+viewport.dxf.width/2, cy+viewport.dxf.height/2)
@@ -4640,6 +4645,14 @@ def _fit_paper_north_to_plotted_text(
         if (layer.is_off() or layer.is_frozen() or not layer.dxf.plot
                 or str(entity.dxf.layer).casefold() in {str(n).casefold() for n in viewport.frozen_layers}):
             continue
+        if (entity.dxftype() in {"CIRCLE", "INSERT"}
+                and set(_xdata_values(entity)) & {"DEVICE", "RCP_LIGHT", "RCP_SWITCH"}):
+            projected_target = entity.copy()
+            projected_target.transform(matrix)
+            bounds = _entity_bounds((projected_target,))
+            if _bounds_overlap(bounds, clip):
+                occupied.append((max(bounds[0], clip[0]), max(bounds[1], clip[1]),
+                                 min(bounds[2], clip[2]), min(bounds[3], clip[3])))
         for text in _paper_annotation_text((entity,)):
             projected = text.copy()
             projected.transform(matrix)
@@ -5481,30 +5494,107 @@ def _reflow_roof_annotations(entities: Sequence[Any]) -> None:
 
 _FROZEN_ROOF_NOTE_MARKERS = (
     "ROOF_NOTE", "ROOF_AREA", "ROOF_DRAINAGE_NEEDS_DATA",
-    "ROOF_STRUCTURE_NEEDS_DATA", "ROOF_MATERIAL_NOTE",
+    "ROOF_STRUCTURE_NEEDS_DATA", "ROOF_MATERIAL_NOTE", ROOF_COVERAGE_NOTE, "ROOF_CONNECTION_CHECK", OUTLET_CAPACITY_MARKER,
 )
 
 
-def _fit_frozen_roof_notes(entities: Sequence[Any], scale: float) -> None:
+def _fit_frozen_roof_dimensions(entities: Sequence[Any], scale: float, twist_deg: int) -> None:
+    """Reposition text after font/rotation changes without modifying dimension strokes."""
+    planes: dict[tuple[str, str], Any] = {}
+    dimensions: dict[tuple[str, str, str, str], list[Any]] = {}
+    for entity in entities:
+        tags = _xdata_values(entity)
+        if not {"ROOF_PLANE", "ROOF_DIMENSION"}.intersection(tags):
+            continue
+        identity = _xdata_value(entity, "roof_plane_id")
+        digest = _xdata_value(entity, "geometry_sha256")
+        if not identity or not digest:
+            continue
+        if entity.dxftype() == "LWPOLYLINE" and "ROOF_PLANE" in tags:
+            planes[identity, digest] = entity
+        elif "ROOF_DIMENSION" in tags:
+            for axis in ("width_mm", "depth_mm"):
+                value = _xdata_value(entity, axis)
+                if value is not None:
+                    dimensions.setdefault((identity, digest, axis, value), []).append(entity)
+                    break
+
+    for (identity, digest, axis, value), rows in dimensions.items():
+        plane = planes.get((identity, digest))
+        if plane is None:
+            raise ValueError(f"Frozen roof {identity} {axis} has no boundary anchor")
+        labels = [row for row in rows if row.dxftype() == "TEXT"]
+        strokes = [row for row in rows if row.dxftype() == "LINE"]
+        axes = [row for row in strokes if math.isclose(row.dxf.start.distance(row.dxf.end), float(value),
+                                                      rel_tol=1e-5, abs_tol=1e-6)]
+        if len(labels) != 1 or not axes:
+            raise ValueError(f"Frozen roof {identity} {axis} requires its numeric label and measurement")
+        # The first source stroke spans the measure. Later strokes are ticks,
+        # which can happen to have the same length on a very small model.
+        main = axes[0]
+        first, last = Vec2(main.dxf.start), Vec2(main.dxf.end)
+        center = first.lerp(last)
+        direction = (last-first).normalize()
+        normal = direction.orthogonal()
+        left, bottom, right, top = _entity_bounds((plane,))
+        inside = Vec2((left+right)/2, (bottom+top)/2)
+        outward = -normal if normal.dot(inside-center) > 0. else normal
+        angle = math.degrees(direction.angle)
+        if 90. < (angle+twist_deg) % 360. < 270.:
+            angle += 180.
+        label = labels[0]
+        label.dxf.rotation = angle % 360.
+        label.set_placement(center, align=TextEntityAlignment.CENTER)
+        extent = bbox.extents((label,), fast=False)
+        if not extent.has_data:
+            raise ValueError(f"Frozen roof {identity} {axis} has no measurable text ink")
+        nearest_ink = min(outward.dot(Vec2(x,y)-center) for x in (extent.extmin.x, extent.extmax.x)
+                          for y in (extent.extmin.y, extent.extmax.y))
+        outer_stroke = max(outward.dot(Vec2(point)-center)
+                           for row in strokes for point in (row.dxf.start, row.dxf.end))
+        label.set_placement(center + outward*(outer_stroke+1.25*scale-nearest_ink),
+                            align=TextEntityAlignment.CENTER)
+
+
+def _fit_frozen_roof_notes(
+    entities: Sequence[Any], scale: float, paper_size_mm: tuple[float, float],
+) -> None:
     """Reserve measured external note rows without changing frozen roof geometry."""
     markers = _FROZEN_ROOF_NOTE_MARKERS
     planes = [entity for entity in entities if entity.dxftype() == "LWPOLYLINE"
               and "ROOF_PLANE" in _xdata_values(entity) and _xdata_value(entity, "geometry_sha256")]
+    note_cursor = min((_entity_bounds((plane,))[1] for plane in planes), default=0.) - 14.0*scale
+    report_notes: list[MText] = []
+    report_note_left_edges: list[float] = []
     for plane in planes:
         plane_id = _xdata_value(plane, "roof_plane_id")
         digest = _xdata_value(plane, "geometry_sha256")
         left, bottom, right, _top = _entity_bounds((plane,))
         # Leave the dimension band clear; rows use actual font/layout extents.
-        top = bottom - 14.0 * scale
+        top = note_cursor
+        bottom_limit_mm = 55.0 if len(planes) == 1 else math.inf
+        coverage_present = any(ROOF_COVERAGE_OUTLINE in _xdata_values(entity)
+                               and _xdata_value(entity, "roof_plane_id") == plane_id for entity in entities)
         for marker in markers:
             notes = [entity for entity in entities if entity.dxftype() in {"TEXT", "MTEXT"}
                      and marker in _xdata_values(entity)
                      and _xdata_value(entity, "roof_plane_id") == plane_id
                      and _xdata_value(entity, "geometry_sha256") == digest]
+            if marker in {OUTLET_CAPACITY_MARKER, "ROOF_DRAINAGE_NEEDS_DATA", "ROOF_CONNECTION_CHECK"}:
+                if not notes:
+                    continue
+            if marker == ROOF_COVERAGE_NOTE and not coverage_present and not notes:
+                continue  # Earlier roof models do not supply a storey coverage proposal.
+            if marker == "ROOF_STRUCTURE_NEEDS_DATA" and _xdata_value(plane, "assessed_frame_sha256") and not notes:
+                continue
             if len(notes) != 1:
                 raise ValueError(f"Frozen roof {plane_id} requires one {marker} annotation")
             entity = notes[0]
-            if entity.dxftype() == "MTEXT":
+            if isinstance(entity, MText):
+                if marker == OUTLET_CAPACITY_MARKER:
+                    report_notes.append(entity)
+                    report_note_left_edges.append(left)
+                    continue
                 entity.dxf.char_height = 3.0 * scale
                 # This is a note band, not the physical building width. Narrow
                 # faces must not force extra wraps and shrink the whole plan.
@@ -5517,9 +5607,51 @@ def _fit_frozen_roof_notes(entities: Sequence[Any], scale: float) -> None:
                 extents = _entity_bounds((entity,))
                 _set_text_position(entity, (left, top - (extents[3] - top)))
             bounds = _entity_bounds((entity,))
-            if bounds[2] - bounds[0] > 280.0 * scale or bottom - bounds[1] > 55.0 * scale:
+            if bounds[2] - bounds[0] > 280.0 * scale or bottom - bounds[1] > bottom_limit_mm * scale:
+                if isinstance(entity, MText) and marker == "ROOF_CONNECTION_CHECK":
+                    # Give a long connection report the same measured fit as
+                    # hydraulic reports, without reducing note height.
+                    report_notes.append(entity)
+                    report_note_left_edges.append(left)
+                    continue
                 raise ValueError(f"Frozen roof {plane_id} notes need a continuation sheet")
             top = bounds[1] - scale
+        note_cursor = top - 2.*scale
+
+    if not report_notes:
+        return
+    cursor = top
+    for note, plane_left in zip(report_notes, report_note_left_edges, strict=True):
+        note.dxf.char_height = 3.0 * scale
+        note.dxf.line_spacing_factor = 0.9
+        note.dxf.width = 280.0 * scale
+        note.set_location((plane_left, cursor), rotation=0.0)
+        cursor = _entity_bounds((note,))[1] - scale
+
+    paper_width, paper_height = (size * scale / CAD_VIEWPORT_FIT_PADDING for size in paper_size_mm)
+    left, bottom, right, top = _entity_bounds(entities)
+    if right - left <= paper_width and top - bottom <= paper_height:
+        return
+
+    # Keep each plane's report intact and separate from the other model ink.
+    report_ids = {id(note) for note in report_notes}
+    left, bottom, right, top = _entity_bounds([entity for entity in entities if id(entity) not in report_ids])
+    column_left = right + 3.0 * scale
+    column_width = min(280.0 * scale, left + paper_width - column_left - scale)
+    if column_width <= 0:
+        return
+    original_positions = [note.dxf.insert for note in report_notes]
+    cursor = top
+    for note in report_notes:
+        note.dxf.width = column_width
+        note.set_location((column_left, cursor), rotation=0.0)
+        cursor = _entity_bounds((note,))[1] - scale
+    side_left, side_bottom, side_right, side_top = _entity_bounds(report_notes)
+    if (side_left < right or max(right, side_right) - left > paper_width
+            or max(top, side_top) - min(bottom, side_bottom) > paper_height):
+        for note, position in zip(report_notes, original_positions, strict=True):
+            note.dxf.width = 280.0 * scale
+            note.set_location(position, rotation=0.0)
 
 
 def _rcp_overview_catalog(entities: Sequence[Any], sheet: CadSheetContract,
@@ -6146,6 +6278,8 @@ def _draw_structural_preliminary(
                 source_layer="S-FOOT",
                 extra=(
                     f"footing_id={footing_id}",
+                    "coordinate_frame=WCS",
+                    f"wcs_rotation_deg={building_rotation_deg:g}",
                     f"source_status={footing.get('source_status') or 'needs_engineer_input'}",
                 ),
             )

@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 from shapely import union_all
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Polygon, box
 
 from app.services.architecture_snapshot import build_architecture_geometry_snapshot, load_architecture_geometry_snapshot
 
@@ -59,6 +59,104 @@ def supplied(source):
     for floor in source["floors"]:
         floor["floor_plate_source"] = by_id[floor["id"]]
     return source
+
+
+def test_support_consumer_gets_only_verified_net_floor_regions():
+    source = supplied(actual())
+    net = {}
+    assert api().validate_floor_plate_sources(source, net_regions=net)
+    assert net.keys() == {floor["id"] for floor in source["floors"]}
+    for floor in source["floors"]:
+        assert net[floor["id"]].symmetric_difference(independent_region(source, floor)).area < 1e-9
+    source["floors"][-1]["floor_plate_source"]["net_area_m2"] += 1
+    rejected = {}
+    with pytest.raises(api().FloorPlateSourceError, match="differs from frozen source"):
+        api().validate_floor_plate_sources(source, net_regions=rejected)
+    assert not rejected
+
+
+def test_recorded_two_storey_floor_does_not_fully_cover_ground_column_sections():
+    source = supplied(actual())
+    net = {}
+    api().validate_floor_plate_sources(source, net_regions=net)
+    lower, upper = sorted(source["floors"], key=lambda floor: floor["floor_number"])
+    upper_region = net[upper["id"]]
+    outside = {}
+    for column in source["ancillary_geometry"]["columns"]:
+        assert column["floor_id"] == lower["id"]
+        x, y = column["x_m"], column["y_m"]
+        w, d = column["section_width_m"] / 2, column["section_depth_m"] / 2
+        footprint = box(x - w, y - d, x + w, y + d)
+        assert not upper_region.covers(footprint)
+        outside[column["column_label"]] = footprint.difference(upper_region).area
+    assert outside == pytest.approx({"C-A1": .015, "C-A2": .04, "C-B1": .04, "C-B2": .04})
+
+
+def test_transfer_candidates_use_disjoint_covered_runs_and_full_footprint():
+    from app.services.calculators.roof_support_candidates import transfer_seat_candidates
+
+    floor = box(0, 0, 10, 4).difference(box(4, 0, 6, 4))
+    axis = LineString([(-1, 2), (11, 2)])
+    assert transfer_seat_candidates(floor, axis, width_m=1, depth_m=1) == [(2, 2), (8, 2)]
+    assert transfer_seat_candidates(floor, axis, width_m=1, depth_m=5) == []
+    assert transfer_seat_candidates(floor, LineString([(4, -1), (6, -1)]), width_m=1, depth_m=1) == []
+    assert transfer_seat_candidates(
+        floor, axis, width_m=1, depth_m=1, openings=(box(1.9, 2.4, 2.1, 2.8),),
+    ) == [(8, 2)]
+
+
+def test_transfer_screen_preserves_column_ids_and_excludes_wrong_storey():
+    from app.services.calculators.roof_support_candidates import screen_storey_transfer_seats
+
+    source = supplied(actual())
+    lower, upper = sorted(source["floors"], key=lambda floor: floor["floor_number"])
+    columns = source["ancillary_geometry"]["columns"]
+    labels = {column["id"]: column["column_label"] for column in columns}
+    result = screen_storey_transfer_seats(source, upper["id"], width_m=.2, depth_m=.2)
+    assert {frozenset(labels[i] for i in pair) for pair in result} == {
+        frozenset({"C-A2", "C-B1"}),
+    }
+    assert all(len(points) == 1 for points in result.values())
+    without_door = deepcopy(source)
+    without_door["openings"] = [
+        row for row in without_door["openings"] if row["id"] != "70dc8c65-7daf-4723-b469-c24b87475b80"
+    ]
+    restored = screen_storey_transfer_seats(without_door, upper["id"], width_m=.2, depth_m=.2)
+    assert {frozenset(labels[i] for i in pair) for pair in restored.keys() - result.keys()} == {
+        frozenset({"C-A1", "C-B2"}),
+    }
+    perturbed = deepcopy(source)
+    perturbed["ancillary_geometry"]["columns"].append({**columns[0], "id": "other-storey", "floor_id": upper["id"]})
+    assert screen_storey_transfer_seats(perturbed, upper["id"], width_m=.2, depth_m=.2) == result
+    with pytest.raises(ValueError, match="preceding storey"):
+        screen_storey_transfer_seats(source, lower["id"], width_m=.2, depth_m=.2)
+
+
+def test_recorded_transfer_candidates_report_vertical_gap_without_changing_source():
+    from app.services.calculators.roof_support_candidates import transfer_seat_datums
+
+    source = supplied(actual())
+    before = deepcopy(source)
+    upper = max(source["floors"], key=lambda floor: floor["floor_number"])
+    rows = transfer_seat_datums(source, upper["id"], width_m=.2, depth_m=.2)
+    assert len(rows) == 1
+    for row in rows:
+        assert row.slab_soffit_m == pytest.approx(2.85)
+        assert row.span_axis_covered is False
+        assert row.column_head_levels_m == pytest.approx((2.8, 2.8))
+        assert row.head_to_soffit_m == pytest.approx((.05, .05))
+    assert source == before
+
+
+def test_flush_transfer_section_reports_both_signed_end_clearances():
+    from app.services.calculators.roof_support_candidates import TransferSeatDatum
+
+    datum = TransferSeatDatum(("A", "B"), (1., 2.), 2.85, (2.80, 2.79), True)
+    assert datum.flush_section_end_clearances_m(depth_m=.05) == pytest.approx((0., .01))
+    assert datum.flush_section_end_clearances_m(depth_m=.30) == pytest.approx((-.25, -.24))
+    for invalid in (0., -1., float("nan"), True):
+        with pytest.raises(ValueError, match="section depth"):
+            datum.flush_section_end_clearances_m(depth_m=invalid)
 
 
 def test_actual_profiles_match_independent_regions_and_keep_original_bytes():
@@ -462,3 +560,79 @@ def test_equivalent_floor_geometry_in_a_new_run_has_the_same_semantic_drawing_ha
     assert drawing_set_semantic_hash(schema="scaffold.drawing_set_model/1", source_status="preliminary", composition=left) == (
         drawing_set_semantic_hash(schema="scaffold.drawing_set_model/1", source_status="preliminary", composition=right)), (
         "FLOOR_PLATE_SEMANTIC_HASH_CONTAINS_RUN_CONTEXT")
+
+
+def test_declared_transfer_requires_full_footprint_and_actual_head_contact():
+    from app.services.calculators.roof_support_candidates import validate_declared_roof_transfer
+
+    snapshot = supplied(actual())
+    ground, upper = sorted(snapshot["floors"], key=lambda floor: floor["floor_number"])
+    preceding = snapshot["ancillary_geometry"]["columns"]
+    by_label = {column["column_label"]: column for column in preceding}
+    declaration = {
+        "lower_column_ids": [by_label[label]["id"] for label in ("C-A2", "C-B1")],
+        "width_m": 0.3, "depth_m": 0.2, "basis_ref": "Analytic geometry control",
+    }
+    column = {
+        **preceding[0], "floor_id": upper["id"], "section_width_m": 0.2, "section_depth_m": 0.2,
+        "properties": {"roof_transfer_support": declaration},
+    }
+    with pytest.raises(ValueError, match="full span"):
+        validate_declared_roof_transfer(snapshot, column)
+
+    regions = {}
+    api().validate_floor_plate_sources(snapshot, net_regions=regions)
+    center = regions[upper["id"]].buffer(-1).representative_point()
+    column.update(x_m=center.x, y_m=center.y)
+    ends = [next(row for row in preceding if row["id"] == identity) for identity in declaration["lower_column_ids"]]
+    for offset, end in zip((-0.5, 0.5), ends, strict=True):
+        end.update(x_m=center.x + offset, y_m=center.y,
+                   height_m=upper["z_top_m"] - upper["slab_thickness_m"] - declaration["depth_m"] - ground["level_z_m"])
+    before = deepcopy(snapshot)
+    evidence = validate_declared_roof_transfer(snapshot, column)
+    assert evidence["lower_column_ids"] == declaration["lower_column_ids"]
+    assert evidence["floor_profile_sha256"] == upper["floor_plate_source"]["profile_sha256"]
+    assert evidence["lower_column_heads_m"] == [
+        [end["x_m"], end["y_m"], evidence["beam_underside_m"]] for end in ends
+    ]
+    assert evidence["lower_contact_areas_m2"] == pytest.approx([
+        end["section_width_m"] / 2 * min(end["section_depth_m"], declaration["width_m"]) for end in ends
+    ])
+    assert snapshot == before
+    ends[0]["x_m"] -= 0.01
+    shifted = validate_declared_roof_transfer(snapshot, column)
+    assert shifted["lower_column_heads_m"][0][0] != evidence["lower_column_heads_m"][0][0]
+    preceding.append(dict(ends[0]))
+    try:
+        with pytest.raises(ValueError, match="identify one preceding-storey column"):
+            validate_declared_roof_transfer(snapshot, column)
+    finally:
+        preceding.pop()
+    inconsistent = deepcopy(snapshot)
+    inconsistent["floors"][1]["z_top_m"] += 0.05
+    for row in inconsistent["ancillary_geometry"]["columns"]:
+        if row["id"] in declaration["lower_column_ids"]:
+            row["height_m"] += 0.05
+    supplied(inconsistent)
+    with pytest.raises(ValueError, match="upper column base datum"):
+        validate_declared_roof_transfer(inconsistent, column)
+    ends[0]["height_m"] -= 0.01
+    with pytest.raises(ValueError, match="does not contact both"):
+        validate_declared_roof_transfer(snapshot, column)
+
+
+def test_transfer_aperture_screen_only_keeps_openings_that_overlap_beam_levels():
+    from app.services.calculators.roof_support_candidates import _storey_openings
+
+    source = {
+        "walls": [{"id": "wall", "floor_id": "lower", "start_x_m": 0, "start_y_m": 0,
+                   "end_x_m": 10, "end_y_m": 0, "thickness_m": 0.15}],
+        "openings": [
+            {"floor_id": "lower", "wall_segment_id": "wall", "position_along_wall_m": 1,
+             "width_m": 1, "sill_height_m": 0, "height_m": 2.5},
+            {"floor_id": "lower", "wall_segment_id": "wall", "position_along_wall_m": 4,
+             "width_m": 1, "sill_height_m": 1.7, "height_m": 1},
+        ],
+    }
+    crossing, = _storey_openings(source, "lower", local_levels_m=(2.5, 2.8))
+    assert crossing.bounds == pytest.approx((4, -0.075, 5, 0.075))

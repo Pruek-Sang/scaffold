@@ -11,6 +11,75 @@ import pytest
 import yaml
 
 
+def test_whole_automatic_roof_framing_source_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_roof_framing_draft.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_AUTOMATIC_ROOF_FRAMING_SOURCE")
+    assert "src/backend/tests/integration/test_phase28i_roof_framing_delivery.py" in SUITES["api"], (
+        "API_LANE_MISSING_AUTOMATIC_ROOF_FRAMING_SOURCE")
+    assert "src/backend/tests/unit/test_phase28i_section_gap_paper_height.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_ACTUAL_SECTION_NOTE_PAPER_UNITS")
+
+
+def test_whole_actual_stair_rcp_source_reader_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/services/test_phase28i_report_rcp_source.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_WHOLE_ACTUAL_STAIR_RCP_SOURCE_READER")
+
+
+def test_whole_actual_orientation_source_reader_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/services/test_phase28i_report_orientation.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_WHOLE_ACTUAL_ORIENTATION_SOURCE_READER")
+
+
+def test_whole_source_frontage_frame_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_frontage_frame.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_SOURCE_FRONTAGE_FRAME")
+
+
+def test_whole_actual_pdf_scale_bar_reader_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_floor_plan_pdf_scale_bar.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_ACTUAL_PDF_SCALE_BAR")
+
+
+def test_whole_room_source_quantity_reader_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_room_source_quantities.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_ROOM_SOURCE_QUANTITY_READER")
+
+
+def test_positive_brief_input_contract_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_positive_brief_contract.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_POSITIVE_BRIEF_INPUT_CONTRACT")
+
+
+def test_actual_same_spec_semantic_reader_is_in_cad_lane():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_same_spec_semantics.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_ACTUAL_SAME_SPEC_SEMANTICS")
+
+
+def test_whole_actual_drawing_repeat_provenance_is_in_cad_and_api_lanes():
+    from scratch.ci.cad_shards import SUITES
+
+    assert "src/backend/tests/unit/test_phase28i_drawing_repeat_provenance.py" in SUITES["cad"], (
+        "CAD_LANE_MISSING_ACTUAL_DRAWING_REPEAT_PROVENANCE")
+    assert "src/backend/tests/integration/test_phase28i_drawing_repeat_source.py" in SUITES["api"], (
+        "CAD_API_LANE_MISSING_ACTUAL_DRAWING_REPEAT_SOURCE")
+
+
 @pytest.mark.parametrize("job_name,suite", [
     ("test-backend", "unit"), ("document-semantic-gate", "semantic"),
     ("integration", "integration"),
@@ -187,6 +256,17 @@ def test_shared_roof_drainage_pdf_cad_consumers_have_whole_ci_modules():
         folder="unit" if lane=="cad" else "integration"
         assert f"src/backend/tests/{folder}/test_phase28i_roof_drainage_delivery.py" in suites[lane], (
             "CAD_CI_MISSING_SHARED_ROOF_DRAINAGE_DELIVERY",lane)
+
+
+@pytest.mark.parametrize("module", [
+    "test_phase28i_roof_member_calculations.py",
+    "test_phase28i_roof_storey_surfaces.py",
+    "test_phase28i_roof_frame_analysis.py",
+    "test_phase28i_roof_framing_search.py",
+])
+def test_roof_member_and_storey_source_controls_have_whole_cad_ci_modules(module):
+    assert "src/backend/tests/unit/" + module in load_runner().SUITES["cad"], (
+        "CAD_CI_MISSING_ROOF_MEMBER_OR_STOREY_SOURCE_CONTROLS", module)
 
 
 def test_actual_stair_hosted_passage_runs_in_api_lane():

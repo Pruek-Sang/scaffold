@@ -13,6 +13,47 @@ from app.services.calculators.room_program import build_residential_room_program
 
 @pytest.mark.parametrize("variant", ["area_rows", "wet_core_left", "wet_core_right"])
 @pytest.mark.parametrize("floor_count", [1, 2])
+def test_new_ground_floor_parking_contacts_canonical_source_front(variant, floor_count):
+    from app.services.brief_materialization import _plan_brief_stairs, _stair_reservations
+
+    programme = build_residential_room_program(floor_count=floor_count, bedroom_count=2 if floor_count == 1 else 3,
+        bathroom_count=floor_count, car_count=1)
+    original = deepcopy(programme)
+    origin = (2.075, 3.075)
+    stairs = _plan_brief_stairs({}, floor_count, 3., default_origin_m=origin)
+    reservations = {number: tuple(LayoutReservation(row.source_id, round(row.x-origin[0], 4),
+        round(row.y-origin[1], 4), row.width, row.length) for row in _stair_reservations(stairs, number))
+        for number in range(1, floor_count+1)}
+    selection = select_site_room_program(programme, bounds=(5.85, 14.85), reservations=reservations, variant=variant,
+        stair_plans=stairs, stair_world_origin_m=origin, movable_stairs=True, allow_stair_reversal=True)
+    parking, = [room for room in selection.layouts[0].rooms if room.room_type == "parking"]
+    assert parking.y == 0., "VEHICLE_FRONTAGE: unowned parking must contact the actual local front"
+    source_parking, = [row for row in selection.program[0] if row["room_type"] == "parking"]
+    assert (parking.width, parking.length) == (source_parking["width_m"], source_parking["length_m"])
+    assert programme == original
+
+
+def test_actual_protected_parking_rectangle_is_not_moved_to_force_frontage():
+    from app.services.calculators.bounded_room_layout import place_fixed_rooms
+    from app.services.calculators.layout_engine import WET_ROOM_TYPES
+    from app.services.calculators.protected_layout_constraints import ProtectedLayoutConstraints
+
+    programme = build_residential_room_program(floor_count=1, bedroom_count=2, bathroom_count=1, car_count=1)
+    selection = select_site_room_program(programme, bounds=(5.85, 14.85), reservations={}, variant="area_rows")
+    rooms = selection.layouts[0].rooms
+    parking, = [room for room in rooms if room.room_type == "parking"]
+    # Explicit protected-input variation, not permission to relocate user data.
+    rectangle = (parking.x, parking.y+1., parking.width, parking.length)
+    locked = ProtectedLayoutConstraints(fixed_rooms={parking.room_id: rectangle})
+    before = deepcopy(rooms)
+    locations = place_fixed_rooms(rooms, (), (5.85, 15.85), "area_rows", WET_ROOM_TYPES,
+        public_access_floor=1, protected_layout=locked)
+    assert locations[rooms.index(parking)] == rectangle[:2]
+    assert rooms == before
+
+
+@pytest.mark.parametrize("variant", ["area_rows", "wet_core_left", "wet_core_right"])
+@pytest.mark.parametrize("floor_count", [1, 2])
 def test_actual_source_profile_provides_public_door_paths(floor_count, variant):
     program = build_residential_room_program(floor_count=floor_count,
         bedroom_count=2 if floor_count == 1 else 3, bathroom_count=floor_count, car_count=1)

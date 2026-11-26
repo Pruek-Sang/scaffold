@@ -24,7 +24,7 @@ from ezdxf.lldxf.const import STD_SCALES, VSF_NON_RECTANGULAR_CLIPPING, VSF_PERS
 from ezdxf.math import Matrix44
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
-from shapely.geometry import LineString as ShapeLine, Polygon as ShapePolygon, box as shape_box
+from shapely.geometry import LineString as ShapeLine, Point as ShapePoint, Polygon as ShapePolygon, box as shape_box
 from shapely.ops import unary_union
 
 from app.services.generators.drawing_conventions import (
@@ -55,6 +55,14 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
     name = policy.get("paper_format", "A3")
     if name == "A3":
         return (420., 297.), "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    if (name == "A0" and sheet.get("model_kind") in {"roof_plan", "building_elevations", "building_section"}
+            and policy.get("oversize_fallback") == "declared_multi_level_roof"
+            and policy.get("preferred_scale") == 100
+            and tuple(policy.get("allowed_scales") or ()) == (100,)
+            and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
+            and all(sheet.get(key) == "1:100" for key in ("scale", "viewport_scale") if key in sheet)
+            and sheet.get("viewport_crop_mode") is None):
+        return (1189., 841.), "ISO_full_bleed_A0_(1189.00_x_841.00_MM)"
     scale_fields = [sheet[key] for key in ("scale", "viewport_scale") if key in sheet]
     floor = sheet.get("floor_number")
     full_floor_rcp = (sheet.get("model_kind") == "lighting_rcp"
@@ -66,7 +74,32 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
                       and policy.get("preferred_scale") == 50
                       and tuple(policy.get("allowed_scales") or ()) == (50,)
                       and bool(scale_fields) and all(value == "1:50" for value in scale_fields))
-    if full_floor_rcp and name in ("A2", "A1", "A0"):
+    rcp_overview = (sheet.get("model_kind") == "lighting_rcp"
+                    and sheet.get("rcp_annotation_mode") == "linked_overview"
+                    and type(floor) is int and floor > 0
+                    and all(key in sheet and sheet[key] is None for key in (
+                        "viewport_crop_mode", "viewport_crop_source_id", "viewport_crop_bounds_mm"))
+                    and bool(sheet.get("rcp_detail_sheet_ids"))
+                    and policy.get("oversize_fallback") == "rcp_linked_overview"
+                    and policy.get("preferred_scale") == 50
+                    and tuple(policy.get("allowed_scales") or ()) == ()
+                    and tuple(policy.get("allowed_twists_deg") or ()) == (0,))
+    source_id = sheet.get("viewport_crop_source_id")
+    crop = sheet.get("viewport_crop_bounds_mm")
+    power_zone_context = (sheet.get("model_kind") == "power_plan"
+        and sheet.get("power_annotation_mode") in {"full", "full_detail"}
+        and type(floor) is int and floor > 0
+        and sheet.get("viewport_crop_mode") == "source_plan_zone"
+        and isinstance(source_id, str) and re.fullmatch(fr"F{floor}-POWER-Z0*[1-9][0-9]*", source_id) is not None
+        and isinstance(crop, (list, tuple)) and len(crop) == 4
+        and all(type(value) in (int, float) and math.isfinite(value) for value in crop)
+        and crop[0] < crop[2] and crop[1] < crop[3]
+        and policy.get("oversize_fallback") == "power_zone_stair_context"
+        and policy.get("preferred_scale") == 50
+        and tuple(policy.get("allowed_scales") or ()) == (50,)
+        and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
+        and bool(scale_fields) and all(value == "1:50" for value in scale_fields))
+    if (full_floor_rcp or rcp_overview or power_zone_context) and name in ("A2", "A1", "A0"):
         sizes = {"A2": (594., 420.), "A1": (841., 594.), "A0": (1189., 841.)}
         width, height = sizes[name]
         return (width, height), f"ISO_full_bleed_{name}_({width:.2f}_x_{height:.2f}_MM)"
@@ -2746,8 +2779,7 @@ def _verify_elevation_joinery(
         profile = (opening.get("properties") or {}).get("assembly_profile")
         rows = [entity for entity in actual if _xdata_mapping(entity).get("opening_id") == identity]
         if profile is None:
-            if (identity in validated_unframed_ids and opening.get("opening_type") == "opening"
-                    and opening.get("opening_subtype") == "stair_passage"):
+            if identity in validated_unframed_ids:
                 unframed.append(identity)
             else:
                 missing.append(identity)
@@ -2892,6 +2924,7 @@ def _verify_elevation_roof(
     from ezdxf.math import Vec2, convex_hull_2d
 
     from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+    from app.services.generators.roof_material_presentation import irregular_roof_outline
 
     eye = {"SOUTH": (0, -1), "NORTH": (0, 1), "WEST": (-1, 0), "EAST": (1, 0)}[direction]
     outlines = [entity for entity in entities if "ELEVATION_ROOF_PROFILE" in _xdata_markers(entity)
@@ -2924,13 +2957,15 @@ def _verify_elevation_roof(
                        and entity.dxftype() == "TEXT" and entity.dxf.text.strip() for entity in entities):
                 issues.append("missing fascia source has no visible gap note")
         else:
-            from app.services.calculators.roof_geometry import validate_roof_edge_trim
+            from app.services.calculators.roof_geometry import DECLARED_ROOF_SOLVERS, validate_roof_edge_trim
             validate_roof_edge_trim(trim, solved)
-            centre = [sum(p[i] for p in solved["boundary_mm"])/4 for i in (0, 1)]
+            boundary = solved["boundary_mm"]
+            centre = [sum(p[i] for p in boundary)/len(boundary) for i in (0, 1)]
             for kind in ("eaves", "verges"):
                 for index, (a, b) in enumerate(solved[kind], 1):
                     normal = (a[1]-b[1], b[0]-a[0])
-                    if sum(normal[i]*((a[i]+b[i])/2-centre[i]) for i in (0, 1)) < 0:
+                    if (solved["solver_id"] in DECLARED_ROOF_SOLVERS
+                            or sum(normal[i]*((a[i]+b[i])/2-centre[i]) for i in (0, 1)) < 0):
                         normal = tuple(-v for v in normal)
                     if sum(normal[i]*eye[i] for i in (0, 1)) <= 1e-9:
                         continue
@@ -2938,9 +2973,11 @@ def _verify_elevation_roof(
                     vertices = [a, b, [b[0], b[1], b[2]-drop], [a[0], a[1], a[2]-drop]]
                     expected_fascia[(identity, f"{kind.upper()}-{index}")] = (
                         [project(point) for point in vertices], trim["checksum"], trim["source_status"])
-        all_points = sorted({project(point) for face in solved["faces"] for point in face["vertices_mm"]})
-        hull = [tuple(p) for p in convex_hull_2d(all_points)] if len(all_points) >= 3 else all_points
-        edges = list(zip(hull, hull[1:] + hull[:1]))
+        edges = irregular_roof_outline(solved, project)
+        if edges is None:
+            all_points = sorted({project(point) for face in solved["faces"] for point in face["vertices_mm"]})
+            hull = [tuple(p) for p in convex_hull_2d(all_points)] if len(all_points) >= 3 else all_points
+            edges = list(zip(hull, hull[1:] + hull[:1]))
         for face in solved["faces"]:
             nx, ny, nz = face["normal"]
             if nx * eye[0] + ny * eye[1] <= 1e-9:
@@ -3076,6 +3113,7 @@ def _verify_elevation_storeys(
     expected = {}
     profile_floors = set()
     source_gaps = set()
+    net_regions = {}
     for floor in source_floors:
         floor_id = str(floor["floor_id"])
         thickness = floor.get("slab_thickness_mm")
@@ -3089,6 +3127,7 @@ def _verify_elevation_storeys(
             if not isinstance(profile, dict):
                 raise ValueError("FLOOR_PLATE_SOURCE: frozen drawing profile must be a mapping")
             region = read_floor_plate_region_mm(profile, floor_id=floor_id, floor_number=int(floor["floor_number"]))
+            net_regions[floor_id] = region
             parts = [region] if isinstance(region, ShapePolygon) else list(region.geoms)
             # Independent interval oracle:union projected source components as
             # 1mm-high domains,not a renderer's merged ranges or a global hull.
@@ -3111,6 +3150,7 @@ def _verify_elevation_storeys(
                 continue
             coordinates = [view_max-p[axis] if reverse else p[axis]-view_min for p in footprint]
             intervals = [(min(coordinates), max(coordinates))]
+            net_regions[floor_id] = ShapePolygon(footprint)
         top = float(floor["level_z_mm"])
         bottom = top-float(thickness)
         for index, (left, right) in enumerate(intervals):
@@ -3122,6 +3162,20 @@ def _verify_elevation_storeys(
     ordered = sorted(source_floors, key=lambda row: float(row["level_z_mm"]))
     along_keys = ("start_x_mm", "end_x_mm") if axis == 0 else ("start_y_mm", "end_y_mm")
     across_keys = ("start_y_mm", "end_y_mm") if axis == 0 else ("start_x_mm", "end_x_mm")
+
+    def source_wall_strip(row: Mapping[str, Any]) -> Any:
+        width = float(row.get("thickness_mm") or 0.)
+        if not math.isfinite(width) or width <= 0.:
+            return None
+        a = float(row["start_x_mm"]), float(row["start_y_mm"])
+        b = float(row["end_x_mm"]), float(row["end_y_mm"])
+        length = math.dist(a, b)
+        if length <= .01:
+            return None
+        nx, ny = (a[1]-b[1])*width/2./length, (b[0]-a[0])*width/2./length
+        return ShapePolygon([(a[0]+nx, a[1]+ny), (b[0]+nx, b[1]+ny),
+                             (b[0]-nx, b[1]-ny), (a[0]-nx, a[1]-ny)])
+
     for lower, upper in pairwise(ordered):
         upper_slabs = [slab for slab in expected.values() if str(slab[0]["floor_id"]) == str(upper["floor_id"])]
         if not upper_slabs:
@@ -3133,13 +3187,21 @@ def _verify_elevation_storeys(
             first = (float(wall["start_x_mm"]), float(wall["start_y_mm"]))
             second = (float(wall["end_x_mm"]), float(wall["end_y_mm"]))
             lo, hi = sorted((first[axis], second[axis]))
-            aligned = any(
-                max(abs(float(other[key])-first[1-axis]) for key in across_keys) <= 1
-                and min(hi, max(float(other[key]) for key in along_keys))
-                - max(lo, min(float(other[key]) for key in along_keys)) > .01
-                for other in upper_walls)
+            upper_region = net_regions[str(upper["floor_id"])]
+            lower_strip = source_wall_strip(wall)
+            has_contact = False
+            for other in upper_walls:
+                if (max(abs(float(other[key])-first[1-axis]) for key in across_keys) > 1
+                        or min(hi, max(float(other[key]) for key in along_keys))
+                        - max(lo, min(float(other[key]) for key in along_keys)) <= .01):
+                    continue
+                upper_strip = source_wall_strip(other)
+                if (not upper_region.is_valid or lower_strip is None or upper_strip is None
+                        or upper_region.intersection(lower_strip).intersection(upper_strip).area > 1e-6):
+                    has_contact = True
+                    break
             projected = sorted(view_max-v if reverse else v-view_min for v in (lo, hi))
-            if (aligned and any(min(projected[1], slab[1][1][0])-max(projected[0], slab[1][0][0]) > .01
+            if (has_contact and any(min(projected[1], slab[1][1][0])-max(projected[0], slab[1][0][0]) > .01
                                 for slab in upper_slabs)
                     and abs(float(lower["level_z_mm"])+float(wall["height_mm"])-upper_slabs[0][1][0][1]) > 1):
                 source_gaps.add(f"STOREY_JUNCTION_UNRESOLVED:L{lower['floor_number']}-L{upper['floor_number']}")
@@ -3226,6 +3288,26 @@ def _section_entity_is_plotted(document: Any, entity: Any) -> bool:
             and bounds is not None and not _entity_outside_viewport(bounds, viewport))
 
 
+def _section_gap_text_is_readable(document: Any, entity: Any) -> bool:
+    if entity.dxftype() != "TEXT":
+        return False
+    height = float(entity.dxf.height)
+    if not math.isfinite(height) or height <= 0:
+        return False
+    sheet_id = _xdata_mapping(entity).get("cad_sheet_id")
+    if sheet_id is None:
+        return height >= 150.  # Preserve the uncomposed raw section contract.
+    if sheet_id not in document.layouts.names():
+        return False
+    views = [v for v in document.layouts.get(sheet_id).query("VIEWPORT") if v.dxf.id > 1]
+    if len(views) != 1 or views[0].dxf.status <= 0:
+        return False
+    paper_height, model_height = float(views[0].dxf.height), float(views[0].dxf.view_height)
+    return (math.isfinite(paper_height) and math.isfinite(model_height)
+            and paper_height > 0 and model_height > 0
+            and height*paper_height/model_height >= 2.5-1e-6)
+
+
 def _verify_section_roof_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -3258,27 +3340,38 @@ def _verify_section_roof_projection(
             solved = validate_frozen_roof_geometry(plane["properties"]["solved_geometry"], plane["vertices"])
             roof_id = str(plane.get("id", plane.get("label", "roof")))
             for face in solved["faces"]:
-                hits = []
+                boundaries = {0., length}
                 vertices = face["vertices_mm"]
+                region = ShapePolygon([vertex[:2] for vertex in vertices])
+                if not region.is_valid or region.area <= 1e-7:
+                    raise ValueError(f"invalid roof section face {face['id']}")
                 for a, b in zip(vertices, vertices[1:]+vertices[:1]):
                     da = (a[0]-sx)*dy-(a[1]-sy)*dx
                     db = (b[0]-sx)*dy-(b[1]-sy)*dx
                     if abs(da) <= 1e-7:
-                        hits.append(((a[0]-sx)*dx+(a[1]-sy)*dy, float(a[2])))
+                        boundaries.add((a[0]-sx)*dx+(a[1]-sy)*dy)
                     if da*db < 0:
                         t = da/(da-db)
-                        hits.append(((a[0]+t*(b[0]-a[0])-sx)*dx
-                                     +(a[1]+t*(b[1]-a[1])-sy)*dy, a[2]+t*(b[2]-a[2])))
-                if len(hits) < 2:
-                    continue
-                first, last = min(hits), max(hits)
-                lo, hi = max(0, first[0]), min(length, last[0])
-                if hi-lo <= 1e-7:
-                    continue
-                slope = (last[1]-first[1])/(last[0]-first[0])
-                pair = ((lo, first[1]+slope*(lo-first[0])), (hi, first[1]+slope*(hi-first[0])))
-                key = (roof_id, tuple(tuple(round(v, 6) for v in point) for point in pair))
-                expected[key] = solved["geometry_sha256"]
+                        boundaries.add((a[0]+t*(b[0]-a[0])-sx)*dx+(a[1]+t*(b[1]-a[1])-sy)*dy)
+                ordered = sorted(s for s in boundaries if 0. <= s <= length)
+                intervals: list[tuple[float, float]] = []
+                for lo,hi in zip(ordered,ordered[1:]):
+                    mid = (lo+hi)/2.
+                    point = ShapePoint(sx+mid*dx, sy+mid*dy)
+                    if hi-lo <= 1e-7 or region.distance(point) > 1e-7:
+                        continue
+                    if intervals and intervals[-1][1] == lo:
+                        intervals[-1] = intervals[-1][0],hi
+                    else:
+                        intervals.append((lo,hi))
+                x,y,z = vertices[0]
+                nx,ny,nz = face["normal"]
+                if nz <= 0 or not all(math.isfinite(v) for v in (nx,ny,nz)):
+                    raise ValueError(f"invalid roof section face normal {face['id']}")
+                for lo,hi in intervals:
+                    pair = tuple((s,z-(nx*(sx+s*dx-x)+ny*(sy+s*dy-y))/nz) for s in (lo,hi))
+                    key = (roof_id, tuple(tuple(round(v,6) for v in point) for point in pair))
+                    expected[key] = solved["geometry_sha256"]
         issues = []
         datums = [row for row in entities if "SECTION_GROUND" in _xdata_markers(row)
                   and _xdata_mapping(row).get("section_id") == identity]
@@ -3717,9 +3810,11 @@ def _verify_section_joinery(
         validate_opening_section_assembly,
     )
     from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
+    from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
 
-    validated_unframed_ids = validate_stair_passage_drawing_sources(
-        _rows(composition.get("floors")), _rows(composition.get("stair_shafts")))
+    floors = _rows(composition.get("floors"))
+    validated_unframed_ids = (validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
+                              | validate_vehicle_opening_sources(floors))
 
     entities = list(document.modelspace())
     actual = [row for row in entities if {"SECTION_JOINERY_COMPONENT", "SECTION_OPENING_ASSEMBLY_GAP"}
@@ -3782,8 +3877,7 @@ def _verify_section_joinery(
                 properties = opening.get("properties") or {}
                 if not isinstance(properties, Mapping):
                     raise CadProofError("invalid section joinery properties")
-                if (str(opening["id"]) in validated_unframed_ids and opening.get("opening_type") == "opening"
-                        and opening.get("opening_subtype") == "stair_passage"):
+                if str(opening["id"]) in validated_unframed_ids:
                     unframed.add(str(opening["id"]))
                     continue
                 face, depth = properties.get("assembly_profile"), properties.get("section_assembly_profile")
@@ -3874,7 +3968,7 @@ def _verify_section_joinery(
             tags = _xdata_mapping(note)
             if (set(ids) != missing or len(ids) != len(missing) or note.dxftype() != "TEXT"
                     or "section assembly missing" not in note.dxf.text.casefold()
-                    or note.dxf.height < 150 or note.dxf.insert.y >= origin_y
+                    or not _section_gap_text_is_readable(document, note) or note.dxf.insert.y >= origin_y
                     or abs(note.dxf.rotation) > 1e-9 or not _section_entity_is_plotted(document, note)
                     or tags.get("gap_code") != "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP"
                     or tags.get("sheet_layout") != f"SECTION-{identity}"):
@@ -3884,6 +3978,86 @@ def _verify_section_joinery(
             evidence={"policy": "scaffold.section_joinery_truth/1", "expected_components": len(expected),
                       "source_gaps": sorted(missing), "source_unframed_openings": sorted(unframed),
                       "issues": issues, "tolerance_mm": tolerance_mm})
+
+
+def _verify_site_frontage_compass(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    coordinate_contract: Mapping[str, Any], checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Check physical delivered WCS frontage, not a north glyph/rotation claim."""
+    source = composition.get("site_boundary")
+    if not isinstance(source, Mapping):
+        return
+    source_access = _rows(source.get("access_points"))
+    road_source = _rows(source.get("road_frontages"))
+    source_edges = {(int(row["start_vertex_index"]), int(row["end_vertex_index"])) for row in road_source}
+    if not source_edges:
+        source_edges = {tuple(edge) for edge in source.get("road_frontage_edges", [])}
+    if not source_access and not source_edges:
+        return  # No physical frontage source; do not manufacture a compass PASS.
+    entities = list(document.modelspace())
+    boundary = [e for e in entities if "SITE_BOUNDARY" in _xdata_markers(e) and e.dxftype() == "LWPOLYLINE"]
+    roads = [e for e in entities if "ROAD_FRONTAGE" in _xdata_markers(e) and e.dxftype() == "LINE"]
+    access = [e for e in entities if "SITE_ACCESS" in _xdata_markers(e) and e.dxftype() == "CIRCLE"]
+    issues = []
+    expected_ids = [str(row["feature_id"]) for row in source_access]
+    actual_ids = [_xdata_mapping(row).get("feature_id", "") for row in access]
+    if sorted(actual_ids) != sorted(expected_ids) or len(set(actual_ids)) != len(actual_ids):
+        issues.append("source access inventory differs")
+    observed_edges = []
+    for row in roads:
+        pair = _xdata_mapping(row).get("edge", "").split("-")
+        if len(pair) != 2 or not all(value.isdigit() for value in pair):
+            issues.append("invalid delivered road identity")
+        else:
+            observed_edges.append(tuple(int(value) for value in pair))
+    if set(observed_edges) != source_edges or len(observed_edges) != len(source_edges):
+        issues.append("source road inventory differs")
+    bearings = ("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
+    orientation = coordinate_contract.get("orientation")
+    measured = []
+    if len(boundary) != 1 or orientation not in bearings:
+        issues.append("missing/duplicate site boundary or invalid declared compass")
+    else:
+        polygon = ShapePolygon(list(boundary[0].get_points("xy")))
+        if not polygon.is_valid or polygon.area <= 0:
+            issues.append("invalid delivered boundary polygon")
+        else:
+            angle = math.radians(bearings.index(orientation) * 45.)
+            expected = (math.sin(angle), math.cos(angle))
+            candidates = []
+            for marker in access:
+                point = ShapePoint(marker.dxf.center.x, marker.dxf.center.y)
+                matches = [road for road in roads if ShapeLine([tuple(road.dxf.start)[:2], tuple(road.dxf.end)[:2]]).distance(point) <= .01]
+                if len(matches) != 1:
+                    issues.append(f"{_xdata_mapping(marker).get('feature_id')}: access road is missing or ambiguous")
+                else:
+                    candidates.append(matches[0])
+            if not source_access and len(roads) == 1:
+                candidates = roads
+            if not candidates:
+                issues.append("no delivered primary frontage can be verified")
+            for road in candidates:
+                a, b = tuple(road.dxf.start)[:2], tuple(road.dxf.end)[:2]
+                length = math.dist(a, b)
+                if length <= 0:
+                    issues.append("zero-length road frontage")
+                    continue
+                normal = (-(b[1] - a[1]) / length, (b[0] - a[0]) / length)
+                middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                if polygon.contains(ShapePoint(middle[0] + .1 * normal[0], middle[1] + .1 * normal[1])):
+                    normal = (-normal[0], -normal[1])
+                if not polygon.boundary.buffer(.01).covers(ShapeLine([a, b])):
+                    issues.append("road frontage does not lie on delivered boundary")
+                dot = normal[0] * expected[0] + normal[1] * expected[1]
+                error = math.degrees(math.acos(max(-1., min(1., dot))))
+                measured.append({"edge": _xdata_mapping(road).get("edge"), "outward_wcs": normal,
+                                 "expected_compass": expected, "angular_error_deg": error})
+                if math.dist(normal, expected) > 1e-7:
+                    issues.append(f"road {_xdata_mapping(road).get('edge')}: frontage/FRONT differ {error:.6f} deg")
+    _record_check(checks, errors, name=f"{file_name}:site_frontage_compass", passed=not issues,
+        error=f"{file_name} site frontage compass: {'; '.join(issues)}",
+        evidence={"policy": "scaffold.source_frontage_compass/1", "measurements": measured, "issues": issues})
 
 
 def _reader_elevation_regions(
@@ -3956,9 +4130,11 @@ def _verify_elevation_opening_projection(
 ) -> None:
     """Measure delivered walls/apertures independently of rendering projection."""
     from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
+    from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
 
     floors = _rows(composition.get("floors"))
-    validated_unframed_ids = validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
+    validated_unframed_ids = (validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
+                              | validate_vehicle_opening_sources(floors))
     envelopes = []
     for floor in floors:
         points = _point_rows(floor.get("footprint"))
@@ -4863,12 +5039,12 @@ def _verify_rcp_linked_overviews(
                 and type(sheet.get("floor_number")) is int and sheet["floor_number"] > 0
                 and expected_sheet_paper_contract(sheet) is not None)
 
-    def readable_paper(entity: Any) -> bool:
+    def readable_paper(entity: Any, paper_size: tuple[float, float]) -> bool:
         bounds = bbox.extents((entity,))
         height = float(entity.dxf.char_height if entity.dxftype() == "MTEXT" else entity.dxf.height)
         return (not _annotation_ink_hidden(document, entity) and bounds.has_data and height >= 2.5
-                and 0 <= bounds.extmin.x <= bounds.extmax.x <= 420
-                and 0 <= bounds.extmin.y <= bounds.extmax.y <= 297)
+                and 0 <= bounds.extmin.x <= bounds.extmax.x <= paper_size[0]
+                and 0 <= bounds.extmin.y <= bounds.extmax.y <= paper_size[1])
 
     for overview in sheets:
         if overview.get("model_kind") != "lighting_rcp" or overview.get("viewport_crop_mode"):
@@ -4900,6 +5076,8 @@ def _verify_rcp_linked_overviews(
             continue
         sheet_id = str(overview["sheet_id"])
         issues = []
+        paper_contract = expected_sheet_paper_contract(overview)
+        paper_size = paper_contract[0] if paper_contract is not None else (0., 0.)
         if sheet_id not in document.layouts.names():
             issues.append("overview layout missing")
         else:
@@ -4915,12 +5093,12 @@ def _verify_rcp_linked_overviews(
                 issues.append("actual overview device inventory differs from source")
             actual_legends = {_xdata_mapping(row).get("legend_code"): _entity_text(row)
                               for row in layout if "RCP_OVERVIEW_LEGEND" in _xdata_markers(row)
-                              and readable_paper(row)}
+                              and readable_paper(row, paper_size)}
             if actual_legends != {"L": "L - Lighting fixture", "SW": "SW - Switch"}:
                 issues.append("missing/wrong plotted full-name legend")
             links = [str(_xdata_mapping(row).get("detail_sheet_id") or "") for row in layout
                      if "RCP_OVERVIEW_LINK" in _xdata_markers(row)
-                     and readable_paper(row)
+                     and readable_paper(row, paper_size)
                      and _entity_text(row) == f"Detail: {_xdata_mapping(row).get('detail_sheet_id')} (1:50)"]
             if sorted(links) != sorted(overview.get("rcp_detail_sheet_ids") or []):
                 issues.append("plotted links differ from declared details")
@@ -6144,6 +6322,9 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
     completeness. It never calls the projection or PDF rendering algorithm.
     """
     import pymupdf
+    from app.services.generators.roof_structure_model import (
+        ELEVATION_AXIS_GRAY, ELEVATION_AXIS_LEGEND, ELEVATION_AXIS_MARKER,
+    )
 
     cad = verify_cad_package_truth(package_bytes)
     checks: list[dict[str, Any]] = []
@@ -6203,6 +6384,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
             tone_expected = []
             glazing_expected = []
             roof_expected = []
+            member_axes = [row for row in entities if ELEVATION_AXIS_MARKER in _xdata_markers(row)]
             roof_coverings: list[Hatch] = []
             fascia_expected: list[tuple[tuple[float, float], tuple[float, float]]] = []
             slab_ids = set()
@@ -6377,6 +6559,32 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     sum(segment_matches(actual, target) for actual in roof_lines) == 1 for target in roof_expected)
                 check(f"{prefix}:roof_geometry", roof_good,
                       {"expected_visible_edges": len(roof_expected), "actual_visible_edges": len(roof_lines)})
+                member_lines = [(list(item[1:]), path) for path in drawings for item in path["items"]
+                                if item[0] == "l" and path.get("color")
+                                and all(abs(channel-ELEVATION_AXIS_GRAY) < .001 for channel in path["color"])]
+                if member_axes or member_lines or ELEVATION_AXIS_LEGEND in normalized_text:
+                    dashed = [points for points, path in member_lines
+                              if path.get("dashes") not in {None, "[] 0"}
+                              and path.get("stroke_opacity", 0.) >= .99
+                              and abs(path.get("width", 0.)-.13*72/25.4) < .005]
+                    expected_axes = [[(p.x-ground_x, p.y-ground_y) for p in (row.dxf.start, row.dxf.end)]
+                                     for row in member_axes if row.dxftype() == "LINE"
+                                     and row.dxf.linetype.upper() == "DASHED" and not row.dxf.get("invisible", 0)]
+                    unmatched_axes = list(dashed)
+                    missed = []
+                    for axis_target in expected_axes:
+                        match = next((i for i, actual in enumerate(unmatched_axes)
+                                      if segment_matches(actual, axis_target)), None)
+                        if match is None:
+                            missed.append(axis_target)
+                        else:
+                            unmatched_axes.pop(match)
+                    check(f"{prefix}:roof_member_axes",
+                          bool(member_axes) and len(member_axes) == len(expected_axes) == len(member_lines)
+                          and len(member_lines) == len(dashed) and not unmatched_axes and not missed
+                          and normalized_text.count(ELEVATION_AXIS_LEGEND) == 1,
+                          {"expected_cad_axes": len(member_axes), "dashed_pdf_axes": len(dashed),
+                           "missing_projected_axes": missed})
                 # Refit the independently checked delivered hatch's physical
                 # paper density to this PDF sheet, not the renderer's recipe.
                 from ezdxf.render.hatching import hatch_entity
@@ -6790,6 +6998,8 @@ def build_discipline_cad_truth_report(
                 composition=composition, building_rotation_deg=building_rotation_deg,
                 tolerance_mm=tolerance_mm, checks=checks, errors=errors)
         elif discipline == "architecture":
+            _verify_site_frontage_compass(document=document, file_name=file_name,
+                composition=composition, coordinate_contract=coordinate_contract, checks=checks, errors=errors)
             _verify_rcp_room_annotations(
                 document=document, file_name=file_name, composition=composition,
                 contract=contract, building_rotation_deg=building_rotation_deg,

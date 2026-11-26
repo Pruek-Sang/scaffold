@@ -112,6 +112,7 @@ def place_stair_connected_floors(
         constrain_protected_layout(model, floor.rooms, xs, ys, sizes, protected_layout)
         _constrain_public_access(model, floor.rooms, xs, ys, sizes, (width, depth), floor.floor_number,
             source_entry_rooms=protected_layout.exterior_entry_rooms if protected_layout is not None else frozenset(),
+            source_fixed_room_ids=frozenset(protected_layout.fixed_rooms) if protected_layout is not None else frozenset(),
             minimum_sizes=minimum_sizes)
         applicable = [plan for plan in plans if floor.floor_number in (
             plan["bottom_floor_number"], plan["top_floor_number"])]

@@ -1,6 +1,7 @@
 """Actual roof-view XYZ controls and missing source-coordination gap disclosure."""
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from collections import Counter
 import hashlib
@@ -48,6 +49,66 @@ def test_actual_download_roof_projection_uses_full_floor_profile_datum(downloade
     assert expected_pairs <= actual_pairs, (case, result)
     assert len(actual_pairs) == len(result["views"])
     assert asdict(composition) == before and path.read_bytes() == raw
+
+
+def test_a6_pdf_replay_matches_fresh_cad_from_downloaded_source(downloaded_roof_source, tmp_path):
+    from app.services.generators.base import GeneratorInput
+    from app.services.generators.section_generator import SectionGenerator
+    from tests.helpers.report_roof_views import verify_section_pdf_cut_ink
+
+    case, path, raw, composition, _ = downloaded_roof_source
+    with ZipFile(BytesIO(raw)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    source = GeneratorInput.from_dict({
+        **{key: manifest[key] for key in ("project_id", "design_run_id", "spec_id", "export_id")},
+        "project_code": f"A6-REPLAY-{case}", "spec_version": manifest["spec_version"],
+        "dxf_composition": asdict(composition),
+    })
+    result = asyncio.run(SectionGenerator().generate(source))
+    pdf = tmp_path / f"{case}-sections.pdf"
+    pdf.write_bytes(result.content)
+    # Old CAD can contain the recorded footing defect. Reopen fresh CAD from
+    # the same immutable snapshot, and independently check source corners below.
+    fresh = render_actual_roof_views(composition, tmp_path)
+    checks = verify_section_pdf_cut_ink(pdf.read_bytes(), fresh, composition.section_lines)
+    assert [row["section_id"] for row in checks] == ["A-A", "B-B"]
+    assert all(row["levels"] == len(composition.floors) and row["structural_outlines"] > 0 for row in checks)
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("reverse_inventory", [False, True])
+def test_section_footing_projection_is_from_source_corners(
+    downloaded_roof_source, tmp_path, reverse_inventory
+):
+    case, _, _, composition, _ = downloaded_roof_source
+    first = composition.section_lines[0]
+    footings = composition.footings.footings
+    # For A-A the cut is horizontal, so X stations are exact differences.
+    assert first.start_y_mm == first.end_y_mm and first.end_x_mm > first.start_x_mm
+    if reverse_inventory:
+        footings.reverse()
+    doc = render_actual_roof_views(composition, tmp_path)
+    sheet = [row for row in doc.modelspace() if data(row).get("sheet_layout") == "SECTION-A-A"]
+    ground, = [row for row in sheet if "SECTION_GROUND" in markers(row)]
+    selected = [row for row in sheet if "SECTION_FOOTING" in markers(row)]
+    assert selected, case
+    if case == "one-floor":
+        projected, = selected
+        assert data(projected)["projection_status"] == "projected"
+        # The four actual boxes are symmetrically tied. The lower-left world
+        # anchor wins even when every input row is presented in reverse.
+        winner = min(footings, key=lambda row: (row["x_mm"], row["y_mm"]))
+        assert data(projected)["footing_id"] == str(winner["id"])
+    for outline in selected:
+        match, = [row for row in footings if str(row["id"]) == data(outline)["footing_id"]]
+        low = match["x_mm"] - first.start_x_mm
+        high = low + match["width_mm"]
+        if data(outline)["projection_status"] == "cut":
+            low, high = max(0., low), min(first.end_x_mm-first.start_x_mm, high)
+            assert match["y_mm"] <= first.start_y_mm <= match["y_mm"]+match["length_mm"]
+        limits = [x-ground.dxf.start.x for x, _ in outline.get_points("xy")]
+        assert (min(limits), max(limits)) == pytest.approx((low, high), abs=1e-6), (
+            "SECTION_FOOTING_CHANGES_SOURCE_X", case, match["id"])
 
 
 @pytest.mark.parametrize("shift", [-75., 75.])

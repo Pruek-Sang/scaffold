@@ -15,6 +15,8 @@ from ezdxf.entities import MText, Text
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts import Modelspace
 from ezdxf.math import Vec2
+from shapely.affinity import translate
+from shapely.geometry.base import BaseGeometry
 
 from app.services.generators.base import (
     DXFDeviceInput,
@@ -27,7 +29,6 @@ from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     RCP_BASELINE_NOTE, RCP_FINISH_GAP_NOTE, RCP_FINISH_EXPLICIT_NOTE,
     canonical_sanitary_pipe_type,
-    north_arrow_rotation_deg,
     xdata_strings,
 )
 from app.services.generators.electrical_models import ElectricalTopologyModel
@@ -38,14 +39,33 @@ from app.services.generators.electrical_symbol_registry import (
     lighting_plan_device_kind,
 )
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+from app.services.calculators.roof_geometry import DECLARED_ROOF_SOLVERS
+from app.services.generators.roof_material_presentation import fit_declared_roof_slope_arrow
+from app.services.calculators.roof_coverage_source import NOTE as ROOF_COVERAGE_NOTE, OUTLINE as ROOF_COVERAGE_OUTLINE
+from app.services.calculators.roof_coverage_source import read_roof_storey_coverage
 from app.services.generators.rcp_control_geometry import (
     CONTROL_RECIPE, RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, control_curve_vertices,
 )
 from app.services.generators.roof_material_presentation import (
-    RECIPE_VERSION, make_roof_covering_hatch, roof_covering_note,
+    RECIPE_VERSION, make_roof_covering_hatch, roof_covering_note, roof_plan_material_visibility,
 )
 from app.services.generators.roof_drainage_model import (
-    PLAN_SCOPE, RoofFlowPath, validate_roof_drainage_layout,
+    effective_roof_gap_codes,
+    HYDRAULICS_SOURCE_PATH,
+    OUTLET_CAPACITY_MARKER,
+    PLAN_SCOPE,
+    RoofDrainageHydraulics,
+    RoofDrainageLayout,
+    RoofFlowPath,
+    outlet_capacity_note_lines,
+    validate_roof_drainage_hydraulics,
+    validate_roof_drainage_layout,
+)
+from app.services.generators.roof_structure_model import (
+    ROOF_MEMBER_AXIS,
+    SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+    RoofStructureLayout,
+    validate_roof_structure_layout,
 )
 
 
@@ -1365,12 +1385,17 @@ def draw_sanitary_riser_view(
 
 def _draw_solved_roof_plane(
     msp: Modelspace, plane: dict[str, Any], *, offset_x: float, offset_y: float, audit_tag: str,
+    drainage: RoofDrainageLayout | None, hydraulics: RoofDrainageHydraulics | None,
+    structure: RoofStructureLayout | None,
+    visible_regions: dict[tuple[str,str],BaseGeometry] | None = None,
+    connection_lines: tuple[str, ...] = (),
+    frame_source_sha256: str = "",
+    frame_report: dict[str, Any] | None = None,
 ) -> int:
     """Project frozen roof faces; dimensions/notes are presentation, not takeoff."""
     solved = validate_frozen_roof_geometry(
         plane["properties"]["solved_geometry"], plane["vertices"]
     )
-    drainage = validate_roof_drainage_layout(plane)
     actual_hash = solved["geometry_sha256"]
     source_boundary = solved["boundary_mm"]
     plane_id = str(plane.get("id") or plane.get("label") or "roof")
@@ -1385,8 +1410,26 @@ def _draw_solved_roof_plane(
 
     boundary_points = [paper_model_point(point) for point in source_boundary]
     boundary = msp.add_lwpolyline(boundary_points, close=True, dxfattribs={"layer": "A-ROOF"})
-    boundary.set_xdata(APPID_SCAFFOLD, tags("ROOF_PLANE"))
+    assessment_tags = []
+    if frame_report and frame_report.get("fitted_joints", {}).get("preliminary_source_complete"):
+        assessment_tags.append(f"assessed_frame_sha256={frame_report['source_sha256']}")
+    boundary.set_xdata(APPID_SCAFFOLD, tags("ROOF_PLANE", *assessment_tags))
     count += 1
+    if structure is not None:
+        for index, member in enumerate(structure.members):
+            start, end = ((point[0]+offset_x, point[1]+offset_y)
+                          for point in (member.start_mm, member.end_mm))
+            axis = msp.add_line(start, end, dxfattribs={
+                "layer": "A-ROOF", "linetype": "DASHED", "color": 7, "lineweight": 13,
+            })
+            axis.set_xdata(APPID_SCAFFOLD, tags(
+                ROOF_MEMBER_AXIS, f"roof_member_id={member.id}",
+                f"structure_layout_sha256={structure.layout_sha256}",
+                f"source_path={ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]",
+                f"width_mm={member.width_mm:.17g}", f"depth_mm={member.depth_mm:.17g}",
+                source_status="explicit_design_input",
+            ))
+            count += 1
     min_x, min_y, max_x, max_y = _bounds(boundary_points)
     width, depth = solved["plan_dimensions_mm"]
     for face in solved["faces"]:
@@ -1396,6 +1439,8 @@ def _draw_solved_roof_plane(
         hatch = make_roof_covering_hatch(
             vertices, str(plane.get("material") or ""), face["fall_direction_xy"],
             model_per_paper_mm=50.0,
+            visible_region=(translate(visible_regions[plane_id,str(face["id"])],xoff=offset_x,yoff=offset_y)
+                            if visible_regions is not None else None),
         )
         if hatch is not None:
             msp.add_entity(hatch)
@@ -1412,12 +1457,19 @@ def _draw_solved_roof_plane(
         anchor = (anchor_x / len(vertices), anchor_y / len(vertices))
         fall_x, fall_y = face["fall_direction_xy"]
         length = min(width, depth)*0.12
-        end = (anchor[0]+fall_x*length, anchor[1]+fall_y*length)
+        if solved["solver_id"] in DECLARED_ROOF_SOLVERS:
+            arrow_strokes = fit_declared_roof_slope_arrow(vertices,(fall_x,fall_y),length,160.)
+            anchor, end = arrow_strokes[0]
+            head_points = [point for _,point in arrow_strokes[1:]]
+        else:
+            end = (anchor[0]+fall_x*length, anchor[1]+fall_y*length)
+            head_points = [(end[0]-fall_x*160+fall_y*sign*80,end[1]-fall_y*160-fall_x*sign*80)
+                           for sign in (-1.,1.)]
         arrow = msp.add_line(anchor, end, dxfattribs={"layer": "A-ROOF"})
         arrow.set_xdata(APPID_SCAFFOLD, tags("ROOF_SLOPE", f"roof_face_id={face['id']}", f"slope_deg={solved['inputs']['slope_deg']:g}"))
         count += 2
-        for sign in (-1.0, 1.0):
-            head = msp.add_line(end, (end[0]-fall_x*160+fall_y*sign*80, end[1]-fall_y*160-fall_x*sign*80), dxfattribs={"layer": "A-ROOF"})
+        for point in head_points:
+            head = msp.add_line(end, point, dxfattribs={"layer": "A-ROOF"})
             head.set_xdata(APPID_SCAFFOLD, tags("ROOF_SLOPE_HEAD", f"roof_face_id={face['id']}"))
             count += 1
     for key, marker in (("ridges", "ROOF_RIDGE"), ("hips", "ROOF_HIP"), ("eaves", "ROOF_EAVE"), ("verges", "ROOF_VERGE")):
@@ -1454,10 +1506,17 @@ def _draw_solved_roof_plane(
     notes = [
         ("ROOF_NOTE", f"{solved['roof_family'].replace('_', ' ').upper()} / PITCH {pitch:g} DEG / {material} / OVERHANG {overhang_m:.2f}m"),
         ("ROOF_AREA", f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2"),
-        ("ROOF_DRAINAGE_NEEDS_DATA", "ROOF DRAINAGE: NEEDS ENGINEER INPUT"),
-        ("ROOF_STRUCTURE_NEEDS_DATA", "ROOF STRUCTURE: NEEDS ENGINEER INPUT"),
-        ("ROOF_MATERIAL_NOTE", roof_covering_note(str(plane.get("material") or ""))),
     ]
+    frozen_gaps = effective_roof_gap_codes((*plane["properties"].get("gaps", ()), *solved["gaps"]), hydraulics, frame_report)
+    if "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" in frozen_gaps:
+        notes.append(("ROOF_DRAINAGE_NEEDS_DATA", "ROOF DRAINAGE: NEEDS ENGINEER INPUT"))
+    if "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" in frozen_gaps:
+        notes.append(("ROOF_STRUCTURE_NEEDS_DATA", "ROOF STRUCTURE: NEEDS ENGINEER INPUT"))
+    notes.append(("ROOF_MATERIAL_NOTE", roof_covering_note(str(plane.get("material") or ""))))
+    coverage = read_roof_storey_coverage(plane)
+    cover_tags = () if coverage is None else (f"coverage_sha256={coverage['coverage_sha256']}",)
+    if coverage is not None:
+        notes.append((ROOF_COVERAGE_NOTE, "DASHED: FLOOR COVERAGE ONLY - NOT SOLVED ROOF SURFACES"))
     for index, (marker, text) in enumerate(notes):
         note_entity: MText | Text
         if marker in {"ROOF_NOTE", "ROOF_MATERIAL_NOTE"}:
@@ -1467,7 +1526,38 @@ def _draw_solved_roof_plane(
         else:
             note_entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
             note_entity.set_placement(Vec2(min_x, min_y-850.0-index*320.0))
-        note_entity.set_xdata(APPID_SCAFFOLD, tags(marker))
+        note_entity.set_xdata(APPID_SCAFFOLD, tags(marker, *(cover_tags if marker == ROOF_COVERAGE_NOTE else ())))
+        count += 1
+    if coverage is not None:
+        for zone in coverage["zones"]:
+            for part_index, part in enumerate(zone["regions"]):
+                for ring_index, ring in enumerate([part["exterior_mm"], *part["holes_mm"]]):
+                    outline = msp.add_lwpolyline([paper_model_point(point) for point in ring], close=True,
+                        dxfattribs={"layer": "A-ROOF-EDGE", "linetype": "DASHED", "lineweight": 18})
+                    outline.set_xdata(APPID_SCAFFOLD, tags(ROOF_COVERAGE_OUTLINE, *cover_tags,
+                        f"floor_id={zone['floor_id']}", f"floor_number={zone['floor_number']}",
+                        f"part_index={part_index}", f"ring_index={ring_index}"))
+                    count += 1
+    if connection_lines:
+        from app.services.calculators.roof_connection_welds import CONNECTION_NOTE_MARKER
+
+        lines = [line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+                 for line in connection_lines]
+        note = msp.add_mtext(r"\P".join(lines), dxfattribs={
+            "layer": "A-ANNO", "char_height": 150., "width": 14000.,
+        })
+        note.set_location((min_x, min_y-850.-len(notes)*320.))
+        note.set_xdata(APPID_SCAFFOLD, tags(CONNECTION_NOTE_MARKER,
+            "source_path=properties.frame_analysis_report", f"frame_source_sha256={frame_source_sha256}"))
+        count += 1
+    if hydraulics is not None:
+        lines = [line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+                 for line in outlet_capacity_note_lines(hydraulics)]
+        note = msp.add_mtext(r"\P".join(lines), dxfattribs={"layer": "A-ANNO", "char_height": 150.0,
+                                                        "width": 14000.0})
+        note.set_location((min_x, min_y-850.0-len(notes)*320.0))
+        note.set_xdata(APPID_SCAFFOLD, tags(OUTLET_CAPACITY_MARKER,
+            f"source_path={HYDRAULICS_SOURCE_PATH}", f"layout_sha256={hydraulics.layout_sha256}"))
         count += 1
     count += _add_measurement_annotation(msp, start=(min_x, min_y-320), end=(max_x, min_y-320),
         label=f"{width/1000:.2f} m", layer="A-DIMS", xdata=tags("ROOF_DIMENSION", f"width_mm={width:g}"))
@@ -1483,19 +1573,42 @@ def draw_roof_plan_view(
     offset_x: float,
     offset_y: float,
     audit_tag: str,
+    frame_context: dict[str, Any] | None = None,
 ) -> ArchitecturalSheetView | None:
     """Draw roof outline and editable preliminary ridge/drainage evidence."""
 
     layout_name = "ROOF-PLAN"
     if roof is None:
         return None
+    roof_sources = []
+    connection_notes = {}
+    frame_hashes = {}
+    frame_reports = {}
     for plane in roof.planes:
         source_properties = plane.get("properties")
         if isinstance(source_properties, dict) and "solved_geometry" in source_properties:
             validate_frozen_roof_geometry(source_properties["solved_geometry"], plane.get("vertices", []))
-        validate_roof_drainage_layout(plane)
+        drainage = validate_roof_drainage_layout(plane)
+        hydraulics = validate_roof_drainage_hydraulics(plane, drainage)
+        structure = validate_roof_structure_layout(plane)
+        frame_input = (plane.get("properties") or {}).get("frame_analysis")
+        from app.services.calculators.roof_connection_welds import connection_note_lines, has_connection_note_source
+
+        if has_connection_note_source(frame_input, (source_properties or {}).get("structure_bearings")):
+            from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+            if frame_context is None:
+                raise ValueError("Roof connection notes require actual frame columns and floors")
+            report = validate_roof_frame_analysis(plane, frame_context)
+            if report is not None:
+                identity = str(plane["id"])
+                connection_notes[identity] = connection_note_lines(report)
+                frame_hashes[identity] = report["source_sha256"]
+                frame_reports[identity] = report
+        if len(plane.get("vertices", [])) >= 3:
+            roof_sources.append((plane, drainage, hydraulics, structure))
     valid_planes = [
-        plane for plane in roof.planes if len(plane.get("vertices", [])) >= 3
+        plane for plane, _, _, _ in roof_sources
     ]
     if not valid_planes:
         return None
@@ -1509,8 +1622,12 @@ def draw_roof_plan_view(
     source_refs: list[str] = []
     statuses: list[str] = []
     has_solved = False
+    solved_sources = {str(plane.get("id") or plane.get("label") or "roof"):
+                      plane["properties"]["solved_geometry"] for plane in valid_planes
+                      if "solved_geometry" in (plane.get("properties") or {})}
+    visible_regions = roof_plan_material_visibility(solved_sources) if len(solved_sources) > 1 else None
 
-    for plane in valid_planes:
+    for plane, drainage, hydraulics, structure in roof_sources:
         points = [
             (float(point[0]) + offset_x, float(point[1]) + offset_y)
             for point in plane["vertices"]
@@ -1532,7 +1649,12 @@ def draw_roof_plan_view(
         )
         if "solved_geometry" in properties:
             entity_count += _draw_solved_roof_plane(
-                msp, plane, offset_x=offset_x, offset_y=offset_y, audit_tag=audit_tag
+                msp, plane, offset_x=offset_x, offset_y=offset_y, audit_tag=audit_tag,
+                drainage=drainage, hydraulics=hydraulics, structure=structure,
+                visible_regions=visible_regions,
+                connection_lines=connection_notes.get(str(plane["id"]), ()),
+                frame_source_sha256=frame_hashes.get(str(plane["id"]), ""),
+                frame_report=frame_reports.get(str(plane["id"])),
             )
             has_solved = True
             continue
@@ -2126,7 +2248,8 @@ def draw_site_plan_view(
         )
         entity_count += 1
 
-    angle = math.radians(north_arrow_rotation_deg(orientation))
+    from app.services.generators.drawing_orientation import resolve_drawing_orientation
+    angle = math.radians(resolve_drawing_orientation(orientation, site).north_arrow_deg)
     north_origin = (max_x - 600.0, max_y - 600.0)
     north_end = (
         north_origin[0] + math.cos(angle) * 600.0,

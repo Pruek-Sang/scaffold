@@ -22,7 +22,7 @@ import math
 import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.generators.drawing_conventions import safe_float
 from app.services.generators.site_footprint import SiteFootprintModel, build_site_footprint, legacy_vertices
 from app.services.house_source_ledger import aggregate_geometry_source_status
+
+if TYPE_CHECKING:
+    from app.services.generators.roof_drainage_model import RoofDrainageHydraulics
 
 logger = logging.getLogger("scaffold.generators.geometry_loader")
 
@@ -51,6 +54,11 @@ def validate_frozen_roof_geometry(
         raise ValueError("Frozen roof geometry checksum mismatch")
     if solved.get("units") != {"coordinates": "mm", "area": "m2", "angle": "deg"}:
         raise ValueError("Unsupported frozen roof model units")
+    from app.services.calculators.roof_geometry import DECLARED_ROOF_SOLVERS
+
+    solver = DECLARED_ROOF_SOLVERS.get(solved.get("solver_id",""))
+    if solver is not None and solved != solver(roof_type=solved["roof_family"], **solved["inputs"]):
+        raise ValueError("Frozen declared roof differs from its planar source")
     source_boundary = solved["boundary_mm"]
     if (
         len(boundary_mm) != len(source_boundary)
@@ -169,6 +177,7 @@ class RoofPlane:
     gaps: tuple[str, ...] = ()
     roof_plane_id: str | None = None
     drainage_layout: dict[str, Any] | None = None
+    drainage_hydraulics: RoofDrainageHydraulics | None = None
 
 
 def roof_drainage_layout_source(roof: RoofPlane) -> dict[str, Any]:
@@ -191,13 +200,19 @@ def _validate_roof_drainage_sources(planes: list[RoofPlane]) -> None:
 
 
 def _validate_raw_roof_drainage(source_id: object, properties: dict[str, Any],
-                                vertices: list[tuple[float, float, float]]) -> None:
+                                vertices: list[tuple[float, float, float]]) -> RoofDrainageHydraulics | None:
     """Check original legacy values before permissive legacy numeric conversion."""
-    from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
+    from app.services.generators.roof_drainage_model import (
+        validate_roof_drainage_hydraulics,
+        validate_roof_drainage_layout,
+    )
 
-    if "drainage_layout" in properties:
-        validate_roof_drainage_layout({"id": source_id, "properties": properties,
-            "vertices": [tuple(value*1000 for value in point) for point in vertices]})
+    if "drainage_layout" not in properties and "drainage_hydraulics" not in properties:
+        return None
+    plane = {"id": source_id, "properties": properties,
+             "vertices": [tuple(value*1000 for value in point) for point in vertices]}
+    layout = validate_roof_drainage_layout(plane)
+    return validate_roof_drainage_hydraulics(plane, layout)
 
 
 @dataclass
@@ -453,7 +468,9 @@ def _assign_roof_boundaries(data: dict[str, Any], planes: list[RoofPlane]) -> No
             if isinstance(v, dict)
         ]
         planes[i].boundary_vertices = vertices_list
-        _validate_raw_roof_drainage(plane_id, raw_plane.get("properties") or {}, vertices_list)
+        planes[i].drainage_hydraulics = _validate_raw_roof_drainage(
+            plane_id, raw_plane.get("properties") or {}, vertices_list,
+        )
 
 
 def _parse_structural_grids(data: dict[str, Any]) -> list[StructuralGrid]:
@@ -887,7 +904,7 @@ async def load_geometry_from_db(
         )
         boundary = [(float(v.x_m), float(v.y_m), float(v.z_m or 0)) for v in plane_vertices]
         props = rp.properties or {}
-        _validate_raw_roof_drainage(str(rp.id), props, boundary)
+        hydraulics = _validate_raw_roof_drainage(str(rp.id), props, boundary)
         if "drainage_layout" in props and not isinstance(props["drainage_layout"], dict):
             raise ValueError("ROOF_DRAINAGE_SOURCE: properties.drainage_layout: expected mapping")
         ds_raw = props.get("downspout_positions", [])
@@ -909,6 +926,7 @@ async def load_geometry_from_db(
             gaps=tuple(props.get("gaps") or ()),
             roof_plane_id=str(rp.id),
             drainage_layout=deepcopy(props.get("drainage_layout")),
+            drainage_hydraulics=hydraulics,
         ))
 
     _validate_roof_drainage_sources(roof_planes)

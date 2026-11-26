@@ -16,7 +16,7 @@ from app.services.calculators.opening_layout import derive_preliminary_openings
 from tests.helpers.report_rcp_cad import data, markers
 
 
-def parking_access_readback(document, floor):
+def parking_access_readback(document, floor, *, frontage_y_mm=None):
     before = deepcopy(floor)
     rooms = {str(row["id"]): row for row in floor.rooms}
     walls = {str(row["id"]): row for row in floor.wall_segments}
@@ -51,6 +51,41 @@ def parking_access_readback(document, floor):
         door_rows.append({"opening_id": identity, "owner": owner, "target": target,
                           "nominal_aperture_upper_bound_mm": width, "threshold_handle": candidates[0].dxf.handle,
                           "arc_handle": arc.dxf.handle, "opening_subtype": door["opening_subtype"]})
+    vehicle_rows = []
+    for opening in floor.openings:
+        if opening["opening_type"] != "opening" or opening.get("opening_subtype") != "vehicle_open_front":
+            continue
+        identity, owner = str(opening["id"]), str(opening["room_id"])
+        host = walls[str(opening["host_wall_segment_id"])]
+        assert owner in rooms and rooms[owner]["room_type"] in {"parking", "garage"}, "R16-PARKING_VEHICLE_OWNER"
+        assert host["is_exterior"] and opening.get("connects_to_room_id") is None, "R16-PARKING_VEHICLE_NOT_EXTERIOR"
+        assert host["segment_order"] == 1, "R16-PARKING_VEHICLE_FRONT_WALL"
+        start = (host["start_x_mm"], host["start_y_mm"])
+        end = (host["end_x_mm"], host["end_y_mm"])
+        length = math.dist(start, end)
+        offset, width = float(opening["position_along_wall_mm"]), float(opening["width_mm"])
+        assert width > 0 and offset >= 0 and offset+width <= length+1e-6, "R16-PARKING_VEHICLE_SOURCE_SPAN"
+        if frontage_y_mm is not None:
+            assert abs(start[1]-frontage_y_mm) < 1e-6 and abs(end[1]-frontage_y_mm) < 1e-6, "R16-PARKING_VEHICLE_SOURCE_FRONTAGE"
+        unit = ((end[0]-start[0])/length, (end[1]-start[1])/length)
+        normal = (-unit[1], unit[0])
+        thickness = float(host["thickness_mm"])
+        jambs = [row for row in document.modelspace() if row.dxftype() == "LINE"
+                 and "OPENING" in markers(row) and data(row).get("opening_id") == identity]
+        assert len(jambs) == 2, "R16-PARKING_VEHICLE_JAMB_INVENTORY"
+        assert not any(data(row).get("opening_id") == identity for row in arcs), "R16-PARKING_VEHICLE_FAKE_SWING"
+        expected = []
+        for station in (offset, offset+width):
+            point = (start[0]+unit[0]*station, start[1]+unit[1]*station)
+            expected.append(LineString([(point[0]-normal[0]*thickness/2, point[1]-normal[1]*thickness/2),
+                                       (point[0]+normal[0]*thickness/2, point[1]+normal[1]*thickness/2)]))
+        assert all(sum(LineString([tuple(row.dxf.start)[:2], tuple(row.dxf.end)[:2]]).hausdorff_distance(segment) < 1e-6
+                       for row in jambs) == 1 for segment in expected), "R16-PARKING_VEHICLE_JAMB_GEOMETRY"
+        if not graph.has_edge(owner, "EXTERIOR") or graph[owner]["EXTERIOR"]["width_mm"] < width:
+            graph.add_edge(owner, "EXTERIOR", width_mm=width, opening_id=identity)
+        vehicle_rows.append({"opening_id": identity, "room_id": owner, "host_wall_id": str(host["id"]),
+            "source_frontage_y_mm": frontage_y_mm, "nominal_aperture_upper_bound_mm": width,
+            "jamb_handles": [row.dxf.handle for row in jambs], "scope": "SOURCE_OPEN_BAY_NOT_FRAME_HEIGHT_OR_SWEPT_PATH"})
     # Missing straight boundary walls are valid open-front INPUT geometry, not
     # zero-width doors. Outside-room connections remain deliberately optimistic.
     barriers = unary_union([LineString([(row["start_x_mm"], row["start_y_mm"]),
@@ -101,7 +136,8 @@ def parking_access_readback(document, floor):
             "profile_status": "PRESENTATION_ONLY_NOT_SELECTED_VEHICLE_OR_QUANTITY",
             "scope": "NECESSARY_PLANAR_WIDTH_ONLY_NOT_CLEAR_FRAME_HEIGHT_TURNING_STREET_OR_SWEPT_PATH"})
     assert floor == before
-    return {"vehicles": vehicles, "door_source_ink": door_rows, "open_boundary_upper_bounds": open_boundaries,
+    return {"vehicles": vehicles, "door_source_ink": door_rows, "vehicle_portal_source_ink": vehicle_rows,
+            "open_boundary_upper_bounds": open_boundaries,
             "assumption": "OPTIMISTIC_ALL_ROOMS_NOMINAL_APERTURES_UNWALLED_BOUNDARIES_NO_TURNING_PRIVATE_OR_STREET_FILTER"}
 
 

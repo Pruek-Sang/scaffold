@@ -1,13 +1,16 @@
 """Actual gable source must not acquire fake hips to satisfy a presence gate."""
+import asyncio
 from copy import deepcopy
 from hashlib import sha256
 import io
 import json
 import math
 from pathlib import Path
+from uuid import uuid4
 from zipfile import ZipFile
 
 import ezdxf
+import fitz
 import pytest
 
 from app.services.generators.cad_font_readback import verify_cad_font_package
@@ -233,6 +236,497 @@ def test_solved_roof_rejects_foreign_declared_layout_before_any_ink(actual, tmp_
     with pytest.raises(ValueError, match="ROOF_DRAINAGE_SOURCE.*roof_geometry_sha256"):
         render_drainage_plane(plane, tmp_path / "must-not-exist.dxf")
     assert not (tmp_path / "must-not-exist.dxf").exists()
+
+
+def _declare_roof_members(plane):
+    solved = plane["properties"]["solved_geometry"]
+    eave = solved["eaves"][0]
+    ridge = solved["ridges"][0]
+    # Declared test member coordinates on a retained gable; no sizing claim.
+    start = [(a+b)/2 for a, b in zip(*eave, strict=True)]
+    end = [(a+b)/2 for a, b in zip(*ridge, strict=True)]
+    start[2] -= 175
+    end[2] -= 175
+    plane["properties"]["structure_layout"] = {
+        "schema": "scaffold.roof_structure_layout/1",
+        "units": "mm",
+        "roof_plane_id": str(plane["id"]),
+        "roof_geometry_sha256": solved["geometry_sha256"],
+        "source_ref": {"source_id": str(plane["id"]), "source_path": "properties.structure_layout"},
+        "members": [
+            {"id": "RM-F1", "axis_mm": [start, end], "width_mm": 60, "depth_mm": 120,
+             "material": "test-steel", "evidence_ref": "unit-test drawing RM-F1"},
+        ],
+    }
+    return plane
+
+
+@pytest.fixture
+def explicit_roof_members(actual):
+    return _declare_roof_members(declared_drainage_layout(actual))
+
+
+@pytest.fixture
+def declared_bearing(actual, explicit_roof_members):
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    manifest, bundle = actual
+    manifest, bundle = deepcopy(manifest), dict(bundle)
+    path = manifest["drawing_set"]["proofs"]["model"]
+    model = json.loads(bundle[path])
+    composition = model["composition"]
+    plane = explicit_roof_members
+    composition["roof"]["planes"] = [plane]
+    layout = validate_roof_structure_layout(plane)
+    member, = layout.members
+    station, offset = .125, 85.
+    x, y, axis_z = (a+(b-a)*station for a, b in zip(member.start_mm, member.end_mm, strict=True))
+    point = (x, y, axis_z-offset)
+    floor = composition["floors"][0]
+    column_id = str(uuid4())
+    column = {"id": column_id, "floor_id": floor["floor_id"], "column_label": "Test bearing support",
+        "x_mm": x, "y_mm": y, "width_mm": 160., "depth_mm": 200.,
+        "height_mm": point[2]-floor["level_z_mm"], "source_status": "explicit_design_input",
+        "source_ref": {"source_id": column_id}}
+    composition.setdefault("columns", []).append(column)
+    item = {"id": "B-TEST-01", "member_id": member.id, "column_id": column_id,
+        "member_station": station, "seat_below_axis_mm": offset, "evidence_ref": "test-only seat drawing B-TEST-01"}
+    plane["properties"]["structure_bearings"] = {
+        "schema": "scaffold.roof_structure_bearings/1", "units": "mm",
+        "roof_plane_id": layout.roof_plane_id, "structure_layout_sha256": layout.layout_sha256,
+        "bearings": [item],
+    }
+    return manifest, bundle, model, point
+
+
+@pytest.mark.parametrize("mutation,field", [
+    ("layout", "structure_layout_sha256"), ("member", "member_id"), ("column", "column_id"),
+    ("station", "member_station"), ("footprint", "column_id"), ("elevation", "seat_below_axis_mm"),
+    ("duplicate", "bearings[1].id"), ("duplicate_contact", "bearings[1].member_station"), ("floor", "column_id"),
+])
+def test_declared_bearing_input_and_saved_model_reject_noncontact(declared_bearing, mutation, field):
+    from app.services.generators.base import DXFCompositionInput
+    from app.services.generators.drawing_set_model import _validate_site_roof_and_footings
+    from app.services.generators.drawing_sheet_scorecard import _read_roof_edge_source
+
+    manifest, bundle, model, _ = declared_bearing
+    payload = model["composition"]
+    plane = payload["roof"]["planes"][0]
+    raw = plane["properties"]["structure_bearings"]
+    item, = raw["bearings"]
+    column = next(row for row in payload["columns"] if row["id"] == item["column_id"])
+    if mutation == "layout":
+        raw["structure_layout_sha256"] = "0"*64
+    elif mutation in {"member", "column"}:
+        item[field] = str(uuid4())
+    elif mutation == "station":
+        item[field] = 1.001
+    elif mutation == "footprint":
+        column["x_mm"] += column["width_mm"]/2+.01
+    elif mutation == "elevation":
+        column["height_mm"] += .01
+    elif mutation == "duplicate":
+        raw["bearings"].append(dict(item))
+    elif mutation == "duplicate_contact":
+        raw["bearings"].append({**item, "id": str(uuid4())})
+    else:
+        column["floor_id"] = str(uuid4())
+    composition = DXFCompositionInput.from_dict(payload)
+    issues = []
+    _validate_site_roof_and_footings(composition,
+        {str(wall["id"]) for floor in composition.floors for wall in floor.wall_segments}, issues)
+    findings = [issue for issue in issues if issue.code == "invalid_roof_bearing_source"]
+
+    registry = manifest["drawing_set"]
+    path = registry["proofs"]["model"]
+    model["model_hash"] = registry["model_hash"] = drawing_set_semantic_hash(
+        schema=model["schema"], source_status=model["source_status"], composition=payload)
+    bundle[path] = json.dumps(model).encode()
+    registry["proof_hashes"]["model"] = sha256(bundle[path]).hexdigest()
+    source, errors = _read_roof_edge_source(manifest, bundle)
+    assert (len(findings), source is None) == (1, True), (
+        f"BEARING_{mutation}: expected rejection at intake and saved-model readback", findings, errors)
+    assert findings[0].source_path == "dxf_composition.roof.planes[0].properties.structure_bearings"
+    assert findings[0].entity_id == str(plane["id"])
+    assert field in findings[0].message and field in errors[0]
+
+
+def test_declared_bearing_source_map_resolves_member_and_column(declared_bearing):
+    from app.services.generators.base import DXFCompositionInput
+    from app.services.generators.drawing_set_model import (
+        _build_source_map, _canonical_composition_payload, _validate_site_roof_and_footings,
+    )
+    from app.services.generators.drawing_sheet_scorecard import _read_roof_edge_source
+
+    manifest, bundle, model, point = declared_bearing
+    composition = DXFCompositionInput.from_dict(model["composition"])
+    base_composition = deepcopy(composition)
+    del base_composition.roof.planes[0]["properties"]["structure_bearings"]
+    baseline = []
+    issues = []
+    wall_ids = {str(wall["id"]) for floor in composition.floors for wall in floor.wall_segments}
+    _validate_site_roof_and_footings(base_composition, wall_ids, baseline)
+    _validate_site_roof_and_footings(composition, wall_ids, issues)
+    assert issues == baseline
+    payload = _canonical_composition_payload(composition)
+    lookup = _build_source_map(payload, model["lineage"])
+    plane, = payload["roof"]["planes"]
+    raw = plane["properties"]["structure_bearings"]
+    item, = raw["bearings"]
+    entries = [entry for entry in lookup["entries"] if entry["entity_type"] == "roof_bearing"]
+    assert len(entries) == 1, "DECLARED_BEARING_DROPPED_FROM_SOURCE_MAP"
+    entry, = entries
+    ref = entry["source_ref"]
+    assert entry["entity_id"] == f"{plane['id']}:{item['id']}"
+    assert entry["source_path"] == "dxf_composition.roof.planes[0].properties.structure_bearings.bearings[0]"
+    assert (ref["member_id"], ref["column_id"], ref["evidence_ref"]) == (
+        item["member_id"], item["column_id"], item["evidence_ref"])
+    assert ref["structure_layout_sha256"] == raw["structure_layout_sha256"]
+    assert ref["contact_mm"] == pytest.approx(point, abs=1e-6)
+    assert plane["properties"]["gaps"] == model["composition"]["roof"]["planes"][0]["properties"]["gaps"]
+
+    registry = manifest["drawing_set"]
+    path = registry["proofs"]["model"]
+    model["composition"] = payload
+    model["model_hash"] = registry["model_hash"] = drawing_set_semantic_hash(
+        schema=model["schema"], source_status=model["source_status"], composition=payload)
+    bundle[path] = json.dumps(model).encode()
+    registry["proof_hashes"]["model"] = sha256(bundle[path]).hexdigest()
+    source, errors = _read_roof_edge_source(manifest, bundle)
+    assert errors == []
+    bearing, = source[str(plane["id"])]["_structure_bearings"]
+    assert (bearing.id, bearing.member_id, bearing.column_id, bearing.evidence_ref) == (
+        item["id"], item["member_id"], item["column_id"], item["evidence_ref"])
+    assert bearing.contact_mm == pytest.approx(point, abs=1e-6)
+
+
+def test_declared_member_axis_is_in_saved_roof_plan(explicit_roof_members, tmp_path):
+    source = explicit_roof_members
+    layout = source["properties"]["structure_layout"]
+    member, = layout["members"]
+    doc = render_drainage_plane(source, tmp_path / "roof-member.dxf", (100000., -50000.))
+    rows = [row for row in doc.modelspace() if "ROOF_MEMBER_AXIS" in tags(row)]
+    assert len(rows) == 1, "DECLARED_ROOF_MEMBER_DROPPED_FROM_PLAN"
+    axis = rows[0]
+    assert axis.dxftype() == "LINE"
+    # Plan ink changes only XY translation, not the declared source.
+    for point, key in zip(member["axis_mm"], ["start", "end"], strict=True):
+        assert tuple(axis.dxf.get(key)) == pytest.approx((point[0]+100000, point[1]-50000, 0))
+    assert {"roof_member_id=RM-F1", f"roof_plane_id={source['id']}",
+            f"geometry_sha256={layout['roof_geometry_sha256']}",
+            "source_path=properties.structure_layout.members[0]"} <= set(tags(axis))
+    assert any("ROOF_STRUCTURE_NEEDS_DATA" in tags(row) for row in doc.modelspace())
+
+
+@pytest.mark.parametrize(("change", "path"), [
+    ("foreign", "roof_geometry_sha256"),
+    ("missing_ref", "evidence_ref"),
+    ("exterior_axis", "axis_mm"),
+    ("above_cover", "axis_mm"),
+    ("no_depth", "depth_mm"),
+    ("duplicate", "members"),
+])
+def test_invalid_roof_member_source_cannot_silently_drop_from_export(
+    explicit_roof_members, tmp_path, change, path
+):
+    plane = explicit_roof_members
+    layout = plane["properties"]["structure_layout"]
+    member = layout["members"][0]
+    if change == "foreign":
+        layout["roof_geometry_sha256"] = "0"*64
+    elif change == "missing_ref":
+        del member["evidence_ref"]
+    elif change == "exterior_axis":
+        member["axis_mm"][0][0] += 123456
+    elif change == "above_cover":
+        member["axis_mm"][1][2] += 400
+    elif change == "no_depth":
+        member["depth_mm"] = 0
+    else:
+        layout["members"].append(deepcopy(member))
+    delivered = tmp_path / "must-not-exist.dxf"
+    with pytest.raises(ValueError, match=f"ROOF_MEMBER_SOURCE.*{path}"):
+        render_drainage_plane(plane, delivered)
+    assert not delivered.exists()
+
+
+@pytest.fixture(scope="module")
+def member_package(tmp_path_factory):
+    from tests.generators.test_batch_b_source_dims import _make_auxiliary_input
+    from tests.helpers.declared_trace_sources import real_trace_export
+
+    input_data = _make_auxiliary_input()
+    plane, = input_data.dxf_composition.roof.planes
+    _declare_roof_members(plane)
+    path = tmp_path_factory.mktemp("member-package") / "roof-member.zip"
+    path.write_bytes(real_trace_export(input_data, fresh=True))
+    with ZipFile(path) as archive:
+        bundle = {name: archive.read(name) for name in archive.namelist()}
+    return json.loads(bundle["manifest.json"]), bundle, plane
+
+
+@pytest.mark.parametrize("layout,mutation", [
+    ("ELEV-SOUTH", "remove"), ("ELEV-WEST", "hide"), ("ELEV-NORTH", "wrong_source"),
+    ("ELEV-EAST", "wrong_text"), ("ROOF-PLAN", "remove"), ("ROOF-PLAN", "hide"),
+])
+def test_scorecard_rejects_missing_frozen_roof_disclosure(member_package, layout, mutation):
+    old_manifest, old_bundle, plane = member_package
+    manifest, bundle = deepcopy(old_manifest), dict(old_bundle)
+    (floor, summary), = [(floor, row) for floor in manifest["floors"] for row in floor["auxiliary_sheets"]
+                        if row["layout_name"] == layout]
+    path = floor["dxf_file"]
+    document = ezdxf.read(io.StringIO(bundle[path].decode()))
+    code = "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT"
+    marker = "ROOF_STRUCTURE_NEEDS_DATA" if layout == "ROOF-PLAN" else "ELEVATION_ROOF_SOURCE_GAP"
+    target, = [row for row in document.modelspace()
+        if f"sheet_layout={layout}" in tags(row) and marker in tags(row)
+        and (layout == "ROOF-PLAN" or f"gap_code={code}" in tags(row))]
+    diagnosis = f"roof_source_gap_disclosure:{plane['id']}:{code}"
+    original = build_auxiliary_sheet_scorecards(manifest, bundle)
+    before, = [row for row in original["scorecards"] if row["layout_name"] == layout]
+    assert "unresolved_source_markers" in before["hard_failures"]
+    assert diagnosis not in before["hard_failures"]
+
+    if mutation == "remove":
+        document.modelspace().delete_entity(target)
+        summary["entity_count"] -= 1
+    elif mutation == "hide":
+        target.dxf.invisible = 1
+    elif mutation == "wrong_text":
+        target.dxf.text = "ROOF STRUCTURE VERIFIED"
+    else:
+        target.set_xdata("SCAFFOLD", [(1000, "geometry_sha256="+"0"*64
+            if value.startswith("geometry_sha256=") else value) for value in tags(target)])
+    output = io.StringIO()
+    document.write(output)
+    bundle[path] = output.getvalue().encode()
+    changed = build_auxiliary_sheet_scorecards(manifest, bundle)
+    after, = [row for row in changed["scorecards"] if row["layout_name"] == layout]
+    assert diagnosis in after["hard_failures"], (
+        "FROZEN_ROOF_DISCLOSURE_INK_NOT_RECONCILED", layout, mutation, after["hard_failures"])
+    assert after["local_verdict"] == "FAIL"
+
+
+def test_saved_roof_member_package_resolves_member_source_and_preserves_gap(member_package):
+    manifest, bundle, plane = member_package
+    _, score, criterion = roof_score(manifest, bundle)
+    assert criterion["pass"], criterion
+    assert "unresolved_source_markers" in score["hard_failures"]
+    assert score["marker_counts"]["ROOF_STRUCTURE_NEEDS_DATA"] == 1
+    source_map = json.loads(bundle[manifest["drawing_set"]["proofs"]["source_map"]])
+    entry, = [entry for entry in source_map["entries"] if entry["entity_type"] == "roof_member"]
+    assert entry["entity_id"] == f"{plane['id']}:RM-F1"
+    assert entry["source_path"] == "dxf_composition.roof.planes[0].properties.structure_layout.members[0]"
+    assert entry["source_ref"]["evidence_ref"] == "unit-test drawing RM-F1"
+    doc = ezdxf.read(io.StringIO(bundle["A-ARCH.dxf"].decode()))
+    roof = [row for row in doc.modelspace() if "cad_sheet_id=A-301" in tags(row)]
+    axis, = [row for row in roof if "ROOF_MEMBER_AXIS" in tags(row)]
+    boundary, = [row for row in roof if "ROOF_PLANE" in tags(row)]
+    assert axis.dxf.linetype == "DASHED" and axis.dxf.color == 7 and axis.dxf.lineweight == 13
+    saved_boundary = list(boundary.get_points("xy"))
+    shift = [min(p[i] for p in saved_boundary) - min(p[i] for p in plane["vertices"]) for i in (0, 1)]
+    member, = plane["properties"]["structure_layout"]["members"]
+    for observed, point in zip((axis.dxf.start, axis.dxf.end), member["axis_mm"], strict=True):
+        assert tuple(observed) == pytest.approx((point[0]+shift[0], point[1]+shift[1], 0.), rel=0., abs=1e-6)
+    viewport, = [item for item in doc.layout("A-301").query("VIEWPORT") if int(item.dxf.id) > 1]
+    title, = [item for item in doc.layout("A-301").query("INSERT") if item.dxf.name == "SCAFFOLD-TITLEBLOCK"]
+    scale, = [row.dxf.text for row in title.attribs if row.dxf.tag == "SCALE"]
+    assert viewport.dxf.view_height/viewport.dxf.height == pytest.approx(
+        float(scale.split(":")[1]), rel=0., abs=1e-8)
+    for point in viewport.get_transformation_matrix().transform_vertices((axis.dxf.start, axis.dxf.end)):
+        assert abs(point.x-viewport.dxf.center.x) < viewport.dxf.width/2
+        assert abs(point.y-viewport.dxf.center.y) < viewport.dxf.height/2
+
+
+@pytest.mark.parametrize(("mutation", "diagnostic"), [
+    ("shift", "geometry"), ("remove", "missing"), ("hide", "inventory_or_visibility"), ("width", "binding"),
+    ("crop", "outside_viewport"),
+])
+def test_saved_roof_member_readback_rejects_printed_axis_mutation(member_package, mutation, diagnostic):
+    manifest, bundle, _ = member_package
+    name, doc = roof_document(manifest, bundle)
+    axis, = [row for row in doc.modelspace() if "ROOF_MEMBER_AXIS" in tags(row)]
+    if mutation == "shift":
+        axis.translate(0., 15., 0.)
+    elif mutation == "remove":
+        doc.modelspace().delete_entity(axis)
+    elif mutation == "hide":
+        axis.dxf.invisible = 1
+    elif mutation == "crop":
+        viewport, = [row for row in doc.layout("ROOF-PLAN").query("VIEWPORT") if int(row.dxf.id) > 1]
+        viewport.dxf.view_center_point += (100000., 0.)
+    else:
+        axis.set_xdata("SCAFFOLD", [(1000, "width_mm=70" if tag == "width_mm=60" else tag) for tag in tags(axis)])
+    _, _, criterion = roof_score(manifest, saved(bundle, name, doc))
+    assert not criterion["pass"], criterion
+    assert any(error.startswith("roof_member_axis:") and error.endswith(f":RM-F1:{diagnostic}")
+               for error in criterion["evidence"]["errors"]), criterion
+
+
+@pytest.fixture(scope="module")
+def member_projections(tmp_path_factory):
+    from app.services.generators.base import DXFSectionLineInput
+    from app.services.generators.elevation_generator import ElevationGenerator
+    from tests.generators.test_batch_b_source_dims import _make_auxiliary_input
+    from tests.helpers.declared_trace_sources import real_trace_export
+
+    input_data = _make_auxiliary_input()
+    composition = input_data.dxf_composition
+    plane, = composition.roof.planes
+    _declare_roof_members(plane)
+    a, b = plane["properties"]["structure_layout"]["members"][0]["axis_mm"]
+    x, y = a[0], (a[1]+b[1])/2
+    composition.section_lines = [
+        DXFSectionLineInput("A", x, a[1]+(b[1]-a[1])/4, x, b[1], "looking_east",
+                            "explicit_design_input"),
+        DXFSectionLineInput("B", x-1500., y, x+1500., y, "looking_north",
+                            "explicit_design_input"),
+        DXFSectionLineInput("C", x+500., a[1], x+500., b[1], "looking_east",
+                            "explicit_design_input"),
+    ]
+    root = tmp_path_factory.mktemp("member-projections")
+    archive_path = root / "roof-member-views.zip"
+    archive_path.write_bytes(real_trace_export(input_data, fresh=True))
+    with ZipFile(archive_path) as archive:
+        arch = ezdxf.read(io.StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
+    pdf = root / "roof-member-elevations.pdf"
+    pdf.write_bytes(asyncio.run(ElevationGenerator().generate(input_data)).content)
+    return arch, pdf, composition, archive_path, a, b
+
+
+def test_roof_member_section_ink_matches_finite_cut_and_exact_crossing(member_projections):
+    arch, _, composition, _, a, b = member_projections
+    expected = {
+        "A": [(0., a[2]+(b[2]-a[2])/4), (abs(b[1]-a[1])*0.75, b[2])],
+        "B": [(1500., (a[2]+b[2])/2)],
+        "C": [],
+    }
+    for section in composition.section_lines:
+        rows = [row for row in arch.modelspace() if f"sheet_layout=SECTION-{section.section_id}" in tags(row)]
+        ground, = [row for row in rows if "SECTION_GROUND" in tags(row)]
+        ink = [row for row in rows if "SECTION_ROOF_MEMBER_AXIS" in tags(row)]
+        target = expected[section.section_id]
+        assert len(ink) == bool(target), ("CAD_FINITE_ROOF_MEMBER_CUT", section.section_id)
+        if target:
+            row = ink[0]
+            assert "roof_member_id=RM-F1" in tags(row)
+            expected_type = "LINE" if len(target) == 2 else "POINT"
+            assert row.dxftype() == expected_type
+            points = (row.dxf.start, row.dxf.end) if len(target) == 2 else (row.dxf.location,)
+            sheet_id, = [tag.split("=", 1)[1] for tag in tags(row) if tag.startswith("cad_sheet_id=")]
+            viewport, = [item for item in arch.layout(sheet_id).query("VIEWPORT") if int(item.dxf.id) > 1]
+            for position in viewport.get_transformation_matrix().transform_vertices(points):
+                assert abs(position.x-viewport.dxf.center.x) < viewport.dxf.width/2
+                assert abs(position.y-viewport.dxf.center.y) < viewport.dxf.height/2
+            for point, (station, height) in zip(points, target, strict=True):
+                assert (point.x-ground.dxf.start.x, point.y-ground.dxf.start.y) == pytest.approx(
+                    (station, height), rel=0., abs=1e-6)
+
+
+def test_roof_member_elevation_cad_and_pdf_vectors_agree(member_projections):
+    arch, pdf, composition, _, a, b = member_projections
+    expected_directions = ("SOUTH", "NORTH", "WEST", "EAST")
+    with fitz.open(pdf) as doc:
+        assert len(doc) == len(expected_directions)
+        for direction, page in zip(expected_directions, doc, strict=True):
+            model = [row for row in arch.modelspace() if f"sheet_layout=ELEV-{direction}" in tags(row)]
+            rows = [row for row in model if "ELEVATION_ROOF_MEMBER_AXIS" in tags(row)]
+            assert len(rows) == 1, ("CAD_ELEVATION_MEMBER_AXIS_MISSING", direction)
+            axis = rows[0]
+            ground, = [row for row in model if "ELEVATION_GROUND" in tags(row)]
+            assert axis.dxf.linetype == "DASHED" and axis.dxf.lineweight == 13
+            xy = [p for floor in composition.floors for p in floor.footprint]
+            index = 0 if direction in ("NORTH", "SOUTH") else 1
+            reverse = direction in ("NORTH", "WEST")
+            origin = (max if reverse else min)(p[index] for p in xy)
+            for point, source in zip((axis.dxf.start, axis.dxf.end), (a, b), strict=True):
+                proj = origin-source[index] if reverse else source[index]-origin
+                assert (point.x-ground.dxf.start.x, point.y-ground.dxf.start.y) == pytest.approx(
+                    (proj, source[2]), rel=0., abs=1e-6)
+            text = page.get_text()
+            assert "ROOF MEMBER AXES - HIDDEN REFERENCE" in text
+            assert "Roof structure needs engineer input" in text
+            strokes = [item for row in page.get_drawings() if row.get("color")
+                       and abs(row["color"][0]-.18) < .001 and row.get("dashes") != "[] 0"
+                       for item in row["items"] if item[0] == "l"]
+            assert len(strokes) == 1, ("PDF_ELEVATION_MEMBER_AXIS_MISSING", direction)
+            scale = int(text.split("SCALE 1:", 1)[1].split()[0])
+            factor = 72/25.4/scale
+            _, first, last = strokes[0]
+            assert ((last.x-first.x)/factor, -(last.y-first.y)/factor) == pytest.approx(
+                (axis.dxf.end.x-axis.dxf.start.x, axis.dxf.end.y-axis.dxf.start.y), rel=0., abs=1.)
+            assert page.rect.contains(fitz.Rect(min(first.x, last.x), min(first.y, last.y),
+                                                max(first.x, last.x), max(first.y, last.y)))
+
+
+def test_saved_elevation_reader_rejects_axis_shift_without_length_change(member_projections):
+    from pypdf import PdfWriter
+    from pypdf.generic import FloatObject
+    from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
+
+    _, pdf, _, archive_path, _, _ = member_projections
+    cad_bytes = archive_path.read_bytes()
+    verdict = verify_elevation_pdf_against_cad(pdf.read_bytes(), cad_bytes)
+    checks = {item["check"]: item for item in verdict["checks"] if item["check"].endswith(":roof_member_axes")}
+    assert len(checks) == 4 and all(item["pass"] for item in checks.values()), checks
+    writer = PdfWriter(clone_from=io.BytesIO(pdf.read_bytes()))
+    page = writer.pages[0]
+    contents = page.get_contents()
+    assert contents is not None
+    active, shifted = False, 0
+    for operands, operator in contents.operations:
+        if operator == b"G":
+            active = abs(float(operands[0])-.18) < .001
+        elif active and operator in {b"m", b"l"}:
+            operands[0] = FloatObject(float(operands[0])+5)
+            shifted += 1
+            if shifted == 2:
+                break
+    assert shifted == 2
+    page.replace_contents(contents)
+    output = io.BytesIO()
+    writer.write(output)
+    altered = verify_elevation_pdf_against_cad(output.getvalue(), cad_bytes)
+    assert "A2:SOUTH:roof_member_axes" in altered["errors"], altered["errors"]
+    assert all(f"A2:{direction}:roof_member_axes" not in altered["errors"] for direction in ("NORTH", "WEST", "EAST"))
+
+
+def test_a6_section_pdf_uses_same_ground_roof_and_member_cut_as_delivered_cad(member_projections):
+    from app.services.generators.base import GeneratorInput
+    from app.services.generators.geometry_loader import FloorLevel, SectionLine, load_geometry
+    from app.services.generators.section_generator import SectionGenerator
+    from tests.helpers.report_roof_drainage import pdf_source_payload
+    from tests.helpers.report_roof_views import verify_section_pdf_cut_ink
+
+    arch, _, composition, archive_path, _, _ = member_projections
+    plane, = composition.roof.planes
+    geo = load_geometry(pdf_source_payload(plane))
+    geo.floors = [FloorLevel(f.floor_number, f"L{f.floor_number}", f.level_z_mm,
+                            f.level_z_mm-f.slab_thickness_mm, f.slab_thickness_mm) for f in composition.floors]
+    geo.section_lines = [
+        SectionLine(s.section_id, s.start_x_mm/1000, s.start_y_mm/1000,
+                    s.end_x_mm/1000, s.end_y_mm/1000, s.view_direction)
+        for s in composition.section_lines
+    ]
+    # This is the normal web input shape: both the canonical handoff and older
+    # geometry adapter are available. They must not select different cut truth.
+    with ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    source = GeneratorInput.from_dict({
+        **{key: manifest[key] for key in ("project_id", "design_run_id", "spec_id", "export_id")},
+        "project_code": "BB02-A6", "project_name": "BB02 Section Cut Test", "spec_version": 2,
+    })
+    source.dxf_composition = deepcopy(composition)
+    before = deepcopy(source.dxf_composition)
+    source.geometry_data = geo
+    result = asyncio.run(SectionGenerator().generate(source))
+    pdf = archive_path.with_name("roof-member-sections.pdf")
+    pdf.write_bytes(result.content)
+    assert source.dxf_composition == before
+    checks = verify_section_pdf_cut_ink(pdf.read_bytes(), arch, composition.section_lines)
+    assert [row["axes"] for row in checks] == [1, 1, 0]
+    assert all(row["roof_paths"] > 0 and row["levels"] == 2 for row in checks)
+    assert result.metadata["source_status"] == "needs_engineer_input"
 
 
 @pytest.mark.parametrize("mutation,field", [

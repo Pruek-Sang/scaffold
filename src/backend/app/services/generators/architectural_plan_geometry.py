@@ -17,6 +17,7 @@ from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
 from app.services.generators.base import DXFFloorInput
+from app.services.generators.drawing_orientation import DrawingOrientation
 from app.services.generators.cad_package_contract import MIN_RENDERABLE_OPENING_SPAN_MM
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 
@@ -77,9 +78,11 @@ class ElevationFacade:
         coordinate = point[self.axis]
         return self.view_max_mm - coordinate if self.reverse else coordinate - self.view_min_mm
 
-    def title(self, front_orientation: str | None = None) -> str:
+    def title(self, front_orientation: str | None = None, *, orientation_frame: DrawingOrientation | None = None) -> str:
         if front_orientation is None:
             return f"{self.direction} ELEVATION"
+        if orientation_frame is not None:
+            return orientation_frame.facade_title(self.direction)
         bearings = ("north", "northeast", "east", "southeast", "south",
                     "southwest", "west", "northwest")
         if front_orientation not in bearings:
@@ -345,6 +348,7 @@ def elevation_storey_projection(
     floors = {str(floor.floor_id): floor for floor, _ in facade.walls}
     slabs = []
     gaps = set()
+    slab_regions: dict[str, BaseGeometry] = {}
     for floor_id, floor in floors.items():
         thickness = floor.slab_thickness_mm
         if thickness is None or (not isinstance(thickness, bool) and thickness == 0):
@@ -354,6 +358,7 @@ def elevation_storey_projection(
             raise ValueError(f"Elevation floor {floor_id} has invalid slab thickness")
         region = _floor_plate_region(floor)
         if region is not None:
+            slab_regions[floor_id] = region
             intervals = []
             for ring, hole in elevation_region_rings(region):
                 if not hole:
@@ -375,6 +380,7 @@ def elevation_storey_projection(
             gaps.add(f"FLOOR_SLAB_OUTLINE_MISSING:L{floor.floor_number}")
             continue
         # The frozen export adapter defines the floor level as slab top/FFL.
+        slab_regions[floor_id] = Polygon(points)
         slabs.append(ElevationSlabProfile(floor_id, floor.floor_number,
             (left, floor.level_z_mm-thickness, right, floor.level_z_mm)))
     by_floor: dict[str, list[ElevationSlabProfile]] = {}
@@ -394,7 +400,8 @@ def elevation_storey_projection(
                        for slab in upper_slabs):
                 continue
             face_axis = 1-facade.axis
-            aligned = False
+            has_contact = False
+            slab_region = slab_regions[str(upper.floor_id)]
             for upper_floor, upper_wall in facade.walls:
                 if upper_floor.floor_id != upper.floor_id:
                     continue
@@ -402,9 +409,20 @@ def elevation_storey_projection(
                 upper_left, upper_right = sorted((facade.project(first), facade.project(second)))
                 if (max(abs(point[face_axis]-start[face_axis]) for point in (first, second)) <= 1.0
                         and min(right, upper_right)-max(left, upper_left) > MIN_RENDERABLE_OPENING_SPAN_MM):
-                    aligned = True
-                    break
-            if not aligned:
+                    width = float(wall.get("thickness_mm") or 0.)
+                    upper_width = float(upper_wall.get("thickness_mm") or 0.)
+                    # Without a valid footprint, leave the possible mismatch
+                    # open instead of treating unknown contact as a setback.
+                    if (not slab_region.is_valid or not all(
+                            math.isfinite(w) and w > 0 for w in (width, upper_width))):
+                        has_contact = True
+                        break
+                    lower_strip = LineString((start, end)).buffer(width/2., cap_style=2)
+                    upper_strip = LineString((first, second)).buffer(upper_width/2., cap_style=2)
+                    if lower_strip.intersection(upper_strip).intersection(slab_region).area > 1e-6:
+                        has_contact = True
+                        break
+            if not has_contact:
                 continue  # A setback is not a same-plane wall/slab junction.
             top = lower.level_z_mm + wall_heights[str(wall["id"])]
             if abs(top-upper_slabs[0].bounds[1]) > 1.0:

@@ -118,6 +118,59 @@ def test_actual_identical_closed_interval_unions_are_not_repeatedly_sorted(actua
         "ACTUAL_HINT_DUPLICATE_IMMUTABLE_INTERVAL_SORTING", actual_hint_work)
 
 
+def test_actual_single_axis_source_legs_do_not_expand_a_visibility_grid(captured_source):
+    _, members, domains = captured_source
+    capture = json.loads(members["failure-context.json"])
+    frame = next(row for row in capture["frames"] if row["function"] == "route_orthogonal_annotations")
+    measurements = []
+    for row, paths in zip(frame["requests"], domains, strict=True):
+        if not paths:
+            continue
+        start, landing = paths[0][:2]
+        assert start in tuple(map(tuple, row["anchors"])) and start != landing
+        assert start[0] == landing[0] or start[1] == landing[1]
+        circles = tuple(routing.CircularAnnotationObstacle(tuple(c["center"]), c["radius"], c["clearance_mm"])
+                        for c in row["circular_obstacles"])
+        outline = row["source_outline"]
+        source = routing.CircularAnnotationSource(tuple(outline["center"]), outline["radius"]) if outline else None
+        budget = routing.AnnotationSearchBudget()
+        result = routing.route_orthogonal_annotation((start,), landing,
+            bounds=tuple(frame["options"]["bounds"]), obstacles=tuple(map(tuple, row["obstacles"])),
+            circular_obstacles=circles, source_outline=source,
+            clearance_mm=frame["options"]["clearance_mm"], search_budget=budget, source_id=row["source_id"])
+        assert result == (start, landing), ("ACTUAL_STRAIGHT_SOURCE_LEG_GEOMETRY_CHANGED", row["source_id"], result)
+        measurements.append((row["source_id"], budget.expansions))
+    assert len(measurements) == 39
+    assert all(count == 0 for _, count in measurements), (
+        "ACTUAL_UNBLOCKED_SINGLE_AXIS_LEG_UNNECESSARY_VISIBILITY_EXPANSIONS", measurements)
+
+
+@pytest.mark.parametrize("ink", ["rectangle", "circle", "parallel_leader"])
+def test_single_axis_shortcut_cannot_ignore_blocking_ink(ink):
+    from shapely.geometry import LineString, Point, box
+
+    obstacles = ((4., -1., 6., 1.),) if ink == "rectangle" else ()
+    circles = (routing.CircularAnnotationObstacle((5., 0.), 1., .5),) if ink == "circle" else ()
+    parallel = ((3., 0., 7., 0.),) if ink == "parallel_leader" else ()
+    budget = routing.AnnotationSearchBudget()
+    path = routing.route_orthogonal_annotation(((0., 0.),), (10., 0.),
+        bounds=(-5., -5., 15., 10.), obstacles=obstacles, circular_obstacles=circles,
+        parallel_obstacles=parallel, parallel_clearance_mm=.5, search_budget=budget)
+    assert path is not None and path != ((0., 0.), (10., 0.))
+    assert path[0] == (0., 0.) and path[-1] == (10., 0.) and budget.expansions > 0
+    line = LineString(path)
+    assert line.is_simple
+    assert all(a != b and (a[0] == b[0] or a[1] == b[1]) for a, b in zip(path, path[1:]))
+    if ink == "rectangle":
+        assert not line.intersects(box(3., -2., 7., 2.))
+    elif ink == "circle":
+        assert line.distance(Point(5., 0.)) > 1.5
+    else:
+        for a, b in zip(path, path[1:]):
+            if a[1] == b[1] and min(max(a[0], b[0]), 7.) > max(min(a[0], b[0]), 3.):
+                assert abs(a[1]) >= .5
+
+
 def test_actual_hint_conflict_masks_do_not_repeat_identical_owned_ink(captured_source):
     record, _members, domains = captured_source
     profiler = cProfile.Profile()

@@ -7,7 +7,10 @@ Registers handlers for:
   - ``RequestValidationError`` → always returns ``E422001``
 """
 
+from decimal import Decimal
+
 from fastapi import Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -34,9 +37,10 @@ async def http_exception_handler(
     """
     # If the detail is already a structured dict, pass it through
     if isinstance(exc.detail, dict) and "code" in exc.detail:
+        # SQL diagnostic values must remain exact, not rounded to JSON floats.
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.detail},
+            content=jsonable_encoder({"detail": exc.detail}, custom_encoder={Decimal: str}),
         )
 
     code = _STATUS_TO_CODE.get(exc.status_code, f"E{exc.status_code}001")

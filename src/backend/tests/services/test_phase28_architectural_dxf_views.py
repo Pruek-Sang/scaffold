@@ -735,6 +735,108 @@ def test_section_roof_cut_passes_through_frozen_faces_at_actual_cut_location(fam
         assert errors, action
 
 
+def _declared_notched_roof():
+    from app.services.calculators.roof_geometry import solve_declared_mono_roof
+
+    xy = [(0.,0.), (8000.,0.), (8000.,6000.), (6000.,6000.),
+          (6000.,2000.), (2000.,2000.), (2000.,6000.), (0.,6000.)]
+    return solve_declared_mono_roof(
+        footprint_mm=xy,
+        roof_type="mono_pitch", slope_deg=math.degrees(math.atan(.1)), eave_elevation_mm=5800, overhang_mm=0,
+        slope_direction_deg=270,
+    )
+
+
+@pytest.mark.parametrize("start_x,end_x,expected", [
+    (-1000, 9000, [((1000.,6100.),(3000.,6100.)), ((7000.,6100.),(9000.,6100.))]),
+    (7000, 1000, [((0.,6100.),(1000.,6100.)), ((5000.,6100.),(6000.,6100.))]),
+])
+def test_notched_roof_finite_section_does_not_bridge_gaps(start_x,end_x,expected):
+    from dataclasses import asdict
+    from app.services.generators.cad_truth_gate import _verify_section_roof_projection
+    from app.services.generators.dxf_section_elevation_views import draw_section_views
+
+    solved = _declared_notched_roof()
+    roof = DXFRoofInput(planes=[{"id":"NOTCHED", "vertices":solved["boundary_mm"],
+                               "properties":{"solved_geometry":solved,"gaps":solved["gaps"]}}])
+    doc = ezdxf.new()
+    doc.appids.new(APPID_SCAFFOLD)
+    doc.layers.new("A-ROOF")
+    cut = DXFSectionLineInput(section_id="VOID",start_x_mm=start_x,start_y_mm=3000,
+                             end_x_mm=end_x,end_y_mm=3000,view_direction="NORTH")
+    draw_section_views(doc.modelspace(), _architectural_input().dxf_composition.floors,
+                       roof,None,[cut],offset_x=0,offset_y=0,audit_tag="notched-input")
+    ground, = _entities_with_xdata(doc,"SECTION_GROUND")
+    origin = ground.dxf.start
+    edges = _entities_with_xdata(doc,"SECTION_ROOF_PROFILE")
+    pairs = sorted(tuple((round(p[0]-origin.x,6),round(p[1]-origin.y,6))
+                         for p in row.get_points("xy")) for row in edges)
+    assert pairs == expected, ("ROOF_FACE_GAP_BRIDGED", pairs, expected)
+    composition = {"roof":asdict(roof),"section_lines":[asdict(cut)]}
+    checks,errors = [],[]
+    _verify_section_roof_projection(document=doc,file_name="A-ARCH.dxf",composition=composition,
+                                    tolerance_mm=.01,checks=checks,errors=errors)
+    assert errors == []
+    edges[0].set_points([(origin.x+x,origin.y+z) for x,z in (expected[0][0],expected[-1][-1])],format="xy")
+    doc.modelspace().delete_entity(edges[1])
+    checks,errors = [],[]
+    _verify_section_roof_projection(document=doc,file_name="A-ARCH.dxf",composition=composition,
+                                    tolerance_mm=.01,checks=checks,errors=errors)
+    assert len(errors) == 1 and "wrong-source roof cut" in errors[0]
+
+
+@pytest.mark.parametrize("direction",["SOUTH","NORTH"])
+def test_notched_roof_elevation_does_not_close_the_recess(direction):
+    from app.services.generators.roof_material_presentation import roof_elevation_projection
+
+    solved = _declared_notched_roof()
+    edges, surfaces = roof_elevation_projection(solved,direction,lambda p: p[0])
+    vertices = [(x,z) for x,_,z in solved["faces"][0]["vertices_mm"]]
+    expected = {tuple(sorted((a,b))) for a,b in zip(vertices,vertices[1:]+vertices[:1],strict=True)}
+    assert set(edges) == expected, ("ROOF_ELEVATION_RECESS_FILLED", set(edges)-expected)
+    if direction == "SOUTH":
+        assert len(surfaces) == 1 and surfaces[0]["polygon"] == vertices
+    else:
+        assert surfaces == []
+
+
+def test_declared_irregular_mono_roof_rejects_self_crossing_or_rehashed_wrong_face():
+    from app.services.calculators.roof_geometry import solve_declared_mono_roof
+    from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+
+    solved = _declared_notched_roof()
+    with pytest.raises(ValueError,match="simple ring"):
+        solve_declared_mono_roof(roof_type="mono_pitch", **{
+            **solved["inputs"], "footprint_mm":[(0,0),(8000,6000),(8000,0),(0,6000)]})
+    bad = deepcopy(solved)
+    bad["faces"][0]["vertices_mm"][3][2] += 50.
+    bad["geometry_sha256"] = hashlib.sha256(json.dumps(
+        {key:value for key,value in bad.items() if key != "geometry_sha256"},
+        sort_keys=True,separators=(",", ":"),allow_nan=False).encode("ascii")).hexdigest()
+    with pytest.raises(ValueError,match="differs from its planar source"):
+        validate_frozen_roof_geometry(bad, solved["boundary_mm"])
+
+
+def test_declared_gable_does_not_mark_one_sided_high_edge_as_shared_ridge():
+    from shapely import union_all
+    from shapely.geometry import Polygon
+    from app.services.calculators.roof_geometry import solve_declared_gable_roof
+
+    outline = [(0.,0.),(6000.,0.),(6000.,3000.),(3000.,3000.),
+               (3000.,7000.),(6000.,7000.),(6000.,10000.),(0.,10000.)]
+    source = Polygon(outline)
+    solved = solve_declared_gable_roof(
+        footprint_mm=outline,roof_type="gable",slope_deg=20.,eave_elevation_mm=5800.,overhang_mm=0.)
+    high = 5800.+3000.*math.tan(math.radians(20.))
+    expected_ridges = [[[3000.,0.,high],[3000.,3000.,high]],[[3000.,7000.,high],[3000.,10000.,high]]]
+    assert solved["ridges"] == expected_ridges and len(solved["faces"]) == 3
+    assert [[3000.,3000.,high],[3000.,7000.,high]] in solved["verges"]
+    faces = [Polygon([p[:2] for p in face["vertices_mm"]]) for face in solved["faces"]]
+    assert union_all(faces).equals(source) and math.fsum(p.area for p in faces) == source.area
+    assert solved["plan_area_m2"] == pytest.approx(48.)
+    assert solved["surface_area_m2"] == pytest.approx(48./math.cos(math.radians(20.)))
+
+
 @pytest.mark.parametrize("shape,start_x,end_x,y,spans", [
     ("rectangle", -1000, 9000, 3000, [(1000, 9000)]),
     ("rectangle", 3000, 6000, 3000, [(0, 3000)]),
@@ -2303,6 +2405,27 @@ def test_elevation_slabs_use_source_footprints_and_do_not_hide_storey_gaps(junct
     gaps = _entities_with_xdata(doc, "ELEVATION_STOREY_GAP")
     assert len(gaps) == (4 if junction_gap_mm and not recessed else 0)
     assert source.dxf_composition == before, "Presentation must not stretch walls or slabs"
+
+
+@pytest.mark.parametrize("plate_edge_mm,expected_gap", [(300., False), (25., True), (0., True)])
+def test_storey_junction_requires_physical_slab_contact(plate_edge_mm, expected_gap):
+    from app.services.generators.dxf_section_elevation_views import draw_elevation_views
+
+    source = _architectural_input()
+    lower, upper = source.dxf_composition.floors
+    upper.footprint = [(0., plate_edge_mm), (8000., plate_edge_mm), (8000., 6000.), (0., 6000.)]
+    for wall in lower.wall_segments:
+        wall["height_mm"] = upper.level_z_mm-upper.slab_thickness_mm-250
+    before = deepcopy(source.dxf_composition)
+    doc = ezdxf.new()
+    doc.appids.new(APPID_SCAFFOLD)
+    draw_elevation_views(doc.modelspace(), source.dxf_composition.floors, None,
+                         offset_x=0., offset_y=0., audit_tag="physical-junction")
+    south = [row for row in _entities_with_xdata(doc, "ELEVATION_STOREY_GAP")
+             if "direction=SOUTH" in _xdata(row)]
+    assert bool(south) is expected_gap, "PROJECTED_SLAB_IS_NOT_A_PHYSICAL_JUNCTION"
+    assert any("direction=NORTH" in _xdata(row) for row in _entities_with_xdata(doc, "ELEVATION_STOREY_GAP"))
+    assert source.dxf_composition == before
 
 
 @pytest.mark.parametrize("height", [None, 0, -1, True, float("nan"), float("inf")])

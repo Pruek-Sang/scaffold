@@ -1,6 +1,689 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
-## Current Checkpoint - 2026-11-17
+## Phase 28I execution checkpoint - 2026-11-27 (physical cut-body weight)
+
+Release 1 OPEN. Preserve original 28I-PLAN.md (SHA256 unchanged), same
+canonical worktree, original branch/PR #115, no worktree/reset/merge/deploy.
+User authorizes code pushes and CI diagnostics; do not bypass any gates.
+
+Added opt-in canonical physical_member_self_weight: derive exact square-cut
+body lengths, area, material unit weight, volume, centroid and gravity on
+the actual cut intervals of analytical members; reject duplicate explicit
+member loads in the derived weight case. Piecewise displacement extrema and
+end rotation use actual load discontinuities. Draft supports roof-ID-bound
+physical_member_self_weight_by_roof, replaces the full-axis SELF_WEIGHT
+loads for opted-in roofs, preserves legacy frozen runs. Candidate search
+still rejects physical/assembly weights until its objective is corrected.
+This is not a physical joint stiffness/assembly capacity or approval model.
+No joint rating or Batch B oracle weakened.
+
+Mypy found real pre-existing typing issues in support candidate, orchestrator
+and CAD source-map target inventory; fixed without altering valid values or
+source-map order. Local Ruff 0.16.1 is not the CI-pinned 0.15.22. Exact pinned
+backend Ruff PASS, full backend Mypy 272 files PASS. RED receipts retained;
+initial syntax intermediate failure corrected. Independent asymmetric
+cut-beam test uses Macaulay displacement, reaction, moment, equilibrium and
+duplicate load/replay controls. New Draft test verifies combined cut body
+and declared joint weights and immutable prior run.
+
+Receipts local only (overlaps not added):
+- scratch/phase28i-physical-weight-red-20261127.xml: unsupported contract RED.
+- scratch/phase28i-physical-weight-second-20261127.xml: 1 PASS.
+- scratch/phase28i-physical-weight-draft-red-20261127.xml: missing profile RED.
+- scratch/phase28i-physical-weight-draft-green-20261127.xml: 2 PASS.
+- scratch/phase28i-physical-weight-regression-20261127.xml: 193 PASS / 0 FAIL /
+  0 ERROR / 0 SKIP, 66.09s, frame/draft/search/orchestrator before type-only CAD edit.
+- scratch/phase28i-physical-weight-final-targeted-20261127.xml: 6 PASS / 0 FAIL /
+  0 ERROR / 0 SKIP, 21.71s, source map mutations, delivered frame and both new tests.
+- Pinned Ruff backend and scoped PASS, full Mypy PASS, git diff --check PASS.
+- scratch/phase28i-physical-weight-ci-selectors-20261127.xml: 117 PASS, 34.43s.
+  Existing whole-module CI lane selection verified locally, not hosted CI.
+Original paired/unpaired Batch B failures remain OPEN (not rerun this slice).
+Actual API/A6/A7 revalidation and complete joint/connection load path remain
+required; no native, exact-SHA hosted CI or CD pass from these receipts.
+Prepare backend-only dependency closure for existing PR; preserve unrelated
+frontend, plan and scratch evidence. No full current source acceptance claimed.
+
+Current changed source SHA256:
+- src/backend/app/services/calculators/roof_frame_analysis.py: e1a774ec4c7125091071ebc92925394e2728fc29e7a44e6c98cd9f6d59611983
+- src/backend/app/services/calculators/roof_framing_draft.py: dee16112c661fb8e694667aa8509e8e736cc89ae87b72fd8e2a73e0cfd1dc962
+- src/backend/app/services/calculators/roof_framing_search.py: 5d367fbbde3dea95004a6482b7c4e1226c237e26cad6e0f92cad26ba6afce66b
+- src/backend/app/services/calculators/roof_support_candidates.py: 81ec18f1b14e18a4c7f31db6bdc3ae7046286fabb9ff51f251ec1b50928e2946
+- src/backend/app/services/calculators/orchestrator.py: 51adf738ddc8c2d3871c7749fc448ef78df0c83bce0f736ecd8c7dcf952b7679
+- src/backend/app/services/generators/cad_quality.py: ea0ea253957947a75db904f20eb05e1a3616d1f2dba7ba0ea76920cb22db5c20
+- src/backend/tests/unit/test_phase28i_roof_frame_analysis.py: a6d80c16f220e820e0970f85aee37ec16f833284077fdfed1ce41470d32c8bc9
+- src/backend/tests/unit/test_phase28i_roof_framing_draft.py: a25bf1fd7a24d10d89e16c1682c6cd5aa27f52708582d2fb8720920fce8a0ac7
+
+
+## Phase 28I execution checkpoint — 2026-11-27
+
+Release 1 OPEN; original Batch B paired/unpaired still FAIL. User directs
+execution of the existing plan without rewriting it. Canonical worktree
+D:/Linux_Work/SCAFFOLD_canvas_detail, branch codex/phase28-engineer-ready-cad,
+HEAD c26b50852e6f41766448054a224895ed4240208b. Existing PR #115 targets main.
+No additional worktree, checkout/reset, plan edit, commit, push or deploy.
+Preserve all previously dirty/untracked code and evidence.
+
+Implemented optional declared joint component self-weight in
+roof_frame_analysis.py: canonical fitted-face source, complete exact node
+inventory, unique component IDs, explicit volume/density/centroid/source,
+gravity force plus eccentric nodal moment, global and local equilibrium,
+frozen replay and source digest. Legacy declarations without this field keep
+their existing behavior. In roof_framing_draft.py, joint_self_weight_by_roof
+binds to actual roof IDs and the existing SELF_WEIGHT case; inputs and old
+frozen snapshots remain separate. roof_framing_search.py explicitly refuses
+this opt-in field while its objective is still analytical member-axis weight,
+rather than silently rank a fitted assembly using an incomplete objective.
+New tests in test_phase28i_roof_frame_analysis.py and
+test_phase28i_roof_framing_draft.py. Ruff import-only cleanup on touched
+files, full Ruff on these five files PASS; scoped Mypy three product files PASS.
+
+Evidence (all under scratch/, local only, overlapping counts not summed):
+- phase28i-joint-weight-red-source-20261127.xml: genuine unsupported-source
+  RED; initial collection attempt had missing shapely in wrong environment.
+- phase28i-joint-weight-green-20261127.xml: intermediate RED, original local
+  joint equilibrium omitted applied nodal weight; retained, not promoted.
+- phase28i-joint-weight-local-equilibrium-20261127.xml: 1 PASS.
+- phase28i-joint-weight-regression-20261127.xml: 144 PASS / 0 FAIL / 0 ERROR /
+  0 SKIP, 77.194s, frame/draft/search before subsequent draft transport change.
+- phase28i-joint-weight-original-a6-20261127.xml: 4 PASS / 2 original FAIL /
+  0 ERROR / 0 SKIP, 57.978s. Original elevation negative, both actual A6
+  cases, joint-weight test pass; original two FAIL unchanged on ELEV-SOUTH,
+  ELEV-NORTH, ELEV-WEST, ELEV-EAST and ROOF-PLAN, unresolved structural source.
+  This receipt predates the later draft transport/search guard; rerun the
+  affected original gates at next closure, not every unrelated stable suite.
+- phase28i-joint-weight-draft-red-20261127.xml: missing profile field RED.
+- phase28i-joint-weight-draft-green-20261127.xml: 3 PASS, 11.291s, new
+  draft/frozen reanalysis, existing member search, new frame weight test.
+  Final formatting only followed this receipt; no final full-suite claim.
+- phase28i-batch-b-receiving-plate-weight-sensitivity-20261127.json:
+  independently read existing connection trial ZIP and hub geometry; 42
+  actual nodes, 154 trial receiving patches, 12 mm thickness and assumed
+  archived steel unit weight, total added 4.3792740185 kN. G/UP applied
+  vertical force delta -4.3792740185 kN; STR_GRAVITY -5.9120199250 kN.
+  Deterministic reanalysis, global and local equilibrium verified. This is
+  a diagnostic on the copied original analytical frame, NOT a complete
+  assembly mass/physical-cut/stiffness calculation or new CAD/API evidence.
+  Other plates, seams, anchors, member cut-length self-weight and changed
+  restraint/stiffness remain unverified; no rating schedule or source-gap
+  clearance added, capacity_approval false.
+
+Reproduce from src/backend with
+../../scratch/tooling/phase28i-checks/Scripts/python.exe -m pytest,
+tests/unit/test_phase28i_roof_frame_analysis.py,
+tests/unit/test_phase28i_roof_framing_draft.py,
+tests/unit/test_phase28i_roof_framing_search.py and original Batch B/A6
+test IDs below. Isolated test PostgreSQL 127.0.0.1:55439
+scaffold_28i_workspace_batchb_replay was started only for original/A6
+checks then stopped after verifying zero other clients. Test Redis URL
+loopback 56379 (unavailable, test rate limiter used in-memory fallback);
+production Redis untouched.
+
+Current touched-source SHA256 (after import formatting):
+- roof_frame_analysis.py: 627e6e0aa1af496da50f97615e7f76746446442db14e050c25f0f3291bab636f
+- roof_framing_draft.py: 95db1b199aecc5398a20173a29d61901a6069d69f4c8f436e2b746a88f88f58e
+- roof_framing_search.py: 980ff62c0b57e623c2290c6dbed97f51dfbb782f1ef6d68025a2cef5e6690e82
+- test_phase28i_roof_frame_analysis.py: 84c72cb8be3981e61d68574fba0c6a7b1241b27b686ef4748397c8e50967e745
+- test_phase28i_roof_framing_draft.py: 0151e04212ccdcac3536da84bcfc5b1e60ec59ac3cec660081e4e53e613e3c4a
+
+Remaining blocker: N0023/N0025 and four actual head assemblies need a
+defensible full connection load path, plate/wall/seam/anchor/concrete
+interaction, actual mass and physical member cuts without double counting,
+restraint/stiffness and revised global analysis. The current optional mass
+adapter is not a completed assembly design. Continue existing AR1-AR7/28I
+plan; do not fabricate a schedule or weaken the two original assertions.
+Use the existing PR #115, not duplicate branches/PRs. Many dependencies
+including the five touched source/test files are currently untracked on
+this worktree; inspect dependency closure and stage cohesive reviewed code
+before pushing an exact revision for required CI. Do not rerun old SHA as
+proof of these local changes. No item 3/Phase 24 expansion or cosmetic work.
+
+## Phase 28I checkpoint — 2026-11-26
+
+Release 1 remains open.
+
+### Original Batch B paired and unpaired cases — open
+
+**26 November design handoff. Both original cases still fail the CAD gate.**
+The new local receipt `connection-design-original-a6.xml` records the two original
+failures and both A6 passes. The direct-weld CAD ZIP and its paired floor-plan
+PDF reproduce local FAIL and PDF PASS. Removing the PDF gives local FAIL and
+PDF NEEDS_EVIDENCE. Five sheets carry the unresolved structural source.
+
+The preliminary alternative now has explicit receiving faces and weld paths for
+154 ends in seven families at 42 nodes, and recessed interfaces at all four
+200 × 200 mm heads. The separate detail DXF was reopened. All 1,341 line
+entities matched and the weld calculation was repeated for 462 end/case
+combinations. All 154 fillet groups meet the component screen under the original
+G/UP actions. Adding a trial factored gravity case leaves two eave ends above
+capacity at N0023 and N0025 (peak utilization 1.283). The head at each of the
+two x = 4,500 mm positions needs at least 218.08 kN of total stud tension under
+that trial, assuming a centred WS 150×150-285. Peak stud tension there is at
+least 87.23 kN against 79.29 kN design steel tensile resistance (W6 Ø16,
+ETA-16/0430 dated 2026-02-18, Tables 3 and 5, default partial factor).
+This rejects that fixed-head candidate at both locations under the stated
+trial assumptions. The other two still need combined resistance checks.
+The alternatives are local design
+studies. The fixed frame still excludes the mass and flexibility of the new nodes.
+See `src/docs/outputs/PHASE28I_BATCH_B_CONNECTION_DESIGN_20261126.md` for
+the schedule, assumptions, files and remaining checks. No release or deployment.
+
+Earlier wider regression receipt: `conditional-plot-final.xml` (74 passed,
+two named original failures). The working tree has no issued schedule
+for the original frame. The two-support calibration covers the software
+path. To resume, use the signed port and bearing vectors from
+`batch-b-joint-readback.json` with a manufacturer calculation covering the
+actual installation or a documented structural design for the seven
+connection families and four heads. The substrate, anchorage, rotation
+assumptions and combined-load interaction must agree with the model.
+If the detail changes restraints or geometry, solve the revised frame
+before checking it. Repeat both original assertions, A6 and New Run
+download/readback on the resulting code and data. Local PostgreSQL used
+for these tests was shut down after confirming no connected clients.
+
+Both named assertions still fail at the local CAD gate on four elevations
+and ROOF-PLAN. The paired PDF check passes. Without a PDF its check returns
+NEEDS_EVIDENCE. See `scratch/acceptance-runs/phase28i-fitted-joints-20261126/`
+for the actual CAD ZIP, floor-plan PDF, signed actions at 154 ends and four
+head centroids, and the 7-pass/2-fail API/A6/original gate receipt. The
+separate focused suite recorded 258 passes. Receipts describe their source
+freeze, including the uncommitted worktree. See
+`src/docs/outputs/PHASE28I_FITTED_JOINT_REVIEW_PACKET_20261126.md`.
+
+The four 200 × 200 mm heads carry biaxial moments under G. An independent
+read of the ZIP gives a necessary tensile resultant of at least 86.41 kN
+at two heads and 41.34 kN at the other two if all vertical tractions pass
+through the top face. Compression alone cannot equilibrate these moments.
+These bounds are demands, not certified resistances or individual anchor
+loads. Reproduce with `py -3 scratch/acceptance-runs/phase28i-fitted-joints-20261126/check_head_equilibrium.py`.
+The original 100/50 kN vertical ratings give no combined moment capacity.
+Column geometry in the fixture does not specify substrate grade, reinforcement
+or anchorage. Resolve the head load path and verify the seven assembly
+families against the actual signed demands before selecting a schedule.
+Never substitute the temporary analytical test ratings for an issued schedule.
+
+Manufacturer screening on the actual 200 mm head: Peikko WELDA Strong
+200×200-355 uses a 120 × 120 mm stud grid. Even with perfect centring its
+nearest edge is only 40 mm in the aligned installation. Table 1 requires
+at least 50 mm for every listed stud type. Reject this installation before
+using its published moment values. The manual also requires verification of
+load interaction and concrete edges. The 150 × 150 family is geometrically
+different and needs its own checks. Source: Peikko WELDA and WELDA Strong
+09/2024, pp. 6, 10, 14, 18, 22–23, saved beside the readback as
+`welda-manual.pdf`. No rating has been imported.
+
+The isolated analytic regression also caught an old complete report
+clearing a warning for the same roof ID after the cut schedule changed.
+The per-plane gate now checks the frame, bearing source and solved geometry
+hash before clearing. The new case failed before the fix and passes after
+it. Receipt: `revision-binding.xml` in the same directory.
+On the revised code, `revision-original-a6.xml` records 94 passes (drainage
+and both A6 replays) and exactly the two original Batch B failures.
+
+The next complete-source calibration caught a downstream plot failure:
+the sheet fitter still required a structural missing-data label after the
+calculator cleared that roof. The CAD boundary now carries the evaluated
+frame digest, the fitter respects it, and the saved scorecard checks it
+against the independently replayed report. Both a real analytical ZIP
+(plan and four elevations) and A7 now export with the structural gap
+cleared and the drainage gap visible. See `analytic-delivery.xml` (before
+fix), `analytic-delivery-a7.xml` and `conditional-plot-final.xml` (74 pass
+including both A6, two original Batch B fail). This positive calibration
+uses test-only issued data confined to a temporary directory.
+
+Design investigation on the archived Batch B model:
+
+- WELDA Strong 150×150-285 uses 16 mm studs spaced 90 mm. At nominal
+  centring it has 55 mm to an edge (minimum 50 mm). Only 5 mm lateral
+  deviation is available on this head. The standard resistance table
+  assumes distant edges, cracked C25/30, and a single action. It does
+  not establish a combined capacity for the actual 200 mm head. See
+  supplier manual pages 6, 10, 14, 18 and 22–23.
+- `head-restraint-comparison.json` reproduces the saved fixed result and
+  solves a separate copy with rotations free at the analytical nodes.
+  The G tension lower bound falls from 86.41 to 3.26 kN. Under UP it
+  falls from 19.83 to 10.32 kN. The maximum displacement bound rises
+  from 14.73 to 19.06 mm. This sensitivity does not change the original
+  restraints. An articulated alternative needs evidence for pivot position,
+  permitted rotation, housing, anchorage, actual stiffness and service limits.
+- `direct-end-contact.json` screens all 154 cut faces against the other
+  member envelopes at each node. At 114 faces every candidate neighbour
+  has a positive separating-axis gap. The largest of the nearest-neighbour
+  **lower bounds** is 0.019 mm. Axis setback of 373.22 mm is not a measured
+  weld gap. Neither a small bound nor envelope contact proves that the RHS
+  walls provide the weld length, stiffness and resistance required.
+
+- New Runs can select horizontal eave seats using cut-adjusted contact
+  with the actual column head. Independent CAD replay reconstructs the
+  anchor, participating beams, area and centroid. Original Batch B
+  geometry gives 20,000 mm² of gross contact on each of four heads with
+  this profile, while the separate downloaded local CAD and A7 agree
+  on the same figure. Five DXFs audit clean and both A7 pages were
+  visually checked. Unit 140 PASS. The same source freeze produced
+  actual API and A6 3 PASS and original Batch B 2 FAIL on missing roof
+  source. Member and connection fit remain open. No deploy or Redis
+  operation. See the latest handoff for evidence paths.
+
+- Source-bound rectangular body checks now report interference from
+  actual 3D member sections and declared end cuts. Original Batch B
+  has 252 untrimmed envelope overlaps, 82 without a shared endpoint.
+  Horizontal eave alternatives screen at 10,000 mm² projected overlap
+  at each of the four actual column heads. The existing bearing
+  selection attached two seats to pitched rafters with a 13.397 mm
+  axis-projection difference. Actual fabrication fit and connection
+  evidence remain open. 139 unit PASS and same-source API/A6 3 PASS
+  with original Batch B 2 FAIL. Five DXFs audited, A7 two pages
+  inspected. Production Redis untouched and no deployment.
+
+- Declared bending pins can now be checked against separate positive and
+  negative rotation limits. The original 50-end purlin sensitivity
+  requires up to 7.44 mrad under gravity. Actual local CAD and A7 carry
+  the identical calibration shortfall at 4.73648 / 2 mrad. CAD note fits
+  at 3 mm at 1:150. Five DXFs audit clean; both A7 pages inspected.
+  A6 and actual API pass. The two original Batch B cases remain failed
+  on structural source completeness. No deployment or Redis operation.
+
+- Declared member-end bending releases now run on their local axes and
+  freeze with exact member, end, position and source references. Unit
+  137 PASS. Real API CAD/A7 and A6 both pass; original Batch B two FAIL.
+  Five DXFs audit clean and two A7 pages inspected. The reopened CAD
+  independently recomputes zero moment on the declared axis. A topology
+  sensitivity on original Batch B produces 37.03 mm local-depth
+  displacement after releasing the purlin ends, up from 16.04 mm with
+  rigid axes. Releasing the axis at every end is rejected as unstable.
+  Physical joint fit, rotation capacity and restraints remain incomplete.
+  No hosted CI or deployment, production Redis untouched.
+
+- New declared bearing contact envelopes check simultaneous signed forces
+  and moments at the actual column head and reject failed member candidates.
+  API CAD/A7 and both A6 cases pass. The original two Batch B positives
+  still fail on roof structural disclosures. Unit 136 PASS. The downloaded
+  CAD independently recomputed all four deliberately undersized seat
+  checks at approximately 49.05 utilization, with five DXFs audit clean
+  and both A7 pages inspected. The 1357 source/dependency inputs verified
+  unchanged. See the bearing follow-up in the weld component review packet.
+- Recomputed original Batch B has 77 members in 42 nodes, 154 member ends,
+  four vertical contact ratings, zero six-action contact envelopes and zero
+  connection end details. Seven node role patterns are recorded in
+  scratch/phase28i-original-batch-b-joint-inventory.json. Joint fit, strength
+  and restraint evidence remain open. Hosted CI, deployment, live URL
+  acceptance and item 3 remain pending. Production Redis was preserved.
+
+- Downloaded CAD now includes the complete frozen member-search proof with
+  exact export lineage. A cold reader reran all candidates against the
+  delivered roof and supporting columns. Five DXFs audited clean; both A7
+  pages opened and rendered. Local unit 134 PASS; API/A6/incomplete control
+  4 PASS and the original Batch B two FAIL. Tested 1357 source/dependency
+  inputs verified unchanged before subsequent contact-envelope work.
+  See PHASE28I_MEMBER_SEARCH_DELIVERY_REVIEW_PACKET_20261126.md.
+
+- Latest AR3 adds a bounded one-to-eight-candidate RHS member search. Each
+  candidate is rebuilt/analyzed with its own net-area self-weight under
+  identical external loads/restraints. Minimum qualified weight wins, with
+  profile-ID ties and explicit exhaustion. Full source/outcomes are frozen
+  and replayed in the Run/calculation.
+- Final three receipts total 120 PASS / original Batch B 2 FAIL: member/frame
+  unit117PASS, real new-run API1PASS, A6 bothPASS and original BatchB2FAIL.
+  Seven changed product/test/CI hashes verified unchanged; local selector
+  117PASS. See scratch/phase28i-member-search-final-readback.json and the
+  PHASE28I_MEMBER_SEARCH_REVIEW_PACKET_20261126.md in src/docs/outputs/.
+- Actual four-support API source exhausts the family on member bounds.
+  An eight-column explicit calibration retry selects the published rotated
+  RHS. No automatic/hidden supports. Old frozen Run/editable roof unchanged.
+  Downloaded five DXFs audit clean; both A7 pages rendered/inspected.
+  The selected171member calibration still has342missing end details.
+  Full search rationale is not yet embedded in CAD proof. Complete applicable
+  joint/restraint/bearing/assembly, default support/profile and AR1–AR5 proof
+  remain OPEN. No hostedCI/deploy/live/item3, Redis unchanged.
+
+- Preceding same-source run, `scratch/phase28i-weld-warning-final-api-a6.xml`,
+  contains 69 PASS and the original 2 Batch B FAIL, with no errors/skips,
+  in 213.240 seconds. This includes 66 frame controls, an actual two-new-run
+  API/CAD/A7 download test and both A6 variants.
+- Source-bound flat-face fillet-weld groups now check actual member-end
+  forces and moments using declared geometry, effective length/throat,
+  centroid and weld inertia. CAD and A7 share the numerical result and
+  source identity. An intentionally undersized calibration detail reports
+  SHORTFALL, utilization 43.61, with 269 end details still missing. These
+  component checks do not establish parent wall/plate resistance or joint
+  stiffness and do not change capacity_approval=false.
+- Source-bound connection end details now retain six directional limits,
+  source references, per-combination utilization and missing/shortfall
+  coverage. Saved CAD reader controls reject altered coverage, limits,
+  utilization or joint actions even with rewritten model hashes.
+- Conditional Class 1/2 RHS stability checks use both local bending axes,
+  axial buckling ratings and declared effective/lateral lengths. The
+  77-member Batch B analytical candidate has 154 combinations within the
+  declared bounds, maximum 0.490039. This candidate has zero connection end
+  details. Real restraint and joint design evidence remains open.
+- Final local API files are in
+  `scratch/phase28i-weld-warning-actual-downloads-20261126/`. Five DXFs
+  reopened with zero audit errors/fixes. Both A7 PDF pages rendered and
+  were visually inspected. The new-run test preserves the first frozen
+  snapshot and original editable roof properties.
+- AutoCAD 2026 opened/audited A-ARCH, saved DWG and reopened/audited it with
+  zero errors/fixes, then plotted all eight architecture layouts. A-301
+  shares the CAD/A7 weld figures and visible SHORTFALL. Its 1:200 roof
+  measures 33.49625 x 74.50666 mm against 33.5 x 74.5 mm expected, with
+  nominal 3 mm CAD text. Native evidence is in
+  `scratch/acceptance-runs/phase28i-weld-arch-roundtrip-20261126/`.
+  This is scoped architecture proof, not full native or live acceptance.
+- Ruff passed for nine changed modules/tests. Mypy passed for five product
+  modules. An independent rigid rotation/translation/reversal check
+  preserves weld stress to 1e-10 tolerance.
+- Required hosted CI, deployment, exact-revision URL acceptance and item 3
+  remain pending. Production Redis was not used or changed.
+
+Continue from the
+[handoff](../src/docs/outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md).
+Batch B still reports roof structure source gaps on ROOF-PLAN and all four
+elevations. Complete source-backed restraint and connection design, automatic
+candidate selection and the remaining AR1–AR5 evidence before resolving the
+aggregate gap. Preserve the original incomplete-input negatives. Lapin is
+reference material for item 3 sanitary tables.
+
+## Fascia-mounted roof gutter fixings - 2026-11-25
+
+A declared gutter bracket inventory now validates against the frozen eave
+fascia and the related gutter line. It checks each bracket's 3D location,
+duplicate stations, spacing and unsupported ends against the declared
+limits, then reports the verified host checksum and observed distances.
+The same figures survive as readable notes in the actual CAD and A7
+downloads. The API test retains the original 1:150 CAD view and verifies
+the A7 text against the calculation record while preserving the capacity
+shortfall warning for deliberately undersized test outlets.
+
+Focused unit controls: 8 PASS in scratch/phase28i-roof-gutter-fixing-unit.xml.
+Same-source API, A6 and original Batch B: 4 PASS / 2 FAIL in
+scratch/phase28i-roof-gutter-fixing-api-a6.xml. Both original Batch B checks
+retain unresolved roof sources. Product fastening references are still
+required for the positive run, along with the remaining overflow,
+discharge installation and structural engineering evidence. The
+[SCG Smart installation manual](https://dam-production.scghome.com/%2Ffiles%2Fassets%2FProduct%20Application%20Media%2FInstallation%20Guide%2FTA20220531-03%2Frain-gutter-smart-installation-guide.pdf)
+is a candidate product reference for fascia, bracket and downspout
+installation rules. The tested numeric inputs are analytical fixtures.
+No hosted CI or deployment. Goal active.
+
+## Roof transfer load path - 2026-11-25
+
+An explicitly declared pin/roller model with torsion restraint at the first
+anchor propagates frame bearing force and moment to two real lower column
+heads. The demands include the declared self-weight of the transfer beam
+and upper column when the combination includes self-weight. They identify
+uplift, equilibrium residuals, and the source hash of the frame result.
+Shared analyzed spans require a combined model. No capacity approval.
+
+The two-storey local API pass opens downloaded CAD/A7 and checks the embedded
+transfer geometry and frame report against the same Run's computed lower
+column demand record. Independent force/moment and uplift checks passed.
+Unit 36 PASS (scratch/phase28i-roof-transfer-demand-unit.xml).
+Same-source API and A6: 3 PASS. The original Batch B gates still FAIL twice
+(scratch/phase28i-roof-transfer-demand-api-a6.xml). Missing engineering
+inputs/capacity and drainage installation remain. Goal active, no deployment.
+
+## Source-bound roof gravity frame analysis - 2026-11-25
+
+An explicitly selected draft profile can now declare projected covering dead
+and roof live pressure, material density and elasticity, section torsion,
+support restraints and gravity combinations. The new Run builds line loads
+from the verified purlin and eave tributaries and each member's actual
+section area, then checks force and moment equilibrium with the pinned frame
+solver. The one-floor API test reads the same analysis input and exact demand
+report from the downloaded CAD model proof and the persisted calculation.
+The test opens the existing A7 download and retains the engineering notices.
+Inputs in this test are deliberately analytical fixtures.
+
+Unit suite: 35 PASS in scratch/phase28i-roof-gravity-unit.xml.
+API, A6 and Batch B together: 3 PASS / 2 FAIL in
+scratch/phase28i-roof-gravity-api-batch-b-a6.xml. The calculated gravity
+demands establish line load and reaction transport for the declared frame.
+The original Batch B positive inputs still lack applicable engineering
+source, capacity and drainage installation evidence. Wind/uplift, transfer
+reactions beyond column heads, capacity and construction checks are pending.
+No hosted CI or deployment. Goal active.
+
+## Roof tributary areas - 2026-11-25
+
+New draft framing calculations allocate the two projected gable faces to
+the actual purlin/eave axes using bands split at the midpoints between axes.
+The calculation record carries the member IDs, spans and areas by face,
+plus the hashes of the roof geometry and member layout. Independent 24 m2
+fixtures cover both ridge directions and verify the split at the ridge.
+The local API check matches the calculation report to the roof and member
+inventory in the actual downloaded CAD. Local upper-storey transfer CAD/A7
+and both A6 cases passed in the same invocation.
+
+Result 38 PASS / 2 FAIL, no setup errors:
+`scratch/phase28i-roof-tributaries-api-batch-b-a6.xml`. Both original Batch B
+gates still report structural and drainage source gaps. Tributary areas are
+available for assigning source-backed loads. Load cases, reactions through
+the transfer, member/connection capacity and drainage installation evidence
+for the positive Batch B input remain pending. No hosted CI or deployment.
+
+## Roof drainage calculation evidence - 2026-11-25
+
+A new Run recomputes declared connected hydraulics from its frozen geometry
+and layout, then records missing grades, drops, rated receivers, paths and
+run slopes separately from measured capacity shortfalls. The API case opens
+the actual downloaded CAD and A7 and finds two intentionally insufficient
+outlets in the calculation record. An independent test verifies that removing
+a slope or receiver rating remains incomplete and that a shortfall at a
+rated receiver remains a failure. This check is scoped to declared hydraulics.
+
+One current-source invocation returned 5 PASS and 2 FAIL:
+`scratch/phase28i-hydraulic-evidence-batch-b-a6-final.xml`. Both A6 cases,
+the connected-drainage API case, and both missing-source/sufficiency controls
+passed. The original Batch B gates still report unresolved roof sources.
+The next release dependency is an applicable engineering basis for the
+Batch B positive route, including structure and drainage installation.
+Hosted CI, deployment and item 3 remain pending. Goal active.
+
+## Goal checkpoint — 2026-11-25
+
+Release 1 OPEN. Local A6 2 PASS, profile selection 1 PASS, original Batch B 2 FAIL. Required CI, deployment, live acceptance and item 3 pending. [Evidence and next steps](../src/docs/outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md).
+
+## Release 1 download verification - 2026-11-25
+
+The two-storey explicit transfer case passed through the local API. The downloaded
+CAD archive preserves the upper column ID, two lower support IDs and the frozen
+transfer record. The A7 PDF opens with the preliminary framing and engineering
+input notices. Both A6 replay cases passed. Receipt:
+`scratch/phase28i-transfer-a6-file-check.xml`. Saved downloads are under
+`scratch/phase28i-upper-transfer-download-a45dd8b9/test_new_run_recovers_after_ex0/`.
+
+The independent connected-drainage API case and the incomplete-source control
+passed. Both original Batch B gates still failed on the four elevations and
+roof plan (`scratch/phase28i-resume-source-comparison.xml`). No release or CI
+promotion. The existing Cloud gateway returned Redis OK; an isolated unique
+NX test key was written and read back using its configured Redis connection,
+with a 600-second TTL. No existing Redis key was modified by the probe.
+
+## Workspace Checkpoint - 2026-11-25
+
+Release 1 remains open. The prior same-source local replay passed four checks
+(actual connected-drainage API CAD/A7, two A6/CAD replays and the missing-source
+control) and failed both original Batch B gates. The failed evidence is the
+unresolved roof source in all four elevations and ROOF-PLAN. The paired-PDF
+case stops on the CAD gate. See the RCA and
+scratch/phase28i-workspace-release1-source-check.xml.
+
+Subsequent local evidence: roof bearing intake and saved-model readback now
+reject a second ID for the same column/member contact (15 focused PASS).
+Foundation refresh is scoped to the first-floor column inventory. The real
+PostgreSQL regression preserves the upper column having the same label and
+creates a footing for the ground column only. The two-storey explicit-support
+retry and CAD/A7 download still pass (2 integration PASS).
+Receipts: scratch/phase28i-workspace-duplicate-bearing-final.xml and
+scratch/phase28i-workspace-foundation-upper-final.xml.
+
+Explicit upper bearings and rated drainage declarations are demonstrated,
+but the automatic support load path and applicable engineering source remain
+open. Current hosted CI, deployment, native and live proof are pending.
+Goal ACTIVE.
+
+## Current Checkpoint - 2026-11-24
+
+Latest: NEW-run explicit candidate roof framing geometry implemented through
+snapshot/calculation/CAD. Actual one-floor135members/4column-head bearings;
+not default two-floor structural design. Paper-note/source/WCS recovery
+156PASS/2originalBatchBFAIL271.82s,1349inputs/deps/HEAD unchanged;freeze ENDED.
+Cold11DXFs0audit/fix,frame report/PDF-A2b/owned6projects0;CI selector116LOCAL
+PASS,not hosted. Next applicable profile and visible upper-floor support/load
+path,then capacities/drainage/assembly/readiness;original2gates block first
+deploy/item3. No full/native/Ref80/Cloud closure. Read current integrity RCA
+"BB02 Automatic Framing Geometry RCA". Goal ACTIVE,no reviewers/new gallery.
+
+Prior: OPTIONAL product frame-demand adapter implemented, actual source
+Z-up/units/connected/inclined/torsion cases and saved readback verified.
+Cold actual API output caught upstream sampled-deflection extrema; genuine
+2RED before stationary-point field repair. Final74PASS/2original BatchBFAIL
+153.09s,1345source/deps/HEAD unchanged. Actual corrected API CAD/A6/A7 and
+cold6DXFs0audit/fix,PDF-A2b and owned-project cleanup verified. CI selector
+115localPASS,not hosted. See integrity RCA "BB02 Product Frame Demands And
+Actual Extrema". Automatic layout/section/load/profile/drainage/assembly
+generation and original2gates remain OPEN;no first deploy/item3/full/native/
+Ref80/Cloud closure. PyNiteFEA3.2.1 is now pinned for OPTIONAL analysis,not
+whole-roof or section/connection approval. Freeze ENDED before docs.
+
+2026-11-24: user authorizes automatic preliminary roof design with standards
+and disclosed assumptions. Follow AR1-AR7 in current integrity RCA. Exact
+original UNIT export has 0 columns/no structure/bearing/calculation/hydraulic
+source; two plan outlets only. This is NOT a real DB-project inventory.
+Fresh diagnostic exit1; original two gates remain OPEN. Research found the
+2567 technical notice in addition to the 2566 regulation; do not use old
+OCR or solid-rectangle rules for C/Z sections. No new acceptance/deploy.
+Prior AR1 candidate solver had isolated real-engine proof:12 independent
+analytic cases/repeat exact;unrestrained and unit-scale negatives reject.
+PyNiteFEA3.2.1/MIT,not installed into product dependencies or existing test
+environment. AR1 standards/profile/adapter and AR2-AR7 remain OPEN. Receipt:
+scratch/phase28i-roof-frame-engine-qualification.json. Not CAD/API/Cloud PASS.
+
+Latest BB02 member calculations: real source-bound limited beam checks now
+survive model/export/readback. Frozen recovery 40 PASS / 2 original Batch B
+FAIL (292.33s); interrupted predecessor is NOT a completed run. Actual A6/A7
+four PDFs veraPDF2b PASS; two owned test projects absent. Analytic 5.8m case
+correctly reports bending/deflection FAIL, not engineering approval.
+Post-freeze CI selector 114 PASS; four actual registered modules 50 PASS
+(overlap). Whole-roof/actual load/assembly/source gaps and both original
+gates remain OPEN. No first deploy/item3/full/native/live acceptance.
+See integrity RCA "BB02 Member Calculation Source Boundary".
+
+Release-1 per 2026-11-23 order: A6 real local API download and CAD parity
+verified. Documents groups and optional A6 ready locally. Batch B 2 FAIL
+still gates CI/deployment; see "BB02 A6 Canonical Section PDF".
+
+Same-state verification: 17 local PASS including real A6/A7/CAD downloads
+for declared two-level roofs and the legacy control; 2 original Batch B
+FAIL on four elevations and roof plan (262.71s, 1340 inputs unchanged).
+Optional declared per-storey surfaces now work, not default Brief conversion.
+Multi-level visibility and actual engineering/junction sources remain open.
+See "BB02 Declared Storey Roof Surfaces". No first CI/deploy or item 3.
+
+Latest scoped material clipping: 5 PASS / 2 original Batch B FAIL (270.13s).
+Both actual API cases retain CAD/A6/A7 parity and source quantities; no
+lower hatch draw-through in the tested multi-level roof. Full hidden
+contours/elevations, default source conversion and engineering data remain
+open. See "BB02 Roof Plan Material Occlusion". No deploy or item 3.
+
+BB02 source binding and local CAD/A7 rating readback verified. Real project
+ratings and roof structure remain open. See integrity RCA, "BB02 Hydraulic
+Drawing Readback". No full rerun or deploy.
+
+BB02 member plan axes and actual ZIP readback verified for declared test
+geometry only. See integrity RCA, "BB02 Roof Member Source". Support and
+A6 PDF/support proof remain open. Finite CAD sections and A-401/A2 member
+references verified locally. See "BB02 Member Section And Elevation Projection".
+
+BB01: declared facade source and roof drainage PLAN geometry now exercised in
+Batch B. A2/CAD architecture-only pairing 64 checks PASS, missing-source
+notices preserved. Latest 6 scoped PASS / 2 original full quality FAIL.
+BB02 structural/hydraulic evidence remains open; do not promote plan ink
+to that evidence. Full suite, native, Ref80 and exact-SHA Cloud still open.
+
+
+HU18-HU19:21/21 original CI03 Integration failures have scoped local repairs;
+not a single rerun of the whole current suite. Parking original API target
+now passes real CAD/A2 Generate and Download;2 API PASS127.21s,790 CAD truth
+checks,6 DXFs 0 audit errors/fixes,4 elevation PDF pages. Open bay has source
+owner/width/front host and no invented frame/swing. BatchB2 remains RED on
+four elevations and roof plan (16.41s). Full current/Ref80/native/exact-SHA
+CI/Cloud/live/PDF-A closure remains OPEN; no deploy. See HU19 integrity RCA.
+
+
+LATEST HU14-HU17:20/21original CI03integration failures SCOPED repaired,
+1OPEN(actual parking access). Wet-core2API PASS192.29s/setback2API PASS12.16s;
+only positive test site preconditions corrected,original impossible sources
+still reject with independent proofs/rollback. Initial hallway/revision source
+carry31affectedPASS including realAPI electrical-only+explicit relayout;
+actual direction landing crop32focusedPASS. Original full solar now1PASS
+165.93s/all4downloaded files/770CAD truth+parityPASS/source exact,6DXFs0audit-
+fix. Ruff9/Mypy5PASS/1333source-deps-HEAD unchanged then freeze ENDED;14owned
+projectIDs absent. No full/new hosted/push/deploy/native/gallery. Remaining
+parking/BatchB/source/Ref80/hosted E201/full/native/exact-SHA Cloud/live/PDF-A
+OPEN. ONE full closure after roots;read integrity RCA HU14-HU17 for own test
+precondition/setup errors and original REDs. Goal ACTIVE,not release ready.
+
+PRIOR HU13:17/21original CI03integration failures SCOPED repaired,4then OPEN.
+Original A-to-G1PASS314.33s,all5document semantic repeat pairs and BOTH CAD
+Generate/Download. Validated explicit snapshot provenance separates run-bound
+basis from physical hash;raw lineage stays/legacy hashes unchanged. Actual
+downloaded5DXFs0audit/fix;891truth+17proof checks PASS. 27focusedPASS after
+11readerRED/7source-mapRED/selector1RED.1332source/deps/HEAD verified then
+freeze ENDED,Ruff7/Mypy2PASS,owned7IDs absent/ScenarioF name0. No new full/
+hosted/push/deploy/native/gallery. Next4original wet-core/solar,setback,parking,
+then ONE full closure;original Goal/source/Ref80/BatchB/Cloud/PDF-A OPEN.
+
+PRIOR HU09-HU12:
+LATEST HU09-HU12:16/21original CI03integration failures SCOPED repaired,5OPEN.
+Price mutation passes all original assertions. E10140label capacity repaired
+after2genuine RED;15focusedPASS,actual frozen-source full CAD+891truth checks
+PASS. Original A-to-G1FAIL322.83s now creates BOTH CADs,then fails semantic
+drawing hash at devices.properties.lineage.design_basis_hash. Next HU13:trace
+validated run-bound provenance vs physical content,not blind hash exclusion.
+Basic saved4files/all5sanitary corruption controls PASS offline;whole API last
+own optional-z mutator FAIL retained until final fresh run. No call spies remain
+in this source-binding path.1329files/deps/HEAD verified then freeze ENDED;
+Ruff6/Mypy4PASS. No new full/hosted/push/deploy/native/gallery. OPEN roots first,
+ONE full closure after batch. Full Goal source/Ref80/Cloud/PDF-A remains OPEN.
+
+PRIOR HU06-HU08 checkpoint:
+CURRENT LOCAL RT02/HU01-HU08:15of original21CI03integration failures SCOPED
+repaired;6OPEN,NOT full current green. HU06 independent approved profile and
+room polygon/Decimal oracle8PASS;original2API+selector3PASS128.99s through
+actual Generate/Download. HU07 contradictory positive Brief area corrected
+only in test input;original2API still bounded-layout FAIL,not closed. HU08
+actual migration/refusal2PASS14.61s retains ALL electrical fields and schema;
+owned temporary DB removed,old19/19/10roomless facts preserved.1324source/
+deps/HEAD unchanged then freeze ENDED;Ruff9PASS. No new full/hosted/push/deploy/
+native/gallery. Replace existing observational core-generator monkeypatch with
+actual artifact lineage without losing checks before final acceptance.
+Next6original/source/Ref80/BatchB/hosted E201,then ONE full closure sequence.
+Read newest integrity RCA for receipts,setup errors and exact boundaries.
+
+Prior HU04/HU05 checkpoint:12old21integration failures SCOPED repaired,9old
+cases then OPEN,NOT full current green. HU04 source frontage frame replaces+Y-only
+arrow/facade/WCS assumptions:6genuineRED before repair,34focusedPASS/original
+4API PASS32.43s,actual full6DXFs source/model/frontage truth PASS/0audit-fix.
+A1/A2/X3 orientation/PDF-A2b proofs are scoped,not full document acceptance.
+HU05 fixed100mm A1 ruler RED7/1PASS,then8controlsPASS/final A1 PDF1PASS5.42s.
+1321files/deps/HEAD verified then freeze ENDED;Ruff16/Mypy11PASS/owned4=0.
+Previous8closures(RT02/RCP4/locked2/P2)retain own stage proofs. No full current
+regression/push/deploy/native/gallery;HEAD c26b508/new work uncommitted. Batch
+remaining roots then ONE full closure per user cadence. Hosted E201 stability,
+BatchB/source/Ref80/raw migration/native/exact-SHA Cloud/live/PDF-A remain OPEN.
+Read newest integrity RCA,including invalid test setups,not an all-green claim.
+
+CURRENT CI03:coherent13file candidate c26b508 pushed on PR115;actual Required
+43957604301FAIL/merge0214d1b0,exact-branch CAD43957610907CANCELLED. Four CAD
+jobs25m/unit4job30m ceilings reached. COMPLETEsemantic1754PASS2BatchBFAIL,
+COMPLETEintegration117PASS21FAIL with correct hosted JSON/JUnit path. Unit7/8
+2103PASS32setupERROR/missing304nodes;CAD4/8:2122PASS/API1/4:18PASS,incomplete.
+Actual E20164s path_expansion still OPEN;RT01 local pass NOT stable hosted.
+All28receipts source/deps identical;final1317local files/HEAD unchanged then
+freeze ENDED. Old captured joint profile220058states/2attempt failure is not
+current exporter64s replay. No production deploy/native/gallery/Cloud/full
+acceptance. Read CI03 integrity RCA and -ci03-hosted-audit.json. Full Goal
+source/Ref80/scale/value/PDF-A/exact-SHA Cloud/live retained,Goal ACTIVE.
 
 CURRENT RT01:2actual work REDs before fixed-ink-first pruning/bounded2048entry
 immutable interval cache. Whole10modules588PASS715.49s,cold original replay1

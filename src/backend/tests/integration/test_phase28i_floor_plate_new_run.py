@@ -4,6 +4,7 @@ from dataclasses import asdict
 from hashlib import sha256
 import io
 import json
+import math
 from pathlib import Path
 import uuid
 from zipfile import ZipFile
@@ -296,11 +297,19 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
                 contours[identity] = entity
         source_footings = model["composition"]["footings"]["footings"]
         assert set(contours) == {f["id"] for f in source_footings}
+        package = json.loads(archive.read(manifest["cad_package_contract"]["proofs"]["package_contract"]))
+        rotation = package["coordinate_system"]["building_rotation_deg"]
+        angle = math.radians(-rotation)
         for f in source_footings:
             x,y,w,length = (f[k] for k in ("x_mm", "y_mm", "width_mm", "length_mm"))
-            expected = ((x,y), (x+w,y), (x+w,y+length), (x,y+length))
-            observed = tuple(value for point in contours[f["id"]].get_points("xy") for value in point)
-            assert contours[f["id"]].closed
+            model_corners = ((x, y), (x + w, y), (x + w, y + length), (x, y + length))
+            expected = tuple((px * math.cos(angle) - py * math.sin(angle),
+                              px * math.sin(angle) + py * math.cos(angle)) for px, py in model_corners)
+            contour = contours[f["id"]]
+            observed = tuple(value for point in contour.get_points("xy") for value in point)
+            coordinate_tags = {str(tag.value) for tag in contour.get_xdata(APPID_SCAFFOLD)}
+            assert {"coordinate_frame=WCS", f"wcs_rotation_deg={rotation:g}"} <= coordinate_tags
+            assert contour.closed
             assert observed == pytest.approx(tuple(value for point in expected for value in point), abs=1e-9), (
                 "CAD_FOUNDATION_BOUNDS_DIFFER_FROM_SOURCE", f["id"], observed, expected)
         assert {floor["floor_id"]:floor["floor_plate_source"] for floor in model["composition"]["floors"]} == {

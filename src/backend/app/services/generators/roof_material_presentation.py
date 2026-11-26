@@ -13,6 +13,10 @@ from typing import Any, Callable
 from ezdxf.entities import Hatch
 from ezdxf.math import Matrix44, Vec2, Vec3, convex_hull_2d
 from ezdxf.render.hatching import hatch_entity
+from shapely import get_parts, normalize, union_all
+from shapely.geometry import LineString, MultiPoint, Polygon
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import split, unary_union
 from app.services.calculators.roof_geometry import validate_roof_edge_trim
 
 
@@ -51,6 +55,7 @@ def roof_covering_note(material: str) -> str:
 def make_roof_covering_hatch(
     polygon: Sequence[Sequence[float]], material: str, fall_direction: Sequence[float],
     *, model_per_paper_mm: float, course_direction: Sequence[float] | None = None,
+    visible_region: BaseGeometry | None = None,
 ) -> Hatch | None:
     recipe = roof_covering_recipe(material)
     if recipe is None:
@@ -81,26 +86,148 @@ def make_roof_covering_hatch(
              course * (2 * spacing), [spacing, -spacing]),
         ]
     hatch = Hatch.new(dxfattribs={"layer": "A-ROOF-HATCH"})
-    hatch.paths.add_polyline_path(points, is_closed=True)
+    if visible_region is None:
+        hatch.paths.add_polyline_path(points, is_closed=True)
+    else:
+        if visible_region.is_empty:
+            return None
+        if visible_region.difference(Polygon(points)).area > 1e-3:
+            raise ValueError("Roof material visibility extends outside its source face")
+        for part in sorted(get_parts(normalize(visible_region)),key=lambda p: p.wkb):
+            if not isinstance(part, Polygon) or not part.is_valid:
+                raise ValueError("Roof material visibility requires polygon regions")
+            hatch.paths.add_polyline_path(list(part.exterior.coords)[:-1], is_closed=True, flags=1)
+            for hole in part.interiors:
+                hatch.paths.add_polyline_path(list(hole.coords)[:-1], is_closed=True, flags=0)
     hatch.set_pattern_fill(recipe.code, definition=definitions, pattern_type=2, style=0)
     hatch.dxf.color = 256
     return hatch
 
 
+def roof_plan_material_visibility(
+    roofs: Mapping[str, Mapping[str, Any]],
+) -> dict[tuple[str, str], BaseGeometry]:
+    """Cut source faces by actual elevation order in an orthographic top view."""
+    faces = []
+    for owner, solved in sorted(roofs.items()):
+        for face in solved["faces"]:
+            region = Polygon([p[:2] for p in face["vertices_mm"]])
+            nx,ny,nz = face["normal"]
+            if not region.is_valid or region.area <= 0 or abs(nz) < 1e-9:
+                raise ValueError("Roof plan visibility requires finite nonvertical source faces")
+            x,y,z = face["vertices_mm"][0]
+            a,b = -nx/nz,-ny/nz
+            coefficients = a,b,z-a*x-b*y
+            if not all(math.isfinite(v) for v in coefficients):
+                raise ValueError("Roof plan visibility requires finite source plane coefficients")
+            faces.append(((owner,str(face["id"])),region,coefficients))
+    result = {}
+    for key,region,plane in faces:
+        covers = []
+        for other_key,other,above in faces:
+            if key == other_key:
+                continue
+            overlap = region.intersection(other)
+            if overlap.area <= 1e-3:
+                continue
+            a,b,c = (u-v for u,v in zip(above,plane,strict=True))
+            norm = math.hypot(a,b)
+            if norm < 1e-12:
+                if abs(c) < 1e-6:
+                    raise ValueError(f"Roof plan visibility: coplanar overlapping faces {key} and {other_key}")
+                if c > 0:
+                    covers.append(overlap)
+                continue
+            x0,y0,x1,y1 = overlap.bounds
+            center_x,center_y = (x0+x1)/2,(y0+y1)/2
+            distance = (a*center_x+b*center_y+c)/norm
+            center_x -= distance*a/norm
+            center_y -= distance*b/norm
+            reach = math.hypot(x1-x0,y1-y0)+abs(distance)+1.
+            line = LineString([(center_x-b/norm*reach,center_y+a/norm*reach),
+                               (center_x+b/norm*reach,center_y-a/norm*reach)])
+            for part in get_parts(overlap):
+                if not isinstance(part,Polygon):
+                    continue
+                for piece in get_parts(split(part,line)):
+                    point = piece.representative_point()
+                    if a*point.x+b*point.y+c > 0:
+                        covers.append(piece)
+        result[key] = normalize(region.difference(union_all(covers))) if covers else region
+    return result
+
+
+def fit_declared_roof_slope_arrow(
+    vertices: list[tuple[float, float]], fall: Sequence[float], length: float, head_depth: float,
+) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """Keep all three annotation strokes within the declared roof face."""
+    face = Polygon(vertices)
+    if not face.is_valid or face.area <= 0.:
+        raise ValueError("Slope arrow requires a valid roof face")
+    origin = face.representative_point()
+    dx,dy = fall
+    anchor = origin.x,origin.y
+    for step in range(8):
+        factor = .5**step
+        x,y = origin.x+dx*length*factor,origin.y+dy*length*factor
+        tip = x,y
+        strokes = [(anchor,tip), *[(tip,(x+(-dx+dy*sign/2)*head_depth*factor,
+                                        y+(-dy-dx*sign/2)*head_depth*factor)) for sign in (-1,1)]]
+        if all(face.covers(LineString(stroke)) for stroke in strokes):
+            return strokes
+    raise ValueError("No space inside declared roof face for a slope arrow")
+
+
+def irregular_roof_outline(
+    solved: Mapping[str, Any], project: Callable[[Sequence[float]], tuple[float, float]],
+) -> list[tuple[tuple[float, float], tuple[float, float]]] | None:
+    """Union complete face projections, not a bounding hull through a recess."""
+    plan = Polygon([point[:2] for point in solved["boundary_mm"]])
+    if plan.equals(plan.convex_hull):
+        return None  # Preserve the frozen convex profile's original edge grammar.
+    if not plan.is_valid or plan.area <= 0.:
+        raise ValueError("Irregular roof has an invalid plan boundary")
+    faces: list[BaseGeometry] = []
+    for face in solved["faces"]:
+        points = [project(point) for point in face["vertices_mm"]]
+        polygon = Polygon(points)
+        if polygon.area <= 1e-7:
+            faces.append(MultiPoint(points).convex_hull)
+        elif polygon.is_valid:
+            faces.append(polygon)
+        else:
+            raise ValueError(f"Invalid roof elevation face {face['id']}")
+
+    def rings(region: BaseGeometry) -> Iterator[Any]:
+        if isinstance(region, Polygon):
+            yield region.exterior
+            yield from region.interiors
+        elif isinstance(region, LineString):
+            yield region
+        elif hasattr(region, "geoms"):
+            for part in region.geoms:
+                yield from rings(part)
+
+    return [(a,b) for ring in rings(unary_union(faces))
+            for a,b in zip(ring.coords, list(ring.coords)[1:]) if math.dist(a,b) > 1e-7]
+
+
 def roof_elevation_projection(solved: Mapping[str, Any], direction: str,
                               project: Callable[[Sequence[float]], float]) -> tuple[
                                   list[tuple[tuple[float, float], tuple[float, float]]], list[dict[str, Any]]]:
-    """Orthographic convex basic roof: silhouette and observer-facing surfaces.
+    """Orthographic roof silhouette and observer-facing surfaces.
 
     `project` maps frozen XY to one facade's horizontal coordinate. Vertical
     levels are unchanged. This does not synthesize fascia or structural depth.
     """
     eyes = {"SOUTH": (0, -1), "NORTH": (0, 1), "WEST": (-1, 0), "EAST": (1, 0)}
     eye = eyes[direction]
-    points = sorted({(float(project(vertex[:2])), float(vertex[2]))
-                     for face in solved["faces"] for vertex in face["vertices_mm"]})
-    hull = [(point.x, point.y) for point in convex_hull_2d(points)] if len(points) >= 3 else points
-    edges = list(zip(hull, hull[1:] + hull[:1])) if len(hull) >= 3 else list(zip(hull, hull[1:]))
+    edges = irregular_roof_outline(solved, lambda vertex: (float(project(vertex[:2])), float(vertex[2])))
+    if edges is None:
+        points = sorted({(float(project(vertex[:2])), float(vertex[2]))
+                         for face in solved["faces"] for vertex in face["vertices_mm"]})
+        hull = [(point.x, point.y) for point in convex_hull_2d(points)] if len(points) >= 3 else points
+        edges = list(zip(hull, hull[1:] + hull[:1])) if len(hull) >= 3 else list(zip(hull, hull[1:]))
     surfaces = []
     for face in solved["faces"]:
         nx, ny, nz = face["normal"]

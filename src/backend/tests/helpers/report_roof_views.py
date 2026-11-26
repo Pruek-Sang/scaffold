@@ -4,8 +4,10 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 from pathlib import Path
+import re
 
 import ezdxf
+import fitz
 from shapely.geometry import LineString, MultiPoint, Polygon
 from shapely.ops import unary_union
 
@@ -215,3 +217,99 @@ def roof_gap_readback(document, composition):
                              "visible": bool(visible), "handles": [row.dxf.handle for row in visible],
                              "scope": "SOURCE_COMPONENT_NOTE_AT_NOMINAL_1_50_NOT_FINAL_VIEWPORT_OR_BEARING_PROOF"})
     return rows
+
+
+def verify_section_pdf_cut_ink(pdf_bytes, cad, section_lines):
+    """Register at the delivered CAD ground and measure saved PDF vectors."""
+    checked = []
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as document:
+        assert len(document) == len(section_lines) > 0
+        for section, page in zip(section_lines, document, strict=True):
+            text = page.get_text()
+            scale, = set(re.findall(r"SCALE 1:(\d+)", text))
+            ratio = 72/25.4/int(scale)
+            rows = [row for row in cad.modelspace()
+                    if data(row).get("sheet_layout") == f"SECTION-{section.section_id}"]
+            ground, = [row for row in rows if "SECTION_GROUND" in markers(row)]
+            drawings = page.get_drawings()
+
+            def paths(gray):
+                return [draw for draw in drawings if draw.get("color")
+                        and all(abs(c-gray) < .001 for c in draw["color"])]
+
+            def edges(draws):
+                result = []
+                for draw in draws:
+                    for item in draw["items"]:
+                        if item[0] == "l":
+                            result.append((item[1], item[2]))
+                        if item[0] == "re":
+                            rect = item[1]
+                            ring = [rect.tl, rect.tr, rect.br, rect.bl]
+                            result.extend(zip(ring, ring[1:]+ring[:1], strict=True))
+                return result
+
+            origins = edges(paths(.32))
+            assert len(origins) == 1, ("A6_FINITE_GROUND_INK", section.section_id, len(origins))
+            left, right = origins[0]
+            assert abs(right.x-left.x-(ground.dxf.end.x-ground.dxf.start.x)*ratio) < .03
+            assert abs(right.y-left.y) < .001
+
+            def paper(x, y, anchor=left, datum=ground.dxf.start, factor=ratio):
+                return fitz.Point(anchor.x+(x-datum.x)*factor, anchor.y-(y-datum.y)*factor)
+
+            def match(part, expected):
+                return any(abs(a-expected[0]) < .03 and abs(b-expected[1]) < .03
+                           for a, b in (part, part[::-1]))
+
+            def expect_segments(actual, target, *, exact, label):
+                left_over = list(actual)
+                for xy_a, xy_b in target:
+                    wanted = (paper(*xy_a), paper(*xy_b))
+                    index = next((i for i, part in enumerate(left_over) if match(part, wanted)), None)
+                    assert index is not None, ("A6_SECTION_VECTOR_MISMATCH", section.section_id, label, wanted)
+                    left_over.pop(index)
+                assert not exact or not left_over, ("A6_EXTRA_SECTION_VECTORS", label, left_over)
+
+            def cad_line(row):
+                return [(pt.x, pt.y) for pt in (row.dxf.start, row.dxf.end)]
+
+            levels = [cad_line(row) for row in rows if row.dxftype() == "LINE"
+                      and "SECTION_LEVEL" in markers(row)]
+            roof = [list(row.get_points("xy")) for row in rows if "SECTION_ROOF_PROFILE" in markers(row)]
+            expect_segments(edges(paths(.48)), levels, exact=True, label="levels")
+            expect_segments(edges(paths(.12)), [pair for ring in roof for pair in zip(ring, ring[1:])],
+                            exact=True, label="roof")
+            structural = [row for row in rows if row.dxftype() == "LWPOLYLINE"
+                          and markers(row) & {"SECTION_SLAB", "SECTION_WALL", "SECTION_FOOTING"}]
+            for row in structural:
+                ring = list(row.get_points("xy"))
+                expect_segments(edges(paths(.08)), list(zip(ring, ring[1:]+ring[:1])),
+                                exact=False, label="wall/slab/footing")
+
+            axes = [row for row in rows if "SECTION_ROOF_MEMBER_AXIS" in markers(row)]
+            strokes = [draw for draw in paths(.18) if draw.get("dashes") not in {None, "[] 0"}]
+            expect_segments(edges(strokes), [cad_line(row) for row in axes if row.dxftype() == "LINE"],
+                            exact=True, label="member axis")
+            marks = [draw["rect"] for draw in drawings if draw.get("fill")
+                     and all(abs(c-.18) < .001 for c in draw["fill"])]
+            points = [row.dxf.location for row in axes if row.dxftype() == "POINT"]
+            assert len(marks) == len(points)
+            for point in points:
+                assert sum(abs((box.tl + (box.br-box.tl)*.5)-paper(point.x, point.y)) < .03
+                           for box in marks) == 1
+            assert ("ROOF MEMBERS: CUT AXES ONLY" in text) is bool(axes)
+            for row in rows:
+                if "SECTION_ROOF_SOURCE_GAP" in markers(row):
+                    assert row.dxf.text in text
+
+            spans = [span for block in page.get_text("dict")["blocks"] if "lines" in block
+                     for line in block["lines"] for span in line["spans"]]
+            assert all(page.rect.contains(span["bbox"]) and span["size"] >= 2.499*72/25.4 for span in spans)
+            assert all(not fitz.Rect(first["bbox"]).intersects(second["bbox"])
+                       for index, first in enumerate(spans) for second in spans[index+1:]), (
+                           "A6_SECTION_TEXT_OVERLAP", section.section_id, spans)
+            checked.append({"section_id": section.section_id, "scale": int(scale),
+                            "levels": len(levels), "roof_paths": len(roof), "axes": len(axes),
+                            "structural_outlines": len(structural)})
+    return checked

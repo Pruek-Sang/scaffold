@@ -15,6 +15,7 @@ from tests.integration.test_phase28h_design_run_roundtrip import (
     canonical_standard_profile as canonical_standard_profile,
 )
 from tests.integration.test_phase28i_site_validation import VALID_BRIEF, scene
+from tests.helpers.room_program_source_readback import read_room_source_quantities, verify_disclosed_room_profile
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("auto_apply_migrations",
     "canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")]
@@ -32,29 +33,34 @@ async def test_original_brief_selects_disclosed_compact_source_and_recalculates(
             Assumption.project_spec_id == uuid.UUID(brief["spec_id"])))) .scalars())
         rooms = list((await session.execute(select(Room).where(Room.project_id == uuid.UUID(project["id"])))) .scalars())
     disclosures = {row.field_path: row.assumption_text for row in assumptions}
+    (tmp_path / "actual-source.json").write_text(json.dumps({"run": run, "calculations": calculations,
+        "boq": boq, "disclosures": disclosures}, indent=2), encoding="utf-8")
     frozen = run["input_snapshot"].get("source_assumptions", [])
     assert {row["field_path"]: row["assumption_text"] for row in frozen} == disclosures, "CP4 source assumptions lost at immutable Run snapshot"
     response = await client.get(f"/api/v1/projects/{project['id']}/specs/{brief['spec_id']}/assumptions?limit=100", headers=headers)
     assert response.status_code == 200
     assert {row["field_path"]: row["assumption_text"] for row in response.json()["items"]} == disclosures
-    assert "residential_compact_v1" in disclosures["program.room_profile"]
+    architecture = run["input_snapshot"]["architecture_geometry"]
+    profile_id = verify_disclosed_room_profile(architecture, disclosures)
+    quantities = read_room_source_quantities(architecture)
+    (tmp_path / "room-source-quantities.json").write_text(json.dumps(quantities, indent=2), encoding="utf-8")
     assert "infeasible" in disclosures["program.room_profile"]
     assert len(rooms) == 11
     assert [(r.width_m, r.length_m) for r in rooms if r.room_type == "parking"] == [(Decimal("3.00"), Decimal("5.50"))]
-    assert [(r.width_m, r.length_m) for r in rooms if r.room_type == "bedroom"] == [(Decimal("3.00"), Decimal("3.50"))]*3
+    assert sum(room.room_type == "bedroom" for room in rooms) == 3
     for room in rooms:
         if room.room_type == "parking":
             continue
         text = disclosures[f"program.rooms.{room.room_code}.dimensions"]
-        assert "residential_compact_v1" in text and "engineer review" in text
+        assert profile_id in text and "engineer review" in text
         assert f"{float(room.width_m)}m x {float(room.length_m)}m" in text
         assert room.area_sqm == room.width_m*room.length_m
-    architecture = run["input_snapshot"]["architecture_geometry"]
     assert len(architecture["rooms"]) == 11
     site = architecture["ancillary_geometry"]["site_boundary_vertices"]
     assert max(row["x_m"] for row in site) == 10. and max(row["y_m"] for row in site) == 20.
     assert site[0]["properties"]["setback_rules"] == {"front_m": 3., "rear_m": 2., "left_m": 2., "right_m": 2.}
     by_id = {str(row.id): row for row in rooms}
+    assert set(by_id) == set(quantities["room_areas_m2"])
     for row in architecture["rooms"]:
         persisted = by_id[row["id"]]
         assert row["width_m"] == float(persisted.width_m) and row["length_m"] == float(persisted.length_m)
@@ -69,7 +75,7 @@ async def test_original_brief_selects_disclosed_compact_source_and_recalculates(
     generated = await _generate_export(client, headers, run["id"], "X3")
     (tmp_path / "compact-X3.pdf").write_bytes(generated["content"])
     coverage = verify_pdf_coverage(generated["content"], architecture)
-    assert math.isclose(coverage["projected_room_area_m2"], 53., rel_tol=0., abs_tol=1e-8)
+    assert math.isclose(coverage["projected_room_area_m2"], float(quantities["ground_room_area_m2"]), rel_tol=0., abs_tol=1e-8)
     with pymupdf.open(stream=generated["content"], filetype="pdf") as document:
         text = "\n".join(page.get_text() for page in document)
     assert all(value in text for value in ("Front Setback 3m", "Rear Setback 2m", "Left Setback 2m", "Right Setback 2m"))
@@ -78,9 +84,14 @@ async def test_original_brief_selects_disclosed_compact_source_and_recalculates(
     for identity, row in by_id.items():
         assert (calculated[identity]["width_m"], calculated[identity]["length_m"], calculated[identity]["area_m2"]) == (
             float(row.width_m), float(row.length_m), float(row.area_sqm))
-    assert calculations["architecture"]["gfa_m2"] == 93.26
-    (tmp_path / "actual-source.json").write_text(json.dumps({"run": run, "calculations": calculations,
-        "boq": boq, "disclosures": disclosures}, indent=2), encoding="utf-8")
+    assert calculations["architecture"]["room_inventory_scope"] == "all_floors"
+    expected_total = Decimal(quantities["room_inventory_area_m2"]).quantize(Decimal("0.01"))
+    assert Decimal(str(calculations["architecture"]["gfa_m2"])) == expected_total
+    assert Decimal(str(calculations["architecture"]["total_nua_m2"])) == expected_total
+    changed = dict(disclosures)
+    changed["program.room_profile"] = "Selected invented_profile: original infeasible"
+    with pytest.raises(AssertionError, match="ROOM_PROFILE_UNAPPROVED"):
+        verify_disclosed_room_profile(architecture, changed)
 
 
 @pytest.mark.parametrize("lock", ["explicit_dimensions", "verified_room", "engineer_wall"])

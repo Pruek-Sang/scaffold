@@ -37,6 +37,73 @@ _PROMPT = (
 )
 
 
+@pytest.mark.parametrize("ownership", ["derived", "explicit", "missing_parking"])
+async def test_actual_derived_ev_is_owned_by_its_source_parking(
+        request: pytest.FixtureRequest, tmp_path: Path, ownership: str) -> None:
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    engine = request.getfixturevalue("test_engine")
+    project = await request.getfixturevalue("project_factory")(name="P28I derived EV owner")
+    (tmp_path / "owned-project.json").write_text(json.dumps({"project_id": project["id"]}), encoding="utf-8")
+    prompt = _PROMPT.replace("parking 1 car", "parking 0 car") if ownership == "missing_parking" else _PROMPT
+    brief = await _create_brief_spec(client, headers, project["id"], content=prompt)
+    edits = {
+        "program.has_ev": True, "ev.charger_power_kw": 7., "electrical.phases": 3,
+        "electrical.voltage": 230., "electrical.voltage_ll": 400., "solar.intent": "none",
+    }
+    if ownership == "explicit":
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            selected = (await session.execute(select(Room).where(Room.project_id == uuid.UUID(project["id"]),
+                        Room.room_type == "utility"))).scalars().one()
+            edits["electrical.loads"] = [{"id": "OWNER-EV", "name": "Selected EV service position",
+                "type": "ev_charger", "room_id": str(selected.id), "quantity": 1, "power_w": 7000.,
+                "poles": 3, "source": "user"}]
+    spec = await _revise_spec(client, headers, project["id"], brief["spec_id"], edits)
+    if ownership == "missing_parking":
+        response = await client.post(f"/api/v1/projects/{project['id']}/design-runs", headers=headers,
+                                     json={"spec_id": spec["id"]})
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "NEEDS_ENGINEER_INPUT" and "ELECTRICAL_SPATIAL_OWNER_NEEDS_DATA" in detail["message"]
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            assert not (await session.execute(select(Room).where(Room.project_id == uuid.UUID(project["id"]),
+                        Room.room_type == "parking"))).scalars().all()
+            for model in (ElectricalLoad, ElectricalCircuit, ElectricalDevicePlacement):
+                assert not (await session.execute(select(model).where(model.project_id == uuid.UUID(project["id"])))) .scalars().all()
+        (tmp_path / "ev-source-ownership.json").write_text(json.dumps({"scope": "ACTUAL_MISSING_PARKING_NO_FAKE_MEP",
+            "error": response.json(), "mep_rows": 0}, indent=2), encoding="utf-8")
+        return
+    run, calculations, _boq = await _run_design(client, headers, project["id"], spec["id"])
+    architecture = run["input_snapshot"]["architecture_geometry"]
+    destination_type = "utility" if ownership == "explicit" else "parking"
+    parking, = [row for row in architecture["rooms"] if row["room_type"] == destination_type]
+    circuit, = [row for row in calculations["electrical"]["circuits"] if row["type"] == "ev_charger"]
+    assert circuit["power_w"] == 7000. and circuit["quantity"] == 1 and circuit["poles"] == 3
+    assert circuit["room_ids"] == circuit["source_room_ids"] == [parking["id"]]
+    if ownership == "derived":
+        assert circuit["source_ref"]["ownership_method"] == "unique_source_parking_room"
+        assert circuit["source_ref"]["ownership_status"] == "derived_preliminary"
+    else:
+        assert circuit["load_id"] == "OWNER-EV"
+    run_id = uuid.UUID(run["id"])
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        rows = []
+        for model, field in ((ElectricalLoad, "load_type"), (ElectricalCircuit, "circuit_type"),
+                             (ElectricalDevicePlacement, "device_type")):
+            row = (await session.execute(select(model).where(model.design_run_id == run_id,
+                    getattr(model, field) == "ev_charger"))).scalars().one()
+            assert str(row.room_id) == parking["id"] and str(row.floor_id) == parking["floor_id"]
+            rows.append({"table": row.__tablename__, "id": str(row.id), "room_id": str(row.room_id),
+                         "floor_id": str(row.floor_id)})
+            if model is ElectricalDevicePlacement:
+                vertices = [vertex for vertex in architecture["boundaries"] if vertex["room_id"] == parking["id"]]
+                boundary = Polygon([(vertex["x_m"], vertex["y_m"]) for vertex in
+                                    sorted(vertices, key=lambda vertex: vertex["vertex_order"])])
+                assert boundary.contains(Point(float(row.x_m), float(row.y_m)))
+    (tmp_path / "ev-source-ownership.json").write_text(json.dumps({"run": run, "calculation": circuit,
+        "persisted": rows}, indent=2, default=str), encoding="utf-8")
+
+
 @pytest.mark.parametrize("audit", ["optional_room_persistence", "exterior_source_geometry", "frozen_spatial_basis",
                                  "migration_roundtrip", "migration_refuses_lossy_downgrade"])
 async def test_actual_pump_spatial_ownership(
@@ -50,7 +117,11 @@ async def test_actual_pump_spatial_ownership(
     (tmp_path / "owned-project.json").write_text(json.dumps({
         "project_id": project["id"], "scope": "LOCAL_REAL_API_SPATIAL_RED",
     }), encoding="utf-8")
-    brief = await _create_brief_spec(client, headers, project["id"], content=_PROMPT)
+    # Positive old-schema compatibility requires ALL facts to be room-owned;
+    # two-floor stair controls legitimately have no room and must stay so.
+    prompt = (_PROMPT.replace("two floor house 3 bedrooms 2 bathrooms", "one floor house 2 bedrooms 1 bathroom")
+              if audit == "migration_roundtrip" else _PROMPT)
+    brief = await _create_brief_spec(client, headers, project["id"], content=prompt)
     spec_id = brief["spec_id"]
     selected_room = None
     if audit == "migration_roundtrip":
@@ -112,6 +183,16 @@ async def test_actual_pump_spatial_ownership(
             "typed_rows": before_rows, "architecture": architecture,
         }, indent=2), encoding="utf-8")
         if audit.startswith("migration_"):
+            inventory_before = {}
+            for model in (ElectricalLoad, ElectricalCircuit, ElectricalDevicePlacement):
+                inventory_before[model.__tablename__] = [dict(row) for row in (await session.execute(
+                    select(model.__table__).where(model.project_id == uuid.UUID(project["id"])).order_by(model.id)
+                )).mappings()]
+            (tmp_path / "migration-source-inventory.json").write_text(json.dumps({
+                "rows": inventory_before,
+                "roomless_counts": {key: sum(row["room_id"] is None for row in rows)
+                                    for key, rows in inventory_before.items()},
+            }, indent=2, default=str), encoding="utf-8")
             migration = importlib.import_module("src.database.migrations.versions.030_electrical_optional_room")
 
             def migrate(sync_session, direction: str) -> None:
@@ -134,6 +215,9 @@ async def test_actual_pump_spatial_ownership(
             expected = {row["table"]: ("YES", "NO") for row in before_rows}
             assert await nullability() == expected
             if audit == "migration_roundtrip":
+                assert len(architecture["floors"]) == 1
+                assert all(rows and all(row["room_id"] is not None for row in rows)
+                           for rows in inventory_before.values()), "Positive downgrade source is not wholly room-owned"
                 await session.run_sync(migrate, "downgrade")
                 assert await nullability() == {table: ("NO", "NO") for table in expected}
                 await session.run_sync(migrate, "upgrade")
@@ -153,10 +237,18 @@ async def test_actual_pump_spatial_ownership(
                     model.id == source_row["id"],
                 ))).mappings().one()))
             assert complete_after == complete_before, "Migration changed original engineering rows"
+            inventory_after = {}
+            for model in (ElectricalLoad, ElectricalCircuit, ElectricalDevicePlacement):
+                inventory_after[model.__tablename__] = [dict(row) for row in (await session.execute(
+                    select(model.__table__).where(model.project_id == uuid.UUID(project["id"])).order_by(model.id)
+                )).mappings()]
+            assert inventory_after == inventory_before, "Migration changed full electrical source inventory/fields"
             (tmp_path / "migration-proof.json").write_text(json.dumps({
                 "scope": "ACTUAL_MIGRATION_FUNCTIONS_ROLLBACK_TRANSACTION_NOT_REMOTE_DEPLOY",
                 "audit": audit, "before": complete_before, "after": complete_after,
                 "nullability": await nullability(),
+                "all_source_fields_retained": True,
+                "source_table_counts": {key: len(rows) for key, rows in inventory_after.items()},
             }, indent=2, default=str), encoding="utf-8")
         elif audit == "frozen_spatial_basis":
             spatial = run["input_snapshot"]["mep_design_basis"].get("electrical_spatial_source")

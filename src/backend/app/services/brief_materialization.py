@@ -99,7 +99,8 @@ from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_l
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
 from app.services.calculators.roof_geometry import (
     EDGE_TRIM_DEFAULT_DROP_MM, EDGE_TRIM_PROFILE_ID, RoofGeometryInputError,
-    build_roof_edge_trim, solve_rectangular_roof,
+    DECLARED_GABLE_SOLVER_ID, DECLARED_MONO_SOLVER_ID,
+    build_roof_edge_trim, solve_declared_gable_roof, solve_declared_mono_roof, solve_rectangular_roof,
 )
 
 
@@ -825,12 +826,46 @@ async def _ensure_section_lines(
         )
 
 
+async def _read_roof_eave_wall_source(
+    db: AsyncSession, project_spec: ProjectSpec, floor: Floor,
+) -> tuple[float, dict[str, Any]] | None:
+    if floor.source_spec_id != project_spec.id or floor.level_z_m is None or not floor.level_z_m.is_finite():
+        return None
+    walls = list((await db.scalars(select(WallSegment).where(
+        WallSegment.project_id == floor.project_id,
+        WallSegment.floor_id == floor.id,
+        WallSegment.is_exterior.is_(True),
+        WallSegment.design_run_id.is_(None),
+    ))).all())
+    if not walls or any(wall.source_spec_id != project_spec.id
+                       or not wall.height_m.is_finite() or wall.height_m <= 0 for wall in walls):
+        return None
+    heights = {wall.height_m for wall in walls}
+    if len(heights) != 1:
+        return None
+    height, = heights
+    return float((floor.level_z_m+height)*1000), {
+        "status": "derived_preliminary",
+        "formula_id": _ROOF_EAVE_WALL_DATUM,
+        "floor_id": str(floor.id),
+        "wall_ids": sorted(str(wall.id) for wall in walls),
+        "floor_level_m": float(floor.level_z_m),
+        "wall_height_m": float(height),
+        "scope": "architectural_datum_not_structural_bearing",
+    }
+
+
+_ROOF_EAVE_WALL_DATUM = "ROOF-EAVE-SOURCE-EXTERIOR-WALL-TOP/1"
+
+
 async def _ensure_roof_plane(
     db: AsyncSession,
     project: Project,
     project_spec: ProjectSpec,
     floor_count: int,
     source_mapping_run_id: uuid.UUID | None,
+    *,
+    top_floor: Floor | None = None,
 ) -> None:
     existing_plane = await db.execute(
         select(RoofPlane).where(
@@ -844,6 +879,15 @@ async def _ensure_roof_plane(
         and roof_plane.design_run_id is None
     ):
         return
+    if roof_plane is not None and any(key in (roof_plane.properties or {}) for key in (
+        "structure_layout", "structure_bearings", "drainage_layout", "drainage_hydraulics",
+        "member_calculations", "member_calculation_report",
+        "frame_analysis", "frame_analysis_report",
+    )):
+        # Geometry-bound declarations cannot be rebased by the draft solver.
+        if roof_plane.source_spec_id != project_spec.id:
+            raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: rebind declared roof sources to the revised spec")
+        return
     existing_vertex_rows: list[RoofPlaneBoundaryVertex] = []
     if roof_plane is not None:
         existing_vertices = await db.execute(
@@ -855,7 +899,7 @@ async def _ensure_roof_plane(
     # Protect the aggregate before rebasing either its plane or boundary.
     if existing_vertex_rows:
         by_order = {vertex.vertex_order: vertex for vertex in existing_vertex_rows}
-        if len(existing_vertex_rows) != 4 or set(by_order) != {1, 2, 3, 4} or any(
+        if set(by_order) != set(range(1,len(existing_vertex_rows)+1)) or any(
             vertex.source != "ai" or vertex.status != "preliminary"
             for vertex in existing_vertex_rows
         ):
@@ -904,6 +948,24 @@ async def _ensure_roof_plane(
         overhang_mm = float(overhang) * 1000.0
     except (ValueError, TypeError) as exc:
         raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: invalid roof elevation or overhang") from exc
+    datum_gaps: list[str] = []
+    owner_id: uuid.UUID | None = None
+    existing_formula = ((roof_plane.properties or {}).get("input_provenance", {}).get(
+        "eave_elevation_mm", {}).get("formula_id") if roof_plane is not None else None)
+    if top_floor is not None and top_floor.project_id == project.id and top_floor.floor_number == floor_count:
+        if (roof_plane is not None and existing_formula != _ROOF_EAVE_WALL_DATUM
+                and roof_plane.floor_id not in (None, top_floor.id)):
+            return
+        wall_source = await _read_roof_eave_wall_source(db, project_spec, top_floor)
+        if wall_source is not None:
+            eave_mm, provenance["eave_elevation_mm"] = wall_source
+            owner_id = top_floor.id
+    if owner_id is None:
+        datum_gaps.append("ROOF_EAVE_HOST_DATUM_NEEDS_ENGINEER_INPUT")
+        if (roof_plane is not None and top_floor is not None and roof_plane.floor_id is not None
+                and existing_formula != _ROOF_EAVE_WALL_DATUM):
+            return
+
     footprint_gaps: list[str] = []
     if footprint is None:
         extent = await _project_wall_extent(db, project.id, project_spec.id)
@@ -914,7 +976,13 @@ async def _ensure_roof_plane(
         footprint_gaps = ["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"]
         provenance["footprint_mm"] = {"status": "derived_preliminary", "basis": extent_source,
                                      "source_spec_id": str(project_spec.id)}
-    solved = solve_rectangular_roof(
+    solver = solve_rectangular_roof
+    if provenance["footprint_mm"]["status"] == "explicit_design_input":
+        if roof_type in {"mono_pitch","mono_pitch_roof"}:
+            solver = solve_declared_mono_roof
+        elif roof_type in {"gable","gable_roof"}:
+            solver = solve_declared_gable_roof
+    solved = solver(
         footprint_mm=footprint, roof_type=roof_type, slope_deg=slope,
         eave_elevation_mm=eave_mm, overhang_mm=overhang_mm, slope_direction_deg=direction,
     )
@@ -945,10 +1013,13 @@ async def _ensure_roof_plane(
     properties.update({
         "solved_geometry": solved,
         "edge_trim": edge_trim,
-        "source_rule": "brief_materialization.rectangular_roof/1",
+        "source_rule": {
+            DECLARED_GABLE_SOLVER_ID: "brief_materialization.declared_gable_roof/1",
+            DECLARED_MONO_SOLVER_ID: "brief_materialization.declared_mono_roof/1",
+        }.get(solved["solver_id"],"brief_materialization.rectangular_roof/1"),
         "source_ref": {"spec_id": str(project_spec.id), "mapping_run_id": str(source_mapping_run_id) if source_mapping_run_id else None},
         "input_provenance": provenance,
-        "gaps": sorted(set(solved["gaps"] + footprint_gaps + edge_trim["gaps"])),
+        "gaps": sorted(set(solved["gaps"] + footprint_gaps + datum_gaps + edge_trim["gaps"])),
         "storage_rounding": {"slope_deg": 2, "roof_level_m": 3, "boundary_m": 4},
     })
     if roof_plane is None:
@@ -964,11 +1035,13 @@ async def _ensure_roof_plane(
     roof_plane.ridge_elevation_m = ridge_summary
     roof_plane.overhang_m = overhang_summary
     roof_plane.material = material
+    if top_floor is not None:
+        roof_plane.floor_id = owner_id
     roof_plane.properties = properties
     roof_plane.source_spec_id = project_spec.id
     await db.flush()
     for order, point in enumerate(boundary_summary, 1):
-        if existing_vertex_rows:
+        if existing_vertex_rows and order in by_order:
             vertex = by_order[order]
         else:
             vertex = RoofPlaneBoundaryVertex(
@@ -977,6 +1050,9 @@ async def _ensure_roof_plane(
             )
             db.add(vertex)
         vertex.x_m, vertex.y_m, vertex.z_m = point
+    for vertex in existing_vertex_rows:
+        if vertex.vertex_order > len(boundary_summary):
+            await db.delete(vertex)
 
 
 async def _ensure_foundation_sources(
@@ -1049,7 +1125,10 @@ async def _ensure_foundation_sources(
         grid_by_key[key] = grid
 
     existing_column_result = await db.execute(
-        select(StructuralColumn).where(StructuralColumn.project_id == project.id)
+        select(StructuralColumn).where(
+            StructuralColumn.project_id == project.id,
+            StructuralColumn.floor_id == first_floor.id,
+        )
     )
     columns = list(existing_column_result.scalars().all())
     column_specs = [
@@ -1069,7 +1148,6 @@ async def _ensure_foundation_sources(
             ):
                 grid_x = grid_by_key.get(grid_x_key)
                 grid_y = grid_by_key.get(grid_y_key)
-                existing_column.floor_id = first_floor.id
                 existing_column.grid_x_id = grid_x.id if grid_x is not None else None
                 existing_column.grid_y_id = grid_y.id if grid_y is not None else None
                 existing_column.x_m = Decimal(str(round(x_m, 4)))
@@ -1158,11 +1236,13 @@ async def _materialize_brief_geometry(
     project_spec: ProjectSpec,
     floor_count: int,
     source_mapping_run_id: uuid.UUID | None,
+    *,
+    top_floor: Floor,
 ) -> None:
     await _ensure_site_boundary(db, project, project_spec, source_mapping_run_id)
     await _ensure_section_lines(db, project, project_spec, source_mapping_run_id)
     await _ensure_roof_plane(
-        db, project, project_spec, floor_count, source_mapping_run_id
+        db, project, project_spec, floor_count, source_mapping_run_id, top_floor=top_floor,
     )
     await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id)
 
@@ -1443,6 +1523,7 @@ async def _refresh_preliminary_floor_openings(
     stair_sources: Sequence[StairShaft] = (),
     replay_room_ids: frozenset[uuid.UUID] = frozenset(),
     incoming_apertures: Sequence[ProtectedIncomingAperture] = (),
+    vehicle_front_y_m: float | None = None,
 ) -> None:
     """Rebuild AI-owned openings from the complete floor topology."""
     protected_statuses = {"confirmed", "verified"}
@@ -1618,7 +1699,8 @@ async def _refresh_preliminary_floor_openings(
             for wall_by_id in walls if wall_by_id.id == row.wall_segment_id]
         proposed = apply_opening_assembly_selections([
             opening for opening in derive_preliminary_openings(layouts, reserved_wall_spans=reserved_wall_spans,
-                retained_openings=retained, noneditable_room_ids=frozenset(protected_room_ids))
+                retained_openings=retained, noneditable_room_ids=frozenset(protected_room_ids),
+                vehicle_front_y_m=vehicle_front_y_m)
             if opening.room_id not in protected_room_ids
         ], selections)
     except ValueError as exc:
@@ -1681,6 +1763,20 @@ async def _refresh_preliminary_floor_openings(
         host_wall = walls_by_key.get((opening_spec.room_id, opening_spec.wall_order))
         if host_wall is None:
             continue
+        if opening_spec.opening_subtype == "vehicle_open_front":
+            owner = next(room for room in rooms if room.id == opening_spec.room_id)
+            field_path = f"program.rooms.{owner.room_code}.vehicle_access"
+            prior_disclosure = (await db.execute(select(Assumption).where(
+                Assumption.project_spec_id == project_spec.id, Assumption.field_path == field_path))).scalar_one_or_none()
+            disclosure = (f"Preliminary open vehicle bay on source wall {host_wall.id}: "
+                f"{opening_spec.width_m:g}m x {opening_spec.height_m:g}m, local frontage y={vehicle_front_y_m:g}m. "
+                "Available source span less existing edge allowance; no swing/frame invented. "
+                "Vehicle height/clear frame/driveway/swept path/structural approval require engineer input.")
+            if prior_disclosure is None:
+                db.add(Assumption(project_spec_id=project_spec.id, field_path=field_path,
+                    assumption_text=disclosure, confidence=Decimal("0.60"), source="design_rule", status="unknown"))
+            elif prior_disclosure.assumption_text != disclosure:
+                raise OpeningAssemblyInputError("NEEDS_ENGINEER_RECONFIRMATION: recorded vehicle aperture source differs")
         db.add(
             Opening(
                 wall_segment_id=host_wall.id,
@@ -1741,6 +1837,7 @@ async def materialize_brief_to_rooms(
     project: Project,
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None = None,
+    previous_hallway_spec: ProjectSpec | None = None,
 ) -> MaterializationSummary:
     """Materialise a ProjectSpec into Floor and Room rows.
 
@@ -1755,6 +1852,7 @@ async def materialize_brief_to_rooms(
         project: The Project ORM object.
         project_spec: The ProjectSpec ORM object with ``.spec_json``.
         source_mapping_run_id: Optional BriefMappingRun UUID for provenance.
+        previous_hallway_spec: Internal revision source for a carried hallway record.
 
     Returns:
         MaterializationSummary with counts.
@@ -1881,9 +1979,15 @@ async def materialize_brief_to_rooms(
         Assumption.project_spec_id == project_spec.id, Assumption.field_path == "program.hallway_design"))).scalar_one_or_none()
     if hallway_assumption is not None and site_bounds is None:
         raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: recorded hallway design requires its declared site")
+    hallway_replay_spec_id = None
+    if hallway_assumption is not None:
+        if previous_hallway_spec is None:
+            hallway_replay_spec_id = project_spec.id
+        elif select_layout_variant(previous_hallway_spec.spec_json, project.id) == layout_variant:
+            hallway_replay_spec_id = previous_hallway_spec.id
     protected_source = await load_protected_program_source(db, project_id=project.id,
         program=per_floor_rooms, world_origin_m=site_bounds.origin if site_bounds is not None else (0., 0.),
-        stairs=existing_stairs, replay_spec_id=project_spec.id if hallway_assumption is not None else None)
+        stairs=existing_stairs, replay_spec_id=hallway_replay_spec_id)
     protected_room_ids = protected_source.room_ids if protected_source is not None else frozenset()
     has_protected_source = protected_source is not None
     if protected_source is not None:
@@ -1909,6 +2013,7 @@ async def materialize_brief_to_rooms(
         previous_room_count = (await db.execute(select(func.count(Room.id)).where(
             Room.project_id == project.id))).scalar_one()
         expanding_program = sum(map(len, per_floor_rooms)) > previous_room_count > 0
+        initial_draft_program = previous_room_count == 0 and not has_protected_source
         source_profile_id = protected_source.profile_id if protected_source is not None else "residential_preliminary"
         if hallway_assumption is not None:
             if profile_assumption is None or not profile_assumption.assumption_text.startswith("Selected "):
@@ -1930,7 +2035,7 @@ async def materialize_brief_to_rooms(
             site_selection = select_site_room_program(per_floor_rooms, bounds=site_bounds.size,
                 reservations=local_by_floor, variant=layout_variant,
                 allow_compact=hallway_assumption is None and (not has_protected_source or profile_assumption is None),
-                allow_hallway_extension=profile_assumption is None and expanding_program,
+                allow_hallway_extension=profile_assumption is None and (initial_draft_program or expanding_program),
                 stair_plans=stair_plans, stair_world_origin_m=site_bounds.origin,
                 movable_stairs=movable_stairs, allow_stair_reversal=movable_stairs,
                 protected_layout=protected_source.constraints if protected_source is not None else None,
@@ -2293,13 +2398,15 @@ async def materialize_brief_to_rooms(
             floor=floor, layout_variant=layout_variant, assembly_resolution=assembly_resolution,
             stair_sources=persisted_stairs,
             replay_room_ids=protected_room_ids if hallway_assumption is not None else frozenset(),
-            incoming_apertures=protected_source.incoming_apertures if protected_source is not None else ())
+            incoming_apertures=protected_source.incoming_apertures if protected_source is not None else (),
+            vehicle_front_y_m=site_bounds.origin[1] if site_bounds is not None and floor.floor_number == 1 else None)
     await _materialize_brief_geometry(
         db,
         project,
         project_spec,
         floor_count,
         source_mapping_run_id,
+        top_floor=source_floors[floor_count],
     )
     if site_bounds is not None:
         await _assert_site_source_containment(db, project.id, site_bounds)

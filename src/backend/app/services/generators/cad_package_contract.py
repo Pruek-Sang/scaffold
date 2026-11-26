@@ -6,7 +6,9 @@ import math
 import textwrap
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping, Sequence
+from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
 
 from app.services.generators.cad_standards_registry import (
     StandardsAuthorityRef,
@@ -89,6 +91,9 @@ class CadCoordinateContract:
     building_rotation_deg: float
     source_status: str
     export_tolerance_mm: float = 1.0
+    local_front_vector: tuple[float, float] = (0., 1.)
+    frontage_edge: tuple[int, int] | None = None
+    orientation_basis: str = "legacy_positive_y"
 
 
 @dataclass(frozen=True)
@@ -636,14 +641,26 @@ def _architecture_contract(
                 source_path="drawing_set.composition.floors[*].openings",
             )
         )
-    roof_gap_codes = {
-        str(code)
-        for plane in _rows(roof.get("planes"))
-        for code in (
-            list(_mapping(plane.get("properties")).get("gaps") or ())
-            + list(_mapping(_mapping(plane.get("properties")).get("edge_trim")).get("gaps") or ())
-        )
-    }
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+    roof_gap_codes: set[str] = set()
+    for item in _rows(roof.get("planes")):
+        plane = dict(item)
+        props = _mapping(plane.get("properties"))
+        analysis = _mapping(props.get("frame_analysis"))
+        report = validate_roof_frame_analysis(plane, dict(composition)) if "joint_assessment" in analysis else None
+        roof_gap_codes.update(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
+        roof_gap_codes.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
+    if len(_rows(roof.get("planes"))) > 1:
+        # Multi-level sources retain every disclosure; enlarge their shared
+        # coordination sheets instead of shrinking text or dropping surfaces.
+        sheets = [replace(sheet, scale="1:100", viewport_policy=replace(
+            sheet.viewport_policy or CadViewportPolicy(), paper_format="A0",
+            preferred_scale=100, allowed_scales=(100,), allowed_twists_deg=(0,),
+            oversize_fallback="declared_multi_level_roof",
+            drawing_zone_width_mm=1169., drawing_zone_height_mm=754.))
+            if sheet.model_kind in {"roof_plan", "building_elevations", "building_section"} else sheet
+            for sheet in sheets]
     if roof_gap_codes:
         known_messages = {
             "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "Roof footprint is a preliminary envelope, not a verified roof boundary.",
@@ -686,6 +703,7 @@ def _architecture_contract(
                   if junction_codes and sheet.model_kind in {"building_elevations", "building_section"}
                   else sheet for sheet in sheets]
     if section_lines and openings:
+        from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
         from app.services.generators.base import DXFFloorInput
         from app.services.generators.architectural_plan_geometry import section_wall_projection
         from app.services.generators.opening_assembly_geometry import opening_section_detail, SECTION_ASSEMBLY_GAP
@@ -693,6 +711,7 @@ def _architecture_contract(
         affected_sheets = set()
         detail_gap_code = SECTION_ASSEMBLY_GAP
         try:
+            vehicle_openings = validate_vehicle_opening_sources(floor_rows)
             source_floors = [DXFFloorInput.from_dict(dict(row)) for row in floor_rows]
             for index, section in enumerate(section_lines, start=1):
                 start = (section["start_x_mm"], section["start_y_mm"])
@@ -701,7 +720,8 @@ def _architecture_contract(
                     hosts = {str(row["id"]): row for row in source_floor.wall_segments}
                     by_id = {str(row["id"]): row for row in source_floor.openings}
                     for opening in section_wall_projection(source_floor, start, end)[1]:
-                        if (opening.cut_bounds is not None and opening_section_detail(
+                        if (opening.cut_bounds is not None and opening.opening_id not in vehicle_openings
+                                and opening_section_detail(
                                 by_id[opening.opening_id], hosts[opening.wall_id], source_floor.level_z_mm,
                                 start, end) is None):
                             affected_sheets.add(f"A-50{index}")
@@ -936,8 +956,10 @@ def _electrical_contract(
             _, footer_height = annotation_legend_vertical_layout(1 + math.ceil(len(details)/3))
             sheets[sheets.index(rcp)] = replace(rcp, drawing_title=rcp.drawing_title+" - OVERVIEW",
                 rcp_annotation_mode="linked_overview", rcp_detail_sheet_ids=tuple(row.sheet_id for row in details),
-                viewport_policy=replace(rcp_policy, bottom_legend_reserved_height_mm=footer_height,
+                viewport_policy=_rcp_linked_overview_policy(replace(rcp_policy,
+                    bottom_legend_reserved_height_mm=footer_height,
                     bottom_annotation_band_height_mm=rcp_policy.bottom_annotation_band_height_mm+footer_height),
+                    len(floor_rooms), len(ceiling_devices)),
                 required_features=(*rcp.required_features, "full_name_legend", "enlarged_sheet_links"))
             overview_index = next(index for index, row in enumerate(sheets) if row.sheet_id == rcp.sheet_id)
             sheets[overview_index+1:overview_index+1] = details
@@ -949,12 +971,15 @@ def _electrical_contract(
                 floor_bounds, zone_policy, building_rotation_deg=building_rotation_deg)
             zones = _density_limited_power_zone_bounds(initial_zones, zone_policy,
                 [row for row in power_devices if row.get("floor_number") == floor], floor_rooms)
+            direction_landings = _power_direction_landing_bounds(composition, floor)
             for index, bounds in enumerate(zones, 1):
+                bounds, context_policy = _power_zone_stair_context(bounds, zone_policy,
+                    direction_landings, building_rotation_deg=building_rotation_deg)
                 sheet_id = f"E-2{floor:02d}-Z{index:02d}"
                 sheets.append(_sheet(
                     sheet_id, sheet_id, f"POWER PLAN - LEVEL {floor} - ZONE {index}", "power_plan",
                     ("rooms", "receptacles", "dedicated_loads", "circuit_ids", "source_crop"),
-                    floor=floor, scale="1:50", viewport_policy=zone_policy,
+                    floor=floor, scale="1:50", viewport_policy=context_policy,
                     viewport_crop_mode="source_plan_zone", viewport_crop_source_id=f"F{floor}-POWER-Z{index:02d}",
                     viewport_crop_bounds_mm=bounds,
                     power_annotation_mode="full_detail" if floor in (1, 2) else "full",
@@ -1268,6 +1293,28 @@ def _floor_device_coordination_bounds(
             max(x for x, _ in points), max(y for _, y in points))
 
 
+def _rcp_linked_overview_policy(
+    policy: CadViewportPolicy, room_count: int, device_count: int,
+) -> CadViewportPolicy:
+    from app.services.generators.cad_font_profile import cad_callout_vertical_metrics
+
+    room_bounds, _ = cad_callout_vertical_metrics(3.5, compact=False)
+    device_bounds, _ = cad_callout_vertical_metrics(3.0, compact=True)
+    # Reserve a balanced pair of side rails including actual descenders and
+    # the placer's2mm gaps. Final static/routing checks still enforce each side.
+    required = (math.ceil(room_count/2)*(room_bounds[1]-room_bounds[0]+2.)
+                + math.ceil(device_count/2)*(device_bounds[1]-device_bounds[0]+2.)-2.)
+    for paper_format in ("A3", "A2", "A1", "A0"):
+        width, height = cad_paper_size_mm({"paper_format": paper_format})
+        candidate = policy if paper_format == policy.paper_format else replace(
+            policy, paper_format=paper_format, oversize_fallback="rcp_linked_overview",
+            drawing_zone_width_mm=width-2*SHEET_MARGIN_MM,
+            drawing_zone_height_mm=height-2*SHEET_MARGIN_MM-policy.information_band_height_mm-policy.annotation_rail_gutter_mm)
+        if usable_cad_viewport_size_mm(candidate)[1]-2*candidate.annotation_rail_gutter_mm >= required:
+            return candidate
+    raise ValueError("RCP_OVERVIEW_LABEL_CAPACITY: labels exceed standard paper; additional source regions required")
+
+
 def _full_floor_rcp_detail_policy(
     composition: Mapping[str, Any], floor: int, devices: Sequence[Mapping[str, Any]],
     room_count: int, policy: CadViewportPolicy, rotation: float,
@@ -1410,6 +1457,64 @@ def _bounds_fit_viewport_at_scale(
         and model_height * CAD_VIEWPORT_FIT_PADDING <= paper_height * scale
         for model_width, model_height in orientations
     )
+
+
+def _power_direction_landing_bounds(composition: Mapping[str, Any], floor: int
+        ) -> tuple[tuple[float, float, float, float], ...]:
+    bounds = []
+    for stair in _rows(composition.get("stair_shafts")):
+        if floor not in (stair.get("bottom_floor_number"), stair.get("top_floor_number")):
+            continue
+        geometry = _mapping(_mapping(stair.get("properties")).get("stair_geometry"))
+        if not geometry:
+            continue
+        landings = _rows(geometry.get("landings"))
+        if len(landings) != 3:
+            raise ValueError("POWER_ZONE_STAIR_CONTEXT: incomplete source landings")
+        landing = landings[2 if floor == stair.get("top_floor_number") else 0]
+        vertices = landing.get("vertices_mm")
+        if (not isinstance(vertices, (list, tuple)) or len(vertices) != 4
+                or any(not isinstance(point, (list, tuple)) or len(point) != 3
+                       or any(type(value) not in (int, float) or not math.isfinite(value)
+                              for value in point) for point in vertices)):
+            raise ValueError("POWER_ZONE_STAIR_CONTEXT: invalid source landing vertices")
+        xs, ys = [point[0] for point in vertices], [point[1] for point in vertices]
+        bounds.append((min(xs), min(ys), max(xs), max(ys)))
+    return tuple(bounds)
+
+
+def _power_zone_stair_context(
+    bounds: tuple[float, float, float, float], policy: CadViewportPolicy,
+    landing_bounds: Sequence[tuple[float, float, float, float]], *, building_rotation_deg: float,
+) -> tuple[tuple[float, float, float, float], CadViewportPolicy]:
+    """Keep complete source direction landings, not arbitrary grid slivers."""
+    expanded = bounds
+    remaining = list(landing_bounds)
+    margin = .5*int(policy.preferred_scale or 50)
+    while remaining:
+        touching = [landing for landing in remaining if (
+            min(expanded[2], landing[2]) > max(expanded[0], landing[0])
+            and min(expanded[3], landing[3]) > max(expanded[1], landing[1]))]
+        if not touching:
+            break
+        for x0, y0, x1, y1 in touching:
+            expanded = (min(expanded[0], x0-margin), min(expanded[1], y0-margin),
+                        max(expanded[2], x1+margin), max(expanded[3], y1+margin))
+        remaining = [landing for landing in remaining if landing not in touching]
+    scale = int(policy.preferred_scale or 50)
+    if expanded == bounds or _bounds_fit_viewport_at_scale(expanded, policy, scale,
+            building_rotation_deg=building_rotation_deg):
+        return expanded, policy
+    formats = ("A3", "A2", "A1", "A0")
+    for paper_format in formats[formats.index(policy.paper_format)+1:]:
+        width, height = cad_paper_size_mm({"paper_format": paper_format})
+        candidate = replace(policy, paper_format=paper_format,
+            oversize_fallback="power_zone_stair_context",
+            drawing_zone_width_mm=width-2*SHEET_MARGIN_MM,
+            drawing_zone_height_mm=height-2*SHEET_MARGIN_MM-policy.information_band_height_mm-policy.annotation_rail_gutter_mm)
+        if _bounds_fit_viewport_at_scale(expanded, candidate, scale, building_rotation_deg=building_rotation_deg):
+            return expanded, candidate
+    raise ValueError("POWER_ZONE_STAIR_CONTEXT: complete direction landing exceeds standard paper")
 
 
 def _axis_plan_zone_windows(
@@ -2166,13 +2271,14 @@ def build_cad_package_contract(
     source_status = str(orientation_source_status or "derived_preliminary")
     if source_status not in ALLOWED_SOURCE_STATUSES:
         raise ValueError(f"Unsupported orientation source status: {source_status}")
+    frame = resolve_drawing_orientation(normalized_orientation, _mapping(composition.get("site_boundary")))
 
     files: list[CadDisciplineFileContract] = [
         _architecture_contract(composition, floors)
     ]
     not_generated: list[CadDisciplineOmission] = []
     electrical = _electrical_contract(
-        composition, floors, building_rotation_deg=_ORIENTATION_ROTATION[normalized_orientation],
+        composition, floors, building_rotation_deg=frame.building_rotation_deg,
     )
     if electrical is None:
         not_generated.append(
@@ -2187,7 +2293,7 @@ def build_cad_package_contract(
     sanitary = _sanitary_contract(
         composition,
         floors,
-        building_rotation_deg=_ORIENTATION_ROTATION[normalized_orientation],
+        building_rotation_deg=frame.building_rotation_deg,
     )
     if sanitary is None:
         not_generated.append(
@@ -2285,8 +2391,11 @@ def build_cad_package_contract(
             y_axis="NORTH",
             origin=(0.0, 0.0, 0.0),
             orientation=normalized_orientation,
-            building_rotation_deg=_ORIENTATION_ROTATION[normalized_orientation],
+            building_rotation_deg=frame.building_rotation_deg,
             source_status=source_status,
+            local_front_vector=frame.local_front_vector,
+            frontage_edge=frame.frontage_edge,
+            orientation_basis=frame.basis,
         ),
         files=tuple(files),
         not_generated=tuple(not_generated),
