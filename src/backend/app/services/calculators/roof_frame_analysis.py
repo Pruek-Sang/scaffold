@@ -350,6 +350,10 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
                                "iz_m4": iz, "j_m4": torsion, "basis_ref": section["basis_ref"]}
     constrained = set()
     bearing_nodes: dict[str, dict[str, str]] = {}
+    bearing_links: dict[str, dict[str, Any]] = {}
+    link_elements: dict[str, Any] = {}
+    link_components: set[str] = set()
+    link_contacts: set[tuple[float, ...]] = set()
     bearing_source = {row["id"]: row for row in props["structure_bearings"]["bearings"]}
     for bearing in bearings:
         source = bearing_source[bearing.id]
@@ -360,7 +364,7 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
         point = member.start_mm if station == 0 else member.end_mm
         name = nodes[point]
         support_fields = set(support_input[bearing.id])
-        if support_fields - {"vertical_contact_rating", "contact_envelope"} != {"bearing_id", "restraints"}:
+        if support_fields - {"vertical_contact_rating", "contact_envelope", "bearing_link"} != {"bearing_id", "restraints"}:
             fail("supports."+bearing.id, "unexpected or missing support fields")
         restraints = support_input[bearing.id].get("restraints")
         if (name in constrained or not isinstance(restraints, dict) or set(restraints) != set(DOFS)
@@ -368,7 +372,69 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
             fail("supports."+bearing.id, "unique node and six explicit boolean restraints required")
         constrained.add(name)
         bearing_nodes[bearing.id] = {"node_id": name, "column_id": bearing.column_id, "member_id": bearing.member_id}
-        model.def_support(name, **{"support_"+key: restraints[key] for key in DOFS})
+        support_name = name
+        if "bearing_link" in support_input[bearing.id]:
+            field = "supports."+bearing.id+".bearing_link"
+            declaration = support_input[bearing.id]["bearing_link"]
+            footprint = bearing.seat_footprint
+            if (raw["schema"] != CANONICAL_SCHEMA or not fitted_faces or footprint is None
+                    or footprint.get("method") != "fitted_assembly_plate_overlap"
+                    or "physical_member_self_weight" not in raw or "joint_self_weight" not in raw):
+                fail(field, "canonical fitted assembly seat, cut-body and component weight sources required")
+            if (not isinstance(declaration, dict) or set(declaration) != {
+                    "schema", "component_id", "basis_ref", "diameter_mm", "E_mpa", "nu", "density_kn_m3", "case",
+                } or declaration["schema"] != "scaffold.roof_vertical_bearing_link/1"):
+                fail(field, "explicit finite solid circular link declaration required")
+            identity = text(declaration["component_id"], field+".component_id")
+            if identity in link_components:
+                fail(field, "duplicate link component")
+            link_components.add(identity)
+            basis_ref = text(declaration["basis_ref"], field+".basis_ref")
+            case = text(declaration["case"], field+".case")
+            if (case not in cases or not isinstance(raw["physical_member_self_weight"], dict)
+                    or not isinstance(raw["joint_self_weight"], dict)
+                    or raw["physical_member_self_weight"].get("case") != case
+                    or raw["joint_self_weight"].get("case") != case):
+                fail(field, "same actual assembly self-weight case required")
+            diameter = number(declaration["diameter_mm"], field+".diameter_mm", positive=True)
+            elastic = number(declaration["E_mpa"], field+".E_mpa", positive=True)*1000
+            nu = number(declaration["nu"], field+".nu")
+            density = number(declaration["density_kn_m3"], field+".density_kn_m3", positive=True)
+            if not -1. < nu < .5:
+                fail(field, "stable isotropic material required")
+            contact = tuple(float(v) for v in footprint["centroid_mm"])
+            if (contact[:2] != point[:2] or contact[2] >= point[2]
+                    or contact in nodes or contact in link_contacts
+                    or any(p[:2] == contact[:2] and contact[2] < p[2] < point[2] for p in nodes)):
+                fail(field, "distinct vertical link to actual plate centre required")
+            corners = np.asarray(source["assembly_seat"]["plate_bottom_corners_mm"])
+            if diameter > float(min(np.ptp(corners[:,0]), np.ptp(corners[:,1]))):
+                fail(field, "solid link diameter exceeds the declared seat plate")
+            length = (point[2]-contact[2])/1000.
+            radius = diameter/2000.
+            area = math.pi*radius**2
+            inertia = math.pi*radius**4/4.
+            weight = area*length*density
+            if not all(math.isfinite(v) and v > 0. for v in (area,inertia,2*inertia,elastic,weight)):
+                fail(field, "nonfinite section or weight")
+            link_contacts.add(contact)
+            support_name = f"BL{len(bearing_links):04d}"
+            element_name = f"LINK{len(bearing_links):04d}"
+            model.add_node(support_name, *(v/1000 for v in contact))
+            model.add_material(element_name, E=elastic, G=elastic/(2*(1+nu)), nu=nu, rho=density)
+            model.add_section(element_name, A=area, Iy=inertia, Iz=inertia, J=2*inertia)
+            model.add_member(element_name, name, support_name, element_name, element_name)
+            link_elements[bearing.id] = model.members[element_name]
+            bearing_nodes[bearing.id]["support_node_id"] = support_name
+            bearing_links[bearing.id] = {
+                "scope": "declared_vertical_finite_elastic_link_demand_only",
+                "component_id": identity, "basis_ref": basis_ref, "source_sha256": _digest(declaration),
+                "axis_point_mm": list(point), "contact_mm": list(contact), "length_mm": length*1000.,
+                "section": {"diameter_mm": diameter, "area_m2": area, "iy_m4": inertia, "iz_m4": inertia,
+                            "j_m4": 2*inertia},
+                "case": case, "weight_kn": weight, "restraints_at_contact": restraints,
+            }
+        model.def_support(support_name, **{"support_"+key: restraints[key] for key in DOFS})
     loads = raw["member_loads"]
     if not isinstance(loads, list) or not loads or len(loads) > 2048:
         fail("member_loads", "1 to 2048 explicit loads required")
@@ -451,6 +517,16 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
         if not np.all(np.isfinite(force_by_case[physical_case])):
             fail(weight_field, "nonfinite total member weight wrench")
         loaded_cases.add(physical_case)
+    for bearing_id, link in bearing_links.items():
+        element = link_elements[bearing_id]
+        case = link["case"]
+        rate = link["weight_kn"]/element.L()
+        model.add_member_dist_load(element.name, "FZ", -rate, -rate, case=case)
+        force = np.array([0., 0., -link["weight_kn"]])
+        centre = (np.asarray(link["axis_point_mm"])+np.asarray(link["contact_mm"]))/2000.
+        force_by_case[case][:3] += force
+        force_by_case[case][3:] += np.cross(centre,force)
+        loaded_cases.add(case)
     joint_weight_report: dict[str, Any] | None = None
     if "joint_self_weight" in raw:
         field = "joint_self_weight"
@@ -466,7 +542,7 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
             fail(field, "one weight inventory for every actual node required")
         points_by_node = {name: point for point, name in nodes.items()}
         weight_nodes: dict[str, Any] = {}
-        component_ids: set[str] = set()
+        component_ids: set[str] = set(link_components)
         for joint in joint_rows:
             if not isinstance(joint, dict) or set(joint) != {"node_id", "point_mm", "assembly_ref", "components"}:
                 fail(field, "complete joint identity and component inventory required")
@@ -542,12 +618,39 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
             "displacements": {case: [float(getattr(node, dof)[case]) for dof in DOFS] for case in sorted(combos)},
             "reactions": {case: [float(getattr(node, "Rxn"+dof)[case]) for dof in ("FX", "FY", "FZ", "MX", "MY", "MZ")]
                           for case in sorted(combos)}})
+    support_results = {}
+    for bearing_id, link in bearing_links.items():
+        name = bearing_nodes[bearing_id]["support_node_id"]
+        node = model.nodes[name]
+        support_results[name] = {"id": name, "point_mm": link["contact_mm"],
+            "displacements": {case: [float(getattr(node, dof)[case]) for dof in DOFS] for case in sorted(combos)},
+            "reactions": {case: [float(getattr(node, "Rxn"+dof)[case]) for dof in ("FX","FY","FZ","MX","MY","MZ")]
+                          for case in sorted(combos)}}
+        link["contact_node"] = support_results[name]
+        element = link_elements[bearing_id]
+        if len(element.sub_members) != 1:
+            fail("solver.bearing_link", "link intersects another analytical node")
+        part, = element.sub_members.values()
+        axis_actions = {}
+        for case in sorted(combos):
+            actions = -part.F(case).reshape(2,6)
+            axis_actions[case] = actions[0].tolist()
+            reaction = np.asarray(support_results[name]["reactions"][case])
+            factor = combos[case].get(link["case"],0.)
+            weight_force = np.array([0.,0.,-link["weight_kn"]*factor])
+            arm = (np.asarray(link["contact_mm"])-np.asarray(link["axis_point_mm"]))/1000.
+            expected = np.r_[reaction[:3]+weight_force,
+                             reaction[3:]+np.cross(arm,reaction[:3])+np.cross(arm/2,weight_force)]
+            if (not np.allclose(actions[1]+reaction,0.,rtol=0.,atol=1e-7)
+                    or not np.allclose(actions[0],expected,rtol=1e-8,atol=1e-7)):
+                fail("solver.bearing_link."+bearing_id, "link/contact force or moment equilibrium failed")
+        link["axis_actions"] = axis_actions
     for case, factors in sorted(combos.items()):
         factor_items = sorted(factors.items()) if raw["schema"] == CANONICAL_SCHEMA else factors.items()
         applied = sum((force_by_case[key]*factor for key, factor in factor_items), np.zeros(6))
         reaction = np.zeros(6)
         reaction_magnitude = np.zeros(6)
-        for node in node_results:
+        for node in (*node_results, *support_results.values()):
             vector = np.array(node["reactions"][case])
             arm_moment = np.cross(np.array(node["point_mm"])/1000, vector[:3])
             reaction += np.concatenate((vector[:3], vector[3:] + arm_moment))
@@ -703,7 +806,9 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
     results_by_node = {row["id"]: row for row in node_results}
     contact_demands: dict[str, dict[str, Any]] = {}
     for bearing in sorted(bearings, key=lambda row: row.id):
-        result = results_by_node[bearing_nodes[bearing.id]["node_id"]]
+        binding = bearing_nodes[bearing.id]
+        result = (support_results[binding["support_node_id"]] if bearing.id in bearing_links
+                  else results_by_node[binding["node_id"]])
         contact_point = (bearing.seat_footprint["centroid_mm"] if fitted_faces and bearing.seat_footprint
                          else bearing.contact_mm)
         offset_m = (np.array(result["point_mm"]) - np.array(contact_point)) / 1000
@@ -715,6 +820,8 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
         contact_demands[bearing.id] = {"contact_mm": list(contact_point), "combinations": combinations}
         if bearing.seat_footprint is not None:
             contact_demands[bearing.id]["seat_footprint"] = bearing.seat_footprint
+        if bearing.id in bearing_links:
+            contact_demands[bearing.id]["bearing_link_source_sha256"] = bearing_links[bearing.id]["source_sha256"]
         support = support_input[bearing.id]
         if "vertical_contact_rating" in support:
             rating = support["vertical_contact_rating"]
@@ -802,6 +909,7 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
                         "member_id": member_id, "toward_node": opposite.name,
                         "combinations": {case: vector[end_index].tolist() for case, vector in by_case.items()},
                     })
+        links_by_node = {bearing_nodes[key]["node_id"]: link for key,link in bearing_links.items()}
         for node in node_results:
             if fitted_faces:
                 from app.services.calculators.roof_fitted_joints import fitted_end
@@ -827,6 +935,10 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
                     residual += applied
                     magnitudes += np.abs(applied)
                     fitted_nodes[node["id"]].setdefault("applied_joint_weight_actions", {})[case] = applied.tolist()
+                if node["id"] in links_by_node:
+                    link_action = np.asarray(links_by_node[node["id"]]["axis_actions"][case])
+                    residual += link_action
+                    magnitudes += np.abs(link_action)
                 tolerance = 1e-8 + 1e-8 * magnitudes
                 if not np.all(np.isfinite(tolerance)) or not np.all(np.abs(residual) <= tolerance):
                     fail("solver.joint_equilibrium."+node["id"]+"."+case, "member end actions do not balance reactions")
@@ -955,6 +1067,10 @@ def validate_roof_frame_analysis(plane: dict[str, Any], composition: dict[str, A
         report["self_weight_application"] = ("cut_body_weight_and_declared_joint_component_weights"
             if joint_weight_report is not None else "cut_body_weight_on_analytical_axes")
         report["displacement_extrema_method"] = "piecewise_linear_load_field_stationary_points/1"
+    if bearing_links:
+        report["bearing_links"] = dict(sorted(bearing_links.items()))
+        report["support_idealisation"] = "declared_finite_vertical_links_to_actual_contact_nodes"
+        report["self_weight_application"] += "_and_declared_bearing_link_weights"
     if saved_schema in legacy_schemas:
         report["schema"] = saved_schema
     else:

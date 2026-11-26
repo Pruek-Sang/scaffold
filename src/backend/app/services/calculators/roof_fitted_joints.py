@@ -150,11 +150,15 @@ def assess_fitted_joints(frame: dict[str, Any], report: dict[str, Any],
         contact = report["bearing_contact_demands"][bearing_id]
         # All actions in a joint rating are applied TO the joint: the bearing
         # acts on the joint with the opposite wrench to that on the support.
+        link = report.get("bearing_links", {}).get(bearing_id)
         nodes[binding["node_id"]]["bearing"] = {
             "bearing_id": bearing_id, "column_id": binding["column_id"], "contact_mm": contact["contact_mm"],
             "seat_footprint": contact.get("seat_footprint"),
-            "actions": {case: [-v for v in (*row["force_kn"], *row["moment_knm"])]
-                        for case, row in contact["combinations"].items()},
+            "actions": (link["axis_actions"] if link is not None else
+                        {case: [-v for v in (*row["force_kn"], *row["moment_knm"])]
+                         for case, row in contact["combinations"].items()}),
+            **({"link_source_sha256": link["source_sha256"], "action_datum_mm": link["axis_point_mm"]}
+               if link is not None else {}),
         }
     basis = _digest({key: value for key, value in frame.items() if key != "joint_assessment"})
     for identity, node in nodes.items():
@@ -222,6 +226,8 @@ def assess_fitted_joints(frame: dict[str, Any], report: dict[str, Any],
             "nodes": nodes, "unrated_nodes": missing, "unrated_bearings": unrated, "joint_shortfalls": shortfalls,
             "unverified_seats": missing_seats, "bearing_shortfalls": bearing_shortfalls,
             "unrated_releases": unverified_releases, "member_check": member_check,
-            "preliminary_source_complete": bool(nodes and member_check
+            **({"unverified_bearing_links": sorted(report["bearing_links"])}
+               if report.get("bearing_links") else {}),
+            "preliminary_source_complete": bool(nodes and member_check and not report.get("bearing_links")
                 and member_check["status"] == "within_declared_member_bounds"
                 and not (missing or unrated or shortfalls or missing_seats or bearing_shortfalls or unverified_releases))}

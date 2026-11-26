@@ -302,7 +302,9 @@ def _make_auxiliary_input() -> GeneratorInput:
     return source
 
 
-def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None) -> GeneratorInput:
+def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None, *,
+                                  contact_link_trial: bool = False,
+                                  weld_source: dict[str, Any] | None = None) -> GeneratorInput:
     """Build the analytical two-storey fixture through the new-run framing proposal."""
     from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
 
@@ -421,6 +423,22 @@ def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None) 
         gravity["combinations"]["STR_GRAVITY"] = {
             "SELF_WEIGHT": 1.35, "COVERING_DEAD": 1.35, "EQUIPMENT": 1.35, "ROOF_LIVE": 1.5,
         }
+        if contact_link_trial:
+            gravity["restraint_basis_ref"] = "Trial pinned at the actual head contact datum; not qualified"
+            gravity["restraints"] = dict(DX=True, DY=True, DZ=True, RX=False, RY=False, RZ=False)
+            gravity["bearing_links_by_roof"] = {plane["id"]: {
+                identity: {"schema": "scaffold.roof_vertical_bearing_link/1", "component_id": identity+":TRIAL-STEM",
+                           "basis_ref": "Trial finite steel stem to actual contact; pin at head datum only, not qualified",
+                           "diameter_mm": 100., "E_mpa": 210000., "nu": .3, "density_kn_m3": 77., "case": "SELF_WEIGHT"}
+                for identity in assembly_trial["seats_by_column"]}}
+    elif contact_link_trial:
+        raise ValueError("contact link trial requires the actual assembly geometry")
+    if weld_source is not None:
+        from copy import deepcopy
+
+        assert contact_link_trial and assembly_trial is not None
+        assert weld_source["source_receiving_trial_sha256"] == assembly_trial["source_trial_sha256"]
+        profile["gravity_analysis"]["connection_end_details"] = deepcopy(weld_source["details"])
     frozen = propose_roof_framing(snapshot, profile)
     assert read_roof_framing_basis(frozen) is not None
     framed, = frozen["ancillary_geometry"]["roof_planes"]
@@ -1108,4 +1126,98 @@ def test_batch_b_recessed_assembly_seats_replay_actual_heads_without_approving_c
     zip_bytes = _generate_zip(data)
     result = verify_dxf_zip_quality(zip_bytes)
     assert result["local_verdict"] == "FAIL", "unrated assembly cannot clear the original engineering gap"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_contact_offset_link_reanalyses_the_actual_head():
+    from copy import deepcopy
+    import math
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+    path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_batch_b_recessed_seat_trial.json"
+    trial = json.loads(path.read_bytes())
+    data = _make_supported_batch_b_input(trial)
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    original = deepcopy(plane)
+    frame = plane["properties"]["frame_analysis"]
+    context = frame_context(composition)
+    previous = validate_roof_frame_analysis(plane, context)
+    assert previous is not None
+    for support in frame["supports"]:
+        support["bearing_link"] = {
+            "schema": "scaffold.roof_vertical_bearing_link/1",
+            "component_id": support["bearing_id"] + ":TRIAL-STEM",
+            "basis_ref": "Trial finite steel stem to actual contact; pin at head datum only, not qualified",
+            "diameter_mm": 100., "E_mpa": 210000., "nu": .3,
+            "density_kn_m3": 77., "case": "SELF_WEIGHT",
+        }
+        support["restraints"] = dict(DX=True, DY=True, DZ=True, RX=False, RY=False, RZ=False)
+    before = deepcopy(plane)
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and plane == before
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    assert not report["capacity_approval"]
+    assert len(report["bearing_links"]) == 4
+    assert len(report["nodes"]) == 42 and len(report["members"]) == 77
+    expected = math.pi * .05**2 * .1 * 77.
+    for bearing_id, link in report["bearing_links"].items():
+        assert link["weight_kn"] == pytest.approx(expected)
+        assert link["length_mm"] == pytest.approx(100.)
+        assert link["contact_mm"][2] == pytest.approx(5700.)
+        assert link["axis_point_mm"][2] == pytest.approx(5800.)
+        assert link["section"]["area_m2"] == pytest.approx(math.pi * .05**2)
+        assert link["section"]["iy_m4"] == pytest.approx(math.pi * .1**4 / 64.)
+        assert link["section"]["j_m4"] == pytest.approx(math.pi * .1**4 / 32.)
+        for case, action in report["bearing_contact_demands"][bearing_id]["combinations"].items():
+            assert action["moment_knm"] == pytest.approx([0., 0., 0.], abs=1e-7)
+            top = link["axis_actions"][case]
+            factor = frame["load_combinations"][case].get("SELF_WEIGHT", 0.)
+            assert top[:3] == pytest.approx([-action["force_kn"][0], -action["force_kn"][1],
+                                             -action["force_kn"][2]-factor*expected], abs=1e-7)
+            assert top[3:] == pytest.approx([-.1*action["force_kn"][1],
+                                              .1*action["force_kn"][0], 0.], abs=1e-7)
+    for case, balance in report["equilibrium"].items():
+        factor = frame["load_combinations"][case].get("SELF_WEIGHT", 0.)
+        assert balance["applied_force_kn"][2] == pytest.approx(
+            previous["equilibrium"][case]["applied_force_kn"][2]-4*expected*factor)
+        assert balance["residual_force_kn"] == pytest.approx([0.,0.,0.], abs=1e-7)
+        assert balance["residual_moment_knm"] == pytest.approx([0.,0.,0.], abs=1e-7)
+    plane["properties"]["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane, context) == report
+    plane["properties"].pop("frame_analysis_report")
+    frame["supports"][0]["bearing_link"]["diameter_mm"] = 151.
+    with pytest.raises(ValueError, match="bearing_link.*plate"):
+        validate_roof_frame_analysis(plane, context)
+    assert validate_roof_frame_analysis(original, context) == previous
+    # The same physical model must be obtainable through the real new-run
+    # proposal/replay, not just by modifying a calculation input in place.
+    import hashlib
+
+    weld_path = path.with_name("phase28i_batch_b_contact_link_weld_trial.json")
+    weld_source = json.loads(weld_path.read_bytes())
+    assert weld_source["assembly_trial_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    fresh = _make_supported_batch_b_input(trial, contact_link_trial=True, weld_source=weld_source)
+    fresh_composition = fresh.dxf_composition
+    assert fresh_composition is not None and fresh_composition.roof is not None
+    fresh_plane, = fresh_composition.roof.planes
+    fresh_report = validate_roof_frame_analysis(fresh_plane, frame_context(fresh_composition))
+    assert fresh_report is not None and not fresh_report["fitted_joints"]["preliminary_source_complete"]
+    for bearing_id, action in report["bearing_contact_demands"].items():
+        assert fresh_report["bearing_contact_demands"][bearing_id]["combinations"] == action["combinations"]
+    assert fresh_report["equilibrium"] == report["equilibrium"]
+    ends = [end["connection_end_check"]["fillet_weld_report"]
+            for rows in fresh_report["member_on_joint_global_actions"].values() for end in rows]
+    assert len(ends) == 154
+    assert all(check["passes"] for end in ends for check in end["combinations"].values())
+    assert max(end["combinations"]["STR_GRAVITY"]["utilization"] for end in ends) == pytest.approx(.987853440534)
+    assert all(row["status"] == "within_declared_envelope" for row in fresh_report["connection_end_coverage"])
+    assert len(fresh_report["fitted_joints"]["unverified_bearing_links"]) == 4
+    # A passing component weld screen must never qualify an unverified pin,
+    # anchor, receiving plate or whole assembly in the delivered CAD.
+    result = verify_dxf_zip_quality(_generate_zip(fresh))
+    assert result["local_verdict"] == "FAIL"
     assert "ROOF-PLAN" in _auxiliary_failure_summary(result)

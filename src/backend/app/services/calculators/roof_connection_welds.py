@@ -60,6 +60,8 @@ def connection_note_lines(report: dict[str, Any] | None) -> tuple[str, ...]:
     if plate_areas:
         seat_notes += (f"ASSEMBLY SEAT PLATES {len(plate_areas)} | MIN GROSS CONTACT {min(plate_areas):.6g} MM2"
                        " | GEOMETRY ONLY",)
+    if report.get("bearing_links"):
+        seat_notes += (f"BEARING LINKS {len(report['bearing_links'])} | CONTACT-DATUM DEMANDS ONLY | UNRATED",)
     ends = [end for rows in report.get("member_on_joint_global_actions", {}).values() for end in rows]
     joint_notes: tuple[str, ...] = ()
     assessment = report.get("fitted_joints")

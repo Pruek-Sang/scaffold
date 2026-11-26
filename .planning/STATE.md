@@ -1,5 +1,80 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Phase 28I execution checkpoint - 2026-11-27 (contact-datum bearing link trial)
+
+Release 1 OPEN, original two positive Batch B assertions unchanged and not
+closed. Same canonical worktree, parent 220401902936758c7b8bf374f200015cae8c29d2;
+PR #115. PLAN exact local SHA256 unchanged. No merge/deploy, no worktree.
+Hosted run 45878945232 shows backend lint SUCCESS, other backend/integration/
+document gates FAIL; canary 45878945190 SUCCESS. Do not conflate these with
+new local code.
+
+Implemented opt-in finite elastic vertical circular bearing links from
+actual roof-axis nodes to independently replayed assembly plate centres.
+New support nodes at contact datum, explicit dimensions, E/nu/density,
+restraints, self-weight, source identity, independent top/contact wrench
+balance and full frame/node balance. Preserve existing roof node inventory,
+legacy behavior, duplicate component guard, source freeze and all gates.
+New-run draft transports declared links by actual roof and column. CAD
+discloses unverified links. Fitted assembly cannot be promoted by these
+demand-only links; no qualified physical pin, anchorage or whole assembly
+resistance/stiffness supplied. Candidate search still refuses partial
+assembly weight objective.
+
+Trial: actual four 100 mm-long vertical stems, 100 mm diameter, E 210000 MPa,
+nu .3, density 77 kN/m3; all translational contact restraints, free rotations
+as an explicit unqualified hypothesis, not an as-built detail. Original
+retained recessed hub geometry and member cuts, 77 members, 42 joints,
+154 component weld groups. New actual calculation:
+- partial mass 31.68476565 kN including 0.24190263 kN trial stems.
+- 462 weld checks: peak G .698235, UP .131104, STR_GRAVITY .987853,
+  no component shortfall in those three cases, compared with STR 1.264145.
+- necessary stud tension lower bound under STR_GRAVITY zero on all heads;
+  UP maximum lower bound 2.756895 kN. Not resistance, shear, anchor group,
+  concrete, uplift or full site loading approval.
+- 0 member-body overlap pairs; no claim of full assembly clearance.
+- Added 154 actual trial weld source declarations checked against retained
+  receiving-face corners, throat toe and margin; source fixture binds hashes.
+  New regression verifies recomputed weld coverage yet requires CAD FAIL
+  while full pin/assembly evidence is absent.
+- scratch/phase28i-batch-b-contact-link-reanalysis-20261127.json and
+  scratch/phase28i_batch_b_contact_link_weld_source_20261127.py.
+  Prior trial geometry and source evidence preserved.
+
+Verified local receipts:
+- phase28i-bearing-link-red-20261127.xml: 1 FAIL (unsupported link contract).
+- phase28i-bearing-link-first-20261127.xml: 1 PASS (16.03s), analytical
+  equilibrium, actual 4 heads and invalid diameter; before draft transport.
+- phase28i-bearing-link-draft-20261127.xml: 1 PASS (19.98s), actual new-run
+  transport/replay; before final 154-source CAD test.
+- Pinned Ruff backend PASS; Python 3.12 Mypy 272 files PASS.
+- Final weld-source test and original-gates/A6 receipts both INTERNAL ERROR
+  because Desktop Commander disconnected and Pytest terminal flush raised
+  OSError 22; not counted as test PASS/FAIL. Rerun with file-backed stdout
+  on unchanged sources. Do not promote from numerical component results.
+- Full real pin/link/plate/seam/anchor/concrete/load and service/stability
+  applicability plus issued source rating still required. No original
+  positive gate changes, no source gap waiver. No new commit/hosted CI yet.
+
+Final file-backed stdout rerun, same unchanged source:
+scratch/phase28i-contact-link-final-redirected-20261127.xml and .log,
+3 PASS / 2 FAIL / 0 ERROR / 0 SKIP in 91.243s. New actual contact-datum
+link + all 154 frozen weld source declarations + CAD fail-closed regression
+PASS, both A6 variants PASS. Original two positive CAD gates FAIL at
+unchanged structural source gaps, no False Green. Source freeze respected.
+Candidate diagnostic checkpoint only; original closure awaits actual
+qualified pin/support assembly and full connection/member/load ratings.
+
+Current touched source SHA256:
+- src/backend/app/services/calculators/roof_frame_analysis.py: 1cc8896542f533072db4a7255152f5f13eb9cbcdcf0561dcab780a6681ab4442
+- src/backend/app/services/calculators/roof_fitted_joints.py: 193deaa44e120a2f5f3b74d59f2ad4461540909e7d1967791ef1825172975b77
+- src/backend/app/services/calculators/roof_framing_draft.py: 84dbcf32e3efa3e247318e5b06179a099a535bd65c7bc520f959fab682052176
+- src/backend/app/services/calculators/roof_framing_search.py: 0e46f1adb7f24bfdbfb10701fa60eb781ab9fb64a2c0dcb880f95af398002a32
+- src/backend/app/services/calculators/roof_connection_welds.py: bb367e0b949a5e5113b61eb42e82503399df527728b7858cc5ac05ca2877bb8a
+- src/backend/tests/generators/test_batch_b_source_dims.py: 018741cce60dfe444b6bea494fd08e89fe751170b686cd73d1b8117b0930e26d
+- src/backend/tests/fixtures/phase28i_batch_b_contact_link_weld_trial.json: cabcd151350e358a9023dc938bcf95f45d915d634759caf95ca73bb5b2413db0
+
+
 ## Phase 28I execution checkpoint - 2026-11-27 (recessed assembly seats)
 
 Release 1 OPEN; original Batch B paired/unpaired NOT closed. Existing
@@ -77,6 +152,12 @@ two inadequate fixed head candidates, include whole plate/seam/anchor and
 concrete interaction, physical mass and restraint/stiffness, reanalyse,
 then frozen CAD/A6/A7 and unchanged original paired/unpaired acceptance.
 Keep other CI failures separate by root; never merge on RED. No item 3.
+
+
+Post-push checkpoint (local): 220401902936758c7b8bf374f200015cae8c29d2 pushed to PR #115.
+CI Required 45878945232: pending .
+GitHub-hosted Canary 45878945190: in_progress .
+No merge/deploy.
 
 Current touched source SHA256:
 - src/backend/app/services/calculators/roof_connection_welds.py: 220c516ee01d9e5f69e153a3f0147bd4629a4fa5dd5e9d2dd540306be84267cb

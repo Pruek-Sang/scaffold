@@ -108,7 +108,7 @@ def _validate_gravity_profile(value: Any) -> None:
                 "axial_compression_rating", "section_bending_rating", "rhs_shear_basis", "connection_end_details",
                 "rhs_member_stability_basis", "combination_ordering", "bending_end_releases_by_roof", "section_fit_by_roof",
                 "joint_assessments_by_roof", "joint_rating_catalog", "joint_self_weight_by_roof",
-                "physical_member_self_weight_by_roof", "assembly_seats_by_roof"}
+                "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof"}
     if not isinstance(value, dict) or set(value) - optional != fields:
         _fail("gravity_analysis", "explicit material, pressure, restraint and combination source required")
     if "joint_rating_catalog" in value:
@@ -493,7 +493,7 @@ def propose_roof_framing(snapshot: dict[str, Any], declaration: Any) -> dict[str
                 or any(not isinstance(rows, list) or not rows for rows in releases.values())):
             _fail("gravity_analysis.bending_end_releases_by_roof", "release lists must reference actual roof IDs")
     for field in ("section_fit_by_roof", "joint_assessments_by_roof", "joint_self_weight_by_roof",
-                  "physical_member_self_weight_by_roof", "assembly_seats_by_roof"):
+                  "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof"):
         if field not in gravity:
             continue
         by_roof = gravity[field]
@@ -663,6 +663,17 @@ def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributar
             append_load(row["member_id"], case, width_m * pressure)
 
     supports = [{"bearing_id": row["id"], "restraints": gravity["restraints"]} for row in bearings["bearings"]]
+    links = gravity.get("bearing_links_by_roof", {}).get(roof["id"])
+    if links is not None:
+        from app.services.generators.roof_bearing_model import ASSEMBLY_SEAT_SCHEMA
+
+        if (bearings["schema"] != ASSEMBLY_SEAT_SCHEMA or physical_weight is None or joint_weight is None
+                or not isinstance(links,dict) or set(links) != {row["column_id"] for row in bearings["bearings"]}
+                or any(not isinstance(link,dict) for link in links.values())):
+            _fail("gravity_analysis.bearing_links_by_roof",
+                  "explicit link for every actual fitted plate and assembly weight source required")
+        for support, bearing in zip(supports, bearings["bearings"], strict=True):
+            support["bearing_link"] = deepcopy(links[bearing["column_id"]])
     if "vertical_contact_ratings_by_column" in gravity:
         ratings = gravity["vertical_contact_ratings_by_column"]
         if not isinstance(ratings, dict) or set(ratings) != {row["column_id"] for row in bearings["bearings"]}:

@@ -60,6 +60,8 @@ def validate_search_declaration(raw: Any) -> dict[str, Any]:
             _fail("candidate_search", "physical member self-weight requires a fitted assembly weight objective")
         if "assembly_seats_by_roof" in gravity:
             _fail("candidate_search", "fitted assembly seats require a fitted assembly weight objective")
+        if "bearing_links_by_roof" in gravity:
+            _fail("candidate_search", "physical bearing links require a fitted assembly weight objective")
         requested = set(raw["strength_combinations"]) | set(raw["serviceability_combinations"])
         if requested != gravity["combinations"].keys():
             _fail("candidate_search", "every candidate combination must be classified as strength or serviceability")
