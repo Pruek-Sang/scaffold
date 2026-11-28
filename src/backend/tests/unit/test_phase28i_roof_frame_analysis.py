@@ -1296,3 +1296,315 @@ def test_physical_member_weight_uses_cut_interval_and_exact_piecewise_displaceme
         "case": "SELF_WEIGHT", "direction": "FZ", "w1_kn_m": -.1, "w2_kn_m": -.1})
     with pytest.raises(ValueError, match="physical_member_self_weight.*explicit member load"):
         analyze(plane, composition)
+
+
+def test_bearing_link_rating_requires_issued_application_and_signed_combined_limits(tmp_path, monkeypatch):
+    # Isolated assessment calibration, not a Batch B design/rating. The
+    # synthetic wrenches represent a 1 kN link supporting a 2 kN roof action.
+    from app.services.calculators import roof_fitted_joints as joints
+    from app.services.calculators.roof_connection_welds import connection_note_lines
+
+    monkeypatch.setattr(joints, "RATING_SCHEDULES", tmp_path)
+    frame = {"roof_plane_id": "CALIBRATION", "load_combinations": {"G": {"D": 1.}}}
+    node = {"point_mm": [0., 0., 100.], "ends": [
+        {"member_id": "M1", "end": "start", "actions": {"G": [0., 0., -2., 0., 0., 0.]}}]}
+    link = {
+        "scope": "declared_vertical_finite_elastic_link_demand_only",
+        "component_id": "CAL-LINK", "basis_ref": "Analytical assessment calibration",
+        "source_sha256": "a"*64, "axis_point_mm": [0., 0., 100.],
+        "contact_mm": [0., 0., 0.], "length_mm": 100.,
+        "section": {"diameter_mm": 100.}, "case": "D", "weight_kn": 1.,
+        "restraints_at_contact": dict(DX=True, DY=True, DZ=True, RX=False, RY=False, RZ=False),
+        "axis_actions": {"G": [0., 0., 2., 0., 0., 0.]},
+        "contact_node": {"displacements": {"G": [0., 0., 0., -.002, 0., 0.]}},
+    }
+    member_result = {
+        "linear_section_interaction": {"utilization_upper_bound": .1, "within_table": True},
+        "rhs_member_stability_check": {"equation_6_61_upper_bound": .1, "equation_6_62_upper_bound": .1,
+                                       "within_table_and_factor_bounds": True},
+        "rhs_shear_torsion_screen": {"sum_of_absolute_ratios": .1},
+        **{f"local_{axis}_range_m": [0., 0.] for axis in ("dx", "dy", "dz")},
+    }
+    report = {
+        "bearing_nodes": {"B1": {"node_id": "N1", "column_id": "C1", "member_id": "M1"}},
+        "bearing_links": {"B1": link},
+        "bearing_contact_demands": {"B1": {
+            "contact_mm": [0., 0., 0.],
+            "combinations": {"G": {"force_kn": [0., 0., -3.], "moment_knm": [0., 0., 0.]}},
+            "seat_footprint": {"method": "fitted_assembly_plate_overlap", "gross_overlap_mm2": 22500.},
+            "vertical_check": {"combinations": {"G": {"passes": True}}},
+            "contact_envelope_check": {"combinations": {"G": {"passes": True}}},
+        }},
+        "members": [{"member_id": "M1", "span_m": 2., "combinations": {"G": member_result}}],
+    }
+
+    def check():
+        return joints.assess_fitted_joints(frame, deepcopy(report), {"N1": deepcopy(node)})
+
+    baseline = check()
+    assert baseline["unverified_bearing_links"] == ["B1"]
+    assert not baseline["preliminary_source_complete"]
+    document = b"Isolated analytical method calibration; not an issued project design"
+    document_digest = hashlib.sha256(document).hexdigest()
+    doc_path = tmp_path / "documents" / document_digest
+    doc_path.parent.mkdir()
+    doc_path.write_bytes(document)
+    axes = ("fx_kn", "fy_kn", "fz_kn", "mx_knm", "my_knm", "mz_knm")
+    def signed(keys, magnitude):
+        return {sign: dict.fromkeys(keys, magnitude) for sign in ("positive", "negative")}
+
+    refs = {"detail_ref": "Analytical method control", "rating_ref": "Test L1 envelope", "revision": "1",
+            "source_document_sha256": document_digest, "assembly_materials_ref": "Analytical calibration",
+            "restraint_and_offset_model_ref": "Analytical contact datum"}
+    schedule = {
+        "schema": "scaffold.roof_simultaneous_joint_envelopes/1",
+        "frame_basis_sha256": baseline["frame_basis_sha256"], "load_basis_ref": "Analytical D",
+        "strength_combinations": ["G"], "serviceability_combinations": ["G"],
+        "serviceability": {"basis_ref": "Calibration only", "span_ratio": 100., "maximum_displacement_mm": 10.},
+        "nodes": {"N1": {**refs, "application_sha256": baseline["nodes"]["N1"]["application_sha256"],
+                        "interfaces": {"M1:start": signed(axes, 10.), "bearing:B1": signed(axes, 10.)}}},
+    }
+
+    def install(record):
+        payload = json.dumps(record, sort_keys=True).encode()
+        checksum = hashlib.sha256(payload).hexdigest()
+        (tmp_path / (checksum+".json")).write_bytes(payload)
+        frame["joint_assessment"] = checksum
+
+    install(schedule)
+    legacy = check()
+    assert not legacy["preliminary_source_complete"]
+    assert legacy["unverified_bearing_links"] == ["B1"]
+    schedule["schema"] = "scaffold.roof_simultaneous_joint_envelopes/2"
+    schedule["bearing_links"] = {}
+    install(schedule)
+    assert not check()["preliminary_source_complete"]
+    entry = {
+        **refs, "schema": "scaffold.roof_bearing_link_envelope/1",
+        "application_sha256": joints.bearing_link_application_sha256(baseline["frame_basis_sha256"], "B1", link),
+        "interfaces": {"axis_on_roof": signed(axes, 10.), "contact_on_support": signed(axes, 10.)},
+        "contact_rotations": signed(("rx_rad", "ry_rad", "rz_rad"), .01),
+    }
+    schedule["bearing_links"]["B1"] = entry
+    install(schedule)
+    complete = check()
+    assert complete["preliminary_source_complete"]
+    assert complete["unverified_bearing_links"] == []
+    assert complete["bearing_link_shortfalls"] == []
+    assert complete["bearing_link_checks"]["B1"]["utilization_by_combination"] == pytest.approx({"G": .7})
+    assert any("WITHIN DECLARED LINK LIMITS" in note for note in
+               connection_note_lines({**report, "fitted_joints": complete}))
+    entry["contact_rotations"]["negative"]["rx_rad"] = .001
+    install(schedule)
+    rejected = check()
+    assert rejected["bearing_link_shortfalls"] == ["B1"]
+    assert not rejected["preliminary_source_complete"]
+    assert any("SHORTFALL" in note for note in connection_note_lines({**report, "fitted_joints": rejected}))
+    entry["contact_rotations"]["negative"]["rx_rad"] = 0.
+    install(schedule)
+    assert check()["bearing_link_checks"]["B1"]["utilization_by_combination"] == {"G": None}
+    entry["contact_rotations"]["negative"]["rx_rad"] = .01
+    entry["application_sha256"] = "b"*64
+    install(schedule)
+    with pytest.raises(ValueError, match="bearing link.*application"):
+        check()
+    entry["application_sha256"] = joints.bearing_link_application_sha256(baseline["frame_basis_sha256"], "B1", link)
+    entry["interfaces"].pop("contact_on_support")
+    install(schedule)
+    with pytest.raises(ValueError, match="both bearing link interfaces"):
+        check()
+    entry["interfaces"]["contact_on_support"] = signed(axes, 10.)
+    schedule["bearing_links"]["UNKNOWN"] = deepcopy(entry)
+    install(schedule)
+    with pytest.raises(ValueError, match="actual bearing links"):
+        check()
+    schedule["bearing_links"].pop("UNKNOWN")
+    install(schedule)
+    doc_path.write_bytes(b"corrupted")
+    with pytest.raises(ValueError, match="engineering document"):
+        check()
+
+
+def test_mobile_bearing_link_requires_simultaneous_signed_translation_envelope(tmp_path, monkeypatch):
+    # Method calibration only: no project-specific hardware or capacity rating.
+    from app.services.calculators import roof_fitted_joints as joints
+
+    monkeypatch.setattr(joints, "RATING_SCHEDULES", tmp_path)
+    payload = b"Independent method control, not a project assembly rating"
+    digest = hashlib.sha256(payload).hexdigest()
+    document = tmp_path / "documents" / digest
+    document.parent.mkdir()
+    document.write_bytes(payload)
+    application = "a" * 64
+    actions = ("fx_kn", "fy_kn", "fz_kn", "mx_knm", "my_knm", "mz_knm")
+    def signed(keys, value):
+        return {sign: dict.fromkeys(keys, value) for sign in ("positive", "negative")}
+
+    link = {
+        "restraints_at_contact": dict(DX=False, DY=True, DZ=True, RX=False, RY=False, RZ=False),
+        "axis_actions": {"UP": [0., 0., -2., 0., 0., 0.]},
+        "contact_node": {"displacements": {"UP": [-.002, 0., 0., .001, 0., 0.]}},
+    }
+    contact = {"combinations": {"UP": {"force_kn": [0., 0., 2.], "moment_knm": [0., 0., 0.]}}}
+    rating = {
+        "schema": "scaffold.roof_bearing_link_envelope/1", "application_sha256": application,
+        "detail_ref": "Method", "rating_ref": "Method", "revision": "1",
+        "source_document_sha256": digest, "assembly_materials_ref": "Method",
+        "restraint_and_offset_model_ref": "Method",
+        "interfaces": {"axis_on_roof": signed(actions, 20.), "contact_on_support": signed(actions, 20.)},
+        "contact_rotations": signed(("rx_rad", "ry_rad", "rz_rad"), .01),
+    }
+    def check():
+        return joints._bearing_link_utilizations(application, link, contact, rating, {"UP"}, set())
+
+    with pytest.raises(ValueError, match="translation"):
+        check()
+    # A free translational DOF requires rated movement even with zero demand.
+    link["contact_node"]["displacements"]["UP"][0] = 0.
+    with pytest.raises(ValueError, match="translation"):
+        check()
+    link["contact_node"]["displacements"]["UP"][0] = -.002
+    rating["schema"] = "scaffold.roof_bearing_link_envelope/2"
+    rating["contact_translations"] = signed(("dx_m", "dy_m", "dz_m"), .01)
+    assert check() == pytest.approx({"UP": .5})
+    rating["contact_translations"]["negative"]["dx_m"] = .002
+    assert check() == pytest.approx({"UP": 1.3})
+    rating["contact_translations"]["negative"]["dx_m"] = 0.
+    assert check() == {"UP": None}
+    link["contact_node"]["displacements"]["UP"][0] = .002
+    assert check() == pytest.approx({"UP": .5})
+    rating["contact_translations"]["positive"]["dx_m"] = -1.
+    with pytest.raises(ValueError, match="negative bearing link limit"):
+        check()
+    rating["contact_translations"]["positive"]["dx_m"] = .01
+    rating["contact_translations"]["positive"].pop("dy_m")
+    with pytest.raises(ValueError, match="all bearing link"):
+        check()
+
+
+def test_opt_in_cut_body_chord_deflection_is_not_absolute_displacement():
+    plane, composition = source()
+    props = plane["properties"]
+    frame = props["frame_analysis"]
+    frame["schema"] = "scaffold.roof_frame_analysis/2"
+    frame["section_fit"] = {
+        "schema": "scaffold.roof_member_section_fit/2", "basis_ref": "Independent cut-body analytic beam",
+        "cuts": {"M1": {"start_mm": 100., "end_mm": 500.}},
+    }
+    frame["load_cases"].append("SELF_WEIGHT")
+    frame["load_combinations"]["physical"] = {"SELF_WEIGHT": 1.}
+    frame["physical_member_self_weight"] = {
+        "schema": "scaffold.roof_physical_member_self_weight/1", "case": "SELF_WEIGHT",
+    }
+    baseline = analyze(plane, composition)
+    assert "relative_deflection_diagnostics" not in baseline
+    props["frame_analysis_report"] = deepcopy(baseline)
+    assert analyze(plane, composition) == baseline
+    del props["frame_analysis_report"]
+    frame["relative_deflection_diagnostics"] = {
+        "schema": "scaffold.roof_relative_deflection_diagnostics/1",
+        "basis_ref": "Analytical chord diagnostic, not a serviceability limit",
+    }
+    saved = deepcopy((plane, composition))
+    report = analyze(plane, composition)
+    assert (plane, composition) == saved
+    row = report["members"][0]["combinations"]["physical"]
+    before = baseline["members"][0]["combinations"]["physical"]
+    assert row["local_dy_range_m"] == before["local_dy_range_m"]
+    diag = row["relative_deflection_diagnostics"]
+    assert diag["body_station_interval_m"] == pytest.approx([.1, 1.5])
+    # Independent Macaulay solution: subtract the line between the *cut*
+    # body ends, not the nominal support axes.
+    a, b, q, r, length = .1, 1.5, .1, .084, 2.
+    ei = 10000.*1000./15000.
+    def numerator(x):
+        return r*x**3/6-q*max(x-a, 0.)**4/24+q*max(x-b, 0.)**4/24
+    c = -numerator(length)/length
+    def v(x):
+        return (numerator(x)+c*x)/ei
+    slope = (v(b)-v(a))/(b-a)
+    def relative(x):
+        return v(x)-v(a)-(x-a)*slope
+    def derivative(x):
+        return (r*x*x/2-q*max(x-a, 0.)**3/6+q*max(x-b, 0.)**3/6+c)/ei-slope
+    lo, hi = a, b
+    for _ in range(70):
+        mid = (lo+hi)/2
+        if derivative(mid) < 0.:
+            lo = mid
+        else:
+            hi = mid
+    minimum = relative((lo+hi)/2)
+    assert diag["local_dy_range_m"] == pytest.approx([minimum, 0.], abs=1e-12)
+    assert diag["local_dz_range_m"] == pytest.approx([0., 0.], abs=1e-12)
+    assert abs(minimum) < abs(before["local_dy_range_m"][0])
+    assert diag["transverse_upper_bound_m"] == pytest.approx(abs(minimum), abs=1e-12)
+    assert not report["relative_deflection_diagnostics"]["capacity_approval"]
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    props["frame_analysis_report"] = deepcopy(report)
+    assert analyze(json.loads(json.dumps(plane, sort_keys=True)), composition) == report
+    props["frame_analysis_report"]["members"][0]["combinations"]["physical"]["relative_deflection_diagnostics"]["transverse_upper_bound_m"] = 0.
+    with pytest.raises(ValueError, match="saved analysis differs"):
+        analyze(plane, composition)
+    del props["frame_analysis_report"]
+    frame["relative_deflection_diagnostics"]["schema"] = "wrong"
+    with pytest.raises(ValueError, match="relative_deflection_diagnostics"):
+        analyze(plane, composition)
+
+
+def test_directional_weld_method_uses_actual_external_throat_and_preserves_legacy():
+    from app.services.calculators.roof_connection_welds import fillet_weld_group_checks
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    plane, composition = source()
+    weld = add_weld_source(plane)
+    props = plane["properties"]
+    member, = validate_roof_structure_layout(plane).members
+    args = {"member": member, "section": props["frame_analysis"]["members"][0]["section"],
+            "catalog": props["structure_layout"]["catalog_section"],
+            "origin_mm": (1000., 1000., 2800.), "toward_mm": (3000., 1000., 2800.),
+            "depth_direction": [0., 0., 1.],
+            "actions": {"AXIAL": [80., 0., 0., 0., 0., 0.], "ALONG": [0., 0., 80., 0., 0., 0.],
+                        "REVERSE": [-80., 0., 0., 0., 0., 0.], "SHORT": [300., 0., 0., 0., 0., 0.]}}
+    old = fillet_weld_group_checks(weld, **args)
+    source_before = deepcopy(weld)
+    legacy_report = analyze(plane, composition)
+    weld.update(schema="scaffold.roof_connection_fillet_welds/2",
+                geometry="external_right_angle_equal_leg",
+                directional_basis_ref="EN 1993-1-8:2005 4.5.3.2 Eq 4.1; nominal analytical detail")
+    report = fillet_weld_group_checks(weld, **args)
+    assert report["schema"] == "scaffold.roof_connection_fillet_weld_report/2"
+    results = report["combinations"]
+    # Independent equilibrium: F=80 kN, two 100x4 mm throat areas,
+    # 100 MPa axial traction. Throats at 45 degrees to member axis;
+    # sigma_perp = tau_perp = 100/sqrt(2), tau_parallel = 0.
+    eq_limit = 470./(.9*1.25)
+    normal_limit = .9*470./1.25
+    assert results["AXIAL"]["maximum_equivalent_stress_mpa"] == pytest.approx(100.*math.sqrt(2.))
+    assert results["AXIAL"]["maximum_abs_normal_stress_mpa"] == pytest.approx(100./math.sqrt(2.))
+    assert results["AXIAL"]["utilization"] == pytest.approx(max(100.*math.sqrt(2.)/eq_limit,100./math.sqrt(2.)/normal_limit))
+    assert results["ALONG"]["utilization"] == pytest.approx(100.*math.sqrt(3.)/eq_limit)
+    assert results["REVERSE"]["utilization"] == pytest.approx(results["AXIAL"]["utilization"])
+    assert results["AXIAL"]["simplified_utilization"] == pytest.approx(old["combinations"]["AXIAL"]["utilization"])
+    assert not results["SHORT"]["passes"]
+    assert all(row["utilization"] == pytest.approx(row["maximum_stress_mpa"]/row["resistance_mpa"])
+               for row in results.values())
+    assert report["area_mm2"] == old["area_mm2"]
+    assert report["inertia_mm4"] == old["inertia_mm4"]
+    assert report["effective_welds"] == old["effective_welds"]
+    from app.services.calculators.roof_connection_welds import connection_note_lines
+    actual = analyze(plane, composition)
+    assert actual["capacity_approval"] is False
+    assert any("DIRECTIONAL" in line for line in connection_note_lines(actual))
+    props["frame_analysis_report"] = deepcopy(actual)
+    assert analyze(json.loads(json.dumps(plane, sort_keys=True)), composition) == actual
+    props["frame_analysis_report"].pop("member_on_joint_global_actions")
+    with pytest.raises(ValueError, match="saved analysis differs"):
+        analyze(plane, composition)
+    props.pop("frame_analysis_report")
+    weld["geometry"] = "unknown"
+    with pytest.raises(ValueError, match="external right-angle equal-leg"):
+        analyze(plane, composition)
+    weld.clear()
+    weld.update(source_before)
+    assert analyze(plane, composition) == legacy_report

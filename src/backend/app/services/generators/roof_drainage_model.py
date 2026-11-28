@@ -242,11 +242,61 @@ def roof_hydraulic_evidence(report: RoofDrainageHydraulics) -> dict[str, Any]:
     }
 
 
+def roof_structure_preliminary_complete(frame_report: dict[str, Any] | None) -> bool:
+    """Return True only when legacy fitted joints OR verified Level 2 50/50+SLS pass."""
+    if not isinstance(frame_report, dict):
+        return False
+    if "multiport_reanalysis" not in frame_report:
+        return frame_report.get("fitted_joints", {}).get("preliminary_source_complete") is True
+    # Strict Level 2 preliminary closure: require verified 50/50 engineering_design,
+    # non-synthetic passed load basis, zero physical shortfalls, verified Level 2
+    # assembly evidence (including 42-joint FEM convergence), and passed SLS.
+    if (
+        frame_report.get("capacity_approval") is not False
+        or frame_report.get("whole_roof_approval") is not False
+    ):
+        return False
+    physical = frame_report.get("multiport_reanalysis")
+    if not isinstance(physical, dict) or any(physical.get("shortfalls", {}).values()):
+        return False
+    q = frame_report.get("multiport_qualification")
+    if not isinstance(q, dict):
+        return False
+    from app.services.calculators.roof_level2_assembly_evidence import RESULT_SCHEMA
+    from app.services.calculators.roof_multiport_qualification import current_design_qualification
+    from app.services.calculators.roof_multiport_reanalysis import digest
+
+    try:
+        design = current_design_qualification(q)
+    except ValueError:
+        return False
+    if (
+        design is None
+        or design.get("all_items_pass") is not True
+        or design.get("load_basis_status") != "PASS"
+        or design.get("load_basis_kind") == "synthetic_qa"
+        or design.get("capacity_approval") is not False
+    ):
+        return False
+    l2 = frame_report.get("level2_assembly_evidence")
+    if (
+        not isinstance(l2, dict)
+        or l2.get("schema") != RESULT_SCHEMA
+        or l2.get("all_checks_pass") is not True
+        or l2.get("capacity_approval") is not False
+        or l2.get("review_status") != "PENDING"
+        or digest(l2) != design.get("level2_assembly_evidence_sha256")
+        or l2.get("level2_serviceability", {}).get("all_pass") is not True
+    ):
+        return False
+    return True
+
+
 def effective_roof_gap_codes(codes: Iterable[str], report: RoofDrainageHydraulics | None,
                              frame_report: dict[str, Any] | None = None) -> tuple[str, ...]:
     """Resolve each discipline independently from its recomputed report."""
     remaining = set(codes)
-    if frame_report and frame_report.get("fitted_joints", {}).get("preliminary_source_complete") is True:
+    if roof_structure_preliminary_complete(frame_report):
         remaining.discard("ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT")
     if report is not None and roof_hydraulic_evidence(report)["passes"]:
         remaining.discard("ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT")
@@ -267,7 +317,8 @@ def plane_roof_gap_codes(plane: dict[str, Any], codes: Iterable[str],
                          frame_report: dict[str, Any] | None = None) -> tuple[str, ...]:
     if frame_report is not None and frame_report["roof_plane_id"] != str(plane["id"]):
         raise ValueError("ROOF_JOINT_ASSESSMENT: wrong roof report")
-    if frame_report and frame_report.get("fitted_joints", {}).get("preliminary_source_complete"):
+    if frame_report and ("multiport_reanalysis" in frame_report
+                         or frame_report.get("fitted_joints", {}).get("preliminary_source_complete")):
         from app.services.calculators.roof_frame_analysis import _digest
 
         props = plane["properties"]

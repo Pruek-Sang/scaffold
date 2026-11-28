@@ -41,6 +41,36 @@ def _analytical_gravity_profile():
     }
 
 
+async def test_new_run_does_not_silently_ignore_project_wind_without_framing(request):
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I explicit project wind")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        "one floor house 2 bedrooms 1 bathroom land 50 sq.wah width 10 m depth 20 m "
+        "facing north north aligns with front budget 2.5 million 4 people parking 1 car "
+        "architecture electrical sanitary structural BOQ gable roof"))
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as session:
+        spec = await session.get(ProjectSpec, uuid.UUID(brief["spec_id"]))
+        assert spec is not None
+        spec.spec_json = {**spec.spec_json, "roof": {
+            **(spec.spec_json.get("roof") or {}), "project_wind": {
+                "schema": "scaffold.roof_project_wind_submission/1",
+                "roof_id": "test-roof",
+                "geometry_sha256": "a"*64,
+                "declaration": {},
+                "service_combinations": {},
+            },
+        }}
+        await session.commit()
+    response = await client.post(f"/api/v1/projects/{project['id']}/design-runs",
+                                 headers=headers, json={"spec_id": brief["spec_id"]})
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "NEEDS_ENGINEER_INPUT"
+    assert "one project declaration and a design-first assembly search required" in detail["message"]
+
+
 @pytest.mark.parametrize(
     ("invalid_clearance", "physical_drainage", "invalid_slope", "with_gravity"),
     [(False, False, False, False), (True, False, False, False), (False, True, False, False),

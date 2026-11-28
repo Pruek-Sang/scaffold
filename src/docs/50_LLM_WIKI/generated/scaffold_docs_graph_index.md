@@ -3,7 +3,7 @@
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
 - Nodes: `515`
-- Edges: `6491`
+- Edges: `6492`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 

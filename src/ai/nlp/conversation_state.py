@@ -157,7 +157,7 @@ class ConversationState:
         """
         from src.ai.rag.brief_contract import _site_area_conflict
 
-        if _site_area_conflict(self.merged_mapping) is not None:
+        if "vehicle_access_side" in self.unresolved or _site_area_conflict(self.merged_mapping) is not None:
             return False
         for section, key in _CRITICAL_READY_FIELDS:
             section_data = self.merged_mapping.get(section, {})
@@ -349,6 +349,11 @@ def advance_turn(
     override the default response text.
     """
     unresolved_before = list(state.unresolved)
+    if state.pending_correction is None and "vehicle_access_side" in unresolved_before:
+        side = {"ซ้าย": "left", "ฝั่งซ้าย": "left", "ด้านซ้าย": "left",
+                "ขวา": "right", "ฝั่งขวา": "right", "ด้านขวา": "right"}.get(user_text.strip())
+        if side is not None:
+            result.mapping.setdefault("site", {})["vehicle_access_side"] = side
 
     # Step 1 — resolve a pending correction first.
     if state.pending_correction is not None:

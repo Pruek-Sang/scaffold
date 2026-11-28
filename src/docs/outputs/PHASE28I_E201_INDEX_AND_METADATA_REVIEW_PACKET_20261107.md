@@ -1,10 +1,88 @@
 # E201 Indexed Ink And Class Metadata Review Packet
 
-Status:HOSTED_FULL_DIAGNOSTIC_FAIL;RT01_SCOPED_LOCAL_PASS;GOAL_OPEN.
+Status:CI03_HOSTED_FAIL_AND_TIMEOUT;RT01_SCOPED_LOCAL_PASS;GOAL_OPEN.
 Canonical D:/Linux_Work/SCAFFOLD_canvas_detail,branch codex/phase28-engineer-ready-cad.
 Goal ACTIVE. Artesia self-review,no external reviewers or subagents.
 
-## Current Checkpoint - 2026-11-17
+## Current Checkpoint - 2026-11-18
+
+HU18-HU19:21/21 original CI03 Integration failures have scoped local repairs;
+not a single rerun of the whole current suite. Parking original API target
+now passes real CAD/A2 Generate and Download;2 API PASS127.21s,790 CAD truth
+checks,6 DXFs 0 audit errors/fixes,4 elevation PDF pages. Open bay has source
+owner/width/front host and no invented frame/swing. BatchB2 remains RED on
+four elevations and roof plan (16.41s). Full current/Ref80/native/exact-SHA
+CI/Cloud/live/PDF-A closure remains OPEN; no deploy. See HU19 integrity RCA.
+
+
+LATEST HU14-HU17:20/21original CI03integration failures SCOPED repaired,
+1OPEN(actual parking access). Hall/revision lineage31affectedPASS;actual stair
+direction crop32focusedPASS. Original solar full real API1PASS165.93s/all4
+downloads/source exact/770CAD truth+parityPASS,6DXFs0audit-fix. Wet-core2API/
+setback2API pass after independently proven positive test precondition fixes;
+actual original impossible-source negative/rollback tests retained. Ruff9/
+Mypy5PASS,1333source-deps-HEAD unchanged then freeze ENDED/14owned IDs absent.
+No full/new hosted/push/deploy/native/gallery. Original parking/BatchB/source/
+Ref80/hosted E201/full/native/exact-SHA Cloud/live/PDF-A OPEN. ONE full closure
+after roots. Integrity RCA HU14-HU17 contains exact REDs/own setup failures.
+
+PRIOR HU13:17/21original CI03integration failures SCOPED repaired,4then OPEN.
+Original A-to-G1PASS314.33s retains all assertions,BOTH actual CAD downloads,
+all5semantic repeat pairs. Explicit validated provenance separates run-bound
+raw basis from physical meaning;legacy hashes intact.27focusedPASS after
+11readerRED/7source-mapRED/selector1RED. Actual downloaded5DXFs0audit/fix,
+891truth+17proof checks PASS. ZIP50d7303f...saved once at -hu13-roundtrip-temp;
+paired delivered model proof/compact receipts,not duplicate full galleries.
+1332files/deps/HEAD verified then freeze ENDED,Ruff7/Mypy2PASS. No new full/
+hosted/push/deploy/native/gallery. Original4roots/BatchB/source/Ref80/Cloud/PDF-A
+still OPEN;ONE full closure after batch. Read integrity RCA HU13 acceptance.
+
+PRIOR HU09-HU12:
+LATEST HU09-HU12:16/21original CI03integration failures SCOPED repaired,5OPEN.
+E10140label rail capacity2genuineRED->15focusedPASS;actual full CAD replay
+0a8a8a831c75bf065f9147c4283204772b753d97c40c9526fd9a7ee0eda121c3+891truth
+checks PASS. Actual A-to-G1FAIL322.83s now generates both CADs but fails drawing
+semantic repeat at devices.properties.lineage.design_basis_hash. HU13 remains
+OPEN;validate run-bound proof vs physical content before canonicalization repair.
+Basic saved4files/all5sanitary mutations PASS offline,not fresh whole API PASS.
+1329files/deps/HEAD verified then freeze ENDED,Ruff6/Mypy4PASS. No new full/
+hosted/push/deploy/native/gallery. OPEN roots first/ONE full closure after batch;
+original source/Ref80/PDF-A/Cloud requirements unchanged. Read integrity RCA.
+
+PRIOR HU06-HU08:
+LATEST HU06-HU08:15of original21CI03integration failures SCOPED repaired,
+6OPEN,not full current green. HU06 independent approved-profile/polygon/
+Decimal reader8PASS;original2API/selector3PASS128.99s reaches actual full
+Generate/Download. HU07 test-only Brief area correction exposes bounded-layout
+FAIL in original2API,not closed. HU08 actual migration/refusal2PASS14.61s,
+all electrical fields retained;owned temporary DB removed/old facts untouched.
+1324source/deps/HEAD unchanged then freeze ENDED,Ruff9PASS. No new full/hosted/
+push/deploy/native/gallery. Remaining roots/source/Ref80/BatchB/hosted E201
+first,ONE full current closure later. Replace existing observational core
+generator monkeypatch with actual artifact lineage before final acceptance.
+Read newest integrity RCA for exact receipts and honest setup-error boundaries.
+
+Prior HU04/HU05:source access/road frame feeds CAD/PDF north/facade/WCS,
+6genuineRED then34focusedPASS/original4API PASS32.43s. Actual complete6DXFs
+source/model/frontage truth PASS/0audit-fix;A1/A2/X3orientation/PDF-A2b proofs
+scoped only. HU05fixed100mm ruler RED7/1controlPASS then8controlsPASS/final
+actual A1 both floor rulers/PDF-A1PASS5.42s. Read integrity RCA for own setup
+failures and exact boundaries.1321files/deps/HEAD unchanged then freeze ENDED,
+Ruff16/Mypy11PASS/owned4=0.12of old21FAILs now SCOPED repaired,9old cases OPEN.
+No full current regression/CI/native/Cloud acceptance/new push/deploy/gallery.
+Raw regression must independently account for corrected WCS frame,never waive
+arbitrary geometry. New work local,HEAD c26b508. User cadence:OPEN failures/
+changed controls now,ONE full closure after remaining roots;full Goal retained.
+CI03:c26b508 pushed to PR115. Actual Required43957604301FAIL/PR merge0214d1b0;
+exact-branch CAD43957610907CANCELLED after25m jobs,unit4 after30m. COMPLETE
+semantic1754PASS2BatchBFAIL/integration117PASS21FAIL;unit7/8:2103PASS32setupERROR,
+CAD4/8:2122PASS/API1/4:18PASS incomplete. Hosted E20164s path_expansion remains,
+not closed by local RT01. Correct integration JSON/JUnit uploads independently
+verified;all28receipts source/deps agree. 1317local files/HEAD unchanged then
+freeze ENDED before docs. Old captured joint220058states/2attempt failure is
+not current exporter64s reproduction;diagnose exact stage before more repairs.
+Read CI03 integrity RCA/scratch/phase28i-ci03-hosted-audit.json. No new deploy,
+native/gallery/Cloud;original source/Ref80/full/live/PDF-A scope unchanged.
 
 RT01:read integrity RCA exact hint/interval work.2RED before pure pruning and
 bounded2048entry exact immutable interval cache. Same319hint hash,whole10

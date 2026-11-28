@@ -237,6 +237,14 @@ class SpecCompiler:
                 section, mapping.get(section, {}), confidence,
             )
 
+        # Revisions which only change other disciplines retain the user's
+        # frontage constraint and its provenance from the previous spec.
+        prior_site = (previous_spec or {}).get("site")
+        if isinstance(prior_site, dict):
+            for key in ("vehicle_access_requested", "vehicle_access_side"):
+                if key not in mapping.get("site", {}) and key in prior_site:
+                    spec["site"][key] = deepcopy(prior_site[key])
+
         # Freeze the existing preliminary height before stairs/roof use it.
         # An unrelated Brief revision retains the previous resolved choice.
         if mapping.get("engineering", {}).get("floor_to_floor_m") is None:

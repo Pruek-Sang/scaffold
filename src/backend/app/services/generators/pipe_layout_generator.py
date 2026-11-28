@@ -135,7 +135,7 @@ class PipeLayoutGenerator(BaseGenerator):
             sheet_code="S-01",
         )
         self._draw_summary(c, model, 30, h - 92)
-        self._draw_legend(c, 30, 132)
+        self._draw_legend(c, 30, 170)
 
         floors = sorted({fixture.floor_number for fixture in model.fixtures})
         panel_x = 245.0
@@ -779,7 +779,8 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setDash()
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(get_pdf_font_name(), 8)
-        c.drawString(x + 54, cursor, "Derived preliminary route - engineer verify")
+        c.drawString(x + 54, cursor, "Derived preliminary route")
+        c.drawString(x + 54, cursor - 11, "(engineer verify)")
 
     def _build_mapper(
         self,

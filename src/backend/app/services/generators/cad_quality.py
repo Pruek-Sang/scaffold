@@ -1600,7 +1600,13 @@ def verify_dxf_zip_quality(
     else:
         verdict = "NEEDS_EVIDENCE"
 
+    from app.services.generators.cad_preliminary_review import preliminary_roof_review
+
+    draft = preliminary_roof_review(
+        manifest, bundle, checks, local_errors, cross_report.get("verdict"),
+    ) if local_errors else None
     return {
+        **({"preliminary_roof_review": draft} if draft is not None else {}),
         "verdict": verdict,
         "local_verdict": "PASS" if not local_errors else "FAIL",
         "checks": checks,

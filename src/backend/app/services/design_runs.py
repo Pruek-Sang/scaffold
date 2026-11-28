@@ -589,6 +589,15 @@ async def execute_design_run(
         )
         from app.services.calculators.roof_framing_draft import select_framing_declaration
 
+        roof_spec = spec.spec_json.get("roof") or {}
+        framing_declaration = select_framing_declaration(
+            roof_spec, profile.rules_json or {},
+            residential_2f=(runtime_spec.floors.value == 2 and runtime_spec.structure_type.value == "concrete_frame"),
+        )
+        if "project_wind" in roof_spec:
+            from app.services.calculators.roof_framing_search import with_project_wind
+
+            framing_declaration = with_project_wind(framing_declaration, roof_spec["project_wind"])
         architecture_snapshot = build_architecture_geometry_snapshot(
                 project_id=run.project_id,
                 spec_id=run.spec_id,
@@ -601,13 +610,19 @@ async def execute_design_run(
                 ancillary_geometry=ancillary_geometry,
                 floor_plate_policy=floor_plate_policy,
                 wall_datum_policy=wall_datum_policy,
-                roof_storey_surfaces=(spec.spec_json.get("roof") or {}).get("storey_surfaces"),
-                roof_framing_draft=select_framing_declaration(
-                    spec.spec_json.get("roof") or {}, profile.rules_json or {},
-                ),
-                roof_eave_drainage_draft=(spec.spec_json.get("roof") or {}).get("eave_drainage_draft"),
+                roof_storey_surfaces=roof_spec.get("storey_surfaces"),
+                roof_framing_draft=framing_declaration,
+                roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
             )
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        from app.services.calculators.roof_design_first import resolve_residential_inputs
+
+        residential_inputs=resolve_residential_inputs(
+            architecture_snapshot,spec.spec_json.get("roof") or {},spec.spec_json.get("site") or {},
+            floor_count=runtime_spec.floors.value,structure_type=runtime_spec.structure_type.value)
+        if residential_inputs is not None:
+            runtime_snapshot["residential_roof_design_inputs"]=deepcopy(residential_inputs)
+            house_spec["residential_roof_design_inputs"]=deepcopy(residential_inputs)
         framing_basis = architecture_snapshot.get("roof_framing_draft_basis")
         framing_assumptions = []
         if framing_basis is not None:

@@ -16,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 from shapely.geometry import MultiPolygon, Polygon, box
 
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+from app.services.calculators.roof_normal_pressure_transfer import INSET_SCHEMAS
 from app.services.generators.roof_bearing_model import (
     RoofBearing,
     validate_roof_bearings,
@@ -61,11 +62,36 @@ def _text(value: Any, path: str) -> str:
     return value
 
 
+_MEMBER_METHODS = ("axial_compression_rating", "section_bending_rating", "rhs_shear_basis", "rhs_member_stability_basis")
+
+
+def _validate_candidate_section(section: Any, path: str) -> None:
+    base_fields = {"kind", "width_mm", "depth_mm", "material", "basis_ref"}
+    if not isinstance(section, dict):
+        _fail(path, "explicit candidate section required")
+    hollow = section.get("kind") == "rectangular_hollow_catalog"
+    if not hollow and section.get("kind") != "solid_rectangle":
+        _fail(path+".kind", "unsupported candidate shape")
+    catalog_fields = {"profile_id", "area_m2", "iy_m4", "iz_m4", "j_m4"} if hollow else set()
+    if set(section) != base_fields | catalog_fields:
+        _fail(path+".fields", "unexpected or missing section properties")
+    width = _number(section["width_mm"], path+".width_mm")/1000
+    depth = _number(section["depth_mm"], path+".depth_mm")/1000
+    for field in ("material", "basis_ref"):
+        _text(section[field], f"{path}.{field}")
+    if hollow:
+        _text(section["profile_id"], path+".profile_id")
+        area, iy, iz, torsion = (_number(section[k], path+"."+k)
+                                for k in ("area_m2", "iy_m4", "iz_m4", "j_m4"))
+        if area >= width*depth or iy > area*width**2/4 or iz > area*depth**2/4 or torsion > iy+iz:
+            _fail(path, "catalog properties exceed the declared hollow envelope")
+
+
 def _profile(raw: Any) -> dict[str, Any]:
     fields = {"schema", "profile_id", "profile_version", "basis_ref", "max_frame_spacing_mm",
               "max_purlin_spacing_mm", "roof_clearance_mm", "seed_section"}
     if (not isinstance(raw, dict) or raw.get("schema") != INPUT_SCHEMA
-            or not fields <= raw.keys() <= fields | {"gravity_analysis", "bearing_geometry", "station_layout"}):
+            or not fields <= raw.keys() <= fields | {"gravity_analysis", "bearing_geometry", "station_layout", "member_sections_by_role", "edge_axis_inset_mm", "frame_axis_lift_mm"}):
         _fail("declaration.fields", "unsupported or missing profile fields")
     if "bearing_geometry" in raw and raw["bearing_geometry"] not in ("horizontal_eave_bottom_overlap", "fitted_assembly_plate_overlap"):
         _fail("bearing_geometry", "unsupported physical bearing geometry")
@@ -75,42 +101,154 @@ def _profile(raw: Any) -> dict[str, Any]:
         _text(raw[field], field)
     for field in ("max_frame_spacing_mm", "max_purlin_spacing_mm", "roof_clearance_mm"):
         _number(raw[field], field)
+    if "edge_axis_inset_mm" in raw:
+        inset = _number(raw["edge_axis_inset_mm"], "edge_axis_inset_mm")
+        if not 25. <= inset <= 300. or raw.get("station_layout") != "subdivide_between_anchors":
+            _fail("edge_axis_inset_mm", "bounded explicit inset and anchor-subdivision layout required")
+        if "gravity_analysis" in raw:
+            g = raw["gravity_analysis"]
+            if not isinstance(g, dict) or not g.get("all_receiver_hubs_by_roof") or not g.get("normal_pressure_transfer_by_roof"):
+                _fail("edge_axis_inset_mm", "complete fitted receiver geometry and surface load transfer required")
+    if "frame_axis_lift_mm" in raw:
+        lift = _number(raw["frame_axis_lift_mm"], "frame_axis_lift_mm")
+        if not 150. <= lift <= 350. or "edge_axis_inset_mm" not in raw:
+            _fail("frame_axis_lift_mm", "bounded inset fitted raised frame required")
+        if "gravity_analysis" in raw:
+            g = raw["gravity_analysis"]
+            if (raw.get("bearing_geometry") != "fitted_assembly_plate_overlap"
+                    or not g.get("all_receiver_hubs_by_roof")
+                    or not g.get("assembly_seats_by_roof")
+                    or any(s.get("schema") != "scaffold.roof_fitted_assembly_seat/4"
+                           for seats in g["assembly_seats_by_roof"].values() for s in seats.values())):
+                _fail("frame_axis_lift_mm", "complete raised seats and actual receiver source required")
     section = raw["seed_section"]
-    base_fields = {"kind", "width_mm", "depth_mm", "material", "basis_ref"}
-    if not isinstance(section, dict):
-        _fail("seed_section", "explicit candidate section required")
-    hollow = section.get("kind") == "rectangular_hollow_catalog"
-    if not hollow and section.get("kind") != "solid_rectangle":
-        _fail("seed_section.kind", "unsupported candidate shape")
-    catalog_fields = {"profile_id", "area_m2", "iy_m4", "iz_m4", "j_m4"} if hollow else set()
-    if set(section) != base_fields | catalog_fields:
-        _fail("seed_section.fields", "unexpected or missing section properties")
-    width = _number(section["width_mm"], "seed_section.width_mm")/1000
-    depth = _number(section["depth_mm"], "seed_section.depth_mm")/1000
-    for field in ("material", "basis_ref"):
-        _text(section[field], f"seed_section.{field}")
-    if hollow:
-        _text(section["profile_id"], "seed_section.profile_id")
-        area, iy, iz, torsion = (_number(section[k], "seed_section."+k)
-                                for k in ("area_m2", "iy_m4", "iz_m4", "j_m4"))
-        if area >= width*depth or iy > area*width**2/4 or iz > area*depth**2/4 or torsion > iy+iz:
-            _fail("seed_section", "catalog properties exceed the declared hollow envelope")
+    _validate_candidate_section(section, "seed_section")
+    if "member_sections_by_role" in raw:
+        path = "member_sections_by_role"
+        overrides = raw[path]
+        gravity = raw.get("gravity_analysis")
+        deep_eave = (raw.get("bearing_geometry") == "fitted_assembly_plate_overlap"
+                     and "edge_axis_inset_mm" in raw and isinstance(gravity, dict)
+                     and bool(gravity.get("all_receiver_hubs_by_roof")))
+        roles = {"rafter", "purlin", "tie"} | ({"eave_beam"} if deep_eave else set())
+        if (section["kind"] != "rectangular_hollow_catalog"
+                or raw.get("bearing_geometry") not in ("horizontal_eave_bottom_overlap", "fitted_assembly_plate_overlap")
+                or not isinstance(gravity, dict) or not set(_MEMBER_METHODS) <= gravity.keys()
+                or not isinstance(overrides, dict) or not overrides
+                or not overrides.keys() <= roles):
+            _fail(path, "catalog seed eave, explicit seat, member methods and supported non-eave roles required")
+        for role, row in overrides.items():
+            field = path+"."+role
+            if not isinstance(row, dict) or set(row) != {"section", *_MEMBER_METHODS}:
+                _fail(field, "section and all four member methods required")
+            chosen = row["section"]
+            _validate_candidate_section(chosen, field+".section")
+            if (chosen["kind"] != "rectangular_hollow_catalog" or chosen["material"] != section["material"]
+                    or (chosen["depth_mm"] > section["depth_mm"]
+                        and not (deep_eave and role == "eave_beam"
+                                 and chosen["depth_mm"] <= 2*section["depth_mm"]))):
+                _fail(field, "same catalog material and depth within the seed-axis clearance required")
+            if role == "eave_beam" and (not section["width_mm"] <= chosen["width_mm"] <= 2*section["width_mm"]
+                                      or chosen["depth_mm"] < section["depth_mm"]):
+                _fail(field, "bounded enlarged eave and actual receiver refit required")
+            for method in _MEMBER_METHODS:
+                rating = row[method]
+                if (not isinstance(rating, dict) or rating.get("profile_id") != chosen["profile_id"]
+                        or rating.get("material") != chosen["material"]):
+                    _fail(field+"."+method, "rating must match the chosen catalog section and grade")
+            if "linear_interaction_basis_ref" not in row["section_bending_rating"]:
+                _fail(field, "combined member resistance method required")
     if "gravity_analysis" in raw:
         _validate_gravity_profile(raw["gravity_analysis"])
     return deepcopy(raw)
+
+
+def validate_contact_stiffness(value: Any, restraints: dict[str, bool], field: str) -> dict[str, float]:
+    """Declared bilateral uncoupled stiffness at the actual plate top.
+
+    Translational kN/m, rotational kNm/rad. A finite spring replaces,
+    never parallels, a fixed restraint. No implied coupled or unilateral
+    contact law, verified restraint, or construction qualification.
+    """
+    if (not isinstance(value, dict) or set(value) != {"schema", "basis_ref", "stiffness"}
+            or value["schema"] != "scaffold.roof_diagonal_contact_stiffness/1"):
+        _fail(field, "explicit diagonal contact stiffness and basis required")
+    _text(value["basis_ref"], field+".basis_ref")
+    entries = value["stiffness"]
+    if (not isinstance(entries, dict) or not entries or not entries.keys() <= restraints.keys()
+            or any(restraints[key] for key in entries)):
+        _fail(field, "spring DOFs must be distinct from fixed restraints")
+    result = {key: _number(v, field+"."+key) for key, v in sorted(entries.items())}
+    if any(not 1.e-3 <= v <= 1.e9 for v in result.values()):
+        _fail(field, "stiffness outside bounded numerical domain")
+    return result
 
 
 def _validate_gravity_profile(value: Any) -> None:
     fields = {"basis_ref", "material_basis_ref", "restraint_basis_ref", "section_basis_ref",
               "elastic_modulus_mpa", "poisson_ratio", "unit_weight_kn_m3", "torsion_m4",
               "projected_dead_kn_m2", "projected_live_kn_m2", "restraints", "combinations"}
-    optional = {"vertical_contact_ratings_by_column", "contact_envelopes_by_column", "additional_vertical_pressures",
+    optional = {"vertical_contact_ratings_by_column", "contact_envelopes_by_column",
+                "contact_qualification_catalog", "additional_vertical_pressures",
                 "axial_compression_rating", "section_bending_rating", "rhs_shear_basis", "connection_end_details",
                 "rhs_member_stability_basis", "combination_ordering", "bending_end_releases_by_roof", "section_fit_by_roof",
-                "joint_assessments_by_roof", "joint_rating_catalog", "joint_self_weight_by_roof",
-                "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof"}
+                "joint_assessments_by_roof", "joint_rating_catalog", "joint_qualification_catalog", "joint_self_weight_by_roof",
+                "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof",
+                "relative_deflection_diagnostics", "normal_pressure_transfer_by_roof", "cut_end_load_transfer", "coupled_plate_contacts",
+                "solid_bearing_hubs_by_roof", "all_receiver_hubs_by_roof", "multiport_joint_stiffness_by_roof",
+                "multiport_qualification_catalog", "calculated_local_interface_resistance",
+                "level2_assembly_evidence_by_roof"}
+    individual_restraints = isinstance(value, dict) and "bearing_restraints_by_roof" in value
+    if individual_restraints:
+        fields.remove("restraints")
+        fields.add("bearing_restraints_by_roof")
     if not isinstance(value, dict) or set(value) - optional != fields:
         _fail("gravity_analysis", "explicit material, pressure, restraint and combination source required")
+    if "cut_end_load_transfer" in value:
+        from app.services.calculators.roof_cut_end_load_transfer import validate_cut_end_load_transfer
+
+        validate_cut_end_load_transfer(value["cut_end_load_transfer"])
+    if "relative_deflection_diagnostics" in value:
+        diagnostic = value["relative_deflection_diagnostics"]
+        from app.services.calculators.roof_thai_sls import validate_request
+
+        validate_request(diagnostic, value["combinations"])
+        _text(diagnostic["basis_ref"], "gravity_analysis.relative_deflection_diagnostics.basis_ref")
+    if "calculated_local_interface_resistance" in value:
+        from app.services.calculators.roof_calculated_local_resistance import validate_policy
+
+        validate_policy(value["calculated_local_interface_resistance"])
+    if "level2_assembly_evidence_by_roof" in value:
+        from app.services.calculators.roof_level2_assembly_evidence import validate_evidence_input
+
+        l2_map = value["level2_assembly_evidence_by_roof"]
+        if not isinstance(l2_map, dict) or not l2_map:
+            _fail("gravity_analysis.level2_assembly_evidence_by_roof", "nonempty roof evidence map required")
+        for l2_row in l2_map.values():
+            validate_evidence_input(l2_row)
+    if "multiport_qualification_catalog" in value:
+        from app.services.calculators.roof_multiport_qualification import validate_catalog
+
+        validate_catalog(value["multiport_qualification_catalog"])
+        if (not value.get("multiport_joint_stiffness_by_roof")
+                or {"joint_assessments_by_roof","joint_rating_catalog","joint_qualification_catalog",
+                    "contact_qualification_catalog","contact_envelopes_by_column",
+                    "vertical_contact_ratings_by_column"} & value.keys()):
+            _fail("gravity_analysis.multiport_qualification_catalog",
+                  "physical multiport matrices and no legacy rating selectors required")
+    if "contact_qualification_catalog" in value:
+        catalog = value["contact_qualification_catalog"]
+        if ("contact_envelopes_by_column" in value or not isinstance(catalog, list)
+                or not 1 <= len(catalog) <= 256 or any(not isinstance(item, str) for item in catalog)
+                or len(set(catalog)) != len(catalog)):
+            _fail("gravity_analysis.contact_qualification_catalog",
+                  "one unambiguous list of issued contact qualifications required")
+    if "joint_qualification_catalog" in value:
+        catalog = value["joint_qualification_catalog"]
+        if ({"joint_rating_catalog", "joint_assessments_by_roof"} & value.keys()
+                or not isinstance(catalog, list) or not 1 <= len(catalog) <= 256
+                or any(not isinstance(item, str) for item in catalog) or len(set(catalog)) != len(catalog)):
+            _fail("gravity_analysis.joint_qualification_catalog", "one unambiguous list of issued qualification records required")
     if "joint_rating_catalog" in value:
         catalog = value["joint_rating_catalog"]
         if ("joint_assessments_by_roof" in value or not isinstance(catalog, list) or not 1 <= len(catalog) <= 256
@@ -126,10 +264,35 @@ def _validate_gravity_profile(value: Any) -> None:
     poisson = _number(value["poisson_ratio"], "poisson_ratio", positive=False)
     if not -1 < poisson < .5:
         _fail("poisson_ratio", "expected a stable isotropic material coefficient")
-    restraints = value["restraints"]
-    if (not isinstance(restraints, dict) or set(restraints) != {"DX", "DY", "DZ", "RX", "RY", "RZ"}
-            or any(type(flag) is not bool for flag in restraints.values()) or not any(restraints.values())):
-        _fail("gravity_analysis.restraints", "six explicit restraint flags required")
+    def validate_restraints(restraints: Any, field: str, *, has_springs: bool = False) -> None:
+        if (not isinstance(restraints, dict) or set(restraints) != {"DX", "DY", "DZ", "RX", "RY", "RZ"}
+                or any(type(flag) is not bool for flag in restraints.values())
+                or not (any(restraints.values()) or has_springs)):
+            _fail(field, "six explicit restraint flags required")
+
+    if individual_restraints:
+        by_roof = value["bearing_restraints_by_roof"]
+        field = "gravity_analysis.bearing_restraints_by_roof"
+        if (not isinstance(by_roof, dict) or not by_roof
+                or not isinstance(value.get("bearing_links_by_roof"), dict)
+                or by_roof.keys() != value["bearing_links_by_roof"].keys()):
+            _fail(field, "explicit restraint and physical link source for every actual roof required")
+        for roof_id, by_column in by_roof.items():
+            _text(roof_id, field+".roof_id")
+            if not isinstance(by_column, dict) or not by_column:
+                _fail(field, "explicit per-column restraints required")
+            for column_id, row in by_column.items():
+                _text(column_id, field+".column_id")
+                if not isinstance(row, dict) or set(row) - {"contact_stiffness"} != {"basis_ref", "restraints"}:
+                    _fail(field, "restraint basis and six explicit flags required")
+                _text(row["basis_ref"], field+".basis_ref")
+                validate_restraints(row["restraints"], field+".restraints",
+                                    has_springs="contact_stiffness" in row)
+                if "contact_stiffness" in row:
+                    validate_contact_stiffness(row["contact_stiffness"], row["restraints"],
+                                               field+".contact_stiffness")
+    else:
+        validate_restraints(value["restraints"], "gravity_analysis.restraints")
     combinations = value["combinations"]
     cases = {"SELF_WEIGHT", "COVERING_DEAD", "ROOF_LIVE"}
     if not isinstance(combinations, dict) or not 1 <= len(combinations) <= 32:
@@ -146,6 +309,30 @@ def _validate_gravity_profile(value: Any) -> None:
             if _number(row["upward_kn_m2"], f"additional_vertical_pressures.{case}.upward_kn_m2", positive=False) == 0:
                 _fail(f"additional_vertical_pressures.{case}.upward_kn_m2", "declared load case requires nonzero pressure")
             cases.add(case)
+    if "normal_pressure_transfer_by_roof" in value:
+        from app.services.calculators.roof_normal_pressure_transfer import pressure_case_names
+
+        field = "gravity_analysis.normal_pressure_transfer_by_roof"
+        by_roof = value["normal_pressure_transfer_by_roof"]
+        if not isinstance(by_roof, dict) or not by_roof:
+            _fail(field, "explicit source for every actual roof required")
+        named = None
+        for roof_id, declaration in by_roof.items():
+            _text(roof_id, field+".roof_id")
+            current = pressure_case_names(declaration)
+            if declaration["schema"] in INSET_SCHEMAS:
+                projected = {"COVERING_DEAD": -value["projected_dead_kn_m2"],
+                             "ROOF_LIVE": -value["projected_live_kn_m2"],
+                             **{k: row["upward_kn_m2"] for k, row in value.get("additional_vertical_pressures", {}).items()}}
+                if declaration["projected_vertical_kn_m2_by_case"] != projected:
+                    _fail(field, "projected attachment pressures must exactly match the declared gravity source")
+                current -= set(projected)
+            if named is not None and named != current:
+                _fail(field, "same distinct pressure case inventory on every roof required")
+            named = current
+        if named & cases or len(named | cases) > 32:
+            _fail(field, "distinct bounded pressure case inventory required")
+        cases.update(named)
     included = set()
     for name, factors in combinations.items():
         _text(name, "gravity_analysis.combinations")
@@ -158,12 +345,22 @@ def _validate_gravity_profile(value: Any) -> None:
         _fail("gravity_analysis.combinations", "each gravity case must appear in a combination")
 
 
-def select_framing_declaration(roof: dict[str, Any], standard_rules: dict[str, Any]) -> dict[str, Any] | None:
-    """Resolve a project-selected framing candidate against the run's standard profile."""
+def select_framing_declaration(roof: dict[str, Any], standard_rules: dict[str, Any],
+                               *, residential_2f: bool = False) -> dict[str, Any] | None:
+    """Resolve explicit input first, then a registered residential default.
+
+    A default must be a real run-standard candidate, never a copied fixture.
+    Old callers and standards without a registered candidate are unchanged.
+    """
     direct = roof.get("framing_draft")
     selection = roof.get("framing_profile_id")
     if selection is None:
-        return direct
+        if direct is not None or not residential_2f:
+            return direct
+        structural=standard_rules.get("structural")
+        selection=structural.get("residential_2f_default_framing_profile_id") if isinstance(structural,dict) else None
+        if selection is None:
+            return None
     identity = _text(selection, "framing_profile_id")
     if direct is not None:
         _fail("framing_profile_id", "select a standard profile or declare framing directly")
@@ -171,12 +368,12 @@ def select_framing_declaration(roof: dict[str, Any], standard_rules: dict[str, A
     profiles = structural.get("roof_framing_profiles") if isinstance(structural, dict) else None
     if not isinstance(profiles, dict) or identity not in profiles:
         _fail("framing_profile_id", "candidate is missing from the selected run standard")
-    from app.services.calculators.roof_framing_search import SCHEMA as SEARCH_SCHEMA
+    from app.services.calculators.roof_framing_search import SEARCH_SCHEMAS
     from app.services.calculators.roof_framing_search import validate_search_declaration
 
     selected = profiles[identity]
     declaration = (validate_search_declaration(selected) if isinstance(selected, dict)
-                   and selected.get("schema") == SEARCH_SCHEMA else _profile(selected))
+                   and selected.get("schema") in SEARCH_SCHEMAS else _profile(selected))
     if declaration["profile_id"] != identity:
         _fail("framing_profile_id", "selected candidate and declared profile ID differ")
     return declaration
@@ -339,16 +536,37 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
         _fail(owner+".supports", "asymmetric support rows require explicit framing geometry")
     section = profile["seed_section"]
     depth, width = float(section["depth_mm"]), float(section["width_mm"])
-    axis_level = supports[0][3]+depth/2
+    lift = profile.get("frame_axis_lift_mm", 0.)
+    axis_level = supports[0][3]+depth/2+lift
     offset = surface(left)-axis_level
     if offset < depth/2+profile["roof_clearance_mm"]-EPS_MM:
         _fail(owner+".clearance", "actual column heads/candidate depth leave insufficient roof clearance")
     stations = _stations_between_anchors if profile.get("station_layout") == "subdivide_between_anchors" else _stations
+    inset = profile.get("edge_axis_inset_mm", 0.)
+    if inset and (u0+inset >= u1-inset or not v0+inset < left < right < v1-inset
+                  or any(not u0+inset < s[1] < u1-inset for s in supports)):
+        _fail(owner+".supports", "inset consumes actual support spans")
+    if inset and "gravity_analysis" in profile:
+        g = profile["gravity_analysis"]
+        if (owner not in g.get("all_receiver_hubs_by_roof", {})
+                or g.get("normal_pressure_transfer_by_roof", {}).get(owner, {}).get("schema")
+                not in INSET_SCHEMAS):
+            _fail(owner+".supports", "complete inset receiver and projected surface source required")
     u_stations = stations(u0, u1, profile["max_frame_spacing_mm"], [s[1] for s in supports])
     # Purlin spacing is measured on the sloping roof, not its plan projection.
     v_stations = sorted(set(stations(v0, mid, profile["max_purlin_spacing_mm"]*math.cos(math.radians(
         solved["inputs"]["slope_deg"])), [left])+stations(mid, v1, profile["max_purlin_spacing_mm"]*math.cos(
             math.radians(solved["inputs"]["slope_deg"])), [right])))
+    if inset:
+        # Preserve the actual interior station topology and shorten only
+        # exterior spans. Re-subdivision would silently discard roof rows.
+        u_stations[0] += inset
+        u_stations[-1] -= inset
+        v_stations[0] += inset
+        v_stations[-1] -= inset
+        if any(b-a <= EPS_MM for stations_ in (u_stations, v_stations)
+               for a, b in pairwise(stations_)):
+            _fail(owner+".supports", "inset consumes an exterior member span")
     predicted = len(u_stations)*(len(v_stations)-1)+(len(u_stations)-1)*len(v_stations)+len(u_stations)
     if predicted > MAX_MEMBERS:
         _fail(owner+".member_budget", f"{predicted} members exceed {MAX_MEMBERS} candidate budget")
@@ -367,23 +585,42 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
     for u in u_stations:
         members.append(("tie", point(u, left, tie=True), point(u, right, tie=True)))
     rows = []
+    overrides = profile.get("member_sections_by_role", {})
+    catalog_by_member = {}
     for role, start_point, end_point in members:
         identity = str(uuid5(NAMESPACE_URL, f"{SCHEMA}:{owner}:{role}:{_digest([start_point, end_point])}"))
-        rows.append({"id": identity, "axis_mm": [start_point, end_point], "width_mm": width, "depth_mm": depth,
-                     "material": section["material"], "evidence_ref": section["basis_ref"], "role": role})
+        chosen = overrides.get(role, {}).get("section", section)
+        rows.append({"id": identity, "axis_mm": [start_point, end_point],
+                     "width_mm": float(chosen["width_mm"]), "depth_mm": float(chosen["depth_mm"]),
+                     "material": chosen["material"], "evidence_ref": chosen["basis_ref"], "role": role})
+        if overrides:
+            catalog_by_member[identity] = deepcopy(chosen)
     # A rating describes an already defined frame. Its selector must not
     # change the physical layout digest that the rating itself references.
     geometry_profile = profile
     gravity_source = profile.get("gravity_analysis", {})
-    if {"joint_assessments_by_roof", "joint_rating_catalog"} & gravity_source.keys():
+    from app.services.calculators.roof_contact_qualification import is_qualification_selector
+
+    excluded = {"joint_assessments_by_roof", "joint_rating_catalog", "contact_qualification_catalog",
+                "joint_qualification_catalog", "multiport_qualification_catalog"}
+    envelopes = gravity_source.get("contact_envelopes_by_column")
+    if isinstance(envelopes, dict) and envelopes and all(map(is_qualification_selector, envelopes.values())):
+        excluded.add("contact_envelopes_by_column")
+    if excluded & gravity_source.keys():
         geometry_profile = {**profile, "gravity_analysis": {k: v for k, v in gravity_source.items()
-                            if k not in ("joint_assessments_by_roof", "joint_rating_catalog")}}
+                            if k not in excluded}}
     layout = {"schema": "scaffold.roof_structure_layout/1", "units": "mm", "roof_plane_id": owner,
               "roof_geometry_sha256": solved["geometry_sha256"],
               "candidate_profile_sha256": _digest(geometry_profile),
               "source_ref": {"source_id": owner, "source_path": "properties.structure_layout"}, "members": rows}
+    if inset:
+        layout["edge_axis_inset_mm"] = inset
+    if lift:
+        layout["frame_axis_lift_mm"] = lift
     derived = {**deepcopy(roof), "vertices": [p[:2] for p in boundary]}
-    if section["kind"] == "rectangular_hollow_catalog":
+    if overrides:
+        layout["catalog_sections_by_member"] = catalog_by_member
+    elif section["kind"] == "rectangular_hollow_catalog":
         layout["catalog_section"] = deepcopy(section)
     derived["properties"]["structure_layout"] = layout
     structure = validate_roof_structure_layout(derived)
@@ -429,7 +666,7 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
             member_id,station,footprint = fitted_assembly_seat_footprint(
                 structure.members,eave_ids,(at[0],at[1],at[2]),
                 (column["x_mm"],column["y_mm"],column["width_mm"],column["depth_mm"],top),
-                cuts,seats[identity],
+                cuts,seats[identity],column_height_mm=column["height_mm"],
             )
         elif physical:
             column = source_columns_mm[identity]
@@ -444,7 +681,7 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
             member_id, station = min(candidates)
         bearings.append({"id": str(uuid5(NAMESPACE_URL, f"{SCHEMA}:{owner}:bearing:{identity}")),
                          "column_id": identity, "member_id": member_id, "member_station": float(station),
-                         "seat_below_axis_mm": depth/2, "evidence_ref": profile["basis_ref"],
+                         "seat_below_axis_mm": depth/2+lift, "evidence_ref": profile["basis_ref"],
                          **({"seat_footprint": footprint} if footprint is not None else {}),
                          **({"assembly_seat": deepcopy(seats[identity])} if assembly else {})})
     declared_bearings = {"schema": ASSEMBLY_SEAT_SCHEMA if assembly else
@@ -456,7 +693,16 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
     roof["properties"]["structure_bearings"] = declared_bearings
     if "gravity_analysis" in profile:
         tributaries = _roof_tributaries(roof, structure.layout_sha256)
-        frame = _gravity_frame_input(roof, gravity, tributaries, section)
+        frame_gravity = gravity
+        coupling = gravity.get("coupled_plate_contacts")
+        if isinstance(coupling, dict) and coupling.get("schema") == "scaffold.roof_coupled_plate_contacts/3":
+            from app.services.calculators.roof_support_stack_stiffness import bind_column_stacks
+
+            if transfer_geometry:
+                _fail(owner+".supports", "gross aligned column stacks cannot replace transfer beams")
+            frame_gravity = {**gravity, "coupled_plate_contacts": bind_column_stacks(
+                coupling, bearings, _full_bearing_composition(snapshot))}
+        frame = _gravity_frame_input(roof, frame_gravity, tributaries, section, overrides=overrides)
         roof["properties"]["frame_analysis"] = frame
         derived["properties"]["frame_analysis"] = frame
     validated_bearings = validate_roof_bearings(derived, structure, composition)
@@ -464,7 +710,9 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
     length = math.fsum(math.dist(row["axis_mm"][0], row["axis_mm"][1]) for row in rows)/1000
     return {"roof_plane_id": owner, "member_count": len(rows), "bearing_count": len(bearings),
             "structure_layout_sha256": structure.layout_sha256, "source_columns_sha256": _digest(columns),
-            "total_length_m": length, "candidate_volume_m3": (length*section["area_m2"] if "area_m2" in section else length*width*depth/1e6),
+            "total_length_m": length, "candidate_volume_m3": (
+                math.fsum(math.dist(*row["axis_mm"])/1000 * catalog_by_member[row["id"]]["area_m2"] for row in rows)
+                if overrides else (length*section["area_m2"] if "area_m2" in section else length*width*depth/1e6)),
             "capacity_approval": False, "section_status": "unapproved_profile_candidate",
             "source_status": "derived_preliminary", "support_floor_id": floor_id,
             **({"transfer_geometry": transfer_geometry} if transfer_geometry else {}),
@@ -475,10 +723,10 @@ def propose_roof_framing(snapshot: dict[str, Any], declaration: Any) -> dict[str
     """Propose complete supported topology atomically; never mutate editable/old rows."""
     if KEY in snapshot:
         _fail("basis", "cannot rederive a frozen framing inventory")
-    from app.services.calculators.roof_framing_search import SCHEMA as SEARCH_SCHEMA
+    from app.services.calculators.roof_framing_search import SEARCH_SCHEMAS
     from app.services.calculators.roof_framing_search import search_roof_framing
 
-    if isinstance(declaration, dict) and declaration.get("schema") == SEARCH_SCHEMA:
+    if isinstance(declaration, dict) and declaration.get("schema") in SEARCH_SCHEMAS:
         return search_roof_framing(snapshot, declaration)
     profile = _profile(declaration)
     proposal = deepcopy(snapshot)
@@ -493,7 +741,8 @@ def propose_roof_framing(snapshot: dict[str, Any], declaration: Any) -> dict[str
                 or any(not isinstance(rows, list) or not rows for rows in releases.values())):
             _fail("gravity_analysis.bending_end_releases_by_roof", "release lists must reference actual roof IDs")
     for field in ("section_fit_by_roof", "joint_assessments_by_roof", "joint_self_weight_by_roof",
-                  "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof"):
+                  "physical_member_self_weight_by_roof", "assembly_seats_by_roof", "bearing_links_by_roof",
+                  "solid_bearing_hubs_by_roof", "all_receiver_hubs_by_roof", "multiport_joint_stiffness_by_roof"):
         if field not in gravity:
             continue
         by_roof = gravity[field]
@@ -501,8 +750,23 @@ def propose_roof_framing(snapshot: dict[str, Any], declaration: Any) -> dict[str
         if (not isinstance(by_roof, dict) or not by_roof or not by_roof.keys() <= {r["id"] for r in roofs}
                 or any(not isinstance(row, value_type) for row in by_roof.values())):
             _fail("gravity_analysis."+field, "declarations must reference actual roof IDs")
+    if ("bearing_restraints_by_roof" in gravity
+            and gravity["bearing_restraints_by_roof"].keys() != {r["id"] for r in roofs}):
+        _fail("gravity_analysis.bearing_restraints_by_roof", "restraints must match every actual roof")
+    if ("normal_pressure_transfer_by_roof" in gravity
+            and gravity["normal_pressure_transfer_by_roof"].keys() != {r["id"] for r in roofs}):
+        _fail("gravity_analysis.normal_pressure_transfer_by_roof", "pressure declarations must match every actual roof")
     parents = deepcopy(roofs)
     results = [_build(proposal, roof, profile) for roof in roofs]
+    stack_columns: set[str] = set()
+    for roof in roofs:
+        coupling = roof["properties"].get("frame_analysis", {}).get("coupled_plate_contacts", {})
+        if coupling.get("schema") != "scaffold.roof_coupled_plate_contacts/3":
+            continue
+        ids = {row["column_id"] for chain in coupling["column_stacks"].values() for row in chain}
+        if stack_columns & ids:
+            _fail("supports", "a shared column stack requires combined loads from all roofs")
+        stack_columns.update(ids)
     analyzed_spans = [
         tuple(sorted(transfer["lower_column_ids"]))
         for result in results for transfer in result.get("transfer_geometry", ())
@@ -579,14 +843,19 @@ def _roof_tributaries(roof: dict[str, Any], layout_sha256: str) -> dict[str, Any
             station = float(member["axis_mm"][0][across])
             by_station.setdefault(station, []).append(member)
     stations = sorted(by_station)
-    edges = [stations[0], *((a + b) / 2 for a, b in pairwise(stations)), stations[-1]]
+    inset = props["structure_layout"].get("edge_axis_inset_mm", 0.)
+    edges = [stations[0]-inset, *((a + b) / 2 for a, b in pairwise(stations)), stations[-1]+inset]
+    along_low = min(face.bounds[along] for face in faces.values())
+    along_high = max(face.bounds[along+2] for face in faces.values())
     members = []
     assigned_by_face: dict[str, list[float]] = {identity: [] for identity in faces}
     for station, low, high in zip(stations, edges[:-1], edges[1:], strict=True):
         for member in by_station[station]:
             start, end = member["axis_mm"]
             a, b = sorted((start[along], end[along]))
-            patch = box(a, low, b, high) if along_x else box(low, a, high, b)
+            patch_a = along_low if inset and abs(a-along_low-inset) <= EPS_MM else a
+            patch_b = along_high if inset and abs(b-along_high+inset) <= EPS_MM else b
+            patch = box(patch_a, low, patch_b, high) if along_x else box(low, patch_a, high, patch_b)
             shares = {}
             for identity, face in faces.items():
                 area = face.intersection(patch).area
@@ -612,7 +881,7 @@ def _roof_tributaries(roof: dict[str, Any], layout_sha256: str) -> dict[str, Any
     }
 
 def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributaries: dict[str, Any],
-                         section: dict[str, Any]) -> dict[str, Any]:
+                         section: dict[str, Any], *, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     from app.services.calculators.roof_frame_analysis import (
         CANONICAL_SCHEMA,
         DECLARED_BENDING_RELEASES,
@@ -633,8 +902,15 @@ def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributar
         _fail("gravity_analysis.physical_member_self_weight_by_roof", "fitted-face section and SELF_WEIGHT load case required")
     if joint_weight is not None and (section_fit is None or joint_weight.get("case") != "SELF_WEIGHT"):
         _fail("gravity_analysis.joint_self_weight_by_roof", "fitted-face section and SELF_WEIGHT load case required")
+    if "cut_end_load_transfer" in gravity and (physical_weight is None or section_fit is None
+            or section_fit.get("schema") != "scaffold.roof_member_section_fit/2" or releases is not None):
+        _fail("gravity_analysis.cut_end_load_transfer", "actual fitted cut-body weight and rigid-axis joint sources required")
     canonical_order = (gravity.get("combination_ordering") == "lexicographic"
                        or "contact_envelopes_by_column" in gravity or releases is not None or section_fit is not None)
+    pressure_source = gravity.get("normal_pressure_transfer_by_roof", {}).get(roof["id"])
+    pressure_cases = sorted(pressure_source["cases"]) if pressure_source is not None else []
+    if pressure_source is not None and section_fit is None:
+        _fail("gravity_analysis.normal_pressure_transfer_by_roof", "actual fitted body source required")
     weights = {"COVERING_DEAD": gravity["projected_dead_kn_m2"], "ROOF_LIVE": gravity["projected_live_kn_m2"]}
     additional = gravity.get("additional_vertical_pressures", {})
     for case in sorted(additional) if canonical_order else additional:
@@ -654,16 +930,45 @@ def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributar
         frame_section = {key: section[key] for key in ("profile_id", "area_m2", "iy_m4", "iz_m4", "j_m4", "basis_ref")}
         frame_section["kind"] = "declared_catalog"
         section_area_m2 = section["area_m2"]
+    def analysis_section(row: dict[str, Any]) -> dict[str, Any]:
+        if not overrides or row["role"] not in overrides:
+            return deepcopy(frame_section)
+        selected = overrides[row["role"]]["section"]
+        return {"kind": "declared_catalog", **{key: selected[key] for key in (
+            "profile_id", "area_m2", "iy_m4", "iz_m4", "j_m4", "basis_ref")}}
+
+    def member_methods(row: dict[str, Any]) -> dict[str, Any]:
+        source = (overrides or {}).get(row["role"], gravity)
+        return {key: deepcopy(source[key]) for key in _MEMBER_METHODS if key in source}
+
     if physical_weight is None:
         for row in rows:
-            append_load(row["id"], "SELF_WEIGHT", section_area_m2 * gravity["unit_weight_kn_m3"])
-    for row in tributaries["members"]:
-        width_m = row["projected_area_m2"] / row["projected_span_m"]
-        for case, pressure in weights.items():
-            append_load(row["member_id"], case, width_m * pressure)
+            area = analysis_section(row).get("area_m2", section_area_m2)
+            append_load(row["id"], "SELF_WEIGHT", area * gravity["unit_weight_kn_m3"])
+    if pressure_source is not None and pressure_source["schema"] in INSET_SCHEMAS:
+        if physical_weight is None or "cut_end_load_transfer" in gravity:
+            _fail("gravity_analysis", "inset surface loads require cut-body weight and no duplicate line-load transfer")
+    else:
+        for row in tributaries["members"]:
+            width_m = row["projected_area_m2"] / row["projected_span_m"]
+            for case, pressure in weights.items():
+                append_load(row["member_id"], case, width_m * pressure)
 
-    supports = [{"bearing_id": row["id"], "restraints": gravity["restraints"]} for row in bearings["bearings"]]
+    individual = gravity.get("bearing_restraints_by_roof", {}).get(roof["id"])
+    if individual is None:
+        supports = [{"bearing_id": row["id"], "restraints": gravity["restraints"]} for row in bearings["bearings"]]
+    else:
+        if set(individual) != {row["column_id"] for row in bearings["bearings"]}:
+            _fail("gravity_analysis.bearing_restraints_by_roof", "restraints must match every actual bearing column")
+        supports = [{"bearing_id": row["id"],
+                     "restraints": deepcopy(individual[row["column_id"]]["restraints"]),
+                     "restraint_basis_ref": individual[row["column_id"]]["basis_ref"],
+                     **({"contact_stiffness": deepcopy(individual[row["column_id"]]["contact_stiffness"])}
+                        if "contact_stiffness" in individual[row["column_id"]] else {})}
+                    for row in bearings["bearings"]]
     links = gravity.get("bearing_links_by_roof", {}).get(roof["id"])
+    if individual is not None and links is None:
+        _fail("gravity_analysis.bearing_restraints_by_roof", "individual restraints require physical link source")
     if links is not None:
         from app.services.generators.roof_bearing_model import ASSEMBLY_SEAT_SCHEMA
 
@@ -684,6 +989,11 @@ def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributar
         envelopes = gravity["contact_envelopes_by_column"]
         if not isinstance(envelopes, dict) or set(envelopes) != {row["column_id"] for row in bearings["bearings"]}:
             _fail("gravity_analysis.contact_envelopes_by_column", "envelopes must match every actual bearing column")
+        from app.services.calculators.roof_contact_qualification import is_qualification_selector
+
+        if any(map(is_qualification_selector, envelopes.values())) and not all(
+                map(is_qualification_selector, envelopes.values())):
+            _fail("gravity_analysis.contact_envelopes_by_column", "use one contact qualification mode for the roof")
         for support, bearing in zip(supports, bearings["bearings"], strict=True):
             support["contact_envelope"] = deepcopy(envelopes[bearing["column_id"]])
     frame = {
@@ -697,20 +1007,54 @@ def _gravity_frame_input(roof: dict[str, Any], gravity: dict[str, Any], tributar
             {"member_id": row["id"], "material": row["material"], "E_mpa": gravity["elastic_modulus_mpa"],
              "nu": gravity["poisson_ratio"], "density_kn_m3": gravity["unit_weight_kn_m3"],
              "material_basis_ref": gravity["material_basis_ref"],
-             "section": deepcopy(frame_section),
-             **{key: deepcopy(gravity[key]) for key in ("axial_compression_rating", "section_bending_rating", "rhs_shear_basis", "rhs_member_stability_basis") if key in gravity}}
+             "section": analysis_section(row),
+             **member_methods(row)}
             for row in rows
         ],
         "supports": supports,
         **({"connection_end_details": deepcopy(gravity["connection_end_details"])} if "connection_end_details" in gravity else {}),
         **({"bending_end_releases": deepcopy(releases)} if releases is not None else {}),
         **({"section_fit": deepcopy(section_fit)} if section_fit is not None else {}),
+        **({"solid_bearing_hubs": deepcopy(gravity["solid_bearing_hubs_by_roof"][roof["id"]])}
+           if roof["id"] in gravity.get("solid_bearing_hubs_by_roof", {}) else {}),
+        **({"all_receiver_hubs": deepcopy(gravity["all_receiver_hubs_by_roof"][roof["id"]])}
+           if roof["id"] in gravity.get("all_receiver_hubs_by_roof", {}) else {}),
+        **({"multiport_joint_stiffness": deepcopy(gravity["multiport_joint_stiffness_by_roof"][roof["id"]])}
+           if roof["id"] in gravity.get("multiport_joint_stiffness_by_roof", {}) else {}),
         **({"joint_self_weight": deepcopy(joint_weight)} if joint_weight is not None else {}),
         **({"physical_member_self_weight": deepcopy(physical_weight)} if physical_weight is not None else {}),
+        **({"calculated_local_interface_resistance": deepcopy(gravity["calculated_local_interface_resistance"])}
+           if "calculated_local_interface_resistance" in gravity else {}),
+        **({"level2_assembly_evidence": deepcopy(gravity["level2_assembly_evidence_by_roof"][roof["id"]])}
+           if roof["id"] in gravity.get("level2_assembly_evidence_by_roof", {}) else {}),
+        **({"relative_deflection_diagnostics": deepcopy(gravity["relative_deflection_diagnostics"])}
+           if "relative_deflection_diagnostics" in gravity else {}),
         **({"joint_assessment": deepcopy(gravity["joint_assessments_by_roof"][roof["id"]])}
            if roof["id"] in gravity.get("joint_assessments_by_roof", {}) else {}),
-        "load_cases": ["SELF_WEIGHT", *weights], "load_combinations": gravity["combinations"], "member_loads": loads,
+        **({"roof_normal_pressure_transfer": deepcopy(pressure_source)} if pressure_source is not None else {}),
+        **({"cut_end_load_transfer": deepcopy(gravity["cut_end_load_transfer"])}
+           if "cut_end_load_transfer" in gravity else {}),
+        **({"coupled_plate_contacts": deepcopy(gravity["coupled_plate_contacts"])}
+           if "coupled_plate_contacts" in gravity else {}),
+        "load_cases": ["SELF_WEIGHT", *weights, *pressure_cases], "load_combinations": gravity["combinations"], "member_loads": loads,
     }
+    if "multiport_qualification_catalog" in gravity:
+        if "multiport_joint_stiffness" not in frame:
+            _fail("gravity_analysis.multiport_qualification_catalog", "every roof requires actual port stiffness")
+        frame["multiport_qualification_catalog"] = deepcopy(gravity["multiport_qualification_catalog"])
+    if "contact_qualification_catalog" in gravity:
+        from app.services.calculators.roof_contact_qualification import select_contact_qualifications
+
+        matches = select_contact_qualifications(frame, gravity["contact_qualification_catalog"])
+        for support in frame["supports"]:
+            if support["bearing_id"] in matches:
+                support["contact_envelope"] = matches[support["bearing_id"]]
+    if "joint_qualification_catalog" in gravity:
+        from app.services.calculators.roof_fitted_joints import select_joint_qualifications
+
+        selection = select_joint_qualifications(frame, gravity["joint_qualification_catalog"])
+        if selection is not None:
+            frame["joint_assessment"] = selection
     if "joint_rating_catalog" in gravity:
         from app.services.calculators.roof_fitted_joints import select_joint_rating
 
@@ -731,6 +1075,18 @@ def _bearing_composition(floor_id: str, level_mm: float, columns: list[dict[str,
     }
 
 
+def _full_bearing_composition(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Column-stack sources need all actual levels, not just the roof floor."""
+    result: dict[str, Any] = {"floors": [], "columns": []}
+    for floor in snapshot["floors"]:
+        fid = floor["id"]
+        rows = _bearing_composition(fid, float(floor["level_z_m"])*1000.,
+                                   [row for row in snapshot["ancillary_geometry"]["columns"] if row["floor_id"] == fid])
+        for key, values in rows.items():
+            result[key].extend(values)
+    return result
+
+
 def calculate_draft_gravity_reactions(snapshot: dict[str, Any], basis: dict[str, Any]) -> dict[str, Any]:
     """Compute demands from the frame input already verified against the draft."""
     if "gravity_analysis" not in basis["declaration"]:
@@ -747,6 +1103,24 @@ def calculate_draft_gravity_reactions(snapshot: dict[str, Any], basis: dict[str,
         columns = [row for row in ancillary["columns"] if row["floor_id"] == floor_id]
         composition = _bearing_composition(floor_id, float(floors[floor_id]["level_z_m"]) * 1000, columns)
         props = roof["properties"]
+        if props["frame_analysis"].get("coupled_plate_contacts", {}).get("schema") == "scaffold.roof_coupled_plate_contacts/3":
+            composition = _full_bearing_composition(snapshot)
+        catalog=props["frame_analysis"].get("multiport_qualification_catalog",[])
+        wind_domain=props["frame_analysis"].get("roof_normal_pressure_transfer",{}).get("wind_design_basis",{}).get("coefficient_domain_ref")
+        need_enclosure=False
+        if catalog:
+            from app.services.calculators.roof_multiport_qualification import has_portable_load_review
+
+            need_enclosure=has_portable_load_review(catalog)
+        if not need_enclosure and wind_domain:
+            from app.services.calculators.roof_preliminary_wind_basis import COEFFICIENT_DOMAIN_REF
+
+            if wind_domain == COEFFICIENT_DOMAIN_REF and snapshot.get("walls"):
+                need_enclosure=True
+        if need_enclosure:
+            from app.services.calculators.roof_load_review_scope import draft_context
+
+            composition=draft_context(snapshot,composition)
         plane = {**roof, "vertices": [point[:2] for point in props["solved_geometry"]["boundary_mm"]]}
         reports[roof["id"]] = validate_roof_frame_analysis(plane, composition)
     return reports

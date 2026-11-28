@@ -44,20 +44,21 @@ from app.services.generators.base import (
 
 logger = logging.getLogger("scaffold.generators.boq")
 
-# ── Colour scheme (dark theme for BIM docs) ────────────────────────────────
+# ── Colour scheme (high-contrast print/Excel readable theme for BIM docs) ──
 HEADER_FILL = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
 HEADER_FONT = Font(name="Sarabun", bold=True, color="F8D58A", size=11)
-SECTION_FILL = PatternFill(start_color="16213E", end_color="16213E", fill_type="solid")
-SECTION_FONT = Font(name="Sarabun", bold=True, color="94A3B8", size=10)
-BODY_FONT = Font(name="Sarabun", size=10, color="EEF2F7")
-BODY_FONT_MUTED = Font(name="Sarabun", size=10, color="8B95A3")
+SECTION_FILL = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+SECTION_FONT = Font(name="Sarabun", bold=True, color="0F172A", size=10)
+BODY_FONT = Font(name="Sarabun", size=10, color="111827")
+BODY_FONT_MUTED = Font(name="Sarabun", size=10, color="4B5563")
+ALT_ROW_FILL = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
 TOTAL_FONT = Font(name="Sarabun", bold=True, size=11, color="F8D58A")
 TOTAL_FILL = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
 THIN_BORDER = Border(
-    left=Side(style="thin", color="2B313C"),
-    right=Side(style="thin", color="2B313C"),
-    top=Side(style="thin", color="2B313C"),
-    bottom=Side(style="thin", color="2B313C"),
+    left=Side(style="thin", color="CBD5E1"),
+    right=Side(style="thin", color="CBD5E1"),
+    top=Side(style="thin", color="CBD5E1"),
+    bottom=Side(style="thin", color="CBD5E1"),
 )
 
 # ── XLSX cell-type safety helpers ────────────────────────────────────────────
@@ -521,7 +522,7 @@ class BOQGenerator(BaseGenerator):
             2,
             1,
             self.document_name(),
-            font=Font(name="Sarabun", size=11, color="94A3B8"),
+            font=Font(name="Sarabun", bold=True, size=11, color="1E293B"),
         )
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
         _write_text_cell(ws, 4, 1, f"Code: {header['project_code']}", font=BODY_FONT)
@@ -626,6 +627,7 @@ class BOQGenerator(BaseGenerator):
                 item["price_source"],
                 item["trace_text"],
             ]
+            row_fill = ALT_ROW_FILL if idx % 2 == 0 else None
             for col_idx, val in enumerate(values_list, 1):
                 if col_idx == 8:
                     formula_cell = ws.cell(row=row, column=8)
@@ -635,6 +637,8 @@ class BOQGenerator(BaseGenerator):
                     formula_cell.font = BODY_FONT
                     formula_cell.border = THIN_BORDER
                     formula_cell.alignment = Alignment(horizontal="right")
+                    if row_fill is not None:
+                        formula_cell.fill = row_fill
                     continue
                 # Numeric columns: 1(No.), 5(Quantity), 7(Unit Price), 8(Total)
                 # String columns: 2(Description), 3(Discipline), 4(Section), 9(Trace)
@@ -648,6 +652,7 @@ class BOQGenerator(BaseGenerator):
                         number_format="#,##0.00" if col_idx >= 5 else "#,##0",
                         font=BODY_FONT,
                         border=THIN_BORDER,
+                        fill=row_fill,
                         alignment=Alignment(
                             horizontal="right" if col_idx >= 5 else "center"
                         ),
@@ -660,6 +665,7 @@ class BOQGenerator(BaseGenerator):
                         str(val) if val is not None else "",
                         font=BODY_FONT,
                         border=THIN_BORDER,
+                        fill=row_fill,
                         alignment=Alignment(
                             horizontal="right" if col_idx >= 5 else "left"
                         ),

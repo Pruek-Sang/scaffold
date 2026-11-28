@@ -39,7 +39,7 @@ export const DocumentCard: FC<DocumentCardProps> = ({
         <span>{document.format}</span>
       </div>
       <div>
-        <h2>{document.title}</h2>
+        <h3>{document.title}</h3>
         <p>{document.description}</p>
         <small className="document-code">{document.code}</small>
         {document.export && exportedAt ? (

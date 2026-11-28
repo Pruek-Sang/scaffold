@@ -1262,9 +1262,8 @@ class TestOwnerSummaryGenerator:
 class TestStructuralCalcGenerator:
     """Tests for Structural Calculation PDF generator."""
 
-    @pytest.mark.asyncio
-    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
-        """Should produce valid PDF with structural data."""
+    @staticmethod
+    async def _prepare_input(sample_input: GeneratorInput, with_roof_inputs: bool) -> None:
         spec = deepcopy(sample_input.spec_json)
         spec.update(
             {
@@ -1290,6 +1289,19 @@ class TestStructuralCalcGenerator:
                 },
             }
         )
+        if with_roof_inputs:
+            from app.services.calculators.roof_design_first import resolve_residential_inputs
+
+            policy = resolve_residential_inputs(
+                {"floors": ["F1", "F2"], "ancillary_geometry": {"roof_planes": [{
+                    "id": "R", "properties": {"solved_geometry": {
+                        "geometry_sha256": "test-roof", "faces": [{"vertices_mm": [[0, 0, 8000]]}],
+                    }},
+                }]}},
+                {"wind_reference_kn_m2": {"value": 1.2, "source": "user"}},
+                {"ground_elevation_mm": 0.0}, floor_count=2, structure_type="concrete_frame",
+            )
+            spec["residential_roof_design_inputs"] = policy
         spec["mep_design_basis"] = build_mep_design_basis(spec)
         calculated = await calculate_house(spec)
         sample_input.calc_results = _attach_calculation_evidence(
@@ -1297,6 +1309,12 @@ class TestStructuralCalcGenerator:
         )
         sample_input.spec_json = spec
         sample_input.mep_design_basis = spec["mep_design_basis"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("with_roof_inputs", [False, True])
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput, with_roof_inputs: bool) -> None:
+        """Should produce valid PDF with structural data."""
+        await self._prepare_input(sample_input, with_roof_inputs)
         gen = StructuralCalcGenerator()
         result = await gen.generate(sample_input)
         assert isinstance(result, GeneratorResult)
@@ -1312,6 +1330,69 @@ class TestStructuralCalcGenerator:
         assert "240 KSC" in text
         assert "Optional equipment mass input unit" in text
         assert "kg" in text
+        if with_roof_inputs:
+            assert "Roof Parameter Register" in text
+            assert "1.2 kN/m2" in text and "User input" in text and "Reference only" in text
+            assert "390.0 MPa" in text and "TIS 24-2559" in text
+            sample_input.calc_results["architecture"]["roof_parameter_register"]["policy"]["rows"][0]["value"] = "S999"
+            with pytest.raises(ValueError, match="roof parameter register differs"):
+                await gen.generate(sample_input)
+        else:
+            assert "Roof Parameter Register" not in text
+
+    @pytest.mark.asyncio
+    async def test_roof_review_prints_frozen_status_and_rejects_changed_disposition(
+        self, sample_input: GeneratorInput,
+    ) -> None:
+        from app.services.calculators.roof_framing_search import DRAFT_SCOPE
+        from app.services.calculators.roof_multiport_reanalysis import digest
+
+        await self._prepare_input(sample_input, False)
+        counts = {"required": 4, "pass": 1, "fail": 0, "incomplete": 3}
+        delivery = {
+            "delivery_status": "DRAFT_FOR_REVIEW",
+            "calculation_status": "INCOMPLETE",
+            "review_status": "PENDING",
+            "pending_reasons": ["assembly_rating_source_missing"],
+            "blocking_reasons": [],
+            "frame_sources": {"roof-1": {
+                "load_basis_status": "INCOMPLETE",
+                "counts": {kind: counts for kind in ("whole_joint", "bearing_link", "bearing_contact")},
+            }},
+        }
+        basis = {
+            "candidate_search": {"scope": DRAFT_SCOPE, "review_delivery": deepcopy(delivery)},
+        }
+        basis_sha256 = digest(basis)
+        sample_input.spec_json["architecture_geometry"] = {
+            "roof_framing_draft_basis": {**basis, "basis_sha256": basis_sha256},
+        }
+        architecture = sample_input.calc_results["architecture"]
+        architecture["roof_design_first_report"] = {
+            "framing_basis_sha256": basis_sha256,
+            "delivery": delivery,
+            "capacity_approval": False,
+            "construction_approval": False,
+        }
+        generator = StructuralCalcGenerator()
+        result = await generator.generate(sample_input)
+        text = _pdf_text(result.content)
+        for marker in (
+            "DRAFT_FOR_REVIEW", "Calculation INCOMPLETE", "Review PENDING",
+            "Whole roof joints", "Bearing links", "Bearing contacts",
+            "assembly rating source missing",
+        ):
+            assert marker in text
+        delivery["review_status"] = "APPROVED"
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
+        basis["candidate_search"]["review_delivery"]["review_status"] = "APPROVED"
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
+        basis["candidate_search"]["review_delivery"]["review_status"] = "PENDING"
+        del architecture["roof_design_first_report"]
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
 
     @pytest.mark.asyncio
     async def test_rejects_tampered_structural_manifest(

@@ -645,7 +645,7 @@ p {
 .blocker-row strong,
 .suggestion-card strong,
 .doc-section h2,
-.artifact-card h2,
+.artifact-card h3,
 .issue-card strong {
   display: block;
   color: var(--text);
@@ -3217,6 +3217,16 @@ p {
   border-right: 1px solid var(--line);
   background: var(--panel-2);
   padding: 14px;
+}
+
+.document-category h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.document-category + .document-category {
+  margin-top: 16px;
 }
 
 .documents-content {

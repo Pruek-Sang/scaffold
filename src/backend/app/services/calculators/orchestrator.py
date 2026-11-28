@@ -199,6 +199,13 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
     from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
 
     hydraulic_evidence = read_eave_hydraulic_evidence(geometry) if isinstance(geometry, dict) else None
+    from app.services.calculators.roof_design_first import build_design_first_report
+    from app.services.calculators.roof_parameter_register import KEY, build_roof_parameter_register
+
+    draft_review = (build_design_first_report(geometry,framing_basis,gravity_demands)
+                    if framing_basis is not None else None)
+    residential_inputs=spec.get("residential_roof_design_inputs")
+    roof_parameters = build_roof_parameter_register(residential_inputs, geometry, draft_review)
 
     return {
         "rooms": room_results,
@@ -215,6 +222,9 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
             "roof_projected_tributaries": projected_roof_tributaries(geometry, framing_basis),
         } if isinstance(geometry, dict) and framing_basis is not None else {}),
         **({"roof_gravity_analysis": gravity_demands} if gravity_demands else {}),
+        **({"roof_design_first_report":draft_review} if draft_review is not None else {}),
+        **({"residential_roof_design_inputs":deepcopy(residential_inputs)} if residential_inputs is not None else {}),
+        **({KEY: roof_parameters} if roof_parameters is not None else {}),
         **({"roof_transfer_demands": transfer_demands} if transfer_demands else {}),
         **({"roof_hydraulic_evidence": hydraulic_evidence} if hydraulic_evidence is not None else {}),
         "warnings": [row["statement"] for row in framing_basis["roofs"]] if framing_basis is not None else [],

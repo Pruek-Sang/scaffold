@@ -15,6 +15,11 @@ from typing import Any
 
 _PDF_ROOM_CENTER_TOLERANCE_PT = 3.0
 _PDF_ROOM_EDGE_TOLERANCE_PT = 4.0
+_PDF_RUN_TAG = re.compile(
+    r"SCAFFOLD-RUN:[^\r\n]+?:v\d+:run-"
+    r"([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?=:exp-|\s|$)",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def verify_pdf_overall_dimensions(
@@ -22,8 +27,10 @@ def verify_pdf_overall_dimensions(
     source_maps: dict[str, dict[str, Any]],
     floor_numbers: list[str],
     floor_models: dict[str, dict[str, Any]],
+    *,
+    expected_design_run_id: str | None = None,
 ) -> list[str]:
-    """Check plotted overall and room dimensions against source geometry."""
+    """Check plotted dimensions and, when supplied, the CAD run identity."""
     import pymupdf
 
     errors: list[str] = []
@@ -32,11 +39,18 @@ def verify_pdf_overall_dimensions(
     except (pymupdf.FileDataError, ValueError) as exc:
         return [f"Floor-plan PDF cannot be opened: {exc}"]
     with document:
+        expected_run = {expected_design_run_id.lower()} if expected_design_run_id is not None else None
+        if expected_run is not None:
+            subject = (document.metadata or {}).get("subject") or ""
+            if {match.lower() for match in _PDF_RUN_TAG.findall(subject)} != expected_run:
+                errors.append("Floor-plan PDF design run differs from CAD or is absent in document metadata")
         if len(document) != len(floor_numbers):
-            return [f"Floor-plan PDF has {len(document)} pages for {len(floor_numbers)} source floors"]
+            return [*errors, f"Floor-plan PDF has {len(document)} pages for {len(floor_numbers)} source floors"]
         for page_index, floor_number in enumerate(floor_numbers):
             page = document[page_index]
             page_text = page.get_text()
+            if expected_run is not None and {match.lower() for match in _PDF_RUN_TAG.findall(page_text)} != expected_run:
+                errors.append(f"Floor {floor_number}: PDF design run differs from CAD or is absent on the sheet")
             if not re.search(
                 rf"\bFLOOR PLAN\s*-\s*LEVEL\s+{re.escape(floor_number)}\b",
                 page_text,

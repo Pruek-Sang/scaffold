@@ -3,7 +3,7 @@
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 515,
-  "edge_count": 6491,
+  "edge_count": 6492,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -150,7 +150,7 @@
         "Continuation And Review",
         "Second Brain And Local Retrieval"
       ],
-      "bytes": 14515,
+      "bytes": 19441,
       "extension": ".md"
     },
     {
@@ -3589,36 +3589,36 @@
       "headings": [
         "Phase28I - Document Integrity And Historical Test Promotion",
         "Current Execution",
-        "RT01 Actual Hint Predicate And Interval Work RCA - 2026-11-17",
-        "CI02 Terminal Hosted RCA And Dependency Repair - 2026-11-17",
-        "CI01 Coherent Candidate And Complete Hosted Integration - 2026-11-16",
-        "BB02B Shared Roof Drainage Delivery RCA - 2026-11-16",
-        "C2 Source Decision And Whole-Unit Followup - 2026-11-16",
-        "Latest Roof Source Closure BB02A/RH01 - 2026-11-16",
-        "Earlier FR06/FR07 Scoped Closure - 2026-11-16",
-        "FR06 Current Registered Unit Execution And Hosted Deadline RCA - 2026-11-16",
-        "FR07 Historical Final-Frame Expectations RCA - 2026-11-16",
-        "Latest FR05 Scoped Closure - 2026-11-16",
-        "RR03H Standalone Complete Migration Contract - 2026-11-16",
-        "Latest Scoped Closure - 2026-11-16",
-        "RR03E Result And RR03F Root Cause - 2026-11-16",
-        "Raw Replay Followup - 2026-11-16",
-        "Latest Scoped Closure - 2026-11-16",
-        "Electrical Legacy Contract Followup - Scoped Local Repair",
-        "PDF Format And Physical Scale Followup - Investigation",
-        "Legacy Room Identity Contract - Scoped Local Repair",
-        "Engineer ZIP Source Completeness Repair - 2026-11-15",
-        "Earlier P702 And SLD Scoped Checkpoint",
-        "Earlier Source-Context Checkpoint",
-        "Fixture Baseline And Retained Raw Evidence",
-        "BatchB Engine Capability Dependency - 2026-11-15",
-        "BB02A Plan-Geometry Source Consumer - 2026-11-16",
-        "BatchB Independent Source Inventory - 2026-11-16",
-        "FR05 End-To-End Wet Frame Handoff RED - 2026-11-16",
-        "Current Full-Run Replay Difference - 2026-11-15",
-        "Execution History And Remaining Work"
+        "BB02 Automatic Framing Geometry RCA - 2026-11-24",
+        "BB02 Product Frame Demands And Actual Extrema - 2026-11-24",
+        "BB02 Authorized Automatic Preliminary Roof Design - 2026-11-24",
+        "BB02 Member Calculation Source Boundary",
+        "BB02 Roof Plan Material Occlusion",
+        "BB02 Declared Storey Roof Surfaces",
+        "BB02 Declared Split Catchments",
+        "BB02 Declared Gable With a Recess",
+        "BB02 Irregular Roof Projection",
+        "BB02 A-301 Final Dimension Ink",
+        "BB02 Storey Roof Coverage Basis",
+        "BB02 Source-Owned Roof Eave",
+        "BB02 Frozen Roof Gap Readback",
+        "BB02 Declared Roof Bearing Geometry",
+        "BB02 Roof Conveyance Rating Evidence",
+        "Batch B: Physical Storey Junction",
+        "BB02 A6 Canonical Section PDF",
+        "BB02 Member Section And Elevation Projection",
+        "BB02 Roof Member Source",
+        "BB02 Hydraulic Drawing Readback",
+        "BB02 Hydraulic Source Binding",
+        "BB01 Batch B Declared Facade Source - 2026-11-23",
+        "HU18-HU19 Current Scoped Parking Closure - 2026-11-23",
+        "HU19 Parking Cross-View Source Decision - 2026-11-23",
+        "HU18 Parking Root Contract Before Production Edits - 2026-11-18",
+        "HU14-HU17 Scoped Closure - 2026-11-18",
+        "HU17 Actual Solar Stair Crop Root Before Edit - 2026-11-18",
+        "HU16 Revision Provenance RCA Before Repair - 2026-11-17"
       ],
-      "bytes": 153489,
+      "bytes": 312930,
       "extension": ".md"
     },
     {
@@ -3709,7 +3709,7 @@
       "group": "outputs",
       "headings": [
         "E201 Indexed Ink And Class Metadata Review Packet",
-        "Current Checkpoint - 2026-11-17",
+        "Current Checkpoint - 2026-11-18",
         "Earlier LC And Engineer ZIP Checkpoint",
         "Earlier Checkpoint (Not Current Acceptance)",
         "Historical Bounded Receipts (Not The Current Failure Inventory)",
@@ -3727,7 +3727,7 @@
         "Current Scoped Outcomes",
         "Next Required Gates"
       ],
-      "bytes": 52455,
+      "bytes": 57848,
       "extension": ".md"
     },
     {
@@ -23151,6 +23151,11 @@
       "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
       "target": "topic_security",
       "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "doc_src_docs_outputs_phase28i_orientation_red_20261018_md",
+      "relation": "references"
     },
     {
       "source": "doc_src_docs_outputs_phase28i_dxf_class_order_rca_20261107_md",

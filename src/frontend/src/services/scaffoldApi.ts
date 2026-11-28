@@ -145,6 +145,7 @@ export type BriefTurnResponse = {
   unresolved: string[];
   confidence: Record<string, number>;
   follow_up_questions: string[];
+  follow_up_choices?: Record<string, string[]>;
   citations: RagCitation[];
   spec_generated: boolean;
   spec_id: string | null;

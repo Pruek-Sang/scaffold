@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from copy import deepcopy
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -20,15 +21,20 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.services.calculators.roof_framing_search import DRAFT_SCOPE
+from app.services.calculators.roof_multiport_reanalysis import digest
+from app.services.calculators.roof_parameter_register import (
+    KEY,
+    build_roof_parameter_register,
+)
 from app.services.calculators.structural_document import (
     StructuralCalculationEvidenceError,
     resolve_structural_document_source,
     verify_structural_evidence_manifest,
 )
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
-from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
-
+from app.services.generators.pdf_fonts import get_pdf_font_name
 
 GOLD = colors.HexColor("#111827")
 PANEL_BG = colors.white
@@ -82,6 +88,28 @@ class StructuralCalcGenerator(BaseGenerator):
                 "STR-CALC calculation evidence failed verification: "
                 + "; ".join(evidence_errors)
             )
+        architecture = input_data.calc_results.get("architecture") or {}
+        roof_review = self._roof_review_source(
+            runtime_snapshot.get("architecture_geometry"),
+            architecture.get("roof_design_first_report"),
+        )
+        roof_register = architecture.get(KEY)
+        if roof_register is not None:
+            try:
+                expected_register = build_roof_parameter_register(
+                    runtime_snapshot.get("residential_roof_design_inputs"),
+                    runtime_snapshot.get("architecture_geometry"),
+                    architecture.get("roof_design_first_report"),
+                    schema=roof_register.get("schema") if isinstance(roof_register, dict) else None,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise StructuralCalculationEvidenceError(
+                    "STR-CALC roof parameter register source could not be verified."
+                ) from exc
+            if roof_register != expected_register:
+                raise StructuralCalculationEvidenceError(
+                    "STR-CALC roof parameter register differs from the frozen Run."
+                )
 
         buf = io.BytesIO()
         is_preliminary = self.is_preliminary(input_data.spec_json)
@@ -108,6 +136,12 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_foundation_basis(story, styles, resolved)
         story.append(PageBreak())
         self._append_materials_and_seismic(story, styles, resolved)
+        if roof_review is not None or roof_register is not None:
+            story.append(PageBreak())
+        if roof_review is not None:
+            self._append_roof_review(story, styles, roof_review)
+        if roof_register is not None:
+            self._append_roof_parameters(story, styles, roof_register)
         story.append(Spacer(1, 8 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
         story.append(
@@ -364,12 +398,168 @@ class StructuralCalcGenerator(BaseGenerator):
     def _append_table(
         self,
         story: list[Any],
-        rows: list[list[str]],
+        rows: list[list[Any]],
         widths: list[float],
     ) -> None:
         table = Table(rows, colWidths=widths, repeatRows=1)
         table.setStyle(self._table_style())
         story.append(table)
+
+    @staticmethod
+    def _roof_review_source(snapshot: Any, report: Any) -> dict[str, Any] | None:
+        basis = snapshot.get("roof_framing_draft_basis") if isinstance(snapshot, dict) else None
+        search = basis.get("candidate_search") if isinstance(basis, dict) else None
+        if not isinstance(basis, dict) or not isinstance(search, dict) or search.get("scope") != DRAFT_SCOPE:
+            if report is None:
+                return None
+            raise StructuralCalculationEvidenceError("STR-CALC roof draft has no frozen candidate search.")
+        delivery = report.get("delivery") if isinstance(report, dict) else None
+        basis_sha256 = basis.get("basis_sha256")
+        basis_body = {key: value for key, value in basis.items() if key != "basis_sha256"}
+        if (
+            not isinstance(report, dict)
+            or report.get("framing_basis_sha256") != basis_sha256
+            or digest(basis_body) != basis_sha256
+            or not isinstance(delivery, dict)
+            or delivery != search.get("review_delivery")
+            or report.get("capacity_approval") is not False
+            or report.get("construction_approval") is not False
+        ):
+            raise StructuralCalculationEvidenceError("STR-CALC roof draft disposition differs from the frozen Run.")
+        return delivery
+
+    def _append_roof_review(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        delivery: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("Roof calculation and review status", styles["h1"]))
+        story.append(Paragraph(
+            "PRELIMINARY / NOT FOR CONSTRUCTION / ENGINEER REVIEW REQUIRED",
+            styles["notice"],
+        ))
+        text = (
+            f"Delivery {delivery['delivery_status']} | "
+            f"Calculation {delivery['calculation_status']} | Review {delivery['review_status']}"
+        )
+        story.append(Paragraph(escape(text), styles["notice"]))
+        labels = {
+            "whole_joint": "Whole roof joints",
+            "bearing_link": "Bearing links",
+            "bearing_contact": "Bearing contacts",
+        }
+        for identity, frame in sorted(delivery["frame_sources"].items()):
+            text = f"Roof {identity} | Load basis {frame['load_basis_status']}"
+            story.append(Paragraph(escape(text), styles["ref"]))
+            rows: list[list[Any]] = [["Rating", "Required", "Pass", "Fail", "Incomplete"]]
+            for kind, label in labels.items():
+                counts = frame["counts"][kind]
+                rows.append([label, counts["required"], counts["pass"], counts["fail"], counts["incomplete"]])
+            self._append_table(story, rows, [54 * mm, 27 * mm, 27 * mm, 27 * mm, 27 * mm])
+            story.append(Spacer(1, 4 * mm))
+        for heading, reasons in (
+            ("Open calculation evidence", delivery["pending_reasons"]),
+            ("Blocking findings", delivery["blocking_reasons"]),
+        ):
+            if reasons:
+                story.append(Paragraph(heading, styles["h1"]))
+                for reason in reasons:
+                    story.append(Paragraph(escape(reason.replace("_", " ")), styles["ref"]))
+        story.append(Spacer(1, 6 * mm))
+
+    def _append_roof_parameters(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        register: dict[str, Any],
+    ) -> None:
+        story.append(Paragraph("7. Roof Parameter Register", styles["h1"]))
+        story.append(Paragraph(
+            "PRELIMINARY / NOT FOR CONSTRUCTION / ENGINEER REVIEW REQUIRED",
+            styles["notice"],
+        ))
+        cell_style = ParagraphStyle("RoofRegisterCell", parent=styles["small"], spaceAfter=0)
+        sections = []
+        if register["policy"] is not None:
+            sections.append(("Input policy and reference values", register["policy"]))
+        sections.extend((f"Roof {identity}: applied analysis values", section)
+                        for identity, section in register["roofs"].items())
+        for title, section in sections:
+            story.append(Paragraph(escape(title), styles["h1"]))
+            status = section.get("load_basis_status")
+            if status is not None:
+                text = f"Load basis {status} | Frame {section['frame_source_sha256'][:16]}"
+                story.append(Paragraph(escape(text), styles["ref"]))
+            if (transfer := section.get("surface_load_transfer")) is not None:
+                text = (f"Numerical load transfer {transfer['status']} | "
+                        f"{transfer['combination_count']} combinations | {transfer['wind_basis_kind']} wind source")
+                story.append(Paragraph(escape(text), styles["ref"]))
+            if section["unresolved"]:
+                issues = ", ".join(item.replace("_", " ") for item in section["unresolved"])
+                story.append(Paragraph(f"Open findings: {escape(issues)}", styles["ref"]))
+            rows: list[list[Any]] = [["Parameter", "Value / unit", "Origin / use", "Method"]]
+            for row in section["rows"]:
+                value = row["value"]
+                shown_value = "Unresolved" if value is None else str(value)
+                shown_unit = "" if row["unit"] == "1" else f" {row['unit']}"
+                rows.append([
+                    Paragraph(escape(row["parameter"]), cell_style),
+                    Paragraph(escape(shown_value + shown_unit), cell_style),
+                    Paragraph("<br/>".join(escape(row[key]) for key in ("origin", "use", "state")), cell_style),
+                    Paragraph(escape(row["method"]), cell_style),
+                ])
+            self._append_table(story, rows, [39 * mm, 27 * mm, 48 * mm, 48 * mm])
+            story.append(Spacer(1, 6 * mm))
+            if (wind := section.get("wind_pressures")) is not None:
+                self._append_roof_wind_pressures(story, styles, cell_style, wind)
+
+    def _append_roof_wind_pressures(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        cell_style: ParagraphStyle,
+        wind: dict[str, Any],
+    ) -> None:
+        story.extend((PageBreak(), Paragraph("Applied normal pressure by roof zone", styles["h1"])))
+        net = "pressure_level" in wind
+        domain = "Pressure domain" if net else "Coefficient domain"
+        method = (
+            "Declared unfactored main-frame equivalent static pressures, positive outward. "
+            "Wind-from azimuth is counterclockwise from model +X. " if net else
+            "q in kN/m2, z in m, C dimensionless. Net = q(opposite) × C(opposite) "
+            "− q(external) × C(external), positive outward. "
+        )
+        for line in (
+            f"Source {wind['basis_kind']} | Pressure input {wind['source_sha256'][:16]}",
+            f"Site basis {wind['site_ref']}",
+            f"{domain} {wind['coefficient_domain_ref']}",
+            method + "Printed values may be rounded. The Run register stores full precision.",
+        ):
+            story.append(Paragraph(escape(line), styles["ref"]))
+        caption_style = ParagraphStyle("RoofPressureCase", parent=styles["ref"], keepWithNext=True)
+        for case, detail in wind["cases"].items():
+            caption = f"{case} | {detail['limit_state']} | {detail['basis_ref']}"
+            if net:
+                caption += f" | Wind from {detail['wind_from_model_deg']:.6g}°"
+            story.append(Paragraph(escape(caption), caption_style))
+            columns = [] if net else ["External side", "Opposite side"]
+            rows: list[list[Any]] = [["Zone / face", *columns, "Net kN/m2", "Zone basis"]]
+            for zone_id, zone in detail["zones"].items():
+                x0, y0, x1, y1 = zone["projected_bounds_mm"]
+                location = (f"{zone_id} / {zone['face_id']}", f"({x0:.6g}, {y0:.6g})", f"({x1:.6g}, {y1:.6g}) mm")
+                sides = [tuple(f"{label} {zone[field]:.6g}" for label, field in (
+                    ("q", f"q_{side}_kn_m2"), ("C", f"c_{side}"), ("z", f"z_{side}_m"),
+                )) for side in (() if net else ("external", "opposite"))]
+                rows.append([
+                    Paragraph("<br/>".join(map(escape, location)), cell_style),
+                    *(Paragraph("<br/>".join(side), cell_style) for side in sides),
+                    Paragraph(f"{zone['outward_kn_m2']:+.6g}", cell_style),
+                    Paragraph(escape(zone["basis_ref"]), cell_style),
+                ])
+            widths = [54, 31, 77] if net else [38, 27, 27, 27, 43]
+            self._append_table(story, rows, [width * mm for width in widths])
+            story.append(Spacer(1, 3 * mm))
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         return {
@@ -377,6 +567,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "Title",
                 fontName=get_pdf_font_name(bold=True),
                 fontSize=20,
+                leading=26,
                 textColor=GOLD,
                 alignment=TA_CENTER,
                 spaceAfter=4 * mm,
@@ -385,6 +576,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "Subtitle",
                 fontName=get_pdf_font_name(),
                 fontSize=10,
+                leading=14,
                 textColor=TEXT_SOFT,
                 alignment=TA_CENTER,
                 spaceAfter=3 * mm,
@@ -393,6 +585,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "Audit",
                 fontName=get_pdf_font_name(),
                 fontSize=7,
+                leading=10,
                 textColor=TEXT_SOFT,
                 alignment=TA_CENTER,
                 spaceAfter=4 * mm,
@@ -401,6 +594,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "H1",
                 fontName=get_pdf_font_name(bold=True),
                 fontSize=14,
+                leading=18,
                 textColor=GOLD,
                 spaceBefore=4 * mm,
                 spaceAfter=3 * mm,

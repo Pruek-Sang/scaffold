@@ -123,26 +123,40 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
             design run.
           </div>
         ) : null}
-        <div className="artifact-grid">
-          {filteredDocuments.map((document) => (
-            <DocumentCard
-              key={document.code}
-              document={document}
-              isGenerating={
-                generateAllMutation.isPending ||
-                (generateOneMutation.isPending &&
-                  generateOneMutation.variables === document.code)
-              }
-              disabledReason={
-                designRunId
-                  ? undefined
-                  : "Run the design model before generating documents"
-              }
-              onGenerate={() => generateOneMutation.mutate(document.code)}
-              onPreview={() => setPreview({ document, state: "loading" })}
-            />
-          ))}
-        </div>
+        {[
+          ...new Set(filteredDocuments.map((document) => document.category)),
+        ].map((category) => (
+          <section
+            className="document-category"
+            aria-label={category}
+            key={category}
+          >
+            <h2>{category}</h2>
+            <div className="artifact-grid">
+              {filteredDocuments
+                .filter((document) => document.category === category)
+                .map((document) => (
+                  <DocumentCard
+                    key={document.code}
+                    document={document}
+                    isGenerating={
+                      (generateAllMutation.isPending &&
+                        document.generateAll !== false) ||
+                      (generateOneMutation.isPending &&
+                        generateOneMutation.variables === document.code)
+                    }
+                    disabledReason={
+                      designRunId
+                        ? undefined
+                        : "Run the design model before generating documents"
+                    }
+                    onGenerate={() => generateOneMutation.mutate(document.code)}
+                    onPreview={() => setPreview({ document, state: "loading" })}
+                  />
+                ))}
+            </div>
+          </section>
+        ))}
       </section>
 
       {preview ? (

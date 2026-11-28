@@ -648,7 +648,8 @@ def _architecture_contract(
         plane = dict(item)
         props = _mapping(plane.get("properties"))
         analysis = _mapping(props.get("frame_analysis"))
-        report = validate_roof_frame_analysis(plane, dict(composition)) if "joint_assessment" in analysis else None
+        report = (validate_roof_frame_analysis(plane, dict(composition))
+                  if {"joint_assessment", "multiport_qualification_catalog"} & analysis.keys() else None)
         roof_gap_codes.update(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
         roof_gap_codes.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
     if len(_rows(roof.get("planes"))) > 1:

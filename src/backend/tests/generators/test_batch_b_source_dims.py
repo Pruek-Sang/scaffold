@@ -304,7 +304,9 @@ def _make_auxiliary_input() -> GeneratorInput:
 
 def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None, *,
                                   contact_link_trial: bool = False,
-                                  weld_source: dict[str, Any] | None = None) -> GeneratorInput:
+                                  weld_source: dict[str, Any] | None = None,
+                                  relative_deflection_diagnostic: bool = False,
+                                  assembly_search: bool = False) -> GeneratorInput:
     """Build the analytical two-storey fixture through the new-run framing proposal."""
     from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
 
@@ -431,14 +433,49 @@ def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None, 
                            "basis_ref": "Trial finite steel stem to actual contact; pin at head datum only, not qualified",
                            "diameter_mm": 100., "E_mpa": 210000., "nu": .3, "density_kn_m3": 77., "case": "SELF_WEIGHT"}
                 for identity in assembly_trial["seats_by_column"]}}
+            if "bearing_link_trial" in assembly_trial:
+                link_trial = assembly_trial["bearing_link_trial"]
+                gravity["restraint_basis_ref"] = link_trial["restraint_basis_ref"]
+                if "restraints_by_column" in link_trial:
+                    gravity.pop("restraints")
+                    gravity["bearing_restraints_by_roof"] = {
+                        plane["id"]: deepcopy(link_trial["restraints_by_column"]),
+                    }
+                else:
+                    gravity["restraints"] = deepcopy(link_trial["restraints"])
+                gravity["bearing_links_by_roof"] = {
+                    plane["id"]: deepcopy(link_trial["links_by_column"]),
+                }
     elif contact_link_trial:
         raise ValueError("contact link trial requires the actual assembly geometry")
+    if relative_deflection_diagnostic:
+        profile["gravity_analysis"]["relative_deflection_diagnostics"] = {
+            "schema": "scaffold.roof_relative_deflection_diagnostics/1",
+            "basis_ref": "Cut-body chord sensitivity; not selected serviceability limits",
+        }
     if weld_source is not None:
         from copy import deepcopy
 
         assert contact_link_trial and assembly_trial is not None
         assert weld_source["source_receiving_trial_sha256"] == assembly_trial["source_trial_sha256"]
         profile["gravity_analysis"]["connection_end_details"] = deepcopy(weld_source["details"])
+    if assembly_search:
+        from app.services.calculators.roof_framing_draft import select_framing_declaration
+        from tests.helpers.roof_member_search import member_search_declaration
+
+        declaration = {
+            "schema": "scaffold.roof_framing_search_input/2",
+            "profile_id": "BATCH-B-ASSEMBLY-SEARCH", "profile_version": "1",
+            "basis_ref": "Actual net-shell trial; no issued assembly rating",
+            "candidate_profiles": [profile],
+            "strength_combinations": ["STR_GRAVITY", "UP"],
+            "serviceability_combinations": ["G", "UP"],
+            "serviceability": member_search_declaration()["serviceability"],
+        }
+        profile = select_framing_declaration(
+            {"framing_profile_id": declaration["profile_id"]},
+            {"structural": {"roof_framing_profiles": {declaration["profile_id"]: declaration}}},
+        )
     frozen = propose_roof_framing(snapshot, profile)
     assert read_roof_framing_basis(frozen) is not None
     framed, = frozen["ancillary_geometry"]["roof_planes"]
@@ -447,6 +484,72 @@ def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None, 
     model_hash = declared_placement_hash(composition)
     for device in composition.devices:
         device.source_ref["source_model_hash"] = model_hash
+    return source
+
+
+_LEVEL2_BATCH_B_CACHE: GeneratorInput | None = None
+
+
+def _make_level2_batch_b_input() -> GeneratorInput:
+    """Build the Level 2 automatic preliminary Batch B fixture via SCHEMA7 pipeline."""
+    global _LEVEL2_BATCH_B_CACHE
+    from copy import deepcopy
+
+    if _LEVEL2_BATCH_B_CACHE is not None:
+        return deepcopy(_LEVEL2_BATCH_B_CACHE)
+
+    from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
+    from app.services.calculators.roof_level2_auto_pipeline import (
+        LEVEL2_LOWER_COLUMN_MM,
+        LEVEL2_UPPER_COLUMN_MM,
+        build_level2_preliminary_roof_profile,
+    )
+
+    source = _make_auxiliary_input()
+    composition = source.dxf_composition
+    assert composition is not None and composition.roof is not None
+    lower, upper = composition.floors
+    plane, = composition.roof.planes
+    columns = []
+    for floor in (lower, upper):
+        is_lower = floor is lower
+        height = upper.level_z_mm - lower.level_z_mm if is_lower else 2700.0
+        sec_mm = LEVEL2_LOWER_COLUMN_MM if is_lower else LEVEL2_UPPER_COLUMN_MM
+        for index, (x, y) in enumerate(((500., 1500.), (4500., 1500.), (500., 4500.), (4500., 4500.)), 1):
+            identity = declared_trace_id("batch-b", f"support:{floor.floor_number}:{index}")
+            composition.columns.append(DXFColumnInput(
+                identity, floor.floor_id, f"C{index}", x, y, sec_mm, sec_mm, height,
+                "explicit_design_input", {"source_table": "declared_unit_columns", "source_id": str(identity)},
+            ))
+            columns.append({
+                "id": str(identity),
+                "floor_id": str(floor.floor_id),
+                "x_m": x / 1000.0,
+                "y_m": y / 1000.0,
+                "section_width_m": sec_mm / 1000.0,
+                "section_depth_m": sec_mm / 1000.0,
+                "height_m": height / 1000.0,
+            })
+    snapshot = {
+        "project_id": str(source.project_id),
+        "spec_id": str(source.spec_id),
+        "design_run_id": str(source.design_run_id),
+        "floors": [{"id": str(f.floor_id), "level_z_m": f.level_z_mm / 1000.0} for f in (lower, upper)],
+        "ancillary_geometry": {
+            "columns": columns,
+            "roof_planes": [{**plane, "floor_id": str(upper.floor_id), "source": "ai", "status": "preliminary"}],
+        },
+    }
+    profile = build_level2_preliminary_roof_profile(snapshot)
+    proposed = propose_roof_framing(snapshot, profile)
+    assert read_roof_framing_basis(proposed) is not None
+    framed, = proposed["ancillary_geometry"]["roof_planes"]
+    plane["properties"] = framed["properties"]
+    declare_batch_b_rated_drainage(plane)
+    model_hash = declared_placement_hash(composition)
+    for device in composition.devices:
+        device.source_ref["source_model_hash"] = model_hash
+    _LEVEL2_BATCH_B_CACHE = deepcopy(source)
     return source
 
 
@@ -636,7 +739,7 @@ class TestBatchBPositive:
 
     def test_cad_quality_oracle_passes(self) -> None:
         """CAD quality oracle must return PASS for valid output."""
-        input_data = _make_supported_batch_b_input()
+        input_data = _make_level2_batch_b_input()
         zip_bytes = _generate_zip(input_data)
         pdf = asyncio.run(FloorPlanPDFGenerator().generate(input_data))
         result = verify_dxf_zip_quality(
@@ -649,7 +752,7 @@ class TestBatchBPositive:
 
     def test_cad_quality_oracle_requires_paired_pdf(self) -> None:
         """A locally valid DXF stays NEEDS_EVIDENCE without its paired PDF."""
-        input_data = _make_supported_batch_b_input()
+        input_data = _make_level2_batch_b_input()
         zip_bytes = _generate_zip(input_data)
         result = verify_dxf_zip_quality(zip_bytes)
         assert result["local_verdict"] == "PASS", _auxiliary_failure_summary(result)
@@ -1219,5 +1322,598 @@ def test_batch_b_contact_offset_link_reanalyses_the_actual_head():
     # A passing component weld screen must never qualify an unverified pin,
     # anchor, receiving plate or whole assembly in the delivered CAD.
     result = verify_dxf_zip_quality(_generate_zip(fresh))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_thick_receivers_clear_the_actual_recess_and_preserve_unrated_gates():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from app.services.generators.roof_bearing_model import validate_roof_bearings
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    root = Path(__file__).resolve().parents[1] / "fixtures"
+    legacy = json.loads((root / "phase28i_batch_b_recessed_seat_trial.json").read_bytes())
+    unsafe = deepcopy(legacy)
+    for seat in unsafe["seats_by_column"].values():
+        seat.update(schema="scaffold.roof_fitted_assembly_seat/2",
+                    receiving_plate_thickness_mm=12., minimum_recess_land_mm=1.)
+    # The old surface-only fit is not valid for full receiving plate thickness.
+    with pytest.raises(ValueError, match="receiving plate thickness enters"):
+        _make_supported_batch_b_input(unsafe, contact_link_trial=True)
+
+    trial = json.loads((root / "phase28i_batch_b_net_hub_trial.json").read_bytes())
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    context = frame_context(composition)
+    structure = validate_roof_structure_layout(plane)
+    assert structure is not None
+    bearings = validate_roof_bearings(plane, structure, context)
+    assert len(bearings) == 4
+    for bearing in bearings:
+        footprint = bearing.seat_footprint
+        assert footprint is not None
+        assert footprint["receiving_plate_thickness_mm"] == 12.
+        assert footprint["minimum_recess_land_mm"] == 1.
+        assert footprint["gross_overlap_mm2"] == pytest.approx(22500.)
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    assert report["joint_self_weight"]["total_weight_kn"] == pytest.approx(12.43046860634962)
+    assert not report["section_fit_check"]["overlap_pairs"]
+    assert len(report["members"]) == 77 and len(report["fitted_joints"]["nodes"]) == 42
+    assert len(report["bearing_links"]) == 4
+    assert all(link["section"]["diameter_mm"] == 50.
+               and all(link["restraints_at_contact"].values())
+               for link in report["bearing_links"].values())
+    ends = [(node_id, end["member_id"], end["connection_end_check"]["fillet_weld_report"])
+            for node_id, rows in report["member_on_joint_global_actions"].items() for end in rows]
+    assert len(ends) == 154
+    failures = [(node, member, case) for node, member, weld in ends
+                for case, row in weld["combinations"].items() if not row["passes"]]
+    assert set(failures) == {
+        ("N0023", "19e9b8de-48da-5a58-ab4b-716082555aa2", "STR_GRAVITY"),
+        ("N0025", "02008b9c-c9fc-5645-bac8-3c7ee2f744c6", "STR_GRAVITY"),
+    }
+    peak = max(row["utilization"] for _, _, weld in ends for row in weld["combinations"].values())
+    assert peak == pytest.approx(1.0205873945035504, rel=1.e-7)
+    assert all(max(map(abs, row["residual_force_kn"] + row["residual_moment_knm"])) < 1.e-6
+               for row in report["equilibrium"].values())
+    for bad_value in (0., -1., True, 24.):
+        mutated = deepcopy(plane)
+        seat = mutated["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]
+        seat["receiving_plate_thickness_mm"] = bad_value
+        with pytest.raises(ValueError, match="ROOF_BEARING_SOURCE"):
+            validate_roof_bearings(mutated, structure, context)
+    # A net mass and thickness-aware fit must not erase unresolved weld or
+    # whole-assembly capacity gaps from the real drawing package.
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_assembly_selection_cannot_promote_an_unqualified_physical_candidate():
+    path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_batch_b_net_hub_trial.json"
+    trial = json.loads(path.read_bytes())
+    with pytest.raises(ValueError, match="candidate_search.exhausted") as failure:
+        _make_supported_batch_b_input(
+            trial, contact_link_trial=True, weld_source=trial["weld_source"],
+            relative_deflection_diagnostic=True, assembly_search=True,
+        )
+    outcome, = json.loads(str(failure.value).split("candidate_search.exhausted: ", 1)[1])
+    assert outcome["status"] == "rejected"
+    assert {"assembly_rating_source_missing", "assembly_contact_source_missing",
+            "assembly_checks_incomplete_or_outside_bounds",
+            "declared_connection_component_shortfall"} <= set(outcome["reasons"])
+    assert outcome["weight_breakdown_kn"]["joint_components"] == pytest.approx(12.43046860634962)
+    assert outcome["weight_breakdown_kn"]["bearing_links"] == pytest.approx(.06047565858160353)
+    assert outcome["self_weight_kn"] == pytest.approx(sum(outcome["weight_breakdown_kn"].values()))
+
+
+def test_batch_b_directional_fillets_close_actual_component_shortfalls_without_assembly_waiver():
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+
+    root = Path(__file__).resolve().parents[1] / "fixtures"
+    trial = json.loads((root / "phase28i_batch_b_net_hub_trial.json").read_bytes())
+    for detail in trial["weld_source"]["details"]:
+        detail["fillet_weld_group"].update(
+            schema="scaffold.roof_connection_fillet_welds/2",
+            geometry="external_right_angle_equal_leg",
+            directional_basis_ref="EN 1993-1-8:2005 4.5.3.2 Eq 4.1; nominal trial",
+        )
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    report = validate_roof_frame_analysis(plane, frame_context(composition))
+    assert report is not None and not report["capacity_approval"]
+    joints = report["fitted_joints"]
+    assert not joints["preliminary_source_complete"]
+    assert len(joints["unrated_nodes"]) == 42
+    assert len(joints["unrated_bearings"]) == len(joints["unverified_bearing_links"]) == 4
+    ends = [(node_id, end["member_id"], end["connection_end_check"]["fillet_weld_report"])
+            for node_id, rows in report["member_on_joint_global_actions"].items() for end in rows]
+    cases = [(node, member, case, result) for node, member, weld in ends
+             for case, result in weld["combinations"].items()]
+    assert len(ends) == 154 and len(cases) == 462
+    assert all(row["passes"] for _, _, _, row in cases)
+    assert max(row["utilization"] for _, _, _, row in cases) == pytest.approx(.816729960824047, rel=1.e-7)
+    assert max(row["simplified_utilization"] for _, _, _, row in cases) == pytest.approx(1.0205873945035504, rel=1.e-7)
+    assert all(max(map(abs, row["residual_force_kn"] + row["residual_moment_knm"])) < 1.e-6
+               for row in report["equilibrium"].values())
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_flush_embedded_head_source_uses_top_interface_not_plate_bottom(tmp_path, monkeypatch):
+    from copy import deepcopy
+    import hashlib
+    import math
+
+    import numpy as np
+    from app.services.calculators import roof_fitted_joints
+    from app.services.calculators.roof_frame_analysis import _digest, validate_roof_frame_analysis
+    from app.services.generators.roof_bearing_model import validate_roof_bearings
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    root = Path(__file__).resolve().parents[1] / "fixtures"
+    trial = json.loads((root / "phase28i_batch_b_net_hub_trial.json").read_bytes())
+    # New preliminary support family, same actual columns and roof axes.
+    # Embedded plate belongs to the concrete support, not the roof node
+    # self-weight inventory. No manufacturer capacity is asserted.
+    joints = {j["node_id"]: j for j in trial["receiving_plate_weight_source"]["joints"]}
+    for cid, seat in trial["seats_by_column"].items():
+        top = deepcopy(seat["plate_bottom_corners_mm"])
+        seat.update(
+            schema="scaffold.roof_fitted_assembly_seat/3",
+            plate_top_corners_mm=top,
+            plate_bottom_corners_mm=[[x, y, z-25.] for x, y, z in top],
+            embedded_plate_thickness_mm=25.,
+            embedded_plate_basis_ref="Nominal flush cast-in support detail; no anchor or stiffness approval",
+        )
+        node = seat["plate_id"].split(":")[0]
+        joint = joints[node]
+        removed, = [c for c in joint["components"] if c["id"].endswith(":seat-net-annulus")]
+        joint["components"].remove(removed)
+        trial["bearing_link_trial"]["links_by_column"][cid]["basis_ref"] = (
+            "Physical solid stem to flush steel top; ideal fixed head, not verified")
+    for detail in trial["weld_source"]["details"]:
+        detail["fillet_weld_group"].update(
+            schema="scaffold.roof_connection_fillet_welds/2",
+            geometry="external_right_angle_equal_leg",
+            directional_basis_ref="EN 1993-1-8:2005 4.5.3.2 Eq 4.1; nominal trial",
+        )
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    props = plane["properties"]
+    context = roof_fitted_joints.frame_context(composition)
+    structure = validate_roof_structure_layout(plane)
+    assert structure is not None
+    bearings = validate_roof_bearings(plane, structure, context)
+    assert len(bearings) == 4
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["members"]) == 77 and len(report["nodes"]) == 42
+    assert len(report["fitted_joints"]["unrated_nodes"]) == 42
+    assert len(report["fitted_joints"]["unrated_bearings"]) == 4
+    assert len(report["fitted_joints"]["unverified_bearing_links"]) == 4
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    for bearing in bearings:
+        footprint = bearing.seat_footprint
+        assert footprint is not None
+        embed = footprint["embedded_plate"]
+        assert embed["thickness_mm"] == 25.
+        assert embed["volume_mm3"] == pytest.approx(562500.)
+        assert footprint["column_head_mm2"] == pytest.approx(40000.)
+        assert embed["column_geometry_mm"] == {
+            "head_centroid": [*embed["top_centroid_mm"][:2],5700.],
+            "width": 200., "depth": 200., "height": 2700.,
+        }
+        assert embed["top_centroid_mm"][2] == pytest.approx(5700.)
+        assert embed["bottom_centroid_mm"][2] == pytest.approx(5675.)
+        assert footprint["centroid_mm"] == embed["top_centroid_mm"]
+        assert footprint["gross_overlap_mm2"] == pytest.approx(22500.)
+        link = report["bearing_links"][bearing.id]
+        assert link["length_mm"] == pytest.approx(100.)
+        assert link["weight_kn"] == pytest.approx(math.pi*.025**2*.1*77.)
+        demand = report["bearing_contact_demands"][bearing.id]
+        assert demand["contact_mm"] == embed["top_centroid_mm"]
+        underside = demand["embedded_plate_bottom_demand"]
+        assert underside["datum_mm"] == embed["bottom_centroid_mm"]
+        assert underside["scope"] == "roof_load_wrench_transport_only_excludes_support_self_weight"
+        for case, row in demand["combinations"].items():
+            other = underside["combinations"][case]
+            assert other["force_kn"] == row["force_kn"]
+            assert other["moment_knm"] == pytest.approx(
+                np.array(row["moment_knm"])+np.cross([0.,0.,.025], row["force_kn"]))
+    assert all(max(map(abs, row["residual_force_kn"]+row["residual_moment_knm"])) < 1.e-6
+               for row in report["equilibrium"].values())
+    props["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane, context) == report
+    props.pop("frame_analysis_report")
+    for defect in ("above_head", "bad_depth", "shift_bottom"):
+        mutated = deepcopy(plane)
+        seat = mutated["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]
+        if defect == "above_head":
+            for pt in seat["plate_top_corners_mm"]:
+                pt[2] += 25.
+        elif defect == "bad_depth":
+            seat["embedded_plate_thickness_mm"] = 2701.
+        else:
+            for pt in seat["plate_bottom_corners_mm"]:
+                pt[0] += 1.
+        with pytest.raises(ValueError, match="ROOF_BEARING_SOURCE"):
+            validate_roof_bearings(mutated, structure, context)
+
+    # Head contact qualification cannot reuse an envelope at the wrong datum.
+    support = props["frame_analysis"]["supports"][0]
+    binding = report["bearing_nodes"][support["bearing_id"]]
+    footprint = report["bearing_contact_demands"][support["bearing_id"]]["seat_footprint"]
+    limits = dict.fromkeys(("fx_kn","fy_kn","fz_kn","mx_knm","my_knm","mz_knm"), 100.)
+    envelope = {
+        "schema": "scaffold.roof_bearing_contact_envelope/1", "column_id": binding["column_id"],
+        "detail_ref": "Synthetic test only", "basis_ref": "Synthetic test only",
+        "positive_limits": {**limits, "fz_kn": 50.}, "negative_limits": limits,
+    }
+    support["contact_envelope"] = envelope
+    with pytest.raises(ValueError, match="embedded.*contact envelope"):
+        validate_roof_frame_analysis(plane, context)
+    # Test-only document proves binding and replay, not actual capacities.
+    document = b"Synthetic fixture for source-binding regression; NOT engineering evidence."
+    digest = hashlib.sha256(document).hexdigest()
+    archive = tmp_path / "ratings"
+    (archive / "documents").mkdir(parents=True)
+    (archive / "documents" / digest).write_bytes(document)
+    monkeypatch.setattr(roof_fitted_joints, "RATING_SCHEDULES", archive)
+    application = report["bearing_contact_demands"][support["bearing_id"]]["embedded_contact_application_sha256"]
+    envelope.update(schema="scaffold.roof_bearing_contact_envelope/2",
+                    geometry_source_sha256=footprint["geometry_source_sha256"], application_sha256=application,
+                    action_datum="embedded_plate_top", source_document_sha256=digest)
+    check = validate_roof_frame_analysis(plane, context)
+    assert check is not None and not check["fitted_joints"]["preliminary_source_complete"]
+    assert check["bearing_contact_demands"][support["bearing_id"]]["contact_envelope_check"]["action_datum"] == "embedded_plate_top"
+    envelope["geometry_source_sha256"] = "0"*64
+    with pytest.raises(ValueError, match="embedded.*geometry"):
+        validate_roof_frame_analysis(plane, context)
+    envelope["geometry_source_sha256"] = footprint["geometry_source_sha256"]
+    envelope["application_sha256"] = "0"*64
+    with pytest.raises(ValueError, match="embedded.*geometry"):
+        validate_roof_frame_analysis(plane, context)
+    envelope["application_sha256"] = application
+    support["restraints"]["RX"] = False
+    with pytest.raises(ValueError, match="embedded.*geometry"):
+        validate_roof_frame_analysis(plane, context)
+    support["restraints"]["RX"] = True
+    (archive / "documents" / digest).unlink()
+    with pytest.raises(ValueError, match="engineering document unavailable"):
+        validate_roof_frame_analysis(plane, context)
+    support.pop("contact_envelope")
+    bad_context = deepcopy(context)
+    changed_column, = [c for c in bad_context["columns"] if str(c["id"]) == binding["column_id"]]
+    changed_column.update(width_mm=210., depth_mm=40000./210.)
+    with pytest.raises(ValueError, match="frozen geometry"):
+        validate_roof_bearings(plane, structure, bad_context)
+    bad = deepcopy(plane)
+    weight_joint, = [j for j in bad["properties"]["frame_analysis"]["joint_self_weight"]["joints"]
+                     if j["node_id"] == binding["node_id"]]
+    weight_joint["components"].append({
+        "id": footprint["plate_id"], "volume_mm3": 562500., "density_kn_m3": 77.,
+        "material_basis_ref": "Synthetic double-count negative", "centroid_mm": footprint["centroid_mm"],
+    })
+    with pytest.raises(ValueError, match="embedded support plate weight"):
+        validate_roof_frame_analysis(bad, context)
+    # Missing finite link and stale bearing inventory must be rejected,
+    # instead of interpreting the embedded head as a direct fixed axis.
+    bad = deepcopy(plane)
+    bad["properties"]["frame_analysis"]["supports"][0].pop("bearing_link")
+    with pytest.raises(ValueError, match="embedded.*finite link"):
+        validate_roof_frame_analysis(bad, context)
+    bad = deepcopy(plane)
+    bad["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]["embedded_plate_basis_ref"] += " changed"
+    with pytest.raises(ValueError, match="frozen geometry"):
+        validate_roof_frame_analysis(bad, context)
+    assert props["frame_analysis"]["bearing_source_sha256"] == _digest(props["structure_bearings"])
+    assert validate_roof_frame_analysis(plane, context) == report
+    # Real downloaded drawing verifier must remain fail closed.
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_proposed_anchor_layout_replays_actual_four_heads():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from app.services.generators.roof_bearing_model import validate_roof_bearings
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+    from tests.helpers.roof_embedded_anchor_fit import proposed_flush_trial
+
+    trial, selection = proposed_flush_trial()
+    assert selection["evaluated_count"] == 6 and not selection["capacity_approval"]
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    context = frame_context(composition)
+    structure = validate_roof_structure_layout(plane)
+    assert structure is not None
+    bearings = validate_roof_bearings(plane, structure, context)
+    assert len(bearings) == 4
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["nodes"]) == 42 and len(report["members"]) == 77
+    assert len(report["bearing_links"]) == 4
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    assert len(report["fitted_joints"]["unrated_nodes"]) == 42
+    assert len(report["fitted_joints"]["unrated_bearings"]) == 4
+    assert len(report["fitted_joints"]["unverified_bearing_links"]) == 4
+    for bearing in bearings:
+        fit = bearing.seat_footprint["embedded_plate"]["anchor_fit"]
+        assert fit == selection["checks"][2]
+        assert fit["minimum_axis_spacing_mm"] == 50.
+        assert fit["minimum_axis_edge_mm"] == 57.
+        assert fit["minimum_longitudinal_bar_clearance_mm"] > 2.
+        assert report["bearing_links"][bearing.id]["length_mm"] == pytest.approx(100.)
+        assert report["bearing_contact_demands"][bearing.id]["seat_footprint"] == bearing.seat_footprint
+    assert all(max(map(abs, row["residual_force_kn"]+row["residual_moment_knm"])) < 1.e-6
+               for row in report["equilibrium"].values())
+    props = plane["properties"]
+    props["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane, context) == report
+    props.pop("frame_analysis_report")
+    bad = deepcopy(plane)
+    seat = bad["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]
+    seat["anchor_fit"]["stud_grid_mm"] = [90.,90.]
+    with pytest.raises(ValueError, match="embedded anchor geometry shortfall"):
+        validate_roof_bearings(bad, structure, context)
+    bad = deepcopy(plane)
+    seat = bad["properties"]["structure_bearings"]["bearings"][0]["assembly_seat"]
+    seat["anchor_fit"]["tolerances_mm"]["plate_placement"] += 1.
+    with pytest.raises(ValueError, match="embedded anchor geometry shortfall|frozen geometry"):
+        validate_roof_bearings(bad, structure, context)
+    # Actual delivered CAD must remain fail closed without resistance evidence.
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_concrete_contact_recomputed_from_actual_frame():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from tests.helpers.roof_embedded_anchor_fit import proposed_flush_trial
+    from tests.helpers.roof_embedded_anchor_fit import proposed_anchor_calculation_basis as trial_basis
+
+    trial, _ = proposed_flush_trial()
+    for seat in trial["seats_by_column"].values():
+        seat["anchor_calculation"] = trial_basis()
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    context = frame_context(composition)
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["nodes"]) == 42 and len(report["members"]) == 77
+    assert len(report["bearing_contact_demands"]) == 4
+    assert len(report["fitted_joints"]["unrated_bearings"]) == 4
+    assert len(report["fitted_joints"]["unrated_nodes"]) == 42
+    assert len(report["fitted_joints"]["unverified_bearing_links"]) == 4
+    for contact in report["bearing_contact_demands"].values():
+        proof = contact["anchor_contact_calculation"]
+        assert proof["basis"]["hef_nominal_mm"] == 101.
+        assert proof["basis"]["hef_bounds_mm"] == [95.,106.]
+        assert proof["status"] == "incomplete"
+        assert not proof["preliminary_source_complete"]
+        assert not proof["basis"]["edge_formula_geometry_domain"]
+        assert set(proof["cases"]) == set(contact["combinations"])
+        for case, row in proof["cases"].items():
+            base = contact["embedded_plate_bottom_demand"]["combinations"][case]
+            assert sum(row["anchor_tensions_kn"])-row["concrete_compression_kn"] == pytest.approx(base["force_kn"][2], abs=1e-8)
+            assert max(map(abs,row["equilibrium_residual_scaled"])) <= 1e-6
+        assert "contact_envelope_check" not in contact
+    plane["properties"]["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane,context) == report
+    bad=deepcopy(plane)
+    bad["properties"]["frame_analysis_report"]["bearing_contact_demands"][next(iter(report["bearing_contact_demands"]))]["anchor_contact_calculation"]["status"]="within_limits"
+    with pytest.raises(ValueError,match="saved analysis differs"):
+        validate_roof_frame_analysis(bad,context)
+    # A component calculation must not promote a downloaded CAD package.
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_edge_domain_candidate_does_not_waive_contact_shortfall():
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from tests.helpers.roof_embedded_anchor_fit import proposed_edge_trial
+
+    trial, _ = proposed_edge_trial(20.)
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    context = frame_context(composition)
+    report = validate_roof_frame_analysis(plane, context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["nodes"]) == 42 and len(report["members"]) == 77
+    assert len(report["bearing_contact_demands"]) == 4
+    assert len(report["fitted_joints"]["unrated_bearings"]) == 4
+    assert len(report["fitted_joints"]["unrated_nodes"]) == 42
+    assert len(report["fitted_joints"]["unverified_bearing_links"]) == 4
+    for row in report["bearing_contact_demands"].values():
+        proof = row["anchor_contact_calculation"]
+        assert proof["schema"]=="scaffold.roof_embedded_anchor_contact_calculation/2"
+        assert proof["basis"]["edge_formula_geometry_domain"]
+        assert proof["basis"]["maximum_plate_thickness_geometry"]["plate_mm"] == [150.,150.,21.]
+        assert proof["status"] == "incomplete" and not proof["preliminary_source_complete"]
+        assert row["embedded_plate_bottom_demand"]["datum_mm"][2]==5680.
+        assert set(proof["cases"]) == set(row["combinations"])
+        for result in proof["cases"].values():
+            assert set(result["edge_failure_checks"]) == {"x-","x+","y-","y+"}
+            assert result["known_concrete_interaction"] is not None
+            assert max(map(abs,result["equilibrium_residual_scaled"])) <= 1e-6
+        assert "contact_envelope_check" not in row
+    assert any(
+        c["known_concrete_interaction"]["shear_ratio"]>1.
+        for row in report["bearing_contact_demands"].values()
+        for c in row["anchor_contact_calculation"]["cases"].values()
+    )
+    plane["properties"]["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane,context) == report
+    result = verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"] == "FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+
+def test_batch_b_shear_flexible_links_replay_actual_interfaces_without_waiving_ratings():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from tests.helpers.roof_embedded_anchor_fit import proposed_edge_trial
+
+    trial,_=proposed_edge_trial(20.)
+    for link in trial["bearing_link_trial"]["links_by_column"].values():
+        link["schema"]="scaffold.roof_vertical_bearing_link/2"
+        link["basis_ref"]="Linear shear-flexible circular shaft; parent interfaces not qualified"
+    data=_make_supported_batch_b_input(trial,contact_link_trial=True,
+        weld_source=trial["weld_source"],relative_deflection_diagnostic=True)
+    composition=data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane,=composition.roof.planes
+    context=frame_context(composition)
+    report=validate_roof_frame_analysis(plane,context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["nodes"])==42 and len(report["members"])==77
+    assert len(report["bearing_links"])==4
+    for link in report["bearing_links"].values():
+        assert link["length_mm"]==pytest.approx(100.)
+        flex=link["end_flexibility"]
+        assert flex["diameter_mm"]==50.
+        assert flex["area_m2"]==pytest.approx(link["section"]["area_m2"])
+        assert flex["inertia_m4"]==pytest.approx(link["section"]["iy_m4"])
+        assert flex["shear_coefficient"]==pytest.approx(7.8/8.8)
+        assert link["weight_kn"]==pytest.approx(flex["area_m2"]*.1*77.)
+        assert set(link["end_flexibility_checks"])==set(link["axis_actions"])
+        for row in link["end_flexibility_checks"].values():
+            assert max(map(abs,row["residual"]))<1e-10
+    assert not report["fitted_joints"]["preliminary_source_complete"]
+    assert len(report["fitted_joints"]["unrated_nodes"])==42
+    assert len(report["fitted_joints"]["unrated_bearings"])==4
+    assert len(report["fitted_joints"]["unverified_bearing_links"])==4
+    props=plane["properties"]
+    props["frame_analysis_report"]=report
+    assert validate_roof_frame_analysis(plane,context)==report
+    bad=deepcopy(plane)
+    next(iter(bad["properties"]["frame_analysis_report"]["bearing_links"].values()))["end_flexibility"]["shear_coefficient"]=1.
+    with pytest.raises(ValueError,match="saved analysis differs"):
+        validate_roof_frame_analysis(bad,context)
+    result=verify_dxf_zip_quality(_generate_zip(data))
+    assert result["local_verdict"]=="FAIL"
+    assert "ROOF-PLAN" in _auxiliary_failure_summary(result)
+
+def test_batch_b_individual_bearing_restraint_sources_replay_without_promoting_hardware():
+    from copy import deepcopy
+
+    from app.services.calculators.roof_fitted_joints import frame_context
+    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+    from tests.helpers.roof_embedded_anchor_fit import proposed_edge_trial
+
+    trial, _ = proposed_edge_trial(20.)
+    for link in trial["bearing_link_trial"]["links_by_column"].values():
+        link["schema"] = "scaffold.roof_vertical_bearing_link/2"
+        link["basis_ref"] = "Ideal trial shaft only; no physical sliding hardware qualification"
+    by_column = {}
+    for cid, seat in trial["seats_by_column"].items():
+        points = seat["plate_top_corners_mm"]
+        x = sum(p[0] for p in points)/len(points)
+        y = sum(p[1] for p in points)/len(points)
+        flags = dict.fromkeys(("DX","DY","DZ","RX","RY","RZ"), False)
+        flags["DZ"] = True
+        mode = "free"
+        if (x,y) == (500.,1500.):
+            flags.update(DX=True,DY=True)
+            mode = "fixed"
+        elif (x,y) == (4500.,1500.):
+            flags["DY"] = True
+            mode = "guided X"
+        by_column[cid] = {
+            "basis_ref": "Ideal uplift-retaining "+mode+" bearing trial; not a selected product",
+            "restraints": flags,
+        }
+    assert len(by_column) == 4
+    trial["bearing_link_trial"]["restraints_by_column"] = by_column
+    trial["bearing_link_trial"]["restraint_basis_ref"] = "Ideal kinematic trial; no friction or product qualification"
+    data = _make_supported_batch_b_input(
+        trial, contact_link_trial=True, weld_source=trial["weld_source"],
+        relative_deflection_diagnostic=True,
+    )
+    composition = data.dxf_composition
+    assert composition is not None and composition.roof is not None
+    plane, = composition.roof.planes
+    context = frame_context(composition)
+    report = validate_roof_frame_analysis(plane,context)
+    assert report is not None and not report["capacity_approval"]
+    assert len(report["nodes"]) == 42 and len(report["members"]) == 77
+    frame = plane["properties"]["frame_analysis"]
+    for support in frame["supports"]:
+        bid = support["bearing_id"]
+        declaration = by_column[report["bearing_nodes"][bid]["column_id"]]
+        assert support["restraint_basis_ref"] == declaration["basis_ref"]
+        assert support["restraints"] == declaration["restraints"]
+        link = report["bearing_links"][bid]
+        assert link["restraint_basis_ref"] == declaration["basis_ref"]
+        assert link["restraints_at_contact"] == declaration["restraints"]
+        for contact in report["bearing_contact_demands"][bid]["combinations"].values():
+            assert max(map(abs,contact["force_kn"][:2])) < 1e-7
+    joints = report["fitted_joints"]
+    assert len(joints["unrated_nodes"]) == 42
+    assert len(joints["unrated_bearings"]) == 4
+    assert len(joints["unverified_bearing_links"]) == 4
+    assert not joints["preliminary_source_complete"]
+    assert max(c["known_concrete_interaction"]["interaction_1_5"]
+               for row in report["bearing_contact_demands"].values()
+               for c in row["anchor_contact_calculation"]["cases"].values()) < 1.
+    plane["properties"]["frame_analysis_report"] = report
+    assert validate_roof_frame_analysis(plane,context) == report
+    changed = deepcopy(plane)
+    changed["properties"]["frame_analysis"]["supports"][0]["restraint_basis_ref"] += " changed"
+    with pytest.raises(ValueError,match="saved analysis differs"):
+        validate_roof_frame_analysis(changed,context)
+    incomplete = deepcopy(trial)
+    incomplete["bearing_link_trial"]["restraints_by_column"].pop(next(iter(by_column)))
+    with pytest.raises(ValueError,match="restraints.*match every actual bearing"):
+        _make_supported_batch_b_input(incomplete,contact_link_trial=True,weld_source=incomplete["weld_source"])
+    result = verify_dxf_zip_quality(_generate_zip(data))
     assert result["local_verdict"] == "FAIL"
     assert "ROOF-PLAN" in _auxiliary_failure_summary(result)

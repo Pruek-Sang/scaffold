@@ -313,7 +313,8 @@ class OwnerSummaryGenerator(BaseGenerator):
         if discipline_totals:
             cost_data: list[list[str]] = [["Discipline", "Total (THB)"]]
             for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
-                cost_data.append([disc.capitalize(), f"{total:,.2f}"])
+                label = "Door / Window" if disc == "door_window" else disc.replace("_", " ").capitalize()
+                cost_data.append([label, f"{total:,.2f}"])
             cost_data.append(["Grand Total", f"{sum_thb(discipline_totals.values()):,.2f}"])
 
             cost_table = Table(cost_data, colWidths=[80 * mm, 80 * mm])
@@ -704,11 +705,11 @@ class OwnerSummaryGenerator(BaseGenerator):
         """Build ReportLab paragraph styles matching dark theme."""
         return {
             "executive_title": ParagraphStyle(
-                "ExecutiveTitle", fontName=get_pdf_font_name(bold=True), fontSize=22,
+                "ExecutiveTitle", fontName=get_pdf_font_name(bold=True), fontSize=22, leading=28,
                 textColor=TEXT_COLOR, alignment=TA_CENTER, spaceAfter=2 * mm,
             ),
             "section_label": ParagraphStyle(
-                "SectionLabel", fontName=get_pdf_font_name(bold=True), fontSize=10,
+                "SectionLabel", fontName=get_pdf_font_name(bold=True), fontSize=10, leading=14,
                 textColor=TEXT_COLOR, alignment=TA_LEFT, spaceBefore=2 * mm, spaceAfter=1 * mm,
             ),
             "table_cell": ParagraphStyle(
@@ -716,19 +717,19 @@ class OwnerSummaryGenerator(BaseGenerator):
                 textColor=TEXT_COLOR, leading=10,
             ),
             "title": ParagraphStyle(
-                "Title", fontName=get_pdf_font_name(bold=True), fontSize=28,
+                "Title", fontName=get_pdf_font_name(bold=True), fontSize=28, leading=34,
                 textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
             ),
             "subtitle": ParagraphStyle(
-                "Subtitle", fontName=get_pdf_font_name(bold=False), fontSize=14,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=10 * mm,
+                "Subtitle", fontName=get_pdf_font_name(bold=False), fontSize=14, leading=18,
+                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=8 * mm,
             ),
             "h1": ParagraphStyle(
-                "H1", fontName=get_pdf_font_name(bold=True), fontSize=18,
+                "H1", fontName=get_pdf_font_name(bold=True), fontSize=18, leading=23,
                 textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
             ),
             "h2": ParagraphStyle(
-                "H2", fontName=get_pdf_font_name(bold=True), fontSize=13,
+                "H2", fontName=get_pdf_font_name(bold=True), fontSize=13, leading=17,
                 textColor=TEXT_COLOR, spaceBefore=4 * mm, spaceAfter=2 * mm,
             ),
             "body": ParagraphStyle(

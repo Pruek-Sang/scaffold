@@ -1,10 +1,11 @@
 """Auxiliary dimension proofs must not masquerade as floor-plan PDF labels."""
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 import io
 import json
 from pathlib import Path
+from uuid import uuid4
 from zipfile import ZipFile
 
 import ezdxf
@@ -51,6 +52,23 @@ def test_actual_plan_pdf_checks_plan_labels_without_requiring_elevation_labels(a
     assert sum(len(r["auxiliary_dim_ids"]) for r in scopes) == 12
     assert all(not r["auxiliary_pdf_verified"] for r in scopes)
     assert any("auxiliary dimension PDF labels are NOT VERIFIED" in warning for warning in report["warnings"])
+
+
+def test_identical_floor_plan_pdf_from_another_run_cannot_satisfy_pairing(actual_floor_pdf):
+    original, manifest = actual_floor_pdf
+    source_path = FIXTURES / "phase28i_actual_complete_power_source_20261029.json"
+    source = GeneratorInput.from_dict(json.loads(source_path.read_bytes()))
+    wrong_run = uuid4()
+    assert str(wrong_run) != manifest["design_run_id"]
+    other_pdf = asyncio.run(FloorPlanPDFGenerator().generate(replace(
+        source, design_run_id=wrong_run, export_id=uuid4(),
+    ))).content
+    report = cross_artifact_verify({**original, "FLOOR-PLAN.pdf": other_pdf})
+
+    assert report["verdict"] == "FAIL"
+    assert any("PDF design run differs from CAD" in error for error in report["errors"])
+    scopes = [check for check in report["checks"] if check["check"] == "dim_label_vs_source_map"]
+    assert len(scopes) == 2 and all(check["pass"] for check in scopes)
 
 
 def test_real_plan_label_removal_still_fails_exact_source_dimension(actual_floor_pdf):

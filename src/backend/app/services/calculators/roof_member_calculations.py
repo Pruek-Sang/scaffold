@@ -47,7 +47,7 @@ def validate_roof_member_calculations(plane: dict[str, Any], composition: dict[s
     if not isinstance(raw,dict) or raw.get("schema") != SCHEMA:
         fail("schema","unsupported calculation source")
     layout = validate_roof_structure_layout(plane)
-    if "catalog_section" in (props.get("structure_layout") or {}):
+    if {"catalog_section", "catalog_sections_by_member"} & (props.get("structure_layout") or {}).keys():
         fail("method", "solid rectangular checks cannot use a catalog section envelope")
     if layout is None or raw.get("structure_layout_sha256") != layout.layout_sha256:
         fail("structure_layout_sha256","actual frozen member layout required")

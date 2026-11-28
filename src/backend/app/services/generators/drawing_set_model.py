@@ -1481,11 +1481,12 @@ def _validate_site_roof_and_footings(
                     from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
 
                     try:
-                        validate_roof_frame_analysis(plane, {
-                            "columns": _jsonable(composition.columns),
-                            "floors": [{"floor_id": str(floor.floor_id), "level_z_mm": floor.level_z_mm}
-                                       for floor in composition.floors],
-                        })
+                        from app.services.calculators.roof_fitted_joints import frame_context
+
+                        context=frame_context(composition)
+                        if "roof" not in context:
+                            context={"columns":_jsonable(composition.columns),"floors":context["floors"]}
+                        validate_roof_frame_analysis(plane,context)
                     except ValueError as exc:
                         issues.append(_error("invalid_roof_frame_analysis_source",
                             path+".properties.frame_analysis", str(exc), _text(_value(plane, "id"))))

@@ -87,8 +87,14 @@ def fitted_assembly_seat_footprint(
     column: tuple[float, float, float, float, float],
     cuts: dict[str, Any],
     source: Any,
+    *,
+    column_height_mm: float | None = None,
 ) -> tuple[str, int, dict[str, Any]]:
     """Replay a declared recessed assembly's gross plate contact geometry.
+
+    Version 3 describes a flush cast-in plate belonging to the support.
+    Roof demand acts on its top surface at the column head. The buried
+    underside is a separate reference datum, not a second roof support.
 
     The convex receiving envelope is a geometry screen only: neither a
     solid hub, plate thickness, weld resistance nor anchorage is inferred.
@@ -128,25 +134,93 @@ def fitted_assembly_seat_footprint(
 
     fields = {"schema", "assembly_ref", "plate_id", "plate_bottom_corners_mm",
               "recess_width_mm", "recess_depth_mm", "receiving_faces"}
-    if (not isinstance(source, dict) or set(source) != fields
-            or source["schema"] != "scaffold.roof_fitted_assembly_seat/1"):
+    if not isinstance(source, dict) or source.get("schema") not in (
+            "scaffold.roof_fitted_assembly_seat/1", "scaffold.roof_fitted_assembly_seat/2",
+            "scaffold.roof_fitted_assembly_seat/3", "scaffold.roof_fitted_assembly_seat/4"):
         fail("complete declared assembly contact source required")
+    raised = source["schema"] == "scaffold.roof_fitted_assembly_seat/4"
+    embedded = raised or source["schema"] == "scaffold.roof_fitted_assembly_seat/3"
+    if raised:
+        fields.add("minimum_head_clearance_mm")
+    thick_receivers = source["schema"] != "scaffold.roof_fitted_assembly_seat/1"
+    if thick_receivers:
+        fields.update(("receiving_plate_thickness_mm", "minimum_recess_land_mm"))
+    if embedded:
+        fields.update(("plate_top_corners_mm", "embedded_plate_thickness_mm", "embedded_plate_basis_ref"))
+        if "anchor_fit" in source:
+            fields.add("anchor_fit")
+            if "anchor_calculation" in source:
+                fields.add("anchor_calculation")
+    if set(source) != fields:
+        fail("complete declared assembly contact source required")
+    thickness = number(source["receiving_plate_thickness_mm"]) if thick_receivers else 0.
+    recess_land = number(source["minimum_recess_land_mm"]) if thick_receivers else 0.
+    if thick_receivers and (thickness <= 0. or recess_land < 0.):
+        fail("positive receiving plate thickness and nonnegative recess land required")
     for key in ("assembly_ref", "plate_id"):
         value = source[key]
         if not isinstance(value, str) or not value.strip() or value != value.strip() or any(ord(c)<32 for c in value):
             fail("nonempty assembly and plate identity required")
     cx, cy, width, depth, head_z = column
     recess = np.array([number(source["recess_width_mm"]), number(source["recess_depth_mm"])])
-    if np.any(recess < np.array([width, depth])):
+    if raised:
+        if not np.all((recess >= 120.) & (recess <= 300.)):
+            fail("bounded raised shaft pocket required")
+        clearance = number(source["minimum_head_clearance_mm"])
+        if not 10. <= clearance <= 100.:
+            fail("bounded positive clearance above actual column head required")
+    elif np.any(recess < np.array([width, depth])):
         fail("recess does not contain the actual column head")
-    plate = corners(source["plate_bottom_corners_mm"])
+    plate = corners(source["plate_top_corners_mm"] if embedded else source["plate_bottom_corners_mm"])
     xmin, ymin, _ = plate.min(axis=0)
     xmax, ymax, _ = plate.max(axis=0)
     if (xmax-xmin <= AXIS_TOLERANCE_MM or ymax-ymin <= AXIS_TOLERANCE_MM
             or xmin < cx-width/2-AXIS_TOLERANCE_MM or xmax > cx+width/2+AXIS_TOLERANCE_MM
             or ymin < cy-depth/2-AXIS_TOLERANCE_MM or ymax > cy+depth/2+AXIS_TOLERANCE_MM
             or not same_corners(plate, np.array([[x, y, head_z] for x in (xmin,xmax) for y in (ymin,ymax)]))):
-        fail("plate bottom must be a positive horizontal rectangle wholly on the actual head")
+        fail("plate contact surface must be a positive horizontal rectangle wholly on the actual head"
+             if embedded else "plate bottom must be a positive horizontal rectangle wholly on the actual head")
+    embedded_plate: dict[str, Any] | None = None
+    if embedded:
+        plate_thickness = number(source["embedded_plate_thickness_mm"])
+        basis = source["embedded_plate_basis_ref"]
+        if not isinstance(basis, str) or not basis.strip() or basis != basis.strip() or any(ord(c)<32 for c in basis):
+            fail("embedded plate source basis required")
+        if column_height_mm is None or not 0. < plate_thickness < number(column_height_mm):
+            fail("embedded plate must fit within the actual column height")
+        bottom = corners(source["plate_bottom_corners_mm"])
+        if not same_corners(bottom, plate-np.array([0.,0.,plate_thickness])):
+            fail("embedded plate underside differs from the flush top and declared thickness")
+        area = float((xmax-xmin)*(ymax-ymin))
+        volume = area*plate_thickness
+        if not math.isfinite(volume) or volume <= 0.:
+            fail("finite embedded plate volume required")
+        embedded_plate = {
+            "basis_ref": basis, "thickness_mm": plate_thickness, "volume_mm3": volume,
+            "top_centroid_mm": [float((xmin+xmax)/2),float((ymin+ymax)/2),head_z],
+            "bottom_centroid_mm": [float((xmin+xmax)/2),float((ymin+ymax)/2),head_z-plate_thickness],
+            "column_geometry_mm": {"head_centroid": [cx,cy,head_z], "width": width, "depth": depth,
+                                   "height": column_height_mm},
+            "scope": "flush_plate_geometry_only_not_concrete_or_anchor_qualification",
+            "weight_ownership": "support_design_not_roof_joint_self_weight",
+        }
+        if "anchor_fit" in source:
+            from app.services.calculators.roof_embedded_anchor_fit import assess_embedded_anchor_fit
+
+            fit = assess_embedded_anchor_fit(
+                source["anchor_fit"], column_mm=(width, depth, column_height_mm),
+                plate_mm=(float(xmax-xmin), float(ymax-ymin), plate_thickness),
+                plate_offset_mm=(float((xmin+xmax)/2-cx), float((ymin+ymax)/2-cy)),
+            )
+            if fit["status"] != "within_declared_geometry_bounds":
+                fail("embedded anchor geometry shortfall: "+", ".join(fit["failed_checks"]))
+            embedded_plate["anchor_fit"] = fit
+            if "anchor_calculation" in source:
+                from app.services.calculators.roof_embedded_anchor_contact import anchor_calculation_basis
+
+                embedded_plate["anchor_calculation_basis"] = anchor_calculation_basis(
+                    source["anchor_calculation"],fit,source["anchor_fit"],
+                )
     incident = {m.id: m for m in members if node in (m.start_mm,m.end_mm)}
     anchors = sorted((m.id, int(node == m.end_mm)) for m in incident.values()
                      if m.id in eave_ids and abs(m.start_mm[2]-m.end_mm[2]) <= AXIS_TOLERANCE_MM)
@@ -158,6 +232,7 @@ def fitted_assembly_seat_footprint(
     seen: set[str] = set()
     patches = []
     face_planes = []
+    receiver_prisms = []
     for row in rows:
         if not isinstance(row, dict) or set(row) != {"member_id", "end", "corners_mm"}:
             fail("complete receiving face record required")
@@ -194,6 +269,24 @@ def fitted_assembly_seat_footprint(
                    np.min(sign*relative_xy[:,axis]) >= recess[axis]/2-AXIS_TOLERANCE_MM
                    for axis in (0,1) for sign in (-1.,1.)):
             fail("receiving face or outgoing body enters the column recess")
+        if thick_receivers:
+            # A plate extends inwards from its actual cut face. Check the
+            # entire prism, not just the outside face, against a single
+            # separating side of the declared recess. The declared land is
+            # additional to the recess itself, not a resistance allowance.
+            prism = np.vstack((patch, patch-thickness*normal))
+            inward_xy = prism[:,:2]-np.array([cx,cy])
+            if not any(sign*normal[axis]>0.
+                       and np.min(sign*inward_xy[:,axis]) >= recess[axis]/2+recess_land-AXIS_TOLERANCE_MM
+                       for axis in (0,1) for sign in (-1.,1.)):
+                fail("receiving plate thickness enters the column recess or its declared land")
+            # Mitred outer panel edges may be trimmed. Full thickness behind
+            # the actual connected RHS envelope must still fit inside the
+            # convex assembly envelope; do not count a truncated receiver
+            # as a full-thickness interface.
+            body_face = np.array([centre+su*member.depth_mm/2*up+sv*member.width_mm/2*side
+                                  for su in (-1.,1.) for sv in (-1.,1.)])
+            receiver_prisms.append(np.vstack((body_face, body_face-thickness*normal)))
         patches.append(patch)
         face_planes.append((centre,normal))
     vertices = np.vstack(patches)
@@ -204,14 +297,27 @@ def fitted_assembly_seat_footprint(
         envelope = ConvexHull(vertices)
     except QhullError:
         fail("receiving faces do not enclose a three-dimensional assembly envelope")
-    if np.max(plate@envelope.equations[:,:3].T+envelope.equations[:,3]) > AXIS_TOLERANCE_MM:
+    if raised:
+        if np.min(vertices[:,2]) < head_z+clearance-AXIS_TOLERANCE_MM:
+            fail("raised receiver body does not clear actual column head")
+    elif np.max(plate@envelope.equations[:,:3].T+envelope.equations[:,3]) > AXIS_TOLERANCE_MM:
         fail("declared plate is outside the receiving envelope")
+    if any(np.max(prism@envelope.equations[:,:3].T+envelope.equations[:,3]) > AXIS_TOLERANCE_MM
+           for prism in receiver_prisms):
+        fail("full-thickness RHS receiving footprint extends outside the assembly envelope")
     member_id, station = anchors[0]
     return member_id,station,{
-        "method": ASSEMBLY_SEAT_METHOD, "scope": "declared_plate_contact_geometry_only",
+        "method": ASSEMBLY_SEAT_METHOD, "scope": (
+            "declared_flush_plate_top_contact_and_receiving_thickness_geometry_only" if embedded else
+            "declared_plate_contact_and_receiving_thickness_geometry_only" if thick_receivers
+            else "declared_plate_contact_geometry_only"),
+        **({"receiving_plate_thickness_mm": thickness, "minimum_recess_land_mm": recess_land}
+           if thick_receivers else {}),
         "assembly_ref": source["assembly_ref"], "plate_id": source["plate_id"],
+        **({"embedded_plate": embedded_plate} if embedded else {}),
         "geometry_source_sha256": hashlib.sha256(json.dumps(
             source,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest(),
+        **({"minimum_head_clearance_mm": clearance} if raised else {}),
         "member_ids": sorted(incident), "gross_overlap_mm2": float((xmax-xmin)*(ymax-ymin)),
         "column_head_mm2": float(width*depth),
         "centroid_mm": [float((xmin+xmax)/2),float((ymin+ymax)/2),head_z],
@@ -335,7 +441,7 @@ def validate_roof_bearings(
                 fail(station_field, "assembly seat requires an actual end node and cuts")
             node = member.start_mm if station == 0 else member.end_mm
             assembly_candidate = fitted_assembly_seat_footprint(structure.members,eave_ids,node,
-                (cx,cy,width,depth,top),cuts,row.get("assembly_seat"))
+                (cx,cy,width,depth,top),cuts,row.get("assembly_seat"),column_height_mm=height)
             if assembly_candidate[:2] != (member_id,station) or assembly_candidate[2] != row.get("seat_footprint"):
                 fail(base+".seat_footprint", "assembly plate contact differs from frozen geometry")
             footprint = assembly_candidate[2]

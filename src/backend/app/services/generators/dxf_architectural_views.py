@@ -58,6 +58,7 @@ from app.services.generators.roof_drainage_model import (
     RoofDrainageLayout,
     RoofFlowPath,
     outlet_capacity_note_lines,
+    roof_structure_preliminary_complete,
     validate_roof_drainage_hydraulics,
     validate_roof_drainage_layout,
 )
@@ -1411,7 +1412,7 @@ def _draw_solved_roof_plane(
     boundary_points = [paper_model_point(point) for point in source_boundary]
     boundary = msp.add_lwpolyline(boundary_points, close=True, dxfattribs={"layer": "A-ROOF"})
     assessment_tags = []
-    if frame_report and frame_report.get("fitted_joints", {}).get("preliminary_source_complete"):
+    if roof_structure_preliminary_complete(frame_report):
         assessment_tags.append(f"assessed_frame_sha256={frame_report['source_sha256']}")
     boundary.set_xdata(APPID_SCAFFOLD, tags("ROOF_PLANE", *assessment_tags))
     count += 1
@@ -1555,7 +1556,8 @@ def _draw_solved_roof_plane(
                  for line in outlet_capacity_note_lines(hydraulics)]
         note = msp.add_mtext(r"\P".join(lines), dxfattribs={"layer": "A-ANNO", "char_height": 150.0,
                                                         "width": 14000.0})
-        note.set_location((min_x, min_y-850.0-len(notes)*320.0))
+        hyd_offset = (len(connection_lines) * 260.0 + 300.0) if connection_lines else 0.0
+        note.set_location((min_x, min_y - 850.0 - len(notes) * 320.0 - hyd_offset))
         note.set_xdata(APPID_SCAFFOLD, tags(OUTLET_CAPACITY_MARKER,
             f"source_path={HYDRAULICS_SOURCE_PATH}", f"layout_sha256={hydraulics.layout_sha256}"))
         count += 1

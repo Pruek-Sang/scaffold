@@ -31,6 +31,7 @@ USER_EDITABLE_FIELDS: dict[str, frozenset[str]] = {
         {
             "land_area_sqw",
             "front_orientation",
+            "vehicle_access_side",
             "plot_width_m",
             "plot_depth_m",
             "north_direction",

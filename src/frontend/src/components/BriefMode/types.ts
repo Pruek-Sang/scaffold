@@ -54,6 +54,13 @@ export interface BriefTurnRequest {
   input_type?: string;
 }
 
+// A declared rectangular site region, not an invented room or column.
+export interface SiteAccessPlan {
+  widthM: number;
+  depthM: number;
+  selectedSide: "left" | "right" | null;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -61,6 +68,8 @@ export interface ChatMessage {
   timestamp: Date;
   properties?: ExtractedProperty[];
   followUpQuestions?: string[];
+  followUpChoices?: Record<string, string[]>;
+  siteAccessPlan?: SiteAccessPlan;
   corrections?: CorrectionProposal[];
   citations?: BriefCitation[];
   specGenerated?: boolean;

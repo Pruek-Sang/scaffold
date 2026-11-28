@@ -397,8 +397,12 @@ describe("DocumentsPage", () => {
     revokeObjectUrlMock.mockClear();
   });
 
-  it("keeps the UI catalog aligned with the backend canonical document set", () => {
-    expect(DOCUMENTS.map((document) => document.code)).toEqual([
+  it("keeps Generate all aligned with the backend canonical document set", () => {
+    expect(
+      DOCUMENTS.filter((document) => document.generateAll !== false).map(
+        (document) => document.code,
+      ),
+    ).toEqual([
       "OWNER-SUMMARY",
       "FLR-PLAN-PDF",
       "X3",
@@ -417,6 +421,45 @@ describe("DocumentsPage", () => {
       "BOQ-CONC",
       "BOQ-DW",
     ]);
+  });
+
+  it("offers A6 in CAD Set without mixing it into Electrical", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    const generate = vi
+      .spyOn(api, "generateDesignRunExport")
+      .mockResolvedValue({
+        document_code: "A6",
+        document_name: "Building Sections",
+        exported_at: "2026-05-18T00:00:00Z",
+        file_format: "pdf",
+        file_size_bytes: 128,
+        id: "section-export",
+      });
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    const group = screen.getByRole("region", { name: "CAD Set" });
+    const section = within(group).getByRole("heading", {
+      name: "Building Sections PDF",
+    });
+    const card = section.closest("article");
+    expect(card).not.toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "Electrical" })).queryByText(
+        "A6",
+      ),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        within(card!).getByRole("button", { name: "Generate" }),
+      ).toBeEnabled(),
+    );
+    await userEvent.click(
+      within(card!).getByRole("button", { name: "Generate" }),
+    );
+    expect(generate).toHaveBeenCalledWith("run-001", "A6");
   });
 
   it("shows producer metadata, verified ZIP bytes, lineage and same-blob download", async () => {
@@ -1123,8 +1166,10 @@ describe("DocumentsPage", () => {
     );
   });
 
-  it("keeps Generate all pending until every document has a new export ID", async () => {
-    const generatedExports = DOCUMENTS.map((document, index) => ({
+  it("keeps Generate all pending until every batch document has a new export ID", async () => {
+    const generatedExports = DOCUMENTS.filter(
+      (document) => document.generateAll !== false,
+    ).map((document, index) => ({
       document_code: document.code,
       document_name: document.title,
       exported_at: "2026-09-09T00:00:00Z",
@@ -1173,7 +1218,15 @@ describe("DocumentsPage", () => {
 
     expect(
       await screen.findAllByRole("button", { name: "Preview" }),
-    ).toHaveLength(DOCUMENTS.length);
+    ).toHaveLength(generatedExports.length);
+    const sectionHeading = screen.getByRole("heading", {
+      name: "Building Sections PDF",
+    });
+    expect(
+      within(sectionHeading.closest("article")!).getByRole("button", {
+        name: "Generate",
+      }),
+    ).toBeEnabled();
     expect(api.generateAllDesignRunExports).toHaveBeenCalledWith("run-001");
     expect(fetchExports.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(

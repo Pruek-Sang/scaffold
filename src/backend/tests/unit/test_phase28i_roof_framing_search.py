@@ -323,3 +323,71 @@ def test_delivered_legacy_search_retains_original_source_order(delivered_search)
     verified, errors = _read_roof_edge_source(manifest, bundle)
     assert verified is not None and not errors, errors
     assert proof["architecture_snapshot"] == legacy
+
+
+def test_assembly_search_uses_complete_declared_physical_mass_and_qualification():
+    # Pure search-policy calibration. These isolated report values are NOT
+    # project engineering ratings and never feed a Batch B positive.
+    from app.services.calculators.roof_framing_search import _assembly_screen
+
+    limits = {"basis_ref": "Search policy calibration", "span_ratio": 100.,
+              "maximum_displacement_mm": 50.}
+    declaration = {"strength_combinations": ["G"], "serviceability_combinations": ["G"],
+                   "serviceability": limits}
+    member = {"member_id": "M", "span_m": 2., "combinations": {"G": {
+        "linear_section_interaction": {"utilization_upper_bound": .1, "within_table": True},
+        "rhs_shear_torsion_screen": {"sum_of_absolute_ratios": .1},
+        "rhs_member_stability_check": {"equation_6_61_upper_bound": .1, "equation_6_62_upper_bound": .1,
+                                       "within_table_and_factor_bounds": True},
+        **{f"local_{axis}_range_m": [0., 0.] for axis in ("dx", "dy", "dz")},
+    }}}
+    schedule = {**declaration, "schema": "scaffold.roof_simultaneous_joint_envelopes/2"}
+    report = {
+        "members": [member],
+        "member_on_joint_global_actions": {"N1": [{"member_id": "M", "connection_end_check": {
+            "within_declared_envelope": True}}]},
+        "section_fit_check": {"passes": True},
+        "physical_member_self_weight": {"case": "SELF_WEIGHT", "members": {"M": {"weight_kn": 1.5}},
+                                        "total_weight_kn": 1.5, "analytical_axis_weight_kn": 3.},
+        "joint_self_weight": {"case": "SELF_WEIGHT", "nodes": {"N1": {"weight_kn": .75}}, "total_weight_kn": .75},
+        "bearing_nodes": {"B1": {"node_id": "N1"}},
+        "bearing_contact_demands": {"B1": {
+            "seat_footprint": {"method": "fitted_assembly_plate_overlap"},
+            "vertical_check": {"combinations": {"G": {"passes": True}}},
+            "contact_envelope_check": {"combinations": {"G": {"passes": True}}},
+        }},
+        "bearing_links": {"B1": {"case": "SELF_WEIGHT", "weight_kn": .25}},
+        "fitted_joints": {"nodes": {"N1": {}}, "rating_schedule_sha256": "a"*64,
+                          "rating_schedule": schedule, "preliminary_source_complete": True,
+                          "unrated_nodes": [], "unrated_bearings": [], "unverified_bearing_links": [],
+                          "joint_shortfalls": [], "bearing_shortfalls": [], "bearing_link_shortfalls": []},
+    }
+    result = _assembly_screen({"R": report}, declaration)
+    assert result["status"] == "within_declared_assembly_bounds"
+    assert result["self_weight_kn"] == pytest.approx(2.5)
+    assert result["weight_breakdown_kn"] == {"cut_members": 1.5, "joint_components": .75, "bearing_links": .25}
+    assert result["missing_connection_end_details"] == result["missing_vertical_contact_ratings"] == 0
+    for defect, reason in (
+        ("schedule", "assembly_rating_source_missing"),
+        ("limit", "assembly_rating_basis_differs"),
+        ("incomplete", "assembly_checks_incomplete_or_outside_bounds"),
+        ("weight", "assembly_physical_weight_missing"),
+        ("contact", "assembly_contact_source_missing"),
+        ("end", "assembly_connection_end_source_missing"),
+    ):
+        invalid = deepcopy(report)
+        if defect == "schedule":
+            invalid["fitted_joints"]["rating_schedule_sha256"] = None
+        elif defect == "limit":
+            invalid["fitted_joints"]["rating_schedule"]["serviceability"]["span_ratio"] = 200.
+        elif defect == "incomplete":
+            invalid["fitted_joints"]["preliminary_source_complete"] = False
+        elif defect == "weight":
+            invalid.pop("joint_self_weight")
+        elif defect == "contact":
+            invalid["bearing_contact_demands"]["B1"].pop("contact_envelope_check")
+        else:
+            invalid["member_on_joint_global_actions"]["N1"][0].pop("connection_end_check")
+        failure = _assembly_screen({"R": invalid}, declaration)
+        assert failure["status"] == "rejected"
+        assert reason in failure["reasons"], failure

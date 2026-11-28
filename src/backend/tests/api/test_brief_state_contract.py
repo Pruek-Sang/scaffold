@@ -94,6 +94,98 @@ def _value(body: dict[str, Any], path: str) -> Any:
     return current
 
 
+async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, auth_headers_fixture, project_factory):
+    project = await project_factory(name="Driveway side follow-up")
+    project_id = project["id"]
+    first = await _post_brief_turn(async_client, auth_headers_fixture, project_id,
+        COMPLETE_OWNER_BRIEF.replace("50 sq.wah", "48 sq.wah") + " อยากให้รถเข้าข้างบ้านได้")
+    question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ"
+    assert not first["spec_generated"] and question in first["follow_up_questions"]
+    answer, _ = first["follow_up_choices"][question]
+    second = await _post_brief_turn(async_client, auth_headers_fixture, project_id,
+                                    answer, conversation_id=first["conversation_id"])
+    assert second["conversation_id"] == first["conversation_id"]
+    assert second["mapping"]["site"]["vehicle_access_side"] == "left"
+    assert "vehicle_access_side" not in second["unresolved"] and not second["follow_up_choices"]
+    if not second["spec_generated"]:
+        assert second["unresolved"] == ["engineer_default_confirmation"]
+        second = await _post_brief_turn(async_client, auth_headers_fixture, project_id,
+                                        YES_TH, conversation_id=first["conversation_id"])
+    assert second["spec_generated"]
+    stored = await async_client.get(f"/api/v1/projects/{project_id}/specs/{second['spec_id']}", headers=auth_headers_fixture)
+    assert stored.status_code == 200
+    selected = stored.json()["spec_json"]["site"]["vehicle_access_side"]
+    assert selected["value"] == "left" and selected["source"] == "user"
+    run = await async_client.post(f"/api/v1/projects/{project_id}/design-runs", headers=auth_headers_fixture,
+                                  json={"spec_id":second["spec_id"]})
+    assert run.status_code == 201, run.text
+    geometry = run.json()["input_snapshot"]["architecture_geometry"]
+    vertices = geometry["ancillary_geometry"]["site_boundary_vertices"]
+    access, = [point for v in vertices for point in v["properties"].get("access_points", [])]
+    assert (access["requested_side_from_road"], access["x_m"], access["y_m"]) == ("left", 3., 0.)
+    from io import BytesIO
+    import json
+    from zipfile import ZipFile
+
+    import pymupdf
+    from openpyxl import load_workbook
+
+    from app.services.generators.cad_truth_gate import verify_cad_package_truth
+
+    run_id = run.json()["id"]
+    report_export = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/STR-CALC",
+                                            headers=auth_headers_fixture)
+    assert report_export.status_code == 200, report_export.text
+    report_download = await async_client.get(
+        f"/api/v1/exports/{report_export.json()['id']}/download", headers=auth_headers_fixture,
+    )
+    assert report_download.status_code == 200
+    with pymupdf.open(stream=report_download.content, filetype="pdf") as report:
+        text = "\n".join(page.get_text() for page in report)
+    assert run_id in text
+    assert "Roof Parameter Register" in text and "Reference only" in text
+    assert "0.6 kN/m2" in text and "Selected assumption" in text
+    export = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/FLR-PLAN-DXF",
+                                     headers=auth_headers_fixture)
+    assert export.status_code == 200, export.text
+    download = await async_client.get(f"/api/v1/exports/{export.json()['id']}/download", headers=auth_headers_fixture)
+    assert download.status_code == 200
+    with ZipFile(BytesIO(download.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
+        marker, = model["composition"]["site_boundary"]["access_points"]
+        assert manifest["design_run_id"] == run.json()["id"]
+        assert (marker["x_mm"], marker["y_mm"]) == (3000., 0.)
+    truth = verify_cad_package_truth(download.content)
+    assert truth["verdict"] == "PASS", truth["errors"]
+
+    roof = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/A7", headers=auth_headers_fixture)
+    assert roof.status_code == 200, roof.text
+    roof_download = await async_client.get(
+        f"/api/v1/exports/{roof.json()['id']}/download", headers=auth_headers_fixture,
+    )
+    assert roof_download.status_code == 200
+    with pymupdf.open(stream=roof_download.content, filetype="pdf") as document:
+        assert any(run_id in page.get_text() for page in document)
+        document[0].get_pixmap()
+
+    boq = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/BOQ-CONC", headers=auth_headers_fixture)
+    assert boq.status_code == 200, boq.text
+    boq_download = await async_client.get(
+        f"/api/v1/exports/{boq.json()['id']}/download", headers=auth_headers_fixture,
+    )
+    assert boq_download.status_code == 200
+    workbook = load_workbook(BytesIO(boq_download.content), read_only=True)
+    try:
+        assert "BOQ-CONC" in workbook.sheetnames
+        metadata = {key: value for key, value in workbook["metadata"].iter_rows(min_col=1, max_col=2, values_only=True)
+                    if key is not None}
+        assert metadata["design_run_id"] == run_id
+        assert metadata["boq_truth_status"] == "PASS"
+    finally:
+        workbook.close()
+
+
 def _assert_not_fake_lot_correction(body: dict[str, Any]) -> None:
     response_text = str(body.get("response_text", ""))
     forbidden = ("lot dimension status", "needs_data", "ตรวจพบการแก้ไข")

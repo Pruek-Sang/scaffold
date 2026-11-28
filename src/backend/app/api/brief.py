@@ -40,7 +40,7 @@ from src.ai.nlp.conversation_state import (
 )
 from src.ai.nlp.pipeline import NlpPipeline
 from src.ai.nlp.spec_compiler import SpecCompiler
-from src.ai.rag.brief_contract import _compute_source_status, _follow_up_questions
+from src.ai.rag.brief_contract import VEHICLE_ACCESS_QUESTION, _compute_source_status, _follow_up_questions
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
 _logger = logging.getLogger(__name__)
@@ -436,6 +436,10 @@ async def create_brief_turn(
         # Bug #1B: derive follow-ups from the ACCUMULATED state, not this turn's
         # sparse result, so already-answered questions are never re-asked.
         follow_up_questions=_follow_up_questions(state.unresolved),
+        follow_up_choices=(
+            {VEHICLE_ACCESS_QUESTION: ["เว้นทางรถเข้าฝั่งซ้าย", "เว้นทางรถเข้าฝั่งขวา"]}
+            if "vehicle_access_side" in state.unresolved else {}
+        ),
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
         spec_id=spec_id,

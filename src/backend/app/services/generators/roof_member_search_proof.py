@@ -26,7 +26,7 @@ def build_member_search_proof(snapshot: Any, lineage: dict[str, str]) -> dict[st
     basis = read_roof_framing_basis(snapshot)
     assert basis is not None
     _check_lineage(snapshot, lineage)
-    return {"schema": SCHEMA, "scope": SCOPE, "lineage": dict(lineage),
+    return {"schema": SCHEMA, "scope": basis["candidate_search"]["scope"], "lineage": dict(lineage),
             "basis_sha256": basis["basis_sha256"], "architecture_snapshot": deepcopy(snapshot)}
 
 
@@ -51,7 +51,9 @@ def verify_member_search_proof(
         raise ValueError("ROOF_MEMBER_SEARCH_PROOF: "+message)
 
     fields = {"schema", "scope", "lineage", "basis_sha256", "architecture_snapshot"}
-    if set(proof) != fields or proof["schema"] != SCHEMA or proof["scope"] != SCOPE:
+    from app.services.calculators.roof_framing_search import ASSEMBLY_SCOPE, DRAFT_SCOPE
+
+    if set(proof) != fields or proof["schema"] != SCHEMA or proof["scope"] not in (SCOPE, ASSEMBLY_SCOPE, DRAFT_SCOPE):
         fail("invalid delivery schema/scope")
     if proof["lineage"] != lineage:
         fail("export lineage differs")
@@ -60,7 +62,8 @@ def verify_member_search_proof(
         fail("frozen architecture snapshot required")
     _check_lineage(snapshot, lineage)
     basis = read_roof_framing_basis(snapshot)
-    if basis is None or "candidate_search" not in basis or basis["basis_sha256"] != proof["basis_sha256"]:
+    if (basis is None or "candidate_search" not in basis or basis["basis_sha256"] != proof["basis_sha256"]
+            or basis["candidate_search"]["scope"] != proof["scope"]):
         fail("recomputed candidate search differs from declared basis")
 
     def inventory(rows: Any, key: str, label: str) -> dict[str, dict[str, Any]]:
@@ -102,6 +105,7 @@ def verify_member_search_proof(
     if roofs.keys() != delivered.keys():
         fail("delivered roof inventory differs")
     reports = calculate_draft_gravity_reactions(snapshot, basis)
+    project_wind = basis["candidate_search"]["declaration"].get("project_wind")
     for identity, roof in roofs.items():
         props, actual = roof["properties"], delivered[identity]
         actual_props = actual["properties"]
@@ -113,6 +117,11 @@ def verify_member_search_proof(
                 fail("delivered roof "+key+" differs: "+identity)
         if actual_props.get("frame_analysis_report") != reports[identity]:
             fail("delivered selected frame result differs: "+identity)
+        if project_wind is not None:
+            from app.services.calculators.roof_load_review_scope import wind_enclosure_digest
+
+            if wind_enclosure_digest(actual, composition, actual_props["frame_analysis"]) != project_wind["geometry_sha256"]:
+                fail("delivered enclosure differs from the project wind source")
     return deepcopy(basis["candidate_search"])
 
 

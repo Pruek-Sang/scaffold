@@ -66,6 +66,18 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     text = content.strip()
     program = _parse_program_wide(text)
     site = _parse_site_wide(text)
+    # Capture the access requirement only when the brief actually mentions
+    # vehicle access. An unrelated direction elsewhere must not set its side.
+    access_terms = r"(?:ทางรถเข้า|ทางเข้ารถ|รถเข้า(?:ออก)?(?:ข้างบ้าน|ด้านข้าง|ฝั่ง|ด้าน|ทาง))"
+    excluded = re.search(r"(?:ไม่เอา|ไม่ต้องการ|ห้าม|ไม่ให้)\s*(?:ทาง)?รถเข้า", text)
+    if re.search(access_terms, text) and not excluded:
+        site["vehicle_access_requested"] = True
+        choices = set(re.findall(
+            rf"{access_terms}\s*(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)", text,
+        ))
+        both_sides = re.search(r"(ซ้าย|ขวา)\s*(?:หรือ|และ|/)\s*(?:ฝั่ง|ด้าน)?(?:ขวา|ซ้าย)", text)
+        if len(choices) == 1 and not both_sides:
+            site["vehicle_access_side"] = {"ซ้าย": "left", "ขวา": "right"}[choices.pop()]
     engineering = _parse_engineering(text)
     defaults = _baseline_defaults()
     mapping: dict[str, Any] = {
@@ -576,6 +588,8 @@ def _site_area_conflict(mapping: dict[str, Any]) -> dict[str, float] | None:
 def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     unresolved: list[str] = []
     site = mapping.get("site", {})
+    if site.get("vehicle_access_requested") and site.get("vehicle_access_side") not in ("left", "right"):
+        unresolved.append("vehicle_access_side")
     program = mapping.get("program", {})
     if site.get("plot_width_m") is None:
         unresolved.append("plot_width")
@@ -620,8 +634,12 @@ def _confidence(mapping: dict[str, Any], unresolved: list[str]) -> dict[str, flo
     }
 
 
+VEHICLE_ACCESS_QUESTION = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ"
+
+
 def _follow_up_questions(unresolved: list[str]) -> list[str]:
     templates = {
+        "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",

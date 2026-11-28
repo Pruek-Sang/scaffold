@@ -31,6 +31,36 @@ def connection_note_lines(report: dict[str, Any] | None) -> tuple[str, ...]:
     """Compact shared CAD/PDF disclosure from a recomputed frame report."""
     if report is None:
         return ()
+    physical = report.get("multiport_reanalysis")
+    qualification = report.get("multiport_qualification")
+    if physical is not None and qualification is not None:
+        # The multiport result is authoritative for this opted-in report.
+        # Do not show the legacy centre-axis weld demands as physical checks.
+        counts = qualification["basic_component_screen"]["counts"]
+        ratings = qualification["counts"]
+        kinds = ("whole_joint", "bearing_link", "bearing_contact")
+        basic = " | ".join(f"{counts[k]['pass']}/{counts[k]['required']}" for k in kinds)
+        from app.services.calculators.roof_multiport_qualification import current_design_qualification
+
+        design = current_design_qualification(qualification)
+        if design is None:
+            rated = " | ".join(f"{ratings[k]['within_issued_envelope']}/{ratings[k]['required']}" for k in kinds)
+            title = "ISSUED ASSEMBLY RATINGS (JOINT / LINK / CONTACT)"
+            verdict = "WITHIN ISSUED ENVELOPES" if qualification["all_items_within_issued_envelopes"] else "ENGINEER INPUT REQUIRED"
+        else:
+            rated = " | ".join(f"{design['counts'][k]['pass']}/{design['counts'][k]['required']}" for k in kinds)
+            title = "LEVEL 2 ASSEMBLY RATINGS (JOINT / LINK / CONTACT)"
+            verdict = "ASSEMBLY CHECKS COMPLETE" if design["all_items_pass"] else "ENGINEER INPUT REQUIRED"
+        failed = sum(counts[k]["fail"] for k in kinds)
+        incomplete = sum(counts[k]["incomplete"] for k in kinds)
+        return (
+            f"PHYSICAL FRAME | {physical['member_count']} MEMBERS | {physical['node_count']} JOINTS",
+            "BASIC COMPONENT CHECKS (JOINT WELD / LINK / CONTACT)",
+            basic + f" | FAIL {failed} | INCOMPLETE {incomplete}",
+            title,
+            rated + " | " + verdict,
+            "PRELIMINARY - NOT FOR CONSTRUCTION",
+        )
     rotation_axes = [
         result
         for ends in report.get("bending_end_release_checks", {}).values()
@@ -61,7 +91,16 @@ def connection_note_lines(report: dict[str, Any] | None) -> tuple[str, ...]:
         seat_notes += (f"ASSEMBLY SEAT PLATES {len(plate_areas)} | MIN GROSS CONTACT {min(plate_areas):.6g} MM2"
                        " | GEOMETRY ONLY",)
     if report.get("bearing_links"):
-        seat_notes += (f"BEARING LINKS {len(report['bearing_links'])} | CONTACT-DATUM DEMANDS ONLY | UNRATED",)
+        link_assessment = report.get("fitted_joints") or {}
+        if "bearing_link_checks" in link_assessment:
+            missing_links = len(link_assessment["unverified_bearing_links"])
+            short_links = len(link_assessment["bearing_link_shortfalls"])
+            link_status = ("SHORTFALL" if short_links else "UNRATED" if missing_links
+                           else "WITHIN DECLARED LINK LIMITS")
+            seat_notes += (f"BEARING LINKS {len(report['bearing_links'])} | {link_status}"
+                           f" | MISSING {missing_links} | SHORTFALLS {short_links}",)
+        else:
+            seat_notes += (f"BEARING LINKS {len(report['bearing_links'])} | CONTACT-DATUM DEMANDS ONLY | UNRATED",)
     ends = [end for rows in report.get("member_on_joint_global_actions", {}).values() for end in rows]
     joint_notes: tuple[str, ...] = ()
     assessment = report.get("fitted_joints")
@@ -83,9 +122,11 @@ def connection_note_lines(report: dict[str, Any] | None) -> tuple[str, ...]:
     )
     missing = sum("connection_end_check" not in end for end in ends)
     status = "SHORTFALL" if controlling["utilization"] > 1. else "WITHIN DECLARED WELD LIMIT"
+    stress_label = {"equivalent": "DIRECTIONAL EQ STRESS", "absolute_normal": "DIRECTIONAL NORMAL STRESS"}.get(
+        controlling.get("controlling_criterion"), "STRESS")
     return (
         f"FILLET WELDS ONLY: {len(welds)} CHECKED | {status} | {missing} END DETAILS MISSING",
-        f"STRESS {controlling['maximum_stress_mpa']:.6g} / RESISTANCE {controlling['resistance_mpa']:.6g} MPa"
+        f"{stress_label} {controlling['maximum_stress_mpa']:.6g} / RESISTANCE {controlling['resistance_mpa']:.6g} MPa"
         f" | UTIL {controlling['utilization']:.6g} | {status}",
         f"MEMBER {end['member_id']} | WELD {controlling['controlling_weld_id']} | CASE {case}",
         *joint_notes,
@@ -123,14 +164,24 @@ def fillet_weld_group_checks(
         "wall_thickness_mm", "outer_corner_radius_mm", "throat_mm",
         "weaker_part_fu_mpa", "beta_w", "gamma_m2", "full_size_at_ends", "segments_mm",
     }
-    if not isinstance(raw, dict) or set(raw) != fields or raw.get("schema") != "scaffold.roof_connection_fillet_welds/1":
+    if not isinstance(raw, dict) or raw.get("schema") not in (
+            "scaffold.roof_connection_fillet_welds/1", "scaffold.roof_connection_fillet_welds/2"):
         fail("complete geometric, material and effective-weld inputs required")
+    directional = raw["schema"] == "scaffold.roof_connection_fillet_welds/2"
+    if directional:
+        fields.update(("geometry", "directional_basis_ref"))
+    if set(raw) != fields:
+        fail("complete geometric, material and effective-weld inputs required")
+    if directional and raw["geometry"] != "external_right_angle_equal_leg":
+        fail("directional method requires an external right-angle equal-leg fillet")
     if (catalog.get("kind") != "rectangular_hollow_catalog"
             or section.get("kind") != "declared_catalog" or raw["profile_id"] != section.get("profile_id")
             or raw["profile_id"] != catalog.get("profile_id")
             or raw["material"] != member.material or raw["material"] != "S355"):
         fail("this method requires the actual declared S355 catalog section")
-    for key in ("basis_ref", "material_basis_ref"):
+    references = ("basis_ref", "material_basis_ref", "directional_basis_ref") if directional else (
+        "basis_ref", "material_basis_ref")
+    for key in references:
         value = raw[key]
         if (not isinstance(value, str) or not value or value != value.strip()
                 or len(value.encode()) > 512 or any(ord(c) < 32 for c in value)):
@@ -156,6 +207,7 @@ def fillet_weld_group_checks(
     dimensions = np.array([member.depth_mm, member.width_mm])/2
     lines: list[tuple[str, Any, Any, float]] = []
     projected_lines: list[LineString] = []
+    directional_normals: dict[str, Any] = {}
     identities: set[str] = set()
     for segment in segments:
         if not isinstance(segment, dict) or set(segment) != {"id", "points_mm"}:
@@ -174,13 +226,22 @@ def fillet_weld_group_checks(
         if np.max(np.abs(relative @ normal)) > 1e-6:
             fail("weld lies outside its actual member end plane")
         face = np.column_stack((relative @ depth, relative @ width))
-        if not any(
-            np.all(np.abs(np.abs(face[:, axis])-dimensions[axis]) <= 1e-6)
+        flat_faces = [
+            axis for axis in (0, 1)
+            if np.all(np.abs(np.abs(face[:, axis])-dimensions[axis]) <= 1e-6)
             and abs(face[0, axis]-face[1, axis]) <= 1e-6
             and np.all(np.abs(face[:, 1-axis]) <= dimensions[1-axis]-radius+1e-6)
-            for axis in (0, 1)
-        ):
+        ]
+        if not flat_faces:
             fail("weld must follow one actual flat RHS face clear of the rounded corners")
+        if directional:
+            if len(flat_faces) != 1:
+                fail("directional weld requires one unambiguous flat RHS face")
+            face_axis, = flat_faces
+            outward = math.copysign(1., float(face[0, face_axis])) * (depth, width)[face_axis]
+            # Exterior right-angle equal-leg fillet: throat plane is
+            # spanned by the weld axis and the sum of its two leg directions.
+            directional_normals[identity] = (normal-outward)/math.sqrt(2.)
         projected = LineString(face)
         if any(projected.intersection(other).length > 1e-6 for other in projected_lines):
             fail("overlapping weld lengths cannot be counted twice")
@@ -207,6 +268,10 @@ def fillet_weld_group_checks(
     strength = numeric["weaker_part_fu_mpa"]/(math.sqrt(3.)*numeric["beta_w"]*numeric["gamma_m2"])
     if not math.isfinite(strength) or strength <= 0:
         fail("weld resistance exceeds finite calculation range")
+    equivalent_limit = math.sqrt(3.)*strength
+    normal_limit = .9*numeric["weaker_part_fu_mpa"]/numeric["gamma_m2"]
+    if directional and not all(math.isfinite(v) and v > 0. for v in (equivalent_limit, normal_limit)):
+        fail("directional weld resistance exceeds finite calculation range")
     results = {}
     for case, action in actions.items():
         force = np.array(action[:3])*1000.
@@ -222,14 +287,54 @@ def fillet_weld_group_checks(
         utilization = maximum/strength
         if not math.isfinite(utilization):
             fail("weld stress exceeds finite calculation range")
-        results[case] = {
-            "maximum_stress_mpa": maximum, "resistance_mpa": strength,
-            "utilization": utilization, "passes": utilization <= 1.,
-            "controlling_weld_id": weld_id, "point_mm": point.tolist(),
-        }
+        if directional:
+            # EN 1993-1-8:2005 4.5.3.2 Eq 4.1. Root-concentrated
+            # line group. Both utilization norms are convex along a
+            # straight weld, so the endpoints bound the whole segment.
+            directional_stresses: list[tuple[float, float]] = []
+            criteria: list[tuple[float, float, float, str, str, Any]] = []
+            for identity, first, last, _ in lines:
+                throat_normal = directional_normals[identity]
+                for at in (first, last):
+                    traction = force/area+np.cross(rotation, at-centre)
+                    signed_normal = float(traction @ throat_normal)
+                    shear = float(np.linalg.norm(traction-signed_normal*throat_normal))
+                    equivalent = math.hypot(signed_normal, math.sqrt(3.)*shear)
+                    abs_normal = abs(signed_normal)
+                    if not all(math.isfinite(v) for v in (equivalent, abs_normal, shear)):
+                        fail("weld stress exceeds finite calculation range")
+                    directional_stresses.append((equivalent, abs_normal))
+                    criteria.extend((
+                        (equivalent/equivalent_limit, equivalent, equivalent_limit, "equivalent", identity, at),
+                        (abs_normal/normal_limit, abs_normal, normal_limit, "absolute_normal", identity, at),
+                    ))
+            ratio, stress, resistance, criterion, controlling_id, controlling_point = max(
+                criteria, key=lambda row: row[0])
+            if not math.isfinite(ratio):
+                fail("weld stress exceeds finite calculation range")
+            results[case] = {
+                "maximum_stress_mpa": stress, "resistance_mpa": resistance,
+                "utilization": ratio, "passes": ratio <= 1.,
+                "controlling_weld_id": controlling_id, "point_mm": controlling_point.tolist(),
+                "controlling_criterion": criterion,
+                "maximum_equivalent_stress_mpa": max(row[0] for row in directional_stresses),
+                "maximum_abs_normal_stress_mpa": max(row[1] for row in directional_stresses),
+                "equivalent_resistance_mpa": equivalent_limit,
+                "absolute_normal_resistance_mpa": normal_limit,
+                "simplified_utilization": utilization,
+            }
+        else:
+            results[case] = {
+                "maximum_stress_mpa": maximum, "resistance_mpa": strength,
+                "utilization": utilization, "passes": utilization <= 1.,
+                "controlling_weld_id": weld_id, "point_mm": point.tolist(),
+            }
     return {
-        "schema": "scaffold.roof_connection_fillet_weld_report/1",
+        "schema": f"scaffold.roof_connection_fillet_weld_report/{2 if directional else 1}",
         "scope": "declared_flat_face_fillet_welds_only", "basis_ref": raw["basis_ref"],
+        **({"directional_basis_ref": raw["directional_basis_ref"], "geometry": raw["geometry"],
+            "throat_normals": {key: value.tolist() for key, value in directional_normals.items()}}
+           if directional else {}),
         "material_basis_ref": raw["material_basis_ref"], "area_mm2": area,
         "centroid_mm": centre.tolist(), "inertia_mm4": inertia.tolist(),
         "effective_welds": [{"id": identity, "points_mm": [a.tolist(), b.tolist()], "length_mm": length}

@@ -535,6 +535,12 @@ def _site_design_intent(
     source_status = "derived_preliminary"
     source_rule = "brief_materialization.site_design_intent/1"
     frontage_y = 0.0
+    site = spec_json.get("site")
+    access_value = site.get("vehicle_access_side") if isinstance(site, dict) else None
+    access_side = access_value.get("value") if isinstance(access_value, dict) else access_value
+    # The label is a user constraint. The marker within that half of the
+    # frontage is still preliminary until the actual vehicle path is checked.
+    access_fraction = {"left": 0.25, "right": 0.75}.get(access_side, 0.5) if isinstance(access_side, str) else 0.5
     return {
         "setback_rules": {
             "front_m": round(front_m, 3),
@@ -567,7 +573,8 @@ def _site_design_intent(
                 "id": "frontage-access-candidate",
                 "type": "driveway_candidate",
                 "label": "PRELIMINARY SITE ACCESS",
-                "x_m": round(width_m * 0.5, 3),
+                "x_m": round(width_m * access_fraction, 3),
+                **({"requested_side_from_road": access_side} if access_fraction != 0.5 else {}),
                 "y_m": frontage_y,
                 "source_status": source_status,
                 "source_rule": source_rule,

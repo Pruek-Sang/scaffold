@@ -41,7 +41,10 @@ function hasEveryCanonicalExport(
       .map((item) => item.document_code),
   );
 
-  return DOCUMENTS.every((document) => exportedCodes.has(document.code));
+  return DOCUMENTS.every(
+    (document) =>
+      document.generateAll === false || exportedCodes.has(document.code),
+  );
 }
 
 async function waitForCanonicalExports(

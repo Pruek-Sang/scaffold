@@ -2056,6 +2056,12 @@ class DXFGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate DXF content with model geometry and paper-space evidence."""
+        from app.services.calculators.roof_frame_replay_scope import roof_replay_scope
+
+        with roof_replay_scope():
+            return await self._generate_in_replay_scope(input_data)
+
+    async def _generate_in_replay_scope(self, input_data: GeneratorInput) -> GeneratorResult:
         lineage = required_generator_lineage(input_data)
         if input_data.export_id is None:
             raise ValueError(
@@ -3241,7 +3247,10 @@ class DXFGenerator(BaseGenerator):
             written_bytes = zip_buffer.getvalue()
             with zipfile.ZipFile(io.BytesIO(written_bytes), "r") as zf_read:
                 bundle = {n: zf_read.read(n) for n in zf_read.namelist()}
-            scorecard_data = build_auxiliary_sheet_scorecards(manifest, bundle)
+            from app.services.calculators.roof_frame_replay_scope import roof_replay_scope
+
+            with roof_replay_scope():
+                scorecard_data = build_auxiliary_sheet_scorecards(manifest, bundle)
             scorecard_path = "proofs/drawing_sheet_scorecards.json"
             scorecard_bytes = json.dumps(
                 scorecard_data,

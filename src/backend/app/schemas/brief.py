@@ -54,6 +54,7 @@ class BriefTurnResponse(BaseModel):
     unresolved: list[str]
     confidence: dict[str, float]
     follow_up_questions: list[str]
+    follow_up_choices: dict[str, list[str]] = Field(default_factory=dict)
     citations: list[RagCitation]
     spec_generated: bool = False
     spec_id: uuid.UUID | None = None

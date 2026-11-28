@@ -310,15 +310,15 @@ class ValidationReportGenerator(BaseGenerator):
         return {
             "title": ParagraphStyle(
                 "Title", fontName=get_pdf_font_name(bold=True), fontSize=22,
-                textColor=GOLD, alignment=TA_CENTER, spaceAfter=3 * mm,
+                leading=28, textColor=GOLD, alignment=TA_CENTER, spaceAfter=3 * mm,
             ),
             "subtitle": ParagraphStyle(
                 "Subtitle", fontName=get_pdf_font_name(), fontSize=10,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=5 * mm,
+                leading=14, textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=5 * mm,
             ),
             "h1": ParagraphStyle(
                 "H1", fontName=get_pdf_font_name(bold=True), fontSize=14,
-                textColor=GOLD, spaceBefore=5 * mm, spaceAfter=2 * mm,
+                leading=18, textColor=GOLD, spaceBefore=5 * mm, spaceAfter=2 * mm,
             ),
             "ref": ParagraphStyle(
                 "Ref", fontName=get_pdf_font_name(), fontSize=8,

@@ -2,6 +2,7 @@ import { Check, FileSearch, X } from "lucide-react";
 import type { FC } from "react";
 
 import { PropertyBadge } from "./PropertyBadge";
+import { ACCESS_QUESTION, BriefSiteAccessPlan } from "./BriefSiteAccessPlan";
 import type {
   ChatMessage,
   CorrectionProposal,
@@ -20,6 +21,7 @@ interface ChatBubbleProps {
   onConfirmCorrection?: (correction: CorrectionProposal) => void;
   onRejectCorrection?: (correction: CorrectionProposal) => void;
   onFollowUpClick?: (question: string) => void;
+  onAnswerChoice?: (answer: string) => void;
   mutationsPending?: boolean;
 }
 
@@ -29,6 +31,7 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
   onConfirmCorrection,
   onRejectCorrection,
   onFollowUpClick,
+  onAnswerChoice,
   mutationsPending,
 }) => {
   const isUser = message.role === "user";
@@ -66,6 +69,12 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
           </div>
         ) : null}
 
+        {message.siteAccessPlan && onAnswerChoice ? (
+          <BriefSiteAccessPlan plan={message.siteAccessPlan}
+            choices={message.followUpChoices?.[ACCESS_QUESTION]}
+            onAnswerChoice={onAnswerChoice} pending={mutationsPending} />
+        ) : null}
+
         {message.followUpQuestions && message.followUpQuestions.length > 0 ? (
           <div className="brief-message-card warning">
             <div className="brief-message-card-heading">
@@ -75,12 +84,22 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
             <ol className="brief-question-list">
               {message.followUpQuestions.map((question) => (
                 <li key={question}>
+                  {message.followUpChoices?.[question]?.length ? (
+                    <div role="group" aria-label={question}>
+                      <p>{question}</p>
+                      {message.followUpChoices[question].map((answer) => (
+                        <button key={answer} type="button" disabled={mutationsPending || !onAnswerChoice}
+                          onClick={() => onAnswerChoice?.(answer)}>{answer}</button>
+                      ))}
+                    </div>
+                  ) : (
                   <button
                     type="button"
                     onClick={() => onFollowUpClick?.(question)}
                   >
                     {question}
                   </button>
+                  )}
                 </li>
               ))}
             </ol>

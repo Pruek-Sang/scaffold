@@ -34,6 +34,7 @@ from app.services.generators.roof_drainage_model import (
     RoofFlowPath,
     RoofOutlet,
     outlet_capacity_note_lines,
+    roof_structure_preliminary_complete,
     validate_roof_drainage_hydraulics,
     validate_roof_drainage_layout,
 )
@@ -851,7 +852,7 @@ def _check_roof_edge_inventory(
             boundary = boundaries[0]
             assessment = solved.get("_frame_report") or {}
             expected_frame = (assessment["source_sha256"] if
-                              assessment.get("fitted_joints", {}).get("preliminary_source_complete") else None)
+                              roof_structure_preliminary_complete(assessment) else None)
             if properties(boundary).get("assessed_frame_sha256") != expected_frame:
                 failures.append(f"roof_structure_assessment_binding:{identity}")
             actual = list(boundary.get_points("xy"))

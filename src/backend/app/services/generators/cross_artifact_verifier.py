@@ -1189,6 +1189,9 @@ def cross_artifact_verify(
                 f"but found {floor_plan_pdf_names}"
             )
         elif len(all_source_maps) == len(manifest.get("floors", [])):
+            run_id = manifest.get("design_run_id")
+            if not isinstance(run_id, str) or not run_id:
+                errors.append("Paired floor-plan PDF requires a CAD design run identity")
             floor_numbers = [
                 str(floor["floor_number"]) for floor in manifest["floors"]
             ]
@@ -1206,6 +1209,7 @@ def cross_artifact_verify(
                         verify_pdf_overall_dimensions(
                             bundle[floor_plan_pdf_names[0]], all_source_maps,
                             floor_numbers, floor_models,
+                            expected_design_run_id=run_id if isinstance(run_id, str) else None,
                         )
                     )
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:

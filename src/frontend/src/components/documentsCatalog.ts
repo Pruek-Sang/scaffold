@@ -13,6 +13,7 @@ export interface DocumentDefinition {
   code: string;
   description: string;
   format: "PDF" | "XLSX" | "DXF" | "LSP";
+  generateAll?: false;
   title: string;
 }
 
@@ -41,6 +42,15 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description: "Floor plan PDF from model rooms and current design run.",
     format: "PDF",
     title: "Floor Plan PDF",
+  },
+  {
+    audience: "engineer",
+    category: "CAD Set",
+    code: "A6",
+    description: "Building sections from the current design run.",
+    format: "PDF",
+    generateAll: false,
+    title: "Building Sections PDF",
   },
   {
     audience: "engineer",
