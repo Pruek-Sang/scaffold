@@ -484,8 +484,8 @@ describe("DocumentsPage", () => {
     for (const title of [
       "Roof Plan PDF",
       "Building Elevations PDF",
-      "Door Schedule PDF",
-      "Window Schedule PDF",
+      "Door Schedule",
+      "Window Schedule",
     ]) {
       expect(within(cadSet).getByRole("heading", { name: title })).toBeTruthy();
     }
