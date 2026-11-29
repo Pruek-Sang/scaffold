@@ -190,7 +190,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             text = "PRELIMINARY"
         c.translate(page_w / 2.0, page_h / 2.0)
         c.rotate(35)
-        c.drawCentredString(0.0, 0.0, text)
+        c.drawCentredString(0.0, 18.0 * mm, text)
         c.restoreState()
 
     def _draw_sheet_background(
@@ -424,23 +424,24 @@ class ReceptaclePlanGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
-            c.line(tb_x, y, tb_x + tb_w, y)
-
         fields = [
-            ("RECEPTACLE PLAN (E4)", _font(bold=True), 11),
+            ("RECEPTACLE PLAN (E4)", _font(bold=True), 10),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (view_name, _font(), 7),
             (f"SHEET E-04 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
-            (f"STATUS: {source_status.upper()}", _font(), 5),
+            (f"STATUS: {source_status.upper()}", _font(), 6),
             (audit_tag, _font(), 5),
         ]
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        row_h = tb_h / len(fields)
+        for row_idx in range(1, len(fields)):
+            y = tb_y + row_idx * row_h
+            c.line(tb_x, y, tb_x + tb_w, y)
+
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (idx + 0.68) * row_h, str(text))

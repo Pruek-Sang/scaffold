@@ -614,6 +614,24 @@ async def execute_design_run(
                 roof_framing_draft=framing_declaration,
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
             )
+        if (
+            framing_declaration is None
+            and runtime_spec.floors.value == 2
+            and runtime_spec.structure_type.value == "concrete_frame"
+            and architecture_snapshot.get("roof_framing_draft_basis") is None
+            and len(architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])) == 1
+        ):
+            try:
+                from app.services.calculators.roof_framing_draft import propose_roof_framing
+                from app.services.calculators.roof_level2_auto_pipeline import (
+                    build_level2_preliminary_roof_profile,
+                )
+
+                level2_profile = build_level2_preliminary_roof_profile(architecture_snapshot)
+                architecture_snapshot = propose_roof_framing(architecture_snapshot, level2_profile)
+            except (FileNotFoundError, KeyError, ValueError):
+                # Never reuse a mismatched 3D FEM receipt on different roof geometry.
+                pass
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 

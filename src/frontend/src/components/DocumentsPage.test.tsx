@@ -462,6 +462,66 @@ describe("DocumentsPage", () => {
     expect(generate).toHaveBeenCalledWith("run-001", "A6");
   });
 
+  it("exposes Phase 28I roof plan A7 and all sheet PDFs in their category regions", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    const generate = vi
+      .spyOn(api, "generateDesignRunExport")
+      .mockResolvedValue({
+        document_code: "A7",
+        document_name: "Roof Plan PDF",
+        exported_at: "2026-11-29T00:00:00Z",
+        file_format: "pdf",
+        file_size_bytes: 256,
+        id: "roof-plan-export",
+      });
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    expect(DOCUMENTS.length).toBe(27);
+    const cadSet = screen.getByRole("region", { name: "CAD Set" });
+    for (const title of [
+      "Roof Plan PDF",
+      "Building Elevations PDF",
+      "Door Schedule PDF",
+      "Window Schedule PDF",
+    ]) {
+      expect(within(cadSet).getByRole("heading", { name: title })).toBeTruthy();
+    }
+    const civil = screen.getByRole("region", { name: "Civil" });
+    for (const title of ["Foundation Plan PDF", "Load Combinations PDF"]) {
+      expect(within(civil).getByRole("heading", { name: title })).toBeTruthy();
+    }
+    const electrical = screen.getByRole("region", { name: "Electrical" });
+    for (const title of [
+      "Lighting & RCP Plan PDF",
+      "Power & Receptacle Plan PDF",
+    ]) {
+      expect(
+        within(electrical).getByRole("heading", { name: title }),
+      ).toBeTruthy();
+    }
+    const ownerPack = screen.getByRole("region", { name: "Owner Pack" });
+    expect(
+      within(ownerPack).getByRole("heading", { name: "Validation Report PDF" }),
+    ).toBeTruthy();
+
+    const roofCard = within(cadSet)
+      .getByRole("heading", { name: "Roof Plan PDF" })
+      .closest("article");
+    expect(roofCard).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        within(roofCard!).getByRole("button", { name: "Generate" }),
+      ).toBeEnabled(),
+    );
+    await userEvent.click(
+      within(roofCard!).getByRole("button", { name: "Generate" }),
+    );
+    expect(generate).toHaveBeenCalledWith("run-001", "A7");
+  });
+
   it("shows producer metadata, verified ZIP bytes, lineage and same-blob download", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
