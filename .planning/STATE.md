@@ -913,7 +913,9 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   paired/unpaired assertions on the same bytes. The real PDF is
   generated from the corresponding input. Each test still independently
   reads CAD through the original quality oracle. The owned PostgreSQL
-  replay for the shared-package test is in progress.
+  shared-package replay passed both existing cases in 1,647.85 s using
+  the earlier exact operand binding. The database stopped. JUnit is
+  original-batch-b-same-zip312.xml under the local replay.
 - Both tests still collect in semantic group 1. The last hosted group 1
   receipt recorded 1,265 s with both tests stopping before export.
   The successful unmodified pair takes 1,738 s locally. Group 1 now has
@@ -926,7 +928,7 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
 - Required CI 46695524037 tested b982167 on the PR merge, completed with
   failure and retained the exact Actions artifacts alongside the final
   receipt and the 24-shard JUnit index under the candidate directory.
-  Integration passed all 167 cases. Unit JUnit shows all 3,448 assertions
+  Integration passed all 167 cases. Unit JUnit shows all 3,448 tests
   passed, including the retained architecture and electrical raw checks.
   Unit group 1 finished all 424 tests in 1,711.128 s, then its job hit
   its 30-minute allowance before evidence verification could finish.
@@ -954,7 +956,29 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   stay at 30 minutes. A fresh hosted run still has to verify portable
   acceptance. If its original Batch B fixture detects a mismatch, it
   uploads the exact generated response with the failed field group.
-  CD and deployed file acceptance remain pending.
+  Required CI run 46702532615 is in progress on d5b0570. CD and deployed
+  file acceptance remain pending.
+
+### 2026-12-02 — Linux Batch B passes on identical CAD bytes
+
+- GitHub Required CI 46702532615 ran commit d5b0570 on the PR merge.
+  Semantic group 1 passed all 230 tests without errors or skips.
+  Its JUnit confirms both original Batch B cases passed on the same
+  generated CAD ZIP under the first-three-decimals binding. The paired
+  check requires PASS, and the unpaired check requires local PASS plus
+  overall NEEDS_EVIDENCE. No receipt mismatch capture was produced.
+- GitHub unit group 4 completed all 431 tests with zero failures,
+  errors or skips in 1,683.696 s. Its subsequent Codecov upload was
+  cancelled at the 30-minute job limit. Required CI is cancelled and
+  its ci-pass gate failed. The runnable tests and the workflow result
+  are distinct evidence. The Downloads and JUnit are retained under
+  scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46702532615-attempt-1/.
+- Backend unit job allowance is now 45 minutes across all eight groups.
+  Both unit group 1 and unit group 4 reached the previous 30-minute cap
+  in separate runs. The extra allowance covers setup, execution and
+  evidence or coverage transfer. Actionlint passes. The entire Required
+  CI rerun must pass before merging or starting CD. The release target
+  and live 27-file evidence remain outstanding.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
