@@ -635,6 +635,46 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   identifying their producer and permitted presentation changes. The
   existing Batch B receipt bindings and engineering criteria have not been
   changed.
+- Published the three locally verified follow-up commits to the existing
+  PR #115 branch after the previous Required CI finished. The PR head and
+  remote ref both resolve to `0b6d60405418de54e2b72b1e4e2210c6d71c5453`.
+  Fresh Required CI `46643815619` attempt 1 is registered for that exact
+  PR head. It must report its tested merge SHA and real shard receipts.
+  The raw migration and Batch B acceptance issues remain open during
+  this verification. No main merge or CD dispatch.
+
+### Hosted veraPDF distribution repair
+
+- Required CI `46643815619` attempt 1 finished FAIL on PR head `0b6d604`
+  and tested merge SHA `f238fcb171a4832a32694e9f8d539082fc0e066b`.
+  Build, frontend lint and the independent integration shard 7 passed.
+  The other 23 Python shards failed before execution while fetching the
+  same 32,971,924-byte veraPDF installer. Hosted logs from unit,
+  integration and semantic jobs all record a read timeout at the old
+  120-second limit. The Java setup succeeded. That leaves 23 suites without
+  results. Do not count them as test assertion failures or PASS.
+- GitHub retained five artifacts. These include the required gate receipt,
+  three build artifacts and integration shard 7. The shard executed 21
+  tests with zero failures and retained both its final receipt and new
+  streamed execution progress. Evidence and representative failing job
+  logs are in
+  `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46643815619-attempt-1/`.
+- Required CI now prepares the official installer once, validates the
+  pinned SHA-256, and makes it a same-run artifact for all three matrices.
+  Each consumer checks the archive hash before installation or reuse.
+  The preparation job is part of `ci-pass`. Existing scope conditions,
+  complete suite audits and PDF/A compliance requirements are preserved.
+  Cold origin fetches have three bounded attempts for transient errors.
+  A verified cache can supply the same installer on later runs.
+- Local cold download from the official origin and fresh installation from
+  the shared archive path both verified SHA-256
+  `04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23`.
+  The new installation validated the actual browser-downloaded A7 as
+  PDF/A-2b. The 122 local transport and test-lane contract cases passed,
+  including retry and rejection of corrupt download or shared-archive bytes.
+  The network failure changes which hosted jobs have evidence.
+  The raw migration and Original Batch B baseline still require their own
+  complete hosted checks. No main merge or CD has started.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 

@@ -1,5 +1,10 @@
 name: Pinned independent PDF-A validator
 description: Install SHA-verified veraPDF 1.30.4 for blocking PDF-A2b checks
+inputs:
+  installer-artifact:
+    description: Same-run artifact that contains the pinned installer.zip
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -7,7 +12,21 @@ runs:
       with:
         distribution: temurin
         java-version: '17'
+    - name: Fetch the shared installer archive
+      if: inputs.installer-artifact != ''
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.installer-artifact }}
+        path: ${{ runner.temp }}/scaffold-verapdf-artifact
     - name: Install and verify official pinned CLI
       shell: bash
       working-directory: ${{ github.workspace }}
-      run: python scratch/ci/install_verapdf.py --directory "$RUNNER_TEMP/scaffold-verapdf-1.30.4"
+      env:
+        INSTALLER_ARTIFACT: ${{ inputs.installer-artifact }}
+      run: |
+        set -euo pipefail
+        args=(--directory "$RUNNER_TEMP/scaffold-verapdf-1.30.4")
+        if [[ -n "$INSTALLER_ARTIFACT" ]]; then
+          args+=(--archive "$RUNNER_TEMP/scaffold-verapdf-artifact/installer.zip")
+        fi
+        python scratch/ci/install_verapdf.py "${args[@]}"

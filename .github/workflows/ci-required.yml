@@ -241,8 +241,42 @@ jobs:
   # GATE 2 — UNIT TESTS (parallel)
   # ===========================================================================
 
+  prepare-verapdf:
+    needs: detect
+    if: |
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.detect.outputs.backend == 'true' ||
+      needs.detect.outputs.database == 'true' ||
+      needs.detect.outputs.risk_paths == 'true' ||
+      fromJSON(needs.detect.outputs.file_count || '0') >= 5
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache the pinned installer archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/scaffold-verapdf-source/installer.zip
+          key: verapdf-installer-1.30.4-${{ hashFiles('scratch/ci/install_verapdf.py') }}
+      - name: Prepare the hash-verified installer
+        shell: bash
+        run: python scratch/ci/install_verapdf.py --download-to "$RUNNER_TEMP/scaffold-verapdf-source/installer.zip"
+      - name: Share the pinned installer with required test jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: verapdf-installer-${{ github.run_id }}
+          path: ${{ runner.temp }}/scaffold-verapdf-source/installer.zip
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
   test-backend:
-    needs: [detect]
+    needs: [detect, prepare-verapdf]
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true' ||
@@ -315,6 +349,8 @@ jobs:
 
       - name: Setup pinned independent PDF-A validator
         uses: ./.github/actions/setup-verapdf
+        with:
+          installer-artifact: verapdf-installer-${{ github.run_id }}
 
       - name: Run pytest (unit + NLP E2E)
         run: >-
@@ -408,7 +444,7 @@ jobs:
   # ===========================================================================
 
   integration:
-    needs: detect
+    needs: [detect, prepare-verapdf]
     if: |
       github.event_name == 'workflow_dispatch' ||
       needs.detect.outputs.risk_paths == 'true' ||
@@ -478,6 +514,8 @@ jobs:
 
       - name: Setup pinned independent PDF-A validator
         uses: ./.github/actions/setup-verapdf
+        with:
+          installer-artifact: verapdf-installer-${{ github.run_id }}
 
       - name: Setup Node for actual CAD and workbook consumers
         uses: actions/setup-node@v4
@@ -786,7 +824,7 @@ jobs:
   # ===========================================================================
 
   document-semantic-gate:
-    needs: detect
+    needs: [detect, prepare-verapdf]
     if: |
       github.event_name == 'push' ||
       needs.detect.outputs.backend == 'true' ||
@@ -859,6 +897,8 @@ jobs:
 
       - name: Setup pinned independent PDF-A validator
         uses: ./.github/actions/setup-verapdf
+        with:
+          installer-artifact: verapdf-installer-${{ github.run_id }}
 
       - name: Setup Node for actual CAD and workbook consumers
         uses: actions/setup-node@v4
@@ -926,6 +966,7 @@ jobs:
   ci-pass:
     needs:
       - detect
+      - prepare-verapdf
       - actionlint
       - lint-backend
       - lint-frontend

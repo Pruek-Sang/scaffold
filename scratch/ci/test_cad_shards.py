@@ -100,6 +100,24 @@ def test_actual_hosted_python_gates_allow_the_complete_measured_inventory(job_na
     assert f"--suite {suite} --group ${{{{ matrix.group }}}}" in command
 
 
+def test_required_python_shards_use_one_same_run_validator_artifact():
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    preparation = jobs["prepare-verapdf"]
+    upload, = [step["with"] for step in preparation["steps"] if step.get("uses") == "actions/upload-artifact@v4"]
+    assert upload["name"] == "verapdf-installer-${{ github.run_id }}"
+    assert upload["path"].endswith("/installer.zip") and upload["if-no-files-found"] == "error"
+    assert any("scratch/ci/install_verapdf.py --download-to" in step.get("run", "")
+               for step in preparation["steps"])
+    assert "prepare-verapdf" in jobs["ci-pass"]["needs"]
+    for name in ("test-backend", "integration", "document-semantic-gate"):
+        assert "prepare-verapdf" in jobs[name]["needs"]
+        setup, = [step["with"] for step in jobs[name]["steps"]
+                  if step.get("uses") == "./.github/actions/setup-verapdf"]
+        assert setup["installer-artifact"] == upload["name"]
+
+
 def test_whole_integration_tree_and_receipt_audit_are_required_without_artifact_dumping():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
