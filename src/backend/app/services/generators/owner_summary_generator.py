@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 from typing import Any
 
 from reportlab.lib import colors
@@ -46,6 +47,19 @@ from app.services.generators.base import (
 )
 
 logger = logging.getLogger("scaffold.generators.owner_summary")
+
+
+def _positive_amount(value: Any) -> float | None:
+    """Read a Run provenance leaf or an older authored amount."""
+    while isinstance(value, dict):
+        value = next((value[key] for key in ("value", "amount", "total") if key in value), None)
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
 
 # ── Colour palette ─────────────────────────────────────────────────────────
 GOLD = colors.HexColor("#111827")
@@ -210,15 +224,18 @@ class OwnerSummaryGenerator(BaseGenerator):
 
         orientation = extract_orientation(input_data.spec_json)
         bedroom_count = sum(1 for r in rooms_list if "bedroom" in r.get("type", "").lower() or "bedroom" in r.get("name", "").lower()) or None
-        raw_budget = input_data.spec_json.get("budget_thb") or input_data.spec_json.get("budget")
-        if isinstance(raw_budget, dict):
-            raw_budget = raw_budget.get("amount") or raw_budget.get("total") or 0
-        budget = None
-        if raw_budget is not None:
-            try:
-                budget = float(raw_budget)
-            except (TypeError, ValueError):
-                budget = None
+        spec_program = input_data.spec_json.get("program", {})
+        if not isinstance(spec_program, dict):
+            spec_program = {}
+        budget = next((
+            candidate_budget for raw in (
+                input_data.spec_json.get("budget_thb"),
+                input_data.spec_json.get("budget"),
+                spec_program.get("budget_thb"),
+                spec_program.get("budget"),
+            )
+            if (candidate_budget := _positive_amount(raw)) is not None
+        ), None)
 
         header = self.get_common_header(
             input_data.project_name,
@@ -369,12 +386,34 @@ class OwnerSummaryGenerator(BaseGenerator):
 
         # ── Site / Lot Info ─────────────────────────────────────────────
         spec_site = input_data.spec_json.get("site", {})
-        lot_info = spec_site.get("lot_area") or spec_site.get("area_sqwah")
+        if not isinstance(spec_site, dict):
+            spec_site = {}
+        run_lot = input_data.spec_json.get("land_area_sqw")
+        provenance = run_lot.get("provenance") if isinstance(run_lot, dict) else None
+        assumed_lot = isinstance(provenance, dict) and provenance.get("is_assumption") is True
+        lot_info = next((
+            candidate_lot for raw in (
+                None if assumed_lot else run_lot,
+                *(spec_site.get(key) for key in ("area_sqw", "lot_area", "area_sqwah", "land_area_sqw")),
+            )
+            if (candidate_lot := _positive_amount(raw)) is not None
+        ), None)
+        if lot_info is None and input_data.dxf_composition is not None:
+            site_b = input_data.dxf_composition.site_boundary
+            if site_b is not None and len(getattr(site_b, "vertices", ()) or ()) >= 3:
+                verts = list(site_b.vertices)
+                area_mm2 = abs(
+                    sum(
+                        verts[i][0] * verts[(i + 1) % len(verts)][1]
+                        - verts[(i + 1) % len(verts)][0] * verts[i][1]
+                        for i in range(len(verts))
+                    )
+                ) / 2.0
+                if area_mm2 > 0:
+                    lot_info = area_mm2 / 4_000_000.0
         story.append(Spacer(1, 5 * mm))
-        if lot_info:
-            story.append(Paragraph(f"Lot Area: {lot_info} sq.w.", styles["body"]))
-        else:
-            story.append(Paragraph("Lot Area: — (not specified)", styles["body"]))
+        lot_text = f"{lot_info:g} sq.w. ({lot_info * 4.0:,.2f} m²)" if lot_info is not None else "— (not specified)"
+        story.append(Paragraph(f"Lot Area: {lot_text}", styles["body"]))
 
         # ── Solar readiness / installation ───────────────────────────────
         solar_intent, solar_system_type = _solar_contract(input_data)

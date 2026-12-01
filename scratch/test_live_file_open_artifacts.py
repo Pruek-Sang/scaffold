@@ -64,6 +64,7 @@ from tests.helpers.format_validators import (  # noqa: E402
     validate_pdf_format,
     validate_xlsx_format,
     validate_dxf_format,
+    PDF_PAPERS_MM,
     STANDARD_LAYERS,
     canonical_cad_layer,
     is_registered_cad_layer,
@@ -364,26 +365,12 @@ def assert_pdf_page_contract(
         width = float(mediabox.width)
         height = float(mediabox.height)
 
-        # A3: 1190.55 x 841.89 pt (landscape) or 841.89 x 1190.55 pt (portrait)
-        # A4: 595.27 x 841.89 pt (portrait) or 841.89 x 595.27 pt (landscape)
-        if expected_size.upper() == "A3":
-            if expected_orientation.lower() == "landscape":
-                assert abs(width - 1190.55) < 15 and abs(height - 841.89) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A3 Landscape"
-                )
-            else:
-                assert abs(width - 841.89) < 15 and abs(height - 1190.55) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A3 Portrait"
-                )
-        elif expected_size.upper() == "A4":
-            if expected_orientation.lower() == "portrait":
-                assert abs(width - 595.27) < 15 and abs(height - 841.89) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A4 Portrait"
-                )
-            else:
-                assert abs(width - 841.89) < 15 and abs(height - 595.27) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A4 Landscape"
-                )
+        short, long = (length * 72 / 25.4 for length in PDF_PAPERS_MM[expected_size.upper()])
+        landscape = expected_orientation.casefold() == "landscape"
+        expected_width, expected_height = (long, short) if landscape else (short, long)
+        assert abs(width - expected_width) < 15 and abs(height - expected_height) < 15, (
+            f"Page {idx + 1} size {width}x{height} pt is not {expected_size} {expected_orientation}"
+        )
 
 
 def assert_xlsx_table_contract(
@@ -864,6 +851,15 @@ CANONICAL_DOCUMENT_CODES: tuple[str, ...] = (
     "PIPE-LAYOUT",
     "AUTOLISP",
 )
+
+FULL_DELIVERY_FORMATS: dict[str, str] = {
+    **dict.fromkeys(("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW", "A3", "A4",
+                     "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"), "xlsx"),
+    **dict.fromkeys(("OWNER-SUMMARY", "STR-CALC", "PUMP-CALC", "SLD", "FLR-PLAN-PDF", "PIPE-LAYOUT",
+                     "A2", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3"), "pdf"),
+    "AUTOLISP": "lsp",
+    "FLR-PLAN-DXF": "zip",
+}
 
 PIPELINE_PERFORMANCE_LIMIT_MS: int = 300000  # 5 minutes
 
@@ -1745,6 +1741,8 @@ def _generate_artifact_registry(
     headers: dict[str, str],
     design_run_id: str,
     document_codes: tuple[str, ...],
+    *,
+    retain_delivery_files: bool = False,
 ) -> dict[str, dict]:
     """Generate each requested export once and retain its exact deployed bytes."""
 
@@ -1768,7 +1766,12 @@ def _generate_artifact_registry(
             "export_id": export_id,
             "sha256": _sha256(body),
             "metadata": metadata,
+            "content_type": downloaded.headers.get("Content-Type", "").split(";", 1)[0],
+            "content_disposition": downloaded.headers.get("Content-Disposition", ""),
         }
+        if retain_delivery_files:
+            suffix = FULL_DELIVERY_FORMATS[doc_code]
+            _save_downloaded_artifact(f"full-delivery-{doc_code}.{suffix}", body)
     return artifacts
 
 
@@ -2137,22 +2140,10 @@ def shared_artifact_registry(shared_pipeline: dict) -> dict:
 
     headers = shared_pipeline["headers"]
     design_run_id = shared_pipeline["dr_id"]
-    document_codes = (
-        "FLR-PLAN-DXF",
-        "FLR-PLAN-PDF",
-        "A2",
-        "BOQ-ARCH",
-        "BOQ-ELEC",
-        "BOQ-SAN",
-        "BOQ-CONC",
-        "BOQ-DW",
-        "SLD",
-        "LOAD-SCHEDULE",
-        "PIPE-LAYOUT",
-        "FIXTURE-SCHEDULE",
-        "PUMP-CALC",
+    # Run DXF after the other files to reproduce the observed export burst.
+    artifacts = _generate_artifact_registry(
+        headers, design_run_id, tuple(FULL_DELIVERY_FORMATS), retain_delivery_files=True
     )
-    artifacts = _generate_artifact_registry(headers, design_run_id, document_codes)
 
     evidence_index = {
         doc_code: {
@@ -2416,6 +2407,85 @@ class TestBriefMapping:
 # ══════════════════════════════════════════════════════════════════
 
 
+def _delivery_pdf_paper(code: str, metadata: dict) -> str:
+    if code in {"E3", "X3"}:
+        paper = metadata.get("sheet_size")
+        assert isinstance(paper, str) and paper in {"A3", "A2", "A1", "A0"}, (code, paper)
+        return paper
+    return "A4" if code in {"OWNER-SUMMARY", "STR-CALC", "C3"} else "A3"
+
+
+class TestFullDelivery:
+    pytestmark = _live_skipif()
+
+    def test_all_27_exports_open_from_one_run(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        assert not shared_pipeline.get("quota_exceeded"), "No complete delivery evidence after quota failure"
+        artifacts = shared_artifact_registry["artifacts"]
+        assert len(FULL_DELIVERY_FORMATS) == 27 and artifacts.keys() == FULL_DELIVERY_FORMATS.keys()
+
+        headers = shared_pipeline["headers"]
+        run_id = shared_pipeline["dr_id"]
+        response = requests.get(f"{POST_URL}/api/v1/exports/available", headers=headers, timeout=TIMEOUT)
+        assert response.status_code == 200
+        visible_codes = [row["code"] for row in response.json()]
+        assert len(visible_codes) == 27 and set(visible_codes) == FULL_DELIVERY_FORMATS.keys()
+
+        exports_by_id = {str(row["id"]): row for row in _list_exports(headers, run_id)}
+        assert len({artifact["export_id"] for artifact in artifacts.values()}) == 27
+        media_types = {
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pdf": "application/pdf",
+            "lsp": "text/plain",
+            "zip": "application/zip",
+        }
+        for code, suffix in FULL_DELIVERY_FORMATS.items():
+            artifact = artifacts[code]
+            export = exports_by_id[artifact["export_id"]]
+            assert export.get("document_code", export.get("doc_code")) == code, (code, run_id)
+            assert artifact["content_type"] == media_types[suffix], code
+            assert artifact["content_disposition"].startswith("attachment;"), code
+            body = artifact["body"]
+            if suffix == "pdf":
+                paper = _delivery_pdf_paper(code, artifact["metadata"])
+                validate_pdf_format(body, expected_paper_size=paper)
+                _validate_archival_download(body, f"full-delivery-{code}", artifact["export_id"])
+            elif suffix == "xlsx":
+                validate_xlsx_format(body)
+            elif suffix == "zip":
+                with zipfile.ZipFile(BytesIO(body)) as zipped:
+                    assert zipped.testzip() is None
+                    drawings = [name for name in zipped.namelist() if name.lower().endswith(".dxf")]
+                    assert drawings
+                    for name in drawings:
+                        validate_dxf_format(zipped.read(name))
+            else:
+                text = body.decode("utf-8")
+                assert "(defun" in text and f"Design Run ID: {run_id}" in text
+            validate_document_semantics(body, code)
+
+        _save_evidence_json(
+            "full-delivery-file-open",
+            {
+                "project_id": shared_pipeline["project_id"],
+                "spec_id": shared_pipeline["spec_id"],
+                "design_run_id": run_id,
+                "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+                "artifact_count": len(artifacts),
+                "files": {
+                    code: {
+                        "export_id": artifact["export_id"],
+                        "filename": f"full-delivery-{code}.{FULL_DELIVERY_FORMATS[code]}",
+                        "sha256": artifact["sha256"],
+                        "size_bytes": len(artifact["body"]),
+                    }
+                    for code, artifact in artifacts.items()
+                },
+            },
+        )
+
+
 class TestPDFExport:
     """Prove PDF exports are real, parseable, contain expected content.
 
@@ -2452,6 +2522,7 @@ class TestPDFExport:
         if doc_code in registry:
             export_id = registry[doc_code]["export_id"]
             body = registry[doc_code]["body"]
+            metadata = registry[doc_code]["metadata"]
         else:
             try:
                 gen = _generate_export(headers, dr_id, doc_code)
@@ -2471,7 +2542,10 @@ class TestPDFExport:
             dl = _download_export(headers, export_id)
             assert dl.status_code == 200, f"{doc_code} download failed: HTTP {dl.status_code}"
             body = dl.content
+            metadata = gen.get("metadata", {})
         assert len(body) > 1024, f"{doc_code} body too small: {len(body)} bytes"
+        if doc_code == "E3":
+            expected_paper_size = _delivery_pdf_paper(doc_code, metadata)
 
         if doc_code == "A2":
             assert "FLR-PLAN-DXF" in registry, "A2 truth requires the same-run CAD registry"
@@ -3422,16 +3496,16 @@ class TestAdvancedDocumentProof:
         sha = _sha256(body)
 
         _validate_archival_download(body, doc_code, export_id)
-        # Format-level structural validation for advanced PDF exports
-        validate_pdf_format(body, expected_paper_size="A3", check_font="Sarabun")
+        # Use the declared sheet size for site plans that promote for print scale.
+        paper = _delivery_pdf_paper(doc_code, export_metadata)
+        validate_pdf_format(body, expected_paper_size=paper, check_font="Sarabun")
 
         # Validate document semantics using central expectations map
         validate_document_semantics(body, doc_code)
         reader = pypdf.PdfReader(BytesIO(body))
 
-        # Enforce page size and orientation contract (A3 landscape)
         assert_pdf_page_contract(
-            reader, expected_size="A3", expected_orientation="landscape"
+            reader, expected_size=paper, expected_orientation="landscape"
         )
 
         full_text = "\n".join(page.extract_text() or "" for page in reader.pages)

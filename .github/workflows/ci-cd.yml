@@ -63,6 +63,7 @@ env:
   CI_DB_NAME: scaffold_ci
   CI_DB_HOST: localhost
   CI_DB_PORT: 5432
+  GATEWAY_MEMORY_LIMIT: 1Gi
 
   # Google Artifact Registry
   REGISTRY_HOST: ${{ vars.GCP_REGION }}-docker.pkg.dev
@@ -495,6 +496,8 @@ jobs:
     needs: [setup, deploy-safety-guard]
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     timeout-minutes: 45
+    outputs:
+      image_digest: ${{ steps.push-gateway.outputs.digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -533,6 +536,7 @@ jobs:
 
       # --- Build and push gateway image ---
       - name: Build and push gateway image
+        id: push-gateway
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -694,6 +698,10 @@ jobs:
     timeout-minutes: 45
     outputs:
       gateway_url: ${{ steps.deploy-gateway.outputs.deploy_url }}
+      gateway_revision: ${{ steps.deploy-gateway.outputs.new_revision }}
+      canary_readiness: ${{ steps.canary-check.outcome }}
+      gateway_revision_digest: ${{ steps.canary-check.outputs.gateway_revision_digest }}
+      gateway_revision_memory_limit: ${{ steps.canary-check.outputs.gateway_revision_memory_limit }}
       frontend_url: ${{ steps.deploy-frontend.outputs.deploy_url }}
       rag_url: ${{ steps.deploy-rag.outputs.deploy_url }}
     steps:
@@ -877,9 +885,14 @@ jobs:
       - name: Deploy gateway (canary, no-traffic)
         id: deploy-gateway
         run: |
+          set -euo pipefail
+          if [[ ! "$GATEWAY_BUILD_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::The SHA-bound gateway build digest is missing or invalid."
+            exit 1
+          fi
           bash src/deploy/infra/deploy_service.sh \
             --service="${{ vars.SCAFFOLD_GATEWAY_SERVICE }}" \
-            --image="${{ env.GATEWAY_IMAGE }}:${{ github.sha }}" \
+            --image="$GATEWAY_IMAGE@$GATEWAY_BUILD_DIGEST" \
             --region="${{ vars.GCP_REGION }}" \
             --project="${{ vars.GCP_PROJECT_ID }}" \
             --canary \
@@ -887,7 +900,7 @@ jobs:
             -- \
             --allow-unauthenticated \
             --cpu=1 \
-            --memory=512Mi \
+            --memory="${GATEWAY_MEMORY_LIMIT}" \
             --no-cpu-throttling \
             --service-account="scaffold-gateway-sa@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --update-env-vars="ENVIRONMENT=${ENV}" \
@@ -904,6 +917,7 @@ jobs:
             --update-secrets="REDIS_URL=scaffold-redis-url:latest"
         env:
           ENV: ${{ needs.setup.outputs.environment }}
+          GATEWAY_BUILD_DIGEST: ${{ needs.build-push-gateway.outputs.image_digest }}
           RAG_URL: ${{ steps.deploy-rag.outputs.deploy_url }}
           CORS_ORIGIN: ${{ steps.deploy-frontend.outputs.deploy_url }},http://localhost:3000,http://localhost:5173
 
@@ -917,6 +931,8 @@ jobs:
       # -----------------------------------------------------------------------
       - name: Canary revision readiness check
         id: canary-check
+        env:
+          GATEWAY_CANARY_REVISION: ${{ steps.deploy-gateway.outputs.new_revision }}
         run: |
           set -euo pipefail
           REGION="${{ vars.GCP_REGION }}"
@@ -967,6 +983,23 @@ jobs:
             echo "::error::Canary readiness check failed — one or more revisions not Ready."
             exit 1
           fi
+
+          gateway="$(gcloud run revisions describe "$GATEWAY_CANARY_REVISION" \
+            --region="$REGION" --project="$PROJECT" --quiet \
+            --format='json(status.imageDigest,spec.containers[0].resources.limits.memory)')"
+          imported_image="$(jq -er '.status.imageDigest' <<< "$gateway")"
+          revision_digest="${imported_image##*@}"
+          memory_limit="$(jq -er '.spec.containers[0].resources.limits.memory' <<< "$gateway")"
+          if [[ ! "$revision_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Canary gateway revision lacks an imported image digest."
+            exit 1
+          fi
+          if [[ "$memory_limit" != "$GATEWAY_MEMORY_LIMIT" ]]; then
+            echo "::error::Canary gateway revision memory limit is $memory_limit, expected $GATEWAY_MEMORY_LIMIT."
+            exit 1
+          fi
+          printf 'gateway_revision_digest=%s\ngateway_revision_memory_limit=%s\n' \
+            "$revision_digest" "$memory_limit" >> "$GITHUB_OUTPUT"
 
           echo "All canary revisions Ready=True."
 
@@ -2215,3 +2248,62 @@ jobs:
             -f frontend_url="$FRONTEND_URL" \
             -f rag_url="$RAG_URL"
           echo "Live Smoke Fast dispatch requested."
+
+  store-release-checks:
+    needs:
+      - ci-gate
+      - backend-test-gate
+      - golden-test-gate
+      - frontend-test-gate
+      - ai-test-gate
+      - deploy-safety-guard
+      - build-push-gateway
+      - build-push-rag
+      - build-push-frontend
+      - deploy
+      - post-deploy-smoke
+      - post-deploy-live-file-open
+      - post-deploy-native-autocad
+      - post-deploy-live-e2e
+      - post-deploy-catalog-guard
+      - post-deploy-live-visual
+      - post-deploy-live-gate
+      - trigger-live-smoke-fast
+    if: always()
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    steps:
+      - name: Record release check outcomes
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          TARGET_SHA: ${{ inputs.head_sha }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          GATEWAY_BUILD_DIGEST: ${{ needs.build-push-gateway.outputs.image_digest }}
+          GATEWAY_CANARY_REVISION: ${{ needs.deploy.outputs.gateway_revision }}
+          GATEWAY_REVISION_DIGEST: ${{ needs.deploy.outputs.gateway_revision_digest }}
+          GATEWAY_REVISION_MEMORY_LIMIT: ${{ needs.deploy.outputs.gateway_revision_memory_limit }}
+          CANARY_READINESS: ${{ needs.deploy.outputs.canary_readiness }}
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/cd-release-checks.json"
+          jq -n --argjson needs "$NEEDS" '
+            {workflow: env.GITHUB_WORKFLOW, sha: env.GITHUB_SHA,
+             run_id: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
+             target_sha: env.TARGET_SHA, source_ci_run_id: env.CI_RUN_ID,
+             gateway_build_digest: env.GATEWAY_BUILD_DIGEST,
+             gateway_canary_revision: env.GATEWAY_CANARY_REVISION,
+             gateway_revision_digest: env.GATEWAY_REVISION_DIGEST,
+             gateway_revision_memory_limit: env.GATEWAY_REVISION_MEMORY_LIMIT,
+             canary_readiness: env.CANARY_READINESS,
+             jobs: ($needs | map_values(.result))}
+          ' > "$receipt"
+          test "$(wc -c < "$receipt")" -le 8192
+
+      - name: Store release check results for this attempt
+        uses: actions/upload-artifact@v4
+        with:
+          name: cd-release-checks-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cd-release-checks.json
+          retention-days: 7
+          if-no-files-found: error

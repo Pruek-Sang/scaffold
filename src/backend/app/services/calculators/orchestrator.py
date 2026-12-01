@@ -3,9 +3,9 @@ House Calculator Orchestrator — Parallel Multi-Discipline Calculation
 =====================================================================
 Runs all discipline calculators in source-dependency order:
 
-Pass 1: Architecture, Sanitary, HVAC, Earthing and RCD source calculations.
+Pass 1: Architecture, Sanitary, HVAC and Earthing source calculations.
 Pass 2: Electrical consumes Sanitary and HVAC.
-Pass 3: Solar consumes authoritative Electrical circuits.
+Pass 3: Solar and RCD review consume authoritative Electrical circuits.
 Pass 4: Civil and BOQ consume the completed discipline result.
 
 Input: HouseSpec (dict with all project parameters)
@@ -93,12 +93,14 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
         _run_discipline("sanitary", _calc_sanitary, spec),
         _run_discipline("hvac", _calc_hvac, spec),
         _run_discipline("earthing", _calc_earthing, spec),
-        _run_discipline("rcd_compliance", _calc_rcd, spec),
     )
 
     # Electrical is the source consumed by Solar, SLD and schedules.
     await _run_discipline("electrical", _calc_electrical, spec, result)
-    await _run_discipline("solar", _calc_solar, spec, result)
+    await asyncio.gather(
+        _run_discipline("solar", _calc_solar, spec, result),
+        _run_discipline("rcd_compliance", _calc_rcd, spec, result.electrical),
+    )
 
     # Civil and BOQ consume completed discipline outputs. They do not repeat
     # electrical or sanitary engineering calculations.
@@ -785,9 +787,18 @@ def _calc_electrical(
             }
         )
 
+    from app.services.calculators.rcd_checker import check_rcd_requirement
+
+    protected_rooms = {
+        str(room.get("id") or room.get("name"))
+        for room in spec.get("rooms", [])
+        if (room.get("id") or room.get("name")) and check_rcd_requirement(_room_key(room))["required"]
+    }
     circuits: list[dict[str, Any]] = []
     for index, load in enumerate(loads, start=1):
         load_name = str(load.get("name") or f"Circuit {index}")
+        room_ids = list(load.get("room_ids", []))
+        requires_rcd = bool(load.get("requires_rcd", False) or protected_rooms.intersection(map(str, room_ids)))
         quantity_raw = load.get("quantity", 1)
         if isinstance(quantity_raw, bool):
             raise ValueError(
@@ -1154,15 +1165,15 @@ def _calc_electrical(
                     if vd_within_limit is False
                     else "NEEDS_DATA"
                 ),
-                "requires_rcd": bool(load.get("requires_rcd", False)),
+                "requires_rcd": requires_rcd,
                 "rcd_type": (
                     str(profile["wet_area_protection"])
-                    if load.get("requires_rcd", False)
+                    if requires_rcd
                     else str(profile["general_protection"])
                 ),
                 "floor_number": floor_number,
-                "room_ids": list(load.get("room_ids", [])),
-                "source_room_ids": list(load.get("room_ids", [])),
+                "room_ids": room_ids,
+                "source_room_ids": list(room_ids),
                 "device_counts_by_room": dict(load.get("device_counts_by_room", {})),
                 **({"stair_lighting_group": deepcopy(load["stair_lighting_group"])}
                    if load.get("stair_lighting_group") else {}),
@@ -1347,6 +1358,25 @@ def _calc_electrical(
         else "PASS"
     )
 
+    meter_sizing_a = max(float(main_breaker), float(main_current))
+    if phase_count == 3:
+        if meter_sizing_a <= 45.0:
+            meter_rating = "15(45)A 3P"
+        elif meter_sizing_a <= 100.0:
+            meter_rating = "30(100)A 3P"
+        else:
+            meter_rating = "CT-rated 3P"
+    elif meter_sizing_a <= 45.0:
+        meter_rating = "15(45)A"
+    elif meter_sizing_a <= 100.0:
+        meter_rating = "30(100)A"
+    else:
+        meter_rating = "Utility review"
+
+    meter_needs_review = phase_count == 1 and meter_sizing_a > 100.0
+    if meter_needs_review:
+        warnings.append("Single-phase service exceeds the direct meter range. Confirm utility service and metering.")
+
     return {
         "service_type": "3ph-400/230v" if phase_count == 3 else "1ph-230v",
         "phase_count": phase_count,
@@ -1354,6 +1384,12 @@ def _calc_electrical(
         "voltage_ln": voltage_ln,
         "voltage_ll": voltage_ll,
         "panel_id": str(_nested(elec, "main_panel", "panel_id", default="LP-1")),
+        "meter": {
+            "rating": meter_rating,
+            "phase_count": phase_count,
+            "sizing_current_a": round(meter_sizing_a, 2),
+            "basis": "MEA/PEA residential demand sizing",
+        },
         "circuits": sorted(circuits, key=lambda item: int(item["circuit_no"])),
         "total_connected_w": round(sum(float(row["power_w"]) for row in circuits), 2),
         "total_connected_va": round(total_connected_va, 2),
@@ -1389,6 +1425,7 @@ def _calc_electrical(
         "installation_derating_status": installation_derating_status,
         "engineer_review_required": (
             installation_derating_status != "PASS"
+            or meter_needs_review
             or bool(unresolved_lighting_ids)
             or any(circuit["voltage_drop_status"] != "PASS" for circuit in circuits)
         ),
@@ -2065,8 +2102,33 @@ def _calc_solar(
     # Roof area
     roof_req = roof_area_required(panels)
 
-    # Check against available roof
-    available_roof = float(solar_spec.get("roof_area_m2") or 30.0)
+    # Check against available roof: prefer explicit solar_spec input, otherwise
+    # derive from solved roof planes or building footprint before falling back.
+    explicit_roof_area = solar_spec.get("roof_area_m2")
+    if explicit_roof_area is not None and float(explicit_roof_area) > 0:
+        available_roof = float(explicit_roof_area)
+    else:
+        derived_roof_area = 0.0
+        arch_geo = spec.get("architecture_geometry")
+        if isinstance(arch_geo, dict):
+            roof_planes = arch_geo.get("roof_planes") or (arch_geo.get("ancillary_geometry") or {}).get("roof_planes") or []
+            for rp in roof_planes:
+                if isinstance(rp, dict):
+                    solved = rp.get("solved_geometry") or (rp.get("properties") or {}).get("solved_geometry")
+                    if isinstance(solved, dict):
+                        derived_roof_area += float(solved.get("surface_area_m2") or solved.get("plan_area_m2") or 0.0)
+        if derived_roof_area <= 0:
+            arch_res = calculation_result.architecture if isinstance(calculation_result.architecture, dict) else {}
+            footprint_m2 = float(arch_res.get("footprint_m2") or 0.0)
+            if footprint_m2 <= 0:
+                gfa_m2 = float(arch_res.get("gfa_m2") or 0.0)
+                floors = max(int(arch_res.get("floor_count") or spec.get("floors") or 1), 1)
+                if gfa_m2 > 0:
+                    footprint_m2 = gfa_m2 / floors
+            if footprint_m2 > 0:
+                # Include typical 15% eave overhang / slope allowance
+                derived_roof_area = round(footprint_m2 * 1.15, 2)
+        available_roof = derived_roof_area if derived_roof_area > 0 else 30.0
     if roof_req["required_m2"] > available_roof:
         warnings.append(
             f"Roof area required {roof_req['required_m2']:.1f}m² "
@@ -2076,12 +2138,34 @@ def _calc_solar(
     # Inverter
     inv = inverter_sizing(pv)
 
-    # String Voc (default 1 string, all panels in series if <= 15)
-    panels_series = min(panels, 15)
-    voc = string_voc(panels_series)
+    # The preliminary component defaults limit cold Voc to 600 V at
+    # 51.75 V per panel, which governs over the 500 V MPPT upper limit.
+    explicit_series = solar_spec.get("panels_per_string")
+    if explicit_series is not None and int(explicit_series) >= 1:
+        series = int(explicit_series)
+        full_strings, remainder = divmod(panels, series)
+        string_panels = [series] * full_strings
+        if remainder:
+            string_panels.append(remainder)
+    else:
+        max_series = 11
+        string_count = math.ceil(panels / max_series)
+        series, extra_panels = divmod(panels, string_count)
+        string_panels = [series + 1] * extra_panels + [series] * (string_count - extra_panels)
 
-    # MPPT check
-    mppt = mppt_check(panels_series)
+    # Cold Voc is highest on the longest string. The shortest string can
+    # fall below the inverter MPPT minimum even if the longest passes.
+    longest = string_panels[0]
+    voc = string_voc(longest)
+    mppt = mppt_check(longest)
+    shortest = string_panels[-1]
+    if shortest != longest:
+        shortest_mppt = mppt_check(shortest)
+        if not shortest_mppt["within_range"]:
+            if mppt["within_range"]:
+                mppt = shortest_mppt
+            elif shortest_mppt["warning"] != mppt["warning"]:
+                warnings.append(shortest_mppt["warning"])
 
     return {
         "intent": intent,
@@ -2097,6 +2181,10 @@ def _calc_solar(
         "panel_watt": panel_watt,
         "pv_kw": round(pv, 2),
         "panel_count": panels,
+        "string_count": len(string_panels),
+        "string_panel_counts": string_panels,
+        "panels_per_string": longest,
+        "available_roof_m2": round(available_roof, 2),
         "roof_area": roof_req,
         "inverter": inv,
         "string_voc": voc,
@@ -2236,26 +2324,37 @@ def _calc_earthing(spec: dict[str, Any]) -> dict[str, Any]:
         earthing_conductor_size,
     )
     from app.services.calculators.constants import EARTH_MAX_RESISTANCE_OHM
+    from app.services.mep_design_basis import DEFAULT_EARTH_ROD_DIAMETER_M, DEFAULT_EARTH_ROD_LENGTH_M
 
     earthing_spec = spec.get("earthing", {})
     warnings: list[str] = []
 
-    # Default parameters
-    rod_length = earthing_spec.get("rod_length_m", 3.0)
-    rod_diameter = earthing_spec.get("rod_diameter_m", 0.016)
+    # Default parameters aligned with electrical design basis (TN-C-S <= 5 ohm)
+    elec_rules = _profile_rules(spec, "electrical")
+    rod_length = earthing_spec.get("rod_length_m", DEFAULT_EARTH_ROD_LENGTH_M)
+    rod_diameter = earthing_spec.get("rod_diameter_m", DEFAULT_EARTH_ROD_DIAMETER_M)
     soil_resistivity = earthing_spec.get("soil_resistivity_ohm_m", 100.0)
-    system_type = earthing_spec.get("system_type", "TT")
+    system_type = str(
+        earthing_spec.get("system_type")
+        or elec_rules.get("grounding_system")
+        or "TN-C-S"
+    )
     has_rcd = earthing_spec.get("has_rcd", True)
     spacing = earthing_spec.get("spacing_m", 3.0)
     fault_current = earthing_spec.get("fault_current_a", 1000.0)
     disconnect_time = earthing_spec.get("disconnect_time_s", 1.0)
+    target_r = float(
+        earthing_spec.get("target_resistance_ohm")
+        or elec_rules.get("earth_resistance_ohm")
+        or EARTH_MAX_RESISTANCE_OHM
+    )
 
     # Single rod resistance
     rod_res = earth_rod_resistance(rod_length, rod_diameter, soil_resistivity)
 
     # Rod count to meet target
     rod_count_result = earth_rod_count(
-        target_resistance_ohm=EARTH_MAX_RESISTANCE_OHM,
+        target_resistance_ohm=target_r,
         single_rod_resistance=rod_res["resistance_ohm"],
         spacing_m=spacing,
         rod_length_m=rod_length,
@@ -2264,9 +2363,12 @@ def _calc_earthing(spec: dict[str, Any]) -> dict[str, Any]:
     # Earthing conductor sizing
     conductor = earthing_conductor_size(fault_current, disconnect_time)
 
-    # System check
+    # System check using achieved parallel resistance of the designed rod array
+    achieved_r = float(
+        rod_count_result.get("parallel_resistance_ohm") or rod_res["resistance_ohm"]
+    )
     system_check = check_earthing_system(
-        system_type, rod_res["resistance_ohm"], has_rcd
+        system_type, achieved_r, has_rcd
     )
 
     if not system_check.get("acceptable", False):
@@ -2284,59 +2386,14 @@ def _calc_earthing(spec: dict[str, Any]) -> dict[str, Any]:
 # ── RCD Compliance Discipline ──────────────────────────────────────────────
 
 
-def _calc_rcd(spec: dict[str, Any]) -> dict[str, Any]:
-    """Calculate RCD compliance results.
+def _calc_rcd(spec: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any]:
+    """Check planned protection on the same circuit rows consumed by SLD."""
+    from app.services.calculators.rcd_checker import check_calculated_circuit_rcd
 
-    Pass 1 discipline: runs independently.
-
-    อ้างอิง: วสท. 2001-56 §4.5, มอก. 11
-    """
-    from app.services.calculators.rcd_checker import (
-        check_rcd_compliance,
-    )
-
-    warnings: list[str] = []
-
-    # Build circuit list from rooms
-    rooms = spec.get("rooms", [])
-    circuits: list[dict[str, Any]] = []
-
-    for room in rooms:
-        room_type = _room_key(room)
-        room_name = room.get("name", "unknown")
-
-        # General power circuit
-        circuits.append(
-            {
-                "name": f"{room_name} Power",
-                "room_type": room_type,
-                "circuit_type": "general",
-                "has_rcd": spec.get("rcd_installed", False),
-            }
-        )
-
-        # Lighting circuit
-        circuits.append(
-            {
-                "name": f"{room_name} Lighting",
-                "room_type": room_type,
-                "circuit_type": "lighting",
-                "has_rcd": spec.get("rcd_installed", False),
-            }
-        )
-
-    # Run compliance check
-    compliance = check_rcd_compliance(circuits)
-
-    if not compliance["compliant"]:
-        for v in compliance.get("violations", []):
-            warnings.append(f"RCD violation: {v.get('reason', '')}")
-
-    return {
-        "compliance": compliance,
-        "circuits_checked": len(circuits),
-        "warnings": warnings,
-    }
+    result = check_calculated_circuit_rcd(electrical.get("circuits", []))
+    if spec.get("rcd_installed") is False:
+        result["warnings"].append("Existing installation was reported without RCD. Circuit assignments are design only.")
+    return result
 
 
 # ── BOQ Discipline ─────────────────────────────────────────────────────────

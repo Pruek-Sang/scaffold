@@ -326,11 +326,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: python-unit-${{ matrix.group }}
+          name: python-unit-${{ matrix.group }}-attempt-${{ github.run_attempt }}
           path: |
             scratch/python-suite-evidence/unit-${{ matrix.group }}.json
             scratch/python-suite-evidence/unit-${{ matrix.group }}.xml
-          retention-days: 2
+          retention-days: 7
           compression-level: 9
           if-no-files-found: error
 
@@ -497,11 +497,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-${{ matrix.group }}
+          name: integration-${{ matrix.group }}-attempt-${{ github.run_attempt }}
           path: |
             scratch/integration-suite-evidence/integration-${{ matrix.group }}.json
             scratch/integration-suite-evidence/integration-${{ matrix.group }}.xml
-          retention-days: 2
+          retention-days: 7
           compression-level: 9
           if-no-files-found: error
 
@@ -521,7 +521,7 @@ jobs:
         run: pip install 'pytest>=8.3,<9' -r scratch/ci/requirements.txt
       - uses: actions/download-artifact@v4
         with:
-          pattern: integration-*
+          pattern: integration-*-attempt-${{ github.run_attempt }}
           path: scratch/integration-suite-receipts
           merge-multiple: true
       - name: Require every integration node and all execution phases
@@ -877,11 +877,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: python-semantic-${{ matrix.group }}
+          name: python-semantic-${{ matrix.group }}-attempt-${{ github.run_attempt }}
           path: |
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.json
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.xml
-          retention-days: 2
+          retention-days: 7
           compression-level: 9
           if-no-files-found: error
 
@@ -904,7 +904,7 @@ jobs:
         run: pip install 'pytest>=8.3,<9' -r scratch/ci/requirements.txt
       - uses: actions/download-artifact@v4
         with:
-          pattern: python-*
+          pattern: python-*-attempt-${{ github.run_attempt }}
           path: scratch/python-suite-receipts
           merge-multiple: true
       - name: Require whole unit and semantic inventories and actual phase events
@@ -936,6 +936,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
     steps:
       - name: Gate — all required jobs must be success or skipped
+        id: required-gate
         env:
           NEEDS: ${{ toJSON(needs) }}
         shell: bash
@@ -951,6 +952,29 @@ jobs:
             exit 1
           }
           echo "✅ All required checks passed."
+
+      - name: Record required CI check results
+        if: always()
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GATE_OUTCOME: ${{ steps.required-gate.outcome }}
+        run: |
+          set -euo pipefail
+          jq -n --argjson needs "$NEEDS" --arg outcome "$GATE_OUTCOME" '
+            {workflow: env.GITHUB_WORKFLOW, sha: env.GITHUB_SHA,
+             run_id: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
+             gate: $outcome, jobs: ($needs | map_values(.result))}
+          ' > "$RUNNER_TEMP/required-ci-checks.json"
+
+      - name: Store required CI check results for this attempt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: required-ci-checks-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/required-ci-checks.json
+          retention-days: 7
+          if-no-files-found: error
 
   # ===========================================================================
   # CD TRIGGER — dispatch CD only after CI Required has fully passed on main

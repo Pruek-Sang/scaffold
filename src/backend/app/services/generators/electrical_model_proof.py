@@ -312,6 +312,8 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
         errors.append("Panel rendered circuit ID set differs from source")
     capacity_values = [text for _, text in cells.get(("", "header_capacity"), [])]
     capacity = model.get("panel_basis", {})
+    capacity_fields = ("usable_ways", "module_capacity")
+    capacity_pending = any(capacity.get(field, {}).get("value") is None for field in capacity_fields)
     if not capacity_values:
         errors.append("Panel capacity header missing")
     for value in capacity_values:
@@ -319,8 +321,14 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
         if len(parts) != 3 or parts[0] != f"{len(expected_ids)} circuits":
             errors.append("Panel actual circuit-count header differs")
             continue
-        for part, name, unit in zip(parts[1:], ("usable_ways", "module_capacity"), ("ways", "modules"), strict=True):
+        for part, name, unit in zip(parts[1:], capacity_fields, ("ways", "modules"), strict=True):
             source = capacity.get(name, {})
+            if capacity_pending:
+                prefix = f"{unit.capitalize()}: "
+                if not part.startswith(prefix):
+                    errors.append(f"Panel capacity header lacks field label: {name}")
+                    continue
+                part = part.removeprefix(prefix)
             if source.get("value") is None:
                 valid = part == "NEEDS ENGINEER INPUT"
             else:
@@ -359,13 +367,18 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
     ways = {way["slot"]: way for way in layout.get("ways", [])}
     for circuit in model["circuits"]:
         cid = circuit["circuit_id"]
+        protection = str(circuit.get("rcd_type") or "").strip()
+        breaker_type = (
+            protection if circuit["requires_rcd"] and re.match(r"RCBO(?:\s|$)", protection, re.I)
+            else circuit["breaker_type"]
+        )
         details = cells.get((cid, "protective_detail"), [])
         if len(details) != 1 or not details[0][1].startswith(" ".join(f"{cid} - {circuit['description']}".split())):
             errors.append(f"Panel detail identity missing or differs: {cid}")
         else:
             text = details[0][1]
             for field, prefix, unit in (("load_va", "Connected", "VA"), ("demand_load_va", "demand", "VA"),
-                                        ("current_a", "current", "A"), ("breaker_a", circuit["breaker_type"], "A"),
+                                        ("current_a", "current", "A"), ("breaker_a", breaker_type, "A"),
                                         ("ic_ka", "IC", "kA"), ("route_length_m", "Route", "m"),
                                         ("voltage_drop_pct", "VD", "%")):
                 if circuit.get(field) is None:
@@ -379,12 +392,14 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
                 if " ".join(str(expected).split()) not in text:
                     errors.append(f"Panel detail protection/cable differs: {cid}/{expected}")
         if model["phase_count"] == 1:
-            for field in ("circuit_id", "description", "breaker_type", "wire_label"):
+            exact(cid, "main_breaker_type", breaker_type)
+            for field in ("circuit_id", "description", "wire_label"):
                 exact(cid, "main_" + field, circuit[field])
             for field in ("poles", "breaker_a", "ic_ka", "conduit_size_mm", "load_va"):
                 numeric(cid, "main_" + field, circuit[field])
         elif set(layout.get("circuit_slots", {})) != expected_ids:
-            for field in ("circuit_id", "description", "breaker_type", "wire_label"):
+            exact(cid, "main_breaker_type", breaker_type)
+            for field in ("circuit_id", "description", "wire_label"):
                 exact(cid, "main_" + field, circuit[field])
             for field in ("poles", "breaker_a", "ic_ka"):
                 numeric(cid, "main_" + field, circuit[field])

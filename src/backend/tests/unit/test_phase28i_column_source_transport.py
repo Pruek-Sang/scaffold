@@ -307,11 +307,67 @@ def test_actual_new_foundation_copy_recalculates_volume_and_keeps_legacy_evidenc
         assert f["status"] == "preliminary" and f["properties"]["review_status"] == "needs_engineer_review"
         volume += f["width_m"]*f["length_m"]*f["depth_m"]
     assert resolved["foundation_concrete_volume_m3"] == pytest.approx(round(volume, 6), abs=1e-9)
+    from app.services.calculators.structural_document import concrete_component_takeoff
+
+    lineage = {key: geometry[key] for key in ("project_id", "spec_id", "design_run_id")}
+    takeoff = concrete_component_takeoff(resolved, lineage=lineage)
+    assert takeoff is not None
+    footing_rows = [row for row in takeoff["rows"] if row["source_table"] == "bim.footings"]
+    assert len(footing_rows) == 4 and sum(row["quantity_m3"] for row in footing_rows) == pytest.approx(volume, abs=0.000003)
     generator = json.loads((FIXTURE.parent / "phase28i_floor_plate_actual_generator_input_20261106.json").read_bytes())
     legacy = generator["calc_results"]["civil"]["calculation_evidence_manifest"]
     assert legacy["entries"][0]["formula_id"].endswith("/2")
     assert verify_structural_evidence_manifest(legacy) == []
     assert recorded == old
+
+
+@pytest.mark.asyncio
+async def test_concrete_boq_reads_unpriced_components_from_the_same_run():
+    from dataclasses import replace
+    from io import BytesIO
+
+    import openpyxl
+
+    from app.services.generators.base import GeneratorInput
+    from app.services.generators.boq_generator import BOQGenerator
+
+    source = GeneratorInput.from_dict(json.loads(
+        (FIXTURE.parent / "phase28i_floor_plate_actual_generator_input_20261106.json").read_bytes()
+    ))
+    manifest = source.calc_results["civil"]["calculation_evidence_manifest"]
+    geometry = manifest["entries"][0]["inputs"]["architecture_geometry"]
+    generator = BOQGenerator("BOQ-CONC")
+    legacy = await generator.generate(replace(source, calc_results={**source.calc_results, "civil": {}}))
+    workbook_result = await generator.generate(source)
+    wb = openpyxl.load_workbook(BytesIO(workbook_result.content), data_only=True)
+    sheet = wb["BOQ-CONC"]
+    geometry_rows = workbook_result.metadata["concrete_geometry_takeoff"]["rows"]
+    assert workbook_result.metadata["grand_total_thb"] == legacy.metadata["grand_total_thb"]
+    assert workbook_result.metadata["boq_truth_hash"] == legacy.metadata["boq_truth_hash"]
+    expected_footings = {
+        row["id"]: row["width_m"] * row["length_m"] * row["depth_m"]
+        for row in geometry["ancillary_geometry"]["footings"]
+    }
+    footings = [row for row in geometry_rows if row["source_table"] == "bim.footings"]
+    assert len(footings) == len(expected_footings) == 4
+    assert all(row["quantity_m3"] == pytest.approx(expected_footings[row["source_id"]], abs=0.0000005)
+               for row in footings)
+    assert sum(row["quantity_m3"] for row in footings) == pytest.approx(sum(expected_footings.values()), abs=0.000003)
+    displayed = {row[1]: row for row in sheet.iter_rows(values_only=True) if row[8] == "UNPRICED"}
+    for row in geometry_rows:
+        cells = displayed[row["description"]]
+        assert cells[4] == row["quantity_m3"] and cells[5] == "m3"
+        assert cells[6] is None and cells[7] is None and cells[10] == row["source_table"]
+    archived_ids = {
+        json.loads(row[1])["source_id"] for row in wb["metadata"].iter_rows(values_only=True)
+        if row[0] == "concrete_geometry_takeoff_component"
+    }
+    assert archived_ids == {row["source_id"] for row in geometry_rows}
+    assert len({row["source_id"] for row in geometry_rows if row["source_table"] == "bim.columns"}) == 4
+
+    wrong_run = replace(source, design_run_id=uuid.uuid4())
+    with pytest.raises(ValueError, match="takeoff design_run_id differs"):
+        await generator.generate(wrong_run)
 
 
 @pytest.mark.parametrize("protection", ["user", "engineer", "confirmed", "verified", "locked", "is_locked", "geometry_locked", "run_owned", "catalog"])

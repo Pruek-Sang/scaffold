@@ -482,10 +482,10 @@ def _rcp_text_style(document: Any) -> str:
     return apply_cad_font_style(document, "SCAFFOLD-RCP-REGULAR")
 
 
-def _entity_bounds(entities: Sequence[Any]) -> tuple[float, float, float, float]:
+def _entity_bounds(entities: Sequence[Any], *, fast: bool = True) -> tuple[float, float, float, float]:
     if not entities:
         return (0.0, 0.0, 10_000.0, 7_000.0)
-    extents = bbox.extents(entities, fast=True)
+    extents = bbox.extents(entities, fast=fast)
     if not extents.has_data:
         return (0.0, 0.0, 10_000.0, 7_000.0)
     return (
@@ -2654,7 +2654,7 @@ def _move_room_dimensions_outside_adjacent_rooms(
         return
     outer = _union_bounds(tuple(boundaries.values()))
     wall_bounds = [_entity_bounds((entity,)) for entity in entities
-                   if _xdata_value(entity, "source_layer") in {"A-WALL", "A-WALL-HATCH"}]
+                   if _xdata_value(entity, "source_layer") in {"A-WALL", "A-WALL-HATCH", "A-STAIR", "A-STAIR-OVERHEAD"}]
     fixed_ink_bounds = [
         _entity_bounds((entity,)) for entity in entities
         if (entity.dxftype() in {"TEXT", "MTEXT"}
@@ -3907,6 +3907,7 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
         return (min(p[0] for p in corners), min(p[1] for p in corners),
                 max(p[0] for p in corners), max(p[1] for p in corners))
 
+    room_text_groups: dict[str, list[tuple[float, float, float, float]]] = {}
     for entity in layout.doc.modelspace():
         if _xdata_value(entity, "cad_sheet_id") != sheet.sheet_id:
             continue
@@ -3950,6 +3951,20 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
                 bounds = (max(left, bounds[0]), max(bottom, bounds[1]),
                           min(right, bounds[2]), min(top, bounds[3]))
             text_boxes.append(bounds)
+            if sheet.model_kind == "power_plan" and "ROOM" in _xdata_values(entity):
+                rid = _xdata_value(entity, "room_id") or next(
+                    (m for m in _xdata_values(entity) if re.fullmatch(r"object-\d+", m)),
+                    "",
+                )
+                if rid:
+                    room_text_groups.setdefault(rid, []).append(bounds)
+    for boxes in room_text_groups.values():
+        if len(boxes) >= 2:
+            ux0 = min(b[0] for b in boxes) - 0.5
+            uy0 = min(b[1] for b in boxes) - 0.5
+            ux1 = max(b[2] for b in boxes) + 0.5
+            uy1 = max(b[3] for b in boxes) + 0.5
+            text_boxes.append((ux0, uy0, ux1, uy1))
     # Paper dimensions, scale notes and title-block attributes already occupy
     # paper coordinates. Their cached numerical ink is as binding as model ink.
     text_boxes.extend(_entity_bounds((text,)) for text in _paper_annotation_text(layout))
@@ -4346,21 +4361,19 @@ def _draw_rcp_room_paper_callout_attempt(
             ):
                 raise ValueError(f"{sheet.sheet_id} source {placement.callout.source_id} needs a readable label continuation")
             occupied.append(bounds)
-            source_text_bounds.append(bounds)
+            source_text_bounds.append(_entity_bounds((label,), fast=False) if four_sided_power else bounds)
         if placement.side in {"top", "bottom"}:
             # Approach the measured left edge of this two-line glyph block;
             # retain a separate horizontal landing instead of a shared trunk.
             left_bounds = min(source_text_bounds, key=lambda box: box[0])
             right_bounds = max(source_text_bounds, key=lambda box: box[2])
-            landing = (left_bounds[0]
-                       - (2.0 if sheet.model_kind == "power_plan" else 1.5),
-                       (left_bounds[1] + left_bounds[3]) / 2.0)
+            landing = (left_bounds[0] - 1.5, (left_bounds[1] + left_bounds[3]) / 2.0)
             placement = replace(placement, leader_points=(placement.leader_points[0], landing))
             if four_sided_power:
                 # Let the joint route choose the other measured glyph edge.
                 # A compulsory west-to-east landing can fence a source on the
                 # right; text, source coordinates and plotted heights stay put.
-                opposite = (right_bounds[2] + 2.0, (right_bounds[1]+right_bounds[3])/2)
+                opposite = (right_bounds[2] + 1.5, (right_bounds[1]+right_bounds[3])/2)
                 alternative_landings[placement.callout.source_id] = (
                     ((opposite[0] + 4.0, opposite[1]), opposite),
                 )
@@ -4391,7 +4404,8 @@ def _draw_rcp_room_paper_callout_attempt(
     rcp_symbol_bounds = fixed_ink.symbol_bounds
     rcp_symbol_circles = fixed_ink.symbol_circles
     rcp_internal_leader_bounds = fixed_ink.internal_leaders
-    paper_labels = [(entity, _entity_bounds((entity,))) for entity in layout
+    # Use the same tight glyph outline for the landing and routing clearance.
+    paper_labels = [(entity, _entity_bounds((entity,), fast=not four_sided_power)) for entity in layout
                     if entity.dxftype() in {"TEXT", "MTEXT"}]
     rcp_landing_bounds = {
         placement.callout.source_id: (
@@ -5401,11 +5415,47 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
     if not boundaries:
         return
     left, bottom, right, top = _union_bounds(boundaries)
+    mid_y = (bottom + top) / 2.0
+
+    # Detect actual rotated frontage/access side (e.g. North-facing house rotated
+    # 180 deg to WCS North-up places the road edge & access circle at the TOP).
+    access_circles = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "CIRCLE" and "SITE_ACCESS" in _xdata_values(entity)
+    ]
+    road_lines = [
+        _entity_bounds((entity,))
+        for entity in entities
+        if entity.dxftype() == "LINE" and "ROAD_FRONTAGE" in _xdata_values(entity)
+    ]
+    frontage_y_samples = [
+        (b[1] + b[3]) / 2.0 for b in (access_circles or road_lines)
+    ]
+    road_at_top = bool(frontage_y_samples) and (
+        sum(frontage_y_samples) / len(frontage_y_samples) > mid_y
+    )
+
+    # Keep horizontal site width dimension clear of access/utility circles on the road edge
+    if access_circles:
+        for entity in entities:
+            if "SITE_DIMENSION" not in _xdata_values(entity):
+                continue
+            eb = _entity_bounds((entity,))
+            if road_at_top and eb[1] > mid_y and eb[3] < top + 900.0:
+                entity.translate(0.0, 480.0, 0.0)
+            elif not road_at_top and eb[3] < mid_y and eb[1] > bottom - 900.0:
+                entity.translate(0.0, -480.0, 0.0)
+
+    top_note_base = top + (1_500.0 if road_at_top else 1_000.0)
     marker_positions = {
-        "SITE_BOUNDARY": (left, top + 1_000.0),
-        "SITE_NOTE": (left, top + 2_000.0),
-        "SITE_FEATURES_NEEDS_DATA": (left, top + 3_000.0),
-        "SITE_ACCESS": ((left + right) / 2.0, bottom + 1_000.0),
+        "SITE_BOUNDARY": (left, top_note_base),
+        "SITE_NOTE": (left, top_note_base + 950.0),
+        "SITE_FEATURES_NEEDS_DATA": (left, top_note_base + 1_900.0),
+        "SITE_ACCESS": (
+            (left + right) / 2.0,
+            (top - 900.0) if road_at_top else (bottom + 1_000.0),
+        ),
     }
     for entity in entities:
         if entity.dxftype() not in {"TEXT", "MTEXT"}:
@@ -5434,9 +5484,14 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
         )
     )
     for index, entity in enumerate(road_notes):
+        road_y = (
+            (top - 600.0 - index * 1_000.0)
+            if road_at_top
+            else (bottom + 1_000.0 + index * 1_000.0)
+        )
         _set_text_position(
             entity,
-            (left - 1_000.0, bottom + 1_000.0 + index * 1_000.0),
+            (left - 1_000.0, road_y),
             align=TextEntityAlignment.RIGHT,
         )
 

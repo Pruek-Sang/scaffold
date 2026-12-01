@@ -12,7 +12,7 @@ import json
 import math
 from functools import lru_cache
 from itertools import product
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, diags
@@ -32,7 +32,7 @@ _GAUSS = tuple(product((-_Q, _Q), repeat=3))
 _GL3 = tuple(zip(*np.polynomial.legendre.leggauss(3), strict=True))
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise ValueError("ROOF_PLATE_CONTACT: " + message)
 
 
@@ -394,7 +394,7 @@ def contact_plate_models(basis: dict[str, Any], fit: dict[str, Any],
         _fail("actual circular link and lower full-ring weld source required")
     d = link.get("diameter_mm")
     throat = link["strength_basis"]["welds"]["lower"]["throat_mm"]
-    if (type(d) not in (int,float) or type(throat) not in (int,float)
+    if (d is None or type(d) not in (int,float) or type(throat) not in (int,float)
             or not 20.<=d<=100. or not 3.<=throat<=15. or math.sqrt(2)*throat>d/2):
         _fail("finite supported lower annular interface required")
     pw,pd,pt = fit["plate_mm"]
@@ -482,7 +482,8 @@ def coupled_plate_displacements(plates: list[_Plate], stiffness: np.ndarray,
         q,rows,residual,energy=state(u,True)
         if norm(residual)<=2e-9*load_scale:
             return q,it+1
-        inv_r=[];inv_a=[]
+        inv_r=[]
+        inv_a=[]
         for row,r,a in zip(rows,residual,ops,strict=True):
             try:
                 factor=splu(row[4])

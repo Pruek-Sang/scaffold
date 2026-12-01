@@ -330,6 +330,7 @@ def _validate_gravity_profile(value: Any) -> None:
             if named is not None and named != current:
                 _fail(field, "same distinct pressure case inventory on every roof required")
             named = current
+        assert named is not None
         if named & cases or len(named | cases) > 32:
             _fail(field, "distinct bounded pressure case inventory required")
         cases.update(named)

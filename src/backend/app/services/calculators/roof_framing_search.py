@@ -22,7 +22,7 @@ SEARCH_SCHEMAS = (SCHEMA, ASSEMBLY_SCHEMA, *RESIZE_SCHEMAS)
 
 
 def _expanded_candidates(declaration: dict[str, Any], snapshot: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    profiles = declaration["candidate_profiles"]
+    profiles: list[dict[str, Any]] = declaration["candidate_profiles"]
     if "shell_resize_options" in declaration:
         from app.services.calculators.roof_support_resize import (
             expand_shell_variants,
@@ -635,6 +635,7 @@ def _assembly_screen(reports: dict[str, Any], declaration: dict[str, Any]) -> di
                     elif type(value) not in (int, float) or value != 0.:
                         physical_weights_complete = False
                         continue
+                    assert value is not None
                     values.append(float(value))
                 contact_weights = tuple(values)
         add_inventory("joint_components", joint_weight, "nodes",
@@ -836,13 +837,24 @@ def search_roof_framing(snapshot: dict[str, Any], raw: Any, *, legacy: bool = Fa
         "selected_profile_id": selected, "selected_self_weight_kn": weight, "outcomes": outcomes,
         **({"review_delivery":delivery} if design_first else {}),
     }
-    for roof in body["roofs"]:
-        roof["statement"] += (
+    if design_first:
+        assert delivery is not None
+        statement = (
             f" Design-first draft {selected}; calculation {delivery['calculation_status']}; "
             "review PENDING; PRELIMINARY - NOT FOR CONSTRUCTION. "
-            "Pending: "+", ".join(delivery["pending_reasons"])+"." if design_first else
+            "Pending: " + ", ".join(delivery["pending_reasons"]) + "."
+        )
+    elif assembly:
+        statement = (
             f" Assembly search selected {selected} within declared preliminary assembly bounds; "
-            "not construction approval." if assembly else
-            f" Member search selected {selected} within declared member bounds; joint and restraint applicability remain unverified.")
+            "not construction approval."
+        )
+    else:
+        statement = (
+            f" Member search selected {selected} within declared member bounds; "
+            "joint and restraint applicability remain unverified."
+        )
+    for roof in body["roofs"]:
+        roof["statement"] += statement
     proposal[KEY] = {**body, "basis_sha256": _digest(body)}
     return proposal

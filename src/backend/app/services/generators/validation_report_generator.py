@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import logging
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -105,19 +106,60 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Paragraph("1. Project Summary", styles["h1"]))
         story.append(Spacer(1, 3 * mm))
 
-        project_summary: list[list[str]] = [
+        solar_data = input_data.calc_results.get("solar", {})
+        solar_intent = ""
+        if isinstance(solar_data, dict):
+            solar_intent = str(solar_data.get("intent") or "").strip().lower()
+        if not solar_intent and isinstance(input_data.spec_json, dict):
+            solar_spec = input_data.spec_json.get("solar") or {}
+            if isinstance(solar_spec, dict):
+                solar_intent = str(solar_spec.get("intent") or "").strip().lower()
+        if input_data.has_solar or solar_intent == "installed":
+            pv_kw = solar_data.get("pv_kw") if isinstance(solar_data, dict) else None
+            solar_label = f"Yes ({float(pv_kw):.2f} kWp installed)" if pv_kw else "Yes"
+        elif solar_intent == "ready":
+            pv_kw = solar_data.get("pv_kw") if isinstance(solar_data, dict) else None
+            panels = solar_data.get("panel_count") if isinstance(solar_data, dict) else None
+            if pv_kw and panels:
+                solar_label = f"PV Ready ({float(pv_kw):.2f} kWp / {int(panels)} modules)"
+            elif pv_kw:
+                solar_label = f"PV Ready ({float(pv_kw):.2f} kWp)"
+            else:
+                solar_label = "PV Ready"
+        else:
+            solar_label = "No"
+
+        project_summary: list[list[Any]] = [
             ["Attribute", "Value"],
-            ["Project Name", input_data.project_name or "—"],
-            ["Project Code", input_data.project_code or "—"],
-            ["Design Run ID", str(input_data.design_run_id)],
+            ["Project Name", Paragraph(escape(input_data.project_name or "—"), styles["cell"])],
+            ["Project Code", Paragraph(escape(input_data.project_code or "—"), styles["cell"])],
+            ["Design Run ID", Paragraph(escape(str(input_data.design_run_id)), styles["cell"])],
             ["Spec Version", f"v{input_data.spec_version}"],
             ["Drawing Size Code", "A3 (420mm × 297mm) — standard sheet"],
-            ["Has Solar", "Yes" if input_data.has_solar else "No"],
+            ["Has Solar", solar_label],
             ["Has EV", "Yes" if input_data.has_ev else "No"],
             ["Rooms", str(len(input_data.rooms))],
         ]
+        rcd = input_data.calc_results.get("rcd_compliance", {})
+        circuit_checks = rcd.get("circuit_checks") if isinstance(rcd, dict) else None
+        if isinstance(circuit_checks, list):
+            failed = sum(check["status"] == "FAIL" for check in circuit_checks)
+            status = f"{len(circuit_checks)} circuits assessed / {failed} findings" if circuit_checks else "Circuit evidence pending"
+            project_summary.append(["RCD Design Checks", status])
+            earthing = input_data.calc_results.get("earthing", {})
+            if isinstance(earthing, dict):
+                system = earthing.get("system_check") or {}
+                rods = earthing.get("rod_count") or {}
+                measured = system.get("resistance_ohm")
+                target = rods.get("target_ohm")
+                system_type = system.get("system_type")
+                if isinstance(measured, (float, int)) and isinstance(target, (float, int)) and system_type:
+                    project_summary.append([
+                        "Earthing Design Basis",
+                        f"{system_type} / modeled {measured:g} ohm / design target ≤ {target:g} ohm",
+                    ])
 
-        ps_table = Table(project_summary, colWidths=[60 * mm, 100 * mm])
+        ps_table = Table(project_summary, colWidths=[65 * mm, 145 * mm])
         ps_table.setStyle(self._table_style())
         story.append(ps_table)
         story.append(Spacer(1, 6 * mm))
@@ -126,8 +168,9 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Paragraph("2. Validation Rules Checked", styles["h1"]))
         story.append(Spacer(1, 3 * mm))
 
-        # Fetch discipline-specific warnings from calc_results
+        # Fetch discipline-specific warnings from calc_results (deduplicated)
         calc_warnings: list[list[str]] = []
+        seen_warnings: set[tuple[str, str]] = set()
         for discipline, data in input_data.calc_results.items():
             if isinstance(data, dict):
                 warnings = data.get("warnings", [])
@@ -138,7 +181,14 @@ class ValidationReportGenerator(BaseGenerator):
                             outcome = str(w.get("outcome", w.get("status", "INFO")))
                         else:
                             rule = str(w)
-                            outcome = "INFO"
+                            if discipline == "rcd_compliance" and isinstance(circuit_checks, list):
+                                outcome = "FAIL" if rule.startswith("RCD violation (") else "WARNING"
+                            else:
+                                outcome = "INFO"
+                        key = (discipline.upper(), rule.strip())
+                        if key in seen_warnings:
+                            continue
+                        seen_warnings.add(key)
                         calc_warnings.append([discipline.upper(), rule, outcome])
 
         # Build a rule table with PASS/FAIL/WARNING/INFO outcomes
@@ -185,8 +235,10 @@ class ValidationReportGenerator(BaseGenerator):
             ]
             rule_outcomes.extend(sanitary_rules)
 
-        # Add calc-result warnings
-        for disc, rule, outcome in calc_warnings[:10]:
+        # Keep actionable findings even when previous disciplines produce many notes.
+        actionable = [row for row in calc_warnings if row[2].upper() != "INFO"]
+        informational = [row for row in calc_warnings if row[2].upper() == "INFO"]
+        for disc, rule, outcome in [*actionable, *informational[:10]]:
             rule_outcomes.append([disc, rule, outcome[:20]])
 
         # Add some generic rules to ensure >= 2 outcomes of PASS/FAIL/WARNING/INFO
@@ -195,8 +247,17 @@ class ValidationReportGenerator(BaseGenerator):
             rule_outcomes.append(["General", "Solar config valid", "PASS" if input_data.has_solar else "INFO"])
             rule_outcomes.append(["General", "EV config valid", "PASS" if input_data.has_ev else "INFO"])
 
-        rl_table = Table(rule_outcomes, colWidths=[40 * mm, 100 * mm, 30 * mm])
-        rl_table.setStyle(self._table_style())
+        # Wrap rule table body cells in Paragraphs so long descriptions wrap cleanly
+        wrapped_rule_rows: list[list[Any]] = [rule_outcomes[0]]
+        for disc, rule, outcome in rule_outcomes[1:]:
+            wrapped_rule_rows.append([
+                Paragraph(escape(str(disc)), styles["cell"]),
+                Paragraph(escape(str(rule)), styles["cell"]),
+                Paragraph(escape(str(outcome)), styles["cell_center"]),
+            ])
+
+        rl_table = Table(wrapped_rule_rows, colWidths=[50 * mm, 240 * mm, 36 * mm], repeatRows=1)
+        rl_table.setStyle(self._table_style(left_align_rule=True))
         story.append(rl_table)
         story.append(Spacer(1, 6 * mm))
 
@@ -328,10 +389,18 @@ class ValidationReportGenerator(BaseGenerator):
                 "Small", fontName=get_pdf_font_name(), fontSize=8,
                 textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
             ),
+            "cell": ParagraphStyle(
+                "Cell", fontName=get_pdf_font_name(), fontSize=8.5,
+                textColor=TEXT_COLOR, leading=12, wordWrap="CJK",
+            ),
+            "cell_center": ParagraphStyle(
+                "CellCenter", fontName=get_pdf_font_name(bold=True), fontSize=8.5,
+                textColor=TEXT_COLOR, leading=12, alignment=TA_CENTER,
+            ),
         }
 
-    def _table_style(self) -> TableStyle:
-        return TableStyle([
+    def _table_style(self, *, left_align_rule: bool = False) -> TableStyle:
+        commands: list[Any] = [
             ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
             ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
             ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
@@ -341,7 +410,15 @@ class ValidationReportGenerator(BaseGenerator):
             ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
             ("FONTSIZE", (0, 1), (-1, -1), 9),
             ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-            ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ])
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ]
+        if left_align_rule:
+            commands.append(("ALIGN", (0, 0), (1, -1), "LEFT"))
+            commands.append(("ALIGN", (2, 0), (2, -1), "CENTER"))
+        else:
+            commands.append(("ALIGN", (1, 0), (-1, -1), "CENTER"))
+        return TableStyle(commands)

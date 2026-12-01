@@ -567,6 +567,42 @@ async def test_three_phase_calculation_preserves_explicit_branch_phases() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("demand_w", "expected_rating"), [(19004.5, "30(100)A"), (27600.0, "Utility review")])
+async def test_single_phase_meter_tracks_demand_without_overrating(
+    demand_w: float, expected_rating: str
+) -> None:
+    result = await calculate_house({
+        "floors": 1,
+        "occupants": 2,
+        "rooms": [],
+        "electrical": {
+            "supply": {"voltage": 230, "phases": 1},
+            "loads": [
+                {
+                    "circuit_id": f"C-{index:02d}",
+                    "name": f"Single-phase branch {index}",
+                    "power_w": demand_w / 6,
+                    "power_factor": 1.0,
+                    "demand_factor": 1.0,
+                    "ampacity_derating_factor": 1.0,
+                }
+                for index in range(1, 7)
+            ],
+        },
+    })
+    assert result.discipline_results["electrical"] == "ok", result.errors
+    electrical = result.electrical
+    assert electrical["main_current_a"] == pytest.approx(demand_w / 230, abs=0.01)
+    assert electrical["meter"]["rating"] == expected_rating
+    assert electrical["meter"]["sizing_current_a"] >= electrical["main_current_a"]
+    assert any("Confirm utility service and metering" in warning for warning in electrical["warnings"]) == (
+        expected_rating == "Utility review"
+    )
+    if expected_rating == "Utility review":
+        assert electrical["engineer_review_required"]
+
+
+@pytest.mark.asyncio
 async def test_unbalanced_three_phase_main_current_uses_max_demand_phase() -> None:
     result = await calculate_house(
         {
@@ -3599,7 +3635,7 @@ async def test_sanitary_source_fails_closed_for_missing_or_duplicate_fixture_ide
 
 
 @pytest.mark.asyncio
-async def test_pipe_pdf_preserves_readable_uuid_fixture_identity() -> None:
+async def test_pipe_pdf_preserves_fixture_identity_with_readable_display_id() -> None:
     rooms = [
         {
             "id": "bath-1",
@@ -3626,5 +3662,10 @@ async def test_pipe_pdf_preserves_readable_uuid_fixture_identity() -> None:
         for page in pypdf.PdfReader(io.BytesIO(generated.content)).pages
     )
 
-    assert fixture_id in text
-    assert "DFU /" in text
+    trace = generated.metadata["sanitary_artifact_trace"]["fixtures"]
+    source_fixture = next(item for item in trace if item["fixture_id"] == fixture_id)
+    assert fixture_id in generated.metadata["fixture_ids"]
+    assert len({item["display_id"] for item in trace}) == len(trace)
+    assert source_fixture["display_id"] in text
+    assert fixture_id not in text
+    assert f'{source_fixture["dfu"]:g} DFU / {source_fixture["wsfu"]:g} WSFU' in text

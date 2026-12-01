@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from typing import Any
+from typing import Any, NoReturn
 
 from app.services.calculators.roof_declared_net_wind import (
     NET_DECLARATION_FIELDS,
@@ -25,7 +25,7 @@ from app.services.calculators.roof_normal_pressure_transfer import (
 from app.services.calculators.roof_wind_design import compile_declared_wind_cases
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     raise ValueError("ROOF_WIND_PROFILE: " + message)
 
 
@@ -100,10 +100,10 @@ def thai_strength_rows(source, packet):
     if not wind or set(cases)&(set(vertical)|{"SELF_WEIGHT"}):
         fail("distinct strength wind action inventory required")
     d=THAI_STRENGTH_METHOD["permanent_actions"]
-    l=THAI_STRENGTH_METHOD["imposed_actions"]
-    rows={"THAI7_GRAVITY":{**dict.fromkeys(d,1.4),**dict.fromkeys(l,1.7)}}
+    imposed_actions=THAI_STRENGTH_METHOD["imposed_actions"]
+    rows={"THAI7_GRAVITY":{**dict.fromkeys(d,1.4),**dict.fromkeys(imposed_actions,1.7)}}
     for w in wind:
-        rows["THAI7_"+w+"_COMBINED"]={**dict.fromkeys(d,1.05),**dict.fromkeys(l,1.275),w:1.6}
+        rows["THAI7_"+w+"_COMBINED"]={**dict.fromkeys(d,1.05),**dict.fromkeys(imposed_actions,1.275),w:1.6}
         rows["THAI7_"+w+"_STABILIZING"]={**dict.fromkeys(d,.9),w:1.6}
     return rows
 
@@ -238,6 +238,7 @@ def prepare_declared_wind_profile(
             "classifications":deepcopy(classifications)}
         validate_compiled_wind_basis(compiled)
         g["normal_pressure_transfer_by_roof"][rid] = compiled
+    assert prior_cases is not None and states is not None
     g["combinations"] = replace_wind_combinations(g["combinations"], prior_cases, states,
                                                    combinations, classifications)
     after = propose_roof_framing(snapshot, candidate)["ancillary_geometry"]["roof_planes"]

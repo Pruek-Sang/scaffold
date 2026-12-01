@@ -77,6 +77,8 @@ def test_derived_one_light_counts_reach_circuit_power_and_actual_placement_inven
     assert lights[0]["power_w"] == 36
     assert lights[0]["connected_load_va"] == pytest.approx(36 / .85, abs=.01)
     assert lights[0]["device_counts_by_room"] == {"bed": 1, "bath": 1}
+    assert lights[0]["requires_rcd"] is True
+    assert lights[0]["rcd_type"] == "RCBO 30mA"
     assert lights[0]["lighting_assessment_status"] == "NEEDS_ENGINEER_INPUT"
     assert any("LUMINAIRE_PHOTOMETRY_NEEDS_ENGINEER_INPUT" in warning for warning in result["warnings"])
     placements = build_electrical_placement_model(design_run_id=uuid.uuid4(), circuits=result["circuits"],
@@ -533,16 +535,21 @@ class TestOrchestrator:
         assert "conductor" in earthing
         assert "system_check" in earthing
         assert earthing["single_rod_resistance"]["resistance_ohm"] > 0
+        assert earthing["single_rod_resistance"]["rod_length_m"] == 2.4
+        assert earthing["single_rod_resistance"]["rod_diameter_m"] == 0.016
 
     @pytest.mark.asyncio
     async def test_rcd_compliance_results(self) -> None:
-        """RCD compliance discipline checks all room circuits."""
+        """RCD compliance follows the frozen circuit inventory and planned labels."""
         result = await calculate_house(_make_house_spec())
         rcd = result.rcd_compliance
 
         assert "compliance" in rcd
         assert "circuits_checked" in rcd
-        assert rcd["circuits_checked"] >= 12  # 6 rooms × 2 circuits each
+        circuits = result.electrical["circuits"]
+        assert circuits and rcd["circuits_checked"] == len(circuits)
+        assert [c["circuit_id"] for c in rcd["circuit_checks"]] == [c["circuit_id"] for c in circuits]
+        assert [c["rcd_type"] for c in rcd["circuit_checks"]] == [c["rcd_type"] for c in circuits]
         assert rcd["compliance"]["compliant"] is not None
 
     @pytest.mark.asyncio

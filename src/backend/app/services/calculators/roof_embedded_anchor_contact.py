@@ -129,6 +129,7 @@ def anchor_calculation_basis(source: Any, fit: dict[str, Any],
             _fail("maximum plate thickness has a declared anchor/cage geometry shortfall")
     splitting = None
     if "splitting_reinforcement" in source:
+        assert maximum_plate_fit is not None
         from app.services.calculators.roof_splitting_reinforcement import (
             splitting_reinforcement_geometry,
         )
@@ -720,13 +721,13 @@ def assess_screw_candidate(product: dict[str, Any], *, column_mm: list[float],
         cones=[]
         splits=[]
         for count in range(1,len(active)+1):
-            for ids in combinations(active,count):
-                ids=list(ids)
-                cones.append({"indices":ids,**cone_group(
-                    xy[ids],t[ids],concrete,hef,fck_mpa=fck,
+            for group in combinations(active,count):
+                indices=list(group)
+                cones.append({"indices":indices,**cone_group(
+                    xy[indices],t[indices],concrete,hef,fck_mpa=fck,
                     cone_factor=p["cone_factor"],gamma_mc=gamma)})
-                splits.append({"indices":ids,**splitting_group(
-                    xy[ids],t[ids],concrete,hef,p["splitting_radius_mm"],
+                splits.append({"indices":indices,**splitting_group(
+                    xy[indices],t[indices],concrete,hef,p["splitting_radius_mm"],
                     p["minimum_thickness_mm"],split0,gamma_mc=gamma)})
         opposing=any(float(shear[i,k]*shear[j,k])<0.
                      for i,j in combinations(range(4),2) for k in range(2))
@@ -735,13 +736,14 @@ def assess_screw_candidate(product: dict[str, Any], *, column_mm: list[float],
                                 cone_factor=p["cone_factor"],gamma_mc=gamma)
         pry=max((a["utilization"] for a in virtual),default=0.)
         if not opposing and float(v.sum())>0.:
-            ids=np.flatnonzero(v>0.)
-            c=cone_group(xy[ids],v[ids],concrete,hef,fck_mpa=fck,
+            shear_indices=np.flatnonzero(v>0.)
+            c=cone_group(xy[shear_indices],v[shear_indices],concrete,hef,fck_mpa=fck,
                          worst_eccentricity=True,cone_factor=p["cone_factor"],gamma_mc=gamma)
             pry=float(v.sum())/(p["pryout_factor"]*c["design_kn"])
         beta_n=max(max((x["utilization"] for x in cones),default=0.),
                    max((x["utilization"] for x in splits),default=0.),
                    float(t.max())/(p["pullout_rk_kn"]/gamma))
+        assert edges is not None
         beta_v=max(pry,max(x["utilization"] for x in edges.values()))
         steel=float(np.max(t/(p["steel_tension_rk_kn"]/1.4)+v/(p["steel_shear_rk_kn"]/1.5)))
         concrete_interaction=beta_n**1.5+beta_v**1.5

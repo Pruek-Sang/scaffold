@@ -380,7 +380,7 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
     model=FEModel3D()
     verified={}
     port_ends={}
-    by_member={}
+    by_member: dict[str, dict[str, str]] = {}
     components={}
 
     def add_load(name: str, action: Any, case: str) -> None:
@@ -421,8 +421,11 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
     elements={}
     for i,mid in enumerate(sorted(members)):
         name=f"M{i:04d}"
-        src=msource[mid];section=mreport[mid]["section"]
-        e=src["E_mpa"]*1000.;nu=src["nu"];rho=src["density_kn_m3"]
+        src=msource[mid]
+        section=mreport[mid]["section"]
+        e=src["E_mpa"]*1000.
+        nu=src["nu"]
+        rho=src["density_kn_m3"]
         model.add_material(name,e,e/(2*(1+nu)),nu,rho)
         model.add_section(name,section["area_m2"],section["iy_m4"],section["iz_m4"],section["j_m4"])
         ends=by_member[mid]
@@ -439,7 +442,9 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
         model.add_member_dist_load(name,"FZ",-rho*section["area_m2"],-rho*section["area_m2"],case=weight_case)
         elements[mid]=el
     for a in report["roof_normal_pressure_transfer"]["attachments"]:
-        mid=a["member_id"];el=elements[mid];x=(a["station_mm"]-cuts[mid]["start_mm"])/1000.
+        mid=a["member_id"]
+        el=elements[mid]
+        x=(a["station_mm"]-cuts[mid]["start_mm"])/1000.
         if not 0.<x<el.L():
             fail("actual pressure attachment outside physical body")
         start=np.array([el.i_node.X,el.i_node.Y,el.i_node.Z])
@@ -449,10 +454,15 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
             for axis,v in zip(ACTIONS,(*w["force_kn"],*w["moment_knm"]),strict=True):
                 if v:
                     model.add_member_pt_load(el.name,axis,v,x,case=case)
-    support_names={};link_elements={};contacts=[];stacks=[]
+    support_names={}
+    link_elements={}
+    contacts=[]
+    stacks=[]
     coupling=report["coupled_plate_contacts"]
     for i,(bid,link) in enumerate(sorted(links.items())):
-        nid=bearings[bid]["node_id"];head=f"HEAD{i:04d}";support_names[bid]=head
+        nid=bearings[bid]["node_id"]
+        head=f"HEAD{i:04d}"
+        support_names[bid]=head
         model.add_node(head,*(np.asarray(link["contact_mm"])/1000.))
         d=ss[bid]
         parts=add_circular_link_segments(model,name=f"LINK{i:04d}",upper=nid+":SHAFT",lower=head,
@@ -488,7 +498,9 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
     if any(len(e.sub_members)!=1 for e in model.members.values()):
         fail("unexpected intermediate analytical nodes in physical cut body")
     nd=6*len(model.nodes)
-    extra_rows=[];extra_cols=[];extra_values=[]
+    extra_rows: list[np.intp] = []
+    extra_cols: list[np.intp] = []
+    extra_values: list[float] = []
     for names,k,_,_ in verified.values():
         ids=np.concatenate([6*model.nodes[name].ID+np.arange(6) for name in names])
         t=np.tile(TRANSFORM,len(names))
@@ -498,13 +510,15 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
     extra=coo_matrix((extra_values,(extra_rows,extra_cols)),shape=(nd,nd)).tocsr()
     solved=recouple_frame_contacts(model,contacts,combinations,stacks=stacks,extra_stiffness=extra)
     k=model.Ke(next(iter(combinations)),False,True,True).tocsr()+extra
-    all_actions={name:{} for name in port_ends}
-    shaft_actions={bid:{} for bid in links}
-    contact_actions={bid:{} for bid in links}
-    joint_actions={nid:{} for nid in joints}
+    all_actions: dict[str, dict[str, list[float]]] = {name: {} for name in port_ends}
+    shaft_actions: dict[str, dict[str, dict[str, Any]]] = {bid: {} for bid in links}
+    contact_actions: dict[str, dict[str, dict[str, Any]]] = {bid: {} for bid in links}
+    joint_actions: dict[str, dict[str, dict[str, Any]]] = {nid: {} for nid in joints}
     cases={}
-    qualification_states = {bid:{} for bid in links} if "multiport_qualification_catalog" in raw else None
-    diagnostics = {} if "relative_deflection_diagnostics" in raw else None
+    qualification_states: dict[str, dict[str, dict[str, Any]]] | None = (
+        {bid: {} for bid in links} if "multiport_qualification_catalog" in raw else None
+    )
+    diagnostics: dict[str, dict[str, Any]] | None = {} if "relative_deflection_diagnostics" in raw else None
     if diagnostics is not None:
         positions = {name: [1000.*model.nodes[name].X, 1000.*model.nodes[name].Y,
                             1000.*model.nodes[name].Z]
@@ -524,7 +538,8 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
             fail("physical multiport global free-node equilibrium failed")
         # Separate force and moment equilibrium with the original full load
         # surface and all independently reconstructed component masses.
-        whole=np.zeros(6);base_reaction=np.zeros(6)
+        whole=np.zeros(6)
+        base_reaction=np.zeros(6)
         for name,node in model.nodes.items():
             w=loads[6*node.ID:6*node.ID+6]
             whole+=np.r_[w[:3],w[3:]+np.cross([node.X,node.Y,node.Z],w[:3])]
@@ -532,7 +547,8 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
         if not np.allclose(whole,[*old["applied_force_kn"],*old["applied_moment_knm"]],rtol=1e-8,atol=2e-6):
             fail("physical cut-port load wrench differs from original full surface and weight")
         for bid,name in support_names.items():
-            node=model.nodes[name];reaction=residual[6*node.ID:6*node.ID+6]
+            node=model.nodes[name]
+            reaction=residual[6*node.ID:6*node.ID+6]
             independently=np.array([getattr(node,"Rxn"+axis)[case] for axis in ACTIONS])
             if not np.allclose(reaction,independently,rtol=1e-8,atol=2e-6):
                 fail("physical contact reaction differs from independent beam recovery")
@@ -549,7 +565,8 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
                     "column_stack_replay": stack}
             plate=contacts[list(support_names).index(bid)][1]
             plate_weight=-plate.gravity.sum()/1000.*factor
-            expected=action.copy();expected[2]-=plate_weight
+            expected=action.copy()
+            expected[2]-=plate_weight
             if not np.allclose(expected,stack["top_action_kn_knm"],rtol=1e-7,atol=2e-6):
                 fail("physical contact and independent column wrench differ")
             total_weight=plate_weight+stack["net_concrete_self_weight_kn"]*factor
@@ -571,7 +588,9 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
             end=-next(iter(el.sub_members.values())).F(case).reshape(2,6)
             for idx,endname in enumerate(("start","end")):
                 all_actions[by_member[mid][endname]][case]=end[idx].tolist()
-        maxmotion=0.;max_nonrigid=0.;max_tip=0.
+        maxmotion=0.
+        max_nonrigid=0.
+        max_tip=0.
         xmax=max(r["point_mm"][0] for r in joints.values())
         for nid,(names,km,gm,q) in verified.items():
             motion=np.concatenate([motions[name]/TRANSFORM for name in names])
@@ -594,14 +613,14 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
             supports = {}
             for bid, name in sorted(support_names.items()):
                 column = array(solved[case]["substrate_motion_m_rad"][name], (6,))
-                plate = array(solved[case]["relative_plate_motion_m_rad"][name], (6,))
-                if not np.allclose(column+plate, motions[name], rtol=1e-7, atol=2e-9):
+                plate_motion = array(solved[case]["relative_plate_motion_m_rad"][name], (6,))
+                if not np.allclose(column+plate_motion, motions[name], rtol=1e-7, atol=2e-9):
                     fail("support displacement decomposition differs from actual solver")
                 top = motions[root_names[bid]]
                 supports[bid] = {"column_top_translation_mm": (1000.*column[:3]).tolist(),
                                  "column_top_rotation_rad": column[3:].tolist(),
-                                 "plate_relative_translation_mm": (1000.*plate[:3]).tolist(),
-                                 "plate_relative_rotation_rad": plate[3:].tolist(),
+                                 "plate_relative_translation_mm": (1000.*plate_motion[:3]).tolist(),
+                                 "plate_relative_rotation_rad": plate_motion[3:].tolist(),
                                  "contact_translation_mm": (1000.*motions[name][:3]).tolist(),
                                  "shaft_upper_translation_mm": (1000.*top[:3]).tolist(),
                                  "shaft_end_translation_difference_mm": (1000.*(top[:3]-motions[name][:3])).tolist()}
@@ -616,9 +635,11 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
         fail("physical member check inventory differs")
     # Reuse existing resistance checks on NEW simultaneous physical actions.
     detail={(tuple(r["point_mm"]),r["member_id"]):r for r in raw["connection_end_details"]}
-    welds={};bad_welds=[]
+    welds={}
+    bad_welds=[]
     for name,(mid,end,nid) in sorted(port_ends.items()):
-        el=elements[mid];node=model.nodes[name]
+        el=elements[mid]
+        node=model.nodes[name]
         d=detail[(tuple(joints[nid]["point_mm"]),mid)]
         catalog=layout_source.get("catalog_sections_by_member",{}).get(mid,layout_source.get("catalog_section"))
         check=fillet_weld_group_checks(d["fillet_weld_group"],member=members[mid],
@@ -629,7 +650,8 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
         for case,row in check["combinations"].items():
             if row["utilization"]>1.:
                 bad_welds.append([name,case])
-    contact_checks={};bad_contacts=[]
+    contact_checks={}
+    bad_contacts: list[list[str]] = []
     for bid,actions in sorted(contact_actions.items()):
         contact=report["bearing_contact_demands"][bid]
         basis=contact["anchor_contact_calculation"]["basis"]
@@ -638,9 +660,9 @@ def replay(raw: dict[str,Any], report: dict[str,Any], layout: Any,
                                    weight_factors={case:combos.get(weight_case,0.) for case,combos in combinations.items()})
         for case,row in check["cases"].items():
             motion=np.asarray(row["flexible_plate_check"]["top_work_conjugate_motion_mm_rad"])
-            expected=np.asarray(solved[case]["relative_plate_motion_m_rad"][support_names[bid]])
-            expected[:3]*=1000.
-            if not np.allclose(motion,expected,rtol=2e-6,atol=2e-7):
+            expected_motion=np.asarray(solved[case]["relative_plate_motion_m_rad"][support_names[bid]])
+            expected_motion[:3]*=1000.
+            if not np.allclose(motion,expected_motion,rtol=2e-6,atol=2e-7):
                 fail("physical contact independent plate motion mismatch")
             bad_contacts.extend([bid,case,reason] for reason in component_shortfalls(check,case))
         contact_checks[bid]=check

@@ -8,6 +8,7 @@ import re
 from typing import Any, Literal, Mapping, Sequence, SupportsFloat, SupportsIndex
 
 from app.services.generators.cad_font_profile import canonical_cad_font
+from app.services.generators.electrical_models import branch_breaker_display_type
 
 
 PANEL_PROFILE = "SCAFFOLD-PANEL-A3/2"
@@ -131,9 +132,15 @@ def _heading(model: Mapping[str, Any], project_name: str, title: str) -> tuple[l
     cells: list[PanelCell] = []
     y = _row(cells, BODY_TOP, [f"{model['voltage_label']} PANEL BOARD {model['panel_id']} - {title}"],
              [398], ["panel_title"], minimum=10, major=True, text_height=3.5)
+    ways_text = _basis_field(model, "usable_ways", " ways")
+    modules_text = _basis_field(model, "module_capacity", " modules")
+    capacity = (
+        f"{len(model['circuits'])} circuits /\nWays: {ways_text} /\nModules: {modules_text}"
+        if "NEEDS ENGINEER INPUT" in (ways_text, modules_text)
+        else f"{len(model['circuits'])} circuits / {ways_text} / {modules_text}"
+    )
     groups = [
-        ("PANEL", model["panel_id"], "CAPACITY", f"{len(model['circuits'])} circuits / "
-         + _basis_field(model, "usable_ways", " ways") + " / " + _basis_field(model, "module_capacity", " modules"), "PROJECT", project_name),
+        ("PANEL", model["panel_id"], "CAPACITY", capacity, "PROJECT", project_name),
         ("UPSTREAM", _basis_field(model, "upstream_panel"), "BUS RATING", _basis_field(model, "bus_rating_a", " A"), "LOCATION", _basis_field(model, "panel_location")),
         ("MAIN DEVICE", _main(model), "MAIN IC", _basis_field(model, "main_ic_ka", " kA"), "MOUNTING", _basis_field(model, "panel_mounting")),
     ]
@@ -191,6 +198,12 @@ def _footer(model: Mapping[str, Any], cells: list[PanelCell], top: float, phase_
                 [398], ["protective_note"], minimum=6)
 
 
+def _branch_breaker_label(circuit: Mapping[str, Any]) -> str:
+    return branch_breaker_display_type(
+        str(circuit["breaker_type"]), bool(circuit["requires_rcd"]), str(circuit.get("rcd_type") or ""),
+    )
+
+
 def _one_phase_groups(model: Mapping[str, Any]) -> list[tuple[str, list[list[object]]]]:
     result = []
     for circuit in model["circuits"]:
@@ -198,7 +211,7 @@ def _one_phase_groups(model: Mapping[str, Any]) -> list[tuple[str, list[list[obj
         _size, _sep, material = label.partition(" mm ")
         result.append((circuit["circuit_id"], [[
             circuit["circuit_id"], circuit["description"], circuit["poles"],
-            _number(circuit["breaker_a"]), circuit["breaker_type"], _number(circuit["ic_ka"]),
+            _number(circuit["breaker_a"]), _branch_breaker_label(circuit), _number(circuit["ic_ka"]),
             circuit["wire_label"], "NEEDS INPUT", _number(circuit["conduit_size_mm"], " mm"),
             material or "NEEDS INPUT", _number(circuit["load_va"]),
         ]]))
@@ -261,7 +274,7 @@ def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
         labels = ("CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "WAYS", "A VA", "B VA", "C VA")
         groups = [(circuit["circuit_id"], [[
             circuit["circuit_id"], circuit["description"], circuit["poles"], _number(circuit["breaker_a"]),
-            circuit["breaker_type"], _number(circuit["ic_ka"]), circuit["wire_label"],
+            _branch_breaker_label(circuit), _number(circuit["ic_ka"]), circuit["wire_label"],
             ", ".join(str(slot) for slot in layout.get("circuit_slots", {}).get(circuit["circuit_id"], [])) or "NEEDS INPUT",
             *(_number(circuit["phase_columns"][phase]) for phase in ("A", "B", "C")),
         ]]) for circuit in model["circuits"]]
@@ -393,7 +406,7 @@ def _details(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
         values = [
             f"{circuit_id} - {circuit['description']}",
             f"Phase {circuit['phase']} / {circuit['poles']}P / ways {slots if slots else 'NEEDS INPUT'}",
-            f"{circuit['breaker_type']} {_number(circuit['breaker_a'], ' A')} / IC {_number(circuit['ic_ka'], ' kA')}; RCD {rcd}",
+            f"{_branch_breaker_label(circuit)} {_number(circuit['breaker_a'], ' A')} / IC {_number(circuit['ic_ka'], ' kA')}; RCD {rcd}",
             f"Connected {_number(circuit['load_va'], ' VA')} / demand {_number(circuit['demand_load_va'], ' VA')} / current {_number(circuit['current_a'], ' A')}",
             f"Wire {circuit['wire_label']} / {circuit['conductor_count']} conductors / TYPE NEEDS INPUT; conduit {circuit['conduit_label']}",
             f"Route {_number(circuit.get('route_length_m'), ' m')} / VD {_number(circuit.get('voltage_drop_pct'), '%')} / limit {_number(circuit.get('voltage_drop_limit_pct'), '%')} / {circuit['source_status']}",

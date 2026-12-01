@@ -118,7 +118,7 @@ def build_inventory(raw: dict[str, Any], report: dict[str, Any],
     if len(by_node)!=len(bearings):
         fail("one physical bearing shaft per bearing node required")
     items={}
-    all_member_ports=set()
+    all_member_ports: set[str] = set()
     for nid,node in sorted(nodes.items()):
         port_names=physical["ports_by_node"][nid]
         expected={nid+":"+e["member_id"]:e["face_mm"] for e in node["ends"]}
@@ -133,7 +133,7 @@ def build_inventory(raw: dict[str, Any], report: dict[str, Any],
         actual=physical["joint_actions"][nid]
         if set(actual)!=cases:
             fail("complete physical joint load combinations required")
-        actions={p:{} for p in port_names}
+        actions: dict[str, dict[str, list[float]]] = {p: {} for p in port_names}
         motions={}
         for case,row in sorted(actual.items()):
             w=row["elastic_body_port_actions_n_nmm_per_100"]
@@ -169,7 +169,7 @@ def build_inventory(raw: dict[str, Any], report: dict[str, Any],
             fail("complete simultaneous physical support cases required")
         top={c:state[c]["top_actions_kn_knm"] for c in sorted(cases)}
         top=_case_vectors(top,cases)
-        motions=_case_vectors({c:v["contact_motion_m_rad"] for c,v in state.items()},cases)
+        contact_motion=_case_vectors({c:v["contact_motion_m_rad"] for c,v in state.items()},cases)
         upper=_case_vectors({c:v["upper"]["action_kn_knm"] for c,v in checks.items()},cases)
         lower=_case_vectors({c:v["lower"]["action_kn_knm"] for c,v in checks.items()},cases)
         seat=contacts[bid]["seat_footprint"]
@@ -185,7 +185,7 @@ def build_inventory(raw: dict[str, Any], report: dict[str, Any],
         geom={"axis_point_mm":link["axis_point_mm"],"contact_top_mm":link["contact_mm"],
               "link_source_sha256":link["source_sha256"]}
         demand={"upper_actions_kn_knm":upper,"lower_shaft_actions_kn_knm":lower,
-                "contact_top_actions_kn_knm":top,"contact_motion_m_rad":motions,
+                "contact_top_actions_kn_knm":top,"contact_motion_m_rad":contact_motion,
                 "component_checks":checks}
         bad=[r for r in physical["shortfalls"]["links"] if r[0]==bid]
         items["bearing_link:"+bid]=_item(basis,"bearing_link",bid,geom,demand,LINK_GAPS,bad)
@@ -193,7 +193,7 @@ def build_inventory(raw: dict[str, Any], report: dict[str, Any],
               "plate_bottom_mm":bottom_origin.tolist(),
               "seat_geometry_sha256":seat["geometry_source_sha256"]}
         demand={"contact_top_actions_kn_knm":top,"contact_bottom_actions":bottom,
-                "contact_motion_m_rad":motions,"anchor_contact_calculation":calc,
+                "contact_motion_m_rad":contact_motion,"anchor_contact_calculation":calc,
                 "column_stack_replay":{c:v["column_stack_replay"] for c,v in sorted(state.items())}}
         bad=[[bid,c,reason] for c in sorted(cases) for reason in component_shortfalls(calc,c)]
         gaps=set(calc["unverified"])|CONTACT_GAPS
@@ -395,7 +395,7 @@ def basic_component_screen(inventory: dict[str, Any], cases: set[str]) -> dict[s
 
     results = {}
     for key, item in sorted(inventory.items()):
-        ratios = {}
+        ratios: dict[str, float] = {}
         failed = bool(item["component_shortfalls"])
         incomplete = not cases
         d = item["demand"]
@@ -454,7 +454,7 @@ def basic_component_screen(inventory: dict[str, Any], cases: set[str]) -> dict[s
         except (KeyError, TypeError, ValueError, ZeroDivisionError, AttributeError):
             incomplete = True
 
-        governing = max(ratios, key=ratios.get) if ratios else None
+        governing = max(ratios, key=ratios.__getitem__) if ratios else None
         results[key] = {
             "status": "FAIL" if failed else "INCOMPLETE" if incomplete or not ratios else "PASS",
             "checked_ratios": len(ratios),
@@ -483,7 +483,7 @@ def replay(raw: dict[str, Any], report: dict[str, Any], physical: dict[str, Any]
     validate_catalog(catalog)
     inventory=build_inventory(raw,report,physical)
     basis=frame_basis(raw)
-    verified=set()
+    verified: set[str] = set()
     matches={}
     load=None
     load_record=None

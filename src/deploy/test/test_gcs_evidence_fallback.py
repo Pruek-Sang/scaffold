@@ -62,12 +62,20 @@ def test_cd_evidence_budget_covers_all_upload_producers() -> None:
             assert f"--max-run-bytes '{cap}'" in measure["run"]
         caps.append(cap)
 
-    upload_count = sum(
-        step.get("uses") == "actions/upload-artifact@v4"
-        for job in jobs.values()
+    actions_uploads = [
+        (job_name, step["with"]["path"])
+        for job_name, job in jobs.items()
         for step in job.get("steps", [])
-    )
-    assert upload_count == 0, "CD evidence must not duplicate payloads in Actions storage"
+        if step.get("uses") == "actions/upload-artifact@v4"
+    ]
+    assert actions_uploads == [
+        ("store-release-checks", "${{ runner.temp }}/cd-release-checks.json"),
+    ], "Only the compact outcome receipt belongs in Actions storage"
+    receipt, upload = jobs["store-release-checks"]["steps"]
+    assert 'test "$(wc -c < "$receipt")" -le 8192' in receipt["run"]
+    assert upload["with"]["name"] == "cd-release-checks-${{ github.run_id }}-attempt-${{ github.run_attempt }}"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert jobs["store-release-checks"]["if"] == "always()"
     assert sum(caps) == 200 * 1024 * 1024
     for job_name, (_, route_id) in job_steps.items():
         steps = {step.get("id"): step for step in jobs[job_name]["steps"]}
@@ -132,6 +140,21 @@ def test_primary_consumer_has_no_actions_storage_backdoor():
     rejection = next(step for step in steps if step["name"] == "Reject an unknown evidence transport")
     assert rejection["if"] == "inputs.transport != 'gcs'"
     assert "exit 1" in rejection["run"]
+
+
+def test_required_ci_retains_attempts_without_reusing_past_shards():
+    workflow_path = Path(__file__).parents[3] / ".github/workflows/ci-required.yml"
+    jobs = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))["jobs"]
+    suffix = "-attempt-${{ github.run_attempt }}"
+    for job_name, prefix in (("test-backend", "python-unit"), ("document-semantic-gate", "python-semantic"),
+                             ("integration", "integration")):
+        upload, = [s for s in jobs[job_name]["steps"] if s.get("uses") == "actions/upload-artifact@v4"]
+        assert upload["with"]["name"] == prefix + "-${{ matrix.group }}" + suffix
+        assert "retention-days" in upload["with"]
+        assert not upload["with"].get("overwrite")
+    for job_name, prefix in (("python-suite-audit", "python"), ("integration-suite-audit", "integration")):
+        download, = [s for s in jobs[job_name]["steps"] if s.get("uses") == "actions/download-artifact@v4"]
+        assert download["with"]["pattern"] == prefix + "-*" + suffix
 
 
 def _source(root: Path, *, suffix: str = "") -> Path:

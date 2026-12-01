@@ -8,6 +8,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from typing import Callable
 import uuid
 import zipfile
@@ -62,6 +63,7 @@ def captured_pdf_source(raw: bytes) -> GeneratorInput:
     for roof in expected_geometry["roof_planes"]:
         roof.setdefault("roof_plane_id", None)
         roof.setdefault("drainage_layout", None)
+        roof.setdefault("drainage_hydraulics", None)
     assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected_geometry, sort_keys=True)
     return source
 
@@ -86,6 +88,7 @@ def test_captured_geometry_restoration_preserves_all_values_and_optional_roof_so
     for row in expected["roof_planes"]:
         row.setdefault("roof_plane_id", None)
         row.setdefault("drainage_layout", None)
+        row.setdefault("drainage_hydraulics", None)
     encoded = json.dumps(payload).encode()
     source = captured_pdf_source(encoded)
     assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected, sort_keys=True)
@@ -230,6 +233,97 @@ def actual_document_source():
     assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
     yield captured_pdf_source(raw)
     assert fixture.read_bytes() == raw
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_c3_uses_same_frozen_roof_reference_as_structural_report(actual_document_source):
+    from pypdf import PdfReader
+
+    from app.services.calculators.roof_design_first import resolve_residential_inputs
+    from app.services.calculators.roof_parameter_register import KEY, build_roof_parameter_register
+
+    source = actual_document_source
+    geometry = source.spec_json["architecture_geometry"]
+    roof = resolve_residential_inputs(
+        geometry, {"wind_reference_kn_m2": {"value": 1.2, "source": "user"}},
+        {"ground_elevation_mm": 0.0}, floor_count=2, structure_type="concrete_frame",
+    )
+    assert roof is not None and roof["wind_reference"]["value_kn_m2"] == 1.2
+    source.spec_json["residential_roof_design_inputs"] = roof
+    architecture = source.calc_results["architecture"]
+    architecture["residential_roof_design_inputs"] = deepcopy(roof)
+    architecture[KEY] = build_roof_parameter_register(roof, geometry, architecture.get("roof_design_first_report"))
+    source.calc_results["civil"].update(roof_live_load_kn_m2=0.75, wind_load_kn_m2=0.8)
+
+    c3 = await DOCUMENT_GENERATORS["C3"]().generate(source)
+    structural = await DOCUMENT_GENERATORS["STR-CALC"]().generate(source)
+    report = c3.metadata["roof_design_load_basis"]
+    assert report["profile_id"] == roof["profile_id"]
+    assert report["ordinary_roof_live_kn_m2"] == 1.0
+    assert report["reference_wind_pressure_kn_m2"] == 1.2
+    assert report["wind_reference_status"] == "INPUT_RESOLVED"
+    for result in (c3, structural):
+        text = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(result.content)).pages)
+        assert "Reference wind pressure" in text and "1.2" in text
+        assert "Ordinary Roof Live" in text
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_owner_summary_preserves_explicit_runtime_budget_and_lot(actual_document_source):
+    from pypdf import PdfReader
+
+    source = actual_document_source
+    source.spec_json["budget_thb"] = {"value": 2500000.0, "provenance": {"source": "user"}}
+    source.spec_json["land_area_sqw"] = {"value": 50.0, "provenance": {"source": "user"}}
+    result = await DOCUMENT_GENERATORS["OWNER-SUMMARY"]().generate(source)
+    text = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(result.content)).pages)
+    assert "2,500,000.00 THB" in text
+    assert "Lot Area: 50 sq.w. (200.00 m²)" in text
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_x2_keeps_circuit_failures_beyond_informational_note_limit(actual_document_source):
+    from pypdf import PdfReader
+
+    from app.services.calculators.rcd_checker import check_calculated_circuit_rcd
+
+    source = actual_document_source
+    source.calc_results["electrical"]["warnings"] = [f"Preliminary design note {index}" for index in range(20)]
+    source.calc_results["rcd_compliance"] = check_calculated_circuit_rcd([
+        {"circuit_id": circuit_id, "requires_rcd": True, "rcd_type": "RCBO 100mA"}
+        for circuit_id in ("C-04", "C-06")
+    ])
+    result = await DOCUMENT_GENERATORS["X2"]().generate(source)
+    text = " ".join(
+        " ".join((page.extract_text() or "").split())
+        for page in PdfReader(BytesIO(result.content)).pages
+    )
+    assert "2 circuits assessed / 2 findings" in text
+    for circuit_id in ("C-04", "C-06"):
+        assert re.search(rf"RCD violation \({circuit_id}\): [^:]+30 mA\. FAIL", text)
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_document_source):
+    from pypdf import PdfReader
+
+    source = actual_document_source
+    assert source.dxf_composition is not None
+    source.dxf_composition.floors[0].rooms.append({
+        "id": "pending-outlets-control", "name": "Room Pending Geometry", "type": "bedroom", "area_m2": 24.0,
+    })
+    result = await DOCUMENT_GENERATORS["E4"]().generate(source)
+    page = PdfReader(BytesIO(result.content)).pages[0]
+    lines = [line.strip() for line in page.extract_text().splitlines()]
+    label = lines.index("Room Pending Geometry")
+    assert lines[label + 1] == "Outlets pending"
+    placed = [line for line in lines if re.fullmatch(r"R\d+", line)]
+    counts = [int(match[1]) for line in lines if (match := re.fullmatch(r"(\d+) outlets?", line))]
+    assert placed and len(set(placed)) == len(placed) == sum(counts)
 
 
 @pytest.mark.current

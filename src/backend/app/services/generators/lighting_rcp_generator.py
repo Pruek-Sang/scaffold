@@ -538,6 +538,7 @@ class LightingRCPGenerator(BaseGenerator):
         occupied: list[PaperBounds], segments: list[PaperSegment],
         room_label: bool = False,
         fallback_allowed: PaperBounds | None = None,
+        wall_segments: list[PaperSegment] | None = None,
     ) -> None:
         font = _font(bold=room_label)
         size = _paper_font_size(font, height_mm)
@@ -571,41 +572,49 @@ class LightingRCPGenerator(BaseGenerator):
                 fallback.sort(key=lambda point: ((point[0] - anchor[0]) ** 2
                                                   + (point[1] - anchor[1]) ** 2, point))
                 candidates.extend(fallback)
-        for x, y in candidates:
-            bounds = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
-            if not (allowed[0] + mm <= bounds[0] and allowed[1] + mm <= bounds[1]
-                    and bounds[2] <= allowed[2] - mm and bounds[3] <= allowed[3] - mm):
-                continue
-            if any(_overlaps(bounds, obstacle, clearance=2.0 * mm) for obstacle in occupied):
-                continue
-            expanded = (bounds[0] - mm, bounds[1] - mm, bounds[2] + mm, bounds[3] + mm)
-            if any(_segment_crosses_bounds(segment, expanded) for segment in segments):
-                continue
-            leader = [] if room_label else _label_leader(anchor, bounds, occupied, segments)
-            if leader is None:
-                continue
-            c.saveState()
-            if leader:
-                c.setStrokeColorRGB(0.25, 0.25, 0.25)
-                c.setLineWidth(0.15 * mm)
-                for start, end in leader:
-                    c.line(*start, *end)
-                c.setFillColorRGB(0.25, 0.25, 0.25)
-                c.circle(*anchor, 0.35 * mm, fill=1, stroke=0)
-                segments.extend(leader)
-            c.setFont(font, size)
-            c.setFillColorRGB(0.1, 0.1, 0.1)
-            baseline = bounds[3] - ascent
-            for line in wrapped:
-                c.drawString(bounds[0], baseline, line)
-                baseline -= step
-            c.restoreState()
-            occupied.append(bounds)
-            return
+        # When placing fallback labels outside tight rooms, prefer positions
+        # that do not cross room boundary wall lines first.
+        candidate_passes: list[bool] = [True, False] if wall_segments else [False]
+        for avoid_walls in candidate_passes:
+            for x, y in candidates:
+                bounds = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+                if not (allowed[0] + mm <= bounds[0] and allowed[1] + mm <= bounds[1]
+                        and bounds[2] <= allowed[2] - mm and bounds[3] <= allowed[3] - mm):
+                    continue
+                if any(_overlaps(bounds, obstacle, clearance=2.0 * mm) for obstacle in occupied):
+                    continue
+                expanded = (bounds[0] - mm, bounds[1] - mm, bounds[2] + mm, bounds[3] + mm)
+                if any(_segment_crosses_bounds(segment, expanded) for segment in segments):
+                    continue
+                if avoid_walls and wall_segments and any(
+                    _segment_crosses_bounds(wseg, expanded) for wseg in wall_segments
+                ):
+                    continue
+                leader = [] if room_label else _label_leader(anchor, bounds, occupied, segments)
+                if leader is None:
+                    continue
+                c.saveState()
+                if leader:
+                    c.setStrokeColorRGB(0.25, 0.25, 0.25)
+                    c.setLineWidth(0.15 * mm)
+                    for start, end in leader:
+                        c.line(*start, *end)
+                    c.setFillColorRGB(0.25, 0.25, 0.25)
+                    c.circle(*anchor, 0.35 * mm, fill=1, stroke=0)
+                    segments.extend(leader)
+                c.setFont(font, size)
+                c.setFillColorRGB(0.1, 0.1, 0.1)
+                baseline = bounds[3] - ascent
+                for line in wrapped:
+                    c.drawString(bounds[0], baseline, line)
+                    baseline -= step
+                c.restoreState()
+                occupied.append(bounds)
+                return
         if fallback_allowed is not None and fallback_allowed != allowed:
             return self._draw_plan_label(
                 c, lines=lines, anchor=anchor, allowed=fallback_allowed, height_mm=height_mm,
-                occupied=occupied, segments=segments,
+                occupied=occupied, segments=segments, wall_segments=wall_segments,
             )
         raise RCPLayoutCapacityError(
             "RCP labels cannot fit readably; source needs a detail/continuation view: "
@@ -707,6 +716,19 @@ class LightingRCPGenerator(BaseGenerator):
                     control_segments.append((_to_pdf(switch.x_mm / MM_PER_M, switch.y_mm / MM_PER_M),
                                              _to_pdf(light.x_mm / MM_PER_M, light.y_mm / MM_PER_M)))
 
+        # Collect paper-space room boundary segments so fallback labels avoid
+        # straddling dividing walls.
+        room_wall_segments: list[PaperSegment] = []
+        for verts in room_verts.values():
+            if len(verts) < 3:
+                continue
+            pts = [_to_pdf(v.x_m, v.y_m) for v in verts]
+            for idx in range(len(pts)):
+                p1 = pts[idx]
+                p2 = pts[(idx + 1) % len(pts)]
+                if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-3:
+                    room_wall_segments.append((p1, p2))
+
         # Room boundaries do not establish a ceiling finish or grid module.
         for rid, verts in room_verts.items():
             if len(verts) < 3:
@@ -787,7 +809,8 @@ class LightingRCPGenerator(BaseGenerator):
                 self._draw_plan_label(c, lines=["Switch", switch.label or "UNNAMED SOURCE"],
                                       anchor=(spx, spy), allowed=label_area, height_mm=BODY_TEXT_MM,
                                       occupied=occupied, segments=control_segments,
-                                      fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top))
+                                      fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
+                                      wall_segments=room_wall_segments)
 
                 properties = (
                     switch.properties if isinstance(switch.properties, dict) else {}

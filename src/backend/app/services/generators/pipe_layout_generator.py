@@ -10,12 +10,14 @@ from __future__ import annotations
 import io
 import logging
 import math
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import LineString, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
 from app.services.generators.base import (
@@ -346,9 +348,16 @@ class PipeLayoutGenerator(BaseGenerator):
         show_segment_labels: bool,
         show_annotations: bool,
     ) -> None:
-        self._draw_rooms(c, model, mapper)
-        self._draw_segments(c, model, mapper, show_labels=show_segment_labels)
+        room_label_boxes = self._draw_rooms(c, model, mapper, draw_labels=False)
+        self._draw_segments(
+            c,
+            model,
+            mapper,
+            show_labels=show_segment_labels,
+            extra_occupied=room_label_boxes,
+        )
         self._draw_nodes_and_fixtures(c, model, mapper)
+        self._draw_rooms(c, model, mapper, draw_boxes=False, draw_labels=True)
         if show_annotations:
             self._draw_annotations(c, model, mapper)
 
@@ -357,21 +366,59 @@ class PipeLayoutGenerator(BaseGenerator):
         c: pdf_canvas.Canvas,
         model: SanitaryRouteModel,
         mapper: Callable[[float, float], tuple[float, float]],
-    ) -> None:
+        *,
+        draw_boxes: bool = True,
+        draw_labels: bool = True,
+    ) -> list[tuple[float, float, float, float]]:
+        label_boxes: list[tuple[float, float, float, float]] = []
+        route_lines = [
+            LineString([mapper(x, y) for x, y in segment.points])
+            for segment in model.segments if len(segment.points) >= 2
+        ]
+        bold_font = get_pdf_font_name(bold=True)
+        reg_font = get_pdf_font_name()
         for room in model.rooms:
             x1, y1 = mapper(room.x_m, room.y_m)
             x2, y2 = mapper(room.x_m + room.width_m, room.y_m + room.length_m)
             left, right = sorted((x1, x2))
             bottom, top = sorted((y1, y2))
-            c.setFillColorRGB(0.97, 0.97, 0.96)
-            c.setStrokeColorRGB(0.12, 0.12, 0.12)
-            c.setLineWidth(1.2)
-            c.rect(left, bottom, right - left, top - bottom, fill=1, stroke=1)
-            c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.setFont(get_pdf_font_name(bold=True), 7)
-            c.drawString(left + 5, top - 12, room.room_name[:26])
-            c.setFont(get_pdf_font_name(), 6)
-            c.drawString(left + 5, top - 23, f"{room.width_m:g} x {room.length_m:g} m")
+            if draw_boxes:
+                c.setFillColorRGB(0.97, 0.97, 0.96)
+                c.setStrokeColorRGB(0.12, 0.12, 0.12)
+                c.setLineWidth(1.2)
+                c.rect(left, bottom, right - left, top - bottom, fill=1, stroke=1)
+            title_text = room.room_name[:26]
+            dim_text = f"{room.width_m:g} x {room.length_m:g} m"
+            text_w = max(
+                pdfmetrics.stringWidth(title_text, bold_font, 7),
+                pdfmetrics.stringWidth(dim_text, reg_font, 6),
+            )
+            box_w = text_w + 8.0
+            box_h = 21.0
+            corners = [
+                (left + 5.0, top - box_h - 4.0),
+                (max(left + 5.0, right - box_w - 5.0), top - box_h - 4.0),
+                (left + 5.0, bottom + 4.0),
+                (max(left + 5.0, right - box_w - 5.0), bottom + 4.0),
+            ]
+            def route_crossings(corner: tuple[float, float]) -> int:
+                x, y = corner
+                label_zone = box(x - 6.0, y - 6.0, x + box_w + 6.0, y + box_h + 6.0)
+                return sum(line.intersects(label_zone) for line in route_lines)
+
+            bx, by = min(corners, key=route_crossings)
+            label_boxes.append((bx - 2.0, by - 2.0, bx + box_w + 2.0, by + box_h + 2.0))
+            if draw_labels:
+                c.setFillColorRGB(1.0, 1.0, 1.0)
+                c.setStrokeColorRGB(0.85, 0.85, 0.85)
+                c.setLineWidth(0.35)
+                c.rect(bx - 1.5, by, box_w, box_h, fill=1, stroke=1)
+                c.setFillColorRGB(0.05, 0.05, 0.05)
+                c.setFont(bold_font, 7)
+                c.drawString(bx + 2.0, by + 12.0, title_text)
+                c.setFont(reg_font, 6)
+                c.drawString(bx + 2.0, by + 3.0, dim_text)
+        return label_boxes
 
     def _draw_segments(
         self,
@@ -380,9 +427,23 @@ class PipeLayoutGenerator(BaseGenerator):
         mapper: Callable[[float, float], tuple[float, float]],
         *,
         show_labels: bool,
+        extra_occupied: list[tuple[float, float, float, float]] | None = None,
     ) -> None:
         drawn_label_classes: set[tuple[str, int, str | None]] = set()
         occupied_label_boxes = self._fixture_label_boxes(model, mapper)
+        if extra_occupied:
+            occupied_label_boxes.extend(extra_occupied)
+        for room in model.rooms:
+            x1, y1 = mapper(room.x_m, room.y_m)
+            x2, y2 = mapper(room.x_m + room.width_m, room.y_m + room.length_m)
+            left, right = sorted((x1, x2))
+            bottom, top = sorted((y1, y2))
+            occupied_label_boxes.extend([
+                (left - 2.0, bottom, left + 2.0, top),
+                (right - 2.0, bottom, right + 2.0, top),
+                (left, bottom - 2.0, right, bottom + 2.0),
+                (left, top - 2.0, right, top + 2.0),
+            ])
         for segment in model.segments:
             c.setStrokeColorRGB(*self._system_color(segment.system_class))
             c.setLineWidth(2.8 if segment.system_class in {"soil", "drain"} else 2.1)
@@ -619,23 +680,31 @@ class PipeLayoutGenerator(BaseGenerator):
         fixture_cursor -= 13
         fixture_width = max(40.0, x + width - fixture_x)
         for fixture in model.fixtures:
-            # Keep the exact source ID on its own fitted line.  The second line
-            # carries engineering values, so neither identity nor readability
-            # is sacrificed when a UUID-backed fixture ID is used.
+            has_uuid = bool(re.search(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-", str(fixture.fixture_id)))
+            primary_id = (
+                f"{fixture.display_id} ({fixture.fixture_type.replace('_', ' ').title()})"
+                if has_uuid and fixture.display_id
+                else (fixture.label if has_uuid else fixture.fixture_id)
+            )
+            secondary_text = (
+                f"{fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU"
+                if has_uuid and fixture.display_id
+                else f"{fixture.display_id or fixture.label} | {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU"
+            )
             self._draw_fitted_text(
                 c,
                 fixture_x,
                 fixture_cursor,
-                fixture.fixture_id,
+                primary_id,
                 fixture_width,
-                preferred_size=5.2,
+                preferred_size=5.4,
                 minimum_size=4.2,
             )
             self._draw_fitted_text(
                 c,
                 fixture_x,
                 fixture_cursor - 7,
-                f"{fixture.display_id or fixture.label} | {fixture.dfu:g} DFU / {fixture.wsfu:g} WSFU",
+                secondary_text,
                 fixture_width,
                 preferred_size=5.0,
                 minimum_size=4.2,

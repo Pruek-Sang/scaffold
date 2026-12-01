@@ -197,6 +197,12 @@ def compile_runtime_house_spec(
             leaf = resolved[1] if resolved is not None else None
         else:
             leaf = _get_nested(spec_json, path)
+        if field_name == "budget_thb" and (leaf is None or leaf.get("value") is None):
+            million = _get_nested(spec_json, ("program", "budget_million_thb"))
+            if million is not None:
+                amount = million.get("value")
+                if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                    leaf = {**million, "value": amount * 1_000_000}
         std_default, std_ref = SYSTEM_DEFAULTS[field_name]
 
         if leaf is not None and leaf.get("value") is not None:

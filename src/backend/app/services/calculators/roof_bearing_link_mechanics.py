@@ -183,7 +183,7 @@ def lower_annular_weld_landing(declaration: dict[str, Any], corners_mm: Any,
     """
     from shapely.geometry import Point, Polygon
     tolerance = declaration.get("lower_weld_position_allowance_mm")
-    if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0.:
+    if tolerance is None or type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0.:
         raise ValueError("ROOF_LINK_RESISTANCE: explicit nonnegative lower weld allowance required")
     polygon = Polygon([(p[0], p[1]) for p in corners_mm])
     centre = Point(contact_mm[:2])
@@ -193,7 +193,7 @@ def lower_annular_weld_landing(declaration: dict[str, Any], corners_mm: Any,
     welds = strength.get("welds") if isinstance(strength, dict) else None
     lower = welds.get("lower") if isinstance(welds, dict) else None
     throat = lower.get("throat_mm") if isinstance(lower, dict) else None
-    if type(throat) not in (int, float) or not math.isfinite(throat) or throat <= 0.:
+    if throat is None or type(throat) not in (int, float) or not math.isfinite(throat) or throat <= 0.:
         raise ValueError("ROOF_LINK_RESISTANCE: explicit finite lower weld throat required")
     radius = declaration["diameter_mm"]/2.+math.sqrt(2.)*throat+tolerance
     distance = polygon.boundary.distance(centre)

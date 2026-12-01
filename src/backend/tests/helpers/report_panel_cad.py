@@ -35,7 +35,9 @@ from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_ge
 from tests.helpers.report_rcp_cad import data
 
 
-async def recompute_panel_input(phase_count: int, *, solar_intent: str | None = None) -> GeneratorInput:
+async def recompute_panel_input(
+    phase_count: int, *, solar_intent: str | None = None, panels_per_string: int | None = 15
+) -> GeneratorInput:
     path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_report_20261016_recorded_input.json"
     raw = path.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == "a9b119ff1ebf86ca1ee500abd9fc3bdef14fd16cba1bfd8472dc8c7b00615915"
@@ -51,6 +53,8 @@ async def recompute_panel_input(phase_count: int, *, solar_intent: str | None = 
         spec["solar_intent"] = solar_intent
         spec["has_solar"] = solar_intent == "installed"
         spec["solar"].update(intent=solar_intent, system_type="on_grid", roof_area_m2=30.)
+        if panels_per_string is not None:
+            spec["solar"]["panels_per_string"] = panels_per_string
     before = deepcopy(spec)
     execution = await calculate_house(spec)
     assert execution.errors == [] and all(value == "ok" for value in execution.discipline_results.values()), execution.errors

@@ -448,9 +448,8 @@ class RoofPlanGenerator(BaseGenerator):
         # A topology note column can grow into spare plot space without
         # shrinking an otherwise fitting roof. Keep continuation for larger cuts.
         note_top_mm = 97.0
-        if any(roof.drainage_hydraulics is not None and roof.drainage_hydraulics.conveyance is not None
-               for roof, _ in roofs):
-            extra = min(22.5, max(0., (top-bottom)/mm-(max_y-min_y)/scale))
+        extra = min(24.0, max(0., (top-bottom)/mm-(max_y-min_y)/scale))
+        if extra > 0:
             bottom += extra*mm
             note_top_mm += extra
         origin_x = left + ((right-left)-(max_x-min_x)/scale*mm)/2
@@ -583,10 +582,16 @@ class RoofPlanGenerator(BaseGenerator):
 
         bearing_sources = frame_context(composition) if composition is not None and framing_planes else {}
         for roof, solved in roofs:
+            slope_deg = solved["inputs"]["slope_deg"]
+            gradient = math.tan(math.radians(slope_deg)) * 100
+            crest = "RIDGE EL" if solved["ridges"] else "HIGH EL"
+            material = str(roof.material).replace("_", " ").upper()
             notes = [
-                f"{roof.plane_label}: {solved['roof_family'].replace('_', ' ').upper()} / PITCH {solved['inputs']['slope_deg']:g} DEG / {str(roof.material).replace('_', ' ').upper()}",
+                f"{roof.plane_label}: {solved['roof_family'].replace('_', ' ').upper()} "
+                f"/ SLOPE {slope_deg:g} DEG ({gradient:.1f}%) / MATERIAL {material}",
                 f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2",
-                f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / HIGH EL {solved['ridge_elevation_mm']/1000:.3f}m",
+                f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / "
+                f"EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / {crest} {solved['ridge_elevation_mm']/1000:.3f}m",
                 roof_covering_note(roof.material),
             ]
             drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
@@ -631,6 +636,14 @@ class RoofPlanGenerator(BaseGenerator):
                 notes.extend(gaps)
             note_lines.extend(wrap_notes(notes, page_w/2-18*mm if has_capacity_notes else page_w-24*mm))
         first_page_count = math.floor((note_top_mm-70)/4.5) + 1
+        if not has_capacity_notes and len(note_lines) > first_page_count:
+            # Use the free note column for a short spill without moving the
+            # measured drawing or reducing annotation size.
+            column_width = min(right_notes_x - 18*mm, page_w - right_notes_x - 12*mm)
+            two_columns = wrap_notes(note_lines, column_width)
+            if len(two_columns) <= 2 * first_page_count:
+                note_lines = two_columns[:first_page_count]
+                capacity_lines = two_columns[first_page_count:]
         for note in note_lines[:first_page_count]:
             c.drawString(12*mm, y, note)
             y -= 4.5*mm

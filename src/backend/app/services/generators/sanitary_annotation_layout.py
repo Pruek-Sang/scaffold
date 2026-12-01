@@ -249,15 +249,39 @@ def layout_sanitary_paper_callouts(
         if vertical_bank_bounds_mm is None or not items:
             return list(range(len(items)))
         assert measured_label_widths_mm is not None
-        width = max(measured_label_widths_mm[row.source_id] for row in items)
-        capacity = math.floor((side_width(side)-rail_gutter_mm-width+1e-8)/vertical_step)+1
-        if capacity < min(len(items), 2):
+        widths = [measured_label_widths_mm[row.source_id] for row in items]
+        usable_width = side_width(side) - rail_gutter_mm
+        count = len(widths)
+        capacity = math.floor((usable_width - max(widths) + 1e-8) / vertical_step) + 1
+        if capacity >= min(count, 2):
+            groups = math.ceil(count / capacity)
+            size, extra = divmod(count, groups)
+            if groups == 1 or size >= 2:
+                return [rung for group in range(groups) for rung in range(size + (group < extra))]
+
+        # A narrower label can occupy a later rung that the widest label
+        # cannot. Keep anchor order and require at least two labels per group.
+        group_counts = [count + 1] * count + [0]
+        next_cut: dict[int, int] = {}
+        for start in range(count - 2, -1, -1):
+            for end in range(start + 1, count + 1):
+                rung = end - start - 1
+                if widths[end - 1] + rung * vertical_step > usable_width:
+                    break
+                groups = 1 + group_counts[end]
+                if rung >= 1 and groups <= group_counts[start]:
+                    group_counts[start] = groups
+                    next_cut[start] = end
+        if 0 not in next_cut:
             return None
-        groups = math.ceil(len(items)/capacity)
-        size, extra = divmod(len(items), groups)
-        if groups > 1 and size < 2:
-            return None
-        return [rung for group in range(groups) for rung in range(size+(group < extra))]
+
+        rows: list[int] = []
+        start = 0
+        while start < count:
+            end = next_cut[start]
+            rows.extend(range(end - start))
+            start = end
+        return rows
 
     def bank_breaks(items: Sequence[SanitaryPaperCallout], side: AnnotationSide) -> set[int]:
         rows = bank_rows(items, side)

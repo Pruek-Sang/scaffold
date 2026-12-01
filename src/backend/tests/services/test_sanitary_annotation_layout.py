@@ -328,12 +328,13 @@ def test_completed_joint_path_cache_does_not_bypass_expired_sheet_budget(monkeyp
     monkeypatch.setattr(routing, "monotonic", lambda: now[0])
     budget = routing.AnnotationSearchBudget(timeout_seconds=1.)
 
-    def expired_selection(*args, **kwargs):
+    def expired_selection(candidates, *args, **kwargs):
+        assert candidates and all(candidates), "Expire the budget after static route candidates exist"
         now[0] = 1.
         return routing._RouteSelection(None, (), 0)
 
     monkeypatch.setattr(routing, "_select_nonintersecting_routes", expired_selection)
-    row = AnnotationRouteRequest("cached-source", ((10., 10.),), (90., 10.), ())
+    row = AnnotationRouteRequest("cached-source", ((10., 10.),), (90., 10.), ((45., 8., 55., 12.),))
     with pytest.raises(routing.AnnotationSheetBudgetExceeded, match="cached-source.*sheet_time_limit_seconds=1.0"):
         routing.route_orthogonal_annotations((row,), bounds=(0., 0., 100., 100.),
                                              repair_future_conflicts=True, search_budget=budget)
@@ -1950,6 +1951,40 @@ def test_actual_power_rail_admission_preserves_space_for_side_ineligible_names()
                    for a, b in zip(rows, rows[1:]))
 
 
+def test_east_power_detail_fits_mixed_label_widths_inside_original_rails() -> None:
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).parents[1] / "fixtures/phase28i_east_power_zone_rail.json"
+    capture = json.loads(fixture.read_text(encoding="utf-8"))
+    assert capture["sheet_id"] == "E-201-Z06" and capture["scale"] == "1:50"
+    options = capture["options"]
+    callouts = tuple(SanitaryPaperCallout(**{**row, "anchor": tuple(row["anchor"])})
+                     for row in options.pop("callouts"))
+    assert options["vertical_rail_width_mm"] == 45.
+    placed = layout_sanitary_paper_callouts(callouts, **options)
+    assert len(placed) == len(callouts) == 21
+    assert {row.callout for row in placed} == set(callouts)
+    assert placed == layout_sanitary_paper_callouts(tuple(reversed(callouts)), **options)
+
+    left, bottom, right, top = options["viewport_bounds"]
+    rail = options["vertical_rail_width_mm"]
+    gutter = options["rail_gutter_mm"]
+    bank_left, bank_right = options["vertical_bank_bounds_mm"]
+    for row in placed:
+        x, y = row.primary_position
+        width = options["measured_label_widths_mm"][row.callout.source_id]
+        assert row.leader_points[0] == row.callout.anchor
+        if row.side == "left":
+            assert left - rail <= x - width < x <= bank_left - gutter
+            assert bottom + gutter <= y <= top - gutter
+        elif row.side == "right":
+            assert bank_right + gutter <= x < x + width <= right + rail
+            assert bottom + gutter <= y <= top - gutter
+        else:
+            assert left + gutter <= x - width / 2 < x + width / 2 <= right - gutter
+
+
 def test_constrained_power_repacking_still_rejects_genuine_paper_capacity_overflow() -> None:
     callouts = tuple(SanitaryPaperCallout(f"wide-{index}", f"C-{index}", "device",
                                         (50. + index, 50.), "Wide source name") for index in range(6))
@@ -2568,10 +2603,13 @@ def test_sheet_search_budget_reuses_unused_states_without_growing_total(monkeypa
     monkeypatch.setattr(routing, "_MAX_ROUTE_EXPLORATIONS", 1)
     budget = routing.AnnotationSearchBudget(max_expansions=12)
     kwargs = dict(bounds=(0., 0., 100., 100.), obstacles=(), search_budget=budget)
-    first = routing.route_orthogonal_annotation(((10., 10.),), (90., 10.), source_id="easy", **kwargs)
+    direct = routing.route_orthogonal_annotation(((10., 10.),), (90., 10.), source_id="direct", **kwargs)
+    assert direct == ((10., 10.), (90., 10.))
+    assert budget.expansions == 0
+    first = routing.route_orthogonal_annotation(((10., 10.),), (20., 20.), source_id="easy", **kwargs)
     first_work = budget.expansions
     second = routing.route_orthogonal_annotation(((10., 10.),), (90., 90.), source_id="hard", **kwargs)
-    assert first == ((10., 10.), (90., 10.))
+    assert first == ((10., 10.), (10., 20.), (20., 20.))
     assert second is not None and second[0] == (10., 10.) and second[-1] == (90., 90.)
     assert 0 < first_work < budget.expansions <= 12
     while budget.expansions < 12:

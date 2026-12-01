@@ -69,17 +69,24 @@ async def test_actual_panel_empty_headers_have_valid_ooxml(real_panel, tmp_path:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phase_count", [3])
-@pytest.mark.parametrize("corruption", ["missing_circuit", "wrong_phase", "off_center", "wrong_total"])
+@pytest.mark.parametrize("corruption", ["missing_circuit", "wrong_phase", "off_center", "wrong_total", "wrong_protection"])
 async def test_panel_cad_reader_rejects_corrupted_real_output(real_panel, corruption: str):
     source, document, book, model = real_panel
     verify_panel_values(document, book, model, source.calc_results["electrical"])
     field = {"missing_circuit": "main_circuit_id", "wrong_phase": "main_phase_A",
-             "off_center": "main_phase_A", "wrong_total": "connected_load_va"}[corruption]
-    entity = next(row for row in document.modelspace().query("MTEXT") if data(row).get("schedule_field") == field)
+             "off_center": "main_phase_A", "wrong_total": "connected_load_va",
+             "wrong_protection": "main_breaker_type"}[corruption]
+    entity = next(
+        row for row in document.modelspace().query("MTEXT")
+        if data(row).get("schedule_field") == field
+        and (corruption != "wrong_protection" or row.plain_text().startswith("RCBO"))
+    )
     if corruption == "missing_circuit":
         document.modelspace().delete_entity(entity)
     elif corruption == "off_center":
         entity.translate(200, 0, 0)
+    elif corruption == "wrong_protection":
+        entity.text = "MCB"
     else:
         entity.text = "999999"
     with pytest.raises(AssertionError, match="R16-PANEL_CAD_VISIBLE"):

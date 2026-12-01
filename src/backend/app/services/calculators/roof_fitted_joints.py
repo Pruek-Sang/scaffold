@@ -130,7 +130,7 @@ def select_joint_rating(frame: dict[str, Any], catalog: list[str]) -> str | None
 
 
 def frame_context(composition: DXFCompositionInput) -> dict[str, Any]:
-    context={"floors": [{"floor_id": str(row.floor_id), "level_z_mm": row.level_z_mm} for row in composition.floors],
+    context: dict[str, Any] = {"floors": [{"floor_id": str(row.floor_id), "level_z_mm": row.level_z_mm} for row in composition.floors],
              "columns": [{**asdict(row), "floor_id": str(row.floor_id)} for row in composition.columns]}
     if composition.roof is not None:
         from app.services.calculators.roof_multiport_qualification import has_portable_load_review

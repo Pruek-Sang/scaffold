@@ -189,6 +189,9 @@ def draw_canonical_section_pdf(
         canvas.drawString(20*mm, 52*mm, "PRELIMINARY - NOT FOR CONSTRUCTION")
         canvas.drawString(20*mm, 45*mm, "SOURCE: CANONICAL FINITE SECTION / SEE MANIFEST")
         canvas.drawString(20*mm, 38*mm, f"STATUS: {status.upper().replace('_', ' ')}")
+        if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
+            canvas.drawString(20*mm, 31*mm, "Ground line follows the section datum")
+        canvas.drawString(220*mm, 31*mm, "CAD source mm / section levels m")
         canvas.drawString(220*mm, 52*mm, f"A6 / {view.drawing_title} / {index} OF {len(views)}")
         canvas.drawString(220*mm, 45*mm, f"SCALE 1:{scale} / SPEC V{source.spec_version}")
         canvas.drawString(220*mm, 38*mm, f"RUN {source.design_run_id}")

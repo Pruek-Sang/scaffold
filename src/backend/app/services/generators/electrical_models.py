@@ -29,6 +29,14 @@ class ElectricalModelError(ValueError):
     """Raised when an electrical deliverable cannot be generated honestly."""
 
 
+def branch_breaker_display_type(breaker_type: str, requires_rcd: bool, rcd_type: str) -> str:
+    """Display integral protection from the circuit without changing frozen topology."""
+    protection = rcd_type.strip()
+    if requires_rcd and protection.upper().split(maxsplit=1)[:1] == ["RCBO"]:
+        return protection
+    return breaker_type
+
+
 @dataclass(frozen=True)
 class ElectricalCircuitModel:
     circuit_id: str
@@ -72,6 +80,10 @@ class ElectricalCircuitModel:
     room_ids: list[str]
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def breaker_display_type(self) -> str:
+        return branch_breaker_display_type(self.breaker_type, self.requires_rcd, self.rcd_type)
 
     @property
     def phase_demand_columns(self) -> dict[str, float]:

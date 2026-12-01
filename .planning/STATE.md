@@ -1,5 +1,496 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-01 Active document delivery — Phase 28I
+
+Current thread goal is the 22-defect export audit listed below and 27/27 actual
+downloads from one deployed Run. Baseline is `bd08f64` in
+`D:/Linux_Work/SCAFFOLD_canvas_detail`, PR #115. Keep the earlier engineering
+handoff as historical context and preserve its evidence.
+
+- CI/Docker requirements now declare SciPy 1.17.1. On Python 3.12.15 the
+  structural generator imports successfully from the updated dependencies.
+  Ruff 0.15.22 passes after 25 mechanical fixes checked against the original
+  Python AST. Mypy initially reported 100 diagnostics in 15 calculator files.
+  A detached source archive of `bd08f64` gave 103 diagnostics with the same
+  environment. Logs: `scratch/phase28i-export-defects-mypy312.log` and
+  `scratch/phase28i-mypy-bd08f64-6ua1asab/mypy-bd08f64.log`.
+- First Python 3.12 run: 225 passed, 3 failed, 0 skipped
+  (`scratch/phase28i-export-defects-python312.xml`). Two meter fixtures put
+  the entire service load on one branch and stopped at the 63 A MCB limit.
+  Six valid branch loads now exercise the same service demand. The prior
+  PIPE-LAYOUT test required a raw UUID in visible text. Its replacement
+  checks unique visible display IDs, unchanged DFU/WSFU and exact UUID linkage
+  in the sanitary artifact trace. Follow-up: 6 passed, 69 deselected
+  (`scratch/phase28i-export-defects-corrections-python312.xml`).
+- Candidate also records exact Solar string panel counts and the short-string
+  MPPT warning. The 23-panel automatic case is 8/8/7. The explicit 15-panel
+  over-voltage oracle remains intact. Single-phase demand above the supported
+  direct-meter range shows a utility-review finding in the calculation.
+- CD gateway memory request is 1 GiB in versioned workflow. The deployed
+  configuration is still the 512 MiB baseline pending proper CI/CD. The
+  file-open job now registers and saves the exact bytes for all 27 exports
+  from one Run, with DXF last, and checks inventory, MIME, parser results
+  and source Export IDs. The new test collects under Python 3.12 and the
+  fixed format inventory matches the API's 27 codes. Archived E3 A2 and
+  X3 A1 files pass the declared-size/landscape check and reject a false A3
+  declaration. Their generators declare the selected paper size. Retained
+  A6/A7 files still fail old text checks for ground line/slope. A7 already
+  renders a numeric PITCH label. Verify both source semantics before
+  changing these assertions. The new gate still needs live execution.
+- Release stays OPEN. Latest hosted attempt still belongs to the baseline and
+  GitHub reported a payment/spending-limit rejection before steps ran
+  (CI Required run 46250450818). Candidate Docker build, required CI/CD,
+  canonical candidate visual/code-source audit of all 22 defects, BOQ takeoff
+  completeness and same-revision live 27/27 remain pending.
+
+### Second verification checkpoint
+
+- Ruff and Mypy now pass on Python 3.12.15 across 314 application modules.
+  The type changes clarify narrowing, names and data shapes in existing roof
+  calculators. The focused structural replay suite passed 116/116 including
+  wind, frame replay, anchor contact, plate FEM and foundation source linkage
+  (scratch/phase28i-export-defects-structural-regression312.xml).
+- Defect 2 was reproduced as a real regression. Interleaved electrical BOQ
+  categories had three rows in both workbook and truth payload, in different
+  orders. Both now use the same stable section order and retain a canonical,
+  order-independent truth hash. The amended independent workbook reader
+  verifies one heading per section, each displayed row, cached amount and
+  formulas. A separate setup failure in the frozen workbook fixture was
+  caused by the optional drainage_hydraulics field added after capture.
+  Restoring it to null for the legacy capture preserves all prior captured
+  values. The concrete/source replay passed 51/51, and 13/13 targeted
+  workbook, legacy geometry, and corruption controls passed after the fixture
+  fix (scratch/phase28i-export-defects-real-boq-xlsx312.xml).
+- Defect 10 progressed through a clean PostgreSQL 16 database with Alembic and
+  the three reference seed steps. A local API New Run passed generation and
+  download of BOQ-CONC and FLR-PLAN-DXF from the same Run
+  2f38db28-f744-41a8-84cd-98a8424d2e11. BOQ shows 4 footings and 4 columns
+  traceable to the frozen structural manifest. Footings total 3.823468 m3.
+  Unpriced gross component quantities are outside the THB 37,181.96 priced
+  subtotal. No grade beam rows existed in this Run. Architecture wall types,
+  finish specifications, and priced component takeoff are still pending.
+  The workbook rejects mismatched Run lineage and preserves the priced truth
+  hash. Integration JUnit: scratch/phase28i-export-defects-live-database312.xml.
+- A same-Run local export readback covered 27/27 exact files by SHA-256 after
+  four targeted corrections. Two files were local API downloads and 25 were
+  generator replays from the same frozen Run. First pass 23/27 identified
+  valid power-zone DXF layers and the registered panel workbook being rejected
+  by old format checks. The strengthened checks still reject arbitrary layers
+  and validate the registered panel structure, circuit inventory and formulas
+  through the existing electrical oracle. A6 identifies the ground line and
+  source units. A7 prints slope in degrees and percent with crest/eave levels.
+  A6 and panel regression selection passed 10/10. The A7 two-column note
+  placement reduced the recorded 3-page file to 2 pages with both displaced
+  findings present and the overview scale retained. Final PDF/A-2b proof
+  uses pinned veraPDF. Raw bytes and receipts are in
+  scratch/phase28i-doc-acceptance-pg-42831eaa/local-same-run-27-verified-artifacts.json.
+- Release is still OPEN. Remaining scoped checks include the rest of the
+  22-item visual, data and cross-document audit, BOQ source completeness,
+  exact-SHA CI/CD and deployed user-path 27/27. Latest GitHub Required CI
+  remains the bd08f64 run 46250450818 with the hosted payment/spending-limit
+  annotation. No deploy or traffic change occurred in this checkpoint.
+
+### Third verification checkpoint
+
+- Defect 7: C3 now reads the frozen residential roof input used by STR-CALC.
+  The local API Run 2f38db28-f744-41a8-84cd-98a8424d2e11 replay prints
+  roof live 1.00 kN/m² and wind reference 0.60 kN/m², with the frozen
+  INCOMPLETE status shown. An independent input control at 1.20 kN/m²
+  rejects stale legacy civil values in both documents. C3, STR-CALC and
+  Owner Summary replay PDFs passed A4/font, document semantics and
+  veraPDF 1.30.4 PDF/A-2b. Readback, rendered pages and SHA-256 are in
+  scratch/phase28i-doc-acceptance-pg-42831eaa/owner-summary-c3-readback/.
+- Defect 9: an east-facing 12 × 20 m house Brief reproduced a second budget
+  loss upstream. The Brief emits program.budget_million_thb while New Run
+  previously read only program.budget_thb. The runtime compiler now
+  converts the supplied value to THB and preserves its provenance. Owner
+  Summary reads the preserved input and the lot area. A new authenticated
+  local API Run 3b208671-822e-4391-b5ac-e7f56605dd16 downloaded both Owner
+  Summary and X3. Owner Summary prints THB 2,500,000, 60 sq.w. (240.00 m²)
+  and East. X3 prints 12.0 m × 20.0 m. Red and passing integration JUnit:
+  scratch/phase28i-export-defects-east-document-run312.xml and
+  scratch/phase28i-export-defects-east-document-fixed312.xml. Exact bytes
+  and export IDs are in scratch/phase28i-doc-acceptance-pg-42831eaa/east-variation-fixed/.
+- Defect 19: the full semantic suite caught a historical Run DXF regression
+  from changing the circuit breaker type inside the hashed topology model.
+  One test failed and 47 dependent cases stopped in setup with the same
+  topology hash mismatch. This was a production compatibility issue. The
+  shared display label now reads the circuit's exact RCBO type/sensitivity
+  for the panel CAD, workbook and SLD while keeping frozen topology hashes.
+  The SLD PDF readback formerly expected the base MCB classification in the
+  visible type column. It now derives the exact label independently from
+  the raw calculated RCD fields. Both CAD and PDF corruption controls
+  replace a displayed RCBO with MCB and require detection. Panel and
+  solar SLD tests 37/37, runtime spec and SLD proof 80/80.
+  JUnit: scratch/phase28i-export-defects-panel-protection312.xml and
+  scratch/phase28i-export-defects-brief-sld-fixed312.xml.
+- Baseline PDF visual readback is bound to the earlier local receipt:
+  X2 p2's warning text fits its rule column (#11), FLR-PLAN-PDF p2's
+  hallway label wraps inside the corridor and the watermark is at the
+  top (#12), and E3 p2 shows SW-C-03-3 clear of the dividing wall (#16).
+  SLD p1–p2's target earth and rightmost RCD callouts fit the schematic
+  (#14). PIPE-LAYOUT p2/p3 now shows short fixture IDs, with no UUID text.
+  The first p2 kitchen image confirmed a vent crossing the label. Scoring
+  complete pipe segments rather than vertices moved that label clear.
+  PDF readback on the identical Run counted 1 crossing before and 0
+  after, with identical positions for all 49 coloured pipe line segments
+  on that page. The new PDF passed semantics and PDF/A-2b. Before/after
+  images and hashes:
+  scratch/phase28i-doc-acceptance-pg-42831eaa/sanitary-room-label-readback/.
+  Baseline images and file hashes:
+  scratch/phase28i-doc-acceptance-pg-42831eaa/visual-document-audit/.
+- Defect 8: E4 now prints counts of outlet symbols actually drawn in
+  each room. A room with missing geometry displays a pending label.
+  The negative control adds a room with no perimeter while preserving
+  the other rooms. It checks the pending label and that all remaining
+  displayed counts equal the unique outlet symbols in the PDF page.
+  Paper-label tests 4/4, Ruff and Mypy (314 application files) PASS.
+  JUnit: scratch/phase28i-export-defects-paper-labels312.xml.
+- The local evidence above applies to the cited Run and exported bytes.
+  Required CI, Docker build, Cloud Run memory proof and deployed 27/27
+  remain open. GitHub check 141307262197 at bd08f64 was prevented from
+  starting by the account payment/spending-limit gate. No release occurred.
+
+### Local baseline, native CAD, and all 22 audit rows
+
+Latest local API Run `943e4da8-05fd-44b6-a067-b963ea47d041` generated
+and downloaded BOQ-CONC and FLR-PLAN-DXF in 128.89 s. From that same frozen
+Run, 25 more renderer replays produced individually hash-verified
+files. The combined 27/27 local receipt binds the current backend diff,
+input hash, and each file. Every PDF passed pinned PDF/A-2b.
+`scratch/phase28i-doc-acceptance-pg-42831eaa/baseline-final-27-bound/receipt.json`.
+The earlier `baseline-final-27/receipt.json` has an empty diff fingerprint
+because its pathspec was relative to the backend directory. Use the new
+bound receipt for provenance. Both local receipt scopes contain two API
+downloads and 25 replays.
+
+The historical-format suite passed 83/83 including CAD round-trip and
+deliberately altered geometry. The new E4 case passed separately with
+the later paper-label changes. JUnit:
+`scratch/phase28i-export-defects-document-semantic-fix312.xml`.
+Orientation, viewport and riser controls passed 41/41. Actionlint passed
+on CD Deploy and Git diff check passed.
+
+AutoCAD 2026 opened, audited, saved and reopened four discipline DXFs
+from the actual local API ZIP with zero errors and zero fixes. It plotted
+42 sheets (A 9, E 18, P 13, S 2). The first attempt found that the native
+media reader predated the approved A2 stair-context power detail and
+NTS SLD profiles. The gate now recognizes only the matching source
+policy, scale/crop fields, and supported media. The actual 18-sheet
+electrical manifest was accepted and five altered variants were rejected.
+The retained synthetic media regression tests pass 12/12.
+Native drawings, plotted files, hashes and image inventory:
+`scratch/acceptance-runs/phase28i-doc-final-native-20261201/local-native-probe.json`.
+
+| # | Latest scope and remaining evidence |
+|---|---|
+| 1 | OPEN. The workflow declares 1 GiB. Baseline and east local CAD downloads succeed. The east E-201-Z06 callout fault was reproduced and repaired. Required CI, deployed canary and gateway peak remain outstanding. |
+| 2 | Local source, real XLSX rows, section grouping, formula and total checks passed. |
+| 3 | Local same-Run files agree on PV Ready, 9.00 kWp and 17 modules. The frozen 9/8 strings fit the calculated limits. Solar uses 116.30 m², the A7 roof area. Intent, short strings and overvoltage controls remain exercised. |
+| 4 | Local API and calculated alternate proof. X2 assesses the 18 actual circuit IDs, reads the same TN-C-S target and uses the same 2.4 m rod as SLD. The TT/7.5 Ω alternate shows all 12 deliberately introduced 100 mA findings in X2. Hosted verification remains open. |
+| 5 | Local 18,651.52 VA at 81.09 A prints 30(100)A and a 100 A main breaker. Other meter-demand ranges are covered by calculator controls. Live test remains outstanding. |
+| 6 | Local SLD prints unique sheet IDs and shows the per-sheet and total circuit counts on schedule pages. PDF readback verifies the full 50-character project code within its title-block cell on every sheet in both 1-phase and 3-phase cases. |
+| 7 | Local C3/STR-CALC source parity at 1.00 kN/m² roof live and 0.60 kN/m² reference, plus explicit 1.20 kN/m² alternate input. |
+| 8 | Local count-to-ink and missing room geometry control passed. |
+| 9 | Real east-facing local API export matches the Brief budget and 240 m² land source. North baseline lot also agrees with X3. |
+| 10 | OPEN. Local BOQ-CONC covers slabs, 4 footings and 4 columns. A supplied grade-beam source independently passed same-Run BOQ/C4 readback. Baseline BOQ-ARCH measures all 65 nominal faces. The baseline has no grade-beam source, assigned wall systems/finishes or matching prices. |
+| 11 | Local X2 p2 warning text fits its designated row and column in the plotted PDF. |
+| 12 | Local FLR-PLAN-PDF p2 hallway text wraps inside the room. Preliminary watermark is above the geometry. |
+| 13 | Baseline kitchen vent crossing changed from 1 to 0 without changing 49 pipe lines. The east API PDF also has zero vent intersections with its 6 printed room labels and zero wall intersections across 11 pipe tags. Both cases preserve short fixture IDs. |
+| 14 | Local printed SLD p1 and p2 earth and RCD labels sit within the schematic frame. |
+| 15 | Local A7 changed from 3 to 2 sheets at the same primary scale. Displaced findings remain visible. |
+| 16 | Local E3 p2 shows SW-C-03-3 clear of the dividing wall. |
+| 17 | Local native A-201 prints 2700 and 2200. Cached dimension text has zero intersections with 228 wall/stair lines. The nearest tested clearance is 2.528 mm on paper at 1:100. |
+| 18 | Local native A-101 north arrow points to the frontage with the whole plan in North-up WCS. X3's plan frame rotates both frontage and arrow to the opposite side. Native width dimension clears the utility circles. Orientation tests passed. |
+| 19 | Latest native E-602 and SLD PDF agree on all 12 calculated RCBO circuit IDs and 30 mA protection. The two missing capacity quantities are distinctly labelled Ways and Modules. Archived CAD compatibility and deliberate RCBO-to-MCB substitutions are verified. |
+| 20 | Native P-401 prints the full coordination banner, with clear riser text and circles. |
+| 21 | Baseline E-201/E-202 checks found no power leader intersection with room labels. The latest east API CAD readback also clears independent label and leader checks on all 13 power sheets, including E-201-Z06, using measured glyph edges. |
+| 22 | In the actual legacy floor-1 SITE-PLAN and floor-2 ROOF-PLAN viewport extents, all 31 and 37 printable entities respectively belong to the selected view. No foreign view entities or unmeasurable printable entities. Receipt: `scratch/phase28i-doc-acceptance-pg-42831eaa/legacy-viewport-readback.json`. |
+
+Release remains OPEN. Latest hosted Required CI 46250450818 still has
+the account payment/spending-limit rejection before runner steps.
+No candidate publication, Cloud Run revision change, or deployed
+27/27 user-path claim was made.
+
+### Hosted CI/CD and storage checkpoint
+
+- GitHub API confirmed PR #115 still points to `bd08f64`. Latest Required
+  CI `46250450818` had zero artifacts and no runner execution due to the
+  hosted payment/spending-limit error. Latest CD `35531992011` is an older
+  failed run, unrelated to this candidate. The actual Cloud Run gateway
+  remains `scaffold-gateway-00263-sw2` at 100% traffic and 512 MiB. Its
+  observed image digest is
+  `sha256:03922c840f67d3542d0da564900d3a318eb861f2754d53ee9e7fcfd7ddca8064`.
+  Artifact Registry maps that digest to `bd08f64`. Cloud Logging for the
+  same revision confirms 514 MiB used against the 512 MiB limit at
+  2026-11-29T10:25:18.321619Z.
+  Raw GitHub and Cloud Run receipts:
+  `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/`.
+- Local workflow candidate preserves Required CI shard JSON and JUnit by
+  run attempt, with seven-day retention. The strict suite audits consume
+  only the current attempt. Required CI and CD save compact job results
+  as GitHub Actions artifacts keyed by run ID and attempt. The CD
+  outcome receipt is capped at 8 KiB and includes the gateway build
+  image digest and canary revision outputs. Deployment uses the digest
+  emitted by the SHA-tagged gateway build. Readiness records the digest
+  imported by Cloud Run and checks the actual candidate limit equals 1 GiB
+  before progressing. Gateway peak utilization and live comparison of the
+  build and imported manifest still need the deployed run. Raw live files, images, and
+  audit evidence retain the private GCS transport and limits. The
+  existing evidence checks and release gates stay strict.
+- Workflow lint, Git diff check and 45/45 local evidence-transport and
+  retention contract tests passed. JUnit:
+  `scratch/phase28i-ci-cd-storage312.xml`. Hosted uploads on the updated
+  workflow remain unverified until GitHub starts a candidate runner.
+
+### Circuit protection source checkpoint
+
+- The prior X2 assessment manufactured two rows per room. New Runs assess
+  the actual calculated electrical circuit IDs after circuit selection.
+  The existing room protection rule contributes to the actual branch
+  assignment, including lighting serving a wet room. The same frozen RCD
+  type and sensitivity drive X2 and the SLD labels. A missing circuit
+  inventory yields NEEDS_EVIDENCE. Controls reject missing protection,
+  MCB and excessive or ambiguous sensitivity rather than assuming that any
+  protection string proves compliance.
+- An authenticated local east-facing Run
+  `15ca199b-49be-44b7-a9c5-e80a1d55a8a3` downloaded Owner Summary, X3, X2 and
+  SLD. X2's 18 assessed circuit IDs reconcile to the calculation inventory.
+  X2 and SLD agree on TN-C-S and the 5 Ω preliminary design target. X2
+  identifies the model result of 4.91 Ω. SLD prints the planned RCBO
+  sensitivity for each required circuit, including wet-room lighting.
+  All four exact API file hashes passed PDF/A-2b. JUnit:
+  `scratch/phase28i-east-rcd-document-run312.xml`. PDF and export receipts:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/east-rcd/`.
+- That first baseline exposed a nominal electrode length of 2.4 m in SLD
+  and 3.0 m in the calculation. The default dimension now comes from one
+  shared source. Local API baseline rod is 2.4 m and modeled resistance
+  is 4.73 Ω, with the original 5 Ω target. In the east API test the
+  electrode text wrapped after the multiplication sign. The adjusted
+  readback normalizes whitespace and retains exact dimensions and units.
+  JUnit: `scratch/phase28i-east-electrode312.xml`.
+- X2 used to truncate its combined findings after 10 entries. The latest
+  candidate preserves all actionable outcomes and limits the general
+  INFO notes. An alternate calculation selected TT, a 7.5 Ω target and
+  an intentionally excessive 100 mA RCD sensitivity. X2 prints all 12
+  affected circuit IDs and SLD prints the same declared sensitivity and
+  grounding profile. Both files passed PDF/A-2b. This is a calculated
+  control using retained geometry, with no installation acceptance claim.
+  Receipt: `scratch/phase28i-doc-acceptance-pg-42831eaa/earthing-tt-control-final/receipt.json`.
+  Targeted negative/regression suite 33/33:
+  `scratch/phase28i-rcd-complete-findings312.xml`.
+- The direct calculator/electrical tests passed 242/242 and Ruff
+  and Mypy passed. JUnit: `scratch/phase28i-rcd-real-circuits312.xml`.
+  The follow-up SLD, panel and RCD regression suite passed 120/120:
+  `scratch/phase28i-rcd-real-sld-panel312.xml`.
+- Latest bound local verification is Run
+  `c208468a-4f10-46ee-802b-28d4c4ff1f55`. It includes 27 individual
+  hashes, two fresh local API downloads, and 25 frozen-input replays.
+  The receipt fingerprint matches the backend diff at this checkpoint.
+  AutoCAD re-audited the exact API ZIP and printed 42 sheets with zero
+  audit errors or fixes. Reading the E-602 plots and SLD back against
+  calculated inputs verified all 12 RCBO labels. Receipts:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/electrical-final-27-x2/receipt.json`
+  and
+  `scratch/acceptance-runs/phase28i-electrical-final-native-20261201/local-native-probe.json`.
+
+The local BOQ source audit resolved all 22 openings to their owning source
+wall IDs. All 44 wall segments have height and thickness, 23 have adjacency
+links and 21 are marked exterior. No wall type or either finish code is
+present. This supports geometry-backed takeoff work with wall ownership
+and opening deductions. Material rates and nonexistent grade-beam geometry
+remain separate source gaps. Inventory receipt:
+`scratch/phase28i-doc-acceptance-pg-42831eaa/boq-source-inventory-readback.json`.
+
+### Wall takeoff, SLD title block and refreshed document evidence
+
+- Authenticated local New Run `142ae372-db76-4753-9c3f-e1760958c903`
+  generated and downloaded BOQ-ARCH, BOQ-CONC and the CAD ZIP. BOQ-ARCH
+  displays 65 source faces from 44 frozen walls, including 21 exterior
+  faces. It stores wall IDs, aperture IDs and the exact snapshot hash.
+  Overlapping apertures on linked collinear faces are deducted once per
+  measured face. Sixty-three faces have unpriced nominal net areas.
+  Two faces remain `NEEDS_EVIDENCE` with blank net quantity because the
+  wall axes are 0.200 m apart despite the room adjacency. Wall-to-wall
+  junctions, returns and finish build-ups are outside these nominal areas.
+  The 11 priced floor-finish rows still reconcile to THB 42,318.00.
+  The 22 frozen openings have wall owners. Grade beams and finish codes
+  are absent from the Run source, so the priced scope remains partial.
+- The BOQ unit and semantic selection passed 31/31. The authenticated
+  New Run integration passed, including XLSX and DXF byte readback. SLD
+  passed 14/14 on source values, wire contacts, text clearance and exact
+  title-cell readback across 1-phase and 3-phase variations. An earlier
+  SLD attempt stopped during PostgreSQL fixture setup. Starting the isolated
+  database resolved that environment failure with the assertions intact.
+  Ruff and Mypy passed across 315 application modules. JUnit receipts:
+  `scratch/phase28i-wall-takeoff312.xml`,
+  `scratch/phase28i-wall-takeoff-api312.xml` and
+  `scratch/phase28i-sld-title-verified312.xml`.
+- All 27 files from this Run were opened or parsed locally and checked for
+  applicable document semantics. Three were authenticated API downloads and
+  24 were replays from that Run's frozen generator input. PDF artifacts passed
+  pinned PDF/A-2b. The receipt captures the input SHA-256, per-file SHA-256,
+  current tracked backend diff hash and new untracked backend file hashes.
+  Readback and local evidence:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/wall-takeoff-api/` and
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/wall-takeoff-final-27/receipt.json`.
+- A fresh GitHub query saw PR #115 on `bd08f64`, Required CI `46250450818`
+  attempt 1 failed before any runner steps, and artifact count 0. The
+  billing/spending-limit result remains the hosted blocker. The candidate
+  has per-attempt artifact storage ready, with hosted execution and upload
+  still outstanding. Docker and WSL Linux execution are unavailable on
+  this host. Release remains OPEN with hosted CI/CD, canary memory
+  measurement, live 27/27 user-path verification, and the BOQ source gaps.
+
+### East variant full API delivery and actual CAD failure
+
+- The 12 m × 20 m east-facing Brief produced local PostgreSQL Run
+  `d427a6bd-6c74-4346-bc2b-97cf6222f136` in the first full API attempt.
+  The test initially expected a top-level Run ID absent from PDF and LISP
+  export metadata. The next attempt verifies the API's shared house
+  manifest, including project, spec, Run, export ID, format, and file hash,
+  for every code. It retains PDF/A, workbook, DXF, LISP and semantic checks.
+- The second authenticated attempt, Run `51346b70-fe8b-4564-8745-decaaedb1148`,
+  passed file-open and semantic checks on 26 actual API downloads, including
+  all PDFs at PDF/A-2b. FLR-PLAN-DXF returned HTTP 400. Its frozen input
+  reproduced the same failure on E-201-Z06 at 1:50, where 21 full-name
+  device labels enter the
+  A3 power-detail allocator. The measured rail, text envelopes and path
+  costs are recorded from the failing stack. This local drafting failure
+  is separate from the 512 MiB production OOM. A literal metadata error
+  from the first check is recorded separately from the generator failure.
+  JUnit: `scratch/phase28i-local-full-east312.xml` and
+  `scratch/phase28i-local-full-east-lineage312.xml`. Evidence:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/local-full-east-lineage/` and
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/east-cad-paper-rail-failure.json`.
+- The power-detail allocator used the widest label at every rung in a
+  vertical bank. Its fallback now fits each measured width within the
+  same 45 mm rails, preserves source order and group spacing, and keeps
+  the original uniform-width result wherever it fits. The retained exact
+  E-201-Z06 case allocates all 21 labels at the original paper size and
+  scale with the original obstacles. The impossible-capacity control
+  still fails closed. The allocator and route suite passed 292/292.
+  Two earlier failures expected a clear straight route to expand lattice
+  states. The router is unchanged from HEAD and legitimately uses zero
+  search states on that path. The corrected inputs require a detour or
+  an orthogonal turn while retaining the expiry and shared-capacity
+  assertions. JUnit: `scratch/phase28i-doc-acceptance-pg-42831eaa/east-paper-rail-verified/allocator-junit.xml`.
+- A fresh local Brief and persisted New Run `2c7b891c-0a4a-4d45-aa2a-2c6bea532f1e`
+  downloaded 27/27 genuine files from the authorized application API in
+  249.02 seconds. It checked the shared manifest lineage, distinct export
+  IDs, individual SHA-256, file formats, applicable content semantics and
+  PDF/A-2b. The previously missing CAD ZIP now exists at SHA-256
+  `a41078f2686ce392c0309c9fd9a3c2c94242342bc7ac74e47076a8f5ace7711a`.
+  Local test processes reported exit 0, and the owned PostgreSQL stopped.
+  This expands the prior baseline replay evidence to a complete local API
+  variation. Browser/live acceptance on the deployed revision is still pending.
+  Evidence: `scratch/phase28i-doc-acceptance-pg-42831eaa/east-paper-rail-verified/`.
+- AutoCAD 2026 opened, saved and reopened the exact electrical DXF from
+  that ZIP, with zero audit errors or fixes. It printed all 24 electrical
+  sheets, including E-201-Z06 at A3 and 1:50. Independent readback measured
+  21 leaders with no leader text clearance violations. Eleven horizontal
+  landings nevertheless exceeded the maximum label gap of 2 mm. Exact
+  outline distances were 2.357–2.723 mm. The generator had used a fast
+  bounding box for destinations. The revised candidate measures actual
+  glyph bounds for power leader landings and routing, with a nominal 1.5 mm
+  gap. It keeps the 1 mm clearance and 2 mm maximum-gap checks. The next
+  local API check applies the independent validation to all power sheets.
+  Thirteen focused generator and capacity tests passed. Ruff and Mypy
+  passed on the revised application. JUnit:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/east-paper-landing-verified/allocator-junit.xml`.
+  The stronger east API check passed on fresh Run
+  `0283934c-67a2-4fa7-92c8-f1e44922506d` in 212.35 seconds. It downloaded
+  all 27, and independently inspected all 13 electric power sheets after
+  reopening the delivered DXF. Zero power annotation findings. A second
+  hash read matched all 27 stored files. Current CAD ZIP SHA-256:
+  `7489c42845e3538e36323e8e56ce824dfabeaacdb310c546362ce3a5f88409e9`.
+  Receipt: `scratch/phase28i-doc-acceptance-pg-42831eaa/east-paper-landing-verified/api/test_east_variant_full_deliver0/receipt.json`.
+  AutoCAD opened, saved and reopened the electrical drawing from this exact
+  latest ZIP with zero errors and fixes. It published all 24 electrical
+  layouts. PDF readback found 21 distinct equipment references on E-201-Z06
+  at A3 and printed 1:50. Native and PDF readback receipts are in
+  `east-paper-landing-verified/api/test_east_variant_full_deliver0/native-verified/`
+  under `scratch/phase28i-doc-acceptance-pg-42831eaa/`.
+  Native and readback evidence: `east-paper-rail-verified/api/test_east_variant_full_deliver0/native-verified/receipt.json`,
+  `east-paper-rail-verified/east-e201-z06-dxf-readback.json` and
+  `east-paper-rail-verified/east-e201-z06-landing-distances.json` under
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/`.
+- The east ZIP's embedded overall CAD verdict remains `NEEDS_EVIDENCE`.
+  Its truth gate reports 100, while semantic presence reports unresolved
+  source fields on legacy layouts, including electrical panel capacity,
+  ceiling data and the roof source. The local file inventory and native
+  open results do not resolve these source rows or the final CAD gates.
+- Rechecked GitHub directly. PR #115 remained at `bd08f64`. Required CI
+  `46250450818` attempt 1 shows zero runner steps and zero artifacts.
+  Latest main CI `35531194773` passed and CD `35531992011` failed on their
+  older `e3b21e8` SHA. They do not cover the working candidate.
+  The follow-up observation is saved separately per run/attempt in
+  `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/observed-ci-46250450818-attempt-1-20261201T104558Z.json`.
+  Cloud Run was checked again at 2026-12-01T11:06:51Z. Revision
+  `scaffold-gateway-00263-sw2` still carries 100% traffic at 512 MiB and
+  the same image digest. Receipt: `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/observed-gateway-20261201T110651Z.json`.
+
+### BOQ wall separation and supplied grade-beam evidence
+
+- The two withheld bedroom faces in baseline Run
+  `142ae372-db76-4753-9c3f-e1760958c903` are separate physical walls. Their
+  centerlines are 0.200 m apart, each source wall is 0.150 m thick, and the
+  resulting clearance is 0.050 m. The only door is hosted by Bedroom 2
+  and connects to a third room. Its declared host edge does not project
+  the opening onto Bedroom 3. The takeoff now records a separated pair
+  only with verified positive clearance and no ambiguous or transferred
+  openings. It keeps the two net areas at 8.4 and 9.8 m², respectively,
+  and stores the source pair and clearance inside the XLSX. Cases with a
+  through-opening, missing destination, projection, or touching walls
+  retain `NEEDS_EVIDENCE`. Frozen-input replay and a fresh local API
+  workbook (Run `d6f7f09f-8fa8-4bd9-bdd1-1f98351b5b4a`) show 65/65
+  nominal faces with quantities and THB 42,318.00 priced floor finishes.
+- A separate local test supplied an explicit preliminary 13.0 m grade
+  beam, 0.25 m wide and 0.35 m deep, before New Run
+  `f26ad4d1-6871-4279-af4c-48f50c8d1fc9`. Following a later edit of the
+  mutable width to 0.45 m, BOQ-CONC still measured the frozen 1.1375 m³
+  without a price. Readback of the actual C4 vectors recovered a 13.0 m
+  span and 0.250005 m width at the printed scale. This proves supplied
+  geometry transport. The baseline Run still lacks a grade-beam source.
+- The actual local Run selected price book `2026-08-provisional-v1`.
+  Direct readback found a priced floor-finish item and concrete slab
+  item in the audited categories, with no installed wall finish or
+  masonry assembly item. The frozen walls also lack wall and finish
+  assignments. Quantities stay outside the priced subtotal. JUnit for
+  the 31 focused unit and formula tests and the local evidence are in
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/boq-source-proof/`.
+  Frozen replay: `scratch/phase28i-doc-acceptance-pg-42831eaa/boq-offset-wall-frozen/receipt.json`.
+- Both focused local API tests passed, including full baseline CAD
+  download and independent truth verification with zero errors. The
+  supplied-beam C4 passed PDF/A-2b. The isolated PostgreSQL stopped.
+  Ruff, Mypy and Python 3.12.15 dependency checks passed. The dependency
+  check covered 127 installed packages. `boq-source-proof/api-junit.xml`
+  and the grade-beam PDF/A receipt are under the same evidence directory.
+- Defect 13 received additional verification from the exact east Run
+  `0283934c-67a2-4fa7-92c8-f1e44922506d` PIPE-LAYOUT PDF. All six printed
+  room labels clear the vent lines. All eleven printed pipe tags clear
+  the wall lines. The nearest distance from a tag text box to a wall
+  centerline is 22.166 pt. The visible fixture notation contains no
+  internal fixture UUID. Receipts: `boq-source-proof/east-pipe-vent-readback.json`
+  and `boq-source-proof/east-pipe-tag-readback-corrected.json`.
+
+### GitHub runner resumed and production frontend rehearsal
+
+- A fresh rerun of the `actionlint` job on PR #115 confirmed GitHub Actions
+  is accepting jobs again. On Required CI `46250450818`, attempt 2, hosted
+  job `142599931460` completed all six steps successfully. This reran one
+  job on the previous `bd08f64` PR SHA. The attempt's overall failure
+  includes other jobs carried from its earlier attempt. That workflow does
+  not upload an artifact for actionlint. The actual API record is retained
+  at `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/observed-ci-46250450818-attempt-2.json`.
+- TypeScript and the local Vite production build passed. The real browser
+  rehearsal uses a loopback backend and isolated PostgreSQL. The first
+  attempt failed to print a Unicode completion character after account
+  seeding. A second attempt logged in, created a project and Brief, and
+  received a completed New Run. The test incorrectly expected the spec ID
+  at the top level of the response. The next attempt binds it against the
+  submitted API request and the frozen architecture input instead.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older

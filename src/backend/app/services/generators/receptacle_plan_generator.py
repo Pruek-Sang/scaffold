@@ -403,35 +403,38 @@ class ReceptaclePlanGenerator(BaseGenerator):
             is_wet_room = room_type in ("bathroom", "toilet", "restroom", "kitchen")
             rid = str(rm.get("id") or rm.get("name") or "")
 
-            poly = room_polys_m.get(rid)
-            room_walls_geo = [w for w in geo.walls if getattr(w, "room_id", "") == rm.get("id", "")]
-            outlet_count = _compute_outlets_for_room(
-                room_walls_geo or geo.walls, room_type, room_area,
-            )
+            room_polygon = room_polys_m.get(rid)
+            room_walls = [(sx, sy, ex, ey) for sx, sy, ex, ey, owner in wall_segments_m if rid and owner == rid]
 
-            # Determine room centroid for label and edge segments for outlets
+            # Determine room centroid for label and edge segments for outlets FIRST
+            # so outlet counts use only this room's perimeter (never whole-house walls).
             room_edges: list[tuple[float, float, float, float]] = []
-            if poly and len(poly) >= 3:
-                cx = sum(pt[0] for pt in poly) / len(poly)
-                cy = sum(pt[1] for pt in poly) / len(poly)
-                for i in range(len(poly)):
-                    p1 = poly[i]
-                    p2 = poly[(i + 1) % len(poly)]
+            if room_polygon and len(room_polygon) >= 3:
+                cx = sum(pt[0] for pt in room_polygon) / len(room_polygon)
+                cy = sum(pt[1] for pt in room_polygon) / len(room_polygon)
+                for i in range(len(room_polygon)):
+                    p1 = room_polygon[i]
+                    p2 = room_polygon[(i + 1) % len(room_polygon)]
                     room_edges.append((p1[0], p1[1], p2[0], p2[1]))
-            elif room_walls_geo:
-                xs = [v for w in room_walls_geo for v in (w.start_x_m, w.end_x_m)]
-                ys = [v for w in room_walls_geo for v in (w.start_y_m, w.end_y_m)]
+            elif room_walls:
+                xs = [x for sx, _, ex, _ in room_walls for x in (sx, ex)]
+                ys = [y for _, sy, _, ey in room_walls for y in (sy, ey)]
                 cx = (min(xs) + max(xs)) / 2.0
                 cy = (min(ys) + max(ys)) / 2.0
-                room_edges = [(w.start_x_m, w.start_y_m, w.end_x_m, w.end_y_m) for w in room_walls_geo]
+                room_edges = room_walls
             else:
                 cx = (min_x + max_x) / 2.0
                 frac = (rm_idx + 1) / (fallback_room_count + 1)
                 cy = min_y + frac * (max_y - min_y)
 
             # Place outlets along room walls/edges
+            placed_in_room = 0
             if room_edges:
-                placed_in_room = 0
+                edge_walls = [
+                    WallSegment(start_x_m=sx, start_y_m=sy, end_x_m=ex, end_y_m=ey)
+                    for sx, sy, ex, ey in room_edges
+                ]
+                outlet_count = _compute_outlets_for_room(edge_walls, room_type, room_area)
                 for sx, sy, ex, ey in room_edges:
                     if placed_in_room >= outlet_count or outlet_counter >= 50:
                         break
@@ -466,14 +469,16 @@ class ReceptaclePlanGenerator(BaseGenerator):
                     c.line(opx, opy, ppx, ppy)
                     c.setDash()
 
-            # Label room cleanly at its own centroid
+            # Label room cleanly at its own centroid with actual room outlet count
+            outlet_noun = "outlet" if placed_in_room == 1 else "outlets"
+            outlet_note = f"{placed_in_room} {outlet_noun}" if placed_in_room else "Outlets pending"
             cpx, cpy = _to_pdf(cx, cy)
             c.setFont(_font(bold=True), 7.5)
             c.setFillColorRGB(0.1, 0.1, 0.3)
             c.drawCentredString(cpx, cpy + 2.0 * mm, room_name)
             c.setFont(_font(), 6)
             c.setFillColorRGB(0.35, 0.35, 0.35)
-            c.drawCentredString(cpx, cpy - 2.5 * mm, f"{outlet_count} outlets")
+            c.drawCentredString(cpx, cpy - 2.5 * mm, outlet_note)
 
         # Legend
         legend_x = draw_left + 5.0 * mm

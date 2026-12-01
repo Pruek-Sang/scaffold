@@ -239,11 +239,17 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
     summary = verify_sld_summary_pdf(document, topology)
     source = {row["circuit_id"]: row for row in electrical["circuits"]}
     circuits = {circuit.circuit_id: circuit for circuit in topology.circuits}
+    breaker_labels = {}
     assert len(source) == len(electrical["circuits"]) == len(circuits) and set(source) == set(circuits)
     for identity, raw in source.items():
         circuit = circuits[identity]
         for field in ("load_va", "demand_load_va", "breaker_a", "current_a", "phase", "poles", "conductor_count", "ground_wire_mm2"):
             assert getattr(circuit, field) == raw[field], ("R16-SLD_RAW_VALUE", identity, field)
+        protection = str(raw.get("rcd_type") or "").strip()
+        if raw.get("requires_rcd") and protection.upper().split()[:1] == ["RCBO"]:
+            breaker_labels[identity] = protection
+        else:
+            breaker_labels[identity] = "MCCB" if raw["breaker_a"] > 63 else "MCB"
     assert math.isclose(sum(row["load_va"] for row in source.values()), topology.connected_load_va, abs_tol=.005)
     assert math.isclose(sum(row["demand_load_va"] for row in source.values()), topology.demand_load_va, abs_tol=.005)
     diagram, detail, rows = [], [], []
@@ -261,7 +267,7 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
                 circuit = circuits[actual["circuit_id"]]
                 expected = [circuit.circuit_id, circuit.description, circuit.load_type, circuit.phase,
                     str(circuit.poles), f"{circuit.load_va:g}", f"{circuit.demand_load_va:g}", f"{circuit.current_a:.2f}",
-                    f"{circuit.breaker_type} {circuit.breaker_a:g}A", f"{circuit.ic_ka:g}", circuit.wire_label,
+                    f"{breaker_labels[circuit.circuit_id]} {circuit.breaker_a:g}A", f"{circuit.ic_ka:g}", circuit.wire_label,
                     str(circuit.conductor_count), f"{circuit.ground_wire_mm2:g}", circuit.conduit_label,
                     f"{circuit.route_length_m:g}" if circuit.route_length_m is not None else "N/A",
                     f"{circuit.voltage_drop_pct:.2f}" if circuit.voltage_drop_pct is not None else "N/A",

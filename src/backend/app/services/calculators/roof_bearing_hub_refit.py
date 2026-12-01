@@ -241,7 +241,7 @@ def validate_refitted_hubs(plane: dict[str, Any], layout: Any, raw: dict[str, An
     ledger = {j["node_id"]: j for j in weight["joints"]}
     cuts = raw["section_fit"]["cuts"]
     members = {m.id: m for m in layout.members}
-    geometry = []
+    geometry: list[dict[str, Any]] = []
     solved = plane["properties"]["solved_geometry"]
     cover = Polygon([p[:2] for p in solved["boundary_mm"]])
     roof_faces = [(Polygon([p[:2] for p in r["vertices_mm"]]), np.asarray(r["normal"]),
@@ -452,7 +452,7 @@ def refit_corner_relief(profile: dict[str, Any], relief_mm: float) -> dict[str, 
             seat["assembly_ref"] = joint["assembly_ref"]
         # A moved cut must not strand the load attachment on a removed
         # interval. Keep its fractional position on the physical cut body.
-        lengths = {}
+        lengths: dict[str, float] = {}
         for detail in g["connection_end_details"]:
             mid = detail["member_id"]
             span = math.dist(detail["point_mm"],detail["toward_mm"])

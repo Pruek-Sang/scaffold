@@ -179,8 +179,8 @@ def lower_stack_variants(snapshot: dict[str, Any], profile: dict[str, Any],
              for r in prior["ancillary_geometry"]["roof_planes"]}
     if set(roofs) != set(matrix_map):
         fail("one matching local matrix source per actual roof required")
-    lower = {}
-    upper = set()
+    lower: dict[str, dict[str, Any]] = {}
+    upper: set[str] = set()
     for raw in roofs.values():
         coupling = raw.get("coupled_plate_contacts", {})
         if coupling.get("schema") != "scaffold.roof_coupled_plate_contacts/3":

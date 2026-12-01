@@ -150,6 +150,8 @@ class SLDGenerator(BaseGenerator):
                 sheet_index=page_index,
                 sheet_count=len(schedule_chunks),
                 column_widths=schedule_widths,
+                title_sheet_index=len(diagram_chunks) + page_index,
+                total_circuit_count=len(topology.circuits),
             )
             if is_prelim:
                 self._draw_preliminary(c, w, h)
@@ -292,6 +294,7 @@ class SLDGenerator(BaseGenerator):
         c.rect(x, y, bw, bh, fill=0)
 
         device_by_id = {device.device_id: device for device in topology.devices}
+        circuit_by_id = {circuit.circuit_id: circuit for circuit in topology.circuits}
         positions, scales = self._topology_layout(topology, box)
         port_points: dict[tuple[str, str], tuple[float, float]] = {}
         for device_id, position in positions.items():
@@ -342,7 +345,10 @@ class SLDGenerator(BaseGenerator):
                 x_scale=x_scale,
                 y_scale=y_scale,
             )
-            self._draw_device_label(c, device, position, scales[device_id])
+            self._draw_device_label(
+                c, device, position, scales[device_id],
+                circuit_by_id.get(str(device.attributes.get("circuit_id") or "")),
+            )
 
     def _topology_layout(
         self,
@@ -380,19 +386,19 @@ class SLDGenerator(BaseGenerator):
             )
 
         if "PHASE-INDICATOR" in inventory_ids:
-            positions["PHASE-INDICATOR"] = (x + bw * 0.78, panel_y + 8 * mm)
+            positions["PHASE-INDICATOR"] = (x + bw * 0.72, panel_y + 8 * mm)
             scales["PHASE-INDICATOR"] = (4 * mm, 4 * mm)
-        positions["NEUTRAL-BUS"] = (x + bw * 0.78, panel_y + 38 * mm)
+        positions["NEUTRAL-BUS"] = (x + bw * 0.72, panel_y + 38 * mm)
         scales["NEUTRAL-BUS"] = (8 * mm, 3 * mm)
-        positions["GROUND-BUS"] = (x + bw * 0.88, panel_y + 38 * mm)
+        positions["GROUND-BUS"] = (x + bw * 0.80, panel_y + 38 * mm)
         scales["GROUND-BUS"] = (8 * mm, 3 * mm)
-        positions["EARTH"] = (x + bw * 0.88, panel_y + 20 * mm)
+        positions["EARTH"] = (x + bw * 0.80, panel_y + 20 * mm)
         scales["EARTH"] = (4 * mm, 4 * mm)
 
         circuits_per_row = min(12, max(1, len(topology.circuits)))
         row_count = math.ceil(len(topology.circuits) / circuits_per_row)
         branch_left = x + 12 * mm
-        branch_right = x + bw - 12 * mm
+        branch_right = x + bw - 26 * mm
         branch_width = branch_right - branch_left
         row_gap = 38 * mm if row_count > 1 else 0.0
         first_bus_y = panel_y - 13 * mm
@@ -466,6 +472,7 @@ class SLDGenerator(BaseGenerator):
         device: ElectricalDeviceModel,
         position: tuple[float, float],
         scale: tuple[float, float],
+        circuit: ElectricalCircuitModel | None = None,
     ) -> None:
         x, y = position
         x_scale, y_scale = scale
@@ -474,7 +481,10 @@ class SLDGenerator(BaseGenerator):
         if device.semantic_type in {"branch_breaker", "rcd", "load_terminal"}:
             if device.semantic_type == "branch_breaker":
                 circuit_id = str(device.attributes.get("circuit_id") or "")
-                breaker = str(device.attributes.get("breaker_type") or "")
+                breaker = (
+                    circuit.breaker_display_type if circuit is not None
+                    else str(device.attributes.get("breaker_type") or "")
+                )
                 breaker_a = device.attributes.get("breaker_a")
                 c.drawString(
                     x + x_scale + 0.7 * mm,
@@ -554,7 +564,7 @@ class SLDGenerator(BaseGenerator):
         c.drawString(
             branch_x + 2 * mm,
             y - 2.5 * mm,
-            f"{circuit.breaker_type} {circuit.breaker_a:g}A | {circuit.wire_label} | "
+            f"{circuit.breaker_display_type} {circuit.breaker_a:g}A | {circuit.wire_label} | "
             f"{circuit.load_va:g}VA | {circuit.phase}",
         )
 
@@ -825,8 +835,22 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + tw * 0.55 + 4 * mm, y + th - 8 * mm, "LOAD")
         c.drawString(x + tw * 0.74 + 4 * mm, y + th - 8 * mm, "REV")
         c.drawString(x + tw * 0.88 + 4 * mm, y + th - 8 * mm, "SHEET")
-        c.setFont(get_pdf_font_name(), 6)
-        c.drawString(x + 4 * mm, y + 5 * mm, input_data.project_name[:28])
+        proj_font = get_pdf_font_name()
+        c.setFont(proj_font, 6)
+        project_code = input_data.project_code or input_data.project_name[:28]
+        max_width = tw * 0.18 - 8 * mm
+        code_line = ""
+        code_lines: list[str] = []
+        for character in project_code:
+            if code_line and c.stringWidth(code_line + character, proj_font, 6) > max_width:
+                code_lines.append(code_line)
+                code_line = ""
+            code_line += character
+        if code_line:
+            code_lines.append(code_line)
+        for index, line in enumerate(code_lines):
+            offset = (5.0 + (len(code_lines) - 1) * 1.5 - index * 3.0) * mm
+            c.drawString(x + 4 * mm, y + offset, line)
         c.drawString(x + tw * 0.18 + 4 * mm, y + 5 * mm, topology.panel_id)
         c.drawString(x + tw * 0.36 + 4 * mm, y + 5 * mm, topology.service_type)
         c.drawString(
@@ -846,6 +870,8 @@ class SLDGenerator(BaseGenerator):
         sheet_index: int,
         sheet_count: int,
         column_widths: list[float],
+        title_sheet_index: int | None = None,
+        total_circuit_count: int | None = None,
     ) -> None:
         c.setFillColor(colors.white)
         c.rect(0, 0, w, h, fill=1, stroke=0)
@@ -913,6 +939,7 @@ class SLDGenerator(BaseGenerator):
             c,
             topology,
             (22 * mm, summary_y, summary_w, summary_h),
+            total_circuit_count=total_circuit_count,
         )
         self._draw_title_block(
             c,
@@ -920,7 +947,7 @@ class SLDGenerator(BaseGenerator):
             h,
             input_data,
             topology,
-            sheet_index=sheet_index,
+            sheet_index=title_sheet_index if title_sheet_index is not None else sheet_index,
         )
 
     @staticmethod
@@ -976,7 +1003,7 @@ class SLDGenerator(BaseGenerator):
             f"{circuit.load_va:g}",
             f"{circuit.demand_load_va:g}",
             f"{circuit.current_a:.2f}",
-            f"{circuit.breaker_type} {circuit.breaker_a:g}A",
+            f"{circuit.breaker_display_type} {circuit.breaker_a:g}A",
             f"{circuit.ic_ka:g}",
             circuit.wire_label,
             f"{circuit.conductor_count}",
@@ -996,6 +1023,8 @@ class SLDGenerator(BaseGenerator):
         c: pdf_canvas.Canvas,
         topology: ElectricalTopologyModel,
         box: tuple[float, float, float, float],
+        *,
+        total_circuit_count: int | None = None,
     ) -> None:
         x, y, w, h = box
         c.setStrokeColor(colors.black)
@@ -1005,13 +1034,20 @@ class SLDGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(bold=True), 7)
         c.drawString(x + 4 * mm, y + h - 7 * mm, "Panel / Load Summary")
         c.setFont(get_pdf_font_name(), 6)
+        page_rows = len(topology.circuits)
+        total_rows = total_circuit_count if total_circuit_count is not None else page_rows
+        circuit_rows_text = (
+            f"{page_rows} on sheet ({total_rows} total)"
+            if total_rows > page_rows
+            else str(total_rows)
+        )
         rows = [
             ("Service", topology.service_type),
             ("Panel", topology.panel_id),
             ("Main breaker", f"{topology.main_breaker_a:g} A"),
             ("Connected load", f"{topology.connected_load_va:g} VA"),
             ("Demand load", f"{topology.demand_load_va:g} VA"),
-            ("Circuit rows", str(len(topology.circuits))),
+            ("Circuit rows", circuit_rows_text),
         ]
         column_width = w / 2.0
         for index, (label, value) in enumerate(rows):

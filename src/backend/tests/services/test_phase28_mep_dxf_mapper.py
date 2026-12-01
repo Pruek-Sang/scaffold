@@ -1949,6 +1949,11 @@ def test_dense_power_horizontal_landings_clear_neighboring_measured_glyphs(side:
         assert points[0] == pytest.approx(anchor)
         assert points[-1][1] == pytest.approx(points[-2][1])
         assert points[-1][0] - points[-2][0] == pytest.approx(4.)
+        x, y = points[-1]
+        glyph_boxes = [bbox.extents([label], fast=False) for label in own]
+        gap = min(((x - max(box.extmin.x, min(x, box.extmax.x))) ** 2
+                   + (y - max(box.extmin.y, min(y, box.extmax.y))) ** 2) ** 0.5 for box in glyph_boxes)
+        assert 1. < gap <= 2., (identity, gap)
         for label in labels:
             if _xdata(label)["device_id"] == identity:
                 continue

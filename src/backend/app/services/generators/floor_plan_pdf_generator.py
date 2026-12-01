@@ -465,11 +465,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             )
         if is_prelim:
             c.saveState()
-            c.setFont(_pdf_font_name(bold=True), 42)
-            c.setFillGray(0.85)
-            c.translate(page_w / 2.0, page_h / 2.0)
-            c.rotate(35)
-            c.drawCentredString(0.0, 0.0, "PRELIMINARY")
+            c.setFont(_pdf_font_name(bold=True), 11)
+            c.setFillColorRGB(0.55, 0.15, 0.15)
+            c.drawCentredString(page_w / 2.0, page_h - 16.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
         c.setFont(_pdf_font_name(), 6)
@@ -576,11 +574,36 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 c.line(first_x, first_y, second_x, second_y)
             c.restoreState()
 
-        c.setFont(_pdf_font_name(bold=True), ROOM_NAME_FONT_SIZE_PT)
+        name_font = _pdf_font_name(bold=True)
+        area_font = _pdf_font_name()
+        max_text_w = max(rw - 4.0, 12.0)
+        name_size = float(ROOM_NAME_FONT_SIZE_PT)
+        name_lines = [room.name]
+        if c.stringWidth(room.name, name_font, name_size) > max_text_w:
+            words = room.name.split()
+            if len(words) >= 2:
+                mid = max(1, len(words) // 2)
+                name_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
+            while name_size > 5.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
+                name_size -= 0.5
+        area_text = f"{room.area_m2:.1f} m\u00b2"
+        area_size = float(ROOM_AREA_FONT_SIZE_PT)
+        while area_size > 5.0 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
+            area_size -= 0.5
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 5.0, room.name)
-        c.setFont(_pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 6.0, f"{room.area_m2:.1f} m\u00b2")
+        c.setFont(name_font, name_size)
+        cx_room = rx + rw / 2.0
+        cy_room = ry + rh / 2.0
+        if len(name_lines) == 1:
+            c.drawCentredString(cx_room, cy_room + 5.0, name_lines[0])
+            area_y = cy_room - 6.0
+        else:
+            line_gap = name_size + 1.5
+            c.drawCentredString(cx_room, cy_room + line_gap * 0.75, name_lines[0])
+            c.drawCentredString(cx_room, cy_room - line_gap * 0.25, name_lines[1])
+            area_y = cy_room - line_gap * 1.25
+        c.setFont(area_font, area_size)
+        c.drawCentredString(cx_room, area_y, area_text)
         if show_dimensions:
             c.setFont(_pdf_font_name(), 5.5)
             c.drawCentredString(

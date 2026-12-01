@@ -25,6 +25,38 @@ def _remove_warning_ink(document, solar) -> None:
                for row in solar_warning_visibility(document, solar))
 
 
+@pytest.mark.parametrize(("phase_count", "intent"), [(1, "ready"), (3, "installed")])
+async def test_automatic_strings_use_every_panel_and_keep_roof_area_warning(
+    tmp_path: Path, phase_count: int, intent: str
+) -> None:
+    source = await recompute_panel_input(phase_count, solar_intent=intent, panels_per_string=None)
+    solar = source.calc_results["solar"]
+    strings = solar["string_panel_counts"]
+    assert len(strings) == solar["string_count"]
+    assert sum(strings) == solar["panel_count"] == 23
+    assert strings == [8, 8, 7]
+    assert solar["string_voc"]["within_limit"] and solar["mppt"]["within_range"]
+
+    document, topology = await render_actual_sld(source, tmp_path)
+    try:
+        solar_source_controls(document, topology, source)
+        warnings = solar_warning_visibility(document, solar)
+        assert [row["source_path"] for row in warnings] == ["solar.warnings[0]"]
+        assert "Roof area required" in warnings[0]["message"]
+        assert warnings[0]["present_in_page_text"] and warnings[0]["readable_inside_page"]
+    finally:
+        document.close()
+
+
+async def test_explicit_short_final_string_reports_mppt_minimum() -> None:
+    source = await recompute_panel_input(3, solar_intent="installed", panels_per_string=11)
+    solar = source.calc_results["solar"]
+    assert solar["string_panel_counts"] == [11, 11, 1]
+    assert solar["string_voc"]["within_limit"]
+    assert not solar["mppt"]["within_range"]
+    assert "below MPPT min" in solar["mppt"]["warning"]
+
+
 @pytest.mark.parametrize("intent", ["none", "ready", "installed"])
 @pytest.mark.parametrize("audit", ["source_intent_quantities", "warning_disclosure"])
 async def test_actual_solar_sld_source_and_limitations(tmp_path: Path, intent: str, audit: str):

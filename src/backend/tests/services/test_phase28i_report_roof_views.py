@@ -54,6 +54,7 @@ def test_actual_download_roof_projection_uses_full_floor_profile_datum(downloade
 def test_a6_pdf_replay_matches_fresh_cad_from_downloaded_source(downloaded_roof_source, tmp_path):
     from app.services.generators.base import GeneratorInput
     from app.services.generators.section_generator import SectionGenerator
+    from tests.helpers.document_semantic_expectations import validate_document_semantics
     from tests.helpers.report_roof_views import verify_section_pdf_cut_ink
 
     case, path, raw, composition, _ = downloaded_roof_source
@@ -65,6 +66,7 @@ def test_a6_pdf_replay_matches_fresh_cad_from_downloaded_source(downloaded_roof_
         "dxf_composition": asdict(composition),
     })
     result = asyncio.run(SectionGenerator().generate(source))
+    validate_document_semantics(result.content, "A6")
     pdf = tmp_path / f"{case}-sections.pdf"
     pdf.write_bytes(result.content)
     # Old CAD can contain the recorded footing defect. Reopen fresh CAD from

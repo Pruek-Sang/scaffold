@@ -269,7 +269,9 @@ def verify_receivers(plane: dict[str, Any], layout: Any, raw: dict[str, Any],
         if len(components) != len(weights[nid]["components"]):
             fail("duplicate joint component: "+nid)
         mapped = {nid+":net-miter-hub"}
-        vertices, prisms, ports, deposit_vertices = [], [], [], []
+        vertices: list[np.ndarray] = []
+        prisms, ports = [], []
+        deposit_vertices: list[np.ndarray] = []
         for face in faces:
             if set(face) != {"member_id", "end", "corners_mm"}:
                 fail("complete physical receiving face required")
@@ -425,13 +427,13 @@ def verify_receivers(plane: dict[str, Any], layout: Any, raw: dict[str, Any],
             fail("physical receiver envelope intersects "+label)
 
     for nid, hub in hulls.items():
-        for mid, body in bodies.items():
-            check_overlap(hub, body, nid+" / "+mid)
-    for a, b in combinations(hulls, 2):
-        check_overlap(hulls[a], hulls[b], a+" / "+b)
+        for mid, member_body in bodies.items():
+            check_overlap(hub, member_body, nid+" / "+mid)
+    for first_id, second_id in combinations(hulls, 2):
+        check_overlap(hulls[first_id], hulls[second_id], first_id+" / "+second_id)
     for nid, stem in stems.items():
-        for mid, body in bodies.items():
-            check_overlap(stem,body,nid+" stem / "+mid)
+        for mid, member_body in bodies.items():
+            check_overlap(stem,member_body,nid+" stem / "+mid)
         for other, hub in hulls.items():
             if other != nid:
                 check_overlap(stem,hub,nid+" stem / "+other)
@@ -439,15 +441,15 @@ def verify_receivers(plane: dict[str, Any], layout: Any, raw: dict[str, Any],
         if set(fit_stems) != set(stems) or len(fit_rows) != len(bearing_rows):
             fail("complete actual lateral link inventory required")
         for nid, stem in fit_stems.items():
-            for mid, body in bodies.items():
-                check_overlap(stem, body, nid+" tolerance stem / "+mid)
+            for mid, member_body in bodies.items():
+                check_overlap(stem, member_body, nid+" tolerance stem / "+mid)
             for other, hub in hulls.items():
                 if other != nid:
                     check_overlap(stem, hub, nid+" tolerance stem / "+other)
             for identity, weld in weld_solids.items():
                 check_overlap(stem, weld, nid+" tolerance stem / "+identity)
-        for a, b in combinations(fit_stems, 2):
-            check_overlap(fit_stems[a], fit_stems[b], a+" / "+b+" tolerance stems")
+        for first_id, second_id in combinations(fit_stems, 2):
+            check_overlap(fit_stems[first_id], fit_stems[second_id], first_id+" / "+second_id+" tolerance stems")
     if weld_tool_sweep_boxes_mm is not None:
         if not check_lateral_fit or set(weld_tool_sweep_boxes_mm) != set(bearing_rows):
             fail("tool sweep requires complete verified bearing and shaft inventory")
@@ -537,8 +539,13 @@ def refit_inset_candidate(snapshot: dict[str, Any], seed: dict[str, Any],
         return member["role"], *(index[tuple(q)] for q in member["axis_mm"])
 
     new_by_key = {key(m, new_index): m for m in new_members}
-    mapped = {m["id"]: new_by_key.get(key(m, old_index)) for m in old_members}
-    if any(m is None for m in mapped.values()) or len({m["id"] for m in mapped.values()}) != len(old_members):
+    mapped: dict[str, dict[str, Any]] = {}
+    for original_member in old_members:
+        mapped_member = new_by_key.get(key(original_member, old_index))
+        if mapped_member is None:
+            fail("inset does not preserve complete member adjacency")
+        mapped[original_member["id"]] = mapped_member
+    if len({m["id"] for m in mapped.values()}) != len(old_members):
         fail("inset does not preserve complete member adjacency")
     old_by_id = {m["id"]: m for m in old_members}
     old_cuts = g["section_fit_by_roof"][rid]["cuts"]
@@ -627,6 +634,7 @@ def refit_inset_candidate(snapshot: dict[str, Any], seed: dict[str, Any],
                 fail("refit moves a locked actual column bearing horizontally")
             seat = head_seats[nid]
             if raised:
+                assert shaft_diameter_mm is not None
                 if seat["schema"] != "scaffold.roof_fitted_assembly_seat/3":
                     fail("original embedded seat required")
                 link = links_by_node[nid]

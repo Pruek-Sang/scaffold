@@ -160,12 +160,12 @@ def parent_wall_resistance(detail, member, origin, normal, weld, actions):
         lines.append((w["id"],x,y,length))
     if not lines or len({w[0] for w in lines})!=len(lines):
         fail("unique effective parent wall runs required")
-    area = math.fsum(a*l for _,_,_,l in lines)
-    c = sum((a*l*(x+y)/2 for _,x,y,l in lines),np.zeros(3))/area
+    area = math.fsum(a*segment_length for _,_,_,segment_length in lines)
+    c = sum((a*segment_length*(x+y)/2 for _,x,y,segment_length in lines),np.zeros(3))/area
     second = np.zeros((3,3))
-    for _,x,y,l in lines:
+    for _,x,y,segment_length in lines:
         m, delta = (x+y)/2-c,y-x
-        second += a*l*(np.outer(m,m)+np.outer(delta,delta)/12.)
+        second += a*segment_length*(np.outer(m,m)+np.outer(delta,delta)/12.)
     inertia = np.trace(second)*np.eye(3)-second
     if (not math.isclose(area,weld["area_mm2"],rel_tol=1e-10)
             or not np.allclose(c,weld["centroid_mm"],rtol=0.,atol=1e-6)

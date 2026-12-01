@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from typing import Any
+from typing import Any, NoReturn
 
 from app.services.calculators.roof_multiport_reanalysis import (
     digest,
@@ -16,7 +16,7 @@ from app.services.calculators.roof_multiport_reanalysis import (
 )
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     raise ValueError("ROOF_BODY_STRESS_SCREEN: "+message)
 
 

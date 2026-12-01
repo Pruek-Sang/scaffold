@@ -63,6 +63,7 @@ fonttools==4.67.0  # Explicit canonical CAD font parsing/measurement dependency
 pypdf>=5.0.0
 PyMuPDF>=1.24.0,<2.0.0
 numpy>=2.0.0,<3.0.0
+scipy==1.17.1  # Sparse FEM solves and solved roof geometry
 PyNiteFEA==3.2.1  # Qualified elastic frame demands; not section/connection design approval
 ortools==9.12.4544  # Bounded source-room packing; protobuf5 compatible with Google AI SDK
 

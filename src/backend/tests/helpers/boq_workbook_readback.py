@@ -28,7 +28,12 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
     assert [sheet.cell(header, column).value for column in range(1, 12)] == [
         "No.", "Item Description", "Discipline", "Section", "Quantity", "Unit",
         "Unit Price (THB)", "Amount (THB)", "Price Status", "Price Source", "Quantity Trace"]
-    expected = [item for item in items if item["discipline"] in DISCIPLINES[code]]
+    eligible = [item for item in items if item["discipline"] in DISCIPLINES[code]]
+    sections = list(dict.fromkeys(item["section"] for item in eligible))
+    expected = [item for section in sections for item in eligible if item["section"] == section]
+    section_headings = [row[0].value for row in sheet.iter_rows(min_row=header + 1)
+                        if isinstance(row[0].value, str) and row[0].value.startswith("--- ")]
+    assert section_headings == [f"--- {section} ---" for section in sections], "BOQ_SECTION_INVENTORY"
     rows = [row[0].row for row in sheet.iter_rows(min_row=header+1)
             if type(row[0].value) is int]
     assert expected and len(rows) == len(expected), "BOQ_ROW_INVENTORY"

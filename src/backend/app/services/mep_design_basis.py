@@ -15,6 +15,8 @@ from app.services.calculators.sanitary_placement import PLACEMENT_POLICY
 
 MEP_DESIGN_BASIS_SCHEMA = "scaffold.mep_design_basis/1"
 MEP_HASH_PROFILE = "json-string-keys-sorted/1"
+DEFAULT_EARTH_ROD_LENGTH_M = 2.4
+DEFAULT_EARTH_ROD_DIAMETER_M = 0.016
 # This is an explicit preliminary reference condition, not a site-installation
 # verification. A Brief or StandardProfile may override it for the actual route.
 DEFAULT_AMPACITY_DERATING_FACTOR = 1.0
@@ -107,7 +109,9 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "panel_mounting": "WALL MOUNTED",
         "grounding_system": "TN-C-S",
         "earth_bar": "50x6 mm copper earth bar at MDB",
-        "earth_electrode": "Copper-clad rod 16 mm x 2.4 m",
+        "earth_electrode": (
+            f"Copper-clad rod {DEFAULT_EARTH_ROD_DIAMETER_M * 1000:g} mm x {DEFAULT_EARTH_ROD_LENGTH_M:g} m"
+        ),
         "earth_resistance_ohm": 5.0,
     },
     "sanitary": {

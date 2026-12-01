@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 
@@ -25,7 +25,7 @@ from app.services.calculators.roof_receiver_geometry import (
 )
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     raise ValueError("ROOF_SHELL_MATRIX_PRODUCER: "+message)
 
 

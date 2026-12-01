@@ -1339,10 +1339,10 @@ def draw_sanitary_riser_view(
             penetration.set_xdata(APPID_SCAFFOLD, xdata)
         route_label = msp.add_text(
             f"{route.route_type.upper()} RISER DN{route.diameter_mm:g} F{start_floor}-F{end_floor}",
-            dxfattribs={"layer": "S-TEXT", "height": 120.0},
+            dxfattribs={"layer": "S-TEXT", "height": 95.0},
         )
         route_label.set_placement(
-            Vec2(x + 170.0, start_y + 260.0),
+            Vec2(x + 210.0, start_y + 220.0),
             align=TextEntityAlignment.LEFT,
         )
         route_label.dxf.rotation = 90.0
@@ -1355,18 +1355,22 @@ def draw_sanitary_riser_view(
         "source_status=preliminary",
         audit_tag,
     )
+    note_text = "SANITARY RISER DIAGRAM - PRELIMINARY; VERIFY PENETRATIONS AND COORDINATION"
+    note_height = 100.0
+    note_x = first_x - 1100.0
     note = msp.add_text(
-        "SANITARY RISER DIAGRAM - PRELIMINARY; VERIFY PENETRATIONS AND COORDINATION",
-        dxfattribs={"layer": "S-TEXT", "height": 150.0},
+        note_text,
+        dxfattribs={"layer": "S-TEXT", "height": note_height},
     )
     note.set_placement(
-        Vec2(first_x - 300.0, baseline_y - 450.0),
+        Vec2(note_x, baseline_y - 450.0),
         align=TextEntityAlignment.LEFT,
     )
     note.set_xdata(APPID_SCAFFOLD, note_xdata)
     entity_count += 1
 
     top_y = baseline_y + (floor_numbers[-1] - floor_numbers[0]) * floor_step_mm
+    note_right_x = note_x + len(note_text) * note_height * 0.85 + 400.0
     return ArchitecturalSheetView(
         layout_name=layout_name,
         drawing_title="SANITARY RISER DIAGRAM",
@@ -1374,7 +1378,7 @@ def draw_sanitary_riser_view(
         bounds=(
             first_x - 1600.0,
             baseline_y - 750.0,
-            grid_end_x + 1700.0,
+            max(grid_end_x + 1700.0, note_right_x),
             top_y + 500.0,
         ),
         entity_count=entity_count,
@@ -1412,7 +1416,7 @@ def _draw_solved_roof_plane(
     boundary_points = [paper_model_point(point) for point in source_boundary]
     boundary = msp.add_lwpolyline(boundary_points, close=True, dxfattribs={"layer": "A-ROOF"})
     assessment_tags = []
-    if roof_structure_preliminary_complete(frame_report):
+    if frame_report is not None and roof_structure_preliminary_complete(frame_report):
         assessment_tags.append(f"assessed_frame_sha256={frame_report['source_sha256']}")
     boundary.set_xdata(APPID_SCAFFOLD, tags("ROOF_PLANE", *assessment_tags))
     count += 1

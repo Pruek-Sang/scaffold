@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import replace
 from pathlib import Path
 
 import pymupdf
@@ -213,7 +215,8 @@ async def test_actual_sld_source_printed_values_and_geometry(actual_sld, tmp_pat
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phase_count", [3])
 @pytest.mark.parametrize("corruption,reason", [("missing_diagram", "R16-SLD_DIAGRAM_INVENTORY"),
-    ("duplicate_diagram", "R16-SLD_DIAGRAM_INVENTORY"), ("wrong_detail_number", "R16-SLD_DETAIL_VALUE")])
+    ("duplicate_diagram", "R16-SLD_DIAGRAM_INVENTORY"), ("wrong_detail_number", "R16-SLD_DETAIL_VALUE"),
+    ("wrong_protection", "R16-SLD_DETAIL_VALUE")])
 async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corruption: str, reason: str):
     source, original, topology = actual_sld
     verify_sld_values(original, topology, source.calc_results["electrical"])
@@ -228,18 +231,57 @@ async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corrupti
             else:
                 page.insert_text((40, 100), target["text"], fontsize=8)
         else:
-            page = next(page for page in altered if "SLD Circuit Detail Schedule" in page.get_text())
-            row = next(row for row in detail_rows(page, {c.circuit_id for c in topology.circuits})
-                       if row["circuit_id"] == topology.circuits[0].circuit_id)
-            cell = pymupdf.Rect(row["cells"][5])
+            circuit_id = (
+                next(c.circuit_id for c in topology.circuits if c.requires_rcd and c.rcd_type.startswith("RCBO"))
+                if corruption == "wrong_protection" else topology.circuits[0].circuit_id
+            )
+            page, row = next(
+                (page, row) for page in altered if "SLD Circuit Detail Schedule" in page.get_text()
+                for row in detail_rows(page, {circuit_id})
+            )
+            cell = pymupdf.Rect(row["cells"][8 if corruption == "wrong_protection" else 5])
             value = next(span for span in spans(page) if cell.contains(pymupdf.Point(span["origin"])))
             page.add_redact_annot(pymupdf.Rect(value["bbox"]))
             page.apply_redactions()
-            page.insert_text(tuple(value["origin"]), "999999", fontsize=4.8)
+            page.insert_text(tuple(value["origin"]), "MCB 10A" if corruption == "wrong_protection" else "999999", fontsize=4.8)
         with pytest.raises(AssertionError, match=reason):
             verify_sld_values(altered, topology, source.calc_results["electrical"])
     finally:
         altered.close()
+
+
+@pytest.mark.parametrize("phase_count", [1, 3])
+async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(phase_count, tmp_path):
+    project_code = "L2ALL-1795947681-" + "W" * 33
+    assert len(project_code) == 50
+    source = await recompute_panel_input(phase_count)
+    document, topology = await render_actual_sld(replace(source, project_code=project_code), tmp_path)
+    rows_per_schedule = []
+    try:
+        for sheet_number, page in enumerate(document, 1):
+            mm = 1 / MM_PER_POINT
+            x = 16 * mm
+            table_width = page.rect.width - 2 * x
+            cell_top = page.rect.height - (16 + 28 * 0.52) * mm
+            cell_bottom = page.rect.height - 16 * mm
+            project_cell = pymupdf.Rect(x, cell_top, x + table_width * 0.18, cell_bottom)
+            sheet_cell = pymupdf.Rect(x + table_width * 0.88, cell_top, page.rect.width - x, cell_bottom)
+            values = [span for span in spans(page) if project_cell.contains(pymupdf.Point(span["origin"]))]
+            assert "".join(span["text"] for span in values) == project_code, sheet_number
+            assert all(project_cell.contains(pymupdf.Rect(span["bbox"])) for span in values), sheet_number
+            sheets = [span["text"] for span in spans(page) if sheet_cell.contains(pymupdf.Point(span["origin"]))]
+            assert sheets == [f"E-SLD-{sheet_number}"]
+            text = page.get_text()
+            if "SLD Circuit Detail Schedule" in text:
+                match = re.search(r"(\d+) on sheet \((\d+) total\)", text)
+                assert match, sheet_number
+                rows, total = map(int, match.groups())
+                assert total == len(topology.circuits)
+                rows_per_schedule.append(rows)
+        assert len(rows_per_schedule) >= 2
+        assert sum(rows_per_schedule) == len(topology.circuits)
+    finally:
+        document.close()
 
 
 @pytest.mark.parametrize("phase_count", [1, 3])

@@ -3930,7 +3930,8 @@ class DXFGenerator(BaseGenerator):
         summaries: list[dict[str, Any]] = []
         views: list[ArchitecturalSheetView] = []
         roof_plot = None
-        cursor_x = start_offset_x
+        cursor_x = start_offset_x + 75_000.0
+        aux_view_gap_mm = 80_000.0
         ceiling_height_m = (
             _spec_number(input_data.spec_json, "architecture", "ceiling_height_m")
             or _spec_number(input_data.spec_json, "program", "ceiling_height_m")
@@ -3946,7 +3947,7 @@ class DXFGenerator(BaseGenerator):
                 audit_tag=audit_tag,
             )
             views.append(electrical_view)
-            cursor_x = electrical_view.bounds[2] + 5000.0
+            cursor_x = electrical_view.bounds[2] + aux_view_gap_mm
 
         for floor in floors:
             view = draw_reflected_ceiling_view(
@@ -3961,7 +3962,7 @@ class DXFGenerator(BaseGenerator):
             )
             if view is not None:
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         if include_sanitary:
             sanitary_view = draw_sanitary_riser_view(
@@ -3973,7 +3974,7 @@ class DXFGenerator(BaseGenerator):
             )
             if sanitary_view is not None:
                 views.append(sanitary_view)
-                cursor_x = sanitary_view.bounds[2] + 5000.0
+                cursor_x = sanitary_view.bounds[2] + aux_view_gap_mm
 
         if include_roof:
             from app.services.calculators.roof_fitted_joints import frame_context
@@ -4005,7 +4006,7 @@ class DXFGenerator(BaseGenerator):
                     )
                     view = replace(view, bounds=fitted_bounds)
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         if include_site and floors:
             ground_floor = min(floors, key=lambda floor: floor.floor_number)
@@ -4020,7 +4021,7 @@ class DXFGenerator(BaseGenerator):
             )
             if view is not None:
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         whole_building_floors = building_floors or floors
         from app.services.calculators.roof_fitted_joints import assessed_roofs
@@ -4041,7 +4042,7 @@ class DXFGenerator(BaseGenerator):
             )
             views.extend(section_views)
             if section_views:
-                cursor_x = section_views[-1].bounds[2] + 5000.0
+                cursor_x = section_views[-1].bounds[2] + aux_view_gap_mm
 
         if include_elevations and composition:
             elevation_views = draw_elevation_views(

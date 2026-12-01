@@ -2,13 +2,15 @@
 
 Generates the required U1-U6 structural load combinations as a current
 document.  This is intentionally data-backed by the calculation payload where
-available, with conservative default labels when live calc values are absent.
+available, with pending roof and wind inputs disclosed for incomplete Runs.
 """
 
 from __future__ import annotations
 
 import io
+import math
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -65,6 +67,26 @@ class LoadCombinationGenerator(BaseGenerator):
         civil = input_data.calc_results.get("civil", {})
         if not isinstance(civil, dict):
             civil = {}
+        arch = input_data.calc_results.get("architecture", {})
+        roof_inputs = input_data.spec_json.get("residential_roof_design_inputs")
+        if roof_inputs is None and isinstance(arch, dict):
+            roof_inputs = arch.get("residential_roof_design_inputs")
+        if isinstance(roof_inputs, dict):
+            gravity = roof_inputs.get("gravity_defaults_kn_m2") or {}
+            wind = roof_inputs.get("wind_reference") or {}
+            roof_live_val = gravity.get("ordinary_roof_live")
+            wind_val = wind.get("value_kn_m2")
+            roof_basis_id = str(roof_inputs.get("profile_id") or "Frozen Run input")
+            wind_status = str(wind.get("status") or "PENDING")
+            live_source = f"Roof gravity input ({roof_basis_id})"
+            wind_source = f"{roof_basis_id} / {wind_status}"
+        else:
+            roof_live_val = civil.get("roof_live_load_kn_m2")
+            wind_val = civil.get("wind_load_kn_m2")
+            roof_basis_id = None
+            wind_status = "LEGACY_INPUT" if wind_val is not None else "PENDING"
+            live_source = "Legacy civil input" if roof_live_val is not None else "Roof live load pending"
+            wind_source = "Legacy wind input" if wind_val is not None else "Wind input pending"
 
         story.append(Paragraph("SCAFFOLD - C3 Load Combinations", styles["title"]))
         story.append(Paragraph(f"Project: {header['project_name']} ({header['project_code']})", styles["sub"]))
@@ -75,12 +97,20 @@ class LoadCombinationGenerator(BaseGenerator):
             ["Load Type", "Symbol", "Value", "Unit", "Source"],
             ["Dead Load", "D", self._fmt(civil.get("slab_dead_load_kn_m2"), 3.5), "kN/m2", "C1 structural calc"],
             ["Live Load", "L", self._fmt(civil.get("live_load_kn_m2"), 2.0), "kN/m2", "Residential occupancy"],
-            ["Roof Live/Rain", "Lr/R", self._fmt(civil.get("roof_live_load_kn_m2"), 0.75), "kN/m2", "Roof design basis"],
-            ["Wind Load", "W", self._fmt(civil.get("wind_load_kn_m2"), 0.8), "kN/m2", "ASCE 7-16 / TIS wind basis"],
+            ["Ordinary Roof Live", "Lr", self._fmt(roof_live_val), "kN/m2",
+             Paragraph(escape(live_source), styles["source"])],
+            ["Reference wind pressure", "W", self._fmt(wind_val), "kN/m2",
+             Paragraph(escape(wind_source), styles["source"])],
             ["Seismic Load", "E", self._fmt(civil.get("seismic_load_kn_m2"), 0.6), "kN/m2", "TIS 1301-2562 / ASCE 7-16"],
         ]
         story.append(Paragraph("1. Design Load Basis", styles["h1"]))
-        story.append(self._table(load_rows, [34 * mm, 18 * mm, 25 * mm, 24 * mm, 62 * mm]))
+        story.append(self._table(load_rows, [41 * mm, 14 * mm, 22 * mm, 24 * mm, 62 * mm]))
+        if isinstance(roof_inputs, dict):
+            story.append(Paragraph(
+                "Reference pressure is an input for main-structure wind review. "
+                "Roof surface actions use their own calculation basis.",
+                styles["source"],
+            ))
         story.append(Spacer(1, 6 * mm))
 
         combo_rows = [
@@ -119,16 +149,32 @@ class LoadCombinationGenerator(BaseGenerator):
             metadata={
                 "audit_tag": header["audit_tag"],
                 "combination_count": 6,
+                "roof_design_load_basis": {
+                    "profile_id": roof_basis_id,
+                    "ordinary_roof_live_kn_m2": self._number(roof_live_val),
+                    "reference_wind_pressure_kn_m2": self._number(wind_val),
+                    "wind_reference_status": wind_status,
+                },
                 "standards": ["ASCE 7-16", "TIS 1301-2562", "ACI 318-19"],
             },
         )
 
     @staticmethod
-    def _fmt(value: Any, default: float) -> str:
+    def _number(value: Any) -> float | None:
+        if isinstance(value, bool):
+            return None
         try:
-            return f"{float(value):.2f}"
-        except (TypeError, ValueError):
-            return f"{default:.2f}"
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return number if math.isfinite(number) and number >= 0 else None
+
+    @classmethod
+    def _fmt(cls, value: Any, default: float | None = None) -> str:
+        number = cls._number(value)
+        if number is None:
+            number = default
+        return f"{number:.2f}" if number is not None else "Pending"
 
     def _styles(self) -> dict[str, ParagraphStyle]:
         return {
@@ -156,6 +202,10 @@ class LoadCombinationGenerator(BaseGenerator):
                 spaceBefore=4 * mm,
                 spaceAfter=2 * mm,
             ),
+            "source": ParagraphStyle(
+                "LoadSource", fontName=get_pdf_font_name(), fontSize=8,
+                textColor=TEXT_MUTED, leading=10, spaceBefore=2 * mm,
+            ),
             "small": ParagraphStyle(
                 "Small",
                 fontName=get_pdf_font_name(),
@@ -165,7 +215,7 @@ class LoadCombinationGenerator(BaseGenerator):
             ),
         }
 
-    def _table(self, rows: list[list[str]], widths: list[float]) -> Table:
+    def _table(self, rows: list[list[Any]], widths: list[float]) -> Table:
         table = Table(rows, colWidths=widths)
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import io
 import json
+import math
+import re
 import zipfile
 from typing import Any
 
@@ -206,7 +208,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "pdf",
         "expected_paper_size": "A3",
         "expected_orientation": "landscape",
-        "required_texts": ["roof", "slope", "ridge", "eave", "metal"],
+        "required_texts": ["roof", "slope", "eave"],
         "required_units": ["m", "%"],
     },
     "C4": {
@@ -279,6 +281,20 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
         for text in expectations.get("required_texts", []):
             assert text.lower() in full_text_lower, (
                 f"{doc_code} PDF missing required text term '{text}'"
+            )
+
+        if doc_code == "A7" and "PLAN AREA" in full_text:
+            slopes = re.findall(r"\bSLOPE\s+(\d+(?:\.\d+)?)\s+DEG\s*\((\d+(?:\.\d+)?)%\)", full_text)
+            assert slopes, "A7 canonical roof lacks a numeric slope and gradient"
+            for angle, percent in slopes:
+                assert math.isclose(float(percent), 100 * math.tan(math.radians(float(angle))), abs_tol=0.051)
+            assert re.search(r"\b(?:RIDGE|HIGH) EL\s+[+-]?\d+\.\d+\s*m\b", full_text), (
+                "A7 canonical roof lacks its crest or high-level elevation"
+            )
+            assert re.search(r"\bMATERIAL\s+[A-Z]", full_text), "A7 canonical roof lacks identified material"
+        elif doc_code == "A7":
+            assert re.search(r"\bSlope\s+\d+\s*°\s*\(\d+%\)", full_text, re.IGNORECASE), (
+                "A7 roof lacks a numeric slope and gradient"
             )
 
         # Check required units

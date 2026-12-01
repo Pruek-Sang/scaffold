@@ -8,12 +8,14 @@ Issued documents and legacy calculations always use their normal replay.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Hashable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from typing import Any
 from uuid import UUID
 
-_CACHE = ContextVar("roof_unrated_replay_scope", default=None)
+_CACHE: ContextVar[dict[Hashable, dict[str, Any]] | None] = ContextVar("roof_unrated_replay_scope", default=None)
 REPORT = "frame_analysis_report"
 MAX_ROOFS = 4
 
@@ -101,7 +103,11 @@ def _key(plane, composition):
         return None
 
 
-def replay_current(plane, composition, solve):
+def replay_current(
+    plane: dict[str, Any],
+    composition: dict[str, Any],
+    solve: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None],
+) -> dict[str, Any] | None:
     cache = _CACHE.get()
     if cache is None:
         return solve(plane, composition)

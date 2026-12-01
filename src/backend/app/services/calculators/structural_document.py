@@ -203,6 +203,95 @@ def verify_structural_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     return errors
 
 
+def concrete_component_takeoff(
+    civil: dict[str, Any], *, lineage: dict[str, str]
+) -> dict[str, Any] | None:
+    """Measure unpriced concrete components from the structural Run snapshot."""
+    manifest = civil.get("calculation_evidence_manifest")
+    if not isinstance(manifest, dict):
+        return None
+    entries = manifest.get("entries")
+    if not isinstance(entries, list):
+        raise StructuralCalculationEvidenceError("Invalid structural takeoff evidence entries.")
+    entry = next(
+        (row for row in entries if isinstance(row, dict) and row.get("formula_id") in {
+            FLOOR_STRUCTURAL_FORMULA_ID, FOUNDATION_STRUCTURAL_FORMULA_ID
+        }),
+        None,
+    )
+    if entry is None:
+        return None
+
+    errors = verify_structural_evidence_manifest(manifest)
+    if errors:
+        raise StructuralCalculationEvidenceError(
+            "Structural takeoff evidence failed verification: " + ", ".join(errors)
+        )
+    geometry = _required_mapping(entry["inputs"].get("architecture_geometry"), "architecture_geometry")
+    for key in ("project_id", "spec_id", "design_run_id"):
+        if str(geometry.get(key) or "") != lineage[key]:
+            raise StructuralCalculationEvidenceError(f"Concrete takeoff {key} differs from the export Run.")
+    ancillary = _required_mapping(geometry.get("ancillary_geometry"), "ancillary_geometry")
+
+    rows = []
+    missing = []
+    inventories = (
+        ("footings", "Isolated footing", "footing_type", "isolated",
+         ("width_m", "length_m", "depth_m")),
+        ("columns", "Rectangular column", "section_type", "rectangular",
+         ("section_width_m", "section_depth_m", "height_m")),
+        ("grade_beams", "Grade beam", None, None, ("width_m", "depth_m")),
+    )
+    for table, label, shape_field, shape, dimensions in inventories:
+        sources = ancillary.get(table) or []
+        if not isinstance(sources, list) or any(not isinstance(row, dict) for row in sources):
+            raise StructuralCalculationEvidenceError(f"Concrete takeoff {table} inventory is invalid.")
+        if not sources:
+            missing.append(f"{label}: source inventory unavailable")
+            continue
+        identities = [str(row.get("id") or "") for row in sources]
+        if not all(identities) or len(set(identities)) != len(identities):
+            raise StructuralCalculationEvidenceError(f"Concrete takeoff {table} identities are missing or duplicated.")
+
+        for index, source in enumerate(sorted(sources, key=lambda row: str(row["id"])), start=1):
+            description = f"{label} {index:02d}"
+            material = str(source.get("material") or "").casefold()
+            if material and material not in {"reinforced_concrete", "concrete"}:
+                continue
+            if not material or (shape_field is not None and source.get(shape_field) != shape):
+                missing.append(f"{description}: concrete material or supported section not established")
+                continue
+            try:
+                measurements = {
+                    key: _positive_float(source.get(key), f"{description}.{key}")
+                    for key in dimensions
+                }
+                if table == "grade_beams":
+                    coords = [source.get(f"{end}_{axis}_m") for end in ("start", "end") for axis in ("x", "y")]
+                    if any(type(value) not in (int, float) or not math.isfinite(value) for value in coords):
+                        raise StructuralCalculationEvidenceError(f"{description} requires both source end points.")
+                    measurements["length_m"] = _positive_float(
+                        math.dist(coords[:2], coords[2:]), f"{description}.length_m"
+                    )
+            except StructuralCalculationEvidenceError:
+                missing.append(f"{description}: dimensions or endpoints incomplete")
+                continue
+            rows.append({
+                "description": description,
+                "quantity_m3": round(math.prod(measurements.values()), 6),
+                "dimensions_m": measurements,
+                "source_table": f"bim.{table}",
+                "source_id": str(source["id"]),
+                "source_status": str(source.get("status") or "preliminary"),
+            })
+    return {
+        "scope": "preliminary_gross_geometry_unpriced",
+        "source_manifest_hash": manifest["manifest_hash"],
+        "rows": rows,
+        "missing_sources": missing,
+    }
+
+
 def _foundation_precision_errors(actual: dict[str, Any], expected: dict[str, Any]) -> list[str]:
     errors = []
     for path, tolerance in (("foundation_concrete_volume_m3", 0.0000005),

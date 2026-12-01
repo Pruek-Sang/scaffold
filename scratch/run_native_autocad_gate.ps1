@@ -284,8 +284,40 @@ function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
                 $sheet.viewport_policy.oversize_fallback -eq 'full_floor_rcp_detail' -and
                 $sheet.viewport_policy.preferred_scale -eq 50 -and
                 @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 50
-            if (-not ($rcp -or ($format -eq 'A2' -and ($power -or $wet)))) {
-                throw "Unapproved $format native sheet contract"
+            $hasCropFields = @('viewport_crop_mode', 'viewport_crop_source_id', 'viewport_crop_bounds_mm' |
+                Where-Object { $names -notcontains $_ }).Count -eq 0
+            $hasTwists = ($policyNames -contains 'allowed_twists_deg') -and
+                @($sheet.viewport_policy.allowed_twists_deg).Count -eq 1 -and
+                $sheet.viewport_policy.allowed_twists_deg[0] -eq 0
+            $zone = $hasScalePolicy -and $hasCropFields -and $hasTwists -and
+                $sheet.model_kind -eq 'power_plan' -and
+                ($names -contains 'power_annotation_mode') -and
+                $sheet.power_annotation_mode -in @('full', 'full_detail') -and
+                ($names -contains 'floor_number') -and
+                ($sheet.floor_number -is [int] -or $sheet.floor_number -is [long]) -and
+                $sheet.floor_number -gt 0 -and
+                $sheet.viewport_crop_mode -eq 'source_plan_zone' -and
+                $sheet.viewport_crop_source_id -cmatch "^F$($sheet.floor_number)-POWER-Z0*[1-9][0-9]*$" -and
+                ($names -contains 'viewport_scale') -and $sheet.viewport_scale -eq '1:50' -and $printedScalesValid -and
+                ($policyNames -contains 'oversize_fallback') -and $sheet.viewport_policy.oversize_fallback -eq 'power_zone_stair_context' -and
+                $sheet.viewport_policy.preferred_scale -eq 50 -and
+                @($sheet.viewport_policy.allowed_scales).Count -eq 1 -and $sheet.viewport_policy.allowed_scales[0] -eq 50
+            if ($zone) {
+                $crop = @($sheet.viewport_crop_bounds_mm)
+                $zone = $crop.Count -eq 4 -and @($crop | Where-Object {
+                    ($_ -isnot [int] -and $_ -isnot [long] -and $_ -isnot [double] -and $_ -isnot [decimal]) -or
+                    [double]::IsNaN([double]$_) -or [double]::IsInfinity([double]$_)
+                }).Count -eq 0 -and $crop[0] -lt $crop[2] -and $crop[1] -lt $crop[3]
+            }
+            $schematicScaleNames = @(@('scale', 'display_scale', 'requested_scale') | Where-Object { $names -contains $_ })
+            $sld = $hasScalePolicy -and $hasCropFields -and $hasTwists -and
+                $sheet.model_kind -eq 'electrical_single_line_diagram' -and
+                $schematicScaleNames.Count -gt 0 -and @($schematicScaleNames | Where-Object { $sheet.$_ -ne 'NTS' }).Count -eq 0 -and
+                $null -eq $sheet.viewport_crop_mode -and $null -eq $sheet.viewport_crop_source_id -and $null -eq $sheet.viewport_crop_bounds_mm -and
+                ($policyNames -contains 'oversize_fallback') -and $sheet.viewport_policy.oversize_fallback -eq 'fail_closed' -and
+                $null -eq $sheet.viewport_policy.preferred_scale -and @($sheet.viewport_policy.allowed_scales).Count -eq 0
+            if (-not ($rcp -or $zone -or ($format -eq 'A2' -and ($power -or $wet -or $sld)))) {
+                throw "Unapproved $format native sheet contract: $($sheet.sheet_id)"
             }
             $media = switch ($format) {
                 'A2' { 'ISO_full_bleed_A2_(594.00_x_420.00_MM)' }

@@ -11,6 +11,8 @@ Formulas from วสท. 2001-56 §4.5 and มอก. 11.
 from __future__ import annotations
 
 import logging
+import re
+from typing import Any
 
 from app.services.calculators.constants import MCB_RATINGS, RCD_SENSITIVITIES
 
@@ -27,6 +29,7 @@ RCD_REQUIRED_ROOMS: set[str] = {
 }
 RCD_RECOMMENDED_ROOMS: set[str] = {"garage", "workshop"}
 RCD_OPTIONAL_ROOMS: set[str] = {"bedroom", "living_room", "corridor"}
+RESIDENTIAL_RCD_LIMIT_MA = 30
 
 
 def check_rcd_requirement(
@@ -71,7 +74,7 @@ def check_rcd_requirement(
     if room_lower in RCD_REQUIRED_ROOMS:
         return {
             "required": True,
-            "sensitivity_ma": 30,
+            "sensitivity_ma": RESIDENTIAL_RCD_LIMIT_MA,
             "room_type": room_type,
             "circuit_type": circuit_type,
             "reason": (
@@ -272,4 +275,52 @@ def check_rcd_compliance(circuits: list[dict]) -> dict:
         "compliant": compliant,
         "violations": violations,
         "summary": summary,
+    }
+
+
+def check_calculated_circuit_rcd(circuits: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read one preliminary RCD assessment per calculated circuit."""
+    circuit_ids = [row["circuit_id"] for row in circuits]
+    if len(circuit_ids) != len(set(circuit_ids)):
+        raise ValueError("RCD design assessment requires unique circuit IDs.")
+    checks = []
+    violations = []
+    warnings = []
+    if not circuits:
+        warnings.append("RCD protection needs calculated circuit evidence.")
+    for circuit in circuits:
+        circuit_id = circuit["circuit_id"]
+        required = bool(circuit["requires_rcd"])
+        label = str(circuit.get("rcd_type") or "").strip()
+        sensitivities = re.findall(r"(?<![\w.,])(\d+)\s*mA\b", label, flags=re.IGNORECASE)
+        protection_type = re.match(r"^(?:RCBO|RCCB|RCD)\b", label, flags=re.IGNORECASE)
+        sensitivity = int(sensitivities[0]) if protection_type and len(sensitivities) == 1 else None
+        status = "NOT_REQUIRED"
+        if required:
+            valid = (
+                sensitivity is not None
+                and sensitivity in RCD_SENSITIVITIES
+                and sensitivity <= RESIDENTIAL_RCD_LIMIT_MA
+            )
+            status = "PASS" if valid else "FAIL"
+        checks.append({
+            "circuit_id": circuit_id, "requires_rcd": required, "rcd_type": label,
+            "sensitivity_ma": sensitivity, "status": status,
+        })
+        if status == "FAIL":
+            reason = (
+                f"Planned protection {label or 'unspecified'} requires a verified "
+                f"RCD/RCBO rating at or below {RESIDENTIAL_RCD_LIMIT_MA} mA."
+            )
+            violations.append({"circuit": circuit_id, "reason": reason, "fix": "Verify the circuit protection selection"})
+            warnings.append(f"RCD violation ({circuit_id}): {reason}")
+    return {
+        "compliance": {
+            "compliant": not violations if circuits else None,
+            "violations": violations,
+            "summary": "NEEDS_EVIDENCE" if not circuits else "Non-compliant" if violations else "Compliant",
+        },
+        "circuits_checked": len(checks),
+        "circuit_checks": checks,
+        "warnings": warnings,
     }

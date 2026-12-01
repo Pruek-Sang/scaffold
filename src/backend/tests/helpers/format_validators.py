@@ -35,7 +35,8 @@ STANDARD_LAYERS = frozenset(
 )
 _FLOOR_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-F(?P<floor>[1-9][0-9]*)"
-    r"(?:-(?:RCP|PWR|ZONE(?:0*[1-9][0-9]*)?|DTL(?:0*[1-9][0-9]*)?))?$"
+    r"(?:-(?:RCP(?:FULLDETAIL|DETAIL(?:0[1-9]|[1-9][0-9]+))?"
+    r"|PWR(?:ZONE(?:0[1-9]|[1-9][0-9]+))?|ZONE(?:0*[1-9][0-9]*)?|DTL(?:0*[1-9][0-9]*)?))?$"
 )
 _VIEW_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-(?:SITE|ROOF)$"
@@ -134,6 +135,19 @@ def validate_xlsx_format(content: bytes) -> None:
         "Excel metadata sheet does not contain expected lineage keys"
     )
 
+    presentation_sheets: set[str] = set()
+    if "LOAD-SCHEDULE" in wb.sheetnames and any(
+        row[0] == "panel_presentation" for row in meta_sheet.iter_rows(max_col=2, values_only=True)
+    ):
+        from app.services.generators.panel_workbook_registry import read_panel_registry
+        from tests.helpers.document_semantic_expectations import validate_panel_presentation_structure
+
+        # The registered sheets are source-driven print views. Validate their
+        # circuit inventory and paper contracts directly. Numeric formulas on
+        # supporting sheets remain subject to the format and electrical oracles.
+        validate_panel_presentation_structure(wb)
+        presentation_sheets = {page["sheet_name"] for page in read_panel_registry(wb)["pages"]}
+
     # 2. Formatting & Styles in Visible Sheets
     visible_sheets = [s for s in wb.worksheets if s.sheet_state not in ("hidden", "veryHidden")]
     assert len(visible_sheets) >= 1, "Excel workbook has no visible data sheets"
@@ -172,7 +186,8 @@ def validate_xlsx_format(content: bytes) -> None:
                     )
         
         # Verify that summary sheets (like BOQ or Load Schedule) actually contain calculations
-        if "boq" in sheet.title.lower() or "schedule" in sheet.title.lower():
+        title = sheet.title.lower()
+        if ("boq" in title or "schedule" in title) and sheet.title not in presentation_sheets:
             assert has_formula, f"Calculated sheet '{sheet.title}' does not contain any formulas"
 
 
