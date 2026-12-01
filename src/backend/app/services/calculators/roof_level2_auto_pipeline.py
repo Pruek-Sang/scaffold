@@ -190,6 +190,9 @@ def build_level2_preliminary_roof_profile(
     lower_plate_review = deepcopy(preset["lower_plate_review"])
     lower_plate_review["frame_source_sha256"] = base_frame_sha
     lower_plate_review["physical_actions_sha256"] = preset["physical_actions_sha256"]
+    if "physical_load_binding" in preset:
+        body_receipt["physical_load_binding"] = deepcopy(preset["physical_load_binding"])
+        lower_plate_review["physical_load_binding"] = deepcopy(preset["physical_load_binding"])
 
     g["level2_assembly_evidence_by_roof"] = {
         rid: {

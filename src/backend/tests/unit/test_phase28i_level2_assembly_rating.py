@@ -157,6 +157,71 @@ def test_level3_engineer_review_checklist_preserves_mandatory_site_obligations()
     assert set(LEVEL3_ENGINEER_REVIEW_CHECKLIST) == expected
 
 
+def test_receipt_load_binding_checks_worker_inputs_separately_from_report_diagnostics() -> None:
+    from app.services.calculators.roof_level2_assembly_evidence import (
+        RECEIPT_LOAD_BINDING_SCHEMA,
+        _matches_receipt_response,
+        receipt_load_inputs_digest,
+        response_actions_digest,
+    )
+    from app.services.calculators.roof_multiport_reanalysis import digest, physical_source_digest
+
+    raw = {"multiport_joint_stiffness": {"version": 1}, "load_combinations": {"G": {"SELF_WEIGHT": 1.0}}}
+    previous = {
+        "schema": "scaffold.roof_physical_multiport_replay/1",
+        "source_sha256": digest(raw["multiport_joint_stiffness"]),
+        "ports_by_node": {"N": ["END"]},
+        "member_end_actions": {"END": {"G": [2.5]}},
+        "contact_demands": {"B": {"G": [2.5]}},
+        "joint_actions": {"N": {"G": {
+            "elastic_body_port_actions_n_nmm_per_100": [2.5],
+            "port_motion_mm_100rad": [0.25],
+            "rigid_reference_motion_mm_100rad": [0.125],
+        }}},
+        "qualification_support_states": {"B": {"G": {"top_actions_kn_knm": [2.5]}}},
+        "contact_checks": {"B": {"basis": {"plate_mm": [300., 300., 20.]}, "cases": {"G": {
+            "flexible_plate_check": {
+                "plate_elastic_vm_corner_bound_mpa": 1.0,
+                "coarse_plate_elastic_vm_corner_bound_mpa": 1.2,
+                "plate_weight_kn": 0.14,
+                "bottom_plane_deviation_mm": 0.125,
+            },
+        }}}},
+    }
+    legacy = {"physical_actions_sha256": response_actions_digest(previous)}
+    receipt = {**legacy, "physical_load_binding": {
+        "schema": RECEIPT_LOAD_BINDING_SCHEMA,
+        "physical_source_sha256": physical_source_digest(raw),
+        "archived_actions_sha256": legacy["physical_actions_sha256"],
+        "matrix_sha256": previous["source_sha256"],
+        "load_inputs_sha256": receipt_load_inputs_digest(previous),
+    }}
+    replay = deepcopy(previous)
+    joint = replay["joint_actions"]["N"]["G"]
+    plate = replay["contact_checks"]["B"]["cases"]["G"]["flexible_plate_check"]
+    joint["rigid_reference_motion_mm_100rad"][0] += 1e-15
+    plate["bottom_plane_deviation_mm"] += 1e-15
+    assert _matches_receipt_response(raw, previous, legacy)
+    assert not _matches_receipt_response(raw, replay, legacy)
+    assert _matches_receipt_response(raw, replay, receipt)
+    assert not _matches_receipt_response(raw, previous, {**receipt, "physical_actions_sha256": "0" * 64})
+    assert not _matches_receipt_response(raw, replay, {**receipt, "physical_load_binding": None})
+
+    changed_source = deepcopy(raw)
+    changed_source["load_combinations"]["G"]["SELF_WEIGHT"] += 0.001
+    assert not _matches_receipt_response(changed_source, replay, receipt)
+    changed_matrix = {**raw, "multiport_joint_stiffness": {"version": 2}}
+    assert not _matches_receipt_response(changed_matrix, replay, receipt)
+    for values in (joint["elastic_body_port_actions_n_nmm_per_100"], joint["port_motion_mm_100rad"],
+                   replay["qualification_support_states"]["B"]["G"]["top_actions_kn_knm"]):
+        previous_value = values[0]
+        values[0] = previous_value + 0.001
+        assert not _matches_receipt_response(raw, replay, receipt)
+        values[0] = previous_value
+    plate["plate_elastic_vm_corner_bound_mpa"] += 0.001
+    assert not _matches_receipt_response(raw, replay, receipt)
+
+
 def test_level2_verified_50of50_vetoes_tampered_stress_hash_and_tool_clearance() -> None:
     """Adversarial vetoes on the real verified 42-joint FEM asset (no synthetic bypass)."""
     from app.services.calculators.roof_level2_assembly_evidence import (

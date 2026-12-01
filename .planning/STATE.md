@@ -815,14 +815,35 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   errors in 794.574 seconds. Both gates reached the same physical response
   binding failure on the same roof plane as the Linux run, before PDF.
   The physical source digest gate is reached and accepted in both cases.
-  The source of the differing response values is still open. The failing
-  receipt stays valid evidence of the rejection. Windows JUnit:
+  The failing receipt stays valid evidence of the rejection. Windows JUnit:
   `scratch/phase28i-archive-replay-acd3592/original-batch-b-isolated-windows312.xml`.
   The archived complete response in `scratch/phase28i-v6-step2345-level2-50of50-receipt-20261129.json`
   recomputes to the exact preset action digest
   `358dfea729079212f458f8faa8399a0d685e662c8befeb2f7089c3c2c7e38165`.
-  One scoped diagnostic replay captures the current response vectors at the
-  unchanged rejecting validator for an exact field-by-field comparison.
+  A scoped replay captured the current vectors at that same rejecting
+  validator. The input source, FEM matrix digest, member-end actions and
+  bearing demands all match exactly. The 9,180 differing values are derived
+  motion and deflection diagnostics, with zero differences at three decimal
+  places in the recorded units. A real example is the plate bottom-plane
+  deviation, `0.016086315330748696` and `0.016086315330748690` mm. Evidence:
+  `original-batch-b-response-delta.json`, `original-batch-b-delta-leaf-groups.json`
+  and `original-batch-b-three-decimal-readback.json` under the archive replay.
+- The preset now includes a versioned exact binding for the operands used
+  by the archived Tet10 body stress worker and the lower plate review. The
+  stored input and matrix hashes, case and port inventories, applied port
+  actions and motions, lower plate top actions and nominal samples remain
+  exact. Fresh serviceability checks retain their previous criteria. Legacy
+  receipts still use their existing full-response bindings. The original
+  preset digest authenticates the archived actions and matrix used to add
+  this binding. The retained archive file wrapper has a different SHA-256
+  from the one recorded historically. Its physical action payload matches
+  the preset's exact digest. All original preset fields and values were
+  retained. See `original-batch-b-load-binding-provenance.json`.
+- Nine focused receipt-binding unit tests passed, including explicit
+  changed source, matrix, worker force, worker motion and plate controls.
+  Ruff and Mypy passed. The same two original Batch B tests are running
+  on Python 3.12 against isolated PostgreSQL. Capture the terminal JUnit in
+  `original-batch-b-load-binding312.xml` before claiming local closure.
 - The E-201 old vs current ZIP comparison retains all 46 unique device IDs
   and their exact caption text. Five moved from paper into the model and
   two moved in the other direction. The kitchen's `Kitchen` and `8.1 m2`

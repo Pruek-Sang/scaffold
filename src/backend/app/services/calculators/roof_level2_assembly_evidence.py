@@ -38,6 +38,7 @@ from app.services.calculators.roof_multiport_reanalysis import (
 KEY = "level2_assembly_evidence"
 SCHEMA = "scaffold.roof_level2_assembly_evidence/1"
 RESULT_SCHEMA = "scaffold.roof_level2_assembly_assessment/1"
+RECEIPT_LOAD_BINDING_SCHEMA = "scaffold.roof_receipt_load_binding/1"
 BASIS_REF = (
     "EN 1993-1-1:2005 / EN 1993-1-8:2005 / EN 1992-1-1:2004 / EN 1992-4:2018 / "
     "WST 1008-38; Level 2 preliminary calculated evidence (not construction approval)"
@@ -194,6 +195,58 @@ def response_actions_digest(physical: dict[str, Any]) -> str:
     return digest({k: v for k, v in physical.items() if k != "source_sha256"})
 
 
+def receipt_load_inputs_digest(physical: dict[str, Any]) -> str:
+    """Hash exact inputs to the frozen body worker and lower plate samples."""
+    body_keys = ("elastic_body_port_actions_n_nmm_per_100", "port_motion_mm_100rad")
+    plate_keys = ("plate_elastic_vm_corner_bound_mpa", "coarse_plate_elastic_vm_corner_bound_mpa", "plate_weight_kn")
+    return digest({
+        "schema": RECEIPT_LOAD_BINDING_SCHEMA,
+        "response_schema": physical["schema"],
+        "ports_by_node": physical["ports_by_node"],
+        "member_end_actions": physical["member_end_actions"],
+        "contact_demands": physical["contact_demands"],
+        "body_ports": {
+            node: {case: {key: row[key] for key in body_keys} for case, row in cases.items()}
+            for node, cases in physical["joint_actions"].items()
+        },
+        "lower_plate_top_actions": {
+            bearing: {case: row["top_actions_kn_knm"] for case, row in cases.items()}
+            for bearing, cases in physical["qualification_support_states"].items()
+        },
+        "lower_plate_nominal_checks": {
+            bearing: {
+                "basis": check["basis"],
+                "cases": {
+                    case: {key: row["flexible_plate_check"][key] for key in plate_keys}
+                    for case, row in check["cases"].items()
+                },
+            }
+            for bearing, check in physical["contact_checks"].items()
+        },
+    })
+
+
+def _matches_receipt_response(raw: dict[str, Any], physical: dict[str, Any], receipt: dict[str, Any]) -> bool:
+    if "physical_load_binding" not in receipt:
+        return (receipt.get("physical_response_sha256") == digest(physical)
+                or receipt.get("physical_actions_sha256") == response_actions_digest(physical))
+
+    binding = receipt["physical_load_binding"]
+    matrix = raw.get("multiport_joint_stiffness")
+    if (not isinstance(binding, dict) or not isinstance(matrix, dict)
+            or binding.get("schema") != RECEIPT_LOAD_BINDING_SCHEMA
+            or binding.get("physical_source_sha256") != physical_source_digest(raw)
+            or binding.get("archived_actions_sha256") != receipt.get("physical_actions_sha256")
+            or not binding.get("archived_actions_sha256")
+            or binding.get("matrix_sha256") != digest(matrix)
+            or binding.get("matrix_sha256") != physical.get("source_sha256")):
+        return False
+    try:
+        return bool(binding.get("load_inputs_sha256") == receipt_load_inputs_digest(physical))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
 def _check_body_stress_and_slenderness(
     raw: dict[str, Any],
     report: dict[str, Any],
@@ -231,19 +284,12 @@ def _check_body_stress_and_slenderness(
         or receipt.get("physical_source_sha256") != physical_source_digest(raw)
     ):
         fail("body stress receipt does not match current physical source")
-    resp_ok = (
-        receipt.get("physical_response_sha256") == digest(physical)
-        or (
-            "physical_actions_sha256" in receipt
-            and receipt.get("physical_actions_sha256") == response_actions_digest(physical)
-        )
-    )
-    if not resp_ok:
+    if not _matches_receipt_response(raw, physical, receipt):
         fail("body stress receipt does not match current solved physical response")
 
     raw_base = strip_level2_evidence(raw)
     receipt_for_screen = {
-        **{k: v for k, v in receipt.items() if k != "physical_actions_sha256"},
+        **{k: v for k, v in receipt.items() if k not in {"physical_actions_sha256", "physical_load_binding"}},
         "frame_source_sha256": digest(raw_base),
         "physical_response_sha256": digest(physical),
     }
@@ -496,14 +542,7 @@ def _check_lower_plates(
         or supplied.get("capacity_approval") is not False
     ):
         fail("supplied lower_plate_review must use canonical schema and capacity_approval=False")
-    lp_resp_ok = (
-        supplied.get("physical_response_sha256") == digest(physical)
-        or (
-            "physical_actions_sha256" in supplied
-            and supplied.get("physical_actions_sha256") == response_actions_digest(physical)
-        )
-    )
-    if not lp_resp_ok:
+    if not _matches_receipt_response(raw, physical, supplied):
         fail("supplied lower_plate_review must match exact solved physical response")
     supports = {v["bearing_id"]: v["bearing_link"] for v in raw["supports"]}
     items = supplied.get("items")
