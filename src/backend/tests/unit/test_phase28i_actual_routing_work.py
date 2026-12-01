@@ -584,7 +584,7 @@ def test_actual_floor_raw_migration_checks_every_record(captured_source, actual_
     result = assert_floor_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
     assert result == {"raw_records_compared": 2139, "added_source_notes": 36, "added_styles": 1,
         "removed_nts_scale_bar_records": 6, "bijective_handles": 2102, "source_sld_model_records": 114,
-        "source_roof_views": 6, "recreated_paper_records": 18, "changed_paper_coordinates": 47}
+        "source_roof_views": 6, "recreated_paper_records": 18, "checked_numeric_tags": 1245}
     (tmp_path / "floor-raw-migration.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     assert asdict(source) == before
 
@@ -603,6 +603,8 @@ def test_actual_floor_raw_migration_checks_every_record(captured_source, actual_
     ("printed_scale", "STANDALONE_SLD_TITLEBLOCK_SCALE"),
     ("paper_media", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
     ("roof_view_scale", "HISTORICAL_A_VIEWPORT_SCALE"),
+    ("section_caption_position", "HISTORICAL_FLOOR_SECTION_CAPTION_RAIL"),
+    ("projected_footing_source", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
     ("handseed", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
     ("removed_house_line", "HISTORICAL_FLOOR_RAW_RECORD_INVENTORY"),
     ("class_flags", "HISTORICAL_FLOOR_RAW_TAG_CHANGED"),
@@ -663,6 +665,17 @@ def test_floor_migration_rejects_actual_raw_corruptions(captured_source, actual_
     elif mutation == "roof_view_scale":
         viewport, = [entity for entity in document.layout("SECTION-A-A").query("VIEWPORT") if entity.dxf.id > 1]
         change(viewport, 45, viewport.dxf.view_height * 1.01)
+    elif mutation == "section_caption_position":
+        caption = next(entity for entity in document.modelspace() if "SECTION_NOTE" in markers(entity))
+        change(caption, 20, caption.dxf.insert.y + 10.)
+        change(caption, 21, caption.dxf.align_point.y + 10.)
+    elif mutation == "projected_footing_source":
+        footing = next(entity for entity in document.modelspace() if "SECTION_FOOTING" in markers(entity))
+        index = index_of(footing)
+        alternate = next(str(row["id"]) for row in source.dxf_composition.footings.footings
+                         if str(row["id"]) != data(footing)["footing_id"])
+        groups[index] = tuple((code, f"footing_id={alternate}" if code == 1000 and value.startswith("footing_id=") else value)
+                              for code, value in groups[index])
     elif mutation == "handseed":
         header = list(groups[0])
         at = header.index((9, "$HANDSEED")) + 1

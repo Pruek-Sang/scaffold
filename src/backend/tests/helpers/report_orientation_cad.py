@@ -11,7 +11,7 @@ import ezdxf
 from shapely.geometry import LineString, Point, Polygon
 
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
-from app.services.generators.base import DXFCompositionInput
+from app.services.generators.base import DXFCompositionInput, DXFSiteBoundaryInput
 from app.services.generators.cad_truth_gate import _reader_elevation_regions, _reader_region_rings
 from app.services.generators.dxf_architectural_views import draw_site_plan_view
 from app.services.generators.dxf_generator import CompositeAssembler
@@ -43,28 +43,7 @@ def _close(actual: Any, expected: Any, reason: str) -> None:
                                                for a, b in zip(actual, expected, strict=True)), (reason, actual, expected)
 
 
-def verify_orientation_controls(document: Any, composition: DXFCompositionInput, orientation: str) -> dict[str, Any]:
-    space = list(document.modelspace())
-    site = composition.site_boundary
-    assert site is not None
-    boundary = [row for row in space if "SITE_BOUNDARY" in markers(row) and row.dxftype() == "LWPOLYLINE"]
-    assert len(boundary) == 1
-    actual_points = list(boundary[0].get_points("xy"))
-    assert len(actual_points) == len(site.vertices)
-    for actual, expected in zip(actual_points, site.vertices, strict=True):
-        _close(actual, expected, "R16-ORIENTATION_SITE_BOUNDARY")
-    site_width = max(point[0] for point in site.vertices) - min(point[0] for point in site.vertices)
-    site_depth = max(point[1] for point in site.vertices) - min(point[1] for point in site.vertices)
-    dimension_text = [row.dxf.text for row in space if "SITE_DIMENSION" in markers(row) and row.dxftype() == "TEXT"]
-    assert sorted(dimension_text) == sorted([f"{site_width / 1000:.2f} m", f"{site_depth / 1000:.2f} m"]), (
-        "R16-ORIENTATION_SITE_DIMENSION", dimension_text, site_width, site_depth)
-    arrows = [row for row in space if "SITE_NORTH" in markers(row) and row.dxftype() == "LINE"]
-    assert len(arrows) == 1
-    arrow = arrows[0]
-    dx, dy = arrow.dxf.end.x - arrow.dxf.start.x, arrow.dxf.end.y - arrow.dxf.start.y
-    length = math.hypot(dx, dy)
-    assert length > 0
-    north = (dx / length, dy / length)
+def expected_site_orientation(site: DXFSiteBoundaryInput, orientation: str) -> tuple[tuple[float, float], dict[str, str]]:
     front = COMPASS[orientation]
     polygon = Polygon(site.vertices)
     access_edges = []
@@ -83,18 +62,44 @@ def verify_orientation_controls(document: Any, composition: DXFCompositionInput,
     assert access_edges and all(math.dist(row, access_edges[0]) < 1e-8 for row in access_edges)
     source_front = access_edges[0]
     delta = math.atan2(front[1], front[0]) - math.atan2(source_front[1], source_front[0])
-    _close(north, (math.sin(delta), math.cos(delta)), "R16-ORIENTATION_NORTH_VECTOR")
-    titles = [row for row in space if "ELEVATION_TITLE" in markers(row) and row.dxftype() == "TEXT"]
-    assert len(titles) == 4 and {data(row)["direction"] for row in titles} == {"NORTH", "SOUTH", "EAST", "WEST"}
     bearings = ("north", "east", "south", "west")
     directions = ("NORTH", "EAST", "SOUTH", "WEST")
     normals = ((0., 1.), (1., 0.), (0., -1.), (-1., 0.))
     primary = next(index for index, normal in enumerate(normals) if math.dist(normal, source_front) < 1e-8)
     roles = {direction: (("FRONT", "LEFT", "REAR", "RIGHT")[(index - primary) % 4], (index - primary) % 4)
              for index, direction in enumerate(directions)}
+    return (math.sin(delta), math.cos(delta)), {
+        direction: f"{role} ELEVATION - {bearings[(bearings.index(orientation) + offset) % 4].upper()}"
+        for direction, (role, offset) in roles.items()
+    }
+
+
+def verify_orientation_controls(document: Any, composition: DXFCompositionInput, orientation: str) -> dict[str, Any]:
+    space = list(document.modelspace())
+    site = composition.site_boundary
+    assert site is not None
+    boundary = [row for row in space if "SITE_BOUNDARY" in markers(row) and row.dxftype() == "LWPOLYLINE"]
+    assert len(boundary) == 1
+    actual_points = list(boundary[0].get_points("xy"))
+    assert len(actual_points) == len(site.vertices)
+    for actual, expected in zip(actual_points, site.vertices, strict=True):
+        _close(actual, expected, "R16-ORIENTATION_SITE_BOUNDARY")
+    site_width = max(point[0] for point in site.vertices) - min(point[0] for point in site.vertices)
+    site_depth = max(point[1] for point in site.vertices) - min(point[1] for point in site.vertices)
+    dimension_text = [row.dxf.text for row in space if "SITE_DIMENSION" in markers(row) and row.dxftype() == "TEXT"]
+    assert sorted(dimension_text) == sorted([f"{site_width / 1000:.2f} m", f"{site_depth / 1000:.2f} m"]), (
+        "R16-ORIENTATION_SITE_DIMENSION", dimension_text, site_width, site_depth)
+    arrow, = [row for row in space if "SITE_NORTH" in markers(row) and row.dxftype() == "LINE"]
+    dx, dy = arrow.dxf.end.x - arrow.dxf.start.x, arrow.dxf.end.y - arrow.dxf.start.y
+    length = math.hypot(dx, dy)
+    assert length > 0
+    north = (dx / length, dy / length)
+    expected_north, expected_titles = expected_site_orientation(site, orientation)
+    _close(north, expected_north, "R16-ORIENTATION_NORTH_VECTOR")
+    titles = [row for row in space if "ELEVATION_TITLE" in markers(row) and row.dxftype() == "TEXT"]
+    assert len(titles) == 4 and {data(row)["direction"] for row in titles} == set(expected_titles)
     for title in titles:
-        role, offset = roles[data(title)["direction"]]
-        expected = f"{role} ELEVATION - {bearings[(bearings.index(orientation) + offset) % 4].upper()}"
+        expected = expected_titles[data(title)["direction"]]
         assert title.dxf.text == expected, ("R16-ORIENTATION_FACADE_TITLE", title.dxf.text, expected)
     walls = {str(wall["id"]): (floor, wall) for floor in composition.floors for wall in floor.wall_segments}
     points = [(float(wall[key + "_x_mm"]), float(wall[key + "_y_mm"]))
@@ -113,7 +118,7 @@ def verify_orientation_controls(document: Any, composition: DXFCompositionInput,
     maxima = (max(point[0] for point in points), max(point[1] for point in points))
     grounds = [row for row in space if "ELEVATION_GROUND" in markers(row)]
     ground_lines = {data(row)["direction"]: row for row in grounds}
-    assert len(grounds) == len(ground_lines) == len(roles) and set(ground_lines) == set(roles)
+    assert len(grounds) == len(ground_lines) == len(expected_titles) and set(ground_lines) == set(expected_titles)
     for direction, line in ground_lines.items():
         axis = 0 if direction in {"NORTH", "SOUTH"} else 1
         _close((line.dxf.end.x - line.dxf.start.x, line.dxf.start.y, line.dxf.end.y),
@@ -122,7 +127,7 @@ def verify_orientation_controls(document: Any, composition: DXFCompositionInput,
     # subtraction/projection implementation; retain every visible contour.
     floor_rows = [asdict(floor) for floor in composition.floors]
     remaining = {}
-    for direction in roles:
+    for direction in expected_titles:
         axis = 0 if direction in {"NORTH", "SOUTH"} else 1
         regions = _reader_elevation_regions(floor_rows, axis=axis, reverse=direction in {"NORTH", "WEST"},
             view_min=minima[axis], view_max=maxima[axis], nearest_max=direction in {"NORTH", "EAST"})
@@ -160,7 +165,7 @@ def verify_orientation_controls(document: Any, composition: DXFCompositionInput,
                           "handle": entity.dxf.handle, "observed_bounds_model_mm": observed})
     assert all(not rings for rows in remaining.values() for rings in rows.values()), (
         "R16-ORIENTATION_FACADE_WALL_INVENTORY", remaining)
-    assert {row["direction"] for row in projected} == set(roles)
+    assert {row["direction"] for row in projected} == set(expected_titles)
     return {"orientation": orientation, "north_vector_local": north,
             "titles": {data(row)["direction"]: row.dxf.text for row in titles},
             "projected_walls": projected, "site_points_mm": actual_points,

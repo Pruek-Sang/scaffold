@@ -48,6 +48,7 @@ def test_dimension_conflict_cannot_be_fixed_by_resizing_locked_source():
 
 
 def test_packing_variant_cannot_move_actual_protected_wet_room():
+    from app.services.calculators.bounded_room_layout import BoundedLayoutInfeasible
     from app.services.calculators.room_program import build_residential_room_program
     from app.services.calculators import protected_layout_constraints as constraints
 
@@ -59,9 +60,18 @@ def test_packing_variant_cannot_move_actual_protected_wet_room():
     pinned = next(room for room in original.layouts[0].rooms if room.room_type == "kitchen")
     selected_stairs = _plan_brief_stairs({}, 2, 3., default_origin_m=original.stair_origin_m,
         default_rotation_deg=original.stair_rotation_deg)
+    reservations = {n: _stair_reservations(selected_stairs, n) for n in (1, 2)}
+    protected = constraints.ProtectedLayoutConstraints(fixed_rooms={pinned.room_id: (
+        pinned.x, pinned.y, pinned.width, pinned.length)})
+    before = deepcopy(protected)
+    with pytest.raises(BoundedLayoutInfeasible, match="fixed room/stair public contact layout infeasible"):
+        select_site_room_program(program, bounds=(12., 22.), variant="wet_core_right",
+            reservations=reservations, stair_plans=selected_stairs, protected_layout=protected)
+
     selected = select_site_room_program(program, bounds=(12., 22.), variant="wet_core_right",
-        reservations={n: _stair_reservations(selected_stairs, n) for n in (1, 2)}, stair_plans=selected_stairs,
-        protected_layout=constraints.ProtectedLayoutConstraints(fixed_rooms={pinned.room_id: (
-            pinned.x, pinned.y, pinned.width, pinned.length)}))
+        reservations=reservations, stair_plans=selected_stairs, protected_layout=protected,
+        movable_stairs=True, allow_stair_reversal=True)
     actual = next(room for room in selected.layouts[0].rooms if room.room_id == pinned.room_id)
     assert (actual.x, actual.y, actual.width, actual.length) == (pinned.x, pinned.y, pinned.width, pinned.length)
+    assert selected.stair_origin_m != original.stair_origin_m
+    assert protected == before

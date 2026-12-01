@@ -685,12 +685,20 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   GitHub reports expiration on 2026-12-08 at 14:43:47 UTC. All 24 Python
   shards reached pytest. The 16 integration and document-semantic jobs
   explicitly report successful validator setup. Hosted `build-verify`
-  passed. Seven downloaded integration shards report 146 tests and zero
-  failures. The first completed unit shard, shard 6, reports 426 pass and
-  8 fail. Its failures are all in the old raw CAD replay, including negative
-  controls that stop on the positive baseline before applying a mutation.
-  The full required gate is still running. A successful PR live-regression
-  job is not post-deploy evidence.
+  passed. Required CI finished `FAIL` on PR merge
+  `43146c3390d6cd77a8a756fc7a557d7b999a7633`. GitHub retained 29 artifacts,
+  including the required gate receipt and all 24 Python shard JUnit reports.
+  Integration passed 167/167. Unit passed 3,390 of 3,444 with 54 failures.
+  Of those, 52 stop in the three historical raw CAD readers, including
+  negative controls before their mutations. The other failures are the
+  protected wet-room/stair fixture and the frozen elevation PDF fixture's
+  existing road-frontage error. Document semantic passed 1,857 of 1,859.
+  Both Original Batch B cases fail on Linux before PDF verification with
+  `body stress receipt does not match current solved physical response`.
+  This is a separate source/solver receipt issue. The exact run receipt and
+  failure index (`final-junit-index.json`) are in
+  `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46670557083-attempt-1/`.
+  A successful PR live-regression job is not post-deploy evidence.
 
 ### 2026-12-01 — Legacy DXF viewport isolation and archive assertions
 
@@ -728,14 +736,36 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   floor-1 and both in floor-2 excluded foreign tagged ink. The raw ZIP and
   readback are under `scratch/phase28i-doc-acceptance-pg-42831eaa/east-viewport-isolation/`.
   This is a generator replay of a retained API Run.
-- The three full archival readers still fail on the new baseline. A-ARCH and
-  E-ELECTRICAL fail their complete record inventory. The legacy floor reader
-  first compares an unnormalised 450,000 mm elevation-bay relocation. The
-  new viewport test and CAD truth do not replace these remaining raw
-  checks. Exact first failures are in
+- The legacy floor raw comparator now handles the demonstrated layout
+  translations, source-checked compass reversal and facade titles, measured
+  kitchen counter swing clearance, and selected foundation projection and
+  caption layout. It still compares 2,139 raw records and 1,245 numeric
+  tags. The actual regeneration passed 22/22 local cases including 18
+  corruptions of the real export and the viewport checks. The shared
+  orientation reader also passed its 22 cases with isolated PostgreSQL.
+  Receipts: `scratch/phase28i-archive-replay-acd3592/legacy-strict-archive312.xml`
+  (unit cases) and `orientation-archive312.xml` (successful service rerun).
+- The frozen elevation PDF CAD input physically shows a 180 degree reversed
+  frontage. Its exact gate failure is now part of the frozen input's
+  expected negative receipt. The four real elevation dimension-ink checks
+  still pass and all 19 existing related cases passed. The repaired public
+  reader assertion passed separately (`elevation-pdf-archive-source312.xml`).
+- The protected wet-room case was infeasible with the fixed stair even
+  without a kitchen lock. With stair relocation enabled, the solver moved
+  the stair and preserved the exact kitchen source rectangle. The test now
+  requires both outcomes in the same fixture. All three protected-layout
+  tests passed (`protected-layout-verified312.xml`).
+- A-ARCH and E-ELECTRICAL still fail their complete raw record inventory.
+  The viewport test and CAD truth do not replace these checks. Exact first
+  failures before the floor comparator repair are in
   `scratch/phase28i-archive-replay-acd3592/current-full-raw-checks.json`.
-  Hosted CI is on `942af61`, before this local viewport change. No CD or
-  post-deploy audit has taken place on either candidate.
+  The per-sheet model role changes are isolated in
+  `per-discipline-model-role-delta.json`. A-ARCH adds the 36 verified roof
+  warning entities. E-ELECTRICAL has separate local text and interrupted
+  grid changes. Both documents also have changes in the unreferenced
+  dimension caches recorded in `per-discipline-raw-inventory.json`.
+  Closed CI was on `942af61`, before these local changes. No main merge, CD,
+  or post-deploy audit has taken place on either candidate.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 

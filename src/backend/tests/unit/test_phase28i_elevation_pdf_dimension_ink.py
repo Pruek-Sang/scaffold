@@ -151,9 +151,13 @@ def test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_fa
         expected_openings=(("P-701", "db69bf47-336b-4d9c-9451-6efeb5fbdcd1"),
                            ("P-702", "a8c4da76-7bad-4738-a9d0-abec4f735ce9")))
     foundation_failures = assert_archived_foundation_defects(actual[0], truth)
-    assert {row["check"] for row in truth["checks"] if not row["pass"]} == sanitary_failures | foundation_failures | {
-        "A-ARCH.dxf:section_joinery:B-B", "A-ARCH.dxf:elevation_joinery:SOUTH"}
-    assert truth["errors"][:2] == [
+    failed = {row["check"]: row for row in truth["checks"] if not row["pass"]}
+    frontage = "A-ARCH.dxf:site_frontage_compass"
+    assert failed[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+    assert set(failed) == sanitary_failures | foundation_failures | {
+        "A-ARCH.dxf:section_joinery:B-B", "A-ARCH.dxf:elevation_joinery:SOUTH", frontage}
+    assert truth["errors"][:3] == [
+        "A-ARCH.dxf site frontage compass: road 0-1: frontage/FRONT differ 180.000000 deg",
         "A-ARCH.dxf B-B section joinery: section assembly gap is false, missing or unreadable",
         "A-ARCH.dxf SOUTH joinery: false opening assembly gap without unresolved source",
     ]
