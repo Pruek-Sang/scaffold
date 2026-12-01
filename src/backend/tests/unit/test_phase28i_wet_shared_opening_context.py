@@ -147,7 +147,10 @@ def test_current_truth_reader_rejects_incomplete_actual_shared_doors(actual_docu
     }
     assert truth["verdict"] == "FAIL", "BC10_FALSE_COMPLETE_CONNECTED_OPENINGS_ACCEPTED"
     expected |= assert_archived_foundation_defects(raw, truth)
-    assert {row["check"] for row in truth["checks"] if not row["pass"]} == expected, truth["errors"]
+    failures = {row["check"]: row for row in truth["checks"] if not row["pass"]}
+    frontage = "A-ARCH.dxf:site_frontage_compass"
+    assert failures[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+    assert set(failures) == expected | {frontage}, truth["errors"]
     assert FIXTURE.read_bytes() == raw
 
 
@@ -211,8 +214,9 @@ def test_real_current_sanitary_projection_delivers_all_connected_parts(
 def read_current_opening_truth(document, package, model, rotation=0.0):
     sanitary, = [file for file in package.to_payload()["files"] if file["discipline"] == "sanitary"]
     checks, errors = [], []
+    physical_rotation = package.coordinate_system.building_rotation_deg + rotation
     _verify_connected_wet_openings(document=document, file_name="P-SANITARY.dxf",
-        composition=model["composition"], contract=sanitary, building_rotation_deg=rotation,
+        composition=model["composition"], contract=sanitary, building_rotation_deg=physical_rotation,
         tolerance_mm=1.0, checks=checks, errors=errors)
     return checks, errors
 

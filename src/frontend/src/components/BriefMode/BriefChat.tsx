@@ -44,9 +44,12 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
 
   // The newest successful accumulated response owns the active choices.
   // Historical questions remain readable, but cannot submit stale choices.
-  const activeMessageId = [...messages].reverse().find(
-    (message) => message.role === "assistant" && message.properties !== undefined,
-  )?.id;
+  const activeMessageId = [...messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === "assistant" && message.properties !== undefined,
+    )?.id;
 
   if (!projectId) {
     return (
@@ -103,7 +106,9 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
                 sendCorrection(correction, true)
               }
               onFollowUpClick={handleFollowUpClick}
-              onAnswerChoice={message.id === activeMessageId ? handleAnswerChoice : undefined}
+              onAnswerChoice={
+                message.id === activeMessageId ? handleAnswerChoice : undefined
+              }
               onPropertyClick={() => undefined}
               onRejectCorrection={(correction) =>
                 sendCorrection(correction, false)
@@ -153,7 +158,9 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         onConfirmAll={handleConfirmAll}
         onFocusInput={() => inputRef.current?.focus()}
         onPropertyEdit={handlePropertyEdit}
-        onColumnSelectionApply={(instruction) => handleAnswerChoice(instruction)}
+        onColumnSelectionApply={(instruction) =>
+          handleAnswerChoice(instruction)
+        }
         onRunDesignModel={handleRunDesignModel}
         onEngineerReview={handleEngineerReview}
         isEditing={isEditingProperty}

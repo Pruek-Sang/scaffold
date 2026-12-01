@@ -22,7 +22,10 @@ const DEFAULT_GRID_NODES: ColumnGridNode[] = [
 export interface BriefColumnPickerProps {
   floorCount: number;
   isPending?: boolean;
-  onApplySelection?: (briefInstruction: string, selectedIds: ColumnGridId[]) => void;
+  onApplySelection?: (
+    briefInstruction: string,
+    selectedIds: ColumnGridId[],
+  ) => void;
 }
 
 /**
@@ -37,7 +40,12 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
   onApplySelection,
 }) => {
   const [mode, setMode] = useState<"auto" | "custom">("auto");
-  const [selected, setSelected] = useState<ColumnGridId[]>(["C1", "C3", "C4", "C6"]);
+  const [selected, setSelected] = useState<ColumnGridId[]>([
+    "C1",
+    "C3",
+    "C4",
+    "C6",
+  ]);
 
   if (!onApplySelection) {
     return null;
@@ -72,14 +80,20 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
       <div className="brief-panel-heading">
         <div>
           <p className="eyebrow">Roof support heads</p>
-          <h2>{mode === "auto" ? "Auto preliminary layout" : `${selected.length} columns picked`}</h2>
+          <h2>
+            {mode === "auto"
+              ? "Auto preliminary layout"
+              : `${selected.length} columns picked`}
+          </h2>
         </div>
         <button
           type="button"
           className="brief-secondary-action"
           data-testid="brief-column-picker-mode-toggle"
           disabled={isPending}
-          onClick={() => setMode((prev) => (prev === "auto" ? "custom" : "auto"))}
+          onClick={() =>
+            setMode((prev) => (prev === "auto" ? "custom" : "auto"))
+          }
         >
           {mode === "auto" ? "Tap to pick" : "Reset auto"}
         </button>
@@ -119,7 +133,9 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
                     height: 26,
                     borderRadius: 6,
                     border: "1px solid currentColor",
-                    background: active ? "rgba(56, 189, 248, 0.35)" : "transparent",
+                    background: active
+                      ? "rgba(56, 189, 248, 0.35)"
+                      : "transparent",
                     color: "inherit",
                     fontWeight: active ? 700 : 400,
                     cursor: "pointer",
@@ -130,7 +146,14 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
               );
             })}
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
             <small>Min 4 bearing columns · preliminary intent only</small>
             <button
               type="button"
@@ -144,7 +167,9 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
           </div>
         </div>
       ) : (
-        <small>Automatic Level 2 column-head placement active (no manual override).</small>
+        <small>
+          Automatic Level 2 column-head placement active (no manual override).
+        </small>
       )}
     </section>
   );

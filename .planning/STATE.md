@@ -490,6 +490,76 @@ remain separate source gaps. Inventory receipt:
   received a completed New Run. The test incorrectly expected the spec ID
   at the top level of the response. The next attempt binds it against the
   submitted API request and the frozen architecture input instead.
+- Commit `dcfb640a8194bc96f6cbb4c0da97696dc30f2632` was pushed to the
+  existing PR #115 branch, with the verified document changes, test
+  controls, CI/CD workflow and this Phase 28I checkpoint. Unrelated local
+  worktree edits remain outside the commit. Exact-head Required CI run
+  `46635662969` attempt 1 has started. No main merge or CD was dispatched.
+- The local production browser generated the 27-document inventory through
+  the real Brief, New Run and Documents controls. Run
+  `ca4fc142-3b16-4973-90a2-4d790d6d3516` completed document generation in
+  about 130 seconds. The follow-up opened and downloaded all 27 outputs from
+  that same Run. Download hashes matched the visible previews and authenticated
+  API bytes. Independent file-format, PDF/A and DXF Run-link checks verified
+  all 27. Evidence is under `scratch/phase28i-local-ui-proof-20261201/`
+  in `attempt-4/receipt.json`, `attempt-5/receipt.json` and
+  `attempt-5/file-open-receipt.json`. This evidence is from the local build.
+- Hosted `build-verify` passed on `dcfb640`, including the backend
+  development image, frontend production image and frontend Cloud Run image.
+  The frontend formatting gate failed on nine inherited files. Local
+  Prettier, ESLint and TypeScript passed after formatting those files.
+  Transpiled runtime structure was unchanged.
+- The eight hosted integration receipts account for 167 cases, with 32
+  failures. Of those, 30 reached the same stair host validation error.
+  Local replay measured a 1,000 mm
+  landing edge at `12655.1` mm and its source wall at `12655.099999999999`
+  mm after metres-to-millimetres conversion. The geometry engine reported
+  zero contact. The producer now uses the existing readback comparison
+  precision of 0.0001 mm. Geometry is retained and a physical 0.1 mm gap
+  still fails. Local Ruff and Mypy passed. The recorded Brief/Revisions and
+  stair regression replay passed 68 tests with zero failures, errors or
+  skips (`scratch/phase28i-doc-acceptance-pg-42831eaa/hosted-stair-fixed312.xml`).
+  GitHub Actions retained the actual attempt-1 shard artifacts with seven-day
+  retention. Inspected XML reports are under
+  `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46635662969-attempt-1/`.
+- The other two integration failures were kitchen counter overlap with an
+  actual 900 mm door sweep and E-201 search exhaustion at the existing
+  64-second sheet budget. The kitchen collision was also recorded in the
+  October architecture baseline. Preliminary counter placement now tries
+  clear sides against the same persisted door geometry. The independent
+  DXF overlap assertion is unchanged. The recorded and fresh API geometry
+  both report zero collisions. The 11-case CAD replay passed, including the
+  real gravity-case export in 150.327 seconds total, with the same E-201
+  routing limits (`scratch/phase28i-doc-acceptance-pg-42831eaa/hosted-cad-red-replay312.xml`).
+  Hosted E-201 performance remains open until the runner confirms the case.
+- Hosted unit shard 8 ran 433 tests with 14 failures. One exposed missing
+  veraPDF initialization in the unit workflow. The unit shards now use the
+  same pinned validator setup as semantic and integration shards. Two
+  test corrections update the async DB result for the current revision
+  path and assert the precise earlier rejection of corrupted frozen floor
+  provenance. The stair room-contact reader also measured an approximately
+  1.8e-12 mm numerical gap in two small-lot controls. It now measures contact
+  at 0.0001 mm resolution and independently rejects a physical 0.1 mm gap.
+  The paired floor-plan PDF test now checks the wrapped room label with its
+  unchanged printed area and dimensions while still measuring the plot scale.
+  The four affected unit modules passed 69 tests with no failures, errors or
+  skips (`scratch/phase28i-doc-acceptance-pg-42831eaa/hosted-unit-followup-replay312.xml`).
+- The wet-area CAD tests now compare against the contract's physical rotation
+  while preserving the individual opening and dimension corruption checks.
+  The wet final ink replay passed six cases and the two checksum-locked
+  historical archive cases detect the exact additional 180-degree frontage
+  failure alongside their existing failures. Semantic shards 1 and 7 exposed
+  outdated A7 page-count assertions. The ordinary fixture must fit one page.
+  The 300-repeat case must continue and preserve source notes, paper metric,
+  scale, legibility and PDF/A checks. The final A7 replay passed both cases
+  with pinned veraPDF (`scratch/phase28i-doc-acceptance-pg-42831eaa/hosted-a7-pagination-final312.xml`).
+- Remaining exact historical fixture migrations and current CAD issues are
+  open. The frozen routing model differs in its added
+  `electrical_snapshot_provenance` and resulting model hash. The captured
+  legacy floor's auxiliary drawings also shifted because of the viewport
+  separation work. These findings need specific migration evidence. Local
+  `actionlint` passed. Follow-up changes remain local pending the hosted
+  attempt and exact follow-up checks.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 

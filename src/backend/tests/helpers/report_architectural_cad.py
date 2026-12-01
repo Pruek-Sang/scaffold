@@ -23,7 +23,7 @@ from app.services.exports import _map_dxf_composition
 from app.services.generators.base import DXFCompositionInput, DXFFloorInput
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_generator import (
-    CompositeAssembler, DXFGenerator, OpeningContributor, WallContributor,
+    CompositeAssembler, DXFGenerator, OpeningContributor, WallContributor, architectural_door_sweeps,
 )
 
 
@@ -59,10 +59,11 @@ def render_architectural_probe(floor: DXFFloorInput, directory: Path) -> tuple[A
                                  "PARTIAL_REPORT_ARCHITECTURAL_BASELINE")
     OpeningContributor().contribute(assembler.msp, floor.openings, floor.wall_segments, 0, 0,
                                     "PARTIAL_REPORT_ARCHITECTURAL_BASELINE")
+    door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0, 0)
     for index, room in enumerate(floor.rooms, start=1):
         generator._draw_room(assembler.msp, room, index, 0, 0,
                             "PARTIAL_REPORT_ARCHITECTURAL_BASELINE", draw_wall_outline=False,
-                            drawing_scale=50, grid_x_positions=())
+                            drawing_scale=50, grid_x_positions=(), door_sweeps_by_room=door_sweeps)
     points = [point for room in floor.rooms for point in room["boundary_vertices"]]
     bounds = (min(p[0] for p in points), min(p[1] for p in points),
               max(p[0] for p in points), max(p[1] for p in points))

@@ -17,7 +17,9 @@ import ezdxf
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
-from ezdxf.math import Vec2
+from ezdxf.math import ConstructionArc, Vec2
+from shapely.geometry import Polygon, box
+from shapely.geometry.base import BaseGeometry
 
 from app.services.calculators.calculation_truth_audit import (
     build_calculation_truth_audit,
@@ -963,6 +965,54 @@ class WallContributor:
                 entity.set_xdata(APPID_SCAFFOLD, xdata)
 
 
+def _door_swing_geometry(
+    first: tuple[float, float], second: tuple[float, float], normal: tuple[float, float],
+    width: float, swing: tuple[str, str],
+) -> tuple[tuple[float, float], tuple[float, float], float, float]:
+    side, direction = swing
+    hinge, closed_end = (second, first) if side == "right" else (first, second)
+    signed_width = -width if direction == "outward" else width
+    leaf_end = hinge[0] + normal[0] * signed_width, hinge[1] + normal[1] * signed_width
+    start_angle, end_angle = sorted(
+        math.degrees(math.atan2(end[1] - hinge[1], end[0] - hinge[0])) % 360.0
+        for end in (closed_end, leaf_end)
+    )
+    if end_angle - start_angle > 180.0:
+        start_angle, end_angle = end_angle, start_angle + 360.0
+    return hinge, leaf_end, start_angle, end_angle
+
+
+def architectural_door_sweeps(
+    openings: list[dict[str, Any]], walls: list[dict[str, Any]], offset_x: float, offset_y: float,
+) -> dict[str, list[BaseGeometry]]:
+    """Reserve the operating region of each source-backed door for both rooms."""
+    walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
+    sweeps: dict[str, list[BaseGeometry]] = {}
+    for opening in openings:
+        if str(opening.get("opening_type", "")).lower() != "door":
+            continue
+        swing = source_door_swing(opening)
+        wall = walls_by_id.get(_wall_key(opening.get("host_wall_segment_id")))
+        if swing is None or wall is None:
+            continue
+        start, end = _opening_span(wall, opening)
+        width = end - start
+        if width <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            continue
+        _a, _b, _length, ux, uy = _wall_geometry(wall)
+        x1, y1 = _point_on_wall(wall, start)
+        x2, y2 = _point_on_wall(wall, end)
+        hinge, _leaf, start_angle, end_angle = _door_swing_geometry(
+            (x1 + offset_x, y1 + offset_y), (x2 + offset_x, y2 + offset_y), (-uy, ux), width, swing,
+        )
+        arc = ConstructionArc(hinge, width, start_angle, end_angle)
+        # The buffer covers the maximum inward error of the arc chords.
+        sweep = Polygon([hinge, *((point.x, point.y) for point in arc.flattening(0.05))]).buffer(0.1)
+        for owner in {opening.get("room_id"), opening.get("connects_to_room_id")} - {None}:
+            sweeps.setdefault(_wall_key(owner), []).append(sweep)
+    return sweeps
+
+
 class OpeningContributor:
     """Draw source-backed doors and windows on their persisted host walls."""
 
@@ -1018,32 +1068,11 @@ class OpeningContributor:
                 threshold.set_xdata(APPID_SCAFFOLD, xdata)
                 if swing is None:
                     continue
-                swing_side, swing_direction = swing
-                hinge = first if swing_side != "right" else second
-                closed_end = second if swing_side != "right" else first
-                swing_sign = 1.0 if swing_direction != "outward" else -1.0
-                leaf_end = (
-                    hinge[0] + (nx * (span_end - span_start) * swing_sign),
-                    hinge[1] + (ny * (span_end - span_start) * swing_sign),
+                hinge, leaf_end, start_angle, end_angle = _door_swing_geometry(
+                    first, second, (nx, ny), span_end - span_start, swing,
                 )
                 leaf = msp.add_line(hinge, leaf_end, dxfattribs={"layer": "A-DOOR"})
                 leaf.set_xdata(APPID_SCAFFOLD, xdata)
-
-                closed_angle = (
-                    math.degrees(
-                        math.atan2(closed_end[1] - hinge[1], closed_end[0] - hinge[0])
-                    )
-                    % 360.0
-                )
-                open_angle = (
-                    math.degrees(
-                        math.atan2(leaf_end[1] - hinge[1], leaf_end[0] - hinge[0])
-                    )
-                    % 360.0
-                )
-                start_angle, end_angle = sorted((closed_angle, open_angle))
-                if end_angle - start_angle > 180.0:
-                    start_angle, end_angle = end_angle, start_angle + 360.0
                 arc = msp.add_arc(
                     hinge,
                     radius=span_end - span_start,
@@ -1145,6 +1174,7 @@ class ArchitecturalDetailContributor:
         rw: float,
         rh: float,
         audit_tag: str,
+        door_sweeps: tuple[BaseGeometry, ...] = (),
     ) -> int:
         normalized = room_type.casefold().replace("-", "_").replace(" ", "_")
         if min(rw, rh) < 900.0:
@@ -1245,30 +1275,49 @@ class ArchitecturalDetailContributor:
 
         if "kitchen" in normalized:
             counter_depth = min(max(min(rw, rh) * 0.14, 450.0), 650.0)
-            count += self._rect(
-                msp,
-                rx + margin,
-                ry + rh - margin - counter_depth,
-                max(rw - margin * 2.0, 500.0),
-                counter_depth,
-                xdata,
-            )
-            count += self._rect(
-                msp,
-                rx + rw - margin - counter_depth,
-                ry + margin,
-                counter_depth,
-                max(rh - margin * 2.0, 500.0),
-                xdata,
-            )
+            horizontal = (rx + margin, ry + rh - margin - counter_depth,
+                          max(rw - margin * 2.0, 500.0), counter_depth)
+            vertical = (rx + rw - margin - counter_depth, ry + margin,
+                        counter_depth, max(rh - margin * 2.0, 500.0))
+            reflect_x, reflect_y = False, False
+            draw_horizontal, draw_vertical = True, True
+
+            def position(x: float, y: float, width: float, height: float) -> tuple[float, float]:
+                return (2 * rx + rw - x - width if reflect_x else x,
+                        2 * ry + rh - y - height if reflect_y else y)
+
+            def clears(rect: tuple[float, float, float, float]) -> bool:
+                x, y = position(*rect)
+                footprint = box(x, y, x + rect[2], y + rect[3])
+                return all(not footprint.intersects(sweep) for sweep in door_sweeps)
+
+            if door_sweeps:
+                best = (0, False, False, False, False)
+                for reflect_x, reflect_y in ((False, False), (True, False), (False, True), (True, True)):
+                    clear_horizontal, clear_vertical = clears(horizontal), clears(vertical)
+                    score = int(clear_horizontal) + int(clear_vertical)
+                    if score > best[0]:
+                        best = (score, reflect_x, reflect_y, clear_horizontal, clear_vertical)
+                    if score == 2:
+                        break
+                _score, reflect_x, reflect_y, draw_horizontal, draw_vertical = best
+                if not draw_horizontal and not draw_vertical:
+                    logger.warning("No preliminary kitchen counter clears the source door sweeps in room %s", room_id)
+            if draw_horizontal:
+                count += self._rect(msp, *position(*horizontal), *horizontal[2:], xdata)
+            if draw_vertical:
+                count += self._rect(msp, *position(*vertical), *vertical[2:], xdata)
             sink_w = min(max(rw * 0.20, 450.0), 800.0)
             sink_h = counter_depth * 0.58
             sink_x = rx + margin + min(rw * 0.14, 600.0)
             sink_y = ry + rh - margin - counter_depth / 2.0 - sink_h / 2.0
-            count += self._rect(
-                msp, sink_x, sink_y, sink_w, sink_h,
-                [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
-            )
+            if draw_horizontal:
+                count += self._rect(
+                    msp, *position(sink_x, sink_y, sink_w, sink_h), sink_w, sink_h,
+                    [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
+                )
+            if not draw_vertical:
+                return count
             cook_x = rx + rw - margin - counter_depth / 2.0
             cook_y = ry + margin + min(rh * 0.24, 800.0)
             ring = min(counter_depth * 0.16, 90.0)
@@ -1279,7 +1328,7 @@ class ArchitecturalDetailContributor:
                 (ring * 1.3, ring * 1.3),
             ):
                 count += self._circle(
-                    msp, (cook_x + delta_x, cook_y + delta_y), ring, xdata
+                    msp, position(cook_x + delta_x, cook_y + delta_y, 0, 0), ring, xdata
                 )
             return count
 
@@ -2239,6 +2288,7 @@ class DXFGenerator(BaseGenerator):
                     0.0,
                     audit_tag,
                 )
+            door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0.0, 0.0)
             for room in floor.rooms:
                 object_counter += 1
                 architectural_detail_entity_count += self._draw_room(
@@ -2251,6 +2301,7 @@ class DXFGenerator(BaseGenerator):
                     draw_wall_outline=not floor.wall_segments,
                     drawing_scale=drawing_scale,
                     grid_x_positions=(min_x, min_x + total_w / 2.0, max_x),
+                    door_sweeps_by_room=door_sweeps,
                 )
             self._draw_floor_dimensions(
                 asm.msp,
@@ -2446,6 +2497,9 @@ class DXFGenerator(BaseGenerator):
                         floor_offset_y,
                         audit_tag,
                     )
+                door_sweeps = architectural_door_sweeps(
+                    floor.openings, floor.wall_segments, floor_offset_x, floor_offset_y,
+                )
                 for room in floor.rooms:
                     object_counter += 1
                     architectural_detail_entity_count += self._draw_room(
@@ -2457,6 +2511,7 @@ class DXFGenerator(BaseGenerator):
                         audit_tag,
                         draw_wall_outline=not floor.wall_segments,
                         drawing_scale=drawing_scale,
+                        door_sweeps_by_room=door_sweeps,
                         grid_x_positions=(
                             offset_x,
                             offset_x + total_w / 2.0,
@@ -2852,6 +2907,7 @@ class DXFGenerator(BaseGenerator):
                         )
                     dim_source_entries = []
                     floor_detail_entity_count = 0
+                    door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0.0, 0.0)
                     for room in floor.rooms:
                         object_counter += 1
                         floor_detail_entity_count += self._draw_room(
@@ -2863,6 +2919,7 @@ class DXFGenerator(BaseGenerator):
                             audit_tag,
                             draw_wall_outline=not floor.wall_segments,
                             drawing_scale=drawing_scale,
+                            door_sweeps_by_room=door_sweeps,
                             grid_x_positions=(
                                 min_x,
                                 min_x + total_w / 2.0,
@@ -3599,6 +3656,7 @@ class DXFGenerator(BaseGenerator):
         draw_wall_outline: bool,
         drawing_scale: int,
         grid_x_positions: tuple[float, ...],
+        door_sweeps_by_room: dict[str, list[BaseGeometry]] | None = None,
     ) -> int:
         source_points = _room_boundary_points_mm(room)
         points = [
@@ -3730,6 +3788,7 @@ class DXFGenerator(BaseGenerator):
             rw=rw,
             rh=rh,
             audit_tag=audit_tag,
+            door_sweeps=tuple((door_sweeps_by_room or {}).get(_wall_key(room_id), ())),
         )
         self._draw_dimensions(
             msp,

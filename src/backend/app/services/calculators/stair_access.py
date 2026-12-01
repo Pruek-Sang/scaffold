@@ -17,6 +17,7 @@ from app.services.stair_surface_source import validate_stair_surfaces
 
 
 RULE = "SCAFFOLD-PUBLIC-STAIR-PASSAGE/1"
+_COMPARISON_GRID_MM = 0.0001
 
 
 def validate_stair_passage_drawing_sources(
@@ -149,11 +150,16 @@ def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm
         polygon = Polygon([point[:2] for point in landing["vertices_mm"]])
         rectangle = geometry["reservation_mm"]
         envelope = box(rectangle["x"], rectangle["y"], rectangle["x"]+rectangle["width"], rectangle["y"]+rectangle["length"])
+        # Apply the readback precision before intersection as well. Stored
+        # metres can turn 12655.1 mm into its adjacent float after conversion.
+        landing_boundary = set_precision(polygon.boundary, _COMPARISON_GRID_MM)
+        compared_envelope = set_precision(envelope, _COMPARISON_GRID_MM)
         width = float(math.ceil(_number(geometry["profile"]["clear_width_mm"])-1e-7))
         candidates = []
         for wall, line in hosts:
             wall_id = str(wall["id"])
-            for overlap in _lines(line.intersection(envelope)):
+            compared_line = set_precision(line, _COMPARISON_GRID_MM)
+            for overlap in _lines(compared_line.intersection(compared_envelope)):
                 low, high = sorted(line.project(point) for point in (overlap.boundary.geoms))
                 if high-low > .01:
                     reserved.setdefault(wall_id, []).append((low, high))
@@ -161,7 +167,7 @@ def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm
             kind = str(room.get("room_type", room.get("type", ""))).lower()
             if kind in PRIVATE_TRANSIT_TYPES:
                 continue
-            for contact in _lines(line.intersection(polygon.boundary)):
+            for contact in _lines(compared_line.intersection(landing_boundary)):
                 low, high = sorted(line.project(point) for point in contact.boundary.geoms)
                 if high-low+1e-7 < width:
                     continue
@@ -246,7 +252,8 @@ def validate_stair_access_snapshot(payload: Mapping[str, Any]) -> None:
             landing = Polygon([point[:2] for point in landings[0]["vertices_mm"]])
             # Comparison grid only:0.0001mm eliminates binary m/mm conversion
             # noise, far below persisted0.1mm coordinates. Source bytes unchanged.
-            overlap = set_precision(aperture, .0001).intersection(set_precision(landing.boundary, .0001)).length
+            overlap = set_precision(aperture, _COMPARISON_GRID_MM).intersection(
+                set_precision(landing.boundary, _COMPARISON_GRID_MM)).length
             if abs(overlap-width) > .001:
                 raise ValueError("passage is not continuously on its real landing boundary")
         except (KeyError, TypeError, ValueError, AttributeError) as exc:

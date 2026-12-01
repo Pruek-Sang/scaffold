@@ -430,23 +430,26 @@ export function useBriefConversation(
     }
   }, [projectId, navigate]);
 
-  const sendAnswer = useCallback((answer: string) => {
-    const trimmed = answer.trim();
-    if (!trimmed || !projectId || turnMutation.isPending) {
-      return;
-    }
+  const sendAnswer = useCallback(
+    (answer: string) => {
+      const trimmed = answer.trim();
+      if (!trimmed || !projectId || turnMutation.isPending) {
+        return;
+      }
 
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: nextMessageId(),
-        role: "user",
-        content: trimmed,
-        timestamp: new Date(),
-      },
-    ]);
-    turnMutation.mutate(trimmed);
-  }, [projectId, turnMutation]);
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: nextMessageId(),
+          role: "user",
+          content: trimmed,
+          timestamp: new Date(),
+        },
+      ]);
+      turnMutation.mutate(trimmed);
+    },
+    [projectId, turnMutation],
+  );
 
   const handleSubmit = useCallback(() => {
     if (!projectId || !inputValue.trim() || turnMutation.isPending) return;

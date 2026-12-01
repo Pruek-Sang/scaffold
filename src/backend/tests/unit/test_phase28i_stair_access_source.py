@@ -3,6 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 import io
 import json
+import math
 from pathlib import Path
 import uuid
 from zipfile import ZipFile
@@ -81,6 +82,28 @@ def test_no_public_contact_does_not_fabricate_a_room_or_opening():
         room["room_type"] = room["type"] = "bedroom"
     with pytest.raises(ValueError, match="public|PUBLIC"):
         derive(payload["floors"][0], payload["shafts"])
+
+
+@pytest.mark.parametrize("source_gap", [False, True])
+def test_stair_landing_contact_distinguishes_float_conversion_from_actual_gap(source_gap):
+    payload = source()
+    floor = payload["floors"][0]
+    expected, = derive(floor, payload["shafts"])[0]
+    wall = next(row for row in floor["wall_segments"] if str(row["id"]) == expected.host_wall_id)
+    floor["wall_segments"] = [wall]
+    axis = "x" if wall["start_x_mm"] == wall["end_x_mm"] else "y"
+    first, second = f"start_{axis}_mm", f"end_{axis}_mm"
+    assert wall[first] == wall[second]
+    wall[first] = wall[second] = wall[first] + 0.1 if source_gap else math.nextafter(wall[first], -math.inf)
+    before = deepcopy(payload)
+    if source_gap:
+        with pytest.raises(ValueError, match="no public wall"):
+            derive(floor, payload["shafts"])
+    else:
+        passages, reserve = derive(floor, payload["shafts"])
+        assert passages == [expected]
+        assert any(high - low >= expected.width_mm for low, high in reserve[expected.host_wall_id])
+    assert payload == before
 
 
 def test_exterior_openings_respect_actual_stair_reservations_without_losing_entry():

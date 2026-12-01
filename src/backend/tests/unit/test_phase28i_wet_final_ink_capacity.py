@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from hashlib import sha256
 import io
 import json
+import math
 from pathlib import Path
 import traceback
 from zipfile import ZipFile
@@ -33,7 +34,7 @@ def tags(entity):
                 if tag.code == 1000 and "=" in str(tag.value)) if entity.has_xdata("SCAFFOLD") else {}
 
 
-def _assert_final_wall_context(source_document, document, sheet_id, final_bounds):
+def _assert_final_wall_context(source_document, document, sheet_id, final_bounds, rotation_deg):
     crop = box(*final_bounds)
 
     def segments(candidate, projected):
@@ -47,7 +48,10 @@ def _assert_final_wall_context(source_document, document, sheet_id, final_bounds
             if not wall.has_xdata("SCAFFOLD") or not any(t.value == "WALL" for t in wall.get_xdata("SCAFFOLD")):
                 continue
             assert wall.dxf.start.z == wall.dxf.end.z == 0.0
-            clipped = LineString([tuple(wall.dxf.start)[:2], tuple(wall.dxf.end)[:2]]).intersection(crop)
+            points = (wall.dxf.start, wall.dxf.end)
+            endpoints = [tuple(point)[:2] if projected else _wcs_point(point, rotation_deg)[:2]
+                         for point in points]
+            clipped = LineString(endpoints).intersection(crop)
             if clipped.length <= 1e-6:
                 continue
             assert clipped.geom_type == "LineString" and len(clipped.coords) == 2
@@ -59,6 +63,12 @@ def _assert_final_wall_context(source_document, document, sheet_id, final_bounds
     assert expected, "WET_FINAL_WALL_SOURCE_EMPTY"
     assert actual == expected, ("WET_FINAL_WALL_SOURCE", sheet_id,
                                 "missing", expected-actual, "extra", actual-expected)
+
+
+def _wcs_point(point, rotation_deg):
+    angle = math.radians(-rotation_deg)
+    x, y, z = point
+    return x * math.cos(angle) - y * math.sin(angle), x * math.sin(angle) + y * math.cos(angle), z
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +100,7 @@ def test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change
     model = build_drawing_set_model(source).to_payload()
     presentation = build_sanitary_schedule_presentation(model)
     contract = build_cad_package_contract(model, orientation="north", sanitary_presentation=presentation)
+    rotation_deg = contract.coordinate_system.building_rotation_deg
     sanitary, = [row for row in contract.files if row.discipline == "sanitary"]
     sheet, = [row for row in sanitary.sheets if row.sheet_id == sheet_id]
     # Presentation-only controls of the same actual source, not extra API projects.
@@ -136,8 +147,10 @@ def test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change
     for dimension in dimensions:
         original_dimension = original_dimensions[tags(dimension)["dim_id"]]
         assert dimension.get_measurement() == pytest.approx(original_dimension.get_measurement(), abs=1e-6)
-        assert tuple(dimension.dxf.defpoint2) == tuple(original_dimension.dxf.defpoint2)
-        assert tuple(dimension.dxf.defpoint3) == tuple(original_dimension.dxf.defpoint3)
+        assert tuple(dimension.dxf.defpoint2) == pytest.approx(
+            _wcs_point(original_dimension.dxf.defpoint2, rotation_deg), abs=1e-6)
+        assert tuple(dimension.dxf.defpoint3) == pytest.approx(
+            _wcs_point(original_dimension.dxf.defpoint3, rotation_deg), abs=1e-6)
         number, = [part for part in dimension.virtual_entities() if part.dxftype() == "MTEXT"]
         assert float(number.plain_text().replace(",", "")) == pytest.approx(dimension.get_measurement(), abs=1e-6)
         assert number.dxf.char_height / 25 >= 2.5-1e-9
@@ -148,7 +161,7 @@ def test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change
     assert metrics["viewport_clipped_entity_count"] == 0, metrics["viewport_clipped_entity_examples"]
     assert metrics["dimension_geometry_collision_count"] == 0, metrics["dimension_geometry_collision_examples"]
     final_bounds = summary["viewport_crop"]["bounds_mm"]
-    _assert_final_wall_context(floors[sheet.floor_number], document, sheet_id, final_bounds)
+    _assert_final_wall_context(floors[sheet.floor_number], document, sheet_id, final_bounds, rotation_deg)
     if sheet_id == "P-702" and twist == 0:
         for corruption in ("deleted", "moved", "duplicated", "wrong_id"):
             changed = ezdxf.read(io.StringIO(artifact.content.decode("utf-8-sig")))
@@ -167,4 +180,4 @@ def test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change
                 target.set_xdata("SCAFFOLD", [(t.code, "wall_id=unbound-wall" if str(t.value).startswith("wall_id=") else t.value)
                                               for t in target.get_xdata("SCAFFOLD")])
             with pytest.raises(AssertionError, match="WET_FINAL_WALL_SOURCE"):
-                _assert_final_wall_context(floors[sheet.floor_number], changed, sheet_id, final_bounds)
+                _assert_final_wall_context(floors[sheet.floor_number], changed, sheet_id, final_bounds, rotation_deg)

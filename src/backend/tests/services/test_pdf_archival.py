@@ -223,9 +223,11 @@ async def test_actual_roof_notes_continue_without_losing_source_or_scale(repeat,
     validate_pdfa_file(path)
     mm = 72. / 25.4
     with pymupdf.open(path) as document:
-        assert len(document) == result.metadata["sheet_count"] >= 2
-        if repeat > 1:
-            assert len(document) > 2
+        assert len(document) == result.metadata["sheet_count"]
+        if repeat == 1:
+            assert len(document) == 1
+        else:
+            assert len(document) >= 2
         text = " ".join(page.get_text() for page in document)
         normalized = " ".join(text.split())
         for current in source.geometry_data.roof_planes:

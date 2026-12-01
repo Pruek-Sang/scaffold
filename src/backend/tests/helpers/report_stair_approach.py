@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import ezdxf
+from shapely import intersection
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
@@ -29,8 +30,9 @@ def measure_landing_contact(landing: Polygon, rooms: dict[str, Polygon], require
     assert rooms and all(shape.is_valid and shape.area > 0 for shape in rooms.values())
     surfaces = unary_union(list(rooms.values()))
     edges = list(landing.exterior.coords)
+    # The model stores millimetres at 0.1 mm. Discard only binary conversion noise.
     contacts = [part for start, end in zip(edges, edges[1:])
-                for part in _line_parts(LineString([start, end]).intersection(surfaces))]
+                for part in _line_parts(intersection(LineString([start, end]), surfaces, grid_size=0.0001))]
     maximum = max((part.length for part in contacts), default=0.0)
     ordered = sorted((float(landing.distance(shape)), identity) for identity, shape in rooms.items())
     return {"nearest_public_room_id": ordered[0][1], "nearest_public_surface_gap_mm": ordered[0][0],

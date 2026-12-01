@@ -20,7 +20,10 @@ interface BriefPreviewPanelProps {
   onConfirmAll: () => void;
   onFocusInput: () => void;
   onPropertyEdit?: (property: ExtractedProperty, newValue: string) => void;
-  onColumnSelectionApply?: (briefInstruction: string, selectedIds: ColumnGridId[]) => void;
+  onColumnSelectionApply?: (
+    briefInstruction: string,
+    selectedIds: ColumnGridId[],
+  ) => void;
   onRunDesignModel: () => void;
   onEngineerReview?: () => void;
   isEditing?: boolean;

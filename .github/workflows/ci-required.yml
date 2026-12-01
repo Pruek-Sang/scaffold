@@ -313,6 +313,9 @@ jobs:
           python -m pip install pip==26.3
           python -m pip install -r ../../scratch/ci/requirements.txt
 
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
       - name: Run pytest (unit + NLP E2E)
         run: >-
           python ../../scratch/ci/cad_shards.py run --suite unit --group ${{ matrix.group }}

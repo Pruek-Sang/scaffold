@@ -55,7 +55,7 @@ def test_model_rejects_a_rehashed_floor_provenance_lie_against_the_frozen_snapsh
     profile = source.dxf_composition.floors[0].floor_plate_source
     profile["source_geometry_sha256"] = "0"*64
     rehash(profile)
-    with pytest.raises(DrawingSetModelError, match="floor_plate_snapshot_mismatch"):
+    with pytest.raises(DrawingSetModelError, match="electrical_snapshot_provenance: frozen floor proof binding mismatch"):
         build_drawing_set_model(source)
 
 

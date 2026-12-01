@@ -146,8 +146,11 @@ def test_historical_full_floor_package_retains_rcp_but_exposes_missing_facades()
         for kind in ("elevation_opening_projection", "elevation_joinery", "elevation_dimensions")
     } - {"A-ARCH.dxf:elevation_joinery:SOUTH"}
     foundation_failures = assert_archived_foundation_defects(body, truth)
-    assert set(failed) == facade_failures | sanitary_failures | foundation_failures, truth["errors"]
-    assert len(truth["errors"]) == len(facade_failures | sanitary_failures | foundation_failures)
+    frontage = "A-ARCH.dxf:site_frontage_compass"
+    assert failed[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+    expected_failures = facade_failures | sanitary_failures | foundation_failures | {frontage}
+    assert set(failed) == expected_failures, truth["errors"]
+    assert len(truth["errors"]) == len(expected_failures)
     south, = [row for row in truth["checks"] if row["check"] == "A-ARCH.dxf:elevation_joinery:SOUTH"]
     assert south["pass"] and south["evidence"]["issues"] == south["evidence"]["source_profile_gaps"] == []
     assert south["evidence"]["expected_primitives"] == south["evidence"]["actual_primitives"] == 9

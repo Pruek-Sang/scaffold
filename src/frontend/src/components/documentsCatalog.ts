@@ -85,7 +85,8 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "contractor",
     category: "CAD Set",
     code: "A3",
-    description: "Door types, dimensions, locations, and count schedule workbook.",
+    description:
+      "Door types, dimensions, locations, and count schedule workbook.",
     format: "XLSX",
     generateAll: false,
     title: "Door Schedule",
@@ -182,7 +183,8 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "engineer",
     category: "Civil",
     code: "STR-CALC",
-    description: "Structural calculation appendix, roof basis, and assumptions.",
+    description:
+      "Structural calculation appendix, roof basis, and assumptions.",
     format: "PDF",
     title: "Structural Calculation",
   },

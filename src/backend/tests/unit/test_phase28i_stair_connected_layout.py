@@ -72,6 +72,14 @@ def test_joint_layout_is_deterministic_not_uuid_or_attempt_dependent():
     assert first == second
 
 
+def test_landing_contact_readback_rejects_a_persistable_gap():
+    landing = box(0, 0, 1000, 1000)
+    contact_room = box(0, 1000 + 1e-12, 1000, 2000)
+    separated_room = box(0, 1000.1, 1000, 2000)
+    assert measure_landing_contact(landing, {"room": contact_room}, 1000)["has_necessary_surface_contact"]
+    assert not measure_landing_contact(landing, {"room": separated_room}, 1000)["has_necessary_surface_contact"]
+
+
 def test_direct_coupled_solver_preserves_actual_selected_program_and_landing_contact():
     from app.services.calculators.stair_room_layout import place_stair_connected_floors
 

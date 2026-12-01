@@ -70,9 +70,12 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         ) : null}
 
         {message.siteAccessPlan && onAnswerChoice ? (
-          <BriefSiteAccessPlan plan={message.siteAccessPlan}
+          <BriefSiteAccessPlan
+            plan={message.siteAccessPlan}
             choices={message.followUpChoices?.[ACCESS_QUESTION]}
-            onAnswerChoice={onAnswerChoice} pending={mutationsPending} />
+            onAnswerChoice={onAnswerChoice}
+            pending={mutationsPending}
+          />
         ) : null}
 
         {message.followUpQuestions && message.followUpQuestions.length > 0 ? (
@@ -88,17 +91,23 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
                     <div role="group" aria-label={question}>
                       <p>{question}</p>
                       {message.followUpChoices[question].map((answer) => (
-                        <button key={answer} type="button" disabled={mutationsPending || !onAnswerChoice}
-                          onClick={() => onAnswerChoice?.(answer)}>{answer}</button>
+                        <button
+                          key={answer}
+                          type="button"
+                          disabled={mutationsPending || !onAnswerChoice}
+                          onClick={() => onAnswerChoice?.(answer)}
+                        >
+                          {answer}
+                        </button>
                       ))}
                     </div>
                   ) : (
-                  <button
-                    type="button"
-                    onClick={() => onFollowUpClick?.(question)}
-                  >
-                    {question}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onFollowUpClick?.(question)}
+                    >
+                      {question}
+                    </button>
                   )}
                 </li>
               ))}

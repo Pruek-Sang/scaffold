@@ -61,6 +61,9 @@ def seed_roles() -> None:
 @pytest.fixture
 def mock_db() -> MagicMock:
     db = MagicMock()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
     db.flush = AsyncMock()
@@ -427,6 +430,7 @@ class TestReviseSpec:
         """All fields not in the edits dict should remain as-is."""
         existing = make_mock_spec(id=spec_id, is_latest=True)
         mock_get_spec.return_value = existing
+        mock_create_spec.return_value = make_mock_spec(version=2)
 
         await service.revise_spec(
             project_id=project_id,

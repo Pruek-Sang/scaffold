@@ -62,7 +62,8 @@ async def test_real_pdf_uses_stair_aware_paired_scale_without_changing_room_valu
         assert len(document) == 2
         assert "SCALE 1:150" in document[0].get_text()
         assert "SCALE 1:100" in document[1].get_text()
-        assert "Living Room" in document[0].get_text()
+        printed_values = " ".join(document[0].get_text().split())
+        assert "Living Room 11.2 m² 2800 mm 4000 mm" in printed_values
         mm_to_points = 72. / 25.4
         assert any(abs(path["rect"].width - 2800./150.*mm_to_points) < .01
                    and abs(path["rect"].height - 4000./150.*mm_to_points) < .01
