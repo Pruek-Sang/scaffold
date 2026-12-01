@@ -764,6 +764,43 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   warning entities. E-ELECTRICAL has separate local text and interrupted
   grid changes. Both documents also have changes in the unreferenced
   dimension caches recorded in `per-discipline-raw-inventory.json`.
+  Comparing the actual live entities by sheet and dimension source ID finds
+  the same 26 architecture and 34 electrical measurements within 1e-7 mm.
+  `dimension-cache-lineage-delta.json` records each changed anonymous block
+  reference. A block name alone cannot identify a source dimension.
+- Room dimension reflow was allocating a fresh anonymous block for the
+  selected annotation and leaving its previous generated block behind. It
+  now updates the uniquely owned block and preserves blocks that another
+  entity references. The real one-storey source replay returned CAD truth
+  `PASS`, zero ezdxf audit errors or fixes, and identical measured points,
+  dimension placement and label text across A-ARCH, E-ELECTRICAL and
+  P-SANITARY. Unreferenced dimension blocks fell from 73 to 41, 129 to 33,
+  and 29 to 5 respectively. Eight focused dimension checks also passed.
+  Evidence: `scratch/phase28i-archive-replay-acd3592/dimension-cache-reuse-package-proof.json`.
+  The strict legacy floor reader still passes all 2,139 records on this ZIP.
+  A real two-storey east-facing source replay also returned CAD truth
+  `PASS` and zero foreign ink in the checked legacy viewports. The same three
+  disciplines kept dimension points, placement and text exact. Unreferenced
+  dimension blocks fell by 44, 172 and 36 respectively. Evidence:
+  `scratch/phase28i-doc-acceptance-pg-42831eaa/east-viewport-isolation/dimension-cache-reuse-proof.json`.
+  The historical discipline readers still disagree on cache inventory and
+  must account for intentional removal and verify the surviving data. The
+  relative-tag diagnostic matches 32 of 41 remaining architecture caches
+  directly to old shapes. It found no direct electrical matches. It is
+  diagnostic evidence, not a raw equivalence verdict.
+- The architecture replay has the same ordered sequence of 1,461 other raw
+  record types after accounting for both dimension caches and the 36 added
+  roof notes. The largest coordinate difference is the source-required WCS
+  rotation. Actual readback of all 208 architectural and 1,251 electrical
+  wall lines matched the 180-degree rotation and retained source tags.
+  `arch-electrical-wcs-actual-readback.json` records a maximum endpoint delta
+  less than 3e-12 mm. This separates those intended changes from unchecked
+  callout, cache, and electrical record differences.
+- The two Original Batch B gates are running locally against isolated
+  PostgreSQL to compare with the verified Linux failures. Record the
+  terminal result in `original-batch-b-isolated-windows312.xml` before
+  classifying the response digest difference. The preset source hash check
+  passes on the hosted cases. The subsequent exact response binding fails.
   Closed CI was on `942af61`, before these local changes. No main merge, CD,
   or post-deploy audit has taken place on either candidate.
 

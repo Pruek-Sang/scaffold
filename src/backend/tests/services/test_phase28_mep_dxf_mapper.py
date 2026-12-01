@@ -2346,7 +2346,8 @@ def test_power_room_readback_accepts_reserved_four_sides_and_rejects_false_bands
         assert not readable["pass"], (mutation, checks)
 
 
-def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement() -> None:
+@pytest.mark.parametrize("shared_block", [False, True])
+def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement(shared_block: bool) -> None:
     document = ezdxf.new()
     document.appids.new("SCAFFOLD")
     msp = document.modelspace()
@@ -2371,6 +2372,12 @@ def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement(
         dimension.dimension.dxf.defpoint2,
         dimension.dimension.dxf.defpoint3,
     )
+    original_block = dimension.dimension.get_geometry_block()
+    assert original_block is not None
+    original_ink = tuple(part.dxf.handle for part in original_block)
+    existing_blocks = {block.name for block in document.blocks}
+    if shared_block:
+        msp.add_blockref(original_block.name, (0, 0))
 
     _move_room_dimensions_outside_adjacent_rooms(list(msp))
 
@@ -2379,6 +2386,16 @@ def test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement(
         dimension.dimension.dxf.defpoint2,
         dimension.dimension.dxf.defpoint3,
     ) == measured_points
+    actual_block = dimension.dimension.get_geometry_block()
+    assert actual_block is not None
+    if shared_block:
+        assert actual_block.name != original_block.name
+        assert tuple(part.dxf.handle for part in original_block) == original_ink
+        assert {block.name for block in document.blocks} == existing_blocks | {actual_block.name}
+    else:
+        assert actual_block is original_block
+        assert {block.name for block in document.blocks} == existing_blocks
+        assert tuple(part.dxf.handle for part in actual_block) != original_ink
 
 
 @pytest.mark.parametrize("vertical", [False, True])

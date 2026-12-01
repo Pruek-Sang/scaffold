@@ -20,6 +20,7 @@ from ezdxf.path import make_path
 from ezdxf import bbox
 from ezdxf.addons import Importer
 from ezdxf.addons.drawing.properties import RenderContext
+from ezdxf.blkrefs import BlockReferenceCounter
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.entities import DXFGraphic, MText, get_font_name
 from ezdxf.fonts import fonts
@@ -2671,6 +2672,7 @@ def _move_room_dimensions_outside_adjacent_rooms(
                             if part.dxftype() in {"TEXT", "MTEXT"}]
         for entity in entities if entity.dxftype() == "DIMENSION"
     }
+    block_references: dict[Any, BlockReferenceCounter] = {}
 
     for entity in entities:
         if entity.dxftype() != "DIMENSION":
@@ -2744,6 +2746,12 @@ def _move_room_dimensions_outside_adjacent_rooms(
             ordered_candidates = sorted({min(max(value, lower), upper) for value in ordered_candidates},
                                         key=lambda value: (abs(value-current), value))
         scores = []
+        original_block = entity.get_geometry_block()
+        if original_block is not None:
+            if entity.doc not in block_references:
+                block_references[entity.doc] = BlockReferenceCounter(entity.doc)
+            if block_references[entity.doc].by_name(original_block.name) != 1:
+                original_block = None
         for coordinate in ordered_candidates:
             entity.dxf.defpoint = (
                 coordinate if vertical else float(origin.x),
@@ -2795,6 +2803,15 @@ def _move_room_dimensions_outside_adjacent_rooms(
             float(origin.z),
         )
         entity.render()
+        if original_block is not None:
+            # Keep the uniquely owned cache and discard the temporary container.
+            # Dimension render gives the new ink its own anonymous block.
+            rendered = entity.get_geometry_block()
+            original_block.delete_all_entities()
+            for part in list(rendered):
+                rendered.move_to_layout(part, original_block)
+            entity.dxf.geometry = original_block.name
+            entity.doc.blocks.delete_block(rendered.name, safe=False)
         dimension_ink[entity.dxf.handle] = [
             _entity_bounds((part,)) for part in entity.virtual_entities()
             if part.dxftype() in {"TEXT", "MTEXT"}
