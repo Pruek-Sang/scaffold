@@ -4,8 +4,11 @@ from __future__ import annotations
 import copy
 import ast
 import importlib.util
+import json
 from pathlib import Path
 import shlex
+import subprocess
+import sys
 
 import pytest
 import yaml
@@ -109,17 +112,48 @@ def test_whole_integration_tree_and_receipt_audit_are_required_without_artifact_
     assert any("--suites integration" in str(step.get("run", "")) for step in audit_job["steps"])
     upload, = [step["with"] for step in workflow["jobs"]["integration"]["steps"]
                if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
-    assert upload["retention-days"] == 2 and upload["if-no-files-found"] == "error"
+    assert upload["retention-days"] == 7 and upload["if-no-files-found"] == "error"
     paths = upload["path"].splitlines()
-    assert len(paths) == 2 and all("${{ matrix.group }}" in value for value in paths)
-    assert all(value.endswith((".json", ".xml")) and "**" not in value for value in paths)
+    assert len(paths) == 3 and all("${{ matrix.group }}" in value for value in paths)
+    assert all(value.endswith((".json", ".xml", ".progress.jsonl")) and "**" not in value for value in paths)
     command, = [step["run"] for step in workflow["jobs"]["integration"]["steps"]
                 if "scratch/ci/cad_shards.py run" in str(step.get("run", ""))]
     arguments = shlex.split(command.replace("${{ matrix.group }}", "4"))
     output = (root / arguments[arguments.index("--output")+1]).resolve()
     uploaded = [(root / value.replace("${{ matrix.group }}", "4")).resolve() for value in paths]
-    assert uploaded == [output, output.with_suffix(".xml")], (
+    assert uploaded == [output, output.with_suffix(".xml"), output.with_suffix(".progress.jsonl")], (
         "CI_INTEGRATION_RECEIPT_UPLOAD_PATH_DIFFERS_FROM_ROOT_RELATIVE_RUNNER", output, uploaded)
+
+
+def test_execution_progress_keeps_last_started_test_after_abrupt_exit(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    case = tmp_path / "test_interrupted_shard.py"
+    case.write_text("import os\ndef test_passes():\n    assert True\n\n"
+                    "def test_interrupted():\n    os._exit(17)\n", encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    progress = tmp_path / "execution.progress.jsonl"
+    final = tmp_path / "execution.json"
+    driver = """
+from pathlib import Path
+import sys
+import pytest
+from scratch.ci.cad_shards import ExecutionObserver
+
+with Path(sys.argv[2]).open('x', encoding='utf-8', buffering=1) as progress:
+    config = Path(sys.argv[1]).with_name('pytest.ini')
+    result = pytest.main(['-c', str(config), '-q', sys.argv[1]], plugins=[ExecutionObserver(progress)])
+Path(sys.argv[3]).write_text(str(result), encoding='utf-8')
+"""
+    result = subprocess.run([sys.executable, "-c", driver, str(case), str(progress), str(final)],
+                            cwd=root, capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 17, (result.stdout, result.stderr)
+    assert not final.exists()
+    events = [json.loads(line) for line in progress.read_text(encoding="utf-8").splitlines()]
+    assert [row["when"] for row in events if row["type"] == "test_phase"
+            and row["nodeid"].endswith("::test_passes")] == ["setup", "call", "teardown"]
+    assert [row["when"] for row in events if row["type"] == "test_phase"
+            and row["nodeid"].endswith("::test_interrupted")] == ["setup"]
+    assert events[-2]["type"] == "test_start" and events[-2]["nodeid"].endswith("::test_interrupted")
 
 
 @pytest.mark.parametrize("lane", ["cad", "semantic"])

@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 
@@ -267,26 +267,37 @@ def source_state() -> tuple[str, bool]:
 
 
 class ExecutionObserver:
-    def __init__(self) -> None:
+    def __init__(self, progress: TextIO) -> None:
+        self.progress = progress
         self.inventory: list[str] = []
         self.assigned: list[str] = []
         self.events: list[dict[str, Any]] = []
         self.collection_errors: list[str] = []
+
+    def record_progress(self, event: dict[str, Any]) -> None:
+        self.progress.write(json.dumps(event, separators=(",", ":")) + "\n")
 
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(self, items):
         self.inventory = [item.nodeid for item in items]
         yield
         self.assigned = [item.nodeid for item in items]
+        self.record_progress({"type": "assigned", "inventory_count": len(self.inventory), "assigned": self.assigned})
 
     def pytest_collectreport(self, report):
         if report.failed:
             self.collection_errors.append(str(report.longrepr))
+            self.record_progress({"type": "collection_error", "nodeid": report.nodeid})
+
+    def pytest_runtest_logstart(self, nodeid, location):
+        self.record_progress({"type": "test_start", "nodeid": nodeid})
 
     def pytest_runtest_logreport(self, report):
-        self.events.append({"nodeid": report.nodeid, "when": report.when,
-                            "outcome": report.outcome, "wasxfail": hasattr(report, "wasxfail"),
-                            "duration": report.duration})
+        event = {"nodeid": report.nodeid, "when": report.when,
+                 "outcome": report.outcome, "wasxfail": hasattr(report, "wasxfail"),
+                 "duration": report.duration}
+        self.events.append(event)
+        self.record_progress({"type": "test_phase", **event})
 
 
 def audit_reports(records: list[dict[str, Any]], *, suite: str,
@@ -363,9 +374,9 @@ def run(args: argparse.Namespace) -> int:
                 "HOSTED_RUN_IDENTITY_REQUIRED")
     source_before, clean_before = source_state()
     require(args.local or clean_before, "DIRTY_SOURCE_BEFORE_EXECUTION")
-    observer = ExecutionObserver()
     output = args.output.resolve()
-    require(not output.exists(), "RECEIPT_OVERWRITE_FORBIDDEN")
+    progress_path = output.with_suffix(".progress.jsonl")
+    require(not output.exists() and not progress_path.exists(), "RECEIPT_OVERWRITE_FORBIDDEN")
     output.parent.mkdir(parents=True, exist_ok=True)
     command = ["-c", "src/backend/pytest.ini", "-o", "addopts=", "-k", "", "-m", "",
                "--maxfail=0", "-q", "--tb=short", "--splits", str(GROUPS[args.suite]),
@@ -381,7 +392,15 @@ def run(args: argparse.Namespace) -> int:
     dependency_inventory = sorted((dist.metadata["Name"].lower(), dist.version)
                                   for dist in distributions() if dist.metadata["Name"])
     dependencies = digest(dependency_inventory)
-    code = int(pytest.main(command, plugins=[observer]))
+    # Progress is line-buffered so a killed runner still leaves the last
+    # started test. Only the final receipt can satisfy the suite audit.
+    with progress_path.open("x", encoding="utf-8", buffering=1) as progress:
+        observer = ExecutionObserver(progress)
+        observer.record_progress({"type": "shard_start", "suite": args.suite, "group": args.group,
+                                  "revision": revision, "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
+                                  "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1")})
+        code = int(pytest.main(command, plugins=[observer]))
+        observer.record_progress({"type": "pytest_exit", "exit_code": code})
     source_after, clean_after = source_state()
     record = {
         "schema": "scaffold.cad-shard/1", "suite": args.suite,

@@ -325,7 +325,7 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Upload complete unit execution receipts
+      - name: Upload unit receipts and execution progress
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -333,6 +333,7 @@ jobs:
           path: |
             scratch/python-suite-evidence/unit-${{ matrix.group }}.json
             scratch/python-suite-evidence/unit-${{ matrix.group }}.xml
+            scratch/python-suite-evidence/unit-${{ matrix.group }}.progress.jsonl
           retention-days: 7
           compression-level: 9
           if-no-files-found: error
@@ -496,7 +497,7 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Upload complete integration execution receipts
+      - name: Upload integration receipts and execution progress
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -504,6 +505,7 @@ jobs:
           path: |
             scratch/integration-suite-evidence/integration-${{ matrix.group }}.json
             scratch/integration-suite-evidence/integration-${{ matrix.group }}.xml
+            scratch/integration-suite-evidence/integration-${{ matrix.group }}.progress.jsonl
           retention-days: 7
           compression-level: 9
           if-no-files-found: error
@@ -876,7 +878,7 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Upload complete semantic execution receipts
+      - name: Upload semantic receipts and execution progress
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -884,6 +886,7 @@ jobs:
           path: |
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.json
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.xml
+            scratch/python-suite-evidence/semantic-${{ matrix.group }}.progress.jsonl
           retention-days: 7
           compression-level: 9
           if-no-files-found: error

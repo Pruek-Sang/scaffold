@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-V6_WIND_REQUEST = REPO_ROOT / "scratch" / "phase28i-v6-project-wind-review-request-20261128.json"
+V6_WIND_GEOMETRY = Path(__file__).resolve().parents[1] / "fixtures" / "phase28i_batch_b_wind_geometry.json"
 
 
 def _batch_b_geometry() -> dict:
-    data = json.loads(V6_WIND_REQUEST.read_text(encoding="utf-8"))
-    return deepcopy(data["geometry"])
+    geometry = json.loads(V6_WIND_GEOMETRY.read_bytes())
+    canonical = json.dumps(geometry, sort_keys=True, separators=(",", ":")).encode()
+    assert sha256(canonical).hexdigest() == "215db2bdf3130e8eb323b91334002dc7eb52114b1c56766de084bc397c856f20"
+    return geometry
 
 
 def test_preliminary_wind_compiler_builds_complete_16_zone_directional_envelope():

@@ -561,6 +561,42 @@ remain separate source gaps. Inventory receipt:
   `actionlint` passed. Follow-up changes remain local pending the hosted
   attempt and exact follow-up checks.
 
+### Hosted failure evidence and follow-up checks
+
+- Required CI `46635662969` attempt 1 finished **FAIL**. PR head was
+  `dcfb640a8194bc96f6cbb4c0da97696dc30f2632`. The receipt tests the GitHub
+  merge commit `107ceb2bb4381d62599f60396726b715bd792aa7`, with parents that
+  bind it to that PR head and the then-current `main`.
+  GitHub retained 27 artifacts, including the final gating receipt. Local
+  copies are under `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46635662969-attempt-1/`.
+  `final-run.json`, `final-artifacts.json`, `junit-inventory.json` and
+  `semantic-2-cancelled.log` capture the actual result. Eight unit reports
+  contain 3,439 tests and 95 failures. Eight integration reports contain
+  167 tests and 32 failures. Seven semantic reports contain 1,628 tests
+  and three failures. Semantic group 2 was canceled at the job limit, with
+  no final XML or execution receipt. CD did not start.
+
+| Evidence | Finding | Local result |
+|---|---|---|
+| Actual roof gravity API export hit the E-201 deadline on GitHub | Router performance defect. Reuse fixed obstacle calculations and grid distances during the same search. Keep the 64-second and 3.8-million-state limits, path order and physical clearance. | All 31 recorded queries preserved exact paths and the same 884,214 total expansions. Alternating old/new replay measured 21.407 s and 16.868 s. A new full gravity API export passed. Its elapsed time included concurrent checks and is not a throughput comparison. 71 route invariants passed. |
+| Saved power dimension covered the exact source ID with `3999.999999999999` mm measured against 4,000 mm | The exact float comparison was too strict. Preserve the full ID set, value tolerance of `0.0000001` mm, plotted scale and clipping checks. | Real output replay passed the value, inventory and remaining drawing checks. |
+| Wet detail metadata and room/door geometry reopened from serialized DXF | The test needs both source context and the actual WCS frame. The physical room and all three door parts fit inside the real viewport. Empty planning margin is unused. | Exact context bounds, actual viewport, visible door ink and dimension endpoints now checked. Both wet-crop cases passed. |
+| Hosted grid query required one more geometry call | One preflight check came from the direct candidate segment. Grid-cache misses did not increase. Count the two paths separately and check exact geometry, states, and cache work. | Five captured grids passed the updated work checks in the 71-case replay. |
+| Hosted wind unit tests failed opening a scratch file | Missing committed fixture. Place the exact existing geometry in the test fixtures and bind its canonical SHA-256. | Three wind tests passed with the same geometry. No engineering calculation changed. |
+| Canceled semantic shard retained only the workflow log | Evidence transport gap. Write per-test start and phase events while tests run. Preserve the requirement for a complete independently audited execution receipt. | 118 receipt contract tests passed, including abrupt exit with retained progress and no final receipt. Added 75 measured slow-case weights from complete hosted semantic receipts. |
+
+Local JUnit and routing query receipts are under
+`scratch/phase28i-doc-acceptance-pg-42831eaa/`. Ruff, Mypy and `actionlint`
+pass. Recollection after updating duration weights assigned all 1,859
+semantic cases exactly once across the same eight groups. Observed work from
+completed shards now contributes about 805–844 seconds per planned group.
+The canceled shard's 231 cases lack hosted timings. The new assignment is
+collection evidence only (`semantic-weighted-collection-report.json`).
+Remaining red includes exact historical DXF migration comparisons and
+the hosted Original Batch B CAD receipt binding failure. The room-layout
+and shared document checks need their own source evidence before any test
+changes. No release, live retest or 22/22 claim on this checkpoint.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older

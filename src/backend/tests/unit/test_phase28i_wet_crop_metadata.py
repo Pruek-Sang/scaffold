@@ -3,11 +3,14 @@ from dataclasses import asdict, replace
 from hashlib import sha256
 import io
 import json
+import math
 from pathlib import Path
 import zipfile
 
 import ezdxf
 from ezdxf import bbox
+from ezdxf.math import Matrix44
+import pytest
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators import cad_rendered_drafting_gate as gate
@@ -99,16 +102,36 @@ def test_actual_wet_component_declares_visible_frame_and_preserves_source_crop()
         bounds = bbox.extents(parts, fast=False)
         expected = [min(expected[0], bounds.extmin.x), min(expected[1], bounds.extmin.y),
                     max(expected[2], bounds.extmax.x), max(expected[3], bounds.extmax.y)]
-    assert all(abs(a-b) <= 1e-6 for a, b in zip(summary["viewport_crop"]["source_bounds_mm"], expected, strict=True))
     assert expected[0] == 4275.0 and expected[0] < original["viewport_crop"]["bounds_mm"][0]
-    assert all(abs(left-right) <= .001 for left, right in zip(actual_crop, summary["viewport_crop"]["bounds_mm"], strict=True))
+    world = Matrix44.z_rotate(math.radians(-contract.coordinate_system.building_rotation_deg))
+    context = tuple(world.transform((x, y, 0)) for x in (expected[0], expected[2]) for y in (expected[1], expected[3]))
+    world_bounds = (min(p.x for p in context), min(p.y for p in context), max(p.x for p in context), max(p.y for p in context))
+    assert summary["viewport_crop"]["source_bounds_mm"] == pytest.approx(world_bounds, rel=0, abs=1e-6)
+    assert actual_crop == pytest.approx(summary["viewport_crop"]["bounds_mm"], rel=0, abs=.001)
+
+    # The plotted frame can trim unoccupied planning margins. Independently
+    # require the actual room outline and all of its source door ink to fit.
+    source_door = [part.copy() for part in parts]
+    room_outline = room.copy()
+    for entity in [room_outline, *source_door]:
+        entity.transform(world)
+    required_ink = bbox.extents([room_outline, *source_door], fast=False)
+    left, bottom, right, top = actual_crop
+    assert left - 1e-6 <= required_ink.extmin.x <= required_ink.extmax.x <= right + 1e-6
+    assert bottom - 1e-6 <= required_ink.extmin.y <= required_ink.extmax.y <= top + 1e-6
+    plotted_door = [row for row in entities if gate._xdata_mapping(row).get("opening_id") == connected[0]["id"]]
+    assert sorted(row.dxftype() for row in plotted_door) == ["ARC", "LINE", "LINE"]
+    expected_door_bounds = bbox.extents(source_door, fast=False)
+    plotted_door_bounds = bbox.extents(plotted_door, fast=False)
+    assert tuple(plotted_door_bounds.extmin) == pytest.approx(tuple(expected_door_bounds.extmin), rel=0, abs=1e-6)
+    assert tuple(plotted_door_bounds.extmax) == pytest.approx(tuple(expected_door_bounds.extmax), rel=0, abs=1e-6)
     originals = {gate._xdata_mapping(row).get("dim_id"): row for row in floor.modelspace().query("DIMENSION")}
     dimensions = [row for row in entities if row.dxftype() == "DIMENSION"]
     assert len(dimensions) == 2
     for dimension in dimensions:
         original_dimension = originals[gate._xdata_mapping(dimension)["dim_id"]]
-        assert dimension.get_measurement() == original_dimension.get_measurement()
-        assert tuple(dimension.dxf.defpoint2) == tuple(original_dimension.dxf.defpoint2)
-        assert tuple(dimension.dxf.defpoint3) == tuple(original_dimension.dxf.defpoint3)
+        assert dimension.get_measurement() == pytest.approx(original_dimension.get_measurement(), rel=0, abs=1e-7)
+        assert tuple(dimension.dxf.defpoint2) == pytest.approx(tuple(world.transform(original_dimension.dxf.defpoint2)), rel=0, abs=1e-6)
+        assert tuple(dimension.dxf.defpoint3) == pytest.approx(tuple(world.transform(original_dimension.dxf.defpoint3)), rel=0, abs=1e-6)
         style = doc.dimstyles.get(dimension.dxf.dimstyle)
         assert style.dxf.dimscale == 25 and style.dxf.dimtxt >= 2.5

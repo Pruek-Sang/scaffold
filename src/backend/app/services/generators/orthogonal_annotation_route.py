@@ -1205,9 +1205,14 @@ def route_orthogonal_annotation(
         protected_legs = (*protected_legs, (anchors[0], departure_entry))
     protected_strips = tuple(_protected_leg_strip(endpoint, other, clearance_mm)
                              for endpoint, other in protected_legs)
+    protected_extents = tuple((endpoint, min(endpoint[0], other[0]), min(endpoint[1], other[1]),
+                               max(endpoint[0], other[0]), max(endpoint[1], other[1]))
+                              for endpoint, other in protected_legs)
     expanded = sorted(set((x0 - clearance_mm, y0 - clearance_mm,
                            x1 + clearance_mm, y1 + clearance_mm)
                           for x0, y0, x1, y1 in obstacles))
+    circle_limits = tuple((circle.center, circle.radius + circle.clearance(clearance_mm) + 1e-9)
+                          for circle in circular_obstacles)
 
     def in_bounds(point: Point) -> bool:
         return left <= point[0] <= right and bottom <= point[1] <= top
@@ -1221,35 +1226,40 @@ def route_orthogonal_annotation(
         return _axis_interval_index(tuple((y0, y1) for x0, y0, x1, y1 in expanded if x0 <= x <= x1))
 
     @lru_cache(maxsize=2048)
-    def circles_on_axis(axis: int, coordinate: float) -> tuple[CircularAnnotationObstacle, ...]:
-        return tuple(circle for circle in circular_obstacles
-                     if abs(circle.center[axis] - coordinate) <= circle.radius + circle.clearance(clearance_mm) + 1e-9)
+    def circles_on_axis(axis: int, coordinate: float) -> tuple[tuple[Point, float], ...]:
+        return tuple((center, limit) for center, limit in circle_limits if abs(center[axis] - coordinate) <= limit)
 
     def clear_edge(a: Point, b: Point) -> bool:
-        if not _parallel_ink_clear((a, b), parallel_obstacles, parallel_clearance_mm):
+        if parallel_obstacles and not _parallel_ink_clear((a, b), parallel_obstacles, parallel_clearance_mm):
             return False
         # Point checks and lattice misses supply ordered orthogonal endpoints.
         x0, y0 = a
         x1, y1 = b
-        if any(x1 >= bx0 and x0 <= bx1 and y1 >= by0 and y0 <= by1
-               for bx0, by0, bx1, by1 in protected_strips):
-            return False
+        for bx0, by0, bx1, by1 in protected_strips:
+            if x1 >= bx0 and x0 <= bx1 and y1 >= by0 and y0 <= by1:
+                return False
         # Committed source and label legs are real ink. Search may touch only
         # the active endpoint, not undo the departure or traverse either leg.
-        for endpoint, other in protected_legs:
-            ix0, ix1 = max(x0, min(endpoint[0], other[0])), min(x1, max(endpoint[0], other[0]))
-            iy0, iy1 = max(y0, min(endpoint[1], other[1])), min(y1, max(endpoint[1], other[1]))
+        for endpoint, bx0, by0, bx1, by1 in protected_extents:
+            ix0, ix1 = max(x0, bx0), min(x1, bx1)
+            iy0, iy1 = max(y0, by0), min(y1, by1)
             if ix0 <= ix1 and iy0 <= iy1 and not (ix0 == ix1 == endpoint[0] and iy0 == iy1 == endpoint[1]):
                 return False
         # Closed-axis filtering is exactly the full rectangle predicate;
         # tangencies remain blocked.
         if y0 == y1:
-            rectangular_clear = _axis_interval_clear(horizontal_obstacles(y0), x0, x1)
-            circles = circles_on_axis(1, y0)
-        else:
-            rectangular_clear = _axis_interval_clear(vertical_obstacles(x0), y0, y1)
-            circles = circles_on_axis(0, x0)
-        return rectangular_clear and all(_circle_segment_clear(a, b, circle, clearance_mm) for circle in circles)
+            if not _axis_interval_clear(horizontal_obstacles(y0), x0, x1):
+                return False
+            for center, limit in circles_on_axis(1, y0):
+                if math.dist(center, (min(max(center[0], x0), x1), y0)) <= limit:
+                    return False
+            return True
+        if not _axis_interval_clear(vertical_obstacles(x0), y0, y1):
+            return False
+        for center, limit in circles_on_axis(0, x0):
+            if math.dist(center, (x0, min(max(center[1], y0), y1))) <= limit:
+                return False
+        return True
 
     def clear(a: Point, b: Point) -> bool:
         # Initial point checks precede lattice construction.
@@ -1297,7 +1307,9 @@ def route_orthogonal_annotation(
                  *(edge + delta for box in grid_bounds for edge in (box[1], box[3])
                    for delta in (-.05, .05) if bottom <= edge + delta <= top)})
     x_indices, y_indices = {x: i for i, x in enumerate(xs)}, {y: i for i, y in enumerate(ys)}
-    x_count = len(xs)
+    x_count, y_count = len(xs), len(ys)
+    x_to_target = [abs(x - landing[0]) for x in xs]
+    y_to_target = [abs(y - landing[1]) for y in ys]
 
     @lru_cache(maxsize=100_000)
     def clear_grid_edge(edge_id: int) -> bool:
@@ -1314,9 +1326,6 @@ def route_orthogonal_annotation(
     costs: dict[State, float] = {}
     pending: list[tuple[float, float, State]] = []
 
-    def heuristic(point: Point) -> float:
-        return abs(point[0] - landing[0]) + abs(point[1] - landing[1])
-
     for point in starts:
         origin = departure_entry if departure_entry is not None else point
         center_origin = source_outline is not None and math.dist(origin, source_outline.center) <= 1e-9
@@ -1326,7 +1335,7 @@ def route_orthogonal_annotation(
             continue
         state = (x_indices[point[0]], y_indices[point[1]], 0, center_origin)
         costs[state], parents[state] = 0., None
-        estimate = heuristic(point)
+        estimate = x_to_target[state[0]] + y_to_target[state[1]]
         heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate, 0., state))
     explored = 0
     while pending:
@@ -1366,20 +1375,21 @@ def route_orthogonal_annotation(
                                           (ix + 1, iy, 1, 2*vertex),
                                           (ix, iy - 1, 2, 2*(vertex-x_count)+1),
                                           (ix, iy + 1, 2, 2*vertex+1)):
-            if not (0 <= nx < len(xs) and 0 <= ny < len(ys)):
+            if not (0 <= nx < x_count and 0 <= ny < y_count):
                 continue
             point = (xs[nx], ys[ny])
             if not clear_grid_edge(edge_id):
                 continue
             if source_outline is not None and not center_origin and not _source_segment_clear(current, point, source_outline):
                 continue
-            candidate = cost + math.dist(current, point) + (.25 if axis and axis != next_axis else 0.)
+            length = abs(xs[nx] - xs[ix]) if next_axis == 1 else abs(ys[ny] - ys[iy])
+            candidate = cost + length + (.25 if axis and axis != next_axis else 0.)
             neighbor = (nx, ny, next_axis, center_origin)
             if candidate < costs.get(neighbor, math.inf):
                 costs[neighbor], parents[neighbor] = candidate, state
                 # Float accumulation must not split mathematically equal
                 # estimates after rotation; only heap priority is normalized.
-                estimate = candidate + heuristic(point)
+                estimate = candidate + (x_to_target[nx] + y_to_target[ny])
                 heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate,
                                          -candidate if goal_directed_ties else candidate, neighbor))
     return None

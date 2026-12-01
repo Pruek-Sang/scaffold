@@ -1,0 +1,716 @@
+{
+  "columns": [
+    {
+      "depth_mm": 350.0,
+      "floor_id": "c1f77b74-4737-5c1f-a518-b81f34b73754",
+      "height_mm": 3000.0,
+      "id": "020b4aec-d19d-5a89-b861-d5647f0021ee",
+      "width_mm": 350.0,
+      "x_mm": 4500.0,
+      "y_mm": 1500.0
+    },
+    {
+      "depth_mm": 575.0,
+      "floor_id": "44911a60-a065-5891-8ef4-f479c9d62417",
+      "height_mm": 2700.0,
+      "id": "3440f61e-51a2-512f-a4c3-4471d4c7aa63",
+      "width_mm": 575.0,
+      "x_mm": 4500.0,
+      "y_mm": 1500.0
+    },
+    {
+      "depth_mm": 350.0,
+      "floor_id": "c1f77b74-4737-5c1f-a518-b81f34b73754",
+      "height_mm": 3000.0,
+      "id": "376fee0e-e93d-535f-ada7-1e157f298b59",
+      "width_mm": 350.0,
+      "x_mm": 4500.0,
+      "y_mm": 4500.0
+    },
+    {
+      "depth_mm": 575.0,
+      "floor_id": "44911a60-a065-5891-8ef4-f479c9d62417",
+      "height_mm": 2700.0,
+      "id": "3c67ce78-5960-5840-958e-a77aadb49f87",
+      "width_mm": 575.0,
+      "x_mm": 500.0,
+      "y_mm": 4500.0
+    },
+    {
+      "depth_mm": 575.0,
+      "floor_id": "44911a60-a065-5891-8ef4-f479c9d62417",
+      "height_mm": 2700.0,
+      "id": "3e7666e1-f959-51d4-9756-49a3d116ac07",
+      "width_mm": 575.0,
+      "x_mm": 4500.0,
+      "y_mm": 4500.0
+    },
+    {
+      "depth_mm": 350.0,
+      "floor_id": "c1f77b74-4737-5c1f-a518-b81f34b73754",
+      "height_mm": 3000.0,
+      "id": "5f3d9c87-bd29-5eea-8b9d-cad8807293f2",
+      "width_mm": 350.0,
+      "x_mm": 500.0,
+      "y_mm": 1500.0
+    },
+    {
+      "depth_mm": 575.0,
+      "floor_id": "44911a60-a065-5891-8ef4-f479c9d62417",
+      "height_mm": 2700.0,
+      "id": "a9831bac-fa0e-584c-91e2-fffb3a048a01",
+      "width_mm": 575.0,
+      "x_mm": 500.0,
+      "y_mm": 1500.0
+    },
+    {
+      "depth_mm": 350.0,
+      "floor_id": "c1f77b74-4737-5c1f-a518-b81f34b73754",
+      "height_mm": 3000.0,
+      "id": "bdb20fe1-c059-5a0e-84db-9d3c732f1d3a",
+      "width_mm": 350.0,
+      "x_mm": 500.0,
+      "y_mm": 4500.0
+    }
+  ],
+  "floors": [
+    {
+      "floor_id": "44911a60-a065-5891-8ef4-f479c9d62417",
+      "footprint": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          5000.0,
+          0.0
+        ],
+        [
+          5000.0,
+          6000.0
+        ],
+        [
+          0.0,
+          6000.0
+        ]
+      ],
+      "level_z_mm": 3000.0,
+      "openings": [
+        {
+          "connects_to_room_id": null,
+          "height_mm": 900.0,
+          "host": "bbeea742-49cf-57a3-bbb3-38dfc8e80159",
+          "id": "1788bab9-43c7-5fc4-9e12-ae5ef9e1cd99",
+          "opening_subtype": "sliding",
+          "opening_type": "window",
+          "position_along_wall_mm": 1450.0,
+          "properties": {
+            "assembly_profile": {
+              "checksum": "ecfb4c13101fe95973d9a78a36cf77768363759a68be16fed2b1ab7404eea8b9",
+              "frame_face_mm": 40.0,
+              "glazed": true,
+              "mullion_face_mm": 50.0,
+              "opening_type": "window",
+              "panel_count": 2,
+              "profile_id": "DECLARED-UNIT-WINDOW-FACE",
+              "sash_face_mm": 25.0,
+              "schema": "scaffold.opening_assembly/1",
+              "source_rule": "scaffold.preliminary_joinery_selection/1",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            },
+            "section_assembly_profile": {
+              "center_offset_mm": 0.0,
+              "checksum": "b3f8219a96079a95834d0d795e38281c3543fc2ef4e66f3e2e10614fc8c3616c",
+              "frame_depth_mm": 100.0,
+              "infill_depth_mm": 4.0,
+              "opening_type": "window",
+              "profile_id": "DECLARED-UNIT-WINDOW-DEPTH",
+              "sash_depth_mm": 60.0,
+              "schema": "scaffold.opening_section_assembly/1",
+              "source_rule": "declared-batch-b-unit",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            }
+          },
+          "sill_height_mm": 1050.0,
+          "swing_direction": null,
+          "swing_side": null,
+          "width_mm": 600.0
+        },
+        {
+          "connects_to_room_id": null,
+          "height_mm": 900.0,
+          "host": "456fbf6c-2a99-5dd1-bb66-3c2141d973dd",
+          "id": "5481819c-b6cf-5f55-a74a-b97d3b845c41",
+          "opening_subtype": "sliding",
+          "opening_type": "window",
+          "position_along_wall_mm": 1450.0,
+          "properties": {
+            "assembly_profile": {
+              "checksum": "ecfb4c13101fe95973d9a78a36cf77768363759a68be16fed2b1ab7404eea8b9",
+              "frame_face_mm": 40.0,
+              "glazed": true,
+              "mullion_face_mm": 50.0,
+              "opening_type": "window",
+              "panel_count": 2,
+              "profile_id": "DECLARED-UNIT-WINDOW-FACE",
+              "sash_face_mm": 25.0,
+              "schema": "scaffold.opening_assembly/1",
+              "source_rule": "scaffold.preliminary_joinery_selection/1",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            },
+            "section_assembly_profile": {
+              "center_offset_mm": 0.0,
+              "checksum": "b3f8219a96079a95834d0d795e38281c3543fc2ef4e66f3e2e10614fc8c3616c",
+              "frame_depth_mm": 100.0,
+              "infill_depth_mm": 4.0,
+              "opening_type": "window",
+              "profile_id": "DECLARED-UNIT-WINDOW-DEPTH",
+              "sash_depth_mm": 60.0,
+              "schema": "scaffold.opening_section_assembly/1",
+              "source_rule": "declared-batch-b-unit",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            }
+          },
+          "sill_height_mm": 1050.0,
+          "swing_direction": null,
+          "swing_side": null,
+          "width_mm": 600.0
+        },
+        {
+          "connects_to_room_id": null,
+          "height_mm": 900.0,
+          "host": "356ada93-83f1-57d3-a28e-a6a5d8a2732a",
+          "id": "64718fb0-be42-5279-b505-1b6d08ba4086",
+          "opening_subtype": "sliding",
+          "opening_type": "window",
+          "position_along_wall_mm": 1450.0,
+          "properties": {
+            "assembly_profile": {
+              "checksum": "ecfb4c13101fe95973d9a78a36cf77768363759a68be16fed2b1ab7404eea8b9",
+              "frame_face_mm": 40.0,
+              "glazed": true,
+              "mullion_face_mm": 50.0,
+              "opening_type": "window",
+              "panel_count": 2,
+              "profile_id": "DECLARED-UNIT-WINDOW-FACE",
+              "sash_face_mm": 25.0,
+              "schema": "scaffold.opening_assembly/1",
+              "source_rule": "scaffold.preliminary_joinery_selection/1",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            },
+            "section_assembly_profile": {
+              "center_offset_mm": 0.0,
+              "checksum": "b3f8219a96079a95834d0d795e38281c3543fc2ef4e66f3e2e10614fc8c3616c",
+              "frame_depth_mm": 100.0,
+              "infill_depth_mm": 4.0,
+              "opening_type": "window",
+              "profile_id": "DECLARED-UNIT-WINDOW-DEPTH",
+              "sash_depth_mm": 60.0,
+              "schema": "scaffold.opening_section_assembly/1",
+              "source_rule": "declared-batch-b-unit",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            }
+          },
+          "sill_height_mm": 1050.0,
+          "swing_direction": null,
+          "swing_side": null,
+          "width_mm": 600.0
+        },
+        {
+          "connects_to_room_id": null,
+          "height_mm": 900.0,
+          "host": "53a376e7-c46f-546d-ab94-306266c65c1c",
+          "id": "a603d107-ed83-5df7-b069-b43425e13b79",
+          "opening_subtype": "sliding",
+          "opening_type": "window",
+          "position_along_wall_mm": 1450.0,
+          "properties": {
+            "assembly_profile": {
+              "checksum": "ecfb4c13101fe95973d9a78a36cf77768363759a68be16fed2b1ab7404eea8b9",
+              "frame_face_mm": 40.0,
+              "glazed": true,
+              "mullion_face_mm": 50.0,
+              "opening_type": "window",
+              "panel_count": 2,
+              "profile_id": "DECLARED-UNIT-WINDOW-FACE",
+              "sash_face_mm": 25.0,
+              "schema": "scaffold.opening_assembly/1",
+              "source_rule": "scaffold.preliminary_joinery_selection/1",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            },
+            "section_assembly_profile": {
+              "center_offset_mm": 0.0,
+              "checksum": "b3f8219a96079a95834d0d795e38281c3543fc2ef4e66f3e2e10614fc8c3616c",
+              "frame_depth_mm": 100.0,
+              "infill_depth_mm": 4.0,
+              "opening_type": "window",
+              "profile_id": "DECLARED-UNIT-WINDOW-DEPTH",
+              "sash_depth_mm": 60.0,
+              "schema": "scaffold.opening_section_assembly/1",
+              "source_rule": "declared-batch-b-unit",
+              "source_status": "explicit_design_input",
+              "units": "mm"
+            }
+          },
+          "sill_height_mm": 1050.0,
+          "swing_direction": null,
+          "swing_side": null,
+          "width_mm": 600.0
+        }
+      ],
+      "slab_thickness_mm": 150.0,
+      "walls": [
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 0.0,
+          "end_y_mm": 6000.0,
+          "height_mm": 3000.0,
+          "id": "356ada93-83f1-57d3-a28e-a6a5d8a2732a",
+          "is_exterior": true,
+          "room_id": "758c241e-175d-51eb-ba25-70f07e5a75c7",
+          "start_x_mm": 5000.0,
+          "start_y_mm": 6000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 5000.0,
+          "end_y_mm": 0.0,
+          "height_mm": 3000.0,
+          "id": "456fbf6c-2a99-5dd1-bb66-3c2141d973dd",
+          "is_exterior": true,
+          "room_id": "758c241e-175d-51eb-ba25-70f07e5a75c7",
+          "start_x_mm": 0.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 5000.0,
+          "end_y_mm": 6000.0,
+          "height_mm": 3000.0,
+          "id": "53a376e7-c46f-546d-ab94-306266c65c1c",
+          "is_exterior": true,
+          "room_id": "758c241e-175d-51eb-ba25-70f07e5a75c7",
+          "start_x_mm": 5000.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 0.0,
+          "end_y_mm": 0.0,
+          "height_mm": 3000.0,
+          "id": "bbeea742-49cf-57a3-bbb3-38dfc8e80159",
+          "is_exterior": true,
+          "room_id": "758c241e-175d-51eb-ba25-70f07e5a75c7",
+          "start_x_mm": 0.0,
+          "start_y_mm": 6000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        }
+      ]
+    },
+    {
+      "floor_id": "c1f77b74-4737-5c1f-a518-b81f34b73754",
+      "footprint": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          8500.0,
+          0.0
+        ],
+        [
+          8500.0,
+          4000.0
+        ],
+        [
+          5000.0,
+          4000.0
+        ],
+        [
+          5000.0,
+          5000.0
+        ],
+        [
+          0.0,
+          5000.0
+        ]
+      ],
+      "level_z_mm": 0.0,
+      "openings": [],
+      "slab_thickness_mm": 120.0,
+      "walls": [
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 8500.0,
+          "end_y_mm": 0.0,
+          "height_mm": 2850.0,
+          "id": "1defcd2f-71c8-5c78-9505-be48e54d3287",
+          "is_exterior": true,
+          "room_id": "75916394-d3be-5e10-be50-47cdaba267bf",
+          "start_x_mm": 5000.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 5000.0,
+          "end_y_mm": 4000.0,
+          "height_mm": 2850.0,
+          "id": "349cb863-999f-562d-b6ec-4bb4b8f9d3d5",
+          "is_exterior": true,
+          "room_id": "75916394-d3be-5e10-be50-47cdaba267bf",
+          "start_x_mm": 8500.0,
+          "start_y_mm": 4000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 8500.0,
+          "end_y_mm": 4000.0,
+          "height_mm": 2850.0,
+          "id": "3bdbcb5a-ea68-5c1b-9ce3-670a83d7d4b2",
+          "is_exterior": true,
+          "room_id": "75916394-d3be-5e10-be50-47cdaba267bf",
+          "start_x_mm": 8500.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 5000.0,
+          "end_y_mm": 0.0,
+          "height_mm": 2850.0,
+          "id": "4cdeca2d-5d25-5429-801d-0a0933b04ea4",
+          "is_exterior": true,
+          "room_id": "75916394-d3be-5e10-be50-47cdaba267bf",
+          "start_x_mm": 5000.0,
+          "start_y_mm": 4000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 0.0,
+          "end_y_mm": 0.0,
+          "height_mm": 2850.0,
+          "id": "5dd7e963-d42f-5461-b589-a211fd2f0864",
+          "is_exterior": true,
+          "room_id": "6e6d6e5c-1028-5602-b3eb-5e88437c66eb",
+          "start_x_mm": 0.0,
+          "start_y_mm": 5000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 4000.0,
+          "end_y_mm": 0.0,
+          "height_mm": 2850.0,
+          "id": "a3930066-024a-5c60-8ad8-e4a62e902334",
+          "is_exterior": true,
+          "room_id": "6e6d6e5c-1028-5602-b3eb-5e88437c66eb",
+          "start_x_mm": 0.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 4000.0,
+          "end_y_mm": 5000.0,
+          "height_mm": 2850.0,
+          "id": "c3c1339d-44fc-52d9-a9c5-93b99ebe6758",
+          "is_exterior": true,
+          "room_id": "6e6d6e5c-1028-5602-b3eb-5e88437c66eb",
+          "start_x_mm": 4000.0,
+          "start_y_mm": 0.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        },
+        {
+          "adjacent_wall_segment_id": null,
+          "end_x_mm": 0.0,
+          "end_y_mm": 5000.0,
+          "height_mm": 2850.0,
+          "id": "fa735005-9b70-5de0-901e-9bae9230a5c4",
+          "is_exterior": true,
+          "room_id": "6e6d6e5c-1028-5602-b3eb-5e88437c66eb",
+          "start_x_mm": 4000.0,
+          "start_y_mm": 5000.0,
+          "thickness_mm": 150.0,
+          "wall_type_code": null
+        }
+      ]
+    }
+  ],
+  "roof_geometry": {
+    "angle_convention": "CCW_FROM_POSITIVE_X",
+    "boundary_mm": [
+      [
+        -75.0,
+        -75.0,
+        6000.0
+      ],
+      [
+        8575.0,
+        -75.0,
+        6000.0
+      ],
+      [
+        8575.0,
+        6075.0,
+        6000.0
+      ],
+      [
+        -75.0,
+        6075.0,
+        6000.0
+      ]
+    ],
+    "calculation_evidence": {
+      "authority_clause": null,
+      "authority_status": "ANALYTIC_GEOMETRY_NOT_STRUCTURAL_APPROVAL",
+      "formula_id": "ROOF-PLANAR-FACE-CROSS-PRODUCT/1",
+      "formula_version": 1,
+      "input_units": [
+        "mm",
+        "deg"
+      ],
+      "output_units": [
+        "mm",
+        "m2"
+      ],
+      "rounding_profile": "UNROUNDED_MODEL_DISPLAY_ONLY"
+    },
+    "eave_elevation_mm": 6000.0,
+    "eaves": [
+      [
+        [
+          -75.0,
+          -75.0,
+          6000.0
+        ],
+        [
+          8575.0,
+          -75.0,
+          6000.0
+        ]
+      ],
+      [
+        [
+          8575.0,
+          6075.0,
+          6000.0
+        ],
+        [
+          -75.0,
+          6075.0,
+          6000.0
+        ]
+      ]
+    ],
+    "faces": [
+      {
+        "fall_direction_xy": [
+          0.0,
+          -1.0
+        ],
+        "id": "F1",
+        "normal": [
+          0.0,
+          -0.49999999999999994,
+          0.8660254037844387
+        ],
+        "plan_area_m2": 26.59875,
+        "surface_area_m2": 30.713590945215113,
+        "vertices_mm": [
+          [
+            -75.0,
+            -75.0,
+            6000.0
+          ],
+          [
+            8575.0,
+            -75.0,
+            6000.0
+          ],
+          [
+            8575.0,
+            3000.0,
+            7775.352077758099
+          ],
+          [
+            -75.0,
+            3000.0,
+            7775.352077758099
+          ]
+        ]
+      },
+      {
+        "fall_direction_xy": [
+          0.0,
+          1.0
+        ],
+        "id": "F2",
+        "normal": [
+          0.0,
+          0.49999999999999994,
+          0.8660254037844387
+        ],
+        "plan_area_m2": 26.59875,
+        "surface_area_m2": 30.713590945215113,
+        "vertices_mm": [
+          [
+            -75.0,
+            3000.0,
+            7775.352077758099
+          ],
+          [
+            8575.0,
+            3000.0,
+            7775.352077758099
+          ],
+          [
+            8575.0,
+            6075.0,
+            6000.0
+          ],
+          [
+            -75.0,
+            6075.0,
+            6000.0
+          ]
+        ]
+      }
+    ],
+    "gaps": [
+      "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+      "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"
+    ],
+    "geometry_sha256": "09c0cc01dbc08136fdfd12bb76ac41d6322b62394cf42b16d9e360b930048740",
+    "hips": [],
+    "inputs": {
+      "eave_elevation_mm": 6000.0,
+      "footprint_mm": [
+        [
+          -75.0,
+          -75.0
+        ],
+        [
+          8575.0,
+          -75.0
+        ],
+        [
+          8575.0,
+          6075.0
+        ],
+        [
+          -75.0,
+          6075.0
+        ]
+      ],
+      "overhang_mm": 0.0,
+      "slope_deg": 30.0,
+      "slope_direction_deg": 90.0
+    },
+    "plan_area_m2": 53.1975,
+    "plan_dimensions_mm": [
+      8650.0,
+      6150.0
+    ],
+    "ridge_elevation_mm": 7775.352077758099,
+    "ridges": [
+      [
+        [
+          -75.0,
+          3000.0,
+          7775.352077758099
+        ],
+        [
+          8575.0,
+          3000.0,
+          7775.352077758099
+        ]
+      ]
+    ],
+    "roof_family": "gable",
+    "schema_version": 1,
+    "solver_id": "SCAFFOLD-RECTANGULAR-ROOF/1",
+    "source_status": "derived_preliminary",
+    "surface_area_m2": 61.42718189043023,
+    "units": {
+      "angle": "deg",
+      "area": "m2",
+      "coordinates": "mm"
+    },
+    "verges": [
+      [
+        [
+          -75.0,
+          -75.0,
+          6000.0
+        ],
+        [
+          -75.0,
+          3000.0,
+          7775.352077758099
+        ]
+      ],
+      [
+        [
+          -75.0,
+          3000.0,
+          7775.352077758099
+        ],
+        [
+          -75.0,
+          6075.0,
+          6000.0
+        ]
+      ],
+      [
+        [
+          8575.0,
+          -75.0,
+          6000.0
+        ],
+        [
+          8575.0,
+          3000.0,
+          7775.352077758099
+        ]
+      ],
+      [
+        [
+          8575.0,
+          3000.0,
+          7775.352077758099
+        ],
+        [
+          8575.0,
+          6075.0,
+          6000.0
+        ]
+      ]
+    ]
+  },
+  "roof_id": "a8a03c80-9602-5967-b628-b5ff927507fd",
+  "roof_material": "concrete_tile"
+}

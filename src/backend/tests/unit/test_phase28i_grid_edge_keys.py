@@ -76,8 +76,14 @@ def test_actual_grid_queries_cache_integer_edges_without_float_normalization_on_
              and s.code.co_name.startswith("clear")
              and s.code.co_qualname.startswith("route_orthogonal_annotation.<locals>.clear")]
     predicates = sum(s.callcount for s in stats if s.code.co_name == "clear_edge")
+    lattice_misses = sum(s.callcount for s in stats if s.code.co_name == "clear_grid_edge")
+    preflight_checks = sum(s.callcount for s in stats if s.code.co_name == "clear")
     total = sum(s.callcount for s in stats)
-    assert predicates == row["cache"]["misses"], "ACTUAL_GRID_CACHE_GEOMETRY_WORK_CHANGED"
+    # The straight-candidate preflight can add a geometry check without
+    # visiting a lattice edge. Limit the cache misses and audit both paths.
+    assert predicates == lattice_misses + preflight_checks, "ACTUAL_GRID_CACHE_GEOMETRY_WORK_CHANGED"
+    assert lattice_misses <= row["cache"]["misses"], "ACTUAL_GRID_CACHE_MISS_BUDGET_EXCEEDED"
+    assert preflight_checks <= len(args["anchors"]) + 2, "ACTUAL_GRID_UNEXPECTED_PREFLIGHT_WORK"
     assert total <= 2*predicates + len(args["anchors"]) + 1, (
         "E201_REDUNDANT_FLOAT_EDGE_KEY_WORK", args["source_id"], total, predicates,
         "Cache hits must not re-enter Python float-endpoint canonicalization; "

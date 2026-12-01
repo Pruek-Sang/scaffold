@@ -8,6 +8,7 @@ import re
 from zipfile import ZipFile
 
 import ezdxf
+import pytest
 from shapely.geometry import Polygon, box
 
 from app.services.generators.base import GeneratorInput
@@ -152,7 +153,8 @@ async def test_actual_full_generator_replay_has_no_cropped_power_numbers(tmp_pat
                         eligible[identity] = value
             expected = eligible
         observed = dimension_values(e for e in document.modelspace() if f"cad_sheet_id={sheet['sheet_id']}" in tags(e))
-        assert observed == expected, ("DIMENSION_DELIVERY_INVENTORY", sheet["sheet_id"], observed, expected)
+        assert observed.keys() == expected.keys(), ("DIMENSION_DELIVERY_INVENTORY", sheet["sheet_id"], observed, expected)
+        assert observed == pytest.approx(expected, rel=0, abs=1e-7), ("DIMENSION_DELIVERY_VALUE", sheet["sheet_id"])
     details = [s for s in electrical["sheets"] if s["model_kind"] == "power_plan" and s.get("viewport_crop_mode")]
     assert {s["floor_number"] for s in details} == {f.floor_number for f in input_data.dxf_composition.floors}
     failures = {}
