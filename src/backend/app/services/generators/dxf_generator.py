@@ -4118,13 +4118,12 @@ class DXFGenerator(BaseGenerator):
             )
             views.extend(elevation_views)
 
+        occupied_right = start_offset_x
         for view in views:
             roof_solution = roof_plot if view.model_kind == "roof_plan" else None
             drawing_scale = roof_solution.scale if roof_solution else _select_drawing_scale(view.bounds)
+            entities = _select_layout_entities(asm.doc, view.layout_name)
             if view.model_kind == "building_elevation":
-                entities = [entity for entity in asm.msp if entity.has_xdata(APPID_SCAFFOLD)
-                            and f"sheet_layout={view.layout_name}" in {
-                                str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}]
                 # Final-font lanes can enlarge bounds; converge within supported scales.
                 for _ in PLAN_DRAWING_SCALES:
                     _fit_elevation_presentation(entities, drawing_scale)
@@ -4155,6 +4154,30 @@ class DXFGenerator(BaseGenerator):
                 source_status=manifest_source_status,
                 viewport_twist_deg=roof_solution.twist_deg if roof_solution else 0,
             )
+            if view.model_kind != "electrical_single_line_diagram":
+                # Neighbouring legacy layouts share layers. Reserve the full
+                # viewport projection as well as the ink before placing the
+                # next view. E-SLD is fitted and placed separately at the end.
+                viewport, = [row for row in asm.doc.layout(view.layout_name).query("VIEWPORT")
+                             if row.dxf.id > 1]
+                angle = math.radians(viewport.dxf.view_twist_angle)
+                cosine, sine = math.cos(angle), math.sin(angle)
+                half_width = viewport.dxf.width * drawing_scale / 2
+                half_height = viewport.dxf.view_height / 2
+                x_span = abs(cosine) * half_width + abs(sine) * half_height
+                center = viewport.dxf.view_center_point
+                center_x = cosine * center.x + sine * center.y
+                ink = bbox.extents(entities, fast=False)
+                min_x = min(view.bounds[0], ink.extmin.x) if ink.has_data else view.bounds[0]
+                max_x = max(view.bounds[2], ink.extmax.x) if ink.has_data else view.bounds[2]
+                left = min(min_x, center_x - x_span)
+                right = max(max_x, center_x + x_span)
+                shift = max(0., occupied_right + drawing_scale - left)
+                if shift:
+                    for entity in entities:
+                        entity.translate(shift, 0., 0.)
+                    viewport.dxf.view_center_point = (center.x + shift * cosine, center.y + shift * sine)
+                occupied_right = right + shift
             summaries.append(
                 {
                     "layout_name": view.layout_name,

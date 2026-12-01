@@ -12,10 +12,13 @@ from zipfile import ZipFile
 
 import pytest
 import pytest_asyncio
+from ezdxf import bbox
 from ezdxf.lldxf.tagger import ascii_tags_loader
 from ezdxf.lldxf.tags import group_tags
 from ezdxf.lldxf.tagwriter import TagCollector, TagWriter
 import ezdxf
+from shapely.affinity import rotate
+from shapely.geometry import box
 
 from app.services.generators import orthogonal_annotation_route as routing
 from app.services.generators.base import GeneratorInput
@@ -27,6 +30,7 @@ from tests.helpers.archived_foundation_defects import assert_archived_foundation
 from tests.helpers.historical_architecture_raw import assert_architecture_raw_migration
 from tests.helpers.historical_electrical_raw import assert_electrical_raw_migration
 from tests.helpers.historical_floor_raw import assert_floor_raw_migration, assert_legacy_auxiliary_translation
+from tests.helpers.report_rcp_cad import data
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_e201_actual_budget_source_20261107.zip"
@@ -540,6 +544,38 @@ def test_actual_legacy_auxiliary_bay_move_preserves_source_ink(captured_source, 
     line.translate(1, 0, 0)
     with pytest.raises(AssertionError, match="LEGACY_AUXILIARY_GEOMETRY_OR_SOURCE_TAG"):
         assert_legacy_auxiliary_translation(previous, current, layout, offset_mm)
+
+
+def _foreign_auxiliary_ink(document):
+    tagged_ink = []
+    for entity in document.modelspace():
+        layout = data(entity).get("sheet_layout")
+        if layout:
+            bounds = bbox.extents([entity], fast=False)
+            assert bounds.has_data, ("LEGACY_AUXILIARY_UNMEASURABLE_INK", layout, entity.dxf.handle)
+            tagged_ink.append((layout, box(bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y)))
+
+    foreign = {}
+    for layout in sorted({name for name, _shape in tagged_ink}):
+        viewport, = [row for row in document.layout(layout).query("VIEWPORT") if row.dxf.id > 1]
+        center = viewport.dxf.view_center_point
+        half_height = viewport.dxf.view_height / 2
+        half_width = half_height * viewport.dxf.width / viewport.dxf.height
+        window = rotate(box(center.x - half_width, center.y - half_height,
+                            center.x + half_width, center.y + half_height),
+                        -viewport.dxf.view_twist_angle, origin=(0, 0))
+        foreign[layout] = Counter(owner for owner, ink in tagged_ink if owner != layout and window.intersects(ink))
+    return foreign
+
+
+def test_actual_legacy_auxiliary_viewports_exclude_foreign_ink(captured_source, actual_raw_replay):
+    _source, old, new, _expected = _floor_raw_case(captured_source, actual_raw_replay)
+    previous, current = [ezdxf.read(io.StringIO(body.decode("utf-8-sig"))) for body in (old, new)]
+    before, after = _foreign_auxiliary_ink(previous), _foreign_auxiliary_ink(current)
+    assert before.keys() == after.keys()
+    assert before["SITE-PLAN"]["ROOF-PLAN"] and before["SECTION-A-A"]["SECTION-B-B"]
+    assert before["ELEV-SOUTH"]["ELEV-NORTH"]
+    assert not {layout: peer for layout, peer in after.items() if peer}, "LEGACY_AUXILIARY_FOREIGN_INK"
 
 
 def test_actual_floor_raw_migration_checks_every_record(captured_source, actual_raw_replay, tmp_path):

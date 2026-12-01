@@ -656,7 +656,9 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
 - GitHub retained five artifacts. These include the required gate receipt,
   three build artifacts and integration shard 7. The shard executed 21
   tests with zero failures and retained both its final receipt and new
-  streamed execution progress. Evidence and representative failing job
+  streamed execution progress. All seven previously failed test identities
+  in that shard passed on this rerun (`integration-7-regression-delta.json`).
+  Evidence and representative failing job
   logs are in
   `scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46643815619-attempt-1/`.
 - Required CI now prepares the official installer once, validates the
@@ -675,6 +677,65 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   The network failure changes which hosted jobs have evidence.
   The raw migration and Original Batch B baseline still require their own
   complete hosted checks. No main merge or CD has started.
+- The distribution repair was published to PR #115 at
+  `942af61f1c50d0b4fb2759b919b350d5d7a917c1`. Required CI `46670557083`
+  attempt 1 has started on that head. The hosted `prepare-verapdf` job passed
+  and published `verapdf-installer-46670557083`. Downloading the artifact
+  back yielded exactly 32,971,924 bytes with the pinned SHA-256 above.
+  GitHub reports expiration on 2026-12-08 at 14:43:47 UTC. All 24 Python
+  shards reached pytest. The 16 integration and document-semantic jobs
+  explicitly report successful validator setup. Hosted `build-verify`
+  passed. Seven downloaded integration shards report 146 tests and zero
+  failures. The first completed unit shard, shard 6, reports 426 pass and
+  8 fail. Its failures are all in the old raw CAD replay, including negative
+  controls that stop on the positive baseline before applying a mutation.
+  The full required gate is still running. A successful PR live-regression
+  job is not post-deploy evidence.
+
+### 2026-12-01 — Legacy DXF viewport isolation and archive assertions
+
+- The frozen November source and actual replay use the same floor geometry.
+  Raw position changes in RCP and the roof plan are rigid translations in
+  modelspace. Their checked 128 and 43 entities retained the same plot scale
+  and source tags. A 1 mm single-line shift is still rejected on both sheets.
+- Real `floor-1.dxf` readback showed the submitted repair cleared foreign
+  sheet ink from RCP, roof and site layouts. Section A-A still intercepted
+  17 section B-B entities. Three elevation viewports still intercepted
+  adjacent elevation ink. The test must check the plotted window in
+  addition to the view's own ink. The archived pre-fix DXF remains the
+  negative control. The site north arrow flips from +600 to -600 mm for
+  north-facing frontage on the model's south boundary, matching the
+  source. Projected footing identity changes are between equal-distance
+  source candidates, 6,350 mm for A-A and 2,300 mm for B-B. Keep validating
+  the chosen footing's geometry, source and projection status.
+- The local legacy exporter now packs adjacent auxiliary views using each
+  rendered paper viewport's projected model-space span and actual ink.
+  It moves tagged ink with its viewport at the existing scale and preserves
+  the separate NTS SLD fit. Three targeted Python 3.12 tests passed after
+  an actual export from the archived API source. They cover all tagged
+  auxiliary views and both exact RCP/roof translations. Ruff and Mypy pass.
+  Receipts are `scratch/phase28i-archive-replay-acd3592/legacy-viewport-isolation312.xml`
+  and `scratch/phase28i-archive-replay-acd3592/legacy-archived-viewport-and-section-sources.json`.
+  A separate full package replay returned CAD truth `PASS` with zero errors.
+  All discipline DXFs and all drawing model, calculation, and standards
+  proofs from the same source are byte-identical. The legacy floor DXF and
+  manifest changed. Both assumptions PDF pages rendered pixel-identically
+  and their timestamps changed. The cross-artifact verdict changed only in
+  its timestamp. Full ZIP SHA-256 is
+  `90f8117bb73dd8efbfdd0c1e4045564b9805fcc7a4ee4fa1ceab5595d8fcfd72`.
+- Replaying the retained two-storey east-facing API Run on the local change
+  produced a second CAD truth `PASS`. All ten tagged auxiliary viewports in
+  floor-1 and both in floor-2 excluded foreign tagged ink. The raw ZIP and
+  readback are under `scratch/phase28i-doc-acceptance-pg-42831eaa/east-viewport-isolation/`.
+  This is a generator replay of a retained API Run.
+- The three full archival readers still fail on the new baseline. A-ARCH and
+  E-ELECTRICAL fail their complete record inventory. The legacy floor reader
+  first compares an unnormalised 450,000 mm elevation-bay relocation. The
+  new viewport test and CAD truth do not replace these remaining raw
+  checks. Exact first failures are in
+  `scratch/phase28i-archive-replay-acd3592/current-full-raw-checks.json`.
+  Hosted CI is on `942af61`, before this local viewport change. No CD or
+  post-deploy audit has taken place on either candidate.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
