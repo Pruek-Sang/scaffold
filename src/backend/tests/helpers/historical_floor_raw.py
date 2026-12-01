@@ -31,6 +31,40 @@ def _copy_exact(entity, record):
     return clone
 
 
+def assert_legacy_auxiliary_translation(previous, current, layout, shift_mm):
+    """Compare each source entity and the paper viewport after a legacy bay move."""
+    x_fields = {"LINE": {10, 11}, "TEXT": {10, 11}, "MTEXT": {10},
+                "LWPOLYLINE": {10}, "CIRCLE": {10}, "HATCH": {10, 43}}
+    before, after = ([entity for entity in document.modelspace() if data(entity).get("sheet_layout") == layout]
+                     for document in (previous, current))
+    assert before and len(before) == len(after), "LEGACY_AUXILIARY_ENTITY_INVENTORY"
+    count = 0
+    for old, new in zip(before, after, strict=True):
+        kind = old.dxftype()
+        assert kind == new.dxftype() and kind in x_fields, "LEGACY_AUXILIARY_ENTITY_TYPE"
+        expected, actual = TagCollector.dxftags(old), TagCollector.dxftags(new)
+        assert [tag.code for tag in expected] == [tag.code for tag in actual], "LEGACY_AUXILIARY_TAG_INVENTORY"
+        inside_hatch_paths = kind != "HATCH"
+        for left, right in zip(expected, actual, strict=True):
+            if left.code == 91:  # Hatch elevation coordinates precede the boundary paths.
+                inside_hatch_paths = True
+            value = left.value
+            if left.code == 5:
+                value = new.dxf.handle
+            elif inside_hatch_paths and left.code in x_fields[kind]:
+                value += shift_mm
+            matches = _close(value, right.value) if isinstance(value, float) else value == right.value
+            assert matches, ("LEGACY_AUXILIARY_GEOMETRY_OR_SOURCE_TAG", layout, new.dxf.handle, left, right)
+        count += len(expected)
+    old_view, = [view for view in previous.layout(layout).query("VIEWPORT") if view.dxf.id > 1]
+    new_view, = [view for view in current.layout(layout).query("VIEWPORT") if view.dxf.id > 1]
+    assert (old_view.dxf.width, old_view.dxf.height, old_view.dxf.view_height) == (
+        new_view.dxf.width, new_view.dxf.height, new_view.dxf.view_height), "LEGACY_AUXILIARY_SCALE_CHANGED"
+    assert _close(old_view.dxf.view_center_point.x + shift_mm, new_view.dxf.view_center_point.x)
+    assert _close(old_view.dxf.view_center_point.y, new_view.dxf.view_center_point.y)
+    return len(before), count
+
+
 def assert_floor_raw_migration(expected, actual, previous_bytes, current_bytes, source):
     canonical_cad_font(1.)
     previous = ezdxf.read(io.StringIO(previous_bytes.decode("utf-8-sig")))

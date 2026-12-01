@@ -85,8 +85,20 @@ def test_actual_floor_plan_inventory_does_not_borrow_auxiliary_dimensions():
     assert not architecture["pass"] and len(architecture["errors"]) == 6, architecture
     assert all("XDATA string exceeds 255 bytes" in e for e in architecture["errors"]), architecture
     assert report["verdict"] == "FAIL"  # Historical undersized legacy dimensions remain invalid.
-    assert any("Auxiliary sheets below" in e for e in report["errors"])
-    assert len(report["errors"]) == 37, report["errors"]
+    original_dimension_failures = [error for error in report["errors"]
+                                   if error.startswith(("CAD_DIMENSION_GRAPHICS:", "Auxiliary sheets below"))]
+    assert len(original_dimension_failures) == 37
+    assert sum(error.startswith("Auxiliary sheets below") for error in original_dimension_failures) == 1
+    # The checksum-locked archive predates panel field readback and the
+    # current scorecard. Require the exact additional failures it exposes.
+    panel_errors = [f"Panel capacity header lacks field label: {field}"
+                    for field in ("usable_ways", "module_capacity") for _ in range(7)]
+    for circuit in ("C-04", "C-05", "C-06", "C-07", "C-08", "C-09", "C-10", "C-12", "C-13", "C-14", "C-21"):
+        panel_errors.extend((f"Panel detail value differs: {circuit}/breaker_a",
+                             f"Panel rendered field differs: {circuit}/main_breaker_type"))
+    expected_errors = [*original_dimension_failures, *panel_errors,
+                       "Drawing sheet scorecard does not match recomputed DXF semantics"]
+    assert sorted(report["errors"]) == sorted(expected_errors), report["errors"]
 
 
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "foreign_id"])

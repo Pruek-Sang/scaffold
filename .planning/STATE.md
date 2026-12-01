@@ -597,6 +597,45 @@ the hosted Original Batch B CAD receipt binding failure. The room-layout
 and shared document checks need their own source evidence before any test
 changes. No release, live retest or 22/22 claim on this checkpoint.
 
+### Frozen CAD source replay and exact archived reader results
+
+- Regenerated and reopened the captured 2026-11-07 CAD source at
+  `acd3592e0896961badbe6bb2b2427224057f54b8`. The immutable source SHA-256 is
+  `c85b5d9cad157b8c3ca347df9d1ecd6b22c4b78200823b28ac5e503205e6d2e0`.
+  The fresh CAD ZIP SHA-256 is
+  `245c8b56350a9e1af53def3ea17db02fbc415e317d4d67eacaded07dd3c79698`.
+  The current discipline truth reader returned PASS with zero errors for
+  this export. Its drawing proof differs from the old archive only in the
+  electrical snapshot provenance and the resulting model digest. The
+  existing test now derives the exact new record from the Run and electrical
+  design basis. Calculation truth and standards proof bytes still match.
+- Legacy floor 1 RCP and roof bays moved 150,000 mm and 225,000 mm in model
+  X respectively. The detached readback compared all 128 and 43 entities,
+  4,181 and 1,017 tags, and the serialized viewport scale of 1:100 in both
+  cases. Source coordinates relative to their bays, labels and XDATA match.
+  The new focused regressions also move one real line by 1 mm and require
+  rejection. Both cases passed in `legacy-rigid-translations312.xml`.
+  Other legacy sections and edges still need exact migration rules.
+  Evidence directory `scratch/phase28i-archive-replay-acd3592/`
+  contains the two ZIPs, replay identity, truth and bay readback receipts.
+- Four checksum-locked archival reader cases passed after updating their
+  expected findings. The floor/facade and wet-room archives must still fail
+  for the existing defects plus the measured 180-degree frontage reversal.
+  The elevation archive retains its 37 dimension/paper findings plus 36
+  exact panel field failures and one stale scorecard finding. No result was
+  converted to a historical export PASS. The exact new assertions passed in
+  `historical-reader-checks312.xml`.
+- The old electrical migration used a new file's entity handle to find the
+  old SLD summary. That handle now belongs to a polyline in the old file.
+  Binding the old summary by its sheet and source marker validates its
+  text and physical checks, then reaches the still-failing exact electrical
+  raw record inventory. The measured inventory also has nine additional
+  unreferenced dimension blocks in architecture and 17 in electrical, with
+  the same number of dimension entities. Keep the raw checks open while
+  identifying their producer and permitted presentation changes. The
+  existing Batch B receipt bindings and engineering criteria have not been
+  changed.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older

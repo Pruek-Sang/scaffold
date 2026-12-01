@@ -210,10 +210,14 @@ def test_historical_a2_wet_package_reports_exact_missing_elevation_dimensions():
     disclosure_failures = {f"P-SANITARY.dxf:{sheet['sheet_id']}:fixture_installation_disclosure"
                            for sheet in sanitary["sheets"]}
     rows = [row for row in truth["checks"] if not row["pass"]]
+    frontage = "A-ARCH.dxf:site_frontage_compass"
+    frontage_check, = [row for row in rows if row["check"] == frontage]
+    frontage_issue = "road 0-1: frontage/FRONT differ 180.000000 deg"
+    assert frontage_check["evidence"]["issues"] == [frontage_issue]
     assert {row["check"] for row in rows} == {
         f"A-ARCH.dxf:elevation_dimensions:{direction}" for direction in directions
-    } | disclosure_failures, truth["errors"]
-    expected_errors = []
+    } | disclosure_failures | {frontage}, truth["errors"]
+    expected_errors = [f"A-ARCH.dxf site frontage compass: {frontage_issue}"]
     for direction in directions:
         issue = (f"dimension inventory missing=['elevation-{direction}-wall-height', "
                  f"'elevation-{direction}-wall-span'], unexpected=[], duplicate=0")

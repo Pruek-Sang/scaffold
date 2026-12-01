@@ -170,7 +170,8 @@ def assert_electrical_raw_migration(expected, actual, previous_bytes, current_by
     notes = [entity for entity in entities if "E_SLD_NOTE" in markers(entity)]
     assert len(notes) == 1, "HISTORICAL_E_SUMMARY_NOTE_INVENTORY"
     note, = notes
-    old_note = previous.entitydb[note.dxf.handle]
+    old_note, = [entity for entity in previous.modelspace()
+                 if data(entity).get("cad_sheet_id") == "E-601" and "E_SLD_NOTE" in markers(entity)]
     summary = expected_sld_summary_notes(topology)
     full_note = old_note.text + "\\P" + "\\P".join(summary.values())
     assert _text(note.text) == _text(full_note), "HISTORICAL_E_SUMMARY_SOURCE_FIELDS"

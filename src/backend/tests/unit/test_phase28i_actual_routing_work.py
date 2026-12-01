@@ -21,12 +21,12 @@ from app.services.generators import orthogonal_annotation_route as routing
 from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_truth_gate import verify_cad_package_truth
 from app.services.generators.cad_export_metadata import serialize_cad_document
-from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.drawing_set_model import build_drawing_set_model, drawing_set_semantic_hash
 from app.services.generators.dxf_generator import DXFGenerator
 from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
 from tests.helpers.historical_architecture_raw import assert_architecture_raw_migration
 from tests.helpers.historical_electrical_raw import assert_electrical_raw_migration
-from tests.helpers.historical_floor_raw import assert_floor_raw_migration
+from tests.helpers.historical_floor_raw import assert_floor_raw_migration, assert_legacy_auxiliary_translation
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_e201_actual_budget_source_20261107.zip"
@@ -436,6 +436,23 @@ async def actual_raw_replay(captured_source):
     return source, result.content
 
 
+def _expected_current_drawing_proof(archived, source):
+    composition = archived["composition"]
+    assert "electrical_snapshot_provenance" not in composition
+    provenance = {
+        "schema": "scaffold.drawing_electrical_snapshot/1",
+        "design_basis_hash": source.mep_design_basis["design_basis_hash"],
+        "design_run_id": str(source.design_run_id),
+        "device_count": sum("lineage" in device["properties"] for device in composition["devices"]),
+    }
+    assert provenance["device_count"] > 0
+    hash_basis = {"schema": archived["schema"], "source_status": archived["source_status"]}
+    assert archived["model_hash"] == drawing_set_semantic_hash(**hash_basis, composition=composition)
+    bound_composition = {**composition, "electrical_snapshot_provenance": provenance}
+    return {**archived, "composition": bound_composition,
+            "model_hash": drawing_set_semantic_hash(**hash_basis, composition=bound_composition)}
+
+
 @pytest.mark.asyncio
 async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs(captured_source, actual_raw_replay, tmp_path):
     record, members, _domains = captured_source
@@ -449,11 +466,15 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
         source = GeneratorInput.from_dict(raw)
         original = asdict(source)
         model_path = manifest["drawing_set"]["proofs"]["model"]
-        assert build_drawing_set_model(source).to_payload() == json.loads(previous.read(model_path))
+        expected_model = _expected_current_drawing_proof(json.loads(previous.read(model_path)), source)
+        assert build_drawing_set_model(source).to_payload() == expected_model
         before_truth = verify_cad_package_truth(members["before-package.zip"])
         historical_failures = assert_archived_foundation_defects(members["before-package.zip"], before_truth)
-        assert {r["check"] for r in before_truth["checks"] if not r["pass"]} == historical_failures, before_truth["errors"]
-        assert len(before_truth["errors"]) == len(historical_failures) == 8
+        failed = {row["check"]: row for row in before_truth["checks"] if not row["pass"]}
+        frontage = "A-ARCH.dxf:site_frontage_compass"
+        assert failed[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+        assert set(failed) == historical_failures | {frontage}, before_truth["errors"]
+        assert len(before_truth["errors"]) == len(historical_failures) + 1 == 9
         actual_source, content = actual_raw_replay
         assert asdict(actual_source) == original
         assert asdict(source) == original
@@ -480,7 +501,8 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
                 else:
                     assert actual_content == expected_content, name
                 assert _class_keys(current.read(name)) == sorted(_class_keys(current.read(name)))
-            for name in (model_path, "proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
+            assert json.loads(current.read(model_path)) == expected_model
+            for name in ("proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
                 assert current.read(name) == previous.read(name), f"ACTUAL_ROUTING_SOURCE_REGRESSION: {name}"
         repeated = await DXFGenerator().generate(source)
         assert asdict(source) == original
@@ -503,6 +525,21 @@ def _floor_raw_case(captured_source, actual_raw_replay):
     with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
         old, new = previous.read("dxf/floor-1.dxf"), current.read("dxf/floor-1.dxf")
     return source, old, new, _historical_reference_content("dxf/floor-1.dxf", old, source)
+
+
+@pytest.mark.parametrize("layout,offset_mm,entities,tags", [("RCP-F1", 150_000., 128, 4181),
+                                                           ("ROOF-PLAN", 225_000., 43, 1017)])
+def test_actual_legacy_auxiliary_bay_move_preserves_source_ink(captured_source, actual_raw_replay,
+                                                              layout, offset_mm, entities, tags):
+    _source, old, new, _expected = _floor_raw_case(captured_source, actual_raw_replay)
+    previous, current = [ezdxf.read(io.StringIO(body.decode("utf-8-sig"))) for body in (old, new)]
+    assert assert_legacy_auxiliary_translation(previous, current, layout, offset_mm) == (entities, tags)
+    line = next(entity for entity in current.modelspace().query("LINE")
+                if entity.has_xdata("SCAFFOLD")
+                and f"sheet_layout={layout}" in {row.value for row in entity.get_xdata("SCAFFOLD")})
+    line.translate(1, 0, 0)
+    with pytest.raises(AssertionError, match="LEGACY_AUXILIARY_GEOMETRY_OR_SOURCE_TAG"):
+        assert_legacy_auxiliary_translation(previous, current, layout, offset_mm)
 
 
 def test_actual_floor_raw_migration_checks_every_record(captured_source, actual_raw_replay, tmp_path):

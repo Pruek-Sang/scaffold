@@ -177,8 +177,11 @@ def test_actual_download_preserves_facade_truth_and_rejects_undisclosed_installa
     assert truth["verdict"] == "FAIL"
     expected_failures |= assert_archived_foundation_defects(raw, truth)
     expected_failures |= assert_archived_wet_context_defects(raw, truth)
-    failed = {row["check"] for row in truth["checks"] if not row["pass"]}
-    assert failed == expected_failures, truth["errors"]
+    failed = {row["check"]: row for row in truth["checks"] if not row["pass"]}
+    frontage = "A-ARCH.dxf:site_frontage_compass"
+    assert failed[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+    expected_failures.add(frontage)
+    assert set(failed) == expected_failures, truth["errors"]
     facade = [row for row in truth["checks"]
               if any(f":{family}:" in row["check"] for family in FAMILIES)]
     assert len(facade) == 20 and all(row["pass"] for row in facade)
