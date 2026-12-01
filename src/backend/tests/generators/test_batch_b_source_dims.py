@@ -487,17 +487,8 @@ def _make_supported_batch_b_input(assembly_trial: dict[str, Any] | None = None, 
     return source
 
 
-_LEVEL2_BATCH_B_CACHE: GeneratorInput | None = None
-
-
 def _make_level2_batch_b_input() -> GeneratorInput:
     """Build the Level 2 automatic preliminary Batch B fixture via SCHEMA7 pipeline."""
-    global _LEVEL2_BATCH_B_CACHE
-    from copy import deepcopy
-
-    if _LEVEL2_BATCH_B_CACHE is not None:
-        return deepcopy(_LEVEL2_BATCH_B_CACHE)
-
     from app.services.calculators.roof_framing_draft import propose_roof_framing, read_roof_framing_basis
     from app.services.calculators.roof_level2_auto_pipeline import (
         LEVEL2_LOWER_COLUMN_MM,
@@ -549,8 +540,14 @@ def _make_level2_batch_b_input() -> GeneratorInput:
     model_hash = declared_placement_hash(composition)
     for device in composition.devices:
         device.source_ref["source_model_hash"] = model_hash
-    _LEVEL2_BATCH_B_CACHE = deepcopy(source)
     return source
+
+
+@pytest.fixture(scope="module")
+def level2_batch_b_delivery() -> tuple[GeneratorInput, bytes]:
+    """Export once so the paired and unpaired gates inspect the same CAD bytes."""
+    source = _make_level2_batch_b_input()
+    return source, _generate_zip(source)
 
 
 def _load_manifest(zip_bytes: bytes) -> dict:
@@ -737,10 +734,9 @@ class TestBatchBPositive:
             left, right = pair["member_ids"]
             assert endpoints[left] & endpoints[right], pair
 
-    def test_cad_quality_oracle_passes(self) -> None:
+    def test_cad_quality_oracle_passes(self, level2_batch_b_delivery: tuple[GeneratorInput, bytes]) -> None:
         """CAD quality oracle must return PASS for valid output."""
-        input_data = _make_level2_batch_b_input()
-        zip_bytes = _generate_zip(input_data)
+        input_data, zip_bytes = level2_batch_b_delivery
         pdf = asyncio.run(FloorPlanPDFGenerator().generate(input_data))
         result = verify_dxf_zip_quality(
             zip_bytes,
@@ -750,10 +746,11 @@ class TestBatchBPositive:
             f"Oracle FAIL: {result['errors']}; {_auxiliary_failure_summary(result)}"
         )
 
-    def test_cad_quality_oracle_requires_paired_pdf(self) -> None:
+    def test_cad_quality_oracle_requires_paired_pdf(
+        self, level2_batch_b_delivery: tuple[GeneratorInput, bytes],
+    ) -> None:
         """A locally valid DXF stays NEEDS_EVIDENCE without its paired PDF."""
-        input_data = _make_level2_batch_b_input()
-        zip_bytes = _generate_zip(input_data)
+        _, zip_bytes = level2_batch_b_delivery
         result = verify_dxf_zip_quality(zip_bytes)
         assert result["local_verdict"] == "PASS", _auxiliary_failure_summary(result)
         assert result["verdict"] == "NEEDS_EVIDENCE"

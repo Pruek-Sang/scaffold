@@ -884,9 +884,42 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   produced byte-identical CAD and preserved the older calculation and
   standards proof bytes. Results are in
   `scratch/phase28i-archive-replay-acd3592/revised-retained-raw-routing312.xml`.
-  Original paired/unpaired Batch B is separately running on the same
+  The two original Batch B tests passed separately on the same
   source-binding revision. Hosted rerun, CD and the 27-file deployed
   acceptance remain pending.
+
+### 2026-12-01 — PR #115 local and hosted verification
+
+- PR #115 now points to commit b982167a860b6a4f0663b6be7d9f67b938526f71.
+  Required CI pull request run 46695524037 is collecting repeatable
+  receipts for that candidate. The local CI observation is under
+  scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46695524037-attempt-1/.
+- All 19 electrical tamper controls also passed on the freshly generated
+  API-source package with the final title, label-zone and route checks.
+  The retained evidence is in revised-retained-electrical-controls.json
+  and revised-retained-fresh-source-export.zip under the local replay.
+- A6 one-floor and expanded exact source replays passed 2/2. The
+  original no-database run stopped during role fixture setup. The clean
+  isolated database run applied all migrations, ran both, and stopped
+  its owned server. JUnit is revised-candidate-a6-pair-isolated312.xml
+  under the local replay.
+
+- Both original Batch B gates completed on Python 3.12 with zero
+  failures, errors or skips in 1,738.108 s. The paired case returned
+  PASS. The unpaired case returned CAD local PASS and overall
+  NEEDS_EVIDENCE. This is the original unchanged pair of assertions.
+  JUnit is original-batch-b-load-binding312.xml in the local replay.
+- The follow-up test now generates one fresh CAD ZIP for the two
+  paired/unpaired assertions on the same bytes. The real PDF is
+  generated from the corresponding input. Each test still independently
+  reads CAD through the original quality oracle. The owned PostgreSQL
+  replay for the shared-package test is in progress.
+- Both tests still collect in semantic group 1. The last hosted group 1
+  receipt recorded 1,265 s with both tests stopping before export.
+  The successful unmodified pair takes 1,738 s locally. Group 1 now has
+  45 minutes for the full replay plus its other tests. The remaining
+  seven semantic groups keep 30 minutes. Actionlint passed and group 1
+  still collects 230 tests out of the same 1,859-test semantic suite.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 

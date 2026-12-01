@@ -830,7 +830,8 @@ jobs:
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 30
+    # Group 1 includes the two original Batch B CAD/PDF gates and a full roof replay.
+    timeout-minutes: ${{ matrix.group == 1 && 45 || 30 }}
     strategy:
       fail-fast: false
       max-parallel: 8
