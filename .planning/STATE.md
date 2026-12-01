@@ -783,11 +783,17 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   disciplines kept dimension points, placement and text exact. Unreferenced
   dimension blocks fell by 44, 172 and 36 respectively. Evidence:
   `scratch/phase28i-doc-acceptance-pg-42831eaa/east-viewport-isolation/dimension-cache-reuse-proof.json`.
+  The one-storey comparison kept 23 of 30 ZIP members byte-identical,
+  including the legacy DXF, DrawingSet, calculation and standards proofs.
+  The two assumptions PDF pages rendered identically. All 764 check names
+  and outcomes were preserved. The three rebuilt DXFs are 246,741 raw bytes
+  smaller in total. Member-level evidence is in
+  `dimension-cache-export-member-delta.json`.
   The historical discipline readers still disagree on cache inventory and
   must account for intentional removal and verify the surviving data. The
   relative-tag diagnostic matches 32 of 41 remaining architecture caches
-  directly to old shapes. It found no direct electrical matches. It is
-  diagnostic evidence, not a raw equivalence verdict.
+  directly to old shapes. It found no direct electrical matches. The raw
+  equivalence verdict remains open.
 - The architecture replay has the same ordered sequence of 1,461 other raw
   record types after accounting for both dimension caches and the 36 added
   roof notes. The largest coordinate difference is the source-required WCS
@@ -796,11 +802,26 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   `arch-electrical-wcs-actual-readback.json` records a maximum endpoint delta
   less than 3e-12 mm. This separates those intended changes from unchecked
   callout, cache, and electrical record differences.
-- The two Original Batch B gates are running locally against isolated
-  PostgreSQL to compare with the verified Linux failures. Record the
-  terminal result in `original-batch-b-isolated-windows312.xml` before
-  classifying the response digest difference. The preset source hash check
-  passes on the hosted cases. The subsequent exact response binding fails.
+- The Windows Original Batch B run finished with 2 failures and zero setup
+  errors in 794.574 seconds. Both gates reached the same physical response
+  binding failure on the same roof plane as the Linux run, before PDF.
+  The physical source digest gate is reached and accepted in both cases.
+  The source of the differing response values is still open. The failing
+  receipt stays valid evidence of the rejection. Windows JUnit:
+  `scratch/phase28i-archive-replay-acd3592/original-batch-b-isolated-windows312.xml`.
+  The archived complete response in `scratch/phase28i-v6-step2345-level2-50of50-receipt-20261129.json`
+  recomputes to the exact preset action digest
+  `358dfea729079212f458f8faa8399a0d685e662c8befeb2f7089c3c2c7e38165`.
+  One scoped diagnostic replay captures the current response vectors at the
+  unchanged rejecting validator for an exact field-by-field comparison.
+- The E-201 old vs current ZIP comparison retains all 46 unique device IDs
+  and their exact caption text. Five moved from paper into the model and
+  two moved in the other direction. The kitchen's `Kitchen` and `8.1 m2`
+  captions are now paper callouts with the same source fields. Raw role and
+  caption evidence is in `discipline-sheet-model-record-delta.json` and
+  `e201-relocated-caption-source-delta.json`. The older exact test must
+  verify these approved relocations and compare the labels at their new
+  destinations.
   Closed CI was on `942af61`, before these local changes. No main merge, CD,
   or post-deploy audit has taken place on either candidate.
 
