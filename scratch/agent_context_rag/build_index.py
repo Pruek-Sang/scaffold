@@ -9,9 +9,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -240,6 +239,9 @@ def build_index(root: Path, config_path: Path, index_path: Path) -> dict[str, An
         "version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "root": str(root),
+        "sources": [{"path": source.rel_path,
+                     "sha256": hashlib.sha256(source.path.read_bytes()).hexdigest()}
+                    for source in files],
         "config": config,
         "stats": {
             "file_count": len(files),

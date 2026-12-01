@@ -49,6 +49,42 @@ def seed_roles():
 pytestmark = pytest.mark.asyncio(scope="module")
 
 
+@pytest.mark.parametrize("code", ["NEEDS_ENGINEER_INPUT", "NEEDS_ENGINEER_RECONFIRMATION"])
+async def test_actual_run_http_route_returns_stair_conflict_not_500(monkeypatch, code):
+    """Real ASGI route, mocked identity/session; not live or isolation proof."""
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from app.api import design_runs as routes
+    from app.services.calculators.stair_geometry import StairGeometryInputError
+
+    project, user = SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=uuid.uuid4())
+    db = MagicMock()
+    db.rollback = AsyncMock()
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api/v1")
+    target = next(r for r in routes.router.routes
+                  if getattr(r, "endpoint", None) == routes.create_and_run_design)
+    async def project_override():
+        return project
+    async def user_override():
+        return user
+    async def db_override():
+        return db
+    overrides = {"project": project_override, "current_user": user_override, "db": db_override}
+    for dependency in target.dependant.dependencies:
+        app.dependency_overrides[dependency.call] = overrides[dependency.name]
+    monkeypatch.setattr(routes, "create_design_run", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())))
+    monkeypatch.setattr(routes, "execute_design_run", AsyncMock(
+        side_effect=StairGeometryInputError(f"{code}: locked room overlaps stair")))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://unit.test") as client:
+        response = await client.post(f"/api/v1/projects/{project.id}/design-runs",
+                                     json={"spec_id": str(uuid.uuid4())})
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": code, "message": "locked room overlaps stair",
+                                         "field_path": "program.stair_design"}
+    db.rollback.assert_awaited_once()
+
+
 # ── Fixtures ─────────────────────────────────────────────────────────────
 
 

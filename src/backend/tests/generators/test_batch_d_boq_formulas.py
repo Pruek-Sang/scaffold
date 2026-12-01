@@ -20,6 +20,8 @@ import tempfile
 import uuid
 import zipfile
 
+import pytest
+
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
@@ -27,6 +29,7 @@ from app.services.generators.base import (
 )
 from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.drawing_set_model import DrawingSetModelError
 
 
 def _make_2floor_input():
@@ -50,15 +53,18 @@ def _make_2floor_input():
                 DXFFloorInput(
                     floor_id=uuid.uuid4(), floor_number=1, level_z_mm=0.0, footprint=[],
                     rooms=[
-                        {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/batch-d/f1/living")),
+                         "name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/batch-d/f1/kitchen")),
+                         "name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
                     ],
                     wall_segments=[], openings=[],
                 ),
                 DXFFloorInput(
                     floor_id=uuid.uuid4(), floor_number=2, level_z_mm=3000.0, footprint=[],
                     rooms=[
-                        {"name": "Master BR", "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/batch-d/f2/master")),
+                         "name": "Master BR", "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0},
                     ],
                     wall_segments=[], openings=[],
                 ),
@@ -73,6 +79,27 @@ def _generate_and_open():
     result = asyncio.run(gen.generate(_make_2floor_input()))
     zf = zipfile.ZipFile(io.BytesIO(result.content))
     return zf
+
+
+@pytest.mark.parametrize("corruption", ["missing", "duplicate"])
+def test_declared_unit_room_identity_contract_remains_fail_closed(corruption: str) -> None:
+    source = _make_2floor_input()
+    rooms = source.dxf_composition.floors[0].rooms
+    assert len(rooms) == 2 and len({row["id"] for row in rooms}) == 2
+    if corruption == "missing":
+        del rooms[0]["id"]
+        expected_type = ValueError
+        expected_message = "^RCP_ROOM_ID_CONFLICT$"
+    else:
+        rooms[1]["id"] = rooms[0]["id"]
+        expected_type = DrawingSetModelError
+        expected_message = (
+            r"^DrawingSetModel validation failed: duplicate_room_id at "
+            r"dxf_composition\.floors\[0\]\.rooms\[1\]: room ID is duplicated "
+            rf"\[entity_id={rooms[0]['id']}\]$"
+        )
+    with pytest.raises(expected_type, match=expected_message):
+        asyncio.run(DXFGenerator().generate(source))
 
 
 def _read_dxf_from_zip(zf: zipfile.ZipFile, dxf_path: str):
@@ -102,10 +129,12 @@ class TestBOQFormulaConsistency:
             2: [("Master BR", 5.0, 6.0)],
         }
 
+        assert {row["floor_number"] for row in manifest["floors"]} == set(expected_dims)
         for floor_entry in manifest["floors"]:
             fn = floor_entry["floor_number"]
             ds_map = json.loads(zf.read(floor_entry["proofs"]["dim_source_map"]))
 
+            seen = set()
             for entry in ds_map["entries"]:
                 if entry.get("entity_type") != "room":
                     continue
@@ -115,6 +144,10 @@ class TestBOQFormulaConsistency:
                     (r for r in expected_dims[fn] if r[0] == room_name), None
                 )
                 assert room_expected is not None, f"Floor {fn}: unexpected room '{room_name}'"
+                assert entry["axis"] in {"width", "length"}
+                key = (room_name, entry["axis"])
+                assert key not in seen, f"Duplicate room dimension: {fn}/{key}"
+                seen.add(key)
 
                 if entry["axis"] == "width":
                     assert entry["value_m"] == room_expected[1], (
@@ -124,6 +157,8 @@ class TestBOQFormulaConsistency:
                     assert entry["value_m"] == room_expected[2], (
                         f"Floor {fn} {room_name} length: expected {room_expected[2]}, got {entry['value_m']}"
                     )
+            assert seen == {(room[0], axis) for room in expected_dims[fn]
+                            for axis in ("width", "length")}
 
     def test_area_calculation_consistent_with_dims(self) -> None:
         """Area = width × length for each room must be derivable from dim values."""

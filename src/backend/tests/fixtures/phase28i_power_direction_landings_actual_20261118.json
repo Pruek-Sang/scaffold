@@ -1,0 +1,100 @@
+{
+  "scope": "ACTUAL_API_STAIR_DIRECTION_LANDING_COMPONENT_NOT_COMPLETE_GENERATOR_INPUT",
+  "source_sha256": "fdf01182d60da5908f3607601107f419be8bd5757392a2dc551baecdefae2ce7",
+  "composition": {
+    "stair_shafts": [
+      {
+        "id": "fed8838c-9417-5729-9cfc-1c471803650f",
+        "bottom_floor_number": 1,
+        "top_floor_number": 2,
+        "properties": {
+          "stair_geometry": {
+            "landings": [
+              {
+                "id": "LANDING-BOTTOM",
+                "role": "floor_access",
+                "level_mm": 0.0,
+                "vertices_mm": [
+                  [
+                    7275.0,
+                    9355.0,
+                    0.0
+                  ],
+                  [
+                    6275.0,
+                    9355.0,
+                    0.0
+                  ],
+                  [
+                    6275.0,
+                    8355.0,
+                    0.0
+                  ],
+                  [
+                    7275.0,
+                    8355.0,
+                    0.0
+                  ]
+                ]
+              },
+              {
+                "id": "LANDING-TURN",
+                "role": "intermediate",
+                "level_mm": 1588.235294117647,
+                "vertices_mm": [
+                  [
+                    7275.0,
+                    6275.0,
+                    1588.235294117647
+                  ],
+                  [
+                    5075.0,
+                    6275.0,
+                    1588.235294117647
+                  ],
+                  [
+                    5075.0,
+                    5275.0,
+                    1588.235294117647
+                  ],
+                  [
+                    7275.0,
+                    5275.0,
+                    1588.235294117647
+                  ]
+                ]
+              },
+              {
+                "id": "LANDING-TOP",
+                "role": "floor_access",
+                "level_mm": 3000.0,
+                "vertices_mm": [
+                  [
+                    6075.0,
+                    9095.0,
+                    3000.0
+                  ],
+                  [
+                    5075.0,
+                    9095.0,
+                    3000.0
+                  ],
+                  [
+                    5075.0,
+                    8095.0,
+                    3000.0
+                  ],
+                  [
+                    6075.0,
+                    8095.0,
+                    3000.0
+                  ]
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

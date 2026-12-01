@@ -35,6 +35,8 @@ from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.calculators.structural_document import concrete_component_takeoff
+from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -44,20 +46,21 @@ from app.services.generators.base import (
 
 logger = logging.getLogger("scaffold.generators.boq")
 
-# ── Colour scheme (dark theme for BIM docs) ────────────────────────────────
+# ── Colour scheme (high-contrast print/Excel readable theme for BIM docs) ──
 HEADER_FILL = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
 HEADER_FONT = Font(name="Sarabun", bold=True, color="F8D58A", size=11)
-SECTION_FILL = PatternFill(start_color="16213E", end_color="16213E", fill_type="solid")
-SECTION_FONT = Font(name="Sarabun", bold=True, color="94A3B8", size=10)
-BODY_FONT = Font(name="Sarabun", size=10, color="EEF2F7")
-BODY_FONT_MUTED = Font(name="Sarabun", size=10, color="8B95A3")
+SECTION_FILL = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+SECTION_FONT = Font(name="Sarabun", bold=True, color="0F172A", size=10)
+BODY_FONT = Font(name="Sarabun", size=10, color="111827")
+BODY_FONT_MUTED = Font(name="Sarabun", size=10, color="4B5563")
+ALT_ROW_FILL = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
 TOTAL_FONT = Font(name="Sarabun", bold=True, size=11, color="F8D58A")
 TOTAL_FILL = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
 THIN_BORDER = Border(
-    left=Side(style="thin", color="2B313C"),
-    right=Side(style="thin", color="2B313C"),
-    top=Side(style="thin", color="2B313C"),
-    bottom=Side(style="thin", color="2B313C"),
+    left=Side(style="thin", color="CBD5E1"),
+    right=Side(style="thin", color="CBD5E1"),
+    top=Side(style="thin", color="CBD5E1"),
+    bottom=Side(style="thin", color="CBD5E1"),
 )
 
 # ── XLSX cell-type safety helpers ────────────────────────────────────────────
@@ -403,6 +406,12 @@ def _validated_boq_rows(
         )
         independent_total = sum_thb((independent_total, amount))
 
+    # One presentation order drives both visible rows and their signed readback.
+    by_section: dict[str, list[dict[str, Any]]] = {}
+    for item in normalized:
+        by_section.setdefault(item["section"], []).append(item)
+    normalized = [item for section_items in by_section.values() for item in section_items]
+
     truth_payload = [
         {
             "discipline": item["discipline"],
@@ -521,7 +530,7 @@ class BOQGenerator(BaseGenerator):
             2,
             1,
             self.document_name(),
-            font=Font(name="Sarabun", size=11, color="94A3B8"),
+            font=Font(name="Sarabun", bold=True, size=11, color="1E293B"),
         )
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
         _write_text_cell(ws, 4, 1, f"Code: {header['project_code']}", font=BODY_FONT)
@@ -626,6 +635,7 @@ class BOQGenerator(BaseGenerator):
                 item["price_source"],
                 item["trace_text"],
             ]
+            row_fill = ALT_ROW_FILL if idx % 2 == 0 else None
             for col_idx, val in enumerate(values_list, 1):
                 if col_idx == 8:
                     formula_cell = ws.cell(row=row, column=8)
@@ -635,6 +645,8 @@ class BOQGenerator(BaseGenerator):
                     formula_cell.font = BODY_FONT
                     formula_cell.border = THIN_BORDER
                     formula_cell.alignment = Alignment(horizontal="right")
+                    if row_fill is not None:
+                        formula_cell.fill = row_fill
                     continue
                 # Numeric columns: 1(No.), 5(Quantity), 7(Unit Price), 8(Total)
                 # String columns: 2(Description), 3(Discipline), 4(Section), 9(Trace)
@@ -648,6 +660,7 @@ class BOQGenerator(BaseGenerator):
                         number_format="#,##0.00" if col_idx >= 5 else "#,##0",
                         font=BODY_FONT,
                         border=THIN_BORDER,
+                        fill=row_fill,
                         alignment=Alignment(
                             horizontal="right" if col_idx >= 5 else "center"
                         ),
@@ -660,6 +673,7 @@ class BOQGenerator(BaseGenerator):
                         str(val) if val is not None else "",
                         font=BODY_FONT,
                         border=THIN_BORDER,
+                        fill=row_fill,
                         alignment=Alignment(
                             horizontal="right" if col_idx >= 5 else "left"
                         ),
@@ -695,9 +709,98 @@ class BOQGenerator(BaseGenerator):
         formula_cell.font = TOTAL_FONT
         formula_cell.fill = TOTAL_FILL
 
-        # Disclaimer
+        # Disclaimer & scope disclosure
+        concrete_takeoff = (
+            concrete_component_takeoff(input_data.calc_results.get("civil") or {}, lineage=lineage)
+            if self._doc_code == "BOQ-CONC" else None
+        )
+        wall_takeoff = (
+            wall_surface_takeoff(input_data.spec_json.get("architecture_geometry"), lineage=lineage)
+            if self._doc_code == "BOQ-ARCH" else None
+        )
         row += 2
         _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
+        scope_notes = {
+            "BOQ-CONC": (
+                "Priced preliminary scope covers calculated floor slabs. Measured concrete components shown "
+                "below carry quantities only. Stairs, formwork, reinforcing steel and other beam details "
+                "require separate takeoff. See STR-CALC, C4 Foundation Plan and REBAR-SCHEDULE."
+            ),
+            "BOQ-ARCH": (
+                "Scope Disclosure (Partial Preliminary Takeoff): Priced subtotal covers room floor finishes. "
+                "Wall face quantities below are unpriced. Masonry assemblies, ceiling and roof finishes "
+                "require source specifications and price evidence (see BOQ-DW, A2, A6, and A7)."
+            ),
+        }
+        if self._doc_code in scope_notes:
+            row += 1
+            _write_text_cell(ws, row, 1, scope_notes[self._doc_code], font=BODY_FONT_MUTED)
+
+        if self._doc_code == "BOQ-CONC":
+            row += 2
+            _write_text_cell(ws, row, 2, "Concrete geometry takeoff · unpriced", font=SECTION_FONT)
+            row += 1
+            if concrete_takeoff and concrete_takeoff["rows"]:
+                _write_text_cell(ws, row, 2, "Gross component volumes before joint deductions", font=BODY_FONT_MUTED)
+                for component in concrete_takeoff["rows"]:
+                    row += 1
+                    _write_text_cell(ws, row, 2, component["description"], font=BODY_FONT)
+                    _write_numeric_cell(ws, row, 5, component["quantity_m3"], number_format="#,##0.000")
+                    _write_text_cell(ws, row, 6, "m3", font=BODY_FONT)
+                    _write_text_cell(ws, row, 9, "UNPRICED", font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 11, component["source_table"], font=BODY_FONT_MUTED)
+            else:
+                _write_text_cell(ws, row, 2, "Source-bound component quantities unavailable", font=BODY_FONT_MUTED)
+            if concrete_takeoff:
+                for message in concrete_takeoff["missing_sources"]:
+                    row += 1
+                    _write_text_cell(ws, row, 2, message, font=BODY_FONT_MUTED)
+                _write_text_cell(ws_meta, 15, 1, "concrete_geometry_takeoff_manifest_hash")
+                _write_text_cell(ws_meta, 15, 2, concrete_takeoff["source_manifest_hash"])
+                for index, component in enumerate(concrete_takeoff["rows"], start=16):
+                    _write_text_cell(ws_meta, index, 1, "concrete_geometry_takeoff_component")
+                    _write_text_cell(ws_meta, index, 2, json.dumps(component, ensure_ascii=False, sort_keys=True))
+
+        if self._doc_code == "BOQ-ARCH":
+            row += 2
+            _write_text_cell(ws, row, 2, "Wall finish geometry · unpriced", font=SECTION_FONT)
+            row += 1
+            if not wall_takeoff or not wall_takeoff["rows"]:
+                _write_text_cell(ws, row, 2, "Wall face geometry unavailable", font=BODY_FONT_MUTED)
+            else:
+                _write_text_cell(
+                    ws, row, 2, "Nominal source wall faces after modeled openings, before junction and finish deductions.",
+                    font=BODY_FONT_MUTED,
+                )
+                if wall_takeoff["unbound_opening_ids"]:
+                    row += 1
+                    _write_text_cell(ws, row, 2, "Unbound openings require source review before measuring wall faces.")
+                row += 1
+                for column, label in (
+                    (2, "Room"), (3, "Floor"), (4, "Wall face"), (5, "Net quantity"), (6, "Unit"),
+                    (9, "Price status"), (10, "Finish or source finding"), (11, "Source wall ID"),
+                ):
+                    _write_text_cell(ws, row, column, label, font=SECTION_FONT, fill=SECTION_FILL)
+                _write_text_cell(ws_meta, 15, 1, "wall_surface_takeoff_geometry_sha256")
+                _write_text_cell(ws_meta, 15, 2, wall_takeoff["source_geometry_sha256"])
+                for index, surface in enumerate(wall_takeoff["rows"], start=16):
+                    row += 1
+                    _write_text_cell(ws, row, 2, surface["room"], font=BODY_FONT)
+                    if type(surface["floor_number"]) is int:
+                        _write_numeric_cell(ws, row, 3, surface["floor_number"], number_format="0")
+                    _write_text_cell(ws, row, 4, surface["face"], font=BODY_FONT)
+                    if surface["net_area_m2"] is not None:
+                        _write_numeric_cell(ws, row, 5, surface["net_area_m2"], number_format="#,##0.000")
+                        _write_text_cell(ws, row, 6, "m2", font=BODY_FONT)
+                    _write_text_cell(ws, row, 9, surface["price_status"], font=BODY_FONT_MUTED)
+                    finding = "; ".join(surface["findings"]) or surface["finish_code"] or "Finish not specified"
+                    _write_text_cell(ws, row, 10, finding, font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 11, surface["wall_id"], font=BODY_FONT_MUTED)
+                    _write_text_cell(ws_meta, index, 1, "wall_surface_takeoff_row")
+                    _write_text_cell(ws_meta, index, 2, json.dumps(surface, ensure_ascii=False, sort_keys=True))
+                for index, separation in enumerate(wall_takeoff["separate_wall_links"], start=16 + len(wall_takeoff["rows"])):
+                    _write_text_cell(ws_meta, index, 1, "wall_surface_takeoff_separate_wall_link")
+                    _write_text_cell(ws_meta, index, 2, json.dumps(separation, sort_keys=True))
 
         # Column widths
         ws.column_dimensions["A"].width = 6
@@ -731,6 +834,8 @@ class BOQGenerator(BaseGenerator):
             "boq_truth_status": "PASS",
             "boq_truth_hash": truth_hash,
             "boq_truth_independent_total_thb": independent_total,
+            **({"concrete_geometry_takeoff": concrete_takeoff} if concrete_takeoff else {}),
+            **({"wall_surface_takeoff": wall_takeoff} if wall_takeoff else {}),
         }
 
         return GeneratorResult(

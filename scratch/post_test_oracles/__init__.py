@@ -836,6 +836,121 @@ def _table_rows(worksheet: Any, *, header_row: int = 3) -> list[dict[str, Any]]:
     return rows
 
 
+def _logical_panel_snapshot(workbook: openpyxl.Workbook, index: dict, is_three_phase: bool) -> dict:
+    """Read registered visible cells, never substitute index/model numeric values."""
+    headers, by_id, loads, wires, conduits = [], {}, {}, {}, {}
+    phase_totals = {"A": 0.0, "B": 0.0, "C": 0.0}
+    visible_ids, details, errors = set(), {}, []
+    summary_formulas = []
+    for page in index.get("pages", []):
+        sheet = workbook[page["sheet_name"]]
+        if sheet.sheet_state != "visible":
+            errors.append(f"CAD_SOURCE_CELL_HIDDEN: {sheet.title}")
+            continue
+        for record in page["cells"]:
+            cell = sheet[record["address"]]
+            field, cid, value = record["field"], record["circuit_id"], cell.value
+            if sheet.row_dimensions[cell.row].hidden or sheet.column_dimensions[cell.column_letter].hidden:
+                errors.append(f"CAD_SOURCE_CELL_HIDDEN: {sheet.title}/{cell.coordinate}")
+                continue
+            if field in {"column_header", "group_header"} and value:
+                headers.append(str(value).upper())
+            if field in {"connected_load_va", "demand_load_va"}:
+                summary_formulas.append({"field": field, "formula": value})
+            if not cid:
+                continue
+            if field == "protective_detail":
+                text = str(value or "")
+                if not text.startswith(f"{cid} - "):
+                    errors.append(f"CAD_SOURCE_LABEL: {sheet.title}/{cid}/protective_detail")
+                else:
+                    details[cid] = text
+            if not field.startswith("main_"):
+                continue
+            by_id.setdefault(cid, {})[field] = value
+            if field == "main_circuit_id" or field in {"main_slot_0", "main_slot_13"}:
+                actual_ids = re.findall(r"\bC-\d+\b", str(value or ""))
+                if actual_ids != [cid]:
+                    errors.append(f"CAD_SOURCE_LABEL: {sheet.title}/{cid}/{field}")
+                else:
+                    visible_ids.add(cid)
+            if not is_three_phase and field == "main_load_va":
+                if _as_float(value) is None:
+                    errors.append(f"CAD_NUMERIC_DISPLAY: {sheet.title}/{cid}/{field}")
+                loads[cid] = _as_float(value) or 0.0
+            elif not is_three_phase and field == "main_wire_label":
+                wires[cid] = _wire_size_from_label(value)
+            elif not is_three_phase and field == "main_conduit_size_mm":
+                conduits[cid] = _as_float(value)
+            elif is_three_phase and (field in {f"main_slot_{i}" for i in range(4, 10)}
+                                      or field in {"main_phase_A", "main_phase_B", "main_phase_C"}):
+                phase = (field.rsplit("_", 1)[1] if field.startswith("main_phase_")
+                         else ("A", "B", "C")[(int(field.rsplit("_", 1)[1]) - 4) // 2])
+                if value not in (None, "") and _as_float(value) is None:
+                    errors.append(f"CAD_NUMERIC_DISPLAY: {sheet.title}/{cid}/{field}")
+                number = _as_float(value) or 0.0
+                phase_totals[phase] += number
+                loads[cid] = loads.get(cid, 0.0) + number
+    if is_three_phase:
+        for cid, text in details.items():
+            wire = re.search(r"^Wire (.+?); conduit (.+)$", text, flags=re.MULTILINE)
+            if wire:
+                wires[cid] = _wire_size_from_label(wire[1])
+                conduits[cid] = _conduit_size_from_label(wire[2])
+    detail_rows = {}
+    for cid, text in details.items():
+        numeric = re.search(
+            r"Connected ([0-9.]+) VA / demand ([0-9.]+) VA / current ([0-9.]+) A", text,
+        )
+        phase = re.search(r"^Phase ([A-Z0-9]+) /", text, flags=re.MULTILINE)
+        wire = re.search(r"^Wire (.+?); conduit (.+)$", text, flags=re.MULTILINE)
+        if numeric is None or phase is None or wire is None:
+            errors.append(f"CAD_SOURCE_DETAIL: {cid}: missing load/current/phase")
+            continue
+        detail_rows[cid] = {"connected_va": float(numeric[1]), "demand_va": float(numeric[2]),
+                            "current_a": float(numeric[3]), "phase": phase[1],
+                            "wire_mm2": _wire_size_from_label(wire[1]),
+                            "conduit_mm": _conduit_size_from_label(wire[2])}
+    return {"main_headers": headers, "main_rows_by_id": by_id,
+            "main_row_ids": sorted(visible_ids), "main_connected_by_id": loads,
+            "main_wire_sizes_by_id": wires, "main_conduit_sizes_by_id": conduits,
+            "main_phase_totals": {phase: round(value, 4) for phase, value in phase_totals.items()},
+            "logical_panel_source_errors": errors, "logical_panel_layout": True,
+            "logical_panel_details": detail_rows, "logical_panel_summary_formulas": summary_formulas}
+
+
+def _logical_formula_errors(snapshot: dict) -> list[str]:
+    rows = snapshot["logical_panel_summary_formulas"]
+    expected = {
+        field: f"=SUM('PER-ROOM-LOAD'!{column}4:{column}{len(snapshot['actual_rows']) + 3})"
+        for field, column in (("connected_load_va", "E"), ("demand_load_va", "G"))
+    }
+    if len(rows) != 2 or {row["field"] for row in rows} != expected.keys():
+        return ["CAD_SOURCE_FORMULA: summary formula inventory differs"]
+    return [f"CAD_SOURCE_FORMULA: {row['field']} differs from actual calculation range"
+            for row in rows if row["formula"] != expected[row["field"]]]
+
+
+def _logical_detail_errors(snapshot: dict) -> list[str]:
+    expected = {str(row["Circuit ID"]): row for row in snapshot["actual_rows"]}
+    observed = snapshot["logical_panel_details"]
+    errors = []
+    if set(expected) != set(observed):
+        errors.append("CAD_SOURCE_DETAIL: circuit inventory differs from calculation rows")
+    for cid in expected.keys() & observed.keys():
+        for field, source_field in (("connected_va", "Connected VA"), ("demand_va", "Demand VA"),
+                                    ("current_a", "Current A"), ("wire_mm2", "Wire Size (mm²)"),
+                                    ("conduit_mm", "Conduit Size (mm)")):
+            number = _as_float(expected[cid].get(source_field))
+            actual = observed[cid][field]
+            limit = 0.001 if field in {"wire_mm2", "conduit_mm"} else 0.0051
+            if number is None or actual is None or abs(actual - number) > limit:
+                errors.append(f"CAD_SOURCE_DETAIL: {cid}/{field} differs from calculation")
+        if observed[cid]["phase"] != str(expected[cid].get("Phase")):
+            errors.append(f"CAD_SOURCE_DETAIL: {cid}/phase differs from calculation")
+    return errors
+
+
 def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
     """Extract the complete six-sheet load contract without cached formulas."""
     values_wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
@@ -939,7 +1054,7 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
                     main_connected_by_id[circuit_id] = (
                         _as_float(values[11] if len(values) > 11 else None) or 0.0
                     )
-    return {
+    snapshot = {
         "sheet_names": list(values_wb.sheetnames),
         "metadata": metadata,
         "circuit_ids": circuit_ids,
@@ -973,6 +1088,13 @@ def _load_schedule_snapshot(body: bytes) -> dict[str, Any]:
             phase: round(value, 4) for phase, value in main_phase_totals.items()
         },
     }
+    if metadata.get("panel_presentation"):
+        from app.services.generators.panel_workbook_registry import read_panel_registry
+
+        snapshot.update(_logical_panel_snapshot(
+            formula_wb, read_panel_registry(formula_wb), is_three_phase,
+        ))
+    return snapshot
 
 
 def _add_export_lineage_assertions(
@@ -1531,6 +1653,16 @@ def run_load_schedule_oracle(
         },
     )
     snapshot = _load_schedule_snapshot(load_schedule_body)
+    _add_assertion(
+        evidence,
+        "load_schedule_visible_cell_source_labels",
+        not snapshot.get("logical_panel_source_errors"),
+        str(snapshot.get("logical_panel_source_errors", [])),
+    )
+    if snapshot.get("logical_panel_layout"):
+        detail_errors = _logical_detail_errors(snapshot)
+        _add_assertion(evidence, "load_schedule_visible_detail_values_match_calculations",
+                       not detail_errors, str(detail_errors))
     required_sheets = {
         "LOAD-SCHEDULE",
         "PER-ROOM-LOAD",
@@ -1681,9 +1813,11 @@ def run_load_schedule_oracle(
     _add_assertion(
         evidence,
         "load_schedule_formula_contract",
-        len(snapshot["formula_cells"]) >= 4
-        and "LOAD-SCHEDULE" in formula_sheets
-        and "PER-ROOM-LOAD" in formula_sheets,
+        (not _logical_formula_errors(snapshot) and "PER-ROOM-LOAD" in formula_sheets
+         if snapshot.get("logical_panel_layout")
+         else len(snapshot["formula_cells"]) >= 4
+         and "LOAD-SCHEDULE" in formula_sheets
+         and "PER-ROOM-LOAD" in formula_sheets),
         f"formula_count={len(snapshot['formula_cells'])}, sheets={sorted(formula_sheets)}",
     )
     is_three_phase = _service_is_three_phase(
@@ -1694,13 +1828,13 @@ def run_load_schedule_oracle(
     phase_headers_valid = (
         all(
             any(
-                header == phase or header.startswith(f"{phase}-")
+                header == phase or header.startswith(f"{phase}-") or header == f"{phase} VA"
                 for header in header_set
             )
             for phase in ("A", "B", "C")
         )
         if is_three_phase
-        else "CONNECTED LOAD IN VA" in header_set
+        else ("VA" in header_set if snapshot.get("logical_panel_layout") else "CONNECTED LOAD IN VA" in header_set)
     )
     _add_assertion(
         evidence,
@@ -1717,8 +1851,10 @@ def run_load_schedule_oracle(
         }
         _add_assertion(
             evidence,
-            "load_schedule_three_phase_has_mirrored_conductor_columns",
-            required_mirrored_headers.issubset(header_set),
+            ("load_schedule_three_phase_has_source_protective_details" if snapshot.get("logical_panel_layout")
+             else "load_schedule_three_phase_has_mirrored_conductor_columns"),
+            (set(snapshot["logical_panel_details"]) == set(circuit_ids) if snapshot.get("logical_panel_layout")
+             else required_mirrored_headers.issubset(header_set)),
             f"required={sorted(required_mirrored_headers)}, headers={snapshot['main_headers']}",
         )
         supporting_wire_by_id = {
@@ -1746,7 +1882,8 @@ def run_load_schedule_oracle(
         )
         _add_assertion(
             evidence,
-            "load_schedule_three_phase_mirrored_sizes_match_supporting_rows",
+            ("load_schedule_three_phase_detail_sizes_match_supporting_rows" if snapshot.get("logical_panel_layout")
+             else "load_schedule_three_phase_mirrored_sizes_match_supporting_rows"),
             mirrored_sizes_match,
             "main wire/conduit sizes must be visible for odd and even circuits and "
             f"equal supporting rows; wire={snapshot['main_wire_sizes_by_id']}, "
@@ -1780,14 +1917,15 @@ def run_load_schedule_oracle(
             and re.fullmatch(r"=[GIK]\d+/[0-9]+(?:\.[0-9]+)?", item["formula"])
         ]
         denominator = f"/{voltage_ln:g}" if voltage_ln is not None else ""
-        _add_assertion(
-            evidence,
-            "load_schedule_phase_current_formulas_use_source_voltage",
-            voltage_ln is not None
-            and len(current_formulas) == 3
-            and all(formula.endswith(denominator) for formula in current_formulas),
-            f"voltage_ln={voltage_ln}, formulas={current_formulas}",
-        )
+        if not snapshot.get("logical_panel_layout"):
+            _add_assertion(
+                evidence,
+                "load_schedule_phase_current_formulas_use_source_voltage",
+                voltage_ln is not None
+                and len(current_formulas) == 3
+                and all(formula.endswith(denominator) for formula in current_formulas),
+                f"voltage_ln={voltage_ln}, formulas={current_formulas}",
+            )
     vd_rows = snapshot["vd_rows"]
     vd_valid = (
         bool(circuit_ids)
@@ -2149,6 +2287,48 @@ def run_sld_topology_oracle(
     return _finalise_verdict(evidence)
 
 
+def _sld_service_inventory_errors(
+    trace: dict[str, Any], devices: list[dict[str, Any]]
+) -> list[str]:
+    """Compare actual device inventory with frozen service intent, not symbol defaults."""
+    equipment = trace.get("service_equipment")
+    if not isinstance(equipment, dict):
+        return ["service_equipment source contract missing"]
+    errors: list[str] = []
+    expected_counts: dict[str, int] = {}
+    for field, semantic_type in (
+        ("metering_type", "current_transformer"),
+        ("incoming_fuse_required", "fuse"),
+        ("phase_indicator_required", "phase_indicator"),
+    ):
+        source = equipment.get(field)
+        value = source.get("value") if isinstance(source, dict) else None
+        valid = (
+            value in ("direct", "ct")
+            if field == "metering_type"
+            else type(value) is bool
+        )
+        if not valid:
+            errors.append(f"service_equipment.{field}: missing/invalid source value")
+            continue
+        source_ref = source.get("source_ref")
+        if (
+            source.get("source_status") not in {
+                "profile_default", "explicit_design_input", "calculated", "user_provided",
+                "engineer_verified", "derived_preliminary", "preliminary",
+            }
+            or not isinstance(source_ref, dict)
+            or not source_ref.get("source_path")
+        ):
+            errors.append(f"service_equipment.{field}: missing provenance")
+        expected_counts[semantic_type] = int(value == "ct" if field == "metering_type" else value)
+    for semantic_type, expected in expected_counts.items():
+        actual = sum(device.get("semantic_type") == semantic_type for device in devices)
+        if actual != expected:
+            errors.append(f"{semantic_type}: source expects {expected}, actual inventory {actual}")
+    return errors
+
+
 def run_sld_render_oracle(
     *,
     sld_body: bytes,
@@ -2231,18 +2411,27 @@ def run_sld_render_oracle(
         assertion["category"] = "lineage_live"
     required_device_types = {
         "utility_supply",
-        "fuse",
         "energy_meter",
-        "current_transformer",
         "main_breaker",
         "panel_bus",
         "branch_breaker",
         "load_terminal",
-        "phase_indicator",
         "neutral_bus",
         "ground_bus",
         "earth",
     }
+    if "service_equipment" in sld_trace:
+        service_errors = _sld_service_inventory_errors(sld_trace, devices)
+        _add_assertion(
+            evidence,
+            "sld_service_inventory_matches_source",
+            sld_trace_valid and not service_errors,
+            "; ".join(service_errors) or "Actual service devices match frozen source intent",
+            category="symbols",
+        )
+    else:
+        # Older exports keep their historical inventory requirement, not silent acceptance.
+        required_device_types.update({"fuse", "current_transformer", "phase_indicator"})
     if any(bool(circuit.get("requires_rcd")) for circuit in circuits):
         required_device_types.add("rcd")
     solar_intent = str(solar.get("intent") or "none")

@@ -74,7 +74,7 @@ from app.services.generators.autolisp_generator import (
     build_autolisp_rooms,
 )
 from tests.helpers.format_validators import validate_xlsx_format
-from tests.helpers.document_semantic_expectations import validate_document_semantics
+from tests.helpers.document_semantic_expectations import validate_document_semantics, panel_workbook_cells
 
 
 # Override global seed_roles fixture — generator tests are pure Python (no DB)
@@ -768,30 +768,18 @@ class TestScheduleGenerator:
         ]
         all_text = " ".join(str(value) for value in all_values)
 
-        assert "PANEL BOARD SCHEDULE" in all_text
+        assert "PANEL BOARD" in all_text and "SCHEDULE" in all_text
         assert ws["A1"].fill.fill_type == "solid"
-        assert "Circuit" in all_text
+        assert "CKT" in all_text
         assert "CAPACITY" in all_text
-        assert "10 CKT" in all_text
-        assert "CONNECTED LOAD IN VA" in all_text
-        assert "CURRENT (A)" in all_text
-        assert "CB RATING (A) / AT" in all_text
+        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "VA" in all_text
+        assert "AT A" in all_text
+        assert "MAIN DEMAND CURRENT" in all_text
         assert "mm²" in all_text
-        assert "SPARE" in all_text
-        spare_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=2).value == "SPARE"
-        )
-        assert [
-            ws.cell(row=spare_row, column=column).value for column in range(3, 8)
-        ] == [
-            "--",
-            "--",
-            "--",
-            "--",
-            "--",
-        ]
+        assert "SPARE" not in all_values  # No source-known installed spare device.
+        assert " ".join(panel_workbook_cells(wb, "header_bus_rating_a")[0].split()) == "NEEDS ENGINEER INPUT"
+        assert "MCCB" not in all_text
         assert "Lighting" in all_text
         assert "Living Power" in all_text
         assert 2000 in all_values
@@ -799,24 +787,9 @@ class TestScheduleGenerator:
         assert 19090 not in all_values
         assert result.metadata["connected_load_va"] == 2500
         assert result.metadata["demand_load_va"] == 2200
-        connected_formula = next(
-            ws.cell(row=row, column=12).value
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=10).value == "CONNECTED LOAD:"
-        )
-        assert connected_formula == "=SUM(L8:L17)"
-        demand_formula = next(
-            ws.cell(row=row, column=12).value
-            for row in range(1, ws.max_row + 1)
-            if str(ws.cell(row=row, column=10).value or "").startswith("DEMAND LOAD")
-        )
-        demand_factor_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=10).value == "DEMAND FACTOR:"
-        )
-        assert demand_formula == "='PER-ROOM-LOAD'!G7"
-        assert ws.cell(row=demand_factor_row, column=12).value == pytest.approx(0.88)
+        assert panel_workbook_cells(wb, "connected_load_va") == ["=SUM('PER-ROOM-LOAD'!E4:E5)"]
+        assert panel_workbook_cells(wb, "demand_load_va") == ["=SUM('PER-ROOM-LOAD'!G4:G5)"]
+        assert sum(wb['PER-ROOM-LOAD'].cell(row, 7).value for row in (4, 5)) / 2500 == pytest.approx(0.88)
         assert meta.sheet_state == "hidden"
         metadata = {
             str(key): value
@@ -944,13 +917,14 @@ class TestScheduleGenerator:
     ) -> None:
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
-        main_sheet = wb["LOAD-SCHEDULE"]
         replacements = 0
-        for row in main_sheet.iter_rows():
-            for cell in row:
-                if isinstance(cell.value, str) and "mm²" in cell.value:
-                    cell.value = cell.value.replace("mm²", "square-mm")
-                    replacements += 1
+        for sheet in wb:
+            if sheet.title == "LOAD-SCHEDULE" or sheet.title.startswith("E-602"):
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if isinstance(cell.value, str) and "mm²" in cell.value:
+                            cell.value = cell.value.replace("mm²", "square-mm")
+                            replacements += 1
         assert replacements > 0, "test setup must remove at least one wire unit label"
         broken = io.BytesIO()
         wb.save(broken)
@@ -1023,31 +997,17 @@ class TestScheduleGenerator:
         )
 
         assert result.metadata["phase_count"] == 3
-        assert "PANELBOARD" in all_text
+        assert "PANEL BOARD" in all_text
         assert "A" in all_text and "B" in all_text and "C" in all_text
-        assert "TOTAL CURRENT (A)" in all_text
+        assert "CURRENT A" in all_text
         assert "MDB-1" in all_text
-        merged_ranges = {str(cell_range) for cell_range in ws.merged_cells.ranges}
-        assert {
-            "A3:B3",
-            "C3:F3",
-            "G3:H3",
-            "I3:L3",
-            "M3:N3",
-            "O3:R3",
-            "A4:B4",
-            "C4:F4",
-            "A5:B5",
-            "C5:F5",
-        }.issubset(merged_ranges)
-        assert "4x4 mm² + G 4 mm²" in all_text
-        spare_row = next(
-            row
-            for row in range(1, ws.max_row + 1)
-            if ws.cell(row=row, column=1).value == "SPARE"
-        )
-        assert ws.cell(row=spare_row, column=2).value == "--"
-        assert ws.cell(row=spare_row, column=3).value == "--"
+        assert ws.merged_cells.ranges
+        detail_text = " ".join(str(cell.value or "") for sheet in wb if sheet.title.startswith("E-602-D") for row in sheet for cell in row)
+        assert "4x4 mm² + G 4 mm²" in detail_text
+        assert not any(cell.value == "SPARE" for row in ws.iter_rows() for cell in row)
+        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "PHYSICAL WAY MAP NEEDS ENGINEER INPUT" in all_text
+        validate_document_semantics(result.content, "LOAD-SCHEDULE")
 
     @pytest.mark.asyncio
     async def test_load_schedule_three_phase_reconciles_source_voltage_and_rows(
@@ -1095,19 +1055,13 @@ class TestScheduleGenerator:
         }
         result = await ScheduleGenerator("LOAD-SCHEDULE").generate(sample_input)
         wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=False)
-        ws = wb.active
 
-        values = [cell.value for row in ws.iter_rows() for cell in row]
+        values = [cell.value for row in wb["PER-ROOM-LOAD"].iter_rows() for cell in row]
         for circuit in source_circuits:
             assert values.count(circuit["name"]) == 1
-        current_formulas = [
-            str(cell.value)
-            for row in ws.iter_rows()
-            for cell in row
-            if isinstance(cell.value, str)
-            and re.fullmatch(r"=[GIK]\d+/240", cell.value)
-        ]
-        assert len(current_formulas) == 3
+        for phase, current in (("A", 3), ("B", 6), ("C", 15)):
+            assert panel_workbook_cells(wb, "phase_currents_a_" + phase) == [current]
+        assert panel_workbook_cells(wb, "connected_load_va") == ["=SUM('PER-ROOM-LOAD'!E4:E6)"]
         assert not any(
             isinstance(value, str) and value.endswith("/230") for value in values
         )
@@ -1308,9 +1262,8 @@ class TestOwnerSummaryGenerator:
 class TestStructuralCalcGenerator:
     """Tests for Structural Calculation PDF generator."""
 
-    @pytest.mark.asyncio
-    async def test_generates_valid_pdf(self, sample_input: GeneratorInput) -> None:
-        """Should produce valid PDF with structural data."""
+    @staticmethod
+    async def _prepare_input(sample_input: GeneratorInput, with_roof_inputs: bool) -> None:
         spec = deepcopy(sample_input.spec_json)
         spec.update(
             {
@@ -1336,6 +1289,19 @@ class TestStructuralCalcGenerator:
                 },
             }
         )
+        if with_roof_inputs:
+            from app.services.calculators.roof_design_first import resolve_residential_inputs
+
+            policy = resolve_residential_inputs(
+                {"floors": ["F1", "F2"], "ancillary_geometry": {"roof_planes": [{
+                    "id": "R", "properties": {"solved_geometry": {
+                        "geometry_sha256": "test-roof", "faces": [{"vertices_mm": [[0, 0, 8000]]}],
+                    }},
+                }]}},
+                {"wind_reference_kn_m2": {"value": 1.2, "source": "user"}},
+                {"ground_elevation_mm": 0.0}, floor_count=2, structure_type="concrete_frame",
+            )
+            spec["residential_roof_design_inputs"] = policy
         spec["mep_design_basis"] = build_mep_design_basis(spec)
         calculated = await calculate_house(spec)
         sample_input.calc_results = _attach_calculation_evidence(
@@ -1343,6 +1309,12 @@ class TestStructuralCalcGenerator:
         )
         sample_input.spec_json = spec
         sample_input.mep_design_basis = spec["mep_design_basis"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("with_roof_inputs", [False, True])
+    async def test_generates_valid_pdf(self, sample_input: GeneratorInput, with_roof_inputs: bool) -> None:
+        """Should produce valid PDF with structural data."""
+        await self._prepare_input(sample_input, with_roof_inputs)
         gen = StructuralCalcGenerator()
         result = await gen.generate(sample_input)
         assert isinstance(result, GeneratorResult)
@@ -1358,6 +1330,69 @@ class TestStructuralCalcGenerator:
         assert "240 KSC" in text
         assert "Optional equipment mass input unit" in text
         assert "kg" in text
+        if with_roof_inputs:
+            assert "Roof Parameter Register" in text
+            assert "1.2 kN/m2" in text and "User input" in text and "Reference only" in text
+            assert "390.0 MPa" in text and "TIS 24-2559" in text
+            sample_input.calc_results["architecture"]["roof_parameter_register"]["policy"]["rows"][0]["value"] = "S999"
+            with pytest.raises(ValueError, match="roof parameter register differs"):
+                await gen.generate(sample_input)
+        else:
+            assert "Roof Parameter Register" not in text
+
+    @pytest.mark.asyncio
+    async def test_roof_review_prints_frozen_status_and_rejects_changed_disposition(
+        self, sample_input: GeneratorInput,
+    ) -> None:
+        from app.services.calculators.roof_framing_search import DRAFT_SCOPE
+        from app.services.calculators.roof_multiport_reanalysis import digest
+
+        await self._prepare_input(sample_input, False)
+        counts = {"required": 4, "pass": 1, "fail": 0, "incomplete": 3}
+        delivery = {
+            "delivery_status": "DRAFT_FOR_REVIEW",
+            "calculation_status": "INCOMPLETE",
+            "review_status": "PENDING",
+            "pending_reasons": ["assembly_rating_source_missing"],
+            "blocking_reasons": [],
+            "frame_sources": {"roof-1": {
+                "load_basis_status": "INCOMPLETE",
+                "counts": {kind: counts for kind in ("whole_joint", "bearing_link", "bearing_contact")},
+            }},
+        }
+        basis = {
+            "candidate_search": {"scope": DRAFT_SCOPE, "review_delivery": deepcopy(delivery)},
+        }
+        basis_sha256 = digest(basis)
+        sample_input.spec_json["architecture_geometry"] = {
+            "roof_framing_draft_basis": {**basis, "basis_sha256": basis_sha256},
+        }
+        architecture = sample_input.calc_results["architecture"]
+        architecture["roof_design_first_report"] = {
+            "framing_basis_sha256": basis_sha256,
+            "delivery": delivery,
+            "capacity_approval": False,
+            "construction_approval": False,
+        }
+        generator = StructuralCalcGenerator()
+        result = await generator.generate(sample_input)
+        text = _pdf_text(result.content)
+        for marker in (
+            "DRAFT_FOR_REVIEW", "Calculation INCOMPLETE", "Review PENDING",
+            "Whole roof joints", "Bearing links", "Bearing contacts",
+            "assembly rating source missing",
+        ):
+            assert marker in text
+        delivery["review_status"] = "APPROVED"
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
+        basis["candidate_search"]["review_delivery"]["review_status"] = "APPROVED"
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
+        basis["candidate_search"]["review_delivery"]["review_status"] = "PENDING"
+        del architecture["roof_design_first_report"]
+        with pytest.raises(ValueError, match="roof draft disposition differs from the frozen Run"):
+            await generator.generate(sample_input)
 
     @pytest.mark.asyncio
     async def test_rejects_tampered_structural_manifest(
@@ -1651,6 +1686,7 @@ class TestDXFGenerator:
         self, sample_input: GeneratorInput
     ) -> None:
         floor_ids = [uuid.uuid4(), uuid.uuid4()]
+        room_ids = [uuid.uuid4(), uuid.uuid4()]
         sample_input.dxf_composition = DXFCompositionInput(
             building_id=sample_input.project_id,
             profile="architectural_baseline",
@@ -1666,7 +1702,7 @@ class TestDXFGenerator:
                     footprint=[],
                     rooms=[
                         {
-                            "id": uuid.uuid4(),
+                            "id": room_ids[floor_number - 1],
                             "name": f"Room F{floor_number}",
                             "type": "living_room",
                             "boundary_vertices": [
@@ -1693,6 +1729,7 @@ class TestDXFGenerator:
                     x_mm=2000.0,
                     y_mm=2000.0,
                     floor_number=1,
+                    room_id=str(room_ids[0]),
                     source_status="derived_preliminary",
                 )
             ],
@@ -1746,13 +1783,13 @@ class TestDXFGenerator:
                 layout = document.layout("Layout1")
                 lineage_values = [
                     str(tag.value)
-                    for entity in document.modelspace()
-                    if entity.has_xdata("SCAFFOLD")
-                    for tag in entity.get_xdata("SCAFFOLD")
+                    for tag in document.rootdict[f"SCAFFOLD_LINEAGE_F{floor_manifest['floor_number']}"].tags
                 ]
                 assert f"project_id:{sample_input.project_id}" in lineage_values
                 assert f"spec_id:{sample_input.spec_id}" in lineage_values
                 assert f"design_run_id:{sample_input.design_run_id}" in lineage_values
+                assert f"export_id:{sample_input.export_id}" in lineage_values
+                assert f"floor:{floor_manifest['floor_number']}" in lineage_values
                 viewports = [
                     entity
                     for entity in layout
@@ -2163,7 +2200,30 @@ class TestDXFGenerator:
             for entity in document.modelspace().query('TEXT[layer=="S-TEXT"]')
         ]
 
-        assert len(fixture_entities) == 2
+        roles = {}
+        for entity in fixture_entities:
+            tags = [str(value) for _code, value in entity.get_xdata("SCAFFOLD")]
+            role, = [value.split("=", 1)[1] for value in tags if value.startswith("contour_role=")]
+            assert role not in roles
+            roles[role] = entity
+            assert "recipe_id=SCAFFOLD-SAN-CONTOUR/1" in tags
+        assert {role: entity.dxftype() for role, entity in roles.items()} == {
+            "source_connection_reference": "CIRCLE", "bowl_outer": "LWPOLYLINE",
+            "seat_inner": "LWPOLYLINE", "cistern": "LWPOLYLINE", "flush_mark": "LINE",
+        }
+        anchor = roles["source_connection_reference"]
+        assert (anchor.dxf.center.x, anchor.dxf.center.y) == pytest.approx((1200., 1400.))
+        assert anchor.dxf.radius == pytest.approx(37.5)
+        for role in ("bowl_outer", "seat_inner", "cistern"):
+            contour = roles[role]
+            assert contour.closed
+            bulges = [float(point[2]) for point in contour.get_points("xyb")]
+            assert sum(bulge != 0 for bulge in bulges) == (0 if role == "cistern" else 4)
+        # Declared preliminary WC500x700 rotated90deg about the source anchor.
+        from ezdxf import bbox
+        bounds = bbox.extents([roles["bowl_outer"], roles["cistern"]])
+        assert (bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y) == pytest.approx(
+            (850., 1150., 1550., 1650.), abs=1e-6)
         assert "TOILET DN100 COLD_WATER" in fixture_labels
         assert manifest is not None
         assert manifest["floors"][0]["source_status_by_discipline"]["sanitary"] == (
@@ -2235,6 +2295,7 @@ class TestDXFArchitecturalBaseline:
                     y_mm=2500.0,
                     floor_number=floor_number,
                     label=f"LT-F{floor_number}-01",
+                    room_id=str(rooms[0]["id"]),
                     source_status="calculated",
                 )
             )
@@ -2307,7 +2368,20 @@ class TestDXFArchitecturalBaseline:
 
         assert {"Layout1", "RCP-F1", "ROOF-PLAN", "SITE-PLAN"} <= layout_names
         assert result.metadata["auxiliary_sheet_count"] == 3
-        assert len(modelspace.query('*[layer=="A-CEIL"]')) >= 10
+        ceiling_boundaries = list(modelspace.query('LWPOLYLINE[layer=="A-CEIL"]'))
+        source_rooms = sample_input.dxf_composition.floors[0].rooms
+        assert len(ceiling_boundaries) == len(source_rooms)
+        assert not modelspace.query('LINE[layer=="A-CEIL"]')
+        for boundary, room in zip(ceiling_boundaries, source_rooms):
+            assert boundary.closed
+            actual = list(boundary.get_points("xy"))
+            expected = room["boundary_vertices"]
+            assert len(actual) == len(expected)
+            for (x, y), (source_x, source_y) in zip(actual, expected):
+                assert (x - actual[0][0], y - actual[0][1]) == pytest.approx(
+                    (source_x - expected[0][0], source_y - expected[0][1]),
+                    rel=0, abs=1e-6,
+                )
         assert len(modelspace.query('*[layer=="E-LIGHT"]')) >= 4
         assert len(modelspace.query('*[layer=="A-ROOF"]')) >= 8
         assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
@@ -2325,7 +2399,15 @@ class TestDXFArchitecturalBaseline:
             ) == 1
 
         text_values = [entity.dxf.text for entity in modelspace.query("TEXT")]
-        assert "Living 1 / CLG 2.70m" in text_values
+        for room in source_rooms:
+            for field, expected in (("name", room["name"]), ("ceiling", "CLG 2.70m")):
+                labels = [entity for entity in modelspace.query("MTEXT")
+                          if entity.has_xdata("SCAFFOLD") and
+                          {"RCP_ROOM", f"room_id={room['id']}", f"room_label_field={field}"} <=
+                          {str(tag.value) for tag in entity.get_xdata("SCAFFOLD")}]
+                assert len(labels) == 1
+                assert labels[0].plain_text() == expected
+        assert "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" in text_values
         assert any(
             "HIP ROOF / SLOPE 25 DEG / METAL SHEET" in value for value in text_values
         )
@@ -2594,6 +2676,8 @@ class TestDXFSourceGeometry:
                 "status": "preliminary",
             },
         ]
+        for wall in wall_rows:
+            wall.update(height_mm=2800.0, level_z_mm=0.0)
         opening_rows = [
             {
                 "id": door_id,
@@ -2602,6 +2686,8 @@ class TestDXFSourceGeometry:
                 "host_wall_segment_id": wall_ids[0],
                 "position_along_wall_mm": 1000.0,
                 "width_mm": 900.0,
+                "height_mm": 2100.0,
+                "sill_height_mm": 0.0,
                 "swing_direction": "inward",
                 "swing_side": "left",
                 "status": "preliminary",
@@ -2613,6 +2699,8 @@ class TestDXFSourceGeometry:
                 "host_wall_segment_id": wall_ids[1],
                 "position_along_wall_mm": 700.0,
                 "width_mm": 1200.0,
+                "height_mm": 1200.0,
+                "sill_height_mm": 900.0,
                 "status": "preliminary",
             },
         ]

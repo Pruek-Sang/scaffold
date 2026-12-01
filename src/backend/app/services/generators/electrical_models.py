@@ -8,6 +8,7 @@ these models instead of inventing their own circuit values.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -26,6 +27,14 @@ from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
 
 class ElectricalModelError(ValueError):
     """Raised when an electrical deliverable cannot be generated honestly."""
+
+
+def branch_breaker_display_type(breaker_type: str, requires_rcd: bool, rcd_type: str) -> str:
+    """Display integral protection from the circuit without changing frozen topology."""
+    protection = rcd_type.strip()
+    if requires_rcd and protection.upper().split(maxsplit=1)[:1] == ["RCBO"]:
+        return protection
+    return breaker_type
 
 
 @dataclass(frozen=True)
@@ -71,6 +80,19 @@ class ElectricalCircuitModel:
     room_ids: list[str]
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def breaker_display_type(self) -> str:
+        return branch_breaker_display_type(self.breaker_type, self.requires_rcd, self.rcd_type)
+
+    @property
+    def phase_demand_columns(self) -> dict[str, float]:
+        """Expose the same demand allocation used by panel totals to renderers."""
+        active = [phase for phase, value in self.phase_columns.items() if value > 0]
+        if not active:
+            raise ElectricalModelError(f"Circuit {self.circuit_id} has no assigned phase.")
+        return {phase: self.demand_load_va / len(active) if phase in active else 0.0
+                for phase in self.phase_columns}
 
 
 @dataclass(frozen=True)
@@ -120,6 +142,40 @@ class ElectricalTopologyModel:
     solar: dict[str, Any] = field(default_factory=dict)
     optional_equipment: list[str] = field(default_factory=list)
     source_notes: list[str] = field(default_factory=list)
+    service_equipment: dict[str, dict[str, Any]] = field(default_factory=dict)
+    panel_basis: dict[str, dict[str, Any]] = field(default_factory=dict)
+    panel_layout: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def summary_note_messages(self) -> dict[str, str]:
+        """Format shared source fields without changing the frozen model payload."""
+        messages = {
+            "grounding.system": f"System: {self.grounding['system']}",
+            "grounding.earth_bar": f"Earth bar: {self.grounding['earth_bar']}",
+            "grounding.earth_electrode": f"Electrode: {self.grounding['earth_electrode']}",
+            "grounding.earth_resistance_ohm": f"Target: <= {self.grounding['earth_resistance_ohm']:g} ohm",
+            "grounding.elcb_rcd": str(self.grounding["elcb_rcd"]),
+            "demand_load_va": f"Demand: {self.demand_load_va:g} VA",
+            "connected_load_va": f"Connected: {self.connected_load_va:g} VA",
+        }
+        if self.demand_power_kw is not None:
+            messages["demand_power_kw"] = f"Demand real power: {self.demand_power_kw:g} kW"
+        if self.connected_power_kw is not None:
+            messages["connected_power_kw"] = f"Connected real power: {self.connected_power_kw:g} kW"
+        return messages
+
+    @property
+    def solar_limitation_messages(self) -> list[str]:
+        """Source disclosures shared by CAD/PDF, not new sizing calculations."""
+        messages = [str(message) for message in self.solar.get("warnings") or []]
+        for key, flag in (("string_voc", "within_limit"), ("mppt", "within_range")):
+            check = self.solar.get(key) or {}
+            if check.get(flag) is False:
+                warning = check.get("warning")
+                if not isinstance(warning, str) or not warning.strip():
+                    raise ElectricalModelError(f"SLD source has an undisclosed solar limitation: {key}")
+                messages.append(warning)
+        return messages
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -165,6 +221,9 @@ class PanelScheduleModel:
     load_classification: dict[str, float]
     demand_load_classification: dict[str, float]
     source_notes: list[str] = field(default_factory=list)
+    service_equipment: dict[str, dict[str, Any]] = field(default_factory=dict)
+    panel_basis: dict[str, dict[str, Any]] = field(default_factory=dict)
+    panel_layout: dict[str, Any] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -335,8 +394,12 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
     )
     service_type = _service_type_label(phase_count, voltage_label)
     source_status = _combine_status(c.source_status for c in circuits)
+    effective = input_data.mep_design_basis.get("effective_rules", {})
+    frozen_rules = effective.get("electrical") if isinstance(effective, dict) else None
     source_notes.append(
         "Electrical defaults are frozen from the run MEP design basis."
+        if isinstance(frozen_rules, dict)
+        else "Legacy input uses compatibility electrical defaults; no frozen electrical rules supplied."
     )
     grounding = {
         "system": _string(rules.get("grounding_system")),
@@ -346,6 +409,16 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         "elcb_rcd": _string(rules.get("wet_area_protection")),
     }
     solar = _solar_contract(input_data)
+    service_equipment = _resolve_service_equipment(input_data, phase_count=phase_count)
+    panel_basis, panel_layout = _resolve_panel_basis(input_data, circuits, rules)
+    for name, source in panel_basis.items():
+        if source["source_status"] in {"needs_data", "needs_engineer_input"}:
+            source_notes.append(f"panel_basis.{name}: needs engineer input")
+    if panel_layout["unplaced_circuit_ids"]:
+        source_notes.append("Panel way/phase map is incomplete; circuit IDs are not panel slots.")
+    for name, source in service_equipment.items():
+        if source["source_status"] == "needs_data":
+            source_notes.append(f"service_equipment.{name}: needs engineer input")
     devices, connections = _build_topology_graph(
         circuits=circuits,
         panel_id=panel_id,
@@ -354,7 +427,15 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         phase_count=phase_count,
         grounding=grounding,
         solar=solar,
+        service_equipment=service_equipment,
     )
+    source_status = _combine_status([
+        source_status,
+        *(device.source_status for device in devices),
+        *(source["source_status"] for source in service_equipment.values()),
+        *(source["source_status"] for source in panel_basis.values()),
+        panel_layout["source_status"],
+    ])
     topology = ElectricalTopologyModel(
         schema=SCHEMA_TOPOLOGY,
         source_status=source_status,
@@ -380,6 +461,9 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         solar=solar,
         optional_equipment=_optional_equipment(solar, circuits),
         source_notes=source_notes,
+        service_equipment=service_equipment,
+        panel_basis=panel_basis,
+        panel_layout=panel_layout,
     )
     schedule = PanelScheduleModel(
         schema=SCHEMA_PANEL,
@@ -389,13 +473,10 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         voltage_label=voltage_label,
         voltage_ln=round(voltage_ln, 2),
         panel_id=panel_id,
-        upstream_panel=_string(rules.get("upstream_panel")),
-        panel_location=_string(rules.get("panel_location")),
-        panel_mounting=_string(rules.get("panel_mounting")),
-        main_ic_ka=round(
-            _to_float(rules.get("main_interrupting_capacity_ka"), 0.0) or 0.0,
-            2,
-        ),
+        upstream_panel=_string(panel_basis["upstream_panel"]["value"]),
+        panel_location=_string(panel_basis["panel_location"]["value"]),
+        panel_mounting=_string(panel_basis["panel_mounting"]["value"]),
+        main_ic_ka=panel_basis["main_ic_ka"]["value"] or 0.0,
         main_breaker_a=round(main_breaker, 2),
         main_current_a=round(main_current, 2),
         main_current_basis=main_current_basis,
@@ -413,8 +494,161 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
             use_demand=True,
         ),
         source_notes=source_notes,
+        service_equipment=service_equipment,
+        panel_basis=panel_basis,
+        panel_layout=panel_layout,
     )
     return topology, schedule
+
+
+def _resolve_panel_basis(
+    input_data: GeneratorInput,
+    circuits: list[ElectricalCircuitModel],
+    rules: dict[str, Any],
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Freeze panel fields and physical positions, never infer them from ratings/IDs."""
+    basis = input_data.mep_design_basis
+    effective = basis.get("effective_rules", {})
+    effective = effective if isinstance(effective, dict) else {}
+    owners: list[tuple[dict[str, Any], str, bool]] = []
+    for parent, path, profile in (
+        (input_data.calc_results, "calc_results", False),
+        (input_data.house_ledger, "house_ledger", False),
+        (basis, "mep_design_basis", False),
+        (effective, "mep_design_basis.effective_rules", True),
+    ):
+        electrical = parent.get("electrical", {}) if isinstance(parent, dict) else {}
+        if not isinstance(electrical, dict) or "panel_basis" not in electrical:
+            continue
+        owner = electrical["panel_basis"]
+        if not isinstance(owner, dict):
+            raise ElectricalModelError(f"Panel basis at {path} must be an object.")
+        owners.append((owner, path + ".electrical.panel_basis.", profile))
+
+    legacy_names = {
+        "main_ic_ka": "main_interrupting_capacity_ka", "upstream_panel": "upstream_panel",
+        "panel_location": "panel_location", "panel_mounting": "panel_mounting",
+    }
+    frozen = effective.get("electrical")
+    frozen = frozen if isinstance(frozen, dict) else {}
+    fields: dict[str, dict[str, Any]] = {}
+    statuses = {
+        "needs_data", "needs_engineer_input", "derived_preliminary", "preliminary",
+        "profile_default", "explicit_design_input", "calculated", "user_provided", "engineer_verified",
+    }
+    for name in (
+        "bus_rating_a", "usable_ways", "module_capacity", "main_ic_ka",
+        "upstream_panel", "panel_location", "panel_mounting",
+    ):
+        owner, path, profile = next(
+            ((owner, path, profile) for owner, path, profile in owners if name in owner),
+            ({}, "", False),
+        )
+        value = owner.get(name)
+        source_map = owner.get("field_sources", {})
+        if not isinstance(source_map, dict) or not isinstance(source_map.get(name, {}), dict):
+            raise ElectricalModelError(f"Panel field_sources.{name} must be an object.")
+        ref = dict(source_map.get(name, {}))
+        ref["source_path"] = path + name if path else None
+        if profile:
+            ref["profile_id"] = owner.get("profile_id")
+        status = str(ref.get("source_status") or ("profile_default" if profile else "needs_data"))
+        # Legacy identity/IC remains visibly preliminary. Capacity and bus rating
+        # have no compatibility floor and cannot be borrowed from main AT.
+        if not path and name in legacy_names:
+            legacy = legacy_names[name]
+            value = rules.get(legacy)
+            ref["source_path"] = (
+                "mep_design_basis.effective_rules.electrical." + legacy if legacy in frozen
+                else "MEP_EFFECTIVE_DEFAULTS.electrical." + legacy
+            )
+            status = "profile_default" if legacy in frozen else "needs_data"
+        if value is not None:
+            if name in {"bus_rating_a", "main_ic_ka"}:
+                valid = type(value) in (int, float) and math.isfinite(value) and value > 0
+            elif name in {"usable_ways", "module_capacity"}:
+                valid = type(value) is int and value > 0
+            else:
+                valid = isinstance(value, str) and bool(value.strip())
+            if not valid:
+                raise ElectricalModelError(f"Panel basis.{name} has an invalid value: {value!r}.")
+        else:
+            status = "needs_data"
+        if status not in statuses:
+            raise ElectricalModelError(f"Panel basis.{name} has invalid source_status: {status!r}.")
+        fields[name] = {"value": value, "source_status": status, "source_ref": ref}
+
+    owner, path, profile = next(
+        ((owner, path, profile) for owner, path, profile in owners if "way_layout" in owner),
+        ({}, "", False),
+    )
+    raw = owner.get("way_layout")
+    circuit_ids = [c.circuit_id for c in circuits]
+    layout: dict[str, Any] = {
+        "profile_id": None, "layout_kind": None, "source_status": "needs_data", "source_ref": {"source_path": path + "way_layout" if path else None},
+        "ways": [], "circuit_slots": {}, "unplaced_circuit_ids": circuit_ids,
+    }
+    if raw is None:
+        return fields, layout
+    if not isinstance(raw, dict) or not isinstance(raw.get("ways"), list) or not isinstance(raw.get("circuit_slots"), dict):
+        raise ElectricalModelError("Panel way_layout requires ways and circuit_slots objects.")
+    if raw.get("layout_kind") != "odd_even_per_pole":
+        raise ElectricalModelError("Panel layout_kind is unsupported; no factory positions may be assumed.")
+    capacity = fields["usable_ways"]["value"]
+    if capacity is None:
+        raise ElectricalModelError("Panel way_layout needs source-known usable_ways.")
+    if not isinstance(raw.get("profile_id"), str) or not raw["profile_id"].strip():
+        raise ElectricalModelError("Panel way_layout needs an identified physical layout profile.")
+    way_status = str(raw.get("source_status") or ("profile_default" if profile else "needs_data"))
+    if way_status not in statuses:
+        raise ElectricalModelError("Panel way_layout has invalid source_status.")
+    ways: dict[int, dict[str, Any]] = {}
+    positions: set[tuple[str, int]] = set()
+    for way in raw["ways"]:
+        if not isinstance(way, dict) or type(way.get("slot")) is not int or type(way.get("row")) is not int:
+            raise ElectricalModelError("Panel way numbers/rows must be integers.")
+        slot, row, side, phase = way["slot"], way["row"], way.get("side"), way.get("phase")
+        if slot <= 0 or slot > capacity or row <= 0 or side not in {"odd", "even"} or phase not in {"A", "B", "C", "L1", "N"}:
+            raise ElectricalModelError("Panel way has invalid slot, row, side or phase.")
+        if (slot % 2 == 1) != (side == "odd") or row != (slot + 1) // 2:
+            raise ElectricalModelError("Panel odd/even profile slot position does not reconcile.")
+        if slot in ways or (side, row) in positions:
+            raise ElectricalModelError("Panel way/position is duplicated.")
+        ways[slot] = {"slot": slot, "row": row, "side": side, "phase": phase}
+        positions.add((side, row))
+    if len(ways) != capacity:
+        raise ElectricalModelError("Panel way map must cover every declared usable way.")
+    assignments: dict[str, list[int]] = {}
+    occupied: set[int] = set()
+    by_id = {c.circuit_id: c for c in circuits}
+    if len(by_id) != len(circuits):
+        raise ElectricalModelError("Panel circuit IDs must be unique.")
+    for circuit_id, slots in raw["circuit_slots"].items():
+        if circuit_id not in by_id:
+            raise ElectricalModelError(f"Panel assignment references unknown circuit {circuit_id!r}.")
+        circuit = by_id[circuit_id]
+        if not isinstance(slots, list) or len(slots) != circuit.poles or any(type(slot) is not int or slot not in ways for slot in slots):
+            raise ElectricalModelError(f"Panel {circuit_id} slots must match its pole count and known ways.")
+        if len(set(slots)) != len(slots) or occupied.intersection(slots):
+            raise ElectricalModelError("Panel circuits occupy duplicate ways.")
+        selected = [ways[slot] for slot in slots]
+        rows = sorted(way["row"] for way in selected)
+        if len({way["side"] for way in selected}) != 1 or rows != list(range(rows[0], rows[0] + len(rows))):
+            raise ElectricalModelError("Panel multipole device must occupy adjacent ways on one side.")
+        live_phases = [way["phase"] for way in selected if way["phase"] != "N"]
+        expected = {phase for phase, va in circuit.phase_columns.items() if va > 0}
+        if set(live_phases) != expected or len(live_phases) != len(expected):
+            raise ElectricalModelError(f"Panel {circuit_id} way phases do not match source circuit phases.")
+        occupied.update(slots)
+        assignments[circuit_id] = sorted(slots, key=lambda slot: ways[slot]["row"])
+    missing = [circuit_id for circuit_id in circuit_ids if circuit_id not in assignments]
+    layout.update({
+        "profile_id": raw["profile_id"], "layout_kind": raw["layout_kind"], "source_status": "needs_data" if missing else way_status,
+        "source_ref": {"source_path": path + "way_layout", "source_id": raw.get("source_id")},
+        "ways": [ways[slot] for slot in sorted(ways)], "circuit_slots": assignments,
+        "unplaced_circuit_ids": missing,
+    })
+    return fields, layout
 
 
 def _electrical_source(input_data: GeneratorInput) -> dict[str, Any]:
@@ -555,6 +789,78 @@ def _solar_contract(input_data: GeneratorInput) -> dict[str, Any]:
     }
 
 
+def _resolve_service_equipment(
+    input_data: GeneratorInput,
+    *,
+    phase_count: int,
+) -> dict[str, dict[str, Any]]:
+    """Resolve field-level equipment intent without inventing approval or ratings."""
+    basis = input_data.mep_design_basis
+    effective = basis.get("effective_rules", {})
+    effective = effective if isinstance(effective, dict) else {}
+    owners: list[tuple[dict[str, Any], str, bool]] = []
+    # Resolve each field, not the whole projection: an explicit False/None must
+    # survive, and a richer frozen input must not vanish from a partial ledger.
+    for parent, path, is_profile in (
+        (input_data.calc_results, "calc_results", False),
+        (input_data.house_ledger, "house_ledger", False),
+        (basis, "mep_design_basis", False),
+        (effective, "mep_design_basis.effective_rules", True),
+        (MEP_EFFECTIVE_DEFAULTS, "MEP_EFFECTIVE_DEFAULTS", True),
+    ):
+        section = parent.get("electrical", {}) if isinstance(parent, dict) else {}
+        if not isinstance(section, dict) or "service_equipment" not in section:
+            continue
+        owner = section["service_equipment"]
+        if not isinstance(owner, dict):
+            raise ElectricalModelError(f"{path}.electrical.service_equipment must be an object.")
+        owners.append((owner, f"{path}.electrical.service_equipment.", is_profile))
+    resolved: dict[str, dict[str, Any]] = {}
+    for name in (
+        "metering_type", "incoming_fuse_required", "phase_indicator_required",
+        "main_breaker_type", "main_breaker_poles",
+    ):
+        owner, path, is_profile = next(
+            ((owner, path, is_profile) for owner, path, is_profile in owners if name in owner),
+            ({}, "", False),
+        )
+        value = owner.get(name)
+        if name in {"incoming_fuse_required", "phase_indicator_required"}:
+            valid = value is None or type(value) is bool
+        elif name == "metering_type":
+            valid = value is None or value in ("direct", "ct")
+        elif name == "main_breaker_type":
+            valid = value is None or value in ("MCB", "MCCB", "RCBO")
+        else:
+            valid = value is None or (
+                type(value) is int and value in ((1, 2) if phase_count == 1 else (3, 4))
+            )
+        if not valid:
+            raise ElectricalModelError(f"service_equipment.{name} has an unsupported value: {value!r}.")
+        sources = owner.get("field_sources", {})
+        if not isinstance(sources, dict):
+            raise ElectricalModelError("service_equipment.field_sources must be an object.")
+        field_source = sources.get(name, {})
+        if not isinstance(field_source, dict):
+            raise ElectricalModelError(f"service_equipment.field_sources.{name} must be an object.")
+        source_ref = dict(field_source)
+        source_ref["source_path"] = path + name if path else None
+        if is_profile:
+            source_ref["profile_id"] = owner.get("profile_id")
+        status = (
+            "needs_data" if value is None
+            else str(field_source.get("source_status") or ("profile_default" if is_profile else "needs_data"))
+        )
+        if status not in {
+            "needs_data", "needs_engineer_input", "derived_preliminary", "preliminary",
+            "profile_default", "explicit_design_input", "calculated", "user_provided",
+            "engineer_verified",
+        }:
+            raise ElectricalModelError(f"service_equipment.{name} has unsupported source_status: {status!r}.")
+        resolved[name] = {"value": value, "source_status": status, "source_ref": source_ref}
+    return resolved
+
+
 def _build_topology_graph(
     *,
     circuits: list[ElectricalCircuitModel],
@@ -564,6 +870,7 @@ def _build_topology_graph(
     phase_count: int,
     grounding: dict[str, Any],
     solar: dict[str, Any],
+    service_equipment: dict[str, dict[str, Any]],
 ) -> tuple[list[ElectricalDeviceModel], list[ElectricalConnectionModel]]:
     """Build explicit devices, semantic ports, and connections for renderers."""
 
@@ -575,7 +882,7 @@ def _build_topology_graph(
         semantic_type: str,
         label: str,
         *,
-        source_status: str = "engineer_verified",
+        source_status: str = "profile_default",
         attributes: dict[str, Any] | None = None,
         source_ref: dict[str, Any] | None = None,
     ) -> None:
@@ -613,22 +920,39 @@ def _build_topology_graph(
             )
         )
 
-    main_ref = {"source_path": "calc_results.electrical"}
+    main_ref = {"source_path": "mep_design_basis.effective_rules.electrical"}
     add_device("UTILITY", "utility_supply", "FROM ELECTRICAL PUBLIC", source_ref=main_ref)
-    add_device("INCOMING-FUSE", "fuse", "INCOMING FUSE", source_ref=main_ref)
+    fuse_source = service_equipment["incoming_fuse_required"]
+    if fuse_source["value"] is True:
+        add_device("INCOMING-FUSE", "fuse", "INCOMING FUSE",
+                   source_status=fuse_source["source_status"], source_ref=fuse_source["source_ref"])
     add_device("METER", "energy_meter", f"kWh {meter_label}", source_ref=main_ref)
-    add_device(
-        "CT",
-        "current_transformer",
-        "CT METERING" if phase_count == 3 else "CURRENT SENSING",
-        source_ref=main_ref,
-    )
+    metering_source = service_equipment["metering_type"]
+    if metering_source["value"] == "ct":
+        add_device("CT", "current_transformer", "CT METERING",
+                   source_status=metering_source["source_status"], source_ref=metering_source["source_ref"])
+    main_type = service_equipment["main_breaker_type"]
+    main_poles = service_equipment["main_breaker_poles"]
+    main_attributes: dict[str, Any] = {"breaker_a": main_breaker_a}
+    if main_type["value"] is not None:
+        main_attributes["breaker_type"] = main_type["value"]
+    if main_poles["value"] is not None:
+        main_attributes["poles"] = main_poles["value"]
     add_device(
         "MAIN-BREAKER",
         "main_breaker",
-        f"MCCB {main_breaker_a:g} A",
-        attributes={"breaker_a": main_breaker_a, "poles": 3 if phase_count == 3 else 2},
-        source_ref=main_ref,
+        (f"{main_type['value']} {main_breaker_a:g} A" if main_type["value"] is not None
+         else f"MAIN BREAKER {main_breaker_a:g} A (TYPE NEEDS ENGINEER INPUT)"),
+        source_status=_combine_status([main_type["source_status"], main_poles["source_status"]]),
+        attributes=main_attributes,
+        source_ref={
+            "source_path": "calc_results.electrical.main_breaker_a",
+            "profile_id": main_type["source_ref"].get("profile_id"),
+            "field_sources": {
+                "main_breaker_type": main_type["source_ref"],
+                "main_breaker_poles": main_poles["source_ref"],
+            },
+        },
     )
     add_device(
         "PANEL-BUS",
@@ -636,12 +960,13 @@ def _build_topology_graph(
         f"PANEL {panel_id} BUS",
         source_ref=main_ref,
     )
-    add_device(
-        "PHASE-INDICATOR",
-        "phase_indicator",
-        "R/Y/B INDICATOR" if phase_count == 3 else "SUPPLY INDICATOR",
-        source_ref=main_ref,
-    )
+    indicator_source = service_equipment["phase_indicator_required"]
+    if indicator_source["value"] is True:
+        add_device(
+            "PHASE-INDICATOR", "phase_indicator",
+            "R/Y/B INDICATOR" if phase_count == 3 else "SUPPLY INDICATOR",
+            source_status=indicator_source["source_status"], source_ref=indicator_source["source_ref"],
+        )
     add_device("NEUTRAL-BUS", "neutral_bus", "N BUS", source_ref=main_ref)
     add_device("GROUND-BUS", "ground_bus", "G BUS", source_ref=main_ref)
     add_device(
@@ -650,7 +975,10 @@ def _build_topology_graph(
         f"EARTH <= {grounding['earth_resistance_ohm']:g} ohm",
         source_ref=main_ref,
     )
-    incoming = ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER", "PANEL-BUS")
+    device_ids = {device.device_id for device in devices}
+    incoming = tuple(device_id for device_id in
+                     ("UTILITY", "INCOMING-FUSE", "METER", "CT", "MAIN-BREAKER", "PANEL-BUS")
+                     if device_id in device_ids)
     for index, (source, target) in enumerate(zip(incoming, incoming[1:]), start=1):
         connect(
             f"EDGE-INCOMING-{index:02d}",
@@ -660,7 +988,9 @@ def _build_topology_graph(
             "incoming",
             source_ref=main_ref,
         )
-    connect("EDGE-INDICATOR", "PANEL-BUS", "branch", "PHASE-INDICATOR", "incoming", source_ref=main_ref)
+    if "PHASE-INDICATOR" in device_ids:
+        connect("EDGE-INDICATOR", "PANEL-BUS", "branch", "PHASE-INDICATOR", "incoming",
+                source_ref=indicator_source["source_ref"])
     connect("EDGE-NEUTRAL", "PANEL-BUS", "neutral", "NEUTRAL-BUS", "incoming", source_ref=main_ref)
     connect("EDGE-GROUND-BUS", "PANEL-BUS", "ground", "GROUND-BUS", "incoming", source_ref=main_ref)
     connect("EDGE-EARTH", "GROUND-BUS", "outgoing", "EARTH", "incoming", source_ref=main_ref)
@@ -860,8 +1190,11 @@ def _normalise_circuit(
         raise ElectricalModelError(f"Circuit {circuit_id} has no positive connected load.")
 
     raw_phase = _string(raw.get("phase") or raw.get("line") or "")
-    poles = _poles(raw_phase, phase_count)
-    phase = _phase_label(raw_phase, index=index, phase_count=phase_count, poles=poles)
+    live_poles = _poles(raw_phase, phase_count)
+    poles = raw.get("poles", live_poles)
+    if type(poles) is not int or poles not in {live_poles, live_poles + 1}:
+        raise ElectricalModelError(f"Circuit {circuit_id} poles must match its live phases plus an optional neutral pole.")
+    phase = _phase_label(raw_phase, index=index, phase_count=phase_count, poles=live_poles)
     current = _required_float(raw.get("current_a"), f"Circuit {circuit_id} current")
     conductor_count_value = _required_float(
         raw.get("conductor_count"),
@@ -872,7 +1205,7 @@ def _normalise_circuit(
             f"Circuit {circuit_id} conductor count must be an integer."
         )
     conductor_count = int(conductor_count_value)
-    minimum_conductor_count = 5 if poles == 3 else 3
+    minimum_conductor_count = 5 if live_poles == 3 else 3
     if conductor_count < minimum_conductor_count:
         raise ElectricalModelError(
             f"Circuit {circuit_id} conductor count {conductor_count} is below "
@@ -923,7 +1256,7 @@ def _normalise_circuit(
     source_status = _string(
         source_ref.get("source_status") or raw.get("source_status") or "needs_data"
     )
-    phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=poles)
+    phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=live_poles)
     demand_factor = _required_float(
         raw.get("demand_factor"),
         f"Circuit {circuit_id} demand factor",
@@ -1132,18 +1465,8 @@ def _phase_demand_totals(
 
     totals = {"A": 0.0, "B": 0.0, "C": 0.0}
     for circuit in circuits:
-        active_phases = [
-            phase
-            for phase, connected_va in circuit.phase_columns.items()
-            if phase in totals and connected_va > 0
-        ]
-        if not active_phases:
-            raise ElectricalModelError(
-                f"Circuit {circuit.circuit_id} has no assigned phase."
-            )
-        demand_share = circuit.demand_load_va / len(active_phases)
-        for phase in active_phases:
-            totals[phase] += demand_share
+        for phase, demand in circuit.phase_demand_columns.items():
+            totals[phase] += demand
     return {phase: round(value, 2) for phase, value in totals.items()}
 
 
@@ -1252,7 +1575,7 @@ def _combine_status(statuses: Any) -> str:
     status_set = {str(status or "").lower() for status in statuses}
     if not status_set:
         return "needs_data"
-    if "needs_data" in status_set:
+    if status_set & {"needs_data", "needs_engineer_input"}:
         return "needs_data"
     if "derived_preliminary" in status_set or "preliminary" in status_set:
         return "derived_preliminary"
@@ -1260,6 +1583,8 @@ def _combine_status(statuses: Any) -> str:
         return "profile_default"
     if status_set == {"engineer_verified"}:
         return "engineer_verified"
+    if status_set <= {"explicit_design_input", "engineer_verified"}:
+        return "explicit_design_input"
     if "calculated" in status_set or "user_provided" in status_set:
         return "calculated"
     return "needs_data"

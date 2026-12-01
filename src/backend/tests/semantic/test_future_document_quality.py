@@ -1,28 +1,122 @@
-"""Future document-quality contracts from File 02.
-
-The current suite already opens generated PDF, XLSX, DXF, and ZIP artifacts.
-These cases capture the construction-ready semantic gates that are not yet safe
-to make blocking in the current CI path.
-"""
+"""Blocking archival, workbook, archive and independent source-to-CAD contracts."""
 
 from __future__ import annotations
 
-from io import BytesIO
+from io import BytesIO, StringIO
+from dataclasses import asdict
+from copy import deepcopy
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+from typing import Callable
 import uuid
+import zipfile
 
+import ezdxf
 import openpyxl
 import pytest
+import pytest_asyncio
 
-pytestmark = [pytest.mark.future, pytest.mark.golden_full]
+from app.services.exports import DOCUMENT_GENERATORS
+from app.services.generators.base import GeneratorInput
+from app.services.generators import geometry_loader as geometry
+from app.services.generators.site_footprint import FootprintRegion, SiteFootprintModel
+from tests.helpers.pdfa_validator import validate_pdfa_file
+from tests.helpers.boq_workbook_readback import corrupt_workbook_cell, read_boq_workbook
+from tests.helpers.cad_archive_readback import assert_complete_inventory
+from tests.helpers.cad_roundtrip_readback import (
+    assert_native_dxf_equal, serialize_native_dxf, snapshot_native_dxf, verify_dxf_roundtrip_archive,
+)
+from tests.helpers.cad_plan_source_readback import (
+    tags as plan_tags, verify_wall_faces, verify_wall_regions, verify_opening_geometry,
+)
+
+pytestmark = [pytest.mark.golden_full]
+
+PDF_CODES = tuple(sorted(code for code, factory in DOCUMENT_GENERATORS.items()
+                         if factory().file_format() == "pdf"))
 
 
-@pytest.mark.skip(reason="GitHub #43: PDF/A validation is not wired into exports yet.")
-def test_pdf_exports_validate_against_pdfa_profile() -> None:
-    """Every discipline PDF should pass the selected archival PDF profile."""
+def captured_pdf_source(raw: bytes) -> GeneratorInput:
+    """Restore all captured values; absent optional roof fields remain null."""
+    payload = json.loads(raw)
+    source = GeneratorInput.from_dict(payload)
+    restored = dict(payload["geometry_data"])
+    for field, cls in (
+        ("floors", geometry.FloorLevel), ("walls", geometry.WallSegment),
+        ("openings", geometry.Opening), ("roof_planes", geometry.RoofPlane),
+        ("structural_grids", geometry.StructuralGrid), ("columns", geometry.GridColumn),
+        ("footings", geometry.Footing), ("grade_beams", geometry.GradeBeam),
+        ("section_lines", geometry.SectionLine), ("site_boundary", geometry.SiteVertex),
+        ("utility_meters", geometry.UtilityMeter), ("road_frontages", geometry.RoadFrontage),
+        ("room_boundary_vertices", geometry.RoomBoundary),
+    ):
+        restored[field] = [cls(**row) for row in restored[field]]
+    restored["setback_rules"] = geometry.SetbackRules(**restored["setback_rules"])
+    footprint = restored["site_footprint"]
+    if footprint is not None:
+        restored["site_footprint"] = SiteFootprintModel(**{
+            **footprint, "regions": tuple(FootprintRegion(**region) for region in footprint["regions"])})
+    source.geometry_data = geometry.GeometryData(**restored)
+    expected_geometry = deepcopy(payload["geometry_data"])
+    for roof in expected_geometry["roof_planes"]:
+        roof.setdefault("roof_plane_id", None)
+        roof.setdefault("drainage_layout", None)
+        roof.setdefault("drainage_hydraulics", None)
+    assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected_geometry, sort_keys=True)
+    return source
 
-    raise AssertionError(
-        "Run PDF/A validation for owner, engineer, and contractor PDF artifacts."
-    )
+
+@pytest.mark.current
+@pytest.mark.parametrize("roof_source", ["legacy_absent", "explicit_layout"])
+def test_captured_geometry_restoration_preserves_all_values_and_optional_roof_source(roof_source: str) -> None:
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    payload = json.loads(raw)
+    original_geometry = deepcopy(payload["geometry_data"])
+    if roof_source == "explicit_layout":
+        from tests.helpers.report_roof_drainage import explicit_plan_layout
+
+        for row in payload["geometry_data"]["roof_planes"]:
+            identity = str(uuid.uuid4())
+            row["roof_plane_id"] = identity
+            row["drainage_layout"] = explicit_plan_layout({"id": identity,
+                "properties": {"solved_geometry": row["solved_geometry"]}})
+    expected = deepcopy(payload["geometry_data"])
+    for row in expected["roof_planes"]:
+        row.setdefault("roof_plane_id", None)
+        row.setdefault("drainage_layout", None)
+        row.setdefault("drainage_hydraulics", None)
+    encoded = json.dumps(payload).encode()
+    source = captured_pdf_source(encoded)
+    assert json.dumps(asdict(source.geometry_data), sort_keys=True) == json.dumps(expected, sort_keys=True)
+    assert fixture.read_bytes() == raw
+    assert json.loads(raw)["geometry_data"] == original_geometry
+    if roof_source == "explicit_layout":
+        untouched = captured_pdf_source(encoded)
+        source.geometry_data.roof_planes[0].drainage_layout["outlets"][0]["diameter_mm"] += 10
+        assert json.dumps(asdict(untouched.geometry_data), sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+@pytest.mark.parametrize("document_code", PDF_CODES)
+async def test_pdf_exports_validate_against_pdfa_profile(document_code: str, tmp_path: Path) -> None:
+    """Run actual registered PDF producers from an immutable real API capture."""
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    source = captured_pdf_source(raw)
+    before = asdict(source)
+    result = await DOCUMENT_GENERATORS[document_code]().generate(source)
+    assert result.document_code == document_code and result.file_format == "pdf"
+    assert result.file_size_bytes == len(result.content)
+    assert asdict(source) == before and fixture.read_bytes() == raw
+    path = tmp_path / f"{document_code}.pdf"
+    path.write_bytes(result.content)
+    validate_pdfa_file(path)
 
 
 @pytest.mark.asyncio
@@ -132,49 +226,466 @@ async def test_architecture_door_and_window_schedules_match_brief() -> None:
     assert changed_sheet.cell(row=6, column=6).value == 1050
 
 
-@pytest.mark.skip(reason="M2 (2026-08-01): BOQ XLSX formula-level assertions depend on formula engine. GitHub #43.")
-def test_xlsx_exports_preserve_formulas_units_and_totals() -> None:
-    """BOQ workbooks must preserve formulas, units, quantities, and totals."""
+@pytest.fixture
+def actual_document_source():
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    yield captured_pdf_source(raw)
+    assert fixture.read_bytes() == raw
 
-    raise AssertionError(
-        "Load XLSX formulas and assert discipline totals reconcile to scenario outputs."
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_c3_uses_same_frozen_roof_reference_as_structural_report(actual_document_source):
+    from pypdf import PdfReader
+
+    from app.services.calculators.roof_design_first import resolve_residential_inputs
+    from app.services.calculators.roof_parameter_register import KEY, build_roof_parameter_register
+
+    source = actual_document_source
+    geometry = source.spec_json["architecture_geometry"]
+    roof = resolve_residential_inputs(
+        geometry, {"wind_reference_kn_m2": {"value": 1.2, "source": "user"}},
+        {"ground_elevation_mm": 0.0}, floor_count=2, structure_type="concrete_frame",
     )
+    assert roof is not None and roof["wind_reference"]["value_kn_m2"] == 1.2
+    source.spec_json["residential_roof_design_inputs"] = roof
+    architecture = source.calc_results["architecture"]
+    architecture["residential_roof_design_inputs"] = deepcopy(roof)
+    architecture[KEY] = build_roof_parameter_register(roof, geometry, architecture.get("roof_design_first_report"))
+    source.calc_results["civil"].update(roof_live_load_kn_m2=0.75, wind_load_kn_m2=0.8)
+
+    c3 = await DOCUMENT_GENERATORS["C3"]().generate(source)
+    structural = await DOCUMENT_GENERATORS["STR-CALC"]().generate(source)
+    report = c3.metadata["roof_design_load_basis"]
+    assert report["profile_id"] == roof["profile_id"]
+    assert report["ordinary_roof_live_kn_m2"] == 1.0
+    assert report["reference_wind_pressure_kn_m2"] == 1.2
+    assert report["wind_reference_status"] == "INPUT_RESOLVED"
+    for result in (c3, structural):
+        text = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(result.content)).pages)
+        assert "Reference wind pressure" in text and "1.2" in text
+        assert "Ordinary Roof Live" in text
 
 
-@pytest.mark.skip(reason="GitHub #43: DXF round-trip CAD parser coverage is pending.")
-def test_dxf_exports_round_trip_without_geometry_loss() -> None:
-    """DXF files should reopen and retain layer, unit, and room geometry metadata."""
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_owner_summary_preserves_explicit_runtime_budget_and_lot(actual_document_source):
+    from pypdf import PdfReader
 
-    raise AssertionError(
-        "Reopen DXF output and compare geometry/layer counts to model-derived expectations."
+    source = actual_document_source
+    source.spec_json["budget_thb"] = {"value": 2500000.0, "provenance": {"source": "user"}}
+    source.spec_json["land_area_sqw"] = {"value": 50.0, "provenance": {"source": "user"}}
+    result = await DOCUMENT_GENERATORS["OWNER-SUMMARY"]().generate(source)
+    text = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(result.content)).pages)
+    assert "2,500,000.00 THB" in text
+    assert "Lot Area: 50 sq.w. (200.00 m²)" in text
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_x2_keeps_circuit_failures_beyond_informational_note_limit(actual_document_source):
+    from pypdf import PdfReader
+
+    from app.services.calculators.rcd_checker import check_calculated_circuit_rcd
+
+    source = actual_document_source
+    source.calc_results["electrical"]["warnings"] = [f"Preliminary design note {index}" for index in range(20)]
+    source.calc_results["rcd_compliance"] = check_calculated_circuit_rcd([
+        {"circuit_id": circuit_id, "requires_rcd": True, "rcd_type": "RCBO 100mA"}
+        for circuit_id in ("C-04", "C-06")
+    ])
+    result = await DOCUMENT_GENERATORS["X2"]().generate(source)
+    text = " ".join(
+        " ".join((page.extract_text() or "").split())
+        for page in PdfReader(BytesIO(result.content)).pages
     )
+    assert "2 circuits assessed / 2 findings" in text
+    for circuit_id in ("C-04", "C-06"):
+        assert re.search(rf"RCD violation \({circuit_id}\): [^:]+30 mA\. FAIL", text)
 
 
-@pytest.mark.skip(reason="GitHub #43: current room model has no wall-face graph.")
-def test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph() -> None:
-    """Construction DXF should draw both wall faces from canonical wall data."""
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_document_source):
+    from pypdf import PdfReader
 
-    raise AssertionError(
-        "Generate A-WALL face lines from a wall graph, not room rectangle centerlines."
-    )
+    source = actual_document_source
+    assert source.dxf_composition is not None
+    source.dxf_composition.floors[0].rooms.append({
+        "id": "pending-outlets-control", "name": "Room Pending Geometry", "type": "bedroom", "area_m2": 24.0,
+    })
+    result = await DOCUMENT_GENERATORS["E4"]().generate(source)
+    page = PdfReader(BytesIO(result.content)).pages[0]
+    lines = [line.strip() for line in page.extract_text().splitlines()]
+    label = lines.index("Room Pending Geometry")
+    assert lines[label + 1] == "Outlets pending"
+    placed = [line for line in lines if re.fullmatch(r"R\d+", line)]
+    counts = [int(match[1]) for line in lines if (match := re.fullmatch(r"(\d+) outlets?", line))]
+    assert placed and len(set(placed)) == len(placed) == sum(counts)
 
 
-@pytest.mark.skip(reason="GitHub #43: exterior wall loop model is not available yet.")
-def test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model() -> None:
-    """Exterior wall loop must close from canonical wall topology."""
+@pytest.mark.current
+@pytest.mark.asyncio
+@pytest.mark.parametrize("document_code", ["BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW"])
+async def test_xlsx_exports_preserve_formulas_units_and_totals(actual_document_source, document_code: str) -> None:
+    """Every persisted row/formula/unit/cache, not native Excel or price approval."""
+    source = actual_document_source
+    before = asdict(source)
+    result = await DOCUMENT_GENERATORS[document_code]().generate(source)
+    assert result.document_code == document_code and result.file_format == "xlsx"
+    assert result.file_size_bytes == len(result.content) and asdict(source) == before
+    receipt = read_boq_workbook(result.content, document_code, source.boq_items, {
+        key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")})
+    assert receipt["rows"] == sum(item["discipline"] in {
+        "BOQ-ARCH": {"architecture"}, "BOQ-ELEC": {"electrical"}, "BOQ-SAN": {"sanitary"},
+        "BOQ-CONC": {"civil", "structural"}, "BOQ-DW": {"door_window"}}[document_code] for item in source.boq_items)
 
-    raise AssertionError(
-        "Assert a closed exterior A-WALL loop after canonical walls are persisted."
-    )
+
+@pytest.mark.current
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation,expected", [
+    ("formula", "BOQ_FORMULA"), ("literal", "BOQ_FORMULA"),
+    ("unit", "BOQ_UNIT_OR_SOURCE"), ("cache", "BOQ_CACHE"),
+    ("total", "BOQ_TOTAL_FORMULA"), ("quantity", "BOQ_NUMERIC_SOURCE"),
+])
+async def test_actual_boq_reader_rejects_single_cell_corruption(actual_document_source, mutation: str, expected: str) -> None:
+    source = actual_document_source
+    result = await DOCUMENT_GENERATORS["BOQ-ARCH"]().generate(source)
+    lineage = {key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")}
+    receipt = read_boq_workbook(result.content, "BOQ-ARCH", source.boq_items, lineage)
+    row = receipt["data_rows"][0]
+    coordinate, field, value = {
+        "formula": (f"H{row}", "f", f"E{row}*G{row+1}"),
+        "literal": (f"H{row}", "text", "1872"),
+        "unit": (f"F{row}", "text", "wrong-unit"),
+        "cache": (f"H{row}", "v", "999999"),
+        "total": (receipt["total_cell"], "f", "SUM(H1:H1)"),
+        "quantity": (f"E{row}", "v", "999999"),
+    }[mutation]
+    changed = corrupt_workbook_cell(result.content, coordinate, field, value)
+    with pytest.raises(AssertionError, match=expected):
+        read_boq_workbook(changed, "BOQ-ARCH", source.boq_items, lineage)
 
 
-@pytest.mark.skip(reason="GitHub #43: RoomElement has no wall placement for openings yet.")
-def test_dxf_door_and_window_blocks_carry_object_xdata() -> None:
-    """Door/window blocks must include opening lineage and placement XDATA."""
+@pytest_asyncio.fixture(scope="module")
+async def actual_geometry_archive(tmp_path_factory: pytest.TempPathFactory) -> tuple[bytes, Path]:
+    """One real producer invocation, unchanged immutable API-captured engineering source."""
+    from app.services.generators.dxf_generator import DXFGenerator
 
-    raise AssertionError(
-        "Assert A-DOOR/A-WINDOW block inserts with source object XDATA."
-    )
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    source = captured_pdf_source(raw)
+    assert source.export_id is None
+    source.export_id = uuid.uuid4()
+    before = asdict(source)
+    result = await DXFGenerator().generate(source)
+    assert result.document_code == "FLR-PLAN-DXF" and result.file_format == "zip"
+    assert result.file_size_bytes == len(result.content)
+    assert asdict(source) == before and fixture.read_bytes() == raw
+    directory = tmp_path_factory.mktemp("actual-geometry-archive")
+    (directory / "CAD.zip").write_bytes(result.content)
+    (directory / "source-input.json").write_text(json.dumps(before, default=str), encoding="utf-8")
+    return result.content, directory
+
+
+@pytest.mark.current
+@pytest.mark.parametrize("layout_name", ["Layout1", "OWNER-DETAIL"])
+def test_actual_titleblock_raw_owner_roundtrip(layout_name: str) -> None:
+    """Actual shared paper-space producer; no router/calculator or DXF-body stub."""
+    from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator
+
+    raw = (Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json").read_bytes()
+    assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
+    source = captured_pdf_source(raw)
+    source.export_id = uuid.uuid4()
+    before_source = asdict(source)
+    document = CompositeAssembler().doc
+    DXFGenerator()._draw_paper_space(document, source, "ACTUAL-PAPER-OWNER-CONTROL", 2,
+        source.design_run_id, source.export_id, (0., 0., 10000., 12000.), 100, 1, layout_name=layout_name)
+    first = serialize_native_dxf(document)
+    reopened, before = snapshot_native_dxf(first)
+    _, after = snapshot_native_dxf(serialize_native_dxf(reopened))
+    result = assert_native_dxf_equal(before, after, "actual-paper-space.dxf")
+    assert result["entity_types"]["ATTRIB"] == 11 and result["entity_types"]["SEQEND"] == 1
+    assert asdict(source) == before_source
+
+
+@pytest.mark.current
+def test_dxf_exports_round_trip_without_geometry_loss(actual_geometry_archive: tuple[bytes, Path]) -> None:
+    """Every actual DXF round trips with all persisted tags/units/layouts/XDATA intact."""
+    content, directory = actual_geometry_archive
+    result = verify_dxf_roundtrip_archive(content, directory / "reopened")
+    assert result["verdict"] == "PASS" and result["archive_sha256"] == sha256(content).hexdigest()
+    assert all(row["serialized_records"] > 0 and row["xdata_records"] > 0 for row in result["files"])
+
+
+@pytest.mark.current
+@pytest.mark.parametrize("mutation", [
+    "line_position", "arc_radius", "polyline_bulge", "hatch_scale", "insert_scale", "dimension_definition",
+    "viewport_scale", "layer_weight", "font_file", "xdata", "units", "deleted_entity", "deleted_block_member", "new_entity",
+    "attrib_owner", "seqend_owner",
+])
+def test_dxf_round_trip_rejects_changed_actual_records(actual_geometry_archive: tuple[bytes, Path], mutation: str) -> None:
+    """Mutate actual saved geometry/metadata, never synthetic CAD or a mocked reader."""
+    from tests.helpers.cad_archive_readback import read_bundle
+
+    content, _ = actual_geometry_archive
+    name = "dxf/floor-1.dxf"
+    body = read_bundle(content)[name]
+    document, before = snapshot_native_dxf(body)
+    _, undamaged = snapshot_native_dxf(serialize_native_dxf(document))
+    assert_native_dxf_equal(before, undamaged, name)
+    if mutation == "line_position":
+        entity = next(iter(document.modelspace().query('LINE[layer=="A-WALL"]')))
+        entity.dxf.start = entity.dxf.start + (1., 0., 0.)
+    elif mutation == "arc_radius":
+        next(iter(document.modelspace().query("ARC"))).dxf.radius += 1.
+    elif mutation == "polyline_bulge":
+        entity = next(iter(document.modelspace().query("LWPOLYLINE")))
+        points = list(entity.get_points("xyseb"))
+        first = points[0]
+        points[0] = (*first[:4], first[4]+.1)
+        entity.set_points(points, format="xyseb")
+    elif mutation == "hatch_scale":
+        entity = next(row for row in document.modelspace().query("HATCH") if not row.dxf.solid_fill)
+        entity.set_pattern_scale(entity.dxf.pattern_scale * 1.1)
+    elif mutation == "insert_scale":
+        next(iter(document.modelspace().query("INSERT"))).dxf.xscale *= 1.1
+    elif mutation == "dimension_definition":
+        entity = next(iter(document.modelspace().query("DIMENSION")))
+        entity.dxf.defpoint = entity.dxf.defpoint + (1., 0., 0.)
+    elif mutation == "viewport_scale":
+        entity = next(row for layout in document.layouts for row in layout.query("VIEWPORT") if row.dxf.id > 1)
+        entity.dxf.view_height *= 1.1
+    elif mutation == "layer_weight":
+        document.layers.get("A-WALL").dxf.lineweight = 18
+    elif mutation == "font_file":
+        next(row for row in document.styles if row.dxf.font.lower().endswith(".ttf")).dxf.font = "changed-font.ttf"
+    elif mutation == "xdata":
+        next(row for row in document.modelspace() if row.has_xdata("SCAFFOLD")).discard_xdata("SCAFFOLD")
+    elif mutation == "units":
+        document.units = 6
+    elif mutation == "deleted_entity":
+        document.modelspace().delete_entity(next(iter(document.modelspace().query("LINE"))))
+    elif mutation == "deleted_block_member":
+        block = next(row for row in document.blocks if not row.name.startswith("*Model_Space")
+                     and not row.name.startswith("*Paper_Space") and len(row))
+        block.delete_entity(next(iter(block)))
+    elif mutation == "new_entity":
+        document.modelspace().add_entity(next(iter(document.modelspace().query("LINE"))).copy())
+    elif mutation in {"attrib_owner", "seqend_owner"}:
+        block = next(row for layout in document.layouts for row in layout.query("INSERT") if row.attribs)
+        entity = block.attribs[0] if mutation == "attrib_owner" else block.seqend
+        assert entity is not None
+        entity.dxf.owner = document.styles.get("Standard").dxf.handle
+    else:
+        raise AssertionError(f"Unknown mutation:{mutation}")
+    changed = serialize_native_dxf(document)
+    assert changed != body
+    expected_error = ("DXF_ROUNDTRIP_ATTRIB_OWNER" if mutation == "attrib_owner" else
+                      "DXF_ROUNDTRIP_SEQEND_OWNER" if mutation == "seqend_owner" else
+                      "DXF_ROUNDTRIP_UNITS_NOT_MM" if mutation == "units" else
+                      "DXF_ROUNDTRIP_RECORD_INVENTORY" if mutation in {"deleted_entity", "deleted_block_member", "new_entity"}
+                      else "DXF_ROUNDTRIP_RECORD_CHANGED")
+    with pytest.raises(AssertionError, match=expected_error):
+        _, after = snapshot_native_dxf(changed)
+        assert_native_dxf_equal(before, after, name)
+
+
+@pytest.mark.current
+def test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph(actual_geometry_archive: tuple[bytes, Path]) -> None:
+    """Every standalone/A/E/P view uses source wall thickness and real apertures."""
+    content, directory = actual_geometry_archive
+    result = verify_wall_faces(content, json.loads((directory / "source-input.json").read_text()))
+    assert result["verdict"] == "PASS" and result["archive_sha256"] == sha256(content).hexdigest()
+    (directory / "wall-faces-readback.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+
+@pytest.mark.current
+def test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model(actual_geometry_archive: tuple[bytes, Path]) -> None:
+    """Material boundaries close; source apertures are not filled to fake a loop."""
+    content, directory = actual_geometry_archive
+    result = verify_wall_regions(content, json.loads((directory / "source-input.json").read_text()))
+    assert result["verdict"] == "PASS" and all(row["exterior_walls"] > 0 for row in result["views"])
+    (directory / "wall-regions-readback.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+
+@pytest.mark.current
+def test_dxf_door_and_window_blocks_carry_object_xdata(actual_geometry_archive: tuple[bytes, Path]) -> None:
+    """Historical name retained; native LINE/ARC symbols need not be block INSERTs."""
+    content, directory = actual_geometry_archive
+    result = verify_opening_geometry(content, json.loads((directory / "source-input.json").read_text()))
+    assert result["verdict"] == "PASS" and result["archive_sha256"] == sha256(content).hexdigest()
+    (directory / "openings-readback.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+
+@pytest_asyncio.fixture(scope="module")
+async def actual_final_crop_archive(tmp_path_factory: pytest.TempPathFactory) -> tuple[bytes, Path]:
+    """Immutable actual failed API source; final framing must not lose wall ink."""
+    from app.services.generators.dxf_generator import DXFGenerator
+
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_wet_final_crop_actual_input_20261115.json"
+    raw = fixture.read_bytes()
+    assert sha256(raw).hexdigest() == "90aeea6728ea95e2afad7b44d15c2fb8a60d57484d223181ec3b673136d0bad7"
+    source = captured_pdf_source(raw)
+    source.export_id = uuid.uuid4()
+    before = asdict(source)
+    result = await DXFGenerator().generate(source)
+    assert result.document_code == "FLR-PLAN-DXF" and result.file_format == "zip"
+    assert result.file_size_bytes == len(result.content) and asdict(source) == before and fixture.read_bytes() == raw
+    directory = tmp_path_factory.mktemp("actual-final-crop-archive")
+    (directory / "CAD.zip").write_bytes(result.content)
+    (directory / "source-input.json").write_text(json.dumps(before, default=str), encoding="utf-8")
+    return result.content, directory
+
+
+@pytest.mark.current
+def test_actual_wet_final_frame_preserves_newly_visible_source_context(actual_final_crop_archive: tuple[bytes, Path]) -> None:
+    content, directory = actual_final_crop_archive
+    payload = json.loads((directory / "source-input.json").read_text())
+    results = {name: reader(content, payload) for name, reader in (
+        ("wall_faces", verify_wall_faces), ("wall_regions", verify_wall_regions), ("openings", verify_opening_geometry))}
+    assert all(row["verdict"] == "PASS" and row["archive_sha256"] == sha256(content).hexdigest() for row in results.values())
+    (directory / "plan-source-readback.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+
+
+@pytest.mark.current
+def test_actual_final_crop_truth_rejects_newly_visible_wall_loss(actual_final_crop_archive: tuple[bytes, Path]) -> None:
+    """Runtime truth may not filter away newly exposed ink through the old crop."""
+    from shapely.geometry import LineString, box
+    from app.services.generators.cad_truth_gate import _verify_plan_coordinate_parity
+    from tests.helpers.cad_archive_readback import read_bundle
+    from tests.helpers.cad_plan_source_readback import plan_views
+
+    content, directory = actual_final_crop_archive
+    source = json.loads((directory / "source-input.json").read_text())
+    assert verify_wall_faces(content, source)["verdict"] == "PASS"
+    bundle = read_bundle(content)
+    manifest = json.loads(bundle["manifest.json"])
+    contracts = {f["file_name"]: f for f in manifest["cad_package_contract"]["discipline_files"]}
+    docs = {name: ezdxf.read(StringIO(bundle[name].decode("utf-8"))) for name in contracts}
+    selected = None
+    views = {v.sheet: v for v in plan_views(content, source)}
+    for sheet in contracts["P-SANITARY.dxf"]["sheets"]:
+        if sheet["model_kind"] != "wet_room_detail":
+            continue
+        view = views[sheet["sheet_id"]]
+        original = box(*sheet["viewport_crop"]["source_bounds_mm"])
+        for entity in docs["P-SANITARY.dxf"].modelspace().query("LINE"):
+            data = plan_tags(entity)
+            if data.get("cad_sheet_id") != sheet["sheet_id"] or "WALL" not in data:
+                continue
+            line = LineString([view.source_point(entity.dxf.start), view.source_point(entity.dxf.end)])
+            if line.intersection(view.crop).length > .001 and not original.intersects(line):
+                selected = (sheet["sheet_id"], entity)
+                break
+        if selected:
+            break
+    assert selected is not None, "ACTUAL_FINAL_FRAME_NEW_CONTEXT_TARGET_MISSING"
+    sheet_id, entity = selected
+
+    def check() -> dict:
+        checks, errors = [], []
+        _verify_plan_coordinate_parity(documents=docs, contracts=contracts,
+            sanitary_fixture_types=frozenset(), tolerance_mm=1., building_rotation_deg=0., checks=checks, errors=errors)
+        return next(row for row in checks if row["check"] == f"P-SANITARY.dxf:{sheet_id}:detail_wcs_coordinate_parity")
+
+    assert check()["pass"] is True, "ACTUAL_FINAL_FRAME_RUNTIME_BASELINE_FAILED"
+    docs["P-SANITARY.dxf"].modelspace().delete_entity(entity)
+    assert check()["pass"] is False, "ACTUAL_FINAL_FRAME_RUNTIME_MISSED_WALL_LOSS"
+
+
+@pytest.mark.current
+@pytest.mark.parametrize("mutation,reader,error", [
+    ("wall_face_deleted", verify_wall_faces, "PLAN_WALL_FACES"),
+    ("wall_face_shifted", verify_wall_faces, "PLAN_WALL_FACES"),
+    ("wall_face_duplicate", verify_wall_faces, "PLAN_WALL_FACES"),
+    ("wall_id", verify_wall_faces, "PLAN_WALL_ID"),
+    ("wall_room", verify_wall_faces, "PLAN_WALL_ROOM"),
+    ("wall_status", verify_wall_faces, "PLAN_WALL_STATUS"),
+    ("wall_endcap", verify_wall_regions, "PLAN_WALL_OPEN_REGION"),
+    ("wall_region_deleted", verify_wall_regions, "PLAN_WALL_REGION_SOURCE"),
+    ("opening_deleted", verify_opening_geometry, "PLAN_OPENING_MISSING"),
+    ("opening_xdata", verify_opening_geometry, "PLAN_OPENING_MISSING"),
+    ("opening_id", verify_opening_geometry, "PLAN_OPENING_ID"),
+    ("opening_host", verify_opening_geometry, "PLAN_OPENING_HOST"),
+    ("opening_room", verify_opening_geometry, "PLAN_OPENING_ROOM"),
+    ("opening_position", verify_opening_geometry, "PLAN_OPENING_GEOMETRY"),
+    ("opening_radius", verify_opening_geometry, "PLAN_OPENING_GEOMETRY"),
+    ("opening_duplicate", verify_opening_geometry, "PLAN_OPENING_GEOMETRY"),
+    ("opening_layer", verify_opening_geometry, "PLAN_OPENING_LAYER"),
+    ("opening_z", verify_opening_geometry, "PLAN_OPENING_Z"),
+    ("opening_swing_status", verify_opening_geometry, "PLAN_OPENING_SWING_STATUS"),
+    ("copied_wall", verify_wall_faces, "PLAN_WALL_FACES"),
+    ("copied_floor", verify_wall_faces, "PLAN_WALL_FRAME"),
+    ("copied_rotation", verify_wall_faces, "PLAN_WALL_FRAME"),
+    ("copied_opening", verify_opening_geometry, "PLAN_OPENING_MISSING"),
+    ("cropped_wall", verify_wall_faces, "PLAN_WALL_VISIBLE"),
+    ("cropped_opening", verify_opening_geometry, "PLAN_OPENING_MISSING"),
+])
+def test_actual_plan_source_reader_rejects_changed_ink(actual_geometry_archive: tuple[bytes, Path], mutation: str, reader: Callable[[bytes, dict], dict], error: str) -> None:
+    """Alter saved real entities, with an independent baseline outside raises."""
+    from tests.helpers.cad_archive_readback import read_bundle
+
+    content, directory = actual_geometry_archive
+    source = json.loads((directory / "source-input.json").read_text())
+    assert reader(content, source)["verdict"] == "PASS"
+    bundle = read_bundle(content)
+    copied = mutation.startswith("copied_") or mutation.startswith("cropped_")
+    name = "E-ELECTRICAL.dxf" if copied else "dxf/floor-1.dxf"
+    doc = ezdxf.read(StringIO(bundle[name].decode("utf-8")))
+    msp = doc.modelspace()
+    sheet = "E-201-Z01" if mutation.startswith("cropped_") else "E-201"
+    candidates = [e for e in msp if not copied or plan_tags(e).get("cad_sheet_id") == sheet]
+    marker = "WALL" if mutation.startswith("wall_") or mutation in {"copied_wall", "copied_floor", "copied_rotation", "cropped_wall"} else "OPENING"
+    entities = [e for e in candidates if marker in plan_tags(e)]
+    assert entities, f"PLAN_MUTATION_TARGET_MISSING:{mutation}:{name}:{sheet}"
+    target = entities[0]
+    if mutation == "wall_endcap":
+        walls = {str(w["id"]): w for w in source["dxf_composition"]["floors"][0]["wall_segments"]}
+        target = next(e for e in entities if abs(e.dxf.start.distance(e.dxf.end)-walls[plan_tags(e)["wall_id"]]["thickness_mm"]) < .001)
+    elif mutation == "opening_radius":
+        target = next(e for e in entities if e.dxftype() == "ARC")
+    elif mutation == "opening_swing_status":
+        target = next(e for e in entities if "swing_status" in plan_tags(e))
+    if mutation in {"wall_face_deleted", "wall_endcap", "opening_deleted", "copied_opening", "cropped_opening"}:
+        msp.delete_entity(target)
+    elif mutation in {"wall_face_shifted", "opening_position", "copied_wall", "cropped_wall"}:
+        target.dxf.start += (1., 0., 0.)
+    elif mutation in {"wall_face_duplicate", "opening_duplicate"}:
+        msp.add_entity(target.copy())
+    elif mutation == "wall_region_deleted":
+        identity = plan_tags(target)["wall_id"]
+        for e in entities:
+            if plan_tags(e)["wall_id"] == identity:
+                msp.delete_entity(e)
+    elif mutation == "opening_xdata":
+        target.discard_xdata("SCAFFOLD")
+    elif mutation == "opening_radius":
+        target.dxf.radius += 1.
+    elif mutation == "opening_layer":
+        target.dxf.layer = "A-WALL"
+    elif mutation == "opening_z":
+        target.dxf.start += (0., 0., 1.)
+    else:
+        key = {"wall_id": "wall_id", "wall_room": "room_id", "opening_id": "opening_id", "opening_host": "host_wall_id",
+               "wall_status": "source_status", "opening_swing_status": "swing_status", "copied_rotation": "wcs_rotation_deg",
+               "opening_room": "room_id", "copied_floor": "floor_scope"}[mutation]
+        replacement = "F99" if key == "floor_scope" else "90" if key == "wcs_rotation_deg" else str(uuid.uuid4())
+        values = [(t.code, f"{key}={replacement}" if t.code == 1000 and str(t.value).startswith(key+"=") else t.value)
+                  for t in target.get_xdata("SCAFFOLD")]
+        target.set_xdata("SCAFFOLD", values)
+    bundle[name] = serialize_native_dxf(doc)
+    stream = BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, body in bundle.items():
+            archive.writestr(path, body)
+    # Inventory checks would reject this too; independently prove semantic detection.
+    with pytest.raises(AssertionError, match=error):
+        reader(stream.getvalue(), source)
 
 
 @pytest.mark.current
@@ -274,10 +785,17 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
     )
 
 
-@pytest.mark.skip(reason="M5 (2026-11-01): ZIP manifest SHA-256 checksums depend on manifest checksum pipeline. v1.1 §4 format integrity. GitHub #43.")
-def test_zip_manifest_hashes_match_archive_entries() -> None:
-    """ZIP manifest checksums must match the bytes of every archived artifact."""
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_zip_manifest_hashes_match_archive_entries(actual_document_source) -> None:
+    """Actual producer binds every final payload, except the disclosed self hash."""
+    from app.services.generators.dxf_generator import DXFGenerator
 
-    raise AssertionError(
-        "Read manifest hashes and compare them against SHA-256 of each ZIP entry."
-    )
+    source = actual_document_source
+    assert source.export_id is None
+    source.export_id = uuid.uuid4()
+    before = asdict(source)
+    result = await DXFGenerator().generate(source)
+    assert result.document_code == "FLR-PLAN-DXF" and result.file_size_bytes == len(result.content)
+    assert asdict(source) == before
+    assert_complete_inventory(result.content)

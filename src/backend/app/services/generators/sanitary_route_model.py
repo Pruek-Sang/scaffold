@@ -7,6 +7,8 @@ already-validated model.
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_EVEN
+
 import json
 import math
 from dataclasses import asdict, dataclass, field, replace
@@ -14,6 +16,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.generators.base import GeneratorInput
+from app.services.generators.sanitary_fixture_presentation import resolve_fixture_presentation
 
 
 class SanitaryRouteModelError(ValueError):
@@ -63,6 +66,8 @@ class SanitaryFixture:
     source_status: str
     source_ref: dict[str, Any] = field(default_factory=dict)
     display_id: str = ""
+    presentation: dict[str, Any] = field(default_factory=dict)
+    catalog_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +98,8 @@ class SanitarySegment:
     start_floor_number: int | None = None
     end_floor_number: int | None = None
     display_id: str = ""
+    # Parallel source elevations; an empty list means XY-only, not level zero.
+    elevations_m: list[float | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -264,7 +271,18 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     constraints = _required_route_constraints(sanitary.get("route_constraints"))
 
     rooms = _normalise_rooms(architecture.get("rooms") or input_data.rooms)
-    fixtures = _normalise_fixtures(sanitary.get("fixtures"), rooms)
+    raw_fixtures = sanitary.get("fixtures")
+    if isinstance(raw_fixtures, list) and input_data.dxf_composition is not None:
+        protected = {item.fixture_id: {**item.presentation, "rotation_deg": item.rotation_deg}
+                     for item in input_data.dxf_composition.fixtures
+                     if item.fixture_id and item.presentation
+                     and item.presentation.get("status") != "derived_preliminary"}
+        raw_fixtures = [
+            {**row, "presentation": protected[str(row.get("fixture_id") or row.get("id"))]}
+            if isinstance(row, dict) and str(row.get("fixture_id") or row.get("id")) in protected
+            else row for row in raw_fixtures
+        ]
+    fixtures = _normalise_fixtures(raw_fixtures, rooms)
     source_notes: list[str] = []
 
     if not fixtures:
@@ -424,9 +442,16 @@ def _validate_route_connectivity(
     non_orthogonal_derived: list[str] = []
     missing_slope: list[str] = []
     for segment in segments:
+        elevation_count_ok = not segment.elevations_m or len(segment.elevations_m) == len(segment.points)
         if len(segment.points) < 2 or any(
-            start == end for start, end in zip(segment.points, segment.points[1:], strict=False)
-        ):
+            start == end and not (
+                elevation_count_ok and segment.elevations_m
+                and segment.elevations_m[index] is not None
+                and segment.elevations_m[index + 1] is not None
+                and segment.elevations_m[index] != segment.elevations_m[index + 1]
+            )
+            for index, (start, end) in enumerate(zip(segment.points, segment.points[1:], strict=False))
+        ) or not elevation_count_ok:
             invalid_segments.append(segment.segment_id)
         if segment.source_status == "derived_preliminary" and any(
             start[0] != end[0] and start[1] != end[1]
@@ -500,7 +525,7 @@ def _fixture_reaches_system_terminal(
     segments: list[SanitarySegment],
     nodes: list[SanitaryNode],
 ) -> bool:
-    """Prove a fixture reaches the final system terminal through the 3D route graph."""
+    """Check floor-aware XY connectivity, not physical XYZ port connectivity."""
     accepted_classes = {system_class}
     terminal_types: set[str]
     if system_class in {"drain", "soil"}:
@@ -575,10 +600,13 @@ def _route_vertex(floor_number: int, point: Point) -> tuple[int, int, int]:
 
 
 def _snap_point(point: Point) -> tuple[int, int]:
-    return (
-        round(point[0] / _CONNECTIVITY_TOLERANCE_M),
-        round(point[1] / _CONNECTIVITY_TOLERANCE_M),
-    )
+    # Routes already serialize source metres to0.1mm. Canonicalize before
+    # cell rounding so binary neighbors of one source point cannot split it.
+    quantum = Decimal("0.0001")
+    cell = Decimal(str(_CONNECTIVITY_TOLERANCE_M))
+    x, y = (int((Decimal(str(value)).quantize(quantum, rounding=ROUND_HALF_EVEN)/cell)
+        .to_integral_value(rounding=ROUND_HALF_EVEN)) for value in point)
+    return x, y
 
 
 def _normalise_rooms(raw_rooms: Any) -> list[SanitaryRoom]:
@@ -687,7 +715,9 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
             )
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
-        source_status = _source_status_from_ref(source_ref, default="needs_data")
+        source_status = _source_status_from_ref(
+            source_ref, default=_string(fixture.get("source_status") or "needs_data")
+        )
         if raw_x_m is None or raw_y_m is None:
             # The point is deterministically placed from a persisted room or
             # program-derived room. It is usable as a preliminary layout, but
@@ -735,6 +765,8 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
                 ),
                 source_status=source_status,
                 source_ref=source_ref,
+                presentation=resolve_fixture_presentation(rule.fixture_type, fixture),
+                catalog_ref=str(fixture["catalog_ref"]) if fixture.get("catalog_ref") else None,
             )
         )
     fixture_ids = [fixture.fixture_id for fixture in fixtures]
@@ -843,7 +875,7 @@ def _normalise_route_segments(
             end_floor_value = properties.get("end_floor_number")
         route_type = _string(route.get("route_type") or route.get("system_class") or route.get("type"))
         system_class = _route_type_to_system_class(route_type)
-        points = _route_points(route)
+        points, elevations = _route_coordinates(route)
         if len(points) < 2:
             continue
         fixture_id: str | None = _string(route.get("fixture_id") or route.get("plumbing_fixture_id") or "")
@@ -870,6 +902,7 @@ def _normalise_route_segments(
                 system_class=system_class,
                 label=f"{system_class.title()} DN{diameter}",
                 points=points,
+                elevations_m=elevations,
                 diameter_mm=diameter,
                 slope_label=(
                     explicit_slope_label
@@ -1161,7 +1194,20 @@ def _build_annotations(
                 source_status=fixture.source_status,
             )
         )
-    for index, segment in enumerate(segments[:12], start=1):
+    # Choose the overview subset by stable model references, not DB row order.
+    # Otherwise equivalent exports can annotate different routes and hash apart.
+    annotation_segments = sorted(
+        segments,
+        key=lambda segment: (
+            segment.floor_number is None,
+            segment.floor_number if segment.floor_number is not None else -1,
+            segment.display_id,
+            segment.system_class,
+            tuple(segment.points),
+            segment.diameter_mm,
+        ),
+    )
+    for index, segment in enumerate(annotation_segments[:12], start=1):
         if segment.slope_label or segment.diameter_mm:
             x, y = segment.points[min(1, len(segment.points) - 1)]
             label = f"DN{segment.diameter_mm}"
@@ -1181,33 +1227,71 @@ def _build_annotations(
 
 
 def _route_points(route: dict[str, Any]) -> list[Point]:
-    raw_points = route.get("points") or route.get("vertices")
+    return _route_coordinates(route)[0]
+
+
+def _route_coordinates(route: dict[str, Any]) -> tuple[list[Point], list[float | None]]:
+    """Preserve supplied bends/Z; never repair a malformed vertex by dropping it."""
+    identity = _string(route.get("route_id") or route.get("segment_id") or route.get("id"))
+    path = f"Sanitary route {identity or '<unidentified>'} coordinate"
+    raw_points = route.get("points")
+    if raw_points is None:
+        raw_points = route.get("vertices")
+    if raw_points is None or raw_points == []:
+        if not any(f"{end}_{axis}_{unit}" in route for end in ("start", "end")
+                   for axis in ("x", "y", "z") for unit in ("m", "mm")):
+            return [], []
+        raw_points = [
+            {f"{axis}_{unit}": route[f"{end}_{axis}_{unit}"]
+             for axis in ("x", "y", "z") for unit in ("m", "mm")
+             if f"{end}_{axis}_{unit}" in route}
+            for end in ("start", "end")
+        ]
+    if not isinstance(raw_points, list) or len(raw_points) < 2:
+        raise SanitaryRouteModelError(f"{path}: requires at least two source vertices")
     points: list[Point] = []
-    if isinstance(raw_points, list):
-        for point in raw_points:
-            if isinstance(point, dict):
-                x_m = _float(
-                    _first_defined(point.get("x_m"), point.get("x")), None
-                )
-                y_m = _float(
-                    _first_defined(point.get("y_m"), point.get("y")), None
-                )
-            elif isinstance(point, (list, tuple)) and len(point) >= 2:
-                x_m = _float(point[0], None)
-                y_m = _float(point[1], None)
-            else:
-                continue
-            if x_m is not None and y_m is not None:
-                points.append((x_m, y_m))
-    if points:
-        return points
-    start_x = _float(route.get("start_x_m"), None)
-    start_y = _float(route.get("start_y_m"), None)
-    end_x = _float(route.get("end_x_m"), None)
-    end_y = _float(route.get("end_y_m"), None)
-    if start_x is not None and start_y is not None and end_x is not None and end_y is not None:
-        return [(start_x, start_y), (end_x, end_y)]
-    return []
+    elevations: list[float | None] = []
+    for index, point in enumerate(raw_points):
+        location = f"{path}[{index}]"
+        if isinstance(point, dict):
+            xyz = [_route_axis_m(point, axis, location) for axis in ("x", "y", "z")]
+        elif isinstance(point, (list, tuple)) and len(point) in (2, 3):
+            xyz = [_route_coordinate_number(value, location) for value in point]
+            if len(xyz) == 2:
+                xyz.append(None)
+        else:
+            raise SanitaryRouteModelError(f"{location}: malformed source vertex")
+        x_m, y_m, z_m = xyz
+        if x_m is None or y_m is None:
+            raise SanitaryRouteModelError(f"{location}: missing X/Y source coordinate")
+        points.append((x_m, y_m))
+        elevations.append(z_m)
+    return points, elevations if any(value is not None for value in elevations) else []
+
+
+def _route_coordinate_number(value: Any, path: str) -> float | None:
+    if value is None:
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise SanitaryRouteModelError(f"{path}: invalid source coordinate") from exc
+    if isinstance(value, bool) or not math.isfinite(result):
+        raise SanitaryRouteModelError(f"{path}: source coordinate must be finite numeric data")
+    return result
+
+
+def _route_axis_m(point: dict[str, Any], axis: str, path: str) -> float | None:
+    candidates: list[float] = []
+    for key, factor in ((f"{axis}_m", 1.), (axis, 1.), (f"{axis}_mm", .001)):
+        value = _route_coordinate_number(point.get(key), f"{path}.{key}")
+        if value is not None:
+            candidates.append(value * factor)
+    if not candidates:
+        return None
+    if any(not math.isclose(value, candidates[0], rel_tol=0., abs_tol=1e-9) for value in candidates[1:]):
+        raise SanitaryRouteModelError(f"{path}.{axis}: conflicting source coordinate units/aliases")
+    return candidates[0]
 
 
 def _fixture_point_for_index(room: SanitaryRoom, fixture_type: str, index: int) -> Point:
@@ -1512,7 +1596,10 @@ def _route_model_semantic_payload(model: SanitaryRouteModel) -> dict[str, Any]:
             "source_status": fixture.source_status,
             "source_ref": _semantic_source_ref(fixture.source_ref),
             "display_id": fixture.display_id,
+            "presentation": fixture.presentation,
         }
+        if fixture.catalog_ref is not None:
+            semantic_fixture["catalog_ref"] = fixture.catalog_ref
         fixture_by_id[fixture.fixture_id] = semantic_fixture
         fixtures.append(semantic_fixture)
 
@@ -1547,6 +1634,7 @@ def _route_model_semantic_payload(model: SanitaryRouteModel) -> dict[str, Any]:
             "start_floor_number": segment.start_floor_number,
             "end_floor_number": segment.end_floor_number,
             "display_id": segment.display_id,
+            **({"elevations_m": segment.elevations_m} if segment.elevations_m else {}),
         }
         for segment in model.segments
     ]

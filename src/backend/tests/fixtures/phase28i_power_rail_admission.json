@@ -1,0 +1,492 @@
+{
+  "error": "7d432822-0004-50ca-97ed-9e488786605f has no collision-free paper-space callout rail",
+  "producer_sha256": "512db1c73fdae487bf7f26a572e39f9c2dbfe303f1ee12c22339d263742826e0",
+  "callouts": [
+    {
+      "source_id": "51000000-0000-0000-0000-000000000003",
+      "display_id": "12.9 m2",
+      "fixture_type": "room",
+      "anchor": [
+        221.97054981098512,
+        199.3218923726929
+      ],
+      "display_name_override": "Bedroom 1"
+    },
+    {
+      "source_id": "51000000-0000-0000-0000-000000000005",
+      "display_id": "12.9 m2",
+      "fixture_type": "room",
+      "anchor": [
+        221.97054981098512,
+        224.65522570602627
+      ],
+      "display_name_override": "Bedroom 3"
+    },
+    {
+      "source_id": "51000000-0000-0000-0000-000000000006",
+      "display_id": "6.2 m2",
+      "fixture_type": "room",
+      "anchor": [
+        176.63721647765178,
+        179.98855903935956
+      ],
+      "display_name_override": "Bathroom 1"
+    },
+    {
+      "source_id": "51000000-0000-0000-0000-000000000007",
+      "display_id": "6.7 m2",
+      "fixture_type": "room",
+      "anchor": [
+        176.63721647765178,
+        161.3218923726929
+      ],
+      "display_name_override": "Bathroom 2"
+    },
+    {
+      "source_id": "51000000-0000-0000-0000-000000000004",
+      "display_id": "14.1 m2",
+      "fixture_type": "room",
+      "anchor": [
+        223.97054981098512,
+        173.98855903935956
+      ],
+      "display_name_override": "Bedroom 2"
+    },
+    {
+      "source_id": "51000000-0000-0000-0000-000000000002",
+      "display_id": "12.2 m2",
+      "fixture_type": "room",
+      "anchor": [
+        176.63721647765178,
+        139.98855903935956
+      ],
+      "display_name_override": "Kitchen"
+    },
+    {
+      "source_id": "761c5200-0706-5973-927f-0b3a0366d311",
+      "display_id": "C-03",
+      "fixture_type": "device",
+      "anchor": [
+        187.97054981098512,
+        135.98855903935956
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "8c7aa87b-9625-5853-a89b-d45c179b9311",
+      "display_id": "C-03",
+      "fixture_type": "device",
+      "anchor": [
+        219.7483275887629,
+        139.09967015047067
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "4df7e6bd-78bf-5743-84f5-c940505c1436",
+      "display_id": "C-04",
+      "fixture_type": "device",
+      "anchor": [
+        210.63721647765178,
+        195.09967015047067
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "fc7a7dde-dde5-5d44-8677-05c507dd098e",
+      "display_id": "C-04",
+      "fixture_type": "device",
+      "anchor": [
+        193.63721647765178,
+        135.98855903935956
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "a5ec2099-abcb-50fc-a1e2-359028b32135",
+      "display_id": "C-05",
+      "fixture_type": "device",
+      "anchor": [
+        210.63721647765178,
+        220.43300348380404
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "d6642e45-9943-5a00-84eb-3a05976de6ce",
+      "display_id": "C-05",
+      "fixture_type": "device",
+      "anchor": [
+        216.30388314431843,
+        195.09967015047067
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "6336c48f-958c-514c-a833-ce54b2cffc8b",
+      "display_id": "C-06",
+      "fixture_type": "device",
+      "anchor": [
+        187.30388314431843,
+        158.2107812615818
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "91edd622-e388-5c85-88bd-58ffcaa38970",
+      "display_id": "C-06",
+      "fixture_type": "device",
+      "anchor": [
+        186.41499425542955,
+        176.87744792824844
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "c23f2d3e-f98a-50ad-b391-1f328f2f5a87",
+      "display_id": "C-06",
+      "fixture_type": "device",
+      "anchor": [
+        216.30388314431843,
+        220.43300348380404
+      ],
+      "display_name_override": "Receptacle outlet"
+    },
+    {
+      "source_id": "393cdf3a-b2be-5547-8964-372b2072fe14",
+      "display_id": "C-07",
+      "fixture_type": "device",
+      "anchor": [
+        181.52610536654066,
+        183.09967015047067
+      ],
+      "display_name_override": "Water heater"
+    },
+    {
+      "source_id": "8763caf9-e15e-594d-b126-0691162ee173",
+      "display_id": "C-08",
+      "fixture_type": "device",
+      "anchor": [
+        181.97054981098512,
+        164.433003483804
+      ],
+      "display_name_override": "Water heater"
+    },
+    {
+      "source_id": "5c428454-c082-59b4-b9f3-ba5149d90a6b",
+      "display_id": "C-09",
+      "fixture_type": "device",
+      "anchor": [
+        209.52610536654066,
+        150.2107812615818
+      ],
+      "display_name_override": "Air-conditioning unit"
+    },
+    {
+      "source_id": "a46a70c1-3a71-575b-80ca-74720d05f060",
+      "display_id": "C-10",
+      "fixture_type": "device",
+      "anchor": [
+        182.30388314431843,
+        143.98855903935956
+      ],
+      "display_name_override": "Air-conditioning unit"
+    },
+    {
+      "source_id": "7d432822-0004-50ca-97ed-9e488786605f",
+      "display_id": "C-11",
+      "fixture_type": "device",
+      "anchor": [
+        204.97054981098512,
+        203.54411459491513
+      ],
+      "display_name_override": "Air-conditioning unit"
+    },
+    {
+      "source_id": "e27d19cc-8af7-5146-8195-aed87864d40b",
+      "display_id": "C-12",
+      "fixture_type": "device",
+      "anchor": [
+        207.52610536654066,
+        178.2107812615818
+      ],
+      "display_name_override": "Air-conditioning unit"
+    },
+    {
+      "source_id": "d1af17ad-0e05-5e2f-b8ae-d42f435a9aa5",
+      "display_id": "C-13",
+      "fixture_type": "device",
+      "anchor": [
+        204.97054981098512,
+        228.87744792824847
+      ],
+      "display_name_override": "Air-conditioning unit"
+    },
+    {
+      "source_id": "265a49ad-99c3-559c-893c-6e38eee552ad",
+      "display_id": "C-14",
+      "fixture_type": "device",
+      "anchor": [
+        187.97054981098512,
+        143.98855903935956
+      ],
+      "display_name_override": "Water pump"
+    },
+    {
+      "source_id": "98f1962d-a1c7-52c5-a50f-ad9f258b8915",
+      "display_id": "C-14",
+      "fixture_type": "device",
+      "anchor": [
+        187.30388314431843,
+        164.433003483804
+      ],
+      "display_name_override": "Water pump"
+    },
+    {
+      "source_id": "cd502aed-3911-5e1a-933f-9d17bb3f28c0",
+      "display_id": "C-14",
+      "fixture_type": "device",
+      "anchor": [
+        186.41499425542955,
+        183.09967015047067
+      ],
+      "display_name_override": "Water pump"
+    },
+    {
+      "source_id": "ee513a70-33f9-5e15-ae20-b65d449d6b93",
+      "display_id": "C-14",
+      "fixture_type": "device",
+      "anchor": [
+        210.63721647765178,
+        228.87744792824847
+      ],
+      "display_name_override": "Water pump"
+    }
+  ],
+  "options": {
+    "viewport_bounds": [
+      55.0,
+      109.0,
+      365.0,
+      267.0
+    ],
+    "rail_gutter_mm": 7.0,
+    "vertical_rail_width_mm": 45.0,
+    "top_annotation_band_height_mm": 20.0,
+    "bottom_annotation_band_height_mm": 32.0,
+    "label_height_mm": 3.5,
+    "label_step_mm": 11.0,
+    "follow_anchor_y": true,
+    "measured_label_widths_mm": {
+      "51000000-0000-0000-0000-000000000003": 25.917462482946792,
+      "51000000-0000-0000-0000-000000000005": 25.917462482946792,
+      "51000000-0000-0000-0000-000000000006": 27.275920873124146,
+      "51000000-0000-0000-0000-000000000007": 27.275920873124146,
+      "51000000-0000-0000-0000-000000000004": 25.917462482946792,
+      "51000000-0000-0000-0000-000000000002": 18.308663028649384,
+      "761c5200-0706-5973-927f-0b3a0366d311": 34.38403819918145,
+      "8c7aa87b-9625-5853-a89b-d45c179b9311": 34.38403819918145,
+      "4df7e6bd-78bf-5743-84f5-c940505c1436": 34.38403819918145,
+      "fc7a7dde-dde5-5d44-8677-05c507dd098e": 34.38403819918145,
+      "a5ec2099-abcb-50fc-a1e2-359028b32135": 34.38403819918145,
+      "d6642e45-9943-5a00-84eb-3a05976de6ce": 34.38403819918145,
+      "6336c48f-958c-514c-a833-ce54b2cffc8b": 34.38403819918145,
+      "91edd622-e388-5c85-88bd-58ffcaa38970": 34.38403819918145,
+      "c23f2d3e-f98a-50ad-b391-1f328f2f5a87": 34.38403819918145,
+      "393cdf3a-b2be-5547-8964-372b2072fe14": 26.225102319236015,
+      "8763caf9-e15e-594d-b126-0691162ee173": 26.225102319236015,
+      "5c428454-c082-59b4-b9f3-ba5149d90a6b": 38.80832196452933,
+      "a46a70c1-3a71-575b-80ca-74720d05f060": 38.80832196452933,
+      "7d432822-0004-50ca-97ed-9e488786605f": 38.80832196452933,
+      "e27d19cc-8af7-5146-8195-aed87864d40b": 38.80832196452933,
+      "d1af17ad-0e05-5e2f-b8ae-d42f435a9aa5": 38.80832196452933,
+      "265a49ad-99c3-559c-893c-6e38eee552ad": 24.82537517053206,
+      "98f1962d-a1c7-52c5-a50f-ad9f258b8915": 24.82537517053206,
+      "cd502aed-3911-5e1a-933f-9d17bb3f28c0": 24.82537517053206,
+      "ee513a70-33f9-5e15-ae20-b65d449d6b93": 24.82537517053206
+    },
+    "allow_horizontal_reflow": true,
+    "horizontal_label_gap_mm": 8.0,
+    "prioritize_nearest_boundary": true
+  },
+  "failed_callout": {
+    "source_id": "7d432822-0004-50ca-97ed-9e488786605f",
+    "display_id": "C-11",
+    "fixture_type": "device",
+    "anchor": [
+      204.97054981098512,
+      203.54411459491513
+    ],
+    "display_name_override": "Air-conditioning unit"
+  },
+  "admitted_groups": {
+    "left": [
+      {
+        "source_id": "8763caf9-e15e-594d-b126-0691162ee173",
+        "display_id": "C-08",
+        "fixture_type": "device",
+        "anchor": [
+          181.97054981098512,
+          164.433003483804
+        ],
+        "display_name_override": "Water heater"
+      },
+      {
+        "source_id": "98f1962d-a1c7-52c5-a50f-ad9f258b8915",
+        "display_id": "C-14",
+        "fixture_type": "device",
+        "anchor": [
+          187.30388314431843,
+          164.433003483804
+        ],
+        "display_name_override": "Water pump"
+      }
+    ],
+    "right": [],
+    "top": [
+      {
+        "source_id": "d1af17ad-0e05-5e2f-b8ae-d42f435a9aa5",
+        "display_id": "C-13",
+        "fixture_type": "device",
+        "anchor": [
+          204.97054981098512,
+          228.87744792824847
+        ],
+        "display_name_override": "Air-conditioning unit"
+      },
+      {
+        "source_id": "ee513a70-33f9-5e15-ae20-b65d449d6b93",
+        "display_id": "C-14",
+        "fixture_type": "device",
+        "anchor": [
+          210.63721647765178,
+          228.87744792824847
+        ],
+        "display_name_override": "Water pump"
+      },
+      {
+        "source_id": "51000000-0000-0000-0000-000000000005",
+        "display_id": "12.9 m2",
+        "fixture_type": "room",
+        "anchor": [
+          221.97054981098512,
+          224.65522570602627
+        ],
+        "display_name_override": "Bedroom 3"
+      },
+      {
+        "source_id": "a5ec2099-abcb-50fc-a1e2-359028b32135",
+        "display_id": "C-05",
+        "fixture_type": "device",
+        "anchor": [
+          210.63721647765178,
+          220.43300348380404
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "c23f2d3e-f98a-50ad-b391-1f328f2f5a87",
+        "display_id": "C-06",
+        "fixture_type": "device",
+        "anchor": [
+          216.30388314431843,
+          220.43300348380404
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "6336c48f-958c-514c-a833-ce54b2cffc8b",
+        "display_id": "C-06",
+        "fixture_type": "device",
+        "anchor": [
+          187.30388314431843,
+          158.2107812615818
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "51000000-0000-0000-0000-000000000007",
+        "display_id": "6.7 m2",
+        "fixture_type": "room",
+        "anchor": [
+          176.63721647765178,
+          161.3218923726929
+        ],
+        "display_name_override": "Bathroom 2"
+      }
+    ],
+    "bottom": [
+      {
+        "source_id": "761c5200-0706-5973-927f-0b3a0366d311",
+        "display_id": "C-03",
+        "fixture_type": "device",
+        "anchor": [
+          187.97054981098512,
+          135.98855903935956
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "fc7a7dde-dde5-5d44-8677-05c507dd098e",
+        "display_id": "C-04",
+        "fixture_type": "device",
+        "anchor": [
+          193.63721647765178,
+          135.98855903935956
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "8c7aa87b-9625-5853-a89b-d45c179b9311",
+        "display_id": "C-03",
+        "fixture_type": "device",
+        "anchor": [
+          219.7483275887629,
+          139.09967015047067
+        ],
+        "display_name_override": "Receptacle outlet"
+      },
+      {
+        "source_id": "51000000-0000-0000-0000-000000000002",
+        "display_id": "12.2 m2",
+        "fixture_type": "room",
+        "anchor": [
+          176.63721647765178,
+          139.98855903935956
+        ],
+        "display_name_override": "Kitchen"
+      },
+      {
+        "source_id": "a46a70c1-3a71-575b-80ca-74720d05f060",
+        "display_id": "C-10",
+        "fixture_type": "device",
+        "anchor": [
+          182.30388314431843,
+          143.98855903935956
+        ],
+        "display_name_override": "Air-conditioning unit"
+      },
+      {
+        "source_id": "265a49ad-99c3-559c-893c-6e38eee552ad",
+        "display_id": "C-14",
+        "fixture_type": "device",
+        "anchor": [
+          187.97054981098512,
+          143.98855903935956
+        ],
+        "display_name_override": "Water pump"
+      },
+      {
+        "source_id": "5c428454-c082-59b4-b9f3-ba5149d90a6b",
+        "display_id": "C-09",
+        "fixture_type": "device",
+        "anchor": [
+          209.52610536654066,
+          150.2107812615818
+        ],
+        "display_name_override": "Air-conditioning unit"
+      }
+    ]
+  },
+  "vertical_capacity": 13
+}

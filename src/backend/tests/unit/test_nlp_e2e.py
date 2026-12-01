@@ -118,7 +118,7 @@ class TestNLPPipelineE2E:
             project_id=uuid.uuid4(),
             merged_mapping={
                 "program": {"floor_count": 2, "bedroom_count": 3, "occupant_count": 4, "budget_million_thb": 2.5, "parking_count": 1, "bathroom_count": 2},
-                "site": {"land_area_sqw": 50.0, "front_orientation": "north", "plot_width_m": 12.0, "plot_depth_m": 16.0},
+                "site": {"land_area_sqw": 50.0, "front_orientation": "north", "plot_width_m": 10.0, "plot_depth_m": 20.0},
                 "engineering": {},
                 "catalog": {"style_profile": "tropical_modern_thai"},
                 "defaults": {},
@@ -141,3 +141,7 @@ class TestNLPPipelineE2E:
         response = state.apply_correction("ใช่")
         assert "เรียบร้อย" in response
         assert state.merged_mapping["site"]["land_area_sqw"] == 60.0
+        assert state.merged_mapping["site"]["plot_width_m"] == 10.0
+        assert state.merged_mapping["site"]["plot_depth_m"] == 20.0
+        assert state.is_ready is False
+        assert "site_area_consistency" in state.unresolved

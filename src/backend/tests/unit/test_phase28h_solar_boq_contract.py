@@ -837,9 +837,11 @@ async def test_boq_renderer_rounds_half_satang_consistently() -> None:
 @pytest.mark.asyncio
 async def test_boq_truth_hash_is_independent_of_database_row_order() -> None:
     first = _priced_boq_item(description="Main breaker", unit_price=2500.0)
-    second = _priced_boq_item(description="Branch breaker", unit_price=1250.0)
-    forward_input = _boq_generator_input([first, second])
-    reversed_input = _boq_generator_input([second, first])
+    second = _priced_boq_item(description="Conduit", unit_price=1250.0)
+    second["section"] = "conduit"
+    third = _priced_boq_item(description="Branch breaker", unit_price=1000.0)
+    forward_input = _boq_generator_input([first, second, third])
+    reversed_input = _boq_generator_input([second, third, first])
 
     forward = await BOQGenerator("BOQ-ELEC").generate(forward_input)
     reversed_rows = await BOQGenerator("BOQ-ELEC").generate(reversed_input)
@@ -865,6 +867,16 @@ async def test_boq_truth_hash_is_independent_of_database_row_order() -> None:
             require_recalculated=False,
         )
         assert evidence["verdict"] == "PASS", evidence["failure_reasons"]
+        workbook = load_workbook(io.BytesIO(result.content), data_only=True)
+        headings = [
+            row[0] for row in workbook["BOQ-ELEC"].iter_rows(values_only=True)
+            if isinstance(row[0], str) and row[0].startswith("--- ")
+        ]
+        assert headings == [
+            f"--- {section} ---" for section in dict.fromkeys(
+                row["section"] for row in generator_input.boq_items
+            )
+        ]
 
 
 def _load_boq_truth_oracle() -> Any:

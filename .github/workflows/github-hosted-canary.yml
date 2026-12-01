@@ -26,6 +26,8 @@ on:
         options:
           - quick
           - full
+          - cad
+          - cad-font
 
 concurrency:
   group: github-hosted-canary-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'quick' }}
@@ -161,6 +163,9 @@ jobs:
           ENVIRONMENT: test
           PYTHONPATH: ${{ github.workspace }}
 
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
       - name: Run document semantic gate
         if: env.CANARY_SCOPE == 'full'
         run: pytest tests/generators tests/semantic -v --tb=short
@@ -210,6 +215,193 @@ jobs:
       - name: Run frontend tests
         if: env.CANARY_SCOPE == 'full'
         run: npm test
+
+  cad-shards:
+    name: "CAD shard ${{ matrix.shard }}/8"
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'cad' }}
+    needs: runner-proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: scaffold_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_SSL: "false"
+      ENVIRONMENT: test
+      DEBUG: "false"
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src/backend:${{ github.workspace }}/src
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            src/backend/requirements.txt
+            scratch/ci/requirements.txt
+
+      - name: Install backend and test partitioner
+        id: dependencies
+        run: |
+          python -m pip install pip==26.3
+          python -m pip install -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+
+      - name: Bind this shard to its isolated database
+        env:
+          DATABASE_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: echo "DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:${DATABASE_PORT}/scaffold_ci" >> "$GITHUB_ENV"
+
+      - name: Setup Node for actual CAD and workbook consumers
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install actual frontend file consumers
+        working-directory: src/frontend
+        run: npm ci --ignore-scripts --no-audit --fund=false
+
+      - name: Validate receipt auditor
+        run: python -m pytest scratch/ci/test_cad_shards.py -q --tb=short
+
+      - name: Validate real full-floor RCP native media contract
+        if: matrix.shard == 1
+        run: >-
+          pwsh -NoProfile -File scratch/test_phase28i_native_full_floor_rcp_media.ps1
+          -PackageZip src/backend/tests/fixtures/phase28i_rcp_full_floor_generated_20261027.zip
+
+      - name: Prepare isolated real API database
+        id: seed
+        if: matrix.shard <= 4
+        run: |
+          set -euo pipefail
+          cd src/database/migrations
+          alembic upgrade head
+          cd "$GITHUB_WORKSPACE"
+          python src/database/seeds/seed_roles.py
+          python src/database/seeds/seed_standard_profiles.py
+          python src/database/seeds/seed_catalog_price_v2.py
+
+      - name: Setup pinned independent PDF-A validator
+        uses: ./.github/actions/setup-verapdf
+
+      - name: Execute CAD node partition
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: >-
+          python scratch/ci/cad_shards.py run --suite cad --group ${{ matrix.shard }}
+          --output scratch/cad-canary-evidence/cad-${{ matrix.shard }}.json
+        env:
+          SCAFFOLD_SKIP_DB_SEED: "1"
+
+      - name: Execute real Brief DB Generate Download scenario
+        id: api
+        if: ${{ !cancelled() && matrix.shard <= 4 && steps.seed.outcome == 'success' }}
+        run: >-
+          python scratch/ci/cad_shards.py run --suite api --group ${{ matrix.shard }}
+          --output scratch/cad-canary-evidence/api-${{ matrix.shard }}.json
+
+      - name: Upload compact execution receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-shard-${{ matrix.shard }}
+          path: |
+            scratch/cad-canary-evidence/*.json
+            scratch/cad-canary-evidence/*.xml
+          retention-days: 2
+          compression-level: 9
+          if-no-files-found: error
+
+      - name: Upload critical API failure inputs only
+        if: ${{ !cancelled() && steps.api.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-api-failure-${{ matrix.shard }}
+          path: |
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/source-input.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/generate-response.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/actual-api-response.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/scope.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/engine-traceback.txt
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/catalog-exception.json
+            scratch/cad-canary-evidence/api-${{ matrix.shard }}-temp/**/package.zip
+          retention-days: 2
+          compression-level: 9
+          if-no-files-found: error
+
+  cad-font-diagnostic:
+    name: "CAD real font landing diagnostic"
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'cad-font' }}
+    needs: runner-proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ENVIRONMENT: test
+      SCAFFOLD_SKIP_DB_SEED: "1"
+      PYTHONPATH: ${{ github.workspace }}/src/backend:${{ github.workspace }}/src
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/backend/requirements.txt
+      - name: Install actual reader dependencies
+        run: pip install -r src/backend/requirements.txt
+      - name: Diagnose the actual immutable roof snapshot before CAD replay
+        run: >-
+          python scratch/diagnose_phase28i_roof_snapshot.py
+          --fixture src/backend/tests/fixtures/phase28i_e201_actual_budget_source_20261107.zip
+          --output scratch/cad-roof-snapshot-diagnostic.json
+      - name: Verify canonical font bytes and real renderer binding
+        run: >-
+          python -m pytest src/backend/tests/unit/test_phase28i_cad_font_profile.py
+          src/backend/tests/unit/test_phase28i_cad_font_readback.py -q
+          src/backend/tests/unit/test_phase28i_actual_routing_work.py::test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs
+          --basetemp scratch/cad-font-current
+          --junitxml=scratch/cad-canonical-font-profile.xml
+      - name: Read actual CAD truth and resolved font glyphs
+        run: >-
+          python scratch/diagnose_phase28i_cad_font_landing.py
+          --package scratch/cad-font-current/test_actual_failed_source_repl0/actual-frozen-source-after.zip
+          --output scratch/cad-font-landing-diagnostic.json
+      - name: Upload critical font geometry diagnostic
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-font-landing-diagnostic
+          path: |
+            scratch/cad-font-landing-diagnostic.json
+            scratch/cad-canonical-font-profile.xml
+            scratch/cad-roof-snapshot-diagnostic.json
+          retention-days: 2
+          compression-level: 9
+          if-no-files-found: error
 
   docker-canary:
     name: "docker canary"
@@ -263,9 +455,49 @@ jobs:
       - backend-canary
       - frontend-canary
       - docker-canary
+      - cad-shards
     if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout exact source for CAD audit
+        if: env.CANARY_SCOPE == 'cad'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Python for CAD audit
+        if: env.CANARY_SCOPE == 'cad'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install audit dependencies
+        if: env.CANARY_SCOPE == 'cad'
+        run: pip install 'pytest>=8.3,<9' -r scratch/ci/requirements.txt
+
+      - name: Download all CAD shard receipts
+        if: env.CANARY_SCOPE == 'cad'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cad-shard-*
+          path: scratch/cad-receipts
+          merge-multiple: true
+
+      - name: Require exact inventory and successful real execution
+        if: env.CANARY_SCOPE == 'cad'
+        run: >-
+          python scratch/ci/cad_shards.py audit --directory scratch/cad-receipts
+          --output scratch/cad-aggregate.json
+
+      - name: Upload compact CAD aggregate
+        if: env.CANARY_SCOPE == 'cad'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-execution-audit
+          path: scratch/cad-aggregate.json
+          retention-days: 2
+          if-no-files-found: error
+
       - name: Gate canary results
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -273,6 +505,14 @@ jobs:
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq 'to_entries | map({job: .key, result: .value.result})'
+          if [ "$CANARY_SCOPE" = "cad" ]; then
+            echo "$NEEDS" | jq -e '
+              .["runner-proof"].result == "success" and
+              .["backend-canary"].result == "success" and
+              .["frontend-canary"].result == "success" and
+              .["cad-shards"].result == "success"
+            '
+          fi
           echo "$NEEDS" | jq -e '
             to_entries |
             all(.value.result == "success" or .value.result == "skipped")

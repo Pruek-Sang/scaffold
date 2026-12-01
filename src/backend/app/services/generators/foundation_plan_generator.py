@@ -25,6 +25,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
 
@@ -114,7 +115,7 @@ class FoundationPlanGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -172,20 +173,22 @@ class FoundationPlanGenerator(BaseGenerator):
         draw_w = draw_right - draw_left
         draw_h = draw_top - draw_bottom
 
-        scale = DEFAULT_DRAWING_SCALE
-
         # Determine bounding box from footings and columns
-        all_x: list[float] = [0.0]
-        all_y: list[float] = [0.0]
+        all_x: list[float] = []
+        all_y: list[float] = []
         has_foundation_data = len(geo.footings) > 0
         for f in geo.footings:
-            all_x.append(f.x_m)
-            all_x.append(f.x_m + f.width_m)
-            all_y.append(f.y_m)
-            all_y.append(f.y_m + f.length_m)
+            half_w = f.width_m / 2.0
+            half_l = f.length_m / 2.0
+            all_x.extend([f.x_m - half_w, f.x_m + half_w])
+            all_y.extend([f.y_m - half_l, f.y_m + half_l])
         for col in geo.columns:
             all_x.append(col.x_m)
             all_y.append(col.y_m)
+        if not all_x:
+            all_x = [0.0, 10.0]
+        if not all_y:
+            all_y = [0.0, 10.0]
         min_x = min(all_x) - 1.0
         max_x = max(all_x) + 1.0
         min_y = min(all_y) - 1.0
@@ -193,10 +196,25 @@ class FoundationPlanGenerator(BaseGenerator):
         total_w_m = max(max_x - min_x, 1.0)
         total_h_m = max(max_y - min_y, 1.0)
 
+        usable_w_mm = max((draw_w - 20.0 * mm) / mm, 40.0)
+        usable_h_mm = max((draw_h - 24.0 * mm) / mm, 40.0)
+        scale = DEFAULT_DRAWING_SCALE
+        for candidate in (50, 75, 100, 150, 200, 250):
+            if (total_w_m * MM_PER_M / candidate) <= usable_w_mm and (
+                total_h_m * MM_PER_M / candidate
+            ) <= usable_h_mm:
+                scale = candidate
+                break
+        else:
+            scale = max(
+                int(math.ceil(total_w_m * MM_PER_M / usable_w_mm)),
+                int(math.ceil(total_h_m * MM_PER_M / usable_h_mm)),
+            )
+
         paper_w_mm = total_w_m * MM_PER_M / scale
         paper_h_mm = total_h_m * MM_PER_M / scale
-        origin_x = draw_left + max(0.0, (draw_w - paper_w_mm * mm) / 2.0)
-        origin_y = draw_bottom + max(0.0, (draw_h - paper_h_mm * mm) / 2.0)
+        origin_x = draw_left + max(10.0 * mm, (draw_w - paper_w_mm * mm) / 2.0)
+        origin_y = draw_bottom + max(10.0 * mm, (draw_h - paper_h_mm * mm) / 2.0)
 
         def _to_pdf(x_m: float, y_m: float) -> tuple[float, float]:
             px = origin_x + ((x_m - min_x) / total_w_m) * paper_w_mm * mm
@@ -353,7 +371,15 @@ class FoundationPlanGenerator(BaseGenerator):
 
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(
-            c, page_size, input_data, audit_tag, "FOUNDATION PLAN", 1, 1, source_status=source_status,
+            c,
+            page_size,
+            input_data,
+            audit_tag,
+            "FOUNDATION PLAN",
+            1,
+            1,
+            source_status=source_status,
+            drawing_scale=scale,
         )
 
         c.setFont(_font(), 6)
@@ -397,7 +423,7 @@ class FoundationPlanGenerator(BaseGenerator):
             text = "PRELIMINARY"
         c.translate(page_w / 2.0, page_h / 2.0)
         c.rotate(35)
-        c.drawCentredString(0.0, 0.0, text)
+        c.drawCentredString(0.0, 18.0 * mm, text)
         c.restoreState()
 
     def _draw_title_block(
@@ -410,6 +436,7 @@ class FoundationPlanGenerator(BaseGenerator):
         sheet_index: int,
         sheet_count: int,
         source_status: str = "verified",
+        drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
@@ -417,23 +444,24 @@ class FoundationPlanGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
-            c.line(tb_x, y, tb_x + tb_w, y)
-
         fields = [
-            ("FOUNDATION PLAN", _font(bold=True), 11),
+            ("FOUNDATION PLAN", _font(bold=True), 10),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (floor_name, _font(), 7),
             (f"SHEET C-01 ({sheet_index}/{sheet_count})", _font(), 7),
-            (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
-            (f"STATUS: {source_status.upper()}", _font(), 5),
+            (f"SCALE 1:{drawing_scale}", _font(), 7),
+            (f"STATUS: {source_status.upper()}", _font(), 6),
             (audit_tag, _font(), 5),
         ]
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        row_h = tb_h / len(fields)
+        for row_idx in range(1, len(fields)):
+            y = tb_y + row_idx * row_h
+            c.line(tb_x, y, tb_x + tb_w, y)
+
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (idx + 0.68) * row_h, str(text))

@@ -35,6 +35,7 @@ import hashlib
 import importlib.util
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import shutil
@@ -63,10 +64,12 @@ from tests.helpers.format_validators import (  # noqa: E402
     validate_pdf_format,
     validate_xlsx_format,
     validate_dxf_format,
+    PDF_PAPERS_MM,
     STANDARD_LAYERS,
     canonical_cad_layer,
     is_registered_cad_layer,
 )
+from tests.helpers.pdfa_validator import validate_pdfa_file  # noqa: E402
 from tests.helpers.document_semantic_expectations import (  # noqa: E402
     DOCUMENT_SEMANTIC_EXPECTATIONS,
     CAD_DISCIPLINE_EXPECTATIONS,
@@ -77,6 +80,8 @@ from app.services.cross_artifact_trace import (  # noqa: E402
 )
 from app.services.generators.cad_truth_gate import (  # noqa: E402
     extract_cad_package_truth_facts,
+    verify_cad_package_truth,
+    verify_elevation_pdf_against_cad,
 )
 
 # ── Post-deploy domain/cross-document oracles ──────────────────────
@@ -360,26 +365,12 @@ def assert_pdf_page_contract(
         width = float(mediabox.width)
         height = float(mediabox.height)
 
-        # A3: 1190.55 x 841.89 pt (landscape) or 841.89 x 1190.55 pt (portrait)
-        # A4: 595.27 x 841.89 pt (portrait) or 841.89 x 595.27 pt (landscape)
-        if expected_size.upper() == "A3":
-            if expected_orientation.lower() == "landscape":
-                assert abs(width - 1190.55) < 15 and abs(height - 841.89) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A3 Landscape"
-                )
-            else:
-                assert abs(width - 841.89) < 15 and abs(height - 1190.55) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A3 Portrait"
-                )
-        elif expected_size.upper() == "A4":
-            if expected_orientation.lower() == "portrait":
-                assert abs(width - 595.27) < 15 and abs(height - 841.89) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A4 Portrait"
-                )
-            else:
-                assert abs(width - 841.89) < 15 and abs(height - 595.27) < 15, (
-                    f"Page {idx + 1} size {width}x{height} pt is not A4 Landscape"
-                )
+        short, long = (length * 72 / 25.4 for length in PDF_PAPERS_MM[expected_size.upper()])
+        landscape = expected_orientation.casefold() == "landscape"
+        expected_width, expected_height = (long, short) if landscape else (short, long)
+        assert abs(width - expected_width) < 15 and abs(height - expected_height) < 15, (
+            f"Page {idx + 1} size {width}x{height} pt is not {expected_size} {expected_orientation}"
+        )
 
 
 def assert_xlsx_table_contract(
@@ -573,6 +564,19 @@ def _save_evidence_json(test_name: str, evidence: dict) -> None:
     path = os.path.join(EVIDENCE_DIR, f"{test_name}_{ts}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(evidence, fh, indent=2, ensure_ascii=False)
+
+
+def _validate_archival_download(body: bytes, doc_code: str, export_id: str) -> None:
+    directory = Path(EVIDENCE_DIR) / "pdfa"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{hashlib.sha256(body).hexdigest()}.pdf"
+    path.write_bytes(body)
+    receipt = validate_pdfa_file(path)
+    _save_evidence_json(f"pdfa-{doc_code}", {
+        **receipt, "document_code": doc_code, "export_id": export_id,
+        "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+    })
 
 
 def _probe_gateway_health(
@@ -848,6 +852,15 @@ CANONICAL_DOCUMENT_CODES: tuple[str, ...] = (
     "AUTOLISP",
 )
 
+FULL_DELIVERY_FORMATS: dict[str, str] = {
+    **dict.fromkeys(("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW", "A3", "A4",
+                     "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"), "xlsx"),
+    **dict.fromkeys(("OWNER-SUMMARY", "STR-CALC", "PUMP-CALC", "SLD", "FLR-PLAN-PDF", "PIPE-LAYOUT",
+                     "A2", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3"), "pdf"),
+    "AUTOLISP": "lsp",
+    "FLR-PLAN-DXF": "zip",
+}
+
 PIPELINE_PERFORMANCE_LIMIT_MS: int = 300000  # 5 minutes
 
 # Evidence file index — all files that the proof index must reference
@@ -874,6 +887,7 @@ _EVIDENCE_INDEX_ENTRIES: list[str] = [
     "pipe-render-oracle.png",
     "structural-cross-doc-oracle.json",
     "pdf-sheet-contract-oracle.json",
+    "elevation-pdf-cad-truth-oracle.json",
     "thai-render-proof.json",
     "x2-full-consistency-oracle.json",
     "phase28h-live-variation-oracle.json",
@@ -1727,6 +1741,8 @@ def _generate_artifact_registry(
     headers: dict[str, str],
     design_run_id: str,
     document_codes: tuple[str, ...],
+    *,
+    retain_delivery_files: bool = False,
 ) -> dict[str, dict]:
     """Generate each requested export once and retain its exact deployed bytes."""
 
@@ -1750,7 +1766,12 @@ def _generate_artifact_registry(
             "export_id": export_id,
             "sha256": _sha256(body),
             "metadata": metadata,
+            "content_type": downloaded.headers.get("Content-Type", "").split(";", 1)[0],
+            "content_disposition": downloaded.headers.get("Content-Disposition", ""),
         }
+        if retain_delivery_files:
+            suffix = FULL_DELIVERY_FORMATS[doc_code]
+            _save_downloaded_artifact(f"full-delivery-{doc_code}.{suffix}", body)
     return artifacts
 
 
@@ -2119,21 +2140,10 @@ def shared_artifact_registry(shared_pipeline: dict) -> dict:
 
     headers = shared_pipeline["headers"]
     design_run_id = shared_pipeline["dr_id"]
-    document_codes = (
-        "FLR-PLAN-DXF",
-        "FLR-PLAN-PDF",
-        "BOQ-ARCH",
-        "BOQ-ELEC",
-        "BOQ-SAN",
-        "BOQ-CONC",
-        "BOQ-DW",
-        "SLD",
-        "LOAD-SCHEDULE",
-        "PIPE-LAYOUT",
-        "FIXTURE-SCHEDULE",
-        "PUMP-CALC",
+    # Run DXF after the other files to reproduce the observed export burst.
+    artifacts = _generate_artifact_registry(
+        headers, design_run_id, tuple(FULL_DELIVERY_FORMATS), retain_delivery_files=True
     )
-    artifacts = _generate_artifact_registry(headers, design_run_id, document_codes)
 
     evidence_index = {
         doc_code: {
@@ -2397,6 +2407,85 @@ class TestBriefMapping:
 # ══════════════════════════════════════════════════════════════════
 
 
+def _delivery_pdf_paper(code: str, metadata: dict) -> str:
+    if code in {"E3", "X3"}:
+        paper = metadata.get("sheet_size")
+        assert isinstance(paper, str) and paper in {"A3", "A2", "A1", "A0"}, (code, paper)
+        return paper
+    return "A4" if code in {"OWNER-SUMMARY", "STR-CALC", "C3"} else "A3"
+
+
+class TestFullDelivery:
+    pytestmark = _live_skipif()
+
+    def test_all_27_exports_open_from_one_run(
+        self, shared_pipeline: dict, shared_artifact_registry: dict
+    ) -> None:
+        assert not shared_pipeline.get("quota_exceeded"), "No complete delivery evidence after quota failure"
+        artifacts = shared_artifact_registry["artifacts"]
+        assert len(FULL_DELIVERY_FORMATS) == 27 and artifacts.keys() == FULL_DELIVERY_FORMATS.keys()
+
+        headers = shared_pipeline["headers"]
+        run_id = shared_pipeline["dr_id"]
+        response = requests.get(f"{POST_URL}/api/v1/exports/available", headers=headers, timeout=TIMEOUT)
+        assert response.status_code == 200
+        visible_codes = [row["code"] for row in response.json()]
+        assert len(visible_codes) == 27 and set(visible_codes) == FULL_DELIVERY_FORMATS.keys()
+
+        exports_by_id = {str(row["id"]): row for row in _list_exports(headers, run_id)}
+        assert len({artifact["export_id"] for artifact in artifacts.values()}) == 27
+        media_types = {
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pdf": "application/pdf",
+            "lsp": "text/plain",
+            "zip": "application/zip",
+        }
+        for code, suffix in FULL_DELIVERY_FORMATS.items():
+            artifact = artifacts[code]
+            export = exports_by_id[artifact["export_id"]]
+            assert export.get("document_code", export.get("doc_code")) == code, (code, run_id)
+            assert artifact["content_type"] == media_types[suffix], code
+            assert artifact["content_disposition"].startswith("attachment;"), code
+            body = artifact["body"]
+            if suffix == "pdf":
+                paper = _delivery_pdf_paper(code, artifact["metadata"])
+                validate_pdf_format(body, expected_paper_size=paper)
+                _validate_archival_download(body, f"full-delivery-{code}", artifact["export_id"])
+            elif suffix == "xlsx":
+                validate_xlsx_format(body)
+            elif suffix == "zip":
+                with zipfile.ZipFile(BytesIO(body)) as zipped:
+                    assert zipped.testzip() is None
+                    drawings = [name for name in zipped.namelist() if name.lower().endswith(".dxf")]
+                    assert drawings
+                    for name in drawings:
+                        validate_dxf_format(zipped.read(name))
+            else:
+                text = body.decode("utf-8")
+                assert "(defun" in text and f"Design Run ID: {run_id}" in text
+            validate_document_semantics(body, code)
+
+        _save_evidence_json(
+            "full-delivery-file-open",
+            {
+                "project_id": shared_pipeline["project_id"],
+                "spec_id": shared_pipeline["spec_id"],
+                "design_run_id": run_id,
+                "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+                "artifact_count": len(artifacts),
+                "files": {
+                    code: {
+                        "export_id": artifact["export_id"],
+                        "filename": f"full-delivery-{code}.{FULL_DELIVERY_FORMATS[code]}",
+                        "sha256": artifact["sha256"],
+                        "size_bytes": len(artifact["body"]),
+                    }
+                    for code, artifact in artifacts.items()
+                },
+            },
+        )
+
+
 class TestPDFExport:
     """Prove PDF exports are real, parseable, contain expected content.
 
@@ -2412,6 +2501,7 @@ class TestPDFExport:
         expected_paper_size: str,
         expected_orientation: str = "landscape",
         check_font: str | None = "Sarabun",
+        shared_artifact_registry: dict | None = None,
     ) -> None:
         if shared_pipeline.get("quota_exceeded"):
             _record_coverage(
@@ -2428,31 +2518,88 @@ class TestPDFExport:
         dr_id = shared_pipeline["dr_id"]
         pid = shared_pipeline["project_id"]
 
-        try:
-            gen = _generate_export(headers, dr_id, doc_code)
-        except AssertionError as exc:
-            err_msg = str(exc)
-            if "404" in err_msg:
-                _record_coverage(
-                    doc_code,
-                    "FAIL",
-                    f"Export endpoint returned 404 for {doc_code}. "
-                    "Required current post-deploy documents must not pass on 404.",
-                )
-                pytest.fail(f"{doc_code} required post-deploy export returned 404")
-            raise
-
-        export_id = gen.get("id", "")
-        assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
-
-        dl = _download_export(headers, export_id)
-        assert dl.status_code == 200, (
-            f"{doc_code} download failed: HTTP {dl.status_code}"
-        )
-
-        body: bytes = dl.content
+        registry = (shared_artifact_registry or {}).get("artifacts", {})
+        if doc_code in registry:
+            export_id = registry[doc_code]["export_id"]
+            body = registry[doc_code]["body"]
+            metadata = registry[doc_code]["metadata"]
+        else:
+            try:
+                gen = _generate_export(headers, dr_id, doc_code)
+            except AssertionError as exc:
+                err_msg = str(exc)
+                if "404" in err_msg:
+                    _record_coverage(
+                        doc_code,
+                        "FAIL",
+                        f"Export endpoint returned 404 for {doc_code}. "
+                        "Required current post-deploy documents must not pass on 404.",
+                    )
+                    pytest.fail(f"{doc_code} required post-deploy export returned 404")
+                raise
+            export_id = gen.get("id", "")
+            assert export_id, f"Export generation missing 'id': {list(gen.keys())}"
+            dl = _download_export(headers, export_id)
+            assert dl.status_code == 200, f"{doc_code} download failed: HTTP {dl.status_code}"
+            body = dl.content
+            metadata = gen.get("metadata", {})
         assert len(body) > 1024, f"{doc_code} body too small: {len(body)} bytes"
+        if doc_code == "E3":
+            expected_paper_size = _delivery_pdf_paper(doc_code, metadata)
 
+        if doc_code == "A2":
+            assert "FLR-PLAN-DXF" in registry, "A2 truth requires the same-run CAD registry"
+            _oracle_verdicts["ELEVATION-PDF-CAD-TRUTH-ORACLE"] = "FAIL"
+            cad = registry["FLR-PLAN-DXF"]
+            paired = verify_elevation_pdf_against_cad(body, cad["body"])
+            directions = ("SOUTH", "NORTH", "WEST", "EAST")
+            dimension_ink = [row for row in paired["checks"] if row["check"].endswith(":dimension_ink")]
+            dimension_sources = [row for row in paired["checks"] if row["check"].endswith(":dimension_source_truth")]
+            ink_inventory = (
+                sorted(row["check"] for row in dimension_ink) == sorted(f"A2:{d}:dimension_ink" for d in directions)
+                and all(row["pass"] and row["detail"].get("expected", 0) > 0
+                        and len(row["detail"].get("dimensions", [])) == row["detail"]["expected"]
+                        and not row["detail"].get("issues") for row in dimension_ink)
+            )
+            source_inventory = (
+                sorted(row["check"] for row in dimension_sources)
+                == sorted(f"A2:{d}:dimension_source_truth" for d in directions)
+                and all(row["pass"] for row in dimension_sources)
+            )
+            assertions = [{"name": item["check"], "passed": item["pass"], "detail": item["detail"]}
+                          for item in paired["checks"]]
+            assertions.extend([
+                {"name": "elevation_dimension_source_inventory", "passed": source_inventory},
+                {"name": "elevation_dimension_ink_inventory", "passed": ink_inventory},
+                {"name": "registry_design_run", "passed": paired["design_run_id"] == str(dr_id)},
+                {"name": "registry_cad_export", "passed": paired["cad_export_id"] == cad["export_id"]},
+                {"name": "registry_hashes", "passed": paired["package_sha256"] == cad["sha256"]
+                 and paired["pdf_sha256"] == registry["A2"]["sha256"]},
+            ])
+            failures = [item["name"] for item in assertions if item["passed"] is not True]
+            evidence = {
+                "schema": paired["schema"], "oracle": "elevation-pdf-cad-truth-oracle",
+                "commit_sha": os.environ.get("GITHUB_SHA", "unknown"),
+                "github_run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "project_id": pid, "spec_id": shared_pipeline.get("spec_id", ""),
+                "design_run_id": str(dr_id),
+                "export_ids": {"A2": export_id, "FLR-PLAN-DXF": cad["export_id"]},
+                "artifacts": {"A2": {"sha256": _sha256(body), "byte_size": len(body)},
+                              "FLR-PLAN-DXF": {"sha256": cad["sha256"], "byte_size": len(cad["body"])}},
+                "assertions": assertions, "failure_reasons": failures,
+                "verdict": "FAIL" if failures else "PASS",
+                "extracted_values": paired,
+            }
+            _save_oracle_evidence(
+                "elevation-pdf-cad-truth-oracle.json",
+                "PT-DOC-002_elevation_pdf_cad_truth",
+                evidence,
+            )
+            _oracle_verdicts["ELEVATION-PDF-CAD-TRUTH-ORACLE"] = evidence["verdict"]
+            assert evidence["verdict"] == "PASS", failures
+
+        _validate_archival_download(body, doc_code, export_id)
         # Format-level validation using imported helper
         validate_pdf_format(
             body, expected_paper_size=expected_paper_size, check_font=check_font
@@ -2545,9 +2692,10 @@ class TestPDFExport:
         self._validate_pdf_export(shared_pipeline, "PIPE-LAYOUT", "A3", "landscape")
 
     def test_a2_elevations_pdf_opens_and_has_content(
-        self, shared_pipeline: dict
+        self, shared_pipeline: dict, shared_artifact_registry: dict
     ) -> None:
-        self._validate_pdf_export(shared_pipeline, "A2", "A3", "landscape")
+        self._validate_pdf_export(shared_pipeline, "A2", "A3", "landscape",
+                                  shared_artifact_registry=shared_artifact_registry)
 
     def test_e3_lighting_rcp_pdf_opens_and_has_content(
         self, shared_pipeline: dict
@@ -2807,6 +2955,13 @@ class TestDXFExport:
         # Validate document semantics using central expectations map
         validate_document_semantics(body, "FLR-PLAN-DXF")
 
+        truth_report = verify_cad_package_truth(body)
+        _save_evidence_json("PT-DOC-002_cad_delivered_truth", truth_report)
+        assert truth_report["verdict"] == "PASS", truth_report["errors"]
+        assert truth_report["package_sha256"] == artifact["sha256"]
+        assert truth_report["export_id"] == str(export_id)
+        assert truth_report["design_run_id"] == str(dr_id)
+
         # Multi-floor Mode 1 returns ZIP (PK header); unwrap and validate ALL DXFs inside
         if body[:4] == b"PK\x03\x04":
             # ZIP-wrapped multi-floor DXF — validate every DXF inside
@@ -2856,7 +3011,7 @@ class TestDXFExport:
         _record_coverage(
             "FLR-PLAN-DXF",
             "PASS",
-            "validate_dxf_format passed, ezdxf parsed, layer and unit contracts verified, no mojibake",
+            "Delivered discipline geometry/lineage truth recomputed from the same ZIP; DXF format, layers, units and mojibake checks passed",
         )
         _record_lineage({**lineage, "action": "dxf_export", "doc_code": "FLR-PLAN-DXF"})
 
@@ -2867,6 +3022,8 @@ class TestDXFExport:
                 "document_code": "FLR-PLAN-DXF",
                 "byte_size": len(body),
                 "sha256": sha,
+                "delivered_truth_verdict": truth_report["verdict"],
+                "delivered_truth_check_count": len(truth_report["checks"]),
                 "has_section": True,
                 "has_eof": True,
                 "has_ac1024_or_start_0": True,
@@ -3338,16 +3495,17 @@ class TestAdvancedDocumentProof:
         body: bytes = dl.content
         sha = _sha256(body)
 
-        # Format-level structural validation for advanced PDF exports
-        validate_pdf_format(body, expected_paper_size="A3", check_font="Sarabun")
+        _validate_archival_download(body, doc_code, export_id)
+        # Use the declared sheet size for site plans that promote for print scale.
+        paper = _delivery_pdf_paper(doc_code, export_metadata)
+        validate_pdf_format(body, expected_paper_size=paper, check_font="Sarabun")
 
         # Validate document semantics using central expectations map
         validate_document_semantics(body, doc_code)
         reader = pypdf.PdfReader(BytesIO(body))
 
-        # Enforce page size and orientation contract (A3 landscape)
         assert_pdf_page_contract(
-            reader, expected_size="A3", expected_orientation="landscape"
+            reader, expected_size=paper, expected_orientation="landscape"
         )
 
         full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
@@ -3784,6 +3942,11 @@ class TestAudienceZipPackages:
 
         with zf:
             names = zf.namelist()
+            for member in names:
+                if member.lower().endswith(".pdf"):
+                    raw_pdf = zf.read(member)
+                    code = f"{audience}-package-{hashlib.sha256(raw_pdf).hexdigest()[:16]}"
+                    _validate_archival_download(raw_pdf, code, member)
             assert len(names) > 0, f"{audience} ZIP has 0 files"
 
             # Mojibake check on filenames
@@ -5842,6 +6005,9 @@ class TestPhase28HLiveVariationMatrix:
                     PHASE28H_FULL_DOCUMENTS,
                 )
                 dxf_artifact = artifacts["FLR-PLAN-DXF"]
+                cad_delivered_truth = verify_cad_package_truth(dxf_artifact["body"])
+                _save_evidence_json(f"PT-P28I-{scenario}_cad_delivered_truth", cad_delivered_truth)
+                assert cad_delivered_truth["verdict"] == "PASS", cad_delivered_truth["errors"]
                 cad_facts = extract_cad_package_truth_facts(dxf_artifact["body"])
                 cad_expected = _phase28i_cad_expectations(
                     edits_by_scenario[scenario]
@@ -6395,6 +6561,9 @@ class TestPhase28HLiveVariationMatrix:
                     "byte_size": len(artifact_g["body"]),
                     "design_run_id": run_g_id,
                 }
+            cad_delivered_truth_g = verify_cad_package_truth(artifacts_g["FLR-PLAN-DXF"]["body"])
+            _save_evidence_json("PT-P28I-G_cad_delivered_truth", cad_delivered_truth_g)
+            assert cad_delivered_truth_g["verdict"] == "PASS", cad_delivered_truth_g["errors"]
             cad_facts_g = extract_cad_package_truth_facts(
                 artifacts_g["FLR-PLAN-DXF"]["body"]
             )

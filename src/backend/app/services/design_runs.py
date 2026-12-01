@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Sequence
+from copy import deepcopy
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -28,7 +29,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.money import line_total_thb, sum_thb
-from app.models.bim_core import Project, ProjectSpec, Room
+from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
+from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
+from app.services.calculators.foundation_source import FOUNDATION_RULE, align_preliminary_foundations
+from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
 from app.models.run_results import (
     BOQItem,
@@ -374,7 +378,8 @@ async def create_design_run(
         price_book_id=resolved_price_book_id,
         created_by=user_id,
         status="pending",
-        input_snapshot={},
+        input_snapshot={"floor_plate_policy": FLOOR_PLATE_RULE, "foundation_policy": FOUNDATION_RULE,
+                        "wall_datum_policy": WALL_DATUM_RULE},
     )
     db.add(run)
     await db.commit()
@@ -418,6 +423,14 @@ async def execute_design_run(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"DesignRun {design_run_id} not found",
         )
+
+    initial_snapshot = run.input_snapshot
+    floor_plate_policy = (initial_snapshot.get("floor_plate_policy")
+                          if isinstance(initial_snapshot, dict) else None)
+    foundation_policy = (initial_snapshot.get("foundation_policy")
+                         if isinstance(initial_snapshot, dict) else None)
+    wall_datum_policy = (initial_snapshot.get("wall_datum_policy")
+                         if isinstance(initial_snapshot, dict) else None)
 
     # ── 2. Mark running ──────────────────────────────────────────────────
     if run.price_book_id is None:
@@ -485,7 +498,6 @@ async def execute_design_run(
         from app.services.mep_design_basis import build_mep_design_basis
 
         runtime_snapshot = runtime_spec.model_dump(mode="json")
-        runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
 
         # Floor/Room rows are the editable latest Brief state. Bind a complete
         # immutable copy to this run before calculations so later Brief
@@ -570,14 +582,22 @@ async def execute_design_run(
             )
             house_spec = runtime_spec.to_calculator_payload()
             runtime_snapshot = runtime_spec.model_dump(mode="json")
-            runtime_snapshot["mep_design_basis"] = build_mep_design_basis(
-                runtime_snapshot
-            )
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,
             spec_id=run.spec_id,
         )
+        from app.services.calculators.roof_framing_draft import select_framing_declaration
+
+        roof_spec = spec.spec_json.get("roof") or {}
+        framing_declaration = select_framing_declaration(
+            roof_spec, profile.rules_json or {},
+            residential_2f=(runtime_spec.floors.value == 2 and runtime_spec.structure_type.value == "concrete_frame"),
+        )
+        if "project_wind" in roof_spec:
+            from app.services.calculators.roof_framing_search import with_project_wind
+
+            framing_declaration = with_project_wind(framing_declaration, roof_spec["project_wind"])
         architecture_snapshot = build_architecture_geometry_snapshot(
                 project_id=run.project_id,
                 spec_id=run.spec_id,
@@ -588,13 +608,87 @@ async def execute_design_run(
                 openings=architecture_geometry.openings,
                 lineage_by_room=architecture_geometry.lineage_by_room,
                 ancillary_geometry=ancillary_geometry,
+                floor_plate_policy=floor_plate_policy,
+                wall_datum_policy=wall_datum_policy,
+                roof_storey_surfaces=roof_spec.get("storey_surfaces"),
+                roof_framing_draft=framing_declaration,
+                roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
             )
+        if (
+            framing_declaration is None
+            and runtime_spec.floors.value == 2
+            and runtime_spec.structure_type.value == "concrete_frame"
+            and architecture_snapshot.get("roof_framing_draft_basis") is None
+            and len(architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])) == 1
+        ):
+            try:
+                from app.services.calculators.roof_framing_draft import propose_roof_framing
+                from app.services.calculators.roof_level2_auto_pipeline import (
+                    build_level2_preliminary_roof_profile,
+                )
+
+                level2_profile = build_level2_preliminary_roof_profile(architecture_snapshot)
+                architecture_snapshot = propose_roof_framing(architecture_snapshot, level2_profile)
+            except (FileNotFoundError, KeyError, ValueError):
+                # Never reuse a mismatched 3D FEM receipt on different roof geometry.
+                pass
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        from app.services.calculators.roof_design_first import resolve_residential_inputs
+
+        residential_inputs=resolve_residential_inputs(
+            architecture_snapshot,spec.spec_json.get("roof") or {},spec.spec_json.get("site") or {},
+            floor_count=runtime_spec.floors.value,structure_type=runtime_spec.structure_type.value)
+        if residential_inputs is not None:
+            runtime_snapshot["residential_roof_design_inputs"]=deepcopy(residential_inputs)
+            house_spec["residential_roof_design_inputs"]=deepcopy(residential_inputs)
+        framing_basis = architecture_snapshot.get("roof_framing_draft_basis")
+        framing_assumptions = []
+        if framing_basis is not None:
+            framing_assumptions = [row["statement"] for row in framing_basis["roofs"]]
+        if framing_basis is not None or "roof_drainage_draft_basis" in architecture_snapshot:
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+        wall_assumptions = []
+        if wall_datum_policy is not None:
+            runtime_snapshot["wall_datum_policy"] = wall_datum_policy
+            runtime_snapshot["derived_wall_datum"] = deepcopy(architecture_snapshot["wall_datum_basis"])
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+            wall_assumptions.append(architecture_snapshot["wall_datum_basis"]["statement"])
+        if foundation_policy is not None:
+            runtime_snapshot["foundation_policy"] = foundation_policy
+            house_spec["foundation_policy"] = foundation_policy
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+        floor_assumptions = []
+        if floor_plate_policy is not None:
+            runtime_snapshot["floor_plate_policy"] = floor_plate_policy
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+            for floor in architecture_snapshot["floors"]:
+                source = floor["floor_plate_source"]
+                statement = (f"Floor {floor['floor_number']}: preliminary net slab area {source['net_area_m2']:.6f} m2 "
+                    "from source rooms/walls/landings minus upper stair voids; engineer review required.")
+                floor_assumptions.append({"floor_id": floor["id"], "source_rule": floor_plate_policy,
+                    "net_area_m2": source["net_area_m2"], "profile_sha256": source["profile_sha256"],
+                    "statement": statement})
+            runtime_snapshot["derived_floor_assumptions"] = floor_assumptions
+        runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+        house_spec["electrical_spatial_source"] = deepcopy(
+            runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]
+        )
+        house_spec["sanitary_spatial_source"] = deepcopy(
+            runtime_snapshot["mep_design_basis"]["sanitary_spatial_source"]
+        )
+        source_assumptions = list((await db.execute(select(Assumption).where(
+            Assumption.project_spec_id == run.spec_id).order_by(Assumption.field_path, Assumption.id))).scalars())
+        runtime_snapshot["source_assumptions"] = [{
+            "id": str(row.id), "project_spec_id": str(row.project_spec_id),
+            "field_path": row.field_path, "assumption_text": row.assumption_text,
+            "source": row.source, "status": row.status,
+            "confidence": float(row.confidence) if row.confidence is not None else None,
+        } for row in source_assumptions]
         # BOQ counts doors/windows from the same immutable geometry consumed by
         # PDF and DXF. The calculator never synthesizes openings independently.
         house_spec["openings"] = list(architecture_snapshot.get("openings", []))
-        run.input_snapshot = runtime_snapshot
-        run.assumptions = runtime_spec.assumptions()
+        run.assumptions = [*runtime_spec.assumptions(), *[row["statement"] for row in floor_assumptions],
+                           *wall_assumptions, *framing_assumptions]
         await db.flush()
 
         # ── 5. Run calculator engine ─────────────────────────────────────
@@ -606,6 +700,18 @@ async def execute_design_run(
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
         calc_dict = calc_result.to_dict()
         _raise_for_blocking_calculation_errors(calc_dict)
+        if foundation_policy is not None:
+            aligned_geometry, foundation_assumption = align_preliminary_foundations(
+                architecture_snapshot, calc_dict["civil"], foundation_policy)
+            runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = aligned_geometry
+            runtime_snapshot["derived_foundation_assumption"] = foundation_assumption
+            house_spec["architecture_geometry"] = deepcopy(aligned_geometry)
+            calc_dict["civil"]["foundation_concrete_volume_m3"] = foundation_assumption["concrete_volume_m3"]
+            calc_dict["civil"]["warnings"].append(foundation_assumption["statement"])
+            run.assumptions = [*run.assumptions, foundation_assumption["statement"]]
+        # Assign once after source coordination; nested mutations of a JSONB
+        # object already attached to the ORM are not tracked automatically.
+        run.input_snapshot = deepcopy(runtime_snapshot)
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
@@ -646,7 +752,9 @@ async def execute_design_run(
         )
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
-        all_warnings: list[str] = []
+        all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        if foundation_policy is not None:
+            all_warnings.append(runtime_snapshot["derived_foundation_assumption"]["statement"])
         calc_results_created: dict[str, CalcResult] = {}
         discipline_ids: dict[str, uuid.UUID] = {}
         calc_duration_ms: dict[str, int] = {}

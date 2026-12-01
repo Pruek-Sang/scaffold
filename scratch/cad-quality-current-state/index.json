@@ -1,8 +1,9 @@
 {
+  "exit_code": 1,
   "notes": [
     "Read-only scratch evidence pack.",
     "No product code, workflow, or acceptance tests were modified by this script.",
-    "Graph/chunk regeneration intentionally deferred until the next Claude doc update."
+    "No live/native/Cloud execution is performed or inferred by this local audit."
   ],
   "outputs": [
     "cad_quality_current_state_audit.md",
@@ -12,6 +13,11 @@
     "test_coverage_gap_audit.md",
     "layer_naming_mismatch.md",
     "layer_naming_mismatch.json",
-    "cipher_implementation_checklist.md"
-  ]
+    "cipher_implementation_checklist.md",
+    "local-declared-probe.zip"
+  ],
+  "package_sha256": "6789a05a2b2a06c9c33c2fde997640e92248d8e39b165bc64d3b16167744251c",
+  "quality_verdict": "FAIL",
+  "scope": "LOCAL_DECLARED_PROBE_NOT_API_OR_CLOUD",
+  "truth_verdict": "PASS"
 }

@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "upstream_commit": "6be29fe437a7cd992d4e079f71720821b25216b9",
+  "purpose": "Reviewer-owned 2D drafting reference locators; never runtime geometry",
+  "coordinate_system": "normalized top-left page coordinates",
+  "review_status": "ALL_12_CROPS_VISUALLY_REVIEWED_20261004",
+  "reviewer": "Artesia",
+  "excluded_crop_content": ["people", "ornaments", "perspective insets", "photos", "title blocks outside selected feature"],
+  "review_scope": "Named visible drafting features only. Context outside the selected feature can appear in a crop; it is excluded. Crop limits are not physical measurements.",
+  "sources": [
+    {
+      "path": "src/shared/third_party/ingetrazo_2d/upstream/examples/arco-yanque.pdf",
+      "sha256": "11ed183f50a660fd7f36ea79671845f76608ab8265aca1862f62043da2a3bdd3"
+    },
+    {
+      "path": "src/shared/third_party/ingetrazo_2d/upstream/examples/banca-pergola-yanque.pdf",
+      "sha256": "b24da2fe451999daafa1abbf6c47b9e31b9371f37d52bec0a3f4b762fca3a30a"
+    },
+    {
+      "path": "src/shared/third_party/ingetrazo_2d/upstream/examples/luminaria-solar-yanque.pdf",
+      "sha256": "4135be8868cc6a59c8ee69cef7104094e61e5a8fe8c575d196acc67411d946f4"
+    },
+    {
+      "path": "src/shared/third_party/ingetrazo_2d/upstream/examples/pileta-fuente-yanque.pdf",
+      "sha256": "07a77f482716abc94ad7917c9891323dde06f85e9e7ffd1cbeeccf98e4baa94f"
+    }
+  ],
+  "regions": [
+    {
+      "reference_feature_id": "IG-R01-ARCH",
+      "source_index": 0,
+      "page": 1,
+      "bounds": [
+        0.09,
+        0.1,
+        0.42,
+        0.66
+      ],
+      "observed_features": [
+        "curved_outline",
+        "cap_profile",
+        "dimension_chain",
+        "level_datum"
+      ],
+      "recipe_ids": [
+        "DR-01",
+        "DR-12"
+      ],
+      "target_sheet_ids": [
+        "A-401",
+        "A-501",
+        "A-502"
+      ],
+      "exclusions": "Arch and ornament are excluded from house geometry",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R01-CAP",
+      "source_index": 0,
+      "page": 1,
+      "bounds": [
+        0.43,
+        0.79,
+        0.645,
+        0.96
+      ],
+      "observed_features": [
+        "stepped_edge",
+        "local_dimension",
+        "short_leader"
+      ],
+      "recipe_ids": [
+        "DR-04",
+        "DR-12",
+        "DR-13"
+      ],
+      "target_sheet_ids": [
+        "A-401",
+        "A-601"
+      ],
+      "exclusions": "Cap dimensions are not house assembly inputs",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R01-PLAN",
+      "source_index": 0,
+      "page": 1,
+      "bounds": [
+        0.005,
+        0.69,
+        0.42,
+        0.92
+      ],
+      "observed_features": [
+        "nested_dimension_chains",
+        "detail_caption"
+      ],
+      "recipe_ids": [
+        "DR-12",
+        "DR-16"
+      ],
+      "target_sheet_ids": [
+        "A-201",
+        "A-202"
+      ],
+      "exclusions": "No imported plan geometry",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R02-FRONT",
+      "source_index": 1,
+      "page": 1,
+      "bounds": [
+        0.11,
+        0.03,
+        0.46,
+        0.61
+      ],
+      "observed_features": [
+        "repeated_member_outlines",
+        "material_leaders",
+        "datum"
+      ],
+      "recipe_ids": [
+        "DR-07",
+        "DR-13"
+      ],
+      "target_sheet_ids": [
+        "A-501"
+      ],
+      "exclusions": "No bench/pergola or structural sizing",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R02-SECTION",
+      "source_index": 1,
+      "page": 1,
+      "bounds": [
+        0.5,
+        0.055,
+        0.77,
+        0.63
+      ],
+      "observed_features": [
+        "section_thickness",
+        "angle_dimension",
+        "height_dimension"
+      ],
+      "recipe_ids": [
+        "DR-07",
+        "DR-12"
+      ],
+      "target_sheet_ids": [
+        "A-501",
+        "A-502"
+      ],
+      "exclusions": "No copied seat dimensions or reinforcement",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R02-PLAN",
+      "source_index": 1,
+      "page": 1,
+      "bounds": [
+        0.115,
+        0.65,
+        0.54,
+        0.965
+      ],
+      "observed_features": [
+        "bounded_slats",
+        "gap_dimensions",
+        "full_name_leaders"
+      ],
+      "recipe_ids": [
+        "DR-07",
+        "DR-12",
+        "DR-13"
+      ],
+      "target_sheet_ids": [
+        "A-201",
+        "A-202",
+        "A-501"
+      ],
+      "exclusions": "Wood appearance is not a priced material selection",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R03-HEAD",
+      "source_index": 2,
+      "page": 1,
+      "bounds": [
+        0.05,
+        0.045,
+        0.39,
+        0.24
+      ],
+      "observed_features": [
+        "distinct_part_leaders",
+        "angle_annotation"
+      ],
+      "recipe_ids": [
+        "DR-12",
+        "DR-13"
+      ],
+      "target_sheet_ids": [
+        "E-000"
+      ],
+      "exclusions": "Not an SLD/device-rating reference",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R03-PLAN",
+      "source_index": 2,
+      "page": 1,
+      "bounds": [
+        0.405,
+        0.105,
+        0.65,
+        0.465
+      ],
+      "observed_features": [
+        "common_centre",
+        "radial_ordering",
+        "angular_dimension"
+      ],
+      "recipe_ids": [
+        "DR-12",
+        "DR-13"
+      ],
+      "target_sheet_ids": [
+        "E-000"
+      ],
+      "exclusions": "No street-pole layout or equipment invented",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R03-BASE",
+      "source_index": 2,
+      "page": 1,
+      "bounds": [
+        0.415,
+        0.475,
+        0.705,
+        0.95
+      ],
+      "observed_features": [
+        "enlarged_cut_detail",
+        "material_hierarchy",
+        "local_dimensions"
+      ],
+      "recipe_ids": [
+        "DR-01",
+        "DR-12",
+        "DR-16"
+      ],
+      "target_sheet_ids": [
+        "A-502"
+      ],
+      "exclusions": "No footing/rebar design adopted",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R04-ELEV",
+      "source_index": 3,
+      "page": 1,
+      "bounds": [
+        0.11,
+        0.085,
+        0.46,
+        0.37
+      ],
+      "observed_features": [
+        "nested_curved_rims",
+        "profile_hierarchy",
+        "overall_dimensions"
+      ],
+      "recipe_ids": [
+        "DR-08",
+        "DR-09",
+        "DR-12"
+      ],
+      "target_sheet_ids": [
+        "P-000",
+        "P-701",
+        "P-702"
+      ],
+      "exclusions": "Fountain is not a fixture catalogue",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R04-PLAN",
+      "source_index": 3,
+      "page": 1,
+      "bounds": [
+        0.11,
+        0.425,
+        0.475,
+        0.86
+      ],
+      "observed_features": [
+        "concentric_contours",
+        "common_centres",
+        "diameter_dimension"
+      ],
+      "recipe_ids": [
+        "DR-08",
+        "DR-09",
+        "DR-12"
+      ],
+      "target_sheet_ids": [
+        "P-000",
+        "P-701",
+        "P-702"
+      ],
+      "exclusions": "Water/sculpture imagery excluded",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    },
+    {
+      "reference_feature_id": "IG-R04-CUT",
+      "source_index": 3,
+      "page": 1,
+      "bounds": [
+        0.5,
+        0.53,
+        0.94,
+        0.785
+      ],
+      "observed_features": [
+        "cut_contour",
+        "thickness_hierarchy"
+      ],
+      "recipe_ids": [
+        "DR-01",
+        "DR-09"
+      ],
+      "target_sheet_ids": [
+        "P-701",
+        "P-702"
+      ],
+      "exclusions": "No physical fixture thickness inferred",
+      "applicability": "Only supported source components; source gap is not PASS",
+      "product_verdict": "NEEDS_EVIDENCE"
+    }
+  ]
+}

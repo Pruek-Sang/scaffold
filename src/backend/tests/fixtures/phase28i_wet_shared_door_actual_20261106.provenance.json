@@ -1,0 +1,13 @@
+{
+  "scope": "ACTUAL_LOCAL_REPLAY_FROM_CAPTURED_API_INPUT_NOT_NEW_API_OR_CLOUD",
+  "package_sha256": "455df66b808aa84db67dad531e02e7ee36b09e2dc793734faa2478980e7348ce",
+  "source_input": "phase28i_floor_plate_actual_generator_input_20261106.json",
+  "source_input_sha256": "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df",
+  "source_test": "tests.unit.test_phase28i_floor_plate_stair_support::test_actual_captured_new_floor_input_generates_complete_current_package",
+  "source_junit_sha256": "dec5441643810b74502b6e8eaceb369372bd44b7d1e5670e59f1caf582b61ea0",
+  "native_scope": "LOCAL_ONLY_FROZEN_API_SOURCE_REPLAY",
+  "native_pages": 41,
+  "independent_cold": "PASS_SCALE_DRAFTING_TABLES_NOT_REF80_OR_OPENING_COMPLETENESS",
+  "known_defect": "Connected Utility to Bathroom opening has 2 LINE plus 1 ARC in source/overview but only 1 LINE on P-702",
+  "edited": false
+}

@@ -10,9 +10,13 @@ from typing import Any
 from app.services.calculators.constants import AMPACITY_TABLE, RESISTANCE_TABLE
 from app.services.calculators.sanitary import resolve_sanitary_profiles
 from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
+from app.services.calculators.sanitary_placement import PLACEMENT_POLICY
 
 
 MEP_DESIGN_BASIS_SCHEMA = "scaffold.mep_design_basis/1"
+MEP_HASH_PROFILE = "json-string-keys-sorted/1"
+DEFAULT_EARTH_ROD_LENGTH_M = 2.4
+DEFAULT_EARTH_ROD_DIAMETER_M = 0.016
 # This is an explicit preliminary reference condition, not a site-installation
 # verification. A Brief or StandardProfile may override it for the actual route.
 DEFAULT_AMPACITY_DERATING_FACTOR = 1.0
@@ -21,6 +25,12 @@ DEFAULT_AMPACITY_DERATING_BASIS = (
     "engineer to replace for grouping or elevated temperature"
 )
 MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
+    "hvac": {
+        "conditioning_policy": {
+            "profile_id": "residential-conditioned-room-intent/1",
+            "room_types": ["bedroom", "living_room", "dining_room"],
+        },
+    },
     "electrical": {
         "voltage_ln": 230.0,
         "voltage_ll": 400.0,
@@ -49,7 +59,28 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "voltage_drop_formula_profile": "schneider-eig-steady-load-rx/1",
         "outlet_unit_load_va": 180.0,
         "lights_per_sqm": 0.15,
+        "lighting_inventory_policy": {
+            "profile_id": "residential-lighting-inventory/1",
+            "room_counts": {"bedroom": 1, "bathroom": 1},
+        },
+        "stair_lighting_policy": {
+            "profile_id": "residential-stair-lighting/1",
+            "lights_per_served_floor": 1,
+            "switch_topology": "two_location",
+            "preliminary_switch_separation_m": 0.4,
+        },
+        "explicit_load_ownership_policy": {
+            "profile_id": "residential-explicit-load-owner/1",
+            "equipment_prefixes": {"air_conditioner": ["air conditioner", "a/c", "ac"]},
+            "room_type_aliases": {"living": "living_room", "dining": "dining_room", "utility": "utility_room"},
+        },
         "watt_per_point": 12.0,
+        "site_equipment_placement_policy": {
+            "profile_id": "residential-rear-service-anchor/1",
+            "load_types": ["pump"],
+            "service_room_types": ["utility", "utility_room", "kitchen"],
+            "anchor_offset_m": 0.4,
+        },
         "max_lights_per_circuit": 10,
         "max_outlets_per_circuit": 8,
         "demand_factor_general": 0.8,
@@ -61,6 +92,15 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "wet_area_protection": "RCBO 30mA",
         "general_protection": "MCB",
         "meter_rating": "15(45)A",
+        # Preliminary residential intent, not utility-approved equipment.
+        "service_equipment": {
+            "profile_id": "residential-service-equipment/1",
+            "metering_type": "direct",
+            "incoming_fuse_required": False,
+            "phase_indicator_required": False,
+            "main_breaker_type": None,
+            "main_breaker_poles": None,
+        },
         "default_panel_id": "LP-1",
         "branch_interrupting_capacity_ka": 6.0,
         "main_interrupting_capacity_ka": 10.0,
@@ -69,10 +109,13 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
         "panel_mounting": "WALL MOUNTED",
         "grounding_system": "TN-C-S",
         "earth_bar": "50x6 mm copper earth bar at MDB",
-        "earth_electrode": "Copper-clad rod 16 mm x 2.4 m",
+        "earth_electrode": (
+            f"Copper-clad rod {DEFAULT_EARTH_ROD_DIAMETER_M * 1000:g} mm x {DEFAULT_EARTH_ROD_LENGTH_M:g} m"
+        ),
         "earth_resistance_ohm": 5.0,
     },
     "sanitary": {
+        "placement_policy": PLACEMENT_POLICY,
         "wsfu_fixture_profile_id": "CPC-2016-T610.3-private/1",
         "dfu_fixture_profile_id": "CPC-2016-T702.1-private/1",
         "wsfu_demand_profile_id": "FRC-2017-P2903.6(1)-flush-tank/1",
@@ -138,10 +181,36 @@ def sanitary_slope_for_diameter(rules: dict[str, Any], diameter_mm: int) -> str:
     return str(rules.get("minimum_slope") or "1:50")
 
 
+def _electrical_spatial_source(runtime_snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    architecture = runtime_snapshot.get("architecture_geometry")
+    if architecture is None:
+        return None
+    if not isinstance(architecture, dict) or not architecture.get("schema"):
+        raise ValueError("ELECTRICAL_SPATIAL_SOURCE_INVALID: architecture snapshot schema missing")
+    ancillary = architecture.get("ancillary_geometry")
+    if not isinstance(ancillary, dict):
+        raise ValueError("ELECTRICAL_SPATIAL_SOURCE_INVALID: ancillary geometry missing")
+    source: dict[str, Any] = {
+        "schema": "scaffold.electrical_spatial_source/1",
+        "source_schema": architecture["schema"],
+    }
+    for name in ("floors", "rooms", "boundaries", "walls", "openings",
+                 "stair_shafts", "site_boundary_vertices"):
+        rows = ancillary.get(name) if name in {"stair_shafts", "site_boundary_vertices"} else architecture.get(name)
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError(f"ELECTRICAL_SPATIAL_SOURCE_INVALID: {name} requires source rows")
+        # Run association is not a physical fact. Keep all source coordinates,
+        # units, IDs and status, without making identical replays hash differently.
+        source[name] = [{key: deepcopy(value) for key, value in row.items()
+                         if key != "design_run_id"} for row in rows]
+    return source
+
+
 def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
     """Extract the immutable MEP inputs from a RuntimeHouseSpec snapshot."""
     electrical_rules = effective_mep_rules(runtime_snapshot, "electrical")
     sanitary_rules = effective_mep_rules(runtime_snapshot, "sanitary")
+    hvac_rules = effective_mep_rules(runtime_snapshot, "hvac")
     electrical_profile = resolve_voltage_drop_profile(electrical_rules)
     sanitary_profile = resolve_sanitary_profiles(sanitary_rules)
     electrical_profile["resistance_table_ohm_per_km"] = deepcopy(
@@ -154,6 +223,7 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
 
     basis: dict[str, Any] = {
         "schema": MEP_DESIGN_BASIS_SCHEMA,
+        "hash_profile": MEP_HASH_PROFILE,
         "program": {
             key: deepcopy(runtime_snapshot.get(key))
             for key in (
@@ -171,16 +241,33 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
         "sanitary": deepcopy(runtime_snapshot.get("sanitary", {})),
         "solar": deepcopy(runtime_snapshot.get("solar", {})),
         "ev": deepcopy(runtime_snapshot.get("ev", {})),
+        "hvac": deepcopy(runtime_snapshot.get("hvac", {})),
         "standard_profile": deepcopy(runtime_snapshot.get("standard_profile", {})),
         "effective_rules": {
             "electrical": electrical_rules,
             "sanitary": sanitary_rules,
+            "hvac": hvac_rules,
         },
         "calculation_profiles": {
             "electrical": electrical_profile,
             "sanitary": sanitary_profile,
         },
     }
+    spatial_source = _electrical_spatial_source(runtime_snapshot)
+    if spatial_source is not None:
+        basis["electrical_spatial_source"] = spatial_source
+        architecture = runtime_snapshot["architecture_geometry"]
+        if not architecture.get("project_id") or not architecture.get("spec_id"):
+            raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: frozen project/spec identity missing")
+        basis["sanitary_spatial_source"] = {
+            "schema": "scaffold.sanitary_spatial_source/1",
+            "coordinate_units": "m",
+            "source_schema": spatial_source["source_schema"],
+            "project_id": deepcopy(architecture["project_id"]),
+            "spec_id": deepcopy(architecture["spec_id"]),
+            **{name: deepcopy(spatial_source[name])
+               for name in ("floors", "rooms", "boundaries", "walls", "openings")},
+        }
     basis["design_basis_hash"] = hash_mep_design_basis(basis)
     return basis
 
@@ -188,14 +275,30 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
 def hash_mep_design_basis(basis: dict[str, Any]) -> str:
     stable = deepcopy(basis)
     stable.pop("design_basis_hash", None)
+    # JSON/JSONB stringifies numeric table keys. Canonicalize before sorting,
+    # but never collapse two source keys into one engineering value.
+    stable = json.loads(
+        json.dumps(stable, ensure_ascii=False, default=str, allow_nan=False),
+        object_pairs_hook=_unique_json_object,
+    )
     encoded = json.dumps(
         stable,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
         default=str,
+        allow_nan=False,
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"MEP_DESIGN_BASIS_DUPLICATE_JSON_KEY:{key}")
+        result[key] = value
+    return result
 
 
 def _hash_payload(payload: Any) -> str:

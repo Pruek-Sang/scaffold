@@ -7,10 +7,32 @@ from __future__ import annotations
 import pytest
 
 from app.services.calculators.rcd_checker import (
+    check_calculated_circuit_rcd,
     check_rcd_compliance,
     check_rcd_requirement,
     select_rcbo,
 )
+
+
+@pytest.mark.parametrize("label", ["", "MCB", "RCBO 100mA", "RCBO 30mA / 100mA", "RCBO 1,030mA"])
+def test_invalid_planned_rcd_remains_visible_on_the_actual_circuit(label: str) -> None:
+    result = check_calculated_circuit_rcd([
+        {"circuit_id": "C-04", "requires_rcd": True, "rcd_type": label},
+        {"circuit_id": "C-06", "requires_rcd": True, "rcd_type": "RCBO 30mA"},
+    ])
+    assert result["circuits_checked"] == 2
+    assert result["compliance"]["compliant"] is False
+    assert [row["circuit"] for row in result["compliance"]["violations"]] == ["C-04"]
+    assert len(result["warnings"]) == 1 and "C-04" in result["warnings"][0]
+    assert [row["status"] for row in result["circuit_checks"]] == ["FAIL", "PASS"]
+
+
+def test_missing_calculated_circuits_cannot_approve_rcd() -> None:
+    result = check_calculated_circuit_rcd([])
+    assert result["circuits_checked"] == 0
+    assert result["compliance"]["compliant"] is None
+    assert result["compliance"]["summary"] == "NEEDS_EVIDENCE"
+    assert result["warnings"]
 
 
 class TestCheckRcdRequirement:

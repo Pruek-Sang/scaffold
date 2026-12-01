@@ -16,6 +16,10 @@ from app.services.generators.drawing_conventions import (
     LEGACY_LAYER_NAMES,
 )
 
+PDF_PAPERS_MM = {"A0": (841., 1189.), "A1": (594., 841.), "A2": (420., 594.),
+                 "A3": (297., 420.), "A4": (210., 297.)}
+PDF_PAGE_TOLERANCE_PT = 1.0
+
 # Standard CAD layers allowed across disciplines. The generator registry is the
 # single source of truth. Floor scope and controlled semantic view roles are
 # the only qualifiers accepted here. Arbitrary layout/room/component suffixes
@@ -31,7 +35,8 @@ STANDARD_LAYERS = frozenset(
 )
 _FLOOR_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-F(?P<floor>[1-9][0-9]*)"
-    r"(?:-(?:RCP|PWR|ZONE(?:0*[1-9][0-9]*)?|DTL(?:0*[1-9][0-9]*)?))?$"
+    r"(?:-(?:RCP(?:FULLDETAIL|DETAIL(?:0[1-9]|[1-9][0-9]+))?"
+    r"|PWR(?:ZONE(?:0[1-9]|[1-9][0-9]+))?|ZONE(?:0*[1-9][0-9]*)?|DTL(?:0*[1-9][0-9]*)?))?$"
 )
 _VIEW_SCOPED_LAYER = re.compile(
     r"^(?P<base>[A-Z0-9-]+)-(?:SITE|ROOF)$"
@@ -65,33 +70,24 @@ def validate_pdf_format(
     check_font: str | None = "Sarabun",
 ) -> None:
     """Assert PDF meets structural, layout, page-size, and font requirements."""
+    paper = expected_paper_size.upper()
+    if paper not in PDF_PAPERS_MM:
+        raise ValueError(f"Unsupported PDF paper size: {expected_paper_size}")
+    short, long = (length * 72 / 25.4 for length in PDF_PAPERS_MM[paper])
     assert content.startswith(b"%PDF-"), "File is not a valid PDF document"
     
     reader = pypdf.PdfReader(BytesIO(content))
     assert len(reader.pages) >= 1, "PDF has no pages"
 
     for idx, page in enumerate(reader.pages):
-        # 1. Page Dimensions Check
-        # pypdf points: 1 inch = 72 points.
-        # A3: 1190.55 x 841.89 pt (landscape) or 841.89 x 1190.55 pt (portrait)
-        # A4: 595.27 x 841.89 pt (portrait) or 841.89 x 595.27 pt (landscape)
         mediabox = page.mediabox
         width = float(mediabox.width)
         height = float(mediabox.height)
-
-        if expected_paper_size.upper() == "A3":
-            # Allow small tolerance of 15 points
-            is_landscape_a3 = abs(width - 1190.55) < 15 and abs(height - 841.89) < 15
-            is_portrait_a3 = abs(width - 841.89) < 15 and abs(height - 1190.55) < 15
-            assert is_landscape_a3 or is_portrait_a3, (
-                f"Page {idx + 1} size {width}x{height} pt does not match A3 paper dimensions"
-            )
-        elif expected_paper_size.upper() == "A4":
-            is_portrait_a4 = abs(width - 595.27) < 15 and abs(height - 841.89) < 15
-            is_landscape_a4 = abs(width - 841.89) < 15 and abs(height - 595.27) < 15
-            assert is_portrait_a4 or is_landscape_a4, (
-                f"Page {idx + 1} size {width}x{height} pt does not match A4 paper dimensions"
-            )
+        observed = sorted((width, height))
+        assert all(abs(actual - expected) <= PDF_PAGE_TOLERANCE_PT
+                   for actual, expected in zip(observed, (short, long), strict=True)), (
+            f"Page {idx + 1} size {width}x{height} pt does not match {paper} paper dimensions"
+        )
 
         # 2. Font Embedding Check
         if check_font:
@@ -139,6 +135,19 @@ def validate_xlsx_format(content: bytes) -> None:
         "Excel metadata sheet does not contain expected lineage keys"
     )
 
+    presentation_sheets: set[str] = set()
+    if "LOAD-SCHEDULE" in wb.sheetnames and any(
+        row[0] == "panel_presentation" for row in meta_sheet.iter_rows(max_col=2, values_only=True)
+    ):
+        from app.services.generators.panel_workbook_registry import read_panel_registry
+        from tests.helpers.document_semantic_expectations import validate_panel_presentation_structure
+
+        # The registered sheets are source-driven print views. Validate their
+        # circuit inventory and paper contracts directly. Numeric formulas on
+        # supporting sheets remain subject to the format and electrical oracles.
+        validate_panel_presentation_structure(wb)
+        presentation_sheets = {page["sheet_name"] for page in read_panel_registry(wb)["pages"]}
+
     # 2. Formatting & Styles in Visible Sheets
     visible_sheets = [s for s in wb.worksheets if s.sheet_state not in ("hidden", "veryHidden")]
     assert len(visible_sheets) >= 1, "Excel workbook has no visible data sheets"
@@ -177,7 +186,8 @@ def validate_xlsx_format(content: bytes) -> None:
                     )
         
         # Verify that summary sheets (like BOQ or Load Schedule) actually contain calculations
-        if "boq" in sheet.title.lower() or "schedule" in sheet.title.lower():
+        title = sheet.title.lower()
+        if ("boq" in title or "schedule" in title) and sheet.title not in presentation_sheets:
             assert has_formula, f"Calculated sheet '{sheet.title}' does not contain any formulas"
 
 

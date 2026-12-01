@@ -60,6 +60,7 @@ const LINEAGE_FIELDS = [
 type DxfLineage = Record<(typeof LINEAGE_FIELDS)[number], string>;
 
 interface DxfZipPreview {
+  archiveIntegrityStatus: "complete_payload_hashes" | "legacy_partial_hashes";
   disciplines: DxfDisciplinePreview[];
   floors: DxfFloorPreview[];
   gaps: {
@@ -319,6 +320,11 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
         <details className="dxf-package-lineage">
           <summary>Package lineage</summary>
           <p>{details.lineageStatus}</p>
+          <p>
+            {details.archiveIntegrityStatus === "complete_payload_hashes"
+              ? "Payload checksums: all files verified"
+              : "Legacy archive: partial checksum coverage"}
+          </p>
           <dl>
             <div>
               <dt>Embedded project</dt>
@@ -507,13 +513,34 @@ async function readXlsxPreview(blob: Blob): Promise<string[][]> {
   }
 }
 
-async function readDxfZipPreview(
+export async function readDxfZipPreview(
   blob: Blob,
   document: DocumentViewModel,
 ): Promise<DxfZipPreview> {
   const { unzipSync } = await import("fflate");
   const zipBytes = new Uint8Array(await blob.arrayBuffer());
-  const files = unzipSync(zipBytes);
+  const memberNames = new Set<string>();
+  const files = unzipSync(zipBytes, {
+    filter({ name }) {
+      const parts = name.split("/");
+      if (
+        !name ||
+        name.includes("\\") ||
+        name.includes(":") ||
+        parts.some((part) => !part || part === "." || part === "..") ||
+        [...name].some(
+          (character) =>
+            character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+        )
+      )
+        throw new Error(`CAD_ARCHIVE_UNSAFE_PATH: ${name}`);
+      const key = name.toLowerCase();
+      if (memberNames.has(key))
+        throw new Error(`CAD_ARCHIVE_DUPLICATE_MEMBER: ${name}`);
+      memberNames.add(key);
+      return true;
+    },
+  });
   const manifestBytes = files["manifest.json"];
   if (!manifestBytes) {
     throw new Error("manifest.json is missing");
@@ -527,18 +554,31 @@ async function readDxfZipPreview(
     /^[AEPS]-[^/]+\.dxf$/i.test(name),
   );
   const isModern =
+    manifest.schema === "scaffold.dxf.manifest/3" ||
     Object.hasOwn(manifest, "cad_package_contract") ||
     Object.hasOwn(files, "proofs/cad_package_contract.json") ||
     archiveDisciplineFiles.length > 0;
   const cadPackage = isModern
     ? asRecord(manifest.cad_package_contract, "cad_package_contract")
     : {};
-  if (isModern && manifest.schema !== "scaffold.dxf.manifest/2") {
+  if (
+    isModern &&
+    manifest.schema !== "scaffold.dxf.manifest/2" &&
+    manifest.schema !== "scaffold.dxf.manifest/3"
+  ) {
     throw new Error("Unsupported manifest schema");
   }
-  if (isModern && cadPackage.schema !== "scaffold.cad_package_contract/1") {
+  if (
+    isModern &&
+    cadPackage.schema !== "scaffold.cad_package_contract/1" &&
+    cadPackage.schema !== "scaffold.cad_package_contract/2"
+  ) {
     throw new Error("Unsupported cad_package_contract schema");
   }
+  const archiveIntegrityStatus =
+    manifest.schema === "scaffold.dxf.manifest/3"
+      ? await verifyArchivePayloads(files, manifest)
+      : "legacy_partial_hashes";
   const disciplineRows = asRows(
     cadPackage.discipline_files,
     isModern ? "discipline_files" : undefined,
@@ -656,7 +696,7 @@ async function readDxfZipPreview(
     const proof = asRecord(JSON.parse(new TextDecoder().decode(bytes)), key);
     const schema =
       key === "package_contract"
-        ? "scaffold.cad_package_contract/1"
+        ? cadPackage.schema
         : "scaffold.engineering_gaps/1";
     if (proof.schema !== schema) throw new Error(`Unsupported ${key} schema`);
     return proof;
@@ -896,6 +936,7 @@ async function readDxfZipPreview(
   }
 
   return {
+    archiveIntegrityStatus,
     disciplines,
     floors,
     gaps,
@@ -909,6 +950,46 @@ async function readDxfZipPreview(
     sha256: await computeSha256(zipBytes),
     schema: String(manifest.schema ?? ""),
   };
+}
+
+async function verifyArchivePayloads(
+  files: Record<string, Uint8Array>,
+  manifest: Record<string, unknown>,
+): Promise<"complete_payload_hashes"> {
+  const inventory = asRecord(manifest.archive_integrity, "archive_integrity");
+  if (
+    inventory.schema !== "scaffold.archive_integrity/1" ||
+    inventory.algorithm !== "sha256" ||
+    JSON.stringify(inventory.excluded) !== JSON.stringify(["manifest.json"]) ||
+    inventory.manifest_exclusion !==
+      "Manifest self-hash is impossible; the outer export SHA-256 binds manifest bytes."
+  )
+    throw new Error("CAD_ARCHIVE_INVENTORY_FIELD");
+  const seen = new Set<string>();
+  for (const raw of asRows(inventory.files, "archive_integrity.files")) {
+    const row = asRecord(raw, "archive_integrity.files entry");
+    if (
+      typeof row.path !== "string" ||
+      row.path === "manifest.json" ||
+      !Object.hasOwn(files, row.path)
+    ) {
+      throw new Error(`CAD_ARCHIVE_MISSING_PAYLOAD: ${String(row.path)}`);
+    }
+    if (seen.has(row.path))
+      throw new Error(`CAD_ARCHIVE_DUPLICATE_INVENTORY: ${row.path}`);
+    seen.add(row.path);
+    const bytes = files[row.path]!;
+    if (!Number.isSafeInteger(row.bytes) || row.bytes !== bytes.byteLength) {
+      throw new Error(`CAD_ARCHIVE_SIZE: ${row.path}`);
+    }
+    await verifySha256(bytes, row.sha256, row.path);
+  }
+  for (const name of Object.keys(files)) {
+    if (name !== "manifest.json" && !seen.has(name)) {
+      throw new Error(`CAD_ARCHIVE_UNLISTED_PAYLOAD: ${name}`);
+    }
+  }
+  return "complete_payload_hashes";
 }
 
 function asRecord(value: unknown, label?: string): Record<string, unknown> {

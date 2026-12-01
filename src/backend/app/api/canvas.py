@@ -45,6 +45,7 @@ from app.services.calculators.layout_engine import (
 )
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
+    evaluate_public_circulation_connections,
 )
 from app.services.architecture_snapshot import (
     ArchitectureGeometrySnapshot,
@@ -395,6 +396,13 @@ async def get_canvas_data(
             ],
         )
 
+        public_access = evaluate_public_circulation_connections(
+            {room["id"]: str(room["type"]) for room in floor_rooms},
+            [(opening.room_id, opening.connects_to_room_id) for opening in floor_openings
+             if opening.opening_type == "door"], floor_number=floor.floor_number,
+        )
+        circulation_status = public_access.status if circulation.status == "complete" else circulation.status
+
         if not floor_rooms:
             # Empty floor — still emit a layout with 0 rooms
             floor_layouts.append(
@@ -412,7 +420,9 @@ async def get_canvas_data(
                     layout_variant=layout_variant,
                     layout_source_status="empty",
                     geometry_lineage_status="empty",
-                    circulation_status=circulation.status,
+                    circulation_status=circulation_status,
+                    public_access_status=public_access.status,
+                    public_access_blocked_room_ids=list(public_access.blocked_room_ids),
                     circulation_room_count=circulation.room_count,
                     circulation_connected_room_count=(
                         circulation.connected_room_count
@@ -572,7 +582,9 @@ async def get_canvas_data(
                 layout_variant=floor_layout.layout_variant,
                 layout_source_status=floor_layout.source_status,
                 geometry_lineage_status=floor_lineage_status,
-                circulation_status=circulation.status,
+                circulation_status=circulation_status,
+                public_access_status=public_access.status,
+                public_access_blocked_room_ids=list(public_access.blocked_room_ids),
                 circulation_room_count=circulation.room_count,
                 circulation_connected_room_count=circulation.connected_room_count,
                 circulation_component_count=circulation.component_count,

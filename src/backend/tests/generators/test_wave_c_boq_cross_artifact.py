@@ -28,6 +28,8 @@ from app.services.generators.cross_artifact_verifier import (
     verify_four_way_drift,
 )
 from app.services.generators.dxf_generator import DXFGenerator
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 
 
@@ -146,9 +148,12 @@ def _make_boq_input() -> GeneratorInput:
                     level_z_mm=0.0,
                     footprint=[],
                     rooms=[
-                        {"name": "Living", "x": 0, "y": 0, "width_m": 6.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 6.0, "y": 0, "width_m": 4.0, "length_m": 4.0},
-                        {"name": "Master BR", "x": 0, "y": 5.0, "width_m": 5.0, "length_m": 6.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/wave-c/f1/living")),
+                         "name": "Living", "x": 0, "y": 0, "width_m": 6.0, "length_m": 5.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/wave-c/f1/kitchen")),
+                         "name": "Kitchen", "x": 6.0, "y": 0, "width_m": 4.0, "length_m": 4.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/wave-c/f1/master")),
+                         "name": "Master BR", "x": 0, "y": 5.0, "width_m": 5.0, "length_m": 6.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -159,7 +164,8 @@ def _make_boq_input() -> GeneratorInput:
                     level_z_mm=3000.0,
                     footprint=[],
                     rooms=[
-                        {"name": "BR 2", "x": 0, "y": 0, "width_m": 4.0, "length_m": 4.0},
+                        {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/unit/wave-c/f2/bedroom")),
+                         "name": "BR 2", "x": 0, "y": 0, "width_m": 4.0, "length_m": 4.0},
                     ],
                     wall_segments=[],
                     openings=[],
@@ -174,6 +180,27 @@ def _make_boq_input() -> GeneratorInput:
 def _round_amount(amount: float) -> float:
     """Round to 2 decimal places for comparison."""
     return round(amount, 2)
+
+
+def _read_floor_measurements(archive: zipfile.ZipFile, source_map) -> dict[str, float]:
+    import ezdxf
+
+    document = ezdxf.read(io.StringIO(
+        archive.read(f"dxf/floor-{source_map['floor_number']}.dxf").decode("utf-8-sig")
+    ))
+    expected_ids = [entry["dim_id"] for entry in source_map["entries"]]
+    assert expected_ids and all(expected_ids)
+    assert len(expected_ids) == len(set(expected_ids))
+    measurements: dict[str, float] = {}
+    for entity in document.modelspace().query("DIMENSION"):
+        ids = [tag.value.split("=", 1)[1] for tag in entity.get_xdata("SCAFFOLD")
+               if isinstance(tag.value, str) and tag.value.startswith("dim_id=")]
+        assert len(ids) == 1 and ids[0] not in measurements
+        value = float(entity.get_measurement())
+        assert math.isfinite(value) and value > 0
+        measurements[ids[0]] = value
+    assert set(measurements) == set(expected_ids)
+    return measurements
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -345,46 +372,15 @@ class TestC2DimSourceMapDxfMeasurement:
         result = asyncio.run(gen.generate(inp))
         zf = zipfile.ZipFile(io.BytesIO(result.content))
 
-        import ezdxf
-        import os
-        import tempfile
-
+        source_map_count = 0
         for name in zf.namelist():
             if not name.startswith("proofs/dim_source_map_"):
                 continue
             ds_map = json.loads(zf.read(name))
-            # Find corresponding DXF floor file
             floor_num = ds_map["floor_number"]
             fn = str(floor_num)
-            dxf_path = f"dxf/floor-{fn}.dxf"
-            if dxf_path not in zf.namelist():
-                continue
-
-            raw = zf.read(dxf_path)
-            with tempfile.NamedTemporaryFile(suffix=".dxf", delete=False) as tmp:
-                tmp.write(raw)
-                tmp_path = tmp.name
-            try:
-                doc = ezdxf.readfile(tmp_path)
-            finally:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-
-            # Build dim_id → measurement map from DXF
-            dxf_measurements: dict[str, float] = {}
-            for entity in doc.modelspace().query("DIMENSION"):
-                xdata = entity.get_xdata("SCAFFOLD")
-                if xdata:
-                    for tag in xdata:
-                        value = getattr(tag, "value", None)
-                        if isinstance(value, str) and value.startswith("dim_id="):
-                            dim_id = value.split("=", 1)[1]
-                            try:
-                                dxf_measurements[dim_id] = float(entity.get_measurement())
-                            except Exception:
-                                pass
+            dxf_measurements = _read_floor_measurements(zf, ds_map)
+            source_map_count += 1
 
             # Compare each source_map entry
             for entry in ds_map.get("entries", []):
@@ -402,6 +398,7 @@ class TestC2DimSourceMapDxfMeasurement:
                     f"expected {expected_mm:.3f}mm, got {actual_mm:.3f}mm "
                     f"(tolerance {tolerance_mm:.3f}mm)"
                 )
+        assert source_map_count == len(inp.dxf_composition.floors)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -427,47 +424,36 @@ class TestC3FourWayDrift:
         assert ds_map_path is not None, "No dim_source_map found in ZIP"
         ds_map = json.loads(zf.read(ds_map_path))
 
-        # Get DXF measurements
-        dxf_path = ds_map_path.replace("proofs/dim_source_map_", "dxf/floor-").replace(".json", ".dxf")
-        import ezdxf
-        import os
-        import tempfile
+        dxf_measurements = _read_floor_measurements(zf, ds_map)
 
-        dxf_measurements: dict[str, float] = {}
-        if dxf_path in zf.namelist():
-            raw = zf.read(dxf_path)
-            with tempfile.NamedTemporaryFile(suffix=".dxf", delete=False) as tmp:
-                tmp.write(raw)
-                tmp_path = tmp.name
-            try:
-                doc = ezdxf.readfile(tmp_path)
-            finally:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-            for entity in doc.modelspace().query("DIMENSION"):
-                xdata = entity.get_xdata("SCAFFOLD")
-                if xdata:
-                    for tag in xdata:
-                        value = getattr(tag, "value", None)
-                        if isinstance(value, str) and value.startswith("dim_id="):
-                            dim_id = value.split("=", 1)[1]
-                            try:
-                                dxf_measurements[dim_id] = float(entity.get_measurement())
-                            except Exception:
-                                pass
+        # Read actual PDF strokes, labels and physical scale, not just label-map metadata.
+        pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
+        manifest = json.loads(zf.read("manifest.json"))
+        source_maps = {str(row["floor_number"]): json.loads(zf.read(row["proofs"]["dim_source_map"]))
+                       for row in manifest["floors"]}
+        model = json.loads(zf.read("proofs/drawing_set_model.json"))
+        floor_models = {str(row["floor_number"]): row for row in model["composition"]["floors"]}
+        assert set(source_maps) == set(floor_models) == {"1", "2"}
+        assert verify_pdf_overall_dimensions(pdf.content, source_maps, list(source_maps), floor_models) == []
+
+        import pymupdf
+
+        with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+            overall, = [row for row in source_maps["1"]["entries"]
+                        if row["dim_id"] == "floor-1-overall-width"]
+            labels = document[0].search_for(f"{overall['expected_mm']:.0f} mm")
+            assert len(labels) == 1
+            document[0].add_redact_annot(labels[0])
+            document[0].apply_redactions()
+            corrupted_pdf = document.tobytes()
+        errors = verify_pdf_overall_dimensions(corrupted_pdf, source_maps, list(source_maps), floor_models)
+        assert "Floor 1: PDF overall dimension width label/stroke/scale does not match source" in errors
 
         # Get dim_label_map
         dim_label_path = ds_map_path.replace("dim_source_map", "dim_label_map")
-        pdf_labels: dict[str, float] = {}
-        if dim_label_path in zf.namelist():
-            dlm = json.loads(zf.read(dim_label_path))
-            for entry in dlm.get("entries", []):
-                try:
-                    pdf_labels[entry["dim_id"]] = float(entry["label_text"])
-                except (ValueError, KeyError):
-                    pass
+        dlm = json.loads(zf.read(dim_label_path))
+        pdf_labels = {entry["dim_id"]: float(entry["label_text"]) for entry in dlm["entries"]}
+        assert set(pdf_labels) == set(dxf_measurements)
 
         # Run 4-way drift (no xlsx quantities in this context)
         drift_result = verify_four_way_drift(
@@ -479,11 +465,7 @@ class TestC3FourWayDrift:
             tolerance_mm=1.0,
         )
 
-        # DXF should match source map (we built them in sync)
-        dxf_drifts = [d for d in drift_result["drifts"] if "dxf" in d.get("pair", "")]
-        assert not dxf_drifts, (
-            f"DXF drifts detected: {dxf_drifts[:3]}"
-        )
+        assert drift_result["drifts"] == []
 
     def test_four_way_drift_with_xlsx_trace_data(self) -> None:
         """4-way drift with XLSX Trace data detects source↔XLSX drift.
@@ -523,55 +505,23 @@ class TestC3FourWayDrift:
 
         assert mismatched_dim_id is not None, "No dim_id with value_m>0 found"
 
-        # Get DXF measurements
-        import ezdxf
-        import os
-        import tempfile
-
-        dxf_path = ds_map_path.replace(
-            "proofs/dim_source_map_", "dxf/floor-"
-        ).replace(".json", ".dxf")
-        dxf_measurements: dict[str, float] = {}
-        if dxf_path in zf.namelist():
-            raw = zf.read(dxf_path)
-            with tempfile.NamedTemporaryFile(suffix=".dxf", delete=False) as tmp:
-                tmp.write(raw)
-                tmp_path = tmp.name
-            try:
-                doc = ezdxf.readfile(tmp_path)
-            finally:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-            for entity in doc.modelspace().query("DIMENSION"):
-                xdata = entity.get_xdata("SCAFFOLD")
-                if xdata:
-                    for tag in xdata:
-                        value = getattr(tag, "value", None)
-                        if isinstance(value, str) and value.startswith("dim_id="):
-                            dim_id = value.split("=", 1)[1]
-                            try:
-                                dxf_measurements[dim_id] = float(
-                                    entity.get_measurement()
-                                )
-                            except Exception:
-                                pass
+        dxf_measurements = _read_floor_measurements(zf, ds_map)
 
         # Get dim_label_map for PDF labels
         dim_label_path = ds_map_path.replace(
             "dim_source_map", "dim_label_map"
         )
-        pdf_labels: dict[str, float] = {}
-        if dim_label_path in zf.namelist():
-            dlm = json.loads(zf.read(dim_label_path))
-            for entry in dlm.get("entries", []):
-                try:
-                    pdf_labels[entry["dim_id"]] = float(entry["label_text"])
-                except (ValueError, KeyError):
-                    pass
+        dlm = json.loads(zf.read(dim_label_path))
+        pdf_labels = {entry["dim_id"]: float(entry["label_text"]) for entry in dlm["entries"]}
+        assert set(pdf_labels) == set(dxf_measurements)
 
         # Run 4-way drift WITH xlsx_quantities
+        baseline = verify_four_way_drift(
+            ds_map, dxf_measurements, pdf_labels,
+            xlsx_quantities={entry["dim_id"]: float(entry["value_m"]) for entry in entries},
+            tolerance=0.005, tolerance_mm=1.0,
+        )
+        assert baseline["drifts"] == []
         drift_result = verify_four_way_drift(
             ds_map,
             dxf_measurements,
@@ -586,13 +536,13 @@ class TestC3FourWayDrift:
             d for d in drift_result["drifts"]
             if "xlsx" in d.get("pair", "")
         ]
-        assert len(xlsx_drifts) >= 1, (
-            f"Expected at least 1 XLSX drift, got {len(xlsx_drifts)}. "
+        assert len(xlsx_drifts) == 1 and drift_result["drifts"] == xlsx_drifts, (
+            f"Expected exactly the one changed XLSX dimension, got {len(xlsx_drifts)}. "
             f"All drifts: {drift_result['drifts']}"
         )
         # Confirm the drift mentions the mismatched dim_id
         drift_dim_ids = {d["dim_id"] for d in xlsx_drifts}
-        assert mismatched_dim_id in drift_dim_ids, (
+        assert drift_dim_ids == {mismatched_dim_id}, (
             f"Expected mismatched dim_id '{mismatched_dim_id}' in XLSX drifts, "
             f"got dim_ids: {drift_dim_ids}"
         )

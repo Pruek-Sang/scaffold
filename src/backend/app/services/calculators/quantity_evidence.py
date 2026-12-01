@@ -8,6 +8,8 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import Any
 
+from app.services.calculators.floor_plate_source import FloorSlabBasis, floor_slab_basis
+
 from app.services.calculators.evidence_contract import (
     QUANTITY_EVIDENCE_SCHEMA_V1,
     QUANTITY_EVIDENCE_SCHEMA_V2,
@@ -109,22 +111,35 @@ def resolve_quantity_evidence(
         sum(row["area_m2"] * row["slab_thickness_m"] for row in slab_rows),
         3,
     )
+    geometry = _mapping(runtime_snapshot.get("architecture_geometry"))
+    plate_basis = floor_slab_basis(geometry) if "floors" in geometry else None
+    slab_formula = "scaffold.boq.concrete-volume/1"
+    slab_inputs = {
+        "room_slabs": slab_rows,
+        "room_inventory_scope": inventory_scope,
+        "floor_count": floor_count,
+    }
+    slab_refs = [
+        {"source_field": "architecture.rooms[*].area_m2"},
+        {"source_field": "architecture_geometry.floors[*].slab_thickness_m"},
+    ]
+    slab_status = _slab_source_status(runtime_snapshot)
+    if plate_basis is not None:
+        slab_quantity = round(sum(row["net_area_m2"] * row["slab_thickness_m"] for row in plate_basis), 3)
+        slab_formula = "scaffold.boq.concrete-volume/2"
+        slab_inputs = {"architecture_geometry": deepcopy(geometry),
+            "trace_allocation_rule": "floor-volume-proportional-room-source-area/1"}
+        slab_refs = [{"source_field": "architecture_geometry.floors[*].floor_plate_source|slab_thickness_m"}]
+        slab_status = "derived_preliminary"
     slab_evidence_id = "boq.concrete.floor_slab"
     entries.append(
         _entry(
             evidence_id=slab_evidence_id,
-            formula_id="scaffold.boq.concrete-volume/1",
-            inputs={
-                "room_slabs": slab_rows,
-                "room_inventory_scope": inventory_scope,
-                "floor_count": floor_count,
-            },
+            formula_id=slab_formula,
+            inputs=slab_inputs,
             outputs={"quantity": slab_quantity, "unit": "m3"},
-            source_refs=[
-                {"source_field": "architecture.rooms[*].area_m2"},
-                {"source_field": "architecture_geometry.floors[*].slab_thickness_m"},
-            ],
-            status=_slab_source_status(runtime_snapshot),
+            source_refs=slab_refs,
+            status=slab_status,
         )
     )
     slab_trace: dict[str, float] = {}
@@ -135,6 +150,9 @@ def resolve_quantity_evidence(
             slab_trace.get(room_id, 0.0) + room_volume,
             3,
         )
+    if plate_basis is not None:
+        # Room traces are attribution only;physical volume remains floor-owned.
+        slab_trace = _plate_room_allocation(plate_basis, geometry, slab_quantity)
     items.append(
         {
             "item_id": "BOQ-CONC-FLOOR-SLAB",
@@ -147,7 +165,7 @@ def resolve_quantity_evidence(
             "quantity": slab_quantity,
             "unit": "m3",
             "quantity_evidence_id": slab_evidence_id,
-            "quantity_source_status": _slab_source_status(runtime_snapshot),
+            "quantity_source_status": slab_status,
             "quantity_trace": slab_trace,
         }
     )
@@ -450,6 +468,17 @@ def _oracle_quantity(
     evidence_id: str,
     errors: list[str],
 ) -> float:
+    if formula_id == "scaffold.boq.concrete-volume/2":
+        try:
+            basis = floor_slab_basis(_mapping(inputs.get("architecture_geometry")))
+            if basis is None:
+                raise ValueError("validated floor profiles are missing")
+        except ValueError as error:
+            errors.append(f"{evidence_id} {error}")
+            return 0.0
+        if inputs.get("trace_allocation_rule") != "floor-volume-proportional-room-source-area/1":
+            errors.append(f"{evidence_id} room attribution rule is invalid")
+        return round(sum(row["net_area_m2"] * row["slab_thickness_m"] for row in basis), 3)
     if formula_id == "scaffold.boq.quantity-from-area/1":
         area = _oracle_float(inputs.get("measured_area_m2"), evidence_id, errors)
         waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
@@ -528,6 +557,25 @@ def _slab_rows(
                 }
             )
     return rows
+
+
+def _plate_room_allocation(
+    basis: list[FloorSlabBasis], geometry: dict[str, Any], total: float,
+) -> dict[str, float]:
+    """Allocate floor volume to real source rooms,not fictitious room slabs."""
+    allocation: dict[str, float] = {}
+    for floor in basis:
+        rooms = sorted((row for row in geometry["rooms"] if row["floor_id"] == floor["floor_id"]),
+                       key=lambda row: row["id"])
+        area_sum = sum(float(room["area_sqm"]) for room in rooms)
+        if not rooms or area_sum <= 0:
+            raise QuantityEvidenceError("Floor slab attribution requires actual source rooms.")
+        volume = floor["net_area_m2"] * floor["slab_thickness_m"]
+        for room in rooms:
+            allocation[str(room["id"])] = round(volume * float(room["area_sqm"]) / area_sum, 4)
+    last = next(reversed(allocation))
+    allocation[last] = round(allocation[last] + total - sum(allocation.values()), 4)
+    return allocation
 
 
 def _slab_source_status(runtime_snapshot: dict[str, Any]) -> str:

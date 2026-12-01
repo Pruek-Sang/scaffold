@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
 
 from src.ai.contracts.brief_state_contract import (
     apply_engineer_confirmation_decision,
@@ -65,6 +66,18 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     text = content.strip()
     program = _parse_program_wide(text)
     site = _parse_site_wide(text)
+    # Capture the access requirement only when the brief actually mentions
+    # vehicle access. An unrelated direction elsewhere must not set its side.
+    access_terms = r"(?:ทางรถเข้า|ทางเข้ารถ|รถเข้า(?:ออก)?(?:ข้างบ้าน|ด้านข้าง|ฝั่ง|ด้าน|ทาง))"
+    excluded = re.search(r"(?:ไม่เอา|ไม่ต้องการ|ห้าม|ไม่ให้)\s*(?:ทาง)?รถเข้า", text)
+    if re.search(access_terms, text) and not excluded:
+        site["vehicle_access_requested"] = True
+        choices = set(re.findall(
+            rf"{access_terms}\s*(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)", text,
+        ))
+        both_sides = re.search(r"(ซ้าย|ขวา)\s*(?:หรือ|และ|/)\s*(?:ฝั่ง|ด้าน)?(?:ขวา|ซ้าย)", text)
+        if len(choices) == 1 and not both_sides:
+            site["vehicle_access_side"] = {"ซ้าย": "left", "ขวา": "right"}[choices.pop()]
     engineering = _parse_engineering(text)
     defaults = _baseline_defaults()
     mapping: dict[str, Any] = {
@@ -439,7 +452,7 @@ def _derive_site_aliases(site: dict[str, Any]) -> dict[str, Any]:
 
     if width_m is None or depth_m is None:
         if land_sqw is not None:
-            area_m2 = land_sqw * 4.0
+            area_m2 = land_sqw * SQM_PER_SQWAH
             width_m = width_m or round((area_m2 * 2.0 / 3.0) ** 0.5, 2)
             depth_m = depth_m or round(area_m2 / width_m, 2)
             aliases["lot_dimension_status"] = "assumed_from_area"
@@ -566,9 +579,17 @@ def _calculate_setbacks(text: str, mapping: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _site_area_conflict(mapping: dict[str, Any]) -> dict[str, float] | None:
+    site = mapping.get("site", {})
+    return rectangular_area_conflict(_as_float(site.get("plot_width_m")),
+        _as_float(site.get("plot_depth_m")), _as_float(site.get("land_area_sqw")))
+
+
 def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     unresolved: list[str] = []
     site = mapping.get("site", {})
+    if site.get("vehicle_access_requested") and site.get("vehicle_access_side") not in ("left", "right"):
+        unresolved.append("vehicle_access_side")
     program = mapping.get("program", {})
     if site.get("plot_width_m") is None:
         unresolved.append("plot_width")
@@ -576,6 +597,8 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
         unresolved.append("plot_depth")
     if site.get("land_area_sqw") is None:
         unresolved.append("land_area_sqw")
+    if _site_area_conflict(mapping) is not None:
+        unresolved.append("site_area_consistency")
     if site.get("front_orientation") is None:
         unresolved.append("road_orientation")
     # north_direction is resolvable (Bug #2): ask only while orientation is known
@@ -611,11 +634,16 @@ def _confidence(mapping: dict[str, Any], unresolved: list[str]) -> dict[str, flo
     }
 
 
+VEHICLE_ACCESS_QUESTION = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ"
+
+
 def _follow_up_questions(unresolved: list[str]) -> list[str]:
     templates = {
+        "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
+        "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
         "engineer_default_confirmation": "ค่า assumption งานโครงสร้าง สุขาภิบาล และแอร์ให้ engineer ยืนยันก่อน lock แบบใช่ไหมคะ",
@@ -718,6 +746,10 @@ def _compute_source_status(
     for unresolved_field in unresolved:
         if unresolved_field in unresolved_to_path:
             source_status[unresolved_to_path[unresolved_field]] = "needs_data"
+
+    if "site_area_consistency" in unresolved:
+        for key in ("land_area_sqw", "plot_width_m", "plot_depth_m"):
+            source_status[f"site.{key}"] = "needs_data"
 
     return source_status
 

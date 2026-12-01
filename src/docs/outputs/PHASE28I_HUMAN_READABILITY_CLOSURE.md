@@ -1,10 +1,31 @@
 # Phase 28I Human-Readable CAD: Reconciled Closure Plan
 
 Date: 2026-09-09
-Status: PROPOSED EXECUTION DETAIL; NOT PHASE ACCEPTANCE
+Status: IMPLEMENTATION CHECKPOINT; NOT PHASE ACCEPTANCE
 Worktree: `D:\Linux_Work\SCAFFOLD_canvas_detail`
 Branch: `codex/phase28-engineer-ready-cad`
 Inspected HEAD: `dbbcf8b568f4b11d17e0f213024b79c7e0dfcb5e`
+
+## Implementation Checkpoint - 2026-09-22
+
+This checkpoint is source- and local-native-backed. It is not a deployment,
+live-UI, or human-GUI acceptance claim.
+
+| Work item | Current evidence | Status |
+|---|---|---|
+| Four-sided sanitary callouts | Full English fixture name plus model-owned reference, endpoint/leader and two-line block placement are generated in paper space. The independent rendered gate rejects overlapping callouts. | Local native proven |
+| Scale and oversize fallback | Contract and renderer now share a 215 mm A3 drawing zone. An oversized overview falls back to 1:75/1:100 while source-backed zone sheets retain 1:50; model-space WCS remains 1:1 mm. | Local integration proven |
+| Native DXF validation | Canonical and A/B/C packages opened in AutoCAD Core Console, passed AUDIT, saved DWG, reopened and passed AUDIT. The run produced 69 passing assertions. | Local native proven |
+| Rendered drafting gate | 100 plotted layouts from the native PDFs passed. Minimum overall sheet score was 97.56; minimum readability category was 87.82; paper-callout collisions were zero. These are drafting-gate scores, not construction readiness scores. | Local native proven |
+| Canvas presentation/run authority | Canvas includes `run_id` in its query key/request and uses the selected run snapshot. The white viewport styling and component tests are in place. | Local component proven |
+| GitHub/GCS evidence transport | GitHub Actions remains primary. A private GCS bucket, lifecycle, WIF provider and repository variables now exist. Local authenticated upload/download verified hash and generation; per-job size, monthly upload/download and cost-envelope guards are tested. | Local transport proven; GitHub OIDC/CD route unproven |
+| Source openings | `ARCH_DOOR_SOURCE_GAP` and other missing source facts remain visible. The renderer does not invent a door, window, swing or dimension merely to make a plan look complete. | Deliberate source gap |
+
+Still required before Phase 28I acceptance: deployed exact-SHA UI Generate ->
+Files -> Preview -> Download evidence, shared export/hash proof across PDF/XLSX/
+DXF/Canvas, live account-isolation and cleanup proof, configured GCS fallback
+exercise only if GitHub storage actually fails, and recorded human AutoCAD GUI
+review. Structural remains `NEEDS_ENGINEER_INPUT` under the Phase 28I contract.
 
 ## 1. Scope And Instruction Boundary
 
@@ -63,7 +84,7 @@ files were read directly. Neither graph coverage nor old chat is runtime proof.
 
 - Model Space retains real millimeters at 1:1. Do not apply SCALE to the house,
   pipes, openings or fixtures to make the page look larger.
-- A3 landscape is the default output, with a 400 x 210 mm drawing/annotation
+- A3 landscape is the default output, with a 400 x 215 mm drawing/annotation
   zone, bounded 60 mm information band and printer-aware margins. These are
   presentation-profile constants, not values inferred from the Brief.
 - Prefer actual viewport 1:50 for sanitary plans. A 1:100 view becomes exactly

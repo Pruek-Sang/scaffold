@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
@@ -30,6 +31,7 @@ from app.services.generators.geometry_loader import (
     load_geometry,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.receptacle_plan_pdf")
 
@@ -104,10 +106,33 @@ class ReceptaclePlanGenerator(BaseGenerator):
         }, geo=geo)
 
         has_data = len(input_data.rooms) > 0
-        if not has_data:
+        comp_floors = (
+            list(input_data.dxf_composition.floors)
+            if input_data.dxf_composition is not None
+            and getattr(input_data.dxf_composition, "floors", None)
+            else []
+        )
+        if not has_data and not comp_floors:
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status,
             )
+        elif comp_floors:
+            sheet_count = len(comp_floors)
+            for idx, comp_floor in enumerate(comp_floors, start=1):
+                if idx > 1:
+                    c.showPage()
+                self._draw_receptacle_sheet(
+                    c=c,
+                    page_size=page_size,
+                    input_data=input_data,
+                    audit_tag=audit_tag,
+                    is_prelim=is_prelim,
+                    source_status=source_status,
+                    geo=geo,
+                    comp_floor=comp_floor,
+                    sheet_index=idx,
+                    sheet_count=sheet_count,
+                )
         else:
             self._draw_receptacle_sheet(
                 c=c,
@@ -121,7 +146,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -189,7 +214,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             text = "PRELIMINARY"
         c.translate(page_w / 2.0, page_h / 2.0)
         c.rotate(35)
-        c.drawCentredString(0.0, 0.0, text)
+        c.drawCentredString(0.0, 18.0 * mm, text)
         c.restoreState()
 
     def _draw_sheet_background(
@@ -217,6 +242,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
         is_prelim: bool,
         source_status: str,
         geo: GeometryData,
+        comp_floor: Any | None = None,
+        sheet_index: int = 1,
+        sheet_count: int = 1,
     ) -> None:
         page_w, page_h = page_size
         self._draw_sheet_background(c, page_size)
@@ -231,12 +259,59 @@ class ReceptaclePlanGenerator(BaseGenerator):
         draw_w = draw_right - draw_left
         draw_h = draw_top - draw_bottom
 
-        # Determine plan extents from walls
+        # Collect wall segments and rooms for this floor
+        wall_segments_m: list[tuple[float, float, float, float, str]] = []
+        rooms_list: list[dict[str, Any]] = []
+        room_polys_m: dict[str, list[tuple[float, float]]] = {}
+        view_name = "RECEPTACLE PLAN"
+
+        if comp_floor is not None:
+            floor_num = getattr(comp_floor, "floor_number", sheet_index)
+            view_name = f"RECEPTACLE PLAN - LEVEL {floor_num}"
+            for ws in getattr(comp_floor, "wall_segments", None) or []:
+                sx = safe_float(ws.get("start_x_mm", 0.0), 0.0) / 1000.0
+                sy = safe_float(ws.get("start_y_mm", 0.0), 0.0) / 1000.0
+                ex = safe_float(ws.get("end_x_mm", 0.0), 0.0) / 1000.0
+                ey = safe_float(ws.get("end_y_mm", 0.0), 0.0) / 1000.0
+                wall_segments_m.append((sx, sy, ex, ey, str(ws.get("room_id") or "")))
+            for rm in getattr(comp_floor, "rooms", None) or []:
+                rooms_list.append(rm)
+                rid = str(rm.get("id") or rm.get("name") or "")
+                verts = rm.get("boundary_vertices") or rm.get("vertices") or []
+                poly: list[tuple[float, float]] = []
+                for pt in verts:
+                    if isinstance(pt, dict) and "x_mm" in pt and "y_mm" in pt:
+                        poly.append((float(pt["x_mm"]) / 1000.0, float(pt["y_mm"]) / 1000.0))
+                    elif isinstance(pt, dict) and "x_m" in pt and "y_m" in pt:
+                        poly.append((float(pt["x_m"]), float(pt["y_m"])))
+                    elif isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                        vx, vy = float(pt[0]), float(pt[1])
+                        if abs(vx) > 200.0 or abs(vy) > 200.0:
+                            vx, vy = vx / 1000.0, vy / 1000.0
+                        poly.append((vx, vy))
+                if poly:
+                    room_polys_m[rid] = poly
+                    if not wall_segments_m:
+                        for i in range(len(poly)):
+                            p1 = poly[i]
+                            p2 = poly[(i + 1) % len(poly)]
+                            wall_segments_m.append((p1[0], p1[1], p2[0], p2[1], rid))
+        else:
+            for w in geo.walls:
+                wall_segments_m.append(
+                    (w.start_x_m, w.start_y_m, w.end_x_m, w.end_y_m, str(getattr(w, "room_id", "")))
+                )
+            rooms_list = list(input_data.rooms)
+
         all_x: list[float] = []
         all_y: list[float] = []
-        for w in geo.walls:
-            all_x.extend([w.start_x_m, w.end_x_m])
-            all_y.extend([w.start_y_m, w.end_y_m])
+        for sx, sy, ex, ey, _ in wall_segments_m:
+            all_x.extend([sx, ex])
+            all_y.extend([sy, ey])
+        for poly in room_polys_m.values():
+            for px, py in poly:
+                all_x.append(px)
+                all_y.append(py)
         if not all_x:
             self._draw_empty_sheet(c, page_size, input_data, audit_tag, is_prelim, source_status)
             return
@@ -248,47 +323,66 @@ class ReceptaclePlanGenerator(BaseGenerator):
         extent_x = max(max_x - min_x, 5.0)
         extent_y = max(max_y - min_y, 5.0)
 
-        origin_x = draw_left + 20.0 * mm
-        origin_y = draw_bottom + 20.0 * mm
         plan_scale = min(
             (draw_w - 40.0 * mm) / extent_x,
             (draw_h - 40.0 * mm) / extent_y,
         )
+        plan_w_pt = extent_x * plan_scale
+        plan_h_pt = extent_y * plan_scale
+        origin_x = draw_left + max(20.0 * mm, (draw_w - plan_w_pt) / 2.0)
+        origin_y = draw_bottom + max(20.0 * mm, (draw_h - plan_h_pt) / 2.0)
 
         def _to_pdf(x_m: float, y_m: float) -> tuple[float, float]:
             px = origin_x + (x_m - min_x) * plan_scale
             py = origin_y + (y_m - min_y) * plan_scale
             return px, py
 
-        # Draw walls
-        for w in geo.walls:
-            px1, py1 = _to_pdf(w.start_x_m, w.start_y_m)
-            px2, py2 = _to_pdf(w.end_x_m, w.end_y_m)
+        # Draw room fills and walls
+        for poly in room_polys_m.values():
+            if len(poly) >= 3:
+                path = c.beginPath()
+                p0 = _to_pdf(*poly[0])
+                path.moveTo(*p0)
+                for pt in poly[1:]:
+                    path.lineTo(*_to_pdf(*pt))
+                path.close()
+                c.setFillColorRGB(0.97, 0.98, 0.99)
+                c.setStrokeColorRGB(0.45, 0.48, 0.52)
+                c.setLineWidth(0.35)
+                c.drawPath(path, fill=1, stroke=1)
+
+        for sx, sy, ex, ey, _ in wall_segments_m:
+            px1, py1 = _to_pdf(sx, sy)
+            px2, py2 = _to_pdf(ex, ey)
             c.setStrokeColorRGB(0.2, 0.2, 0.2)
-            c.setLineWidth(0.4)
+            c.setLineWidth(0.55)
             c.line(px1, py1, px2, py2)
 
-        # Group walls by room to compute outlets
-        # Partition rooms by boundaries: we use rooms from input_data
-        # Build a simple outlet plan per room
         outlet_counter = 0
 
-        # Get the electrical panel location from calc_results or spec
-        panel_x = 0.0
-        panel_y = 0.0
+        # Resolve electrical panel location and clamp inside plan bounds if default (0, 0) is outside
+        panel_x: float | None = None
+        panel_y: float | None = None
         elec_data = input_data.calc_results.get("electrical", {})
         if isinstance(elec_data, dict):
             panel = elec_data.get("panel_location", {})
-            if isinstance(panel, dict):
+            if isinstance(panel, dict) and "x_m" in panel and "y_m" in panel:
                 panel_x = safe_float(panel.get("x_m", 0.0), 0.0)
                 panel_y = safe_float(panel.get("y_m", 0.0), 0.0)
         elif input_data.spec_json:
             elec_spec = input_data.spec_json.get("electrical", {})
             if isinstance(elec_spec, dict):
                 panel = elec_spec.get("panel_location", {})
-                if isinstance(panel, dict):
+                if isinstance(panel, dict) and "x_m" in panel and "y_m" in panel:
                     panel_x = safe_float(panel.get("x_m", 0.0), 0.0)
                     panel_y = safe_float(panel.get("y_m", 0.0), 0.0)
+        if (
+            panel_x is None
+            or panel_y is None
+            or not (min_x - 0.5 <= panel_x <= max_x + 0.5 and min_y - 0.5 <= panel_y <= max_y + 0.5)
+        ):
+            panel_x = min_x + 0.35
+            panel_y = min_y + 0.35
 
         # Draw panel location
         ppx, ppy = _to_pdf(panel_x, panel_y)
@@ -301,88 +395,114 @@ class ReceptaclePlanGenerator(BaseGenerator):
         c.drawCentredString(ppx, ppy - 1.5 * mm, "Panel")
 
         # Process each room
-        for rm in input_data.rooms:
+        fallback_room_count = max(len(rooms_list), 1)
+        for rm_idx, rm in enumerate(rooms_list):
             room_type = str(rm.get("type", rm.get("room_type", "living"))).lower()
-            room_name = rm.get("name", "Room")
+            room_name = str(rm.get("name", "Room"))
             room_area = safe_float(rm.get("area_m2", 24.0), 24.0)
             is_wet_room = room_type in ("bathroom", "toilet", "restroom", "kitchen")
+            rid = str(rm.get("id") or rm.get("name") or "")
 
-            # Find walls that belong to this room (approximate: walls near room center)
-            # Use wall segments that have matching room_id
-            room_walls = [w for w in geo.walls if getattr(w, "room_id", "") == rm.get("id", "")]
+            room_polygon = room_polys_m.get(rid)
+            room_walls = [(sx, sy, ex, ey) for sx, sy, ex, ey, owner in wall_segments_m if rid and owner == rid]
 
-            outlet_count = _compute_outlets_for_room(
-                room_walls or geo.walls, room_type, room_area,
-            )
+            # Determine room centroid for label and edge segments for outlets FIRST
+            # so outlet counts use only this room's perimeter (never whole-house walls).
+            room_edges: list[tuple[float, float, float, float]] = []
+            if room_polygon and len(room_polygon) >= 3:
+                cx = sum(pt[0] for pt in room_polygon) / len(room_polygon)
+                cy = sum(pt[1] for pt in room_polygon) / len(room_polygon)
+                for i in range(len(room_polygon)):
+                    p1 = room_polygon[i]
+                    p2 = room_polygon[(i + 1) % len(room_polygon)]
+                    room_edges.append((p1[0], p1[1], p2[0], p2[1]))
+            elif room_walls:
+                xs = [x for sx, _, ex, _ in room_walls for x in (sx, ex)]
+                ys = [y for _, sy, _, ey in room_walls for y in (sy, ey)]
+                cx = (min(xs) + max(xs)) / 2.0
+                cy = (min(ys) + max(ys)) / 2.0
+                room_edges = room_walls
+            else:
+                cx = (min_x + max_x) / 2.0
+                frac = (rm_idx + 1) / (fallback_room_count + 1)
+                cy = min_y + frac * (max_y - min_y)
 
-            # Place outlets along walls
-            if room_walls:
-                for w_idx, w in enumerate(room_walls):
-                    num_outlets_on_wall = max(1, outlet_count // max(len(room_walls), 1))
-                    for j in range(num_outlets_on_wall):
-                        if outlet_counter >= 50:
-                            break
-                        outlet_counter += 1
-                        t = (j + 1) / (num_outlets_on_wall + 1)
-                        ox_m = w.start_x_m + t * (w.end_x_m - w.start_x_m)
-                        oy_m = w.start_y_m + t * (w.end_y_m - w.start_y_m)
-                        # Offset slightly from wall
-                        ox_m += 0.2
-                        opx, opy = _to_pdf(ox_m, oy_m)
+            # Place outlets along room walls/edges
+            placed_in_room = 0
+            if room_edges:
+                edge_walls = [
+                    WallSegment(start_x_m=sx, start_y_m=sy, end_x_m=ex, end_y_m=ey)
+                    for sx, sy, ex, ey in room_edges
+                ]
+                outlet_count = _compute_outlets_for_room(edge_walls, room_type, room_area)
+                for sx, sy, ex, ey in room_edges:
+                    if placed_in_room >= outlet_count or outlet_counter >= 50:
+                        break
+                    edge_len = math.hypot(ex - sx, ey - sy)
+                    if edge_len < 0.6:
+                        continue
+                    placed_in_room += 1
+                    outlet_counter += 1
+                    mx = (sx + ex) / 2.0
+                    my = (sy + ey) / 2.0
+                    # Step slightly inward toward room centroid
+                    dx, dy = cx - mx, cy - my
+                    dist = math.hypot(dx, dy) or 1.0
+                    ox_m = mx + 0.18 * (dx / dist)
+                    oy_m = my + 0.18 * (dy / dist)
+                    opx, opy = _to_pdf(ox_m, oy_m)
 
-                        # Draw outlet circle with R label
-                        c.setFillColorRGB(1.0, 0.9, 0.4)
-                        c.setStrokeColorRGB(0.3, 0.3, 0.1)
-                        c.setLineWidth(0.4)
-                        c.circle(opx, opy, 2.5 * mm, fill=1, stroke=1)
-                        c.setFont(_font(), 5)
-                        c.setFillColorRGB(0.1, 0.1, 0.1)
-                        c.drawCentredString(opx, opy - 1.5 * mm, f"R{outlet_counter}")
-                        if is_wet_room:
-                            c.setFont(_font(bold=True), 4)
-                            c.drawCentredString(opx, opy - 4.5 * mm, "GFCI")
+                    c.setFillColorRGB(1.0, 0.9, 0.4)
+                    c.setStrokeColorRGB(0.3, 0.3, 0.1)
+                    c.setLineWidth(0.4)
+                    c.circle(opx, opy, 2.2 * mm, fill=1, stroke=1)
+                    c.setFont(_font(), 5)
+                    c.setFillColorRGB(0.1, 0.1, 0.1)
+                    c.drawCentredString(opx, opy - 1.4 * mm, f"R{outlet_counter}")
+                    if is_wet_room:
+                        c.setFont(_font(bold=True), 4)
+                        c.drawCentredString(opx, opy - 4.0 * mm, "GFCI")
 
-                        # Draw homerun line from outlet to panel
-                        c.setStrokeColorRGB(0.6, 0.3, 0.1)
-                        c.setLineWidth(0.2)
-                        c.setDash(3, 2)  # dashed
-                        c.line(opx, opy, ppx, ppy)
-                        c.setDash()  # solid
+                    c.setStrokeColorRGB(0.65, 0.35, 0.15)
+                    c.setLineWidth(0.18)
+                    c.setDash(3, 2)
+                    c.line(opx, opy, ppx, ppy)
+                    c.setDash()
 
-            # Label room with name and outlet count
-            cx = (min_x + max_x) / 2.0
-            cy = (min_y + max_y) / 2.0
+            # Label room cleanly at its own centroid with actual room outlet count
+            outlet_noun = "outlet" if placed_in_room == 1 else "outlets"
+            outlet_note = f"{placed_in_room} {outlet_noun}" if placed_in_room else "Outlets pending"
             cpx, cpy = _to_pdf(cx, cy)
-            c.setFont(_font(bold=True), 8)
+            c.setFont(_font(bold=True), 7.5)
             c.setFillColorRGB(0.1, 0.1, 0.3)
-            c.drawCentredString(cpx, cpy + 6.0 * mm, room_name)
+            c.drawCentredString(cpx, cpy + 2.0 * mm, room_name)
             c.setFont(_font(), 6)
-            c.setFillColorRGB(0.4, 0.4, 0.4)
-            c.drawCentredString(cpx, cpy - 2.0 * mm, f"{outlet_count} outlets")
+            c.setFillColorRGB(0.35, 0.35, 0.35)
+            c.drawCentredString(cpx, cpy - 2.5 * mm, outlet_note)
 
         # Legend
         legend_x = draw_left + 5.0 * mm
-        legend_y = draw_bottom + 5.0 * mm
+        legend_y = draw_bottom - 8.0 * mm
         c.setFont(_font(bold=True), 7)
         c.setFillColorRGB(0.1, 0.1, 0.1)
         c.drawString(legend_x, legend_y, "R = Receptacle (Outlet)   --- = Circuit Homerun")
-        c.drawString(legend_x, legend_y - 3.0 * mm, "Panel = Electrical Distribution Panel")
-        c.drawString(legend_x, legend_y - 6.0 * mm, "GFCI = Wet-area protected receptacle")
+        c.drawString(legend_x, legend_y - 3.5 * mm, "Panel = Electrical Distribution Panel")
+        c.drawString(legend_x, legend_y - 7.0 * mm, "GFCI = Wet-area protected receptacle")
         c.drawString(
             legend_x,
-            legend_y - 9.0 * mm,
+            legend_y - 10.5 * mm,
             "Units: room dimensions in m; receptacle mounting heights and conduit sizes in mm",
         )
         c.drawString(
             legend_x,
-            legend_y - 12.0 * mm,
+            legend_y - 14.0 * mm,
             "Typical mounting: dry area 300 mm AFFL; wet-area GFCI 1200 mm AFFL; conduit 20 mm PVC",
         )
 
         # Title block
         self._draw_title_block(
             c, page_size, input_data, audit_tag,
-            "RECEPTACLE PLAN", 1, 1,
+            view_name, sheet_index, sheet_count,
             source_status=source_status,
         )
 
@@ -423,23 +543,24 @@ class ReceptaclePlanGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
-            c.line(tb_x, y, tb_x + tb_w, y)
-
         fields = [
-            ("RECEPTACLE PLAN (E4)", _font(bold=True), 11),
+            ("RECEPTACLE PLAN (E4)", _font(bold=True), 10),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (view_name, _font(), 7),
             (f"SHEET E-04 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
-            (f"STATUS: {source_status.upper()}", _font(), 5),
+            (f"STATUS: {source_status.upper()}", _font(), 6),
             (audit_tag, _font(), 5),
         ]
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        row_h = tb_h / len(fields)
+        for row_idx in range(1, len(fields)):
+            y = tb_y + row_idx * row_h
+            c.line(tb_x, y, tb_x + tb_w, y)
+
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (idx + 0.68) * row_h, str(text))

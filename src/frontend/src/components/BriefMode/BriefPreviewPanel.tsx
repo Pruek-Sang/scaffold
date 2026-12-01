@@ -3,6 +3,8 @@ import type { FC } from "react";
 
 import type { ExtractedProperty } from "./types";
 import type { BriefStats } from "./briefMappingAdapter";
+import { BriefColumnPicker } from "./BriefColumnPicker";
+import type { ColumnGridId } from "./BriefColumnPicker";
 import { LiveStatsPanel } from "./LiveStatsPanel";
 import { MiniFloorPlan } from "./MiniFloorPlan";
 import { PropertyPanel } from "./PropertyPanel";
@@ -18,6 +20,10 @@ interface BriefPreviewPanelProps {
   onConfirmAll: () => void;
   onFocusInput: () => void;
   onPropertyEdit?: (property: ExtractedProperty, newValue: string) => void;
+  onColumnSelectionApply?: (
+    briefInstruction: string,
+    selectedIds: ColumnGridId[],
+  ) => void;
   onRunDesignModel: () => void;
   onEngineerReview?: () => void;
   isEditing?: boolean;
@@ -37,6 +43,7 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   onConfirmAll,
   onFocusInput,
   onPropertyEdit,
+  onColumnSelectionApply,
   onRunDesignModel,
   onEngineerReview,
   isEditing = false,
@@ -55,6 +62,11 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
         unresolvedCount={latestUnresolvedLabels.length}
       />
       <MiniFloorPlan stats={stats} isPending={isPending} />
+      <BriefColumnPicker
+        floorCount={stats.floorCount}
+        isPending={isPending}
+        onApplySelection={onColumnSelectionApply}
+      />
       <PropertyPanel
         properties={properties}
         unresolvedFields={latestUnresolvedLabels}

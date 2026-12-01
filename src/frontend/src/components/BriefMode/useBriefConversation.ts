@@ -25,6 +25,7 @@ import {
   humanKey,
 } from "./briefMappingAdapter";
 import type { BriefStats } from "./briefMappingAdapter";
+import { readSiteAccessPlan } from "./BriefSiteAccessPlan";
 
 let messageCounter = 0;
 
@@ -160,6 +161,7 @@ export interface UseBriefConversationReturn {
   handleInputChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
   handleKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   handleFollowUpClick: (question: string) => void;
+  handleAnswerChoice: (answer: string) => void;
   sendCorrection: (
     correction: {
       field: string;
@@ -232,6 +234,8 @@ export function useBriefConversation(
         content: data.response_text || buildFallbackResponse(parsed.properties),
         corrections: parsed.corrections,
         followUpQuestions: parsed.followUpQuestions,
+        followUpChoices: data.follow_up_choices,
+        siteAccessPlan: readSiteAccessPlan(data),
         properties: parsed.properties,
         specGenerated: data.spec_generated === true,
         specId: data.spec_id ?? undefined,
@@ -426,24 +430,32 @@ export function useBriefConversation(
     }
   }, [projectId, navigate]);
 
-  const handleSubmit = useCallback(() => {
-    const trimmed = inputValue.trim();
-    if (!trimmed || !projectId || turnMutation.isPending) {
-      return;
-    }
+  const sendAnswer = useCallback(
+    (answer: string) => {
+      const trimmed = answer.trim();
+      if (!trimmed || !projectId || turnMutation.isPending) {
+        return;
+      }
 
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: nextMessageId(),
-        role: "user",
-        content: trimmed,
-        timestamp: new Date(),
-      },
-    ]);
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: nextMessageId(),
+          role: "user",
+          content: trimmed,
+          timestamp: new Date(),
+        },
+      ]);
+      turnMutation.mutate(trimmed);
+    },
+    [projectId, turnMutation],
+  );
+
+  const handleSubmit = useCallback(() => {
+    if (!projectId || !inputValue.trim() || turnMutation.isPending) return;
+    sendAnswer(inputValue);
     setInputValue("");
-    turnMutation.mutate(trimmed);
-  }, [projectId, inputValue, turnMutation]);
+  }, [projectId, inputValue, sendAnswer, turnMutation.isPending]);
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -632,6 +644,7 @@ export function useBriefConversation(
     handleInputChange,
     handleKeyDown,
     handleFollowUpClick,
+    handleAnswerChoice: sendAnswer,
     sendCorrection,
     handleConfirmAll,
     handlePropertyEdit,

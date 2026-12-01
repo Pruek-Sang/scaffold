@@ -13,7 +13,6 @@ import asyncio
 import hashlib
 import io
 import json
-import uuid
 import zipfile
 
 from app.services.generators.base import (
@@ -26,19 +25,20 @@ from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.floor_plan_pdf_generator import (
     FloorPlanPDFGenerator,
 )
+from tests.helpers.declared_trace_sources import declared_trace_id, real_trace_export
 
 
 def _make_2floor_input() -> GeneratorInput:
     return GeneratorInput(
-        project_id=uuid.uuid4(),
-        spec_id=uuid.uuid4(),
-        design_run_id=uuid.uuid4(),
+        project_id=declared_trace_id("batch-c", "project"),
+        spec_id=declared_trace_id("batch-c", "spec"),
+        design_run_id=declared_trace_id("batch-c", "run"),
         project_code="TEST-BATCH-C",
         project_name="Batch C Test House",
         spec_version=2,
-        export_id=uuid.uuid4(),
+        export_id=declared_trace_id("batch-c", "export"),
         dxf_composition=DXFCompositionInput(
-            building_id=uuid.uuid4(),
+            building_id=declared_trace_id("batch-c", "building"),
             profile="simple_house",
             floor_count=2,
             source_status="preliminary",
@@ -46,16 +46,16 @@ def _make_2floor_input() -> GeneratorInput:
             riser_zones=[],
             floors=[
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(), floor_number=1, level_z_mm=0.0, footprint=[],
+                    floor_id=declared_trace_id("batch-c", "floor:1"), floor_number=1, level_z_mm=0.0, footprint=[],
                     rooms=[
-                        {"name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
-                        {"name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
+                        {"id": str(declared_trace_id("batch-c", "room:1:living")), "name": "Living", "x": 0, "y": 0, "width_m": 4.0, "length_m": 5.0},
+                        {"id": str(declared_trace_id("batch-c", "room:1:kitchen")), "name": "Kitchen", "x": 5.0, "y": 0, "width_m": 3.0, "length_m": 3.5},
                     ],
                     wall_segments=[], openings=[],
                 ),
                 DXFFloorInput(
-                    floor_id=uuid.uuid4(), floor_number=2, level_z_mm=3000.0, footprint=[],
-                    rooms=[{"name": "Master BR", "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0}],
+                    floor_id=declared_trace_id("batch-c", "floor:2"), floor_number=2, level_z_mm=3000.0, footprint=[],
+                    rooms=[{"id": str(declared_trace_id("batch-c", "room:2:master")), "name": "Master BR", "x": 0, "y": 0, "width_m": 5.0, "length_m": 6.0}],
                     wall_segments=[], openings=[],
                 ),
             ],
@@ -64,10 +64,8 @@ def _make_2floor_input() -> GeneratorInput:
     )
 
 
-def _generate_and_open():
-    gen = DXFGenerator()
-    result = asyncio.run(gen.generate(_make_2floor_input()))
-    zf = zipfile.ZipFile(io.BytesIO(result.content))
+def _generate_and_open(*, fresh: bool = False):
+    zf = zipfile.ZipFile(io.BytesIO(real_trace_export(_make_2floor_input(), fresh=fresh)))
     return zf
 
 
@@ -133,7 +131,7 @@ class TestCrossArtifactIntegrity:
         """manifest generated_at must be within last 60 seconds."""
         from datetime import datetime, timezone, timedelta
 
-        zf = _generate_and_open()
+        zf = _generate_and_open(fresh=True)
         manifest = json.loads(zf.read("manifest.json"))
         gen_at = datetime.fromisoformat(manifest["generated_at"])
         now = datetime.now(timezone.utc)

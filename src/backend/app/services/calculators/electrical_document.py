@@ -29,6 +29,7 @@ from app.services.calculators.evidence_contract import (
     verify_evidence_contract,
 )
 from app.services.calculators.wire_sizer import (
+    declared_minimum_branch_conductor_size,
     select_protective_conductor_size,
     select_wire_size,
 )
@@ -429,7 +430,9 @@ def _verify_branch_entry(
         f"{circuit_id}.output_conductor_count",
         errors,
     )
-    minimum_conductor_count = 5 if poles == 3 else 3
+    if poles not in {1, 2, 3, 4}:
+        errors.append(f"{circuit_id}.poles is not supported")
+    minimum_conductor_count = 5 if poles >= 3 else 3
     if conductor_count != output_conductor_count:
         errors.append(f"{circuit_id}.conductor_count does not reconcile")
     if conductor_count < minimum_conductor_count:
@@ -439,7 +442,7 @@ def _verify_branch_entry(
     )
     expected_current = (
         load_va / (math.sqrt(3.0) * voltage_ll)
-        if poles == 3 and voltage_ll > 0
+        if poles >= 3 and voltage_ll > 0
         else load_va / voltage_ln
         if voltage_ln > 0
         else 0.0
@@ -466,6 +469,25 @@ def _verify_branch_entry(
     wire = _oracle_float(outputs.get("wire_mm2"), f"{circuit_id}.wire_mm2", errors)
     if wire not in AMPACITY_TABLE:
         errors.append(f"{circuit_id}.wire_mm2 is not a standard conductor size")
+    raw_minimum = inputs.get("minimum_wire_size_mm2")
+    if raw_minimum is not None:
+        minimum = _oracle_float(raw_minimum, f"{circuit_id}.minimum_wire_size_mm2", errors)
+        if isinstance(raw_minimum, bool) or minimum not in AMPACITY_TABLE:
+            errors.append(f"{circuit_id}.minimum wire size is not a positive standard conductor")
+        elif wire < minimum:
+            errors.append(f"{circuit_id}.wire_mm2 is below declared minimum wire size")
+    elif inputs.get("minimum_wire_source_status") not in (None, "needs_data"):
+        errors.append(f"{circuit_id}.minimum wire source claims a missing value")
+    for source_ref in entry.get("source_refs", []):
+        if not isinstance(source_ref, dict) or source_ref.get("minimum_wire_size_mm2") is None:
+            continue
+        source_minimum = _oracle_float(
+            source_ref["minimum_wire_size_mm2"], f"{circuit_id}.source minimum wire size", errors
+        )
+        if (isinstance(source_ref["minimum_wire_size_mm2"], bool)
+                or source_minimum not in AMPACITY_TABLE or raw_minimum is None
+                or source_minimum != minimum):
+            errors.append(f"{circuit_id}.minimum wire input does not match source declaration")
     _oracle_compare_scalar(
         outputs.get("ground_wire_mm2"),
         select_protective_conductor_size(wire),
@@ -494,7 +516,7 @@ def _oracle_accumulate_phase(
         return
     phase = str(row.get("phase") or "").upper()
     poles = _oracle_int(row.get("poles"), f"{circuit_id}.poles", errors)
-    if poles == 3 or phase in {"ABC", "3PH"}:
+    if poles >= 3 or phase in {"ABC", "3PH"}:
         for key in ("A", "B", "C"):
             target[key] += value / 3.0
         return
@@ -550,7 +572,7 @@ def _oracle_float(raw: Any, label: str, errors: list[str]) -> float:
 
 def _oracle_int(raw: Any, label: str, errors: list[str]) -> int:
     value = _oracle_float(raw, label, errors)
-    if not value.is_integer():
+    if isinstance(raw, bool) or not value.is_integer():
         errors.append(f"{label} must be an integer")
     return int(value)
 
@@ -592,13 +614,13 @@ def _resolve_circuit(
         int(
             rules.get(
                 "branch_conductor_count_3ph"
-                if poles == 3
+                if poles >= 3
                 else "branch_conductor_count_1ph",
-                5 if poles == 3 else 3,
+                5 if poles >= 3 else 3,
             )
         ),
     )
-    minimum_conductor_count = 5 if poles == 3 else 3
+    minimum_conductor_count = 5 if poles >= 3 else 3
     if conductor_count < minimum_conductor_count:
         raise ElectricalCalculationEvidenceError(
             f"Circuit {circuit_id} has conductor_count={conductor_count}; "
@@ -607,7 +629,7 @@ def _resolve_circuit(
     phase_columns = _phase_columns(load_va, phase=phase, phase_count=phase_count, poles=poles)
     expected_current = _current_from_va(
         load_va,
-        phases=3 if poles == 3 else 1,
+        phases=3 if poles >= 3 else 1,
         voltage_ln=voltage_ln,
         voltage_ll=voltage_ll,
     )
@@ -648,6 +670,18 @@ def _resolve_circuit(
         wire, selected_ampacity = select_wire_size(current)
         ampacity = ampacity if ampacity is not None else selected_ampacity
         notes.append(f"{circuit_id}: wire derived by calculator compatibility projection.")
+
+    try:
+        minimum_wire = declared_minimum_branch_conductor_size(row, rules)
+    except ValueError as error:
+        raise ElectricalCalculationEvidenceError(f"Circuit {circuit_id}: {error}") from error
+    if minimum_wire is not None and wire < minimum_wire:
+        raise ElectricalCalculationEvidenceError(
+            f"Circuit {circuit_id} selected wire {wire:g} is below declared minimum wire {minimum_wire:g} mm2"
+        )
+    minimum_wire_status = "declared" if minimum_wire is not None else "needs_data"
+    if minimum_wire is None:
+        notes.append(f"{circuit_id}: minimum wire size source missing; needs_data.")
 
     expected_ground_wire = select_protective_conductor_size(float(wire))
     ground_wire = _to_float(row.get("ground_wire_mm2"), None)
@@ -721,6 +755,8 @@ def _resolve_circuit(
             "voltage_ll": voltage_ll,
             "demand_factor": round(demand_factor, 4),
             "conductor_count": conductor_count,
+            "minimum_wire_size_mm2": minimum_wire,
+            "minimum_wire_source_status": minimum_wire_status,
         },
         outputs={
             "current_a": round(current, 2),
@@ -753,6 +789,8 @@ def _resolve_circuit(
             "wire_mm2": round(float(wire), 3),
             "ground_wire_mm2": round(float(ground_wire), 3),
             "ampacity_a": round(float(ampacity), 3) if ampacity is not None else None,
+            "minimum_wire_size_mm2": minimum_wire,
+            "minimum_wire_source_status": minimum_wire_status,
             "ampacity_derating_factor": round(float(derating_factor), 4),
             "ampacity_derating_source_status": str(
                 row.get("ampacity_derating_source_status") or "needs_data"
@@ -880,16 +918,31 @@ def _raw_circuits(electrical: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _poles(raw_phase: str, phase_count: int, raw_poles: Any) -> int:
-    poles = int(_to_float(raw_poles, 0.0) or 0)
     compact = raw_phase.lower().replace(" ", "")
-    return 3 if phase_count == 3 and (poles >= 3 or "3" in compact or "abc" in compact) else 1
+    three_phase = ("3" in compact and compact != "l3") or "abc" in compact
+    if raw_poles is None:
+        if three_phase and phase_count != 3:
+            raise ElectricalCalculationEvidenceError("Three-phase circuit requires three-phase service.")
+        return 3 if three_phase else 1
+    value = _to_float(raw_poles, None)
+    if isinstance(raw_poles, bool) or value is None or not math.isfinite(value) or not value.is_integer():
+        raise ElectricalCalculationEvidenceError("Circuit poles must be a supported integer.")
+    poles = int(value)
+    if poles not in {1, 2, 3, 4} or (phase_count == 1 and poles >= 3):
+        raise ElectricalCalculationEvidenceError("Circuit poles are incompatible with service phases.")
+    if (three_phase and poles < 3) or (
+        compact in {"a", "b", "c", "l1", "l2", "l3", "1ph", "1-phase", "1p"} and poles >= 3
+    ):
+        raise ElectricalCalculationEvidenceError("Circuit poles contradict the supplied circuit phase.")
+    # The optional neutral pole occupies a way, but does not carry an extra phase load.
+    return poles
 
 
 def _phase_label(raw_phase: str, *, index: int, phase_count: int, poles: int) -> str:
     compact = raw_phase.upper().replace("PH", "").replace("Φ", "").strip()
     if phase_count == 1:
         return "L1"
-    if poles == 3:
+    if poles >= 3:
         return "ABC"
     if compact in {"A", "B", "C", "L1", "L2", "L3"}:
         return {"L1": "A", "L2": "B", "L3": "C"}.get(compact, compact)
@@ -901,7 +954,7 @@ def _phase_columns(
 ) -> dict[str, float]:
     if phase_count == 1:
         return {"L1": round(load_va, 2)}
-    if poles == 3 or phase == "ABC":
+    if poles >= 3 or phase == "ABC":
         share = round(load_va / 3.0, 2)
         return {"A": share, "B": share, "C": share}
     return {

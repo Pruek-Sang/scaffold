@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import uuid
+import math
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence
+
+if TYPE_CHECKING:
+    from app.services.calculators.protected_layout_constraints import ProtectedLayoutConstraints
 
 MAX_ROW_WIDTH_M: float = 10.0
 # Preliminary rooms share wall centrelines. A synthetic gap made the Canvas
@@ -40,6 +44,31 @@ class RoomLayout:
     effective_width: float = 0.0
 
 
+@dataclass(frozen=True)
+class LayoutReservation:
+    """A source-owned shaft/access rectangle; never a room or priced fixture."""
+
+    source_id: str
+    x: float
+    y: float
+    width: float
+    length: float
+
+    def __post_init__(self) -> None:
+        for name in ("x", "y", "width", "length"):
+            value = getattr(self, name)
+            try:
+                number = math.nan if isinstance(value, bool) else float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("NEEDS_ENGINEER_INPUT: invalid layout reservation") from exc
+            if not math.isfinite(number):
+                raise ValueError("NEEDS_ENGINEER_INPUT: invalid layout reservation")
+            object.__setattr__(self, name, number)
+        if (not isinstance(self.source_id, str) or not self.source_id.strip()
+                or self.width <= 0 or self.length <= 0 or self.x < 0 or self.y < 0):
+            raise ValueError("NEEDS_ENGINEER_INPUT: invalid layout reservation")
+
+
 @dataclass
 class FloorLayout:
     """Complete floor layout with source and variant lineage."""
@@ -52,6 +81,7 @@ class FloorLayout:
     total_length: float = 0.0
     layout_variant: str = "area_rows"
     source_status: str = "derived_preliminary"
+    reservations: tuple[LayoutReservation, ...] = ()
 
 
 @dataclass
@@ -67,7 +97,11 @@ def select_layout_variant(
     spec_json: Mapping[str, Any] | None,
     project_id: uuid.UUID,
 ) -> LayoutVariant:
-    """Resolve an explicit variant or choose a stable per-project default."""
+    """Read frozen intent, retaining the old fallback for unversioned specs.
+
+    New Brief specs record their profile default during compilation. UUID
+    parity is compatibility-only: changing it here would repack legacy rooms.
+    """
     program = spec_json.get("program", {}) if isinstance(spec_json, Mapping) else {}
     raw_value = program.get("layout_variant") if isinstance(program, Mapping) else None
     if isinstance(raw_value, Mapping):
@@ -130,6 +164,10 @@ def generate_layout(
     *,
     variant: LayoutVariant = "area_rows",
     max_row_width_m: float = MAX_ROW_WIDTH_M,
+    reservations: Sequence[LayoutReservation] = (),
+    hard_bounds_m: tuple[float, float] | None = None,
+    require_public_access: bool = False,
+    protected_layout: ProtectedLayoutConstraints | None = None,
 ) -> FloorLayout:
     """Pack rooms without overlap using one of the supported variants."""
     if variant not in SUPPORTED_LAYOUT_VARIANTS:
@@ -229,10 +267,66 @@ def generate_layout(
                 content_width - (layout_room.x + layout_room.width), 4
             )
 
+    # Reservations are WCS coordinates, so route around them after variant
+    # mirroring. Propagate moved rooms as obstacles to avoid column overlaps.
+    ordered_reservations = tuple(sorted(reservations, key=lambda r: (r.y, r.x, r.source_id)))
+    occupied = list(ordered_reservations)
+    for positioned_room in layout_rooms if ordered_reservations else []:
+        while True:
+            collisions = [obstacle for obstacle in occupied if (
+                min(positioned_room.x + positioned_room.width, obstacle.x + obstacle.width) > max(positioned_room.x, obstacle.x) + 1e-8
+                and min(positioned_room.y + positioned_room.length, obstacle.y + obstacle.length) > max(positioned_room.y, obstacle.y) + 1e-8
+            )]
+            if not collisions:
+                break
+            positioned_room.y = max(obstacle.y + obstacle.length for obstacle in collisions)
+        occupied.append(LayoutReservation(str(positioned_room.room_id), positioned_room.x, positioned_room.y,
+                                          positioned_room.width, positioned_room.length))
+
+    content_width = max(content_width, max((r.x + r.width for r in ordered_reservations), default=0.0))
     content_length = max(
         (room.y + room.length for room in layout_rooms),
         default=0.0,
     )
+    content_length = max(content_length, max((r.y + r.length for r in ordered_reservations), default=0.0))
+    if require_public_access:
+        from app.services.calculators.opening_layout import (
+            derive_preliminary_openings, evaluate_derived_circulation,
+            evaluate_public_circulation_connections,
+        )
+
+        def public_access_complete() -> bool:
+            openings = derive_preliminary_openings(layout_rooms)
+            return (evaluate_derived_circulation(layout_rooms, openings).status in {"complete", "empty"}
+                and evaluate_public_circulation_connections(
+                    {room.room_id: room.room_type for room in layout_rooms},
+                    [(row.room_id, row.connects_to_room_id) for row in openings if row.opening_type == "door"],
+                    floor_number=floor_number).status in {"complete", "empty"})
+
+        needs_vehicle_reflow = floor_number == 1 and any(
+            room.room_type.lower() in {"parking", "garage"} and abs(room.y) > 1e-8
+            and (protected_layout is None or room.room_id not in protected_layout.fixed_rooms)
+            for room in layout_rooms)
+        needs_access_reflow = not public_access_complete() or needs_vehicle_reflow
+    else:
+        needs_access_reflow = False
+    if hard_bounds_m is not None or needs_access_reflow or protected_layout is not None:
+        if hard_bounds_m is None:
+            hard_bounds_m = (max(content_width, max_row_width_m), content_length)
+        width_bound, length_bound = hard_bounds_m
+        if any(isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in hard_bounds_m):
+            raise ValueError("NEEDS_ENGINEER_INPUT: room/stair layout exceeds sourced hard bounds; no dimensions reduced")
+        if content_width > width_bound + 1e-8 or content_length > length_bound + 1e-8 or needs_access_reflow or protected_layout is not None:
+            from app.services.calculators.bounded_room_layout import place_fixed_rooms
+
+            positions = place_fixed_rooms(layout_rooms, ordered_reservations, hard_bounds_m, variant, WET_ROOM_TYPES,
+                public_access_floor=floor_number if require_public_access else None, protected_layout=protected_layout)
+            for resolved_room, (x, y) in zip(layout_rooms, positions, strict=True):
+                resolved_room.x, resolved_room.y = x, y
+            content_width = max([r.x+r.width for r in layout_rooms]+[r.x+r.width for r in ordered_reservations], default=0.)
+            content_length = max([r.y+r.length for r in layout_rooms]+[r.y+r.length for r in ordered_reservations], default=0.)
+    if require_public_access and not public_access_complete():
+        raise ValueError("NEEDS_ENGINEER_INPUT: public-access placement has no valid materialized door graph")
     return FloorLayout(
         floor_id=floor_id,
         floor_name=floor_name,
@@ -242,6 +336,7 @@ def generate_layout(
         total_length=round(content_length, 2),
         layout_variant=variant,
         source_status="derived_preliminary",
+        reservations=ordered_reservations,
     )
 
 

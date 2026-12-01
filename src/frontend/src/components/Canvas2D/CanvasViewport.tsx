@@ -455,7 +455,7 @@ export default function CanvasViewport({
         x={floor ? stagePosition.x : 0}
         y={floor ? stagePosition.y : 0}
         onWheel={floor ? handleWheel : undefined}
-        style={{ background: "#080A0D", borderRadius: "8px" }}
+        style={{ background: "#F4F6F7", borderRadius: "8px" }}
       >
         {!floor ? (
           <Layer>
@@ -485,8 +485,8 @@ export default function CanvasViewport({
               <Line
                 key={`${line.x1}-${line.y1}-${index}`}
                 points={[line.x1, line.y1, line.x2, line.y2]}
-                stroke="#DCECF1"
-                strokeWidth={0.6}
+                stroke="#E4E8EA"
+                strokeWidth={0.45}
                 dash={[2, 4]}
               />
             ))}

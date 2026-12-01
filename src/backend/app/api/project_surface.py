@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Sequence, TypeVar
+from typing import Any, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import Select, desc, func, select
@@ -26,9 +26,6 @@ from app.security.project_access import (
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Project Surface"])
 
-T = TypeVar("T")
-
-
 async def _verify_project_exists(project_id: uuid.UUID, db: AsyncSession) -> None:
     stmt = select(Project.id).where(Project.id == project_id)
     result = await db.execute(stmt)
@@ -40,10 +37,10 @@ async def _verify_project_exists(project_id: uuid.UUID, db: AsyncSession) -> Non
 
 
 async def _paginate(
-    stmt: Select[tuple[T]],
+    stmt: Select[Any],
     db: AsyncSession,
     params: PaginationParams,
-) -> tuple[Sequence[T], int]:
+) -> tuple[Sequence[Any], int]:
     subq: Subquery = stmt.order_by(None).subquery()  # type: ignore[arg-type]
     count_stmt = select(func.count()).select_from(subq)
     count_result = await db.execute(count_stmt)
@@ -67,6 +64,7 @@ async def list_project_validation_results(
         .where(ValidationResult.project_id == project.id)
         .order_by(desc(ValidationResult.created_at))
     )
+    items: Sequence[ValidationResult]
     items, total = await _paginate(stmt, db, pagination)
     return PaginatedResponse(
         items=[ValidationResultRead.model_validate(item) for item in items],
@@ -88,6 +86,7 @@ async def list_project_exports(
         .where(Export.project_id == project.id)
         .order_by(desc(Export.exported_at))
     )
+    items: Sequence[Export]
     items, total = await _paginate(stmt, db, pagination)
     return PaginatedResponse(
         items=[ExportRead.model_validate(item) for item in items],
@@ -109,6 +108,7 @@ async def list_project_review_tasks(
         .where(ReviewTask.project_id == project.id)
         .order_by(desc(ReviewTask.created_at))
     )
+    items: Sequence[ReviewTask]
     items, total = await _paginate(stmt, db, pagination)
     return PaginatedResponse(
         items=[ReviewTaskRead.model_validate(item) for item in items],

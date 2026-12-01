@@ -10,6 +10,7 @@ newer mutable project layout.
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
 from types import SimpleNamespace
@@ -258,7 +259,7 @@ def _hydrate_ancillary_row(row: dict[str, Any]) -> SimpleNamespace:
         if value is not None and field in ANCILLARY_UUID_FIELDS:
             values[field] = uuid.UUID(str(value))
         else:
-            values[field] = value
+            values[field] = deepcopy(value)
     return SimpleNamespace(**values)
 
 
@@ -412,6 +413,7 @@ def _serialize_opening(row: Any) -> dict[str, Any]:
         "floor_id": _uuid_text(row.floor_id),
         "opening_type": str(row.opening_type),
         "opening_subtype": getattr(row, "opening_subtype", None),
+        "catalog_ref": getattr(row, "catalog_ref", None),
         "width_m": float(row.width_m),
         "height_m": float(row.height_m),
         "sill_height_m": float(row.sill_height_m),
@@ -419,7 +421,7 @@ def _serialize_opening(row: Any) -> dict[str, Any]:
         "swing_direction": getattr(row, "swing_direction", None),
         "swing_side": getattr(row, "swing_side", None),
         "connects_to_room_id": _uuid_text(getattr(row, "connects_to_room_id", None)),
-        "properties": dict(getattr(row, "properties", None) or {}),
+        "properties": deepcopy(dict(getattr(row, "properties", None) or {})),
         "source_spec_id": _uuid_text(getattr(row, "source_spec_id", None)),
         "source_geometry_design_run_id": _uuid_text(
             getattr(row, "design_run_id", None)
@@ -428,6 +430,37 @@ def _serialize_opening(row: Any) -> dict[str, Any]:
         "source": str(getattr(row, "source", "ai")),
         "confidence": _number(getattr(row, "confidence", None)),
     }
+
+
+def _validate_room_geometry_lineage(
+    *,
+    project_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    rooms: Sequence[Any],
+    boundaries: Sequence[Any],
+    walls: Sequence[Any],
+    openings: Sequence[Any],
+) -> None:
+    """Reject orphan or misbound rows before Canvas/CAD can silently omit them."""
+    room_by_id = {room.id: room for room in rooms}
+    for room in rooms:
+        floor = getattr(room, "floor", None)
+        if (floor is None or floor.id != room.floor_id
+                or floor.project_id != project_id or floor.source_spec_id != spec_id
+                or room.project_id != project_id or room.source_spec_id != spec_id):
+            raise ValueError(f"Architecture snapshot room {room.id} has inconsistent floor/project/spec lineage")
+    for collection, rows in (("boundaries", boundaries), ("walls", walls), ("openings", openings)):
+        for row in rows:
+            room = room_by_id.get(row.room_id)
+            if room is None:
+                raise ValueError(f"Architecture snapshot {collection} row {row.id} has unknown room_id")
+            for field, expected in (("project_id", project_id), ("source_spec_id", spec_id),
+                                    ("floor_id", room.floor_id)):
+                if getattr(row, field, None) != expected:
+                    raise ValueError(
+                        f"Architecture snapshot {collection} row {row.id} has inconsistent {field} "
+                        f"for room {room.id}"
+                    )
 
 
 def build_architecture_geometry_snapshot(
@@ -441,6 +474,11 @@ def build_architecture_geometry_snapshot(
     openings: Sequence[Any],
     lineage_by_room: dict[uuid.UUID, str],
     ancillary_geometry: Mapping[str, Sequence[Any]] | None = None,
+    floor_plate_policy: str | None = None,
+    wall_datum_policy: str | None = None,
+    roof_storey_surfaces: dict[str, Any] | None = None,
+    roof_framing_draft: dict[str, Any] | None = None,
+    roof_eave_drainage_draft: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -466,6 +504,9 @@ def build_architecture_geometry_snapshot(
     ):
         raise ValueError("Architecture snapshot floor/spec lineage is inconsistent")
 
+    _validate_room_geometry_lineage(project_id=project_id, spec_id=spec_id, rooms=room_list,
+        boundaries=boundaries, walls=walls, openings=openings)
+
     ancillary_geometry = ancillary_geometry or {}
     normalized_ancillary: dict[str, list[dict[str, Any]]] = {}
     for key, fields in ANCILLARY_GEOMETRY_FIELDS.items():
@@ -486,15 +527,16 @@ def build_architecture_geometry_snapshot(
             _serialize_ancillary_row(row, fields) for row in rows
         ]
 
-    return {
+    serialized_floors = [
+        _serialize_floor(floor)
+        for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
+    ]
+    payload = {
         "schema": ARCHITECTURE_SNAPSHOT_SCHEMA,
         "project_id": str(project_id),
         "spec_id": str(spec_id),
         "design_run_id": str(design_run_id),
-        "floors": [
-            _serialize_floor(floor)
-            for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
-        ],
+        "floors": serialized_floors,
         "rooms": [
             _serialize_room(room)
             for room in sorted(room_list, key=lambda row: row.sort_order)
@@ -507,6 +549,38 @@ def build_architecture_geometry_snapshot(
             str(room_id): lineage for room_id, lineage in lineage_by_room.items()
         },
     }
+    from app.services.calculators.stair_access import validate_stair_access_snapshot
+
+    validate_stair_access_snapshot(payload)
+    if floor_plate_policy is not None:
+        from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE, derive_floor_plate_sources
+
+        if floor_plate_policy != FLOOR_PLATE_RULE:
+            raise ValueError("FLOOR_PLATE_SOURCE: unsupported explicit snapshot policy")
+        profiles = {str(row["floor_id"]): row for row in derive_floor_plate_sources(payload)}
+        for floor in serialized_floors:
+            floor["floor_plate_source"] = deepcopy(profiles[floor["id"]])
+    if wall_datum_policy is not None:
+        from app.services.calculators.wall_datum_source import propose_wall_datum
+
+        payload = propose_wall_datum(payload, wall_datum_policy)
+    if floor_plate_policy is not None:
+        from app.services.calculators.roof_coverage_source import freeze_roof_storey_coverage
+
+        freeze_roof_storey_coverage(payload)
+    if roof_storey_surfaces is not None:
+        from app.services.calculators.roof_storey_surface_source import propose_storey_roof_surfaces
+
+        payload = propose_storey_roof_surfaces(payload, roof_storey_surfaces)
+    if roof_framing_draft is not None:
+        from app.services.calculators.roof_framing_draft import propose_roof_framing
+
+        payload = propose_roof_framing(payload, roof_framing_draft)
+    if roof_eave_drainage_draft is not None:
+        from app.services.calculators.roof_drainage_draft import freeze_eave_drainage
+
+        payload = freeze_eave_drainage(payload, roof_eave_drainage_draft)
+    return payload
 
 
 def _required_uuid(row: dict[str, Any], field: str) -> uuid.UUID:
@@ -573,6 +647,24 @@ def load_architecture_geometry_snapshot(
     if set(ancillary_rows) != set(ANCILLARY_GEOMETRY_FIELDS):
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
 
+    from app.services.calculators.floor_plate_source import validate_floor_plate_sources
+    from app.services.calculators.roof_coverage_source import validate_roof_storey_coverage
+    from app.services.calculators.wall_datum_source import read_wall_datum_basis
+
+    validated_profiles = validate_floor_plate_sources(payload)
+    read_wall_datum_basis(payload)
+    validate_roof_storey_coverage(payload)
+    from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+    without_verified_eave_drainage(payload)
+    from app.services.calculators.roof_framing_draft import read_roof_framing_basis
+
+    read_roof_framing_basis(payload)
+    from app.services.calculators.roof_storey_surface_source import read_storey_roof_surface_basis
+
+    read_storey_roof_surface_basis(payload)
+    floor_profiles = {str(row["floor_id"]): row for row in validated_profiles or []}
+
     floors = [
         SimpleNamespace(
             id=_required_uuid(row, "id"),
@@ -585,6 +677,8 @@ def load_architecture_geometry_snapshot(
             slab_thickness_m=_decimal(row.get("slab_thickness_m")),
             status=str(row.get("status") or "preliminary"),
             source_spec_id=_required_uuid(row, "source_spec_id"),
+            **({"floor_plate_source": deepcopy(floor_profiles[row["id"]])}
+               if validated_profiles is not None else {}),
         )
         for row in floor_rows
     ]
@@ -669,6 +763,7 @@ def load_architecture_geometry_snapshot(
             floor_id=_required_uuid(row, "floor_id"),
             opening_type=str(row["opening_type"]),
             opening_subtype=row.get("opening_subtype"),
+            catalog_ref=row.get("catalog_ref"),
             width_m=Decimal(str(row["width_m"])),
             height_m=Decimal(str(row["height_m"])),
             sill_height_m=Decimal(str(row["sill_height_m"])),
@@ -676,7 +771,7 @@ def load_architecture_geometry_snapshot(
             swing_direction=row.get("swing_direction"),
             swing_side=row.get("swing_side"),
             connects_to_room_id=_optional_uuid(row, "connects_to_room_id"),
-            properties=dict(row.get("properties") or {}),
+            properties=deepcopy(dict(row.get("properties") or {})),
             source_spec_id=_required_uuid(row, "source_spec_id"),
             design_run_id=design_run_id,
             source_geometry_design_run_id=_optional_uuid(
@@ -688,6 +783,13 @@ def load_architecture_geometry_snapshot(
         )
         for row in opening_rows
     ]
+
+    _validate_room_geometry_lineage(project_id=project_id, spec_id=spec_id, rooms=rooms,
+        boundaries=boundaries, walls=walls, openings=openings)
+
+    from app.services.calculators.stair_access import validate_stair_access_snapshot
+
+    validate_stair_access_snapshot(payload)
 
     lineage_by_room = {
         uuid.UUID(str(room_id)): str(lineage)

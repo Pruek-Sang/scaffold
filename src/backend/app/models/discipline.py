@@ -47,10 +47,11 @@ if TYPE_CHECKING:
 
 class ElectricalLoad(UUIDMixin, TimestampMixin, SQLAlchemyBase):
     """
-    Per-room electrical loads.
+    Electrical loads with floor ownership and an optional physical room.
 
     Each row represents a single load entry (e.g. lighting, receptacle,
-    appliance) within a room. design_run_id is a plain UUID column
+    appliance). Site/stair/shared loads need not belong to a room.
+    design_run_id is a plain UUID column
     (nullable) until Phase 5 creates bim.design_runs.
     """
     __tablename__ = "electrical_loads"
@@ -62,10 +63,10 @@ class ElectricalLoad(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         nullable=False,
         index=True,
     )
-    room_id: Mapped[uuid.UUID] = mapped_column(
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("bim.rooms.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     design_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(
@@ -133,10 +134,10 @@ class ElectricalCircuit(UUIDMixin, TimestampMixin, SQLAlchemyBase):
         nullable=False,
         index=True,
     )
-    room_id: Mapped[uuid.UUID] = mapped_column(
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("bim.rooms.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     design_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(

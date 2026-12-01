@@ -1,0 +1,14 @@
+{
+  "schema": "scaffold.actual_source_fixture/1",
+  "scope": "REAL_LOCAL_BRIEF_DESIGN_RUN_POSTGRESQL_RED_NOT_CLOUD",
+  "source_file": "phase28i_floor_plate_actual_new_run_20261106.json",
+  "source_sha256": "7a676f078ed115277affd6f4994dda1d80f5139e174bae2a2e654915ef044d43",
+  "original_path": "scratch/phase28i-floor-new-run-api-red-20261106-temp/test_new_real_run_freezes_floo0/actual-new-run-floor-source.json",
+  "project_id": "574c8761-2107-45e0-bdda-e9fe49c2abaf",
+  "spec_id": "0cd9531c-5630-4a60-aca0-37b3374dab9b",
+  "design_run_id": "06eb310a-db9f-4878-a387-916cbfda5fa3",
+  "failure": "FLOOR_PLATE_SOURCE_MISSING: floors=[1,2]",
+  "source_modified": false,
+  "generated_floor_profiles": false,
+  "structural_approval": "not_provided"
+}

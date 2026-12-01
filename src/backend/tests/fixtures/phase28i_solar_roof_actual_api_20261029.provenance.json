@@ -1,0 +1,10 @@
+{
+  "scope": "ACTUAL_LOCAL_API_DB_DOWNLOAD_HISTORICAL_NEGATIVE_NOT_CLOUD",
+  "package": "phase28i_solar_roof_actual_api_20261029.zip",
+  "sha256": "1e6a6071bb9e53e2d03d613250f3697a362c927aebd6ada9274cbc7858fbab24",
+  "source": "scratch/phase28i-full-api-font-consumer-fixed-20261029/api-1-temp/test_phase28i_report_actual_co0/package.zip",
+  "source_receipt": "scratch/phase28i-api-font-consumer-fixed-audit-20261029.json",
+  "native_replay": "scratch/acceptance-runs/phase28i-api-retained-native-20261104/local-native-probe.json",
+  "failure": "Supported metal_sheet_solar_ready source has zero elevation roof covering hatches; preserve original bytes and source status.",
+  "license": "SCAFFOLD-generated test data; embedded Sarabun font and OFL license retained exactly."
+}

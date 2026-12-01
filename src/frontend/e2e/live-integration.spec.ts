@@ -1002,36 +1002,36 @@ for lineage_key in ("project_id", "spec_id", "design_run_id"):
 
 circuit_rows = []
 if is_load_schedule:
-    panel_sheet = workbook["LOAD-SCHEDULE"]
-    header_row = None
-    headers = []
-    for row in panel_sheet.iter_rows(
-        min_row=1,
-        max_row=min(panel_sheet.max_row, 20),
-    ):
-        values = [str(cell.value or "").strip().upper() for cell in row]
-        if "CIRCUIT" in values and any(
-            "CONNECTED LOAD" in value for value in values
-        ):
-            header_row = row[0].row
-            headers = values
-            break
-    assert header_row is not None, "LOAD-SCHEDULE missing circuit header row"
-    for required_header in ("CIRCUIT", "DESCRIPTION"):
-        assert required_header in headers, (
-            f"LOAD-SCHEDULE missing {required_header}"
-        )
-
-    for row in panel_sheet.iter_rows(
-        min_row=header_row + 1,
-        values_only=True,
-    ):
-        first = row[0]
-        if isinstance(first, int) or (
-            isinstance(first, str) and first.strip().isdigit()
-        ):
-            circuit_rows.append(row)
-    assert circuit_rows, "LOAD-SCHEDULE contains no actual circuit rows"
+    assert metadata.get("panel_presentation"), "LOAD-SCHEDULE missing printed panel registry"
+    panel = json.loads(metadata["panel_presentation"])
+    assert panel["source_model_hash"] == metadata["panel_schedule_model_hash"], "panel source hash differs"
+    expected_ids = json.loads(metadata["circuit_ids"])
+    assert expected_ids and len(set(expected_ids)) == len(expected_ids), "panel must contain unique actual circuits"
+    assert panel["pages"] and panel["pages"][0]["sheet_name"] == "LOAD-SCHEDULE" and panel["pages"][0]["kind"] == "main", "panel main page missing"
+    detail_ids = []
+    for page in panel["pages"]:
+        assert page["sheet_name"] in workbook.sheetnames, "panel printed page missing"
+        sheet = workbook[page["sheet_name"]]
+        assert sheet.sheet_state == "visible", "panel printed page hidden"
+        assert str(sheet.page_setup.paperSize) == str(sheet.PAPERSIZE_A3), "panel print is not A3"
+        assert sheet.page_setup.scale == 100 and not sheet.sheet_properties.pageSetUpPr.fitToPage, "panel print shrinks"
+        headers = [" ".join(str(sheet[cell["address"]].value or "").split())
+                   for cell in page["cells"] if cell["field"] == "column_header"]
+        if page["kind"] == "main":
+            expected = (["CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "TYPE", "SIZE", "TYPE", "VA"]
+                        if int(metadata["phase_count"]) == 1 else
+                        ["DESCRIPTION", "BKR A", "P", "SLOT", "ODD", "EVEN", "ODD", "EVEN", "ODD", "EVEN", "SLOT", "P", "BKR A", "DESCRIPTION"])
+            assert headers == expected, "panel invalid column header"
+        for cell in page["cells"]:
+            if cell["field"] == "protective_detail":
+                text = " ".join(str(sheet[cell["address"]].value or "").split())
+                assert text.startswith(cell["circuit_id"] + " - "), "panel actual detail identity differs"
+                assert "mm²" in text and "conduit" in text, "panel cable units/details missing"
+                detail_ids.append(cell["circuit_id"])
+    assert sorted(detail_ids) == sorted(expected_ids), "panel actual circuit detail inventory differs"
+    circuit_rows = [row for row in workbook["PER-ROOM-LOAD"].iter_rows(min_row=4, values_only=True)
+                    if row[0] in expected_ids]
+    assert sorted(row[0] for row in circuit_rows) == sorted(expected_ids), "panel calculation circuit inventory differs"
 
 formulas = [
     cell.coordinate
@@ -2061,11 +2061,22 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
   }, testInfo) => {
     test.setTimeout(360_000); // 6 min
     const apiCalls: string[] = [];
+    const apiResponses: Array<{ method: string; path: string; status: number }> = [];
     const consoleErrors: string[] = [];
     page.on("request", (request) => {
       const pathName = apiPath(request.url());
       if (pathName.includes("/api/v1/")) {
         apiCalls.push(`${request.method()} ${pathName}`);
+      }
+    });
+    page.on("response", (response) => {
+      const pathName = apiPath(response.url());
+      if (pathName.includes("/api/v1/")) {
+        apiResponses.push({
+          method: response.request().method(),
+          path: pathName,
+          status: response.status(),
+        });
       }
     });
     page.on("console", (msg) => {
@@ -2722,6 +2733,30 @@ test.describe("SCAFFOLD live integration (deployed)", () => {
     expect(apiCalls.some((call) => call.includes(duplicatedApiPrefix))).toBe(
       false,
     );
+    for (const call of [
+      `POST /api/v1/brief/projects/${projectId}/turns`,
+      `GET /api/v1/projects/${projectId}/canvas-data`,
+      `GET /api/v1/projects/${projectId}/schedule`,
+      `GET /api/v1/design-runs/${designRunId}/exports`,
+      `GET /api/v1/exports/${uiExportId}/download`,
+    ]) {
+      expect(
+        apiResponses.some(
+          (row) =>
+            `${row.method} ${row.path}` === call &&
+            row.status >= 200 &&
+            row.status < 300,
+        ),
+        `Missing successful API response for ${call}`,
+      ).toBe(true);
+    }
+    await writeLiveE2eEvidence(testInfo, "ui-api-response-receipt.json", {
+      scenario_id: "frontend-brief-canvas-documents",
+      project_id: projectId,
+      design_run_id: designRunId,
+      export_id: uiExportId,
+      responses: apiResponses,
+    });
 
     // ── Console error gate: fail if any console errors or pageerror accumulated ──
     // Response-based 401 accounting: only suppress 401s when:

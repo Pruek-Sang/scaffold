@@ -1,0 +1,10 @@
+{
+  "scope": "ACTUAL_RETAINED_LOCAL_API_GENERATOR_SOURCE_NOT_CLOUD",
+  "source_file": "phase28i_actual_complete_power_source_20261029.json",
+  "source_sha256": "cc5026434bdf196713df1465374cbf3d735aa74de151d3fffa4dd0bc21ab2a2d",
+  "original_source_path": "scratch/phase28i-full-api-font-consumer-fixed-20261029/api-1-temp/test_phase28i_report_actual_co0/source-input.json",
+  "lineage_package_fixture": "phase28i_solar_roof_actual_api_20261029.zip",
+  "lineage_package_sha256": "1e6a6071bb9e53e2d03d613250f3697a362c927aebd6ada9274cbc7858fbab24",
+  "original_export_id": "6e2a0469-18c0-410c-9ead-2118af64101a",
+  "verification": "Exact original source bytes copied mechanically; frozen replay and four source/calculation proof files independently matched original package. No captured output is relabelled as new API or Cloud evidence."
+}

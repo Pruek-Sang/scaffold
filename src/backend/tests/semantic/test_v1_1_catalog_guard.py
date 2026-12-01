@@ -17,7 +17,10 @@ This test is the "barking dog" that prevents v1.1 scope from rotting.
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
+
+import pytest
 
 # ── v1.1 DoD Document Catalog (SCAFFOLD_DEFINITION_OF_DONE_v1.1.md §1.2) ──────
 # Source of truth: DoD v1.1 Lock 2 — 22 documents across 4 disciplines.
@@ -367,84 +370,37 @@ def _get_skip_reason_for_test(
 
 
 def test_v1_1_no_unguarded_future_skips_for_current_requirements() -> None:
-    """GUARD: @future skip tests that cover v1.1 current items must be justified.
+    """Promoted current requirements must execute real generators and readback.
 
-    This test cross-checks test_future_document_quality.py skip reasons
-    against v1.1 requirements. If a future test covers something that
-    v1.1 makes CURRENT but the skip reason doesn't reference a milestone
-    or owner, it FAILS.
+    AST checks prevent regression to placeholders; functional output and
+    corruption tests still have to run. Static inspection is not acceptance.
     """
     test_path = Path(__file__).parent / "test_future_document_quality.py"
-    assert test_path.exists(), (
-        "test_future_document_quality.py not found — guard is broken. "
-        "Future skip tests must be verifiable."
-    )
-
-    content = test_path.read_text(encoding="utf-8")
-    all_future_tests = _get_future_skip_test_names()
-    assert all_future_tests, (
-        "test_future_document_quality.py exists but no test functions found."
-    )
-
-    # These @future tests cover items that v1.1 makes current.
-    # Each MUST have a skip reason referencing a milestone target.
-    V1_1_SENSITIVE_TESTS: dict[str, str] = {
-        # A3/A4 now run as a source-driven geometry test and are therefore
-        # intentionally absent from this registry of future-only checks.
-        # test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists was
-        # removed from this list because Sarabun TTF assets are now bundled in
-        # src/backend/app/assets/fonts/ and the test runs as @current (not @future).
-        # It no longer requires a skip reason — it proves Sarabun embedding works.
-        "test_zip_manifest_hashes_match_archive_entries": (
-            "ZIP manifest checksum — v1.1 §4 format integrity. "
-            "Skip reason must reference checksum implementation plan."
-        ),
-        "test_xlsx_exports_preserve_formulas_units_and_totals": (
-            "BOQ XLSX formulas — v1.1 §4 format requirements. "
-            "Skip reason must reference formula implementation status."
-        ),
+    module = ast.parse(test_path.read_text(encoding="utf-8"))
+    functions = {node.name: node for node in module.body
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    contracts = {
+        "test_zip_manifest_hashes_match_archive_entries": "assert_complete_inventory",
+        "test_xlsx_exports_preserve_formulas_units_and_totals": "read_boq_workbook",
     }
-
-    MILESTONE_KEYWORDS = [
-        "M2", "M3", "M3.5", "M5", "milestone",
-        "2026-08", "2026-09", "2026-11", "2027",
-    ]
-
-    unguarded: list[str] = []
-    for test_name, requirement in V1_1_SENSITIVE_TESTS.items():
-        if test_name not in all_future_tests:
-            unguarded.append(
-                f"{test_name} — NOT FOUND in @future tests. "
-                f"Was it deleted? {requirement}"
-            )
-            continue
-
-        # Parse the skip reason for THIS specific test function only
-        skip_reason = _get_skip_reason_for_test(content, test_name)
-        if skip_reason is None:
-            unguarded.append(
-                f"{test_name} — no @pytest.mark.skip(reason=...) decorator found. "
-                f"{requirement}"
-            )
-            continue
-
-        # Check the skip reason references a milestone/owner
-        has_milestone_ref = any(
-            keyword.lower() in skip_reason.lower()
-            for keyword in MILESTONE_KEYWORDS
-        )
-        if not has_milestone_ref:
-            unguarded.append(
-                f"{test_name} — skip reason '{skip_reason}' "
-                f"lacks milestone/owner reference. {requirement}"
-            )
-
-    assert not unguarded, (
-        "@future skip tests that need milestone references:\n"
-        + "\n".join(f"  ⚠️ {u}" for u in unguarded)
-        + "\n\nAdd milestone/owner references to each @pytest.mark.skip(reason=...) "
-        + "decorator to justify why the v1.1 current requirement is deferred."
-    )
+    for name, reader in contracts.items():
+        assert name in functions, f"CURRENT_INTEGRITY_TEST_MISSING:{name}"
+        node = functions[name]
+        assert isinstance(node, ast.AsyncFunctionDef), f"CURRENT_INTEGRITY_PRODUCER_NOT_ASYNC:{name}"
+        decorators = [ast.unparse(item.func if isinstance(item, ast.Call) else item)
+                      for item in node.decorator_list]
+        assert "pytest.mark.current" in decorators, f"CURRENT_INTEGRITY_NOT_PROMOTED:{name}"
+        assert not set(decorators) & {"pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail"}, (
+            f"CURRENT_INTEGRITY_SUPPRESSED:{name}")
+        nodes = list(ast.walk(node))
+        assert any(isinstance(item, ast.Await) and isinstance(item.value, ast.Call)
+                   and isinstance(item.value.func, ast.Attribute) and item.value.func.attr == "generate"
+                   for item in nodes), f"CURRENT_INTEGRITY_NO_REAL_PRODUCER:{name}"
+        assert any(isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+                   and item.func.id == reader for item in nodes), f"CURRENT_INTEGRITY_NO_READBACK:{name}"
+        assert any(isinstance(item, ast.Assert) for item in nodes), f"CURRENT_INTEGRITY_NO_ASSERTIONS:{name}"
+        assert not any(isinstance(item, (ast.Pass, ast.Raise)) for item in node.body), (
+            f"CURRENT_INTEGRITY_PLACEHOLDER:{name}")
 
 
 # ── Sarabun Font Gap ────────────────────────────────────────────────────────────
@@ -452,6 +408,51 @@ def test_v1_1_no_unguarded_future_skips_for_current_requirements() -> None:
 # See SCAFFOLD_DEFINITION_OF_DONE_v1.1.md §4 and §10.1 M9.
 # This gap is tracked here rather than in JUSTIFIED_GAPS because it's a font
 # dependency, not a generator gap — but it must NOT be silently forgotten.
+
+def test_current_dxf_roundtrip_requirement_is_executable() -> None:
+    """Coverage guard, not a geometry/readability or native acceptance claim."""
+    module = ast.parse((Path(__file__).parent / "test_future_document_quality.py").read_text(encoding="utf-8"))
+    functions = {node.name: node for node in module.body
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    name = "test_dxf_exports_round_trip_without_geometry_loss"
+    assert name in functions, f"CURRENT_DXF_ROUNDTRIP_MISSING:{name}"
+    node = functions[name]
+    decorators = {ast.unparse(item.func if isinstance(item, ast.Call) else item)
+                  for item in node.decorator_list}
+    assert not decorators & {"pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail"}, "CURRENT_DXF_ROUNDTRIP_SUPPRESSED"
+    assert "pytest.mark.current" in decorators, "CURRENT_DXF_ROUNDTRIP_NOT_CURRENT"
+    assert "actual_geometry_archive" in {arg.arg for arg in node.args.args}, "CURRENT_DXF_ROUNDTRIP_NO_REAL_ARCHIVE"
+    assert any(isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+               and item.func.id == "verify_dxf_roundtrip_archive" for item in ast.walk(node)), "CURRENT_DXF_ROUNDTRIP_NO_READBACK"
+    assert any(isinstance(item, ast.Assert) for item in ast.walk(node)), "CURRENT_DXF_ROUNDTRIP_NO_ASSERTIONS"
+    fixture = functions["actual_geometry_archive"]
+    assert isinstance(fixture, ast.AsyncFunctionDef), "CURRENT_DXF_ROUNDTRIP_NO_ASYNC_PRODUCER"
+    assert any(isinstance(item, ast.Await) and isinstance(item.value, ast.Call)
+               and isinstance(item.value.func, ast.Attribute) and item.value.func.attr == "generate"
+               for item in ast.walk(fixture)), "CURRENT_DXF_ROUNDTRIP_NO_REAL_PRODUCER"
+
+
+@pytest.mark.parametrize("name,reader", [
+    ("test_dxf_floor_plan_uses_two_face_wall_lines_from_wall_graph", "verify_wall_faces"),
+    ("test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model", "verify_wall_regions"),
+    ("test_dxf_door_and_window_blocks_carry_object_xdata", "verify_opening_geometry"),
+])
+def test_current_wall_opening_requirements_are_executable(name: str, reader: str) -> None:
+    """Coverage RED is distinct from an actual source-to-ink product failure."""
+    module = ast.parse((Path(__file__).parent / "test_future_document_quality.py").read_text(encoding="utf-8"))
+    functions = {node.name: node for node in module.body
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    assert name in functions, f"CURRENT_WALL_OPENING_MISSING:{name}"
+    node = functions[name]
+    decorators = {ast.unparse(item.func if isinstance(item, ast.Call) else item)
+                  for item in node.decorator_list}
+    assert not decorators & {"pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail"}, f"CURRENT_WALL_OPENING_SUPPRESSED:{name}"
+    assert "pytest.mark.current" in decorators, f"CURRENT_WALL_OPENING_NOT_CURRENT:{name}"
+    assert "actual_geometry_archive" in {arg.arg for arg in node.args.args}, f"CURRENT_WALL_OPENING_NO_ARCHIVE:{name}"
+    assert any(isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+               and item.func.id == reader for item in ast.walk(node)), f"CURRENT_WALL_OPENING_NO_READBACK:{name}"
+    assert any(isinstance(item, ast.Assert) for item in ast.walk(node)), f"CURRENT_WALL_OPENING_NO_ASSERTIONS:{name}"
+
 
 SARABUN_GAP: dict[str, str] = {
     "owner": "Font Asset Pipeline (DoD §10.1 M9)",

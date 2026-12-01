@@ -1,0 +1,60 @@
+"""Shared sanitary footprint profiles; not manufacturer or installation approval."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+PROFILE_ID = "SCAFFOLD-SAN-PRELIM-FOOTPRINT/1"
+RECIPE_ID = "SCAFFOLD-SAN-CONTOUR/1"
+# Retain the old envelopes as declared preliminary selections, not product sizes.
+PRELIMINARY_ENVELOPES = {
+    "water_closet": (500.0, 700.0), "lavatory": (600.0, 450.0),
+    "kitchen_sink": (600.0, 450.0), "shower": (900.0, 900.0),
+    "floor_drain": (200.0, 200.0),
+}
+ALIASES = {"toilet": "water_closet", "wc": "water_closet", "basin": "lavatory",
+           "sink": "kitchen_sink", "shower_tray": "shower", "fd": "floor_drain"}
+
+
+def canonical_fixture_type(value: str) -> str:
+    key = value.strip().lower().replace("-", "_")
+    return ALIASES.get(key, key)
+
+
+def resolve_fixture_presentation(fixture_type: str, source: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve dimensions before rendering. Explicit partial/invalid input fails."""
+    kind = canonical_fixture_type(fixture_type)
+    if kind not in PRELIMINARY_ENVELOPES:
+        raise ValueError(f"Unsupported sanitary contour: {fixture_type}")
+    properties = source.get("properties") or {}
+    supplied = source.get("presentation")
+    if supplied is None and isinstance(properties, Mapping):
+        supplied = properties.get("presentation")
+    if supplied is not None and not isinstance(supplied, Mapping):
+        raise ValueError("Fixture presentation must be a structured mapping")
+    values = supplied if isinstance(supplied, Mapping) else source
+    width, depth = values.get("width_mm"), values.get("depth_mm")
+    if width is None and depth is None:
+        width, depth = PRELIMINARY_ENVELOPES[kind]
+        status, profile = "derived_preliminary", PROFILE_ID
+    else:
+        if width is None or depth is None:
+            raise ValueError("Fixture footprint requires both width_mm and depth_mm")
+        status = str(values.get("status") or "explicit_design_input")
+        profile = str(values.get("profile_id") or "explicit_fixture_dimensions")
+    if any(isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0
+           for value in (width, depth)):
+        raise ValueError("Fixture footprint dimensions must be finite and positive")
+    # Orientation is a design input, not evidence that the fixture is wall-hosted.
+    rotation = values.get("rotation_deg", source.get("rotation_deg", 0.0))
+    if isinstance(rotation, bool) or not math.isfinite(float(rotation)):
+        raise ValueError("Fixture rotation must be finite")
+    bowl_count = values.get("bowl_count", 1)
+    if isinstance(bowl_count, bool) or bowl_count != 1:
+        raise ValueError("Only the single-bowl fixture profile is currently supported")
+    return {"width_mm": float(width), "depth_mm": float(depth), "rotation_deg": float(rotation),
+            "profile_id": profile, "status": status, "recipe_id": RECIPE_ID,
+            "bowl_count": 1, "host_status": "needs_engineer_input",
+            "port_status": "source_anchor_only; physical_outlet_needs_engineer_input"}

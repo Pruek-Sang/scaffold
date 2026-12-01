@@ -1,0 +1,2756 @@
+{
+  "schema": "scaffold.recorded_project_spec_test_input/1",
+  "provenance": {
+    "scope": "REAL_LOCAL_API_INPUT_NOT_CLOUD_OR_EXPECTED_OUTPUT",
+    "source_path": "scratch/dedicated-source-api-v4-20261013/test_phase28i_two_floor_brief_0/source-input.json",
+    "source_sha256": "e0124f79bc703393feed9c786aa7c777e63196dfa464fcc43de96865626176c9",
+    "readback_sha256": "18ae5ad93010ecf5149a2e1cad70ca47c700ea26fcef1bfe2963d20459376d23",
+    "project_id": "10cf3185-571d-4974-940c-e46b4a4c56fa",
+    "spec_id": "77c0ae39-acae-4bcf-a6ef-b166ff7ff6cc",
+    "design_run_id": "143c6d80-76ce-4c79-abc1-6998bebbf4f2"
+  },
+  "prompt": "two floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 10 m depth 20 m facing north north aligns with front budget 2.5 million 4 people parking 1 car architecture electrical sanitary structural BOQ gable roof solar-ready",
+  "version": 2,
+  "spec_json": {
+    "hvac": {
+      "ac.duct_type": {
+        "value": "none",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "ac.type_default": {
+        "value": "split_unit",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "ac.btu_per_sqm_max": {
+        "unit": "BTU/m\u00b2",
+        "value": 700,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      },
+      "ac.btu_per_sqm_min": {
+        "unit": "BTU/m\u00b2",
+        "value": 600,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      },
+      "ac.eer_min_default": {
+        "value": 11,
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 1505-2561 / \u0e27\u0e2a\u0e17. \u0e21\u0e2d\u0e01.\u0e41\u0e2d\u0e23\u0e4c",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "ac.living_room_btu": {
+        "unit": "BTU",
+        "value": 18000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "ac.min_btu_bedroom": {
+        "unit": "BTU",
+        "value": 9000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "ac.master_bedroom_btu": {
+        "unit": "BTU",
+        "value": 12000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "ac.installation_height": {
+        "unit": "mm",
+        "value": 2200,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "ac.refrigerant_default": {
+        "value": "R32",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 2764-2560 / \u0e17\u0e31\u0e48\u0e27\u0e44\u0e1b",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "insulation.window_shgc_max": {
+        "value": 0.4,
+        "source": "system_default",
+        "standard": "DEDE / \u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07\u0e1e\u0e25\u0e31\u0e07\u0e07\u0e32\u0e19 2552",
+        "confidence": "medium",
+        "source_article": "\u0e02\u0e49\u0e2d 6",
+        "is_engineer_only": false
+      },
+      "insulation.roof_u_value_max": {
+        "unit": "W/m\u00b2K",
+        "value": 0.25,
+        "source": "system_default",
+        "standard": "DEDE / \u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07\u0e1e\u0e25\u0e31\u0e07\u0e07\u0e32\u0e19 2552",
+        "confidence": "medium",
+        "source_article": "\u0e02\u0e49\u0e2d 6",
+        "is_engineer_only": false
+      },
+      "insulation.wall_u_value_max": {
+        "unit": "W/m\u00b2K",
+        "value": 0.35,
+        "source": "system_default",
+        "standard": "DEDE / \u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07\u0e1e\u0e25\u0e31\u0e07\u0e07\u0e32\u0e19 2552",
+        "confidence": "medium",
+        "source_article": "\u0e02\u0e49\u0e2d 6",
+        "is_engineer_only": false
+      },
+      "ventilation.louver_size_min": {
+        "unit": "mm",
+        "value": "300x300",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "ventilation.kitchen_exhaust_cfm": {
+        "unit": "CFM",
+        "value": 100,
+        "source": "system_default",
+        "standard": "ASHRAE 62.2",
+        "confidence": "high",
+        "source_article": "\u00a76.2",
+        "is_engineer_only": false
+      },
+      "insulation.window_u_value_single": {
+        "unit": "W/m\u00b2K",
+        "value": 5.8,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "ventilation.bathroom_exhaust_cfm": {
+        "unit": "CFM",
+        "value": 50,
+        "source": "system_default",
+        "standard": "ASHRAE 62.2 / \u0e27\u0e2a\u0e17. \u0e01\u0e32\u0e23\u0e23\u0e30\u0e1a\u0e32\u0e22\u0e2d\u0e32\u0e01\u0e32\u0e28",
+        "confidence": "high",
+        "source_article": "\u00a76.1",
+        "is_engineer_only": false
+      },
+      "ventilation.fresh_air_rate_per_person": {
+        "unit": "CFM",
+        "value": 5,
+        "source": "system_default",
+        "standard": "ASHRAE 62.2 / \u0e27\u0e2a\u0e17.",
+        "confidence": "medium",
+        "source_article": "\u00a76.3",
+        "is_engineer_only": false
+      }
+    },
+    "roof": {
+      "type": {
+        "value": "gable_roof",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "slope": {
+        "value": 25.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "material": {
+        "value": "metal_sheet_solar_ready",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "roof_type": {
+        "value": "gable_roof",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "roof_slope": {
+        "value": 25.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "solar_ready": {
+        "value": true,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "roof_material": {
+        "value": "metal_sheet_solar_ready",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "source_status": {
+        "value": "user_provided",
+        "source": "user",
+        "confidence": 0.86
+      }
+    },
+    "site": {
+      "lot_area": {
+        "value": 50.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "lot_depth": {
+        "value": 20.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "lot_width": {
+        "value": 10.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "area_sqwah": {
+        "value": 50.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "plot_depth_m": {
+        "value": 20.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "plot_width_m": {
+        "value": 10.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_rear": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 2.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_side": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 2.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "land_area_sqw": {
+        "value": 50.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_front": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 3.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_rear_m": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 2.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_side_m": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 2.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "north_direction": {
+        "value": 0.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "setback_front_m": {
+        "value": {
+          "rule": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+          "value": 3.0,
+          "status": "code_calculated"
+        },
+        "source": "user",
+        "confidence": 0.86
+      },
+      "front_orientation": {
+        "value": "north",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "lot_dimension_status": {
+        "value": "user_provided",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "site_boundary_vertices": {
+        "value": [
+          {
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "properties": {
+              "is_road_frontage": true
+            },
+            "vertex_order": 1
+          },
+          {
+            "x_m": 10.0,
+            "y_m": 0.0,
+            "properties": {
+              "is_road_frontage": true
+            },
+            "vertex_order": 2
+          },
+          {
+            "x_m": 10.0,
+            "y_m": 20.0,
+            "properties": {
+              "is_road_frontage": false
+            },
+            "vertex_order": 3
+          },
+          {
+            "x_m": 0.0,
+            "y_m": 20.0,
+            "properties": {
+              "is_road_frontage": false
+            },
+            "vertex_order": 4
+          }
+        ],
+        "source": "user",
+        "confidence": 0.86
+      }
+    },
+    "civil": {
+      "rebar.spacing_max": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.3",
+        "is_engineer_only": true
+      },
+      "soil.bearing_note": {
+        "unit": "text",
+        "value": "requires_site_investigation",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19 \u2014 80 kPa is Bangkok assumption only, NOT for design without soil test",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "rebar.grade_default": {
+        "value": "SD40",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 24-2559 / \u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a73.4",
+        "is_engineer_only": true
+      },
+      "soil.settlement_max": {
+        "unit": "mm",
+        "value": 25,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e10\u0e32\u0e19\u0e23\u0e32\u0e01",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": true
+      },
+      "foundation.type_note": {
+        "unit": "text",
+        "value": "requires_geotechnical_design",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38 \u00a74.2 \u2014 Bangkok soft clay commonly requires pile foundation",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "foundation.width_min": {
+        "unit": "m",
+        "value": 1.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.2.1",
+        "is_engineer_only": true
+      },
+      "backfill.type_default": {
+        "value": "sand",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e07\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      },
+      "rebar.steel_ratio_max": {
+        "value": 0.025,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.5",
+        "is_engineer_only": true
+      },
+      "rebar.steel_ratio_min": {
+        "value": 0.0033,
+        "source": "system_default",
+        "standard": "ACI 318-19 \u00a79.6.1.2 / \u0e27\u0e2a\u0e17. 1008",
+        "confidence": "high",
+        "source_article": "\u00a74.7.4",
+        "is_engineer_only": true
+      },
+      "rebar.stirrup_dia_min": {
+        "unit": "mm",
+        "value": 8,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.2",
+        "is_engineer_only": true
+      },
+      "soil.cohesion_default": {
+        "unit": "kPa",
+        "value": 20,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a73.6",
+        "is_engineer_only": true
+      },
+      "concrete.grade_default": {
+        "value": "fc24",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38 / \u0e21\u0e2d\u0e01. 2133-2561",
+        "confidence": "high",
+        "source_article": "\u00a73.1",
+        "is_engineer_only": true
+      },
+      "rebar.main_bar_dia_min": {
+        "unit": "mm",
+        "value": 12,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.1",
+        "is_engineer_only": true
+      },
+      "backfill.compaction_min": {
+        "unit": "%",
+        "value": 95,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e07\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a75.2",
+        "is_engineer_only": true
+      },
+      "concrete.beam_depth_min": {
+        "unit": "mm",
+        "value": 350,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.4.2",
+        "is_engineer_only": true
+      },
+      "concrete.beam_width_min": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.4.1",
+        "is_engineer_only": true
+      },
+      "concrete.cover_exterior": {
+        "unit": "mm",
+        "value": 40,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.6.1",
+        "is_engineer_only": true
+      },
+      "concrete.cover_interior": {
+        "unit": "mm",
+        "value": 25,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.6.2",
+        "is_engineer_only": true
+      },
+      "concrete.slab_thickness": {
+        "unit": "mm",
+        "value": 150,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.1.1",
+        "is_engineer_only": true
+      },
+      "foundation.type_default": {
+        "value": "spread_footing",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": true
+      },
+      "soil.soil_test_required": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a73.7",
+        "is_engineer_only": false
+      },
+      "concrete.column_size_min": {
+        "unit": "mm",
+        "value": "250x250",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.5.1",
+        "is_engineer_only": true
+      },
+      "concrete.slump_range_max": {
+        "unit": "mm",
+        "value": 100,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a73.3",
+        "is_engineer_only": true
+      },
+      "concrete.slump_range_min": {
+        "unit": "mm",
+        "value": 75,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a73.3",
+        "is_engineer_only": true
+      },
+      "foundation.thickness_min": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.2.2",
+        "is_engineer_only": true
+      },
+      "soil.unit_weight_default": {
+        "unit": "kN/m\u00b3",
+        "value": 18,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a73.4",
+        "is_engineer_only": true
+      },
+      "backfill.slope_stable_max": {
+        "unit": "deg",
+        "value": 30,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e07\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a75.3",
+        "is_engineer_only": true
+      },
+      "concrete.max_aggregate_size": {
+        "unit": "mm",
+        "value": 20,
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 566-2540",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": true
+      },
+      "soil.friction_angle_default": {
+        "unit": "deg",
+        "value": 28,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a73.5",
+        "is_engineer_only": true
+      },
+      "foundation.pile_type_default": {
+        "value": "precast_rc",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "medium",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": true
+      },
+      "soil.bearing_default_bangkok": {
+        "unit": "kPa",
+        "value": 80,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e",
+        "confidence": "high",
+        "source_article": "\u00a73.2",
+        "is_engineer_only": true
+      },
+      "concrete.slab_thickness_upper": {
+        "unit": "mm",
+        "value": 125,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.1.2",
+        "is_engineer_only": true
+      },
+      "foundation.depth_bangkok_clay": {
+        "unit": "m",
+        "value": 1.2,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e",
+        "confidence": "high",
+        "source_article": "\u00a73.1",
+        "is_engineer_only": true
+      },
+      "foundation.pile_length_default": {
+        "unit": "m",
+        "value": 10.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e",
+        "confidence": "medium",
+        "source_article": "\u00a73.3",
+        "is_engineer_only": true
+      },
+      "rebar.splice_length_multiplier": {
+        "unit": "d",
+        "value": 40,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.8.1",
+        "is_engineer_only": true
+      },
+      "rebar.stirrup_spacing_max_beam": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.3",
+        "is_engineer_only": true
+      },
+      "concrete.water_cement_ratio_max": {
+        "value": 0.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a73.2",
+        "is_engineer_only": true
+      },
+      "retaining_wall.base_width_ratio": {
+        "value": 0.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a75.2",
+        "is_engineer_only": true
+      },
+      "rebar.stirrup_spacing_max_column": {
+        "unit": "mm",
+        "value": 150,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.7.3",
+        "is_engineer_only": true
+      },
+      "foundation.bearing_capacity_default": {
+        "unit": "kPa",
+        "value": 80,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e",
+        "confidence": "high",
+        "source_article": "\u00a73.2",
+        "is_engineer_only": true
+      },
+      "rebar.development_length_multiplier": {
+        "unit": "d",
+        "value": 40,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.8.2",
+        "is_engineer_only": true
+      },
+      "retaining_wall.height_max_before_eng": {
+        "unit": "m",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2101",
+        "confidence": "high",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      }
+    },
+    "legal": {
+      "setback.rear_min": {
+        "unit": "m",
+        "value": 2.0,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+        "is_engineer_only": false
+      },
+      "setback.side_min": {
+        "unit": "m",
+        "value": 2.0,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+        "is_engineer_only": false
+      },
+      "fire.extinguisher_type": {
+        "value": "ABC_dry_chemical",
+        "source": "system_default",
+        "standard": "\u0e01\u0e23\u0e21\u0e1b\u0e49\u0e2d\u0e07\u0e01\u0e31\u0e19\u0e2f / \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19 NFPA 10",
+        "confidence": "high",
+        "source_article": "\u00a74",
+        "is_engineer_only": false
+      },
+      "coverage.max_bcr_bangkok": {
+        "unit": "%",
+        "value": 70,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522 / \u0e01\u0e17\u0e21. \u0e02\u0e49\u0e2d\u0e1a\u0e31\u0e0d\u0e0d\u0e31\u0e15\u0e34",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 42",
+        "is_engineer_only": false
+      },
+      "coverage.max_far_bangkok": {
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e01\u0e17\u0e21. \u0e02\u0e49\u0e2d\u0e1a\u0e31\u0e0d\u0e0d\u0e31\u0e15\u0e34",
+        "confidence": "high",
+        "source_article": "\u00a78",
+        "is_engineer_only": false
+      },
+      "setback.front_min_bangkok": {
+        "unit": "m",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522 / \u0e01\u0e17\u0e21. \u0e02\u0e49\u0e2d\u0e1a\u0e31\u0e0d\u0e0d\u0e31\u0e15\u0e34",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+        "is_engineer_only": false
+      },
+      "fire.escape_route_width_min": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "fire.extinguisher_mandatory": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 24",
+        "is_engineer_only": false
+      },
+      "fire.rating_residential_min": {
+        "value": "R30",
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522 / \u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55",
+        "confidence": "high",
+        "source_article": "\u0e02\u0e49\u0e2d 23",
+        "is_engineer_only": true
+      },
+      "parking.min_spaces_per_unit": {
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e01\u0e17\u0e21. \u0e02\u0e49\u0e2d\u0e1a\u0e31\u0e0d\u0e0d\u0e31\u0e15\u0e34",
+        "confidence": "high",
+        "source_article": "\u00a710",
+        "is_engineer_only": false
+      },
+      "accessibility.ramp_slope_max": {
+        "value": "1:12",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51 (\u0e01\u0e32\u0e23\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e04\u0e19\u0e1e\u0e34\u0e01\u0e32\u0e23)",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "setback.corner_lot_front_min": {
+        "unit": "m",
+        "value": 5.0,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 41",
+        "is_engineer_only": false
+      },
+      "fire.smoke_detector_mandatory": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "medium",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 25",
+        "is_engineer_only": false
+      },
+      "height.max_height_residential": {
+        "unit": "m",
+        "value": 12.0,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e21\u0e32\u0e15\u0e23\u0e32 29",
+        "is_engineer_only": false
+      },
+      "height.max_stories_residential": {
+        "value": 3,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e21\u0e32\u0e15\u0e23\u0e32 29",
+        "is_engineer_only": false
+      },
+      "accessibility.corridor_min_width": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.4",
+        "is_engineer_only": false
+      },
+      "accessibility.door_clear_width_min": {
+        "unit": "mm",
+        "value": 800,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e19\u0e1e\u0e34\u0e01\u0e32\u0e23 2550 / \u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      }
+    },
+    "solar": {
+      "pv.panel_type": {
+        "value": "mono_crystalline",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "pv.panel_width": {
+        "unit": "mm",
+        "value": 1100,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "battery.dod_max": {
+        "unit": "%",
+        "value": 80,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "grid.meter_type": {
+        "value": "bidirectional",
+        "source": "system_default",
+        "standard": "EGAT / PEA",
+        "confidence": "high",
+        "source_article": "\u00a76",
+        "is_engineer_only": false
+      },
+      "pv.panel_height": {
+        "unit": "mm",
+        "value": 1700,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "pv.panel_weight": {
+        "unit": "kg",
+        "value": 22,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "pv.mounting_type": {
+        "value": "rooftop_rail",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "grid.grid_voltage": {
+        "unit": "V",
+        "value": 220,
+        "source": "system_default",
+        "standard": "EGAT grid code",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "battery.cycle_life": {
+        "value": 6000,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "grid.grid_frequency": {
+        "unit": "Hz",
+        "value": 50,
+        "source": "system_default",
+        "standard": "EGAT grid code",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "battery.type_default": {
+        "value": "lithium_ion_LFP",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "grid.connection_type": {
+        "value": "net_metering",
+        "source": "system_default",
+        "standard": "EGAT / PEA net metering policy",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "pv.string_max_panels": {
+        "value": 15,
+        "source": "system_default",
+        "standard": "EGAT grid code",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": true
+      },
+      "grid.power_factor_min": {
+        "value": 0.85,
+        "source": "system_default",
+        "standard": "EGAT grid code",
+        "confidence": "high",
+        "source_article": "\u00a77.1",
+        "is_engineer_only": true
+      },
+      "inverter.type_default": {
+        "value": "string_grid_tie",
+        "source": "system_default",
+        "standard": "EGAT grid code",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": true
+      },
+      "pv.array_tilt_default": {
+        "unit": "deg",
+        "value": 15,
+        "source": "system_default",
+        "standard": "DEDE \u0e04\u0e39\u0e48\u0e21\u0e37\u0e2d\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "inverter.mppt_channels": {
+        "value": 2,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "inverter.capacity_ratio": {
+        "value": 1.1,
+        "source": "system_default",
+        "standard": "DEDE guideline",
+        "confidence": "high",
+        "source_article": "\u00a74",
+        "is_engineer_only": true
+      },
+      "battery.capacity_kwh_max": {
+        "unit": "kWh",
+        "value": 10.0,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": true
+      },
+      "battery.capacity_kwh_min": {
+        "unit": "kWh",
+        "value": 5.0,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": true
+      },
+      "pv.array_azimuth_default": {
+        "unit": "deg",
+        "value": 180,
+        "source": "system_default",
+        "standard": "DEDE \u0e04\u0e39\u0e48\u0e21\u0e37\u0e2d\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "pv.panel_wattage_default": {
+        "unit": "W",
+        "value": 400,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "inverter.efficiency_default": {
+        "unit": "%",
+        "value": 97,
+        "source": "system_default",
+        "standard": "IEC 61683",
+        "confidence": "high",
+        "source_article": "\u00a76",
+        "is_engineer_only": false
+      },
+      "pv.panel_efficiency_default": {
+        "unit": "%",
+        "value": 20,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "energy.peak_sun_hours_thailand": {
+        "unit": "h",
+        "value": 5.0,
+        "source": "system_default",
+        "standard": "DEDE \u0e04\u0e39\u0e48\u0e21\u0e37\u0e2d\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a",
+        "confidence": "high",
+        "source_article": "\u00a72",
+        "is_engineer_only": false
+      },
+      "energy.specific_yield_kwh_per_kwp_max": {
+        "unit": "kWh/kWp",
+        "value": 1500,
+        "source": "system_default",
+        "standard": "EGAT / DEDE \u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "energy.specific_yield_kwh_per_kwp_min": {
+        "unit": "kWh/kWp",
+        "value": 1300,
+        "source": "system_default",
+        "standard": "EGAT / DEDE \u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      }
+    },
+    "catalog": {
+      "output_intent": {
+        "value": "owner_concept_pack",
+        "source": "user",
+        "confidence": 0.86
+      }
+    },
+    "kitchen": {
+      "layout.counter_depth": {
+        "unit": "mm",
+        "value": 600,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a75.5.2",
+        "is_engineer_only": false
+      },
+      "plumbing.faucet_type": {
+        "value": "swan_neck",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "appliances.oven_power": {
+        "unit": "kW",
+        "value": 2.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.6.3",
+        "is_engineer_only": true
+      },
+      "layout.counter_height": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a75.5.1",
+        "is_engineer_only": false
+      },
+      "layout.backsplash_height": {
+        "unit": "mm",
+        "value": 600,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "appliances.range_hood_cfm": {
+        "unit": "CFM",
+        "value": 200,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "appliances.range_hood_width": {
+        "unit": "mm",
+        "value": 600,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "layout.upper_cabinet_height": {
+        "unit": "mm",
+        "value": 700,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "plumbing.water_filter_point": {
+        "value": "under_sink",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "appliances.dishwasher_default": {
+        "value": false,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "appliances.cooktop_type_default": {
+        "value": "gas",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "plumbing.sink_bowl_size_default": {
+        "value": "double",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "appliances.cooktop_power_electric": {
+        "unit": "kW",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.6.3",
+        "is_engineer_only": true
+      },
+      "appliances.refrigerator_space_width": {
+        "unit": "mm",
+        "value": 800,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      }
+    },
+    "program": {
+      "floor_count": {
+        "value": 2,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "bedroom_count": {
+        "value": 3,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "parking_count": {
+        "value": 1,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "bathroom_count": {
+        "value": 2,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "layout_variant": {
+        "value": "wet_core_left",
+        "source": "system_default",
+        "confidence": 0.6,
+        "profile_id": "residential-layout-v1",
+        "source_status": "derived_preliminary"
+      },
+      "occupant_count": {
+        "value": 4,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "budget_million_thb": {
+        "value": 2.5,
+        "source": "user",
+        "confidence": 0.86
+      }
+    },
+    "special": {
+      "pet.door_size": {
+        "unit": "mm",
+        "value": "200x300",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "elevator.speed": {
+        "unit": "m/s",
+        "value": 0.5,
+        "source": "system_default",
+        "standard": "EN 81-41",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": true
+      },
+      "ev_charger.type": {
+        "value": "level_2_single_phase",
+        "source": "system_default",
+        "standard": "IEC 61851",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": true
+      },
+      "pool.pump_power": {
+        "unit": "HP",
+        "value": 1,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": true
+      },
+      "ev_charger.power": {
+        "unit": "kW",
+        "value": 7.0,
+        "source": "system_default",
+        "standard": "IEC 61851",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": true
+      },
+      "pool.filter_type": {
+        "value": "sand",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "elevator.capacity": {
+        "unit": "kg",
+        "value": 450,
+        "source": "system_default",
+        "standard": "EN 81-41",
+        "confidence": "high",
+        "source_article": "\u00a74",
+        "is_engineer_only": true
+      },
+      "elevator.pit_depth": {
+        "unit": "mm",
+        "value": 800,
+        "source": "system_default",
+        "standard": "EN 81-41",
+        "confidence": "high",
+        "source_article": "\u00a77",
+        "is_engineer_only": true
+      },
+      "elevator.stops_max": {
+        "value": 4,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": true
+      },
+      "medical.cpap_power": {
+        "unit": "W",
+        "value": 50,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "pool.overflow_type": {
+        "value": "skimmer",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "pool.chlorine_level": {
+        "unit": "ppm",
+        "value": 1.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a77",
+        "is_engineer_only": false
+      },
+      "ev_charger.connector": {
+        "value": "type_2_mennekes",
+        "source": "system_default",
+        "standard": "IEC 62196",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": false
+      },
+      "ev_charger.wire_size": {
+        "unit": "mm\u00b2",
+        "value": 10.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a78.3",
+        "is_engineer_only": true
+      },
+      "workshop.lighting_lux": {
+        "unit": "lux",
+        "value": 500,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07",
+        "confidence": "high",
+        "source_article": "\u00a74.7",
+        "is_engineer_only": false
+      },
+      "medical.dialysis_power": {
+        "unit": "W",
+        "value": 1500,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": true
+      },
+      "ev_charger.breaker_size": {
+        "unit": "A",
+        "value": 40,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6",
+        "is_engineer_only": true
+      },
+      "home_office.outlet_count": {
+        "value": 6,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "home_office.ups_capacity": {
+        "unit": "VA",
+        "value": 500,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "landscape.sprinkler_type": {
+        "value": "pop_up",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "religious.shrine_lighting": {
+        "value": true,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "security.alarm_sensor_type": {
+        "value": "PIR",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "smart_home.sensor_per_room": {
+        "value": 1,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "age_friendly.walk_in_shower": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "medium",
+        "source_article": "\u00a74.6",
+        "is_engineer_only": false
+      },
+      "elevator.overhead_clearance": {
+        "unit": "mm",
+        "value": 2500,
+        "source": "system_default",
+        "standard": "EN 81-41",
+        "confidence": "high",
+        "source_article": "\u00a77",
+        "is_engineer_only": true
+      },
+      "landscape.pump_power_garden": {
+        "unit": "HP",
+        "value": 0.5,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "smart_home.gateway_protocol": {
+        "value": "zigbee_wifi",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "workshop.sub_panel_required": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      },
+      "ev_charger.dedicated_circuit": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56 \u00a79.6",
+        "confidence": "high",
+        "source_article": "\u00a79.6",
+        "is_engineer_only": true
+      },
+      "religious.water_feature_pump": {
+        "unit": "W",
+        "value": 20,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "smart_home.smart_switch_type": {
+        "value": "touch_wifi",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "age_friendly.door_opener_type": {
+        "value": "lever",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.7",
+        "is_engineer_only": false
+      },
+      "home_office.dedicated_circuit": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6",
+        "is_engineer_only": true
+      },
+      "security.dvr_channels_default": {
+        "value": 8,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "age_friendly.lever_handle_type": {
+        "value": "lever",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.7",
+        "is_engineer_only": false
+      },
+      "home_office.network_cable_type": {
+        "value": "cat6",
+        "source": "system_default",
+        "standard": "TIA/EIA-568",
+        "confidence": "high",
+        "source_article": "\u00a75",
+        "is_engineer_only": false
+      },
+      "security.cctv_power_per_camera": {
+        "unit": "W",
+        "value": 30,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "age_friendly.grab_bar_locations": {
+        "value": "bathroom_toilet_shower",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "workshop.welder_circuit_breaker": {
+        "unit": "A",
+        "value": 32,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6",
+        "is_engineer_only": true
+      },
+      "security.cctv_resolution_default": {
+        "value": "1080p",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "medical.emergency_outlet_per_room": {
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.4",
+        "is_engineer_only": false
+      },
+      "medical.oxygen_concentrator_power": {
+        "unit": "W",
+        "value": 400,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "age_friendly.wheelchair_ramp_slope": {
+        "value": "1:12",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "age_friendly.anti_slip_floor_rating": {
+        "value": "R10",
+        "source": "system_default",
+        "standard": "DIN 51130 / \u0e21\u0e22\u0e1c. 2102-51",
+        "confidence": "high",
+        "source_article": "\u00a74.5",
+        "is_engineer_only": false
+      },
+      "workshop.compressor_circuit_breaker": {
+        "unit": "A",
+        "value": 16,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6",
+        "is_engineer_only": true
+      },
+      "landscape.lighting_wattage_per_fixture": {
+        "unit": "W",
+        "value": 10,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      }
+    },
+    "sanitary": {
+      "storage.pump_type": {
+        "value": "booster",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "storage.tank_type": {
+        "value": "overhead",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "drainage.slope_max": {
+        "value": "1:20",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.3.2",
+        "is_engineer_only": true
+      },
+      "drainage.slope_min": {
+        "value": "1:50",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.3.1",
+        "is_engineer_only": true
+      },
+      "drainage.trap_type": {
+        "value": "P_trap",
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.5.1",
+        "is_engineer_only": false
+      },
+      "septic.reserve_days": {
+        "unit": "day",
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e1a\u0e48\u0e2d\u0e40\u0e01\u0e23\u0e2d\u0e30",
+        "confidence": "medium",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "fixtures.toilet_type": {
+        "value": "squat",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "septic.tank_material": {
+        "value": "precast_concrete",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "hot_water.heater_type": {
+        "value": "tankless",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "rainwater.gutter_size": {
+        "unit": "mm",
+        "value": 125,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a75.7",
+        "is_engineer_only": false
+      },
+      "septic.retention_days": {
+        "unit": "day",
+        "value": 1.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e1a\u0e48\u0e2d\u0e40\u0e01\u0e23\u0e2d\u0e30",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": true
+      },
+      "hot_water.heater_power": {
+        "unit": "kW",
+        "value": 3.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6.2",
+        "is_engineer_only": false
+      },
+      "drainage.pipe_size_soil": {
+        "unit": "mm",
+        "value": 100,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.2.2",
+        "is_engineer_only": true
+      },
+      "drainage.pipe_size_vent": {
+        "unit": "mm",
+        "value": 50,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.4.1",
+        "is_engineer_only": true
+      },
+      "fixtures.bathtub_volume": {
+        "unit": "L",
+        "value": 150,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "rainwater.downpipe_size": {
+        "unit": "mm",
+        "value": 75,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a75.7",
+        "is_engineer_only": false
+      },
+      "drainage.pipe_size_waste": {
+        "unit": "mm",
+        "value": 50,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.2.1",
+        "is_engineer_only": true
+      },
+      "drainage.cleanout_spacing": {
+        "unit": "m",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a76.6.1",
+        "is_engineer_only": false
+      },
+      "fixtures.shower_head_flow": {
+        "unit": "L/min",
+        "value": 8,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a74.5",
+        "is_engineer_only": false
+      },
+      "hot_water.pipe_insulation": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a75.11.5",
+        "is_engineer_only": false
+      },
+      "storage.pump_pressure_max": {
+        "unit": "bar",
+        "value": 4.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "storage.pump_pressure_min": {
+        "unit": "bar",
+        "value": 2.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "water_supply.pressure_min": {
+        "unit": "bar",
+        "value": 1.5,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "fixtures.sink_type_default": {
+        "value": "wall_hung",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "water_supply.pipe_material": {
+        "value": "PVC_class_13.5",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 17-2532 / \u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a75.11",
+        "is_engineer_only": false
+      },
+      "water_supply.pipe_size_main": {
+        "unit": "mm",
+        "value": 25,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a75.11.2",
+        "is_engineer_only": true
+      },
+      "fixtures.toilet_flush_volume": {
+        "unit": "L",
+        "value": 6,
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 1631-2550",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "hot_water.heater_power_large": {
+        "unit": "kW",
+        "value": 6.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.6.2",
+        "is_engineer_only": false
+      },
+      "water_supply.pipe_size_riser": {
+        "unit": "mm",
+        "value": 32,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a75.11.2",
+        "is_engineer_only": true
+      },
+      "septic.tank_volume_per_person": {
+        "unit": "L",
+        "value": 300,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e1a\u0e48\u0e2d\u0e40\u0e01\u0e23\u0e2d\u0e30",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": true
+      },
+      "storage.tank_capacity_default": {
+        "unit": "L",
+        "value": 1000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "water_supply.pipe_size_branch": {
+        "unit": "mm",
+        "value": 20,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "high",
+        "source_article": "\u00a75.11.3",
+        "is_engineer_only": true
+      },
+      "water_supply.pressure_optimal": {
+        "unit": "bar",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "water_supply.demand_per_person": {
+        "unit": "L/day",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e01\u0e32\u0e23\u0e1b\u0e23\u0e30\u0e1b\u0e32 / \u0e27\u0e34\u0e28\u0e27\u0e01\u0e23\u0e23\u0e21\u0e2a\u0e16\u0e32\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a73.1",
+        "is_engineer_only": false
+      },
+      "rainwater.collection_efficiency": {
+        "value": 0.8,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "septic.soakaway_area_per_person": {
+        "unit": "m\u00b2",
+        "value": 0.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e1a\u0e48\u0e2d\u0e0b\u0e36\u0e21",
+        "confidence": "medium",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      }
+    },
+    "warnings": [
+      {
+        "field": "civil.foundation.type_default",
+        "message": "spread_footing assumed. \u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e40\u0e1b\u0e47\u0e19 soft clay (\u0e27\u0e2a\u0e17. 1008-38 \u00a74.2) \u0e15\u0e49\u0e2d\u0e07\u0e21\u0e35 soil report \u0e01\u0e48\u0e2d\u0e19\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a\u0e10\u0e32\u0e19\u0e23\u0e32\u0e01. \u0e41\u0e19\u0e30\u0e19\u0e4d\u0e32 pile foundation \u0e2b\u0e23\u0e37\u0e2d consult \u0e27\u0e34\u0e28\u0e27\u0e01\u0e23\u0e42\u0e22\u0e18\u0e32",
+        "severity": "caution"
+      },
+      {
+        "field": "civil.foundation.type_note",
+        "message": "\u0e04\u0e33\u0e40\u0e15\u0e37\u0e2d\u0e19: \u0e14\u0e34\u0e19\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e40\u0e1b\u0e47\u0e19 soft clay \u0e15\u0e49\u0e2d\u0e07\u0e21\u0e35 soil report \u0e01\u0e48\u0e2d\u0e19\u0e2d\u0e2d\u0e01\u0e41\u0e1a\u0e1a\u0e10\u0e32\u0e19\u0e23\u0e32\u0e01 (\u0e27\u0e2a\u0e17. 1008-38 \u00a74.2). Bangkok soft clay commonly requires pile foundation.",
+        "severity": "caution"
+      },
+      {
+        "field": "civil.soil.bearing_note",
+        "message": "\u0e04\u0e48\u0e32 bearing capacity 80 kPa \u0e40\u0e1b\u0e47\u0e19 assumption \u0e2a\u0e33\u0e2b\u0e23\u0e31\u0e1a Bangkok \u0e40\u0e17\u0e48\u0e32\u0e19\u0e31\u0e49\u0e19. \u0e2b\u0e49\u0e32\u0e21\u0e43\u0e0a\u0e49\u0e04\u0e48\u0e32\u0e14\u0e31\u0e07\u0e01\u0e25\u0e48\u0e32\u0e27\u0e43\u0e19\u0e41\u0e1a\u0e1a\u0e01\u0e48\u0e2d\u0e2a\u0e23\u0e49\u0e32\u0e07\u0e42\u0e14\u0e22\u0e44\u0e21\u0e48\u0e21\u0e35\u0e01\u0e32\u0e23\u0e17\u0e14\u0e2a\u0e2d\u0e1a\u0e14\u0e34\u0e19\u0e08\u0e23\u0e34\u0e07 (\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e14\u0e34\u0e19)",
+        "severity": "caution"
+      }
+    ],
+    "structure": {
+      "wall_layers": {
+        "value": [
+          {
+            "name": "exterior_wall",
+            "status": "assumption",
+            "thickness_mm": 200.0
+          },
+          {
+            "name": "interior_partition",
+            "status": "assumption",
+            "thickness_mm": 100.0
+          }
+        ],
+        "source": "user",
+        "confidence": 0.86
+      },
+      "source_status": {
+        "value": "assumption",
+        "source": "user",
+        "confidence": 0.86
+      },
+      "wall_thickness": {
+        "value": 200.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "floor_thickness": {
+        "value": 150.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "external_wall_mm": {
+        "value": 200.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "internal_wall_mm": {
+        "value": 100.0,
+        "source": "user",
+        "confidence": 0.86
+      },
+      "slab_thickness_mm": {
+        "value": 150.0,
+        "source": "user",
+        "confidence": 0.86
+      }
+    },
+    "electrical": {
+      "phases": 3,
+      "voltage": 230.0,
+      "voltage_ll": 400.0,
+      "supply.phases": {
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e01\u0e1f\u0e1c.",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "wire.material": {
+        "value": "copper_THW",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 11-2553",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "supply.voltage": {
+        "unit": "V",
+        "value": 230,
+        "source": "system_default",
+        "standard": "PEA/MEA nominal 230V/400V per IEC 60038 / \u0e27\u0e2a\u0e17. 2001-56 \u00a74.1",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "wire.size_main": {
+        "unit": "mm\u00b2",
+        "value": 16.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a78.3.1",
+        "is_engineer_only": true
+      },
+      "wire.size_power": {
+        "unit": "mm\u00b2",
+        "value": 4.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a78.3.2",
+        "is_engineer_only": false
+      },
+      "supply.frequency": {
+        "unit": "Hz",
+        "value": 50,
+        "source": "system_default",
+        "standard": "\u0e01\u0e1f\u0e1c. / \u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "rcbo.per_bathroom": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.5.2",
+        "is_engineer_only": false
+      },
+      "wire.conduit_size": {
+        "unit": "mm",
+        "value": 20,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "wire.conduit_type": {
+        "value": "PVC_conduit",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 107-2533",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "lighting.lux_stair": {
+        "unit": "lux",
+        "value": 150,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "medium",
+        "source_article": "\u00a74.6",
+        "is_engineer_only": false
+      },
+      "wire.size_lighting": {
+        "unit": "mm\u00b2",
+        "value": 2.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a78.3.1",
+        "is_engineer_only": false
+      },
+      "lighting.lux_living": {
+        "unit": "lux",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "main_panel.location": {
+        "value": "ground_floor",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a76.2",
+        "is_engineer_only": false
+      },
+      "main_panel.mcb_type": {
+        "value": "C_curve",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.3",
+        "is_engineer_only": false
+      },
+      "outlets.per_bedroom": {
+        "value": 4,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.4.1",
+        "is_engineer_only": false
+      },
+      "outlets.per_hallway": {
+        "value": 2,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "outlets.per_kitchen": {
+        "value": 8,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.4.3",
+        "is_engineer_only": false
+      },
+      "circuit.dedicated_ac": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6.1",
+        "is_engineer_only": true
+      },
+      "lighting.lux_bedroom": {
+        "unit": "lux",
+        "value": 150,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "lighting.lux_hallway": {
+        "unit": "lux",
+        "value": 100,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a74.5",
+        "is_engineer_only": false
+      },
+      "lighting.lux_kitchen": {
+        "unit": "lux",
+        "value": 300,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "outlets.per_bathroom": {
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.4.2",
+        "is_engineer_only": false
+      },
+      "outlets.type_default": {
+        "value": "universal",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 166-2549",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "grounding.system_type": {
+        "value": "TT",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a73.1.1",
+        "is_engineer_only": true
+      },
+      "lighting.lux_bathroom": {
+        "unit": "lux",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. \u0e21\u0e32\u0e15\u0e23\u0e10\u0e32\u0e19\u0e41\u0e2a\u0e07\u0e2a\u0e27\u0e48\u0e32\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "confidence": "high",
+        "source_article": "\u00a74.4",
+        "is_engineer_only": false
+      },
+      "lighting.switch_height": {
+        "unit": "mm",
+        "value": 1200,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a77.2",
+        "is_engineer_only": false
+      },
+      "load_calc.power_factor": {
+        "value": 0.85,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a77.3",
+        "is_engineer_only": true
+      },
+      "outlets.height_default": {
+        "unit": "mm",
+        "value": 300,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a77.2",
+        "is_engineer_only": false
+      },
+      "outlets.per_living_room": {
+        "value": 6,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.4.4",
+        "is_engineer_only": false
+      },
+      "rcbo.per_kitchen_circuit": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a75.5.3",
+        "is_engineer_only": false
+      },
+      "rcbo.per_outdoor_circuit": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.5.3",
+        "is_engineer_only": false
+      },
+      "grounding.earth_rod_depth": {
+        "unit": "m",
+        "value": 2.5,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a73.2.2",
+        "is_engineer_only": true
+      },
+      "grounding.gfci_sensitivity": {
+        "unit": "mA",
+        "value": 30,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.5.1",
+        "is_engineer_only": false
+      },
+      "protection.fire_alarm_type": {
+        "value": "smoke_detector",
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a712.1",
+        "is_engineer_only": false
+      },
+      "voltage_drop.max_pct_total": {
+        "unit": "%",
+        "value": 5.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a74.2.3",
+        "is_engineer_only": true
+      },
+      "main_panel.enclosure_rating": {
+        "value": "IP54",
+        "source": "system_default",
+        "standard": "IEC 60529",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "voltage_drop.max_pct_branch": {
+        "unit": "%",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a74.2.2",
+        "is_engineer_only": true
+      },
+      "voltage_drop.max_pct_feeder": {
+        "unit": "%",
+        "value": 2.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a74.2.1",
+        "is_engineer_only": true
+      },
+      "lighting.lumens_per_watt_led": {
+        "unit": "lm/W",
+        "value": 100,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "outlets.per_bedroom_extra_ac": {
+        "value": 1,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.6.1",
+        "is_engineer_only": false
+      },
+      "circuit.dedicated_water_heater": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.6.2",
+        "is_engineer_only": true
+      },
+      "circuit.max_lights_per_circuit": {
+        "value": 10,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.5.2",
+        "is_engineer_only": false
+      },
+      "grounding.earth_resistance_max": {
+        "unit": "ohm",
+        "value": 25,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a73.3.1",
+        "is_engineer_only": true
+      },
+      "load_calc.max_load_per_circuit": {
+        "unit": "%",
+        "value": 80.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.4.1",
+        "is_engineer_only": true
+      },
+      "main_panel.breaker_main_rating": {
+        "unit": "A",
+        "value": 63,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a75.2",
+        "is_engineer_only": true
+      },
+      "protection.surge_arrester_type": {
+        "value": "Type_2",
+        "source": "system_default",
+        "standard": "IEC 61643-11",
+        "confidence": "medium",
+        "source_article": "\u00a76",
+        "is_engineer_only": false
+      },
+      "circuit.max_outlets_per_circuit": {
+        "value": 8,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a79.5.1",
+        "is_engineer_only": false
+      },
+      "load_calc.demand_factor_general": {
+        "value": 0.8,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a77.2.1",
+        "is_engineer_only": true
+      },
+      "lighting.lights_per_room_per_sqm": {
+        "value": 0.15,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "load_calc.demand_factor_lighting": {
+        "value": 1.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "high",
+        "source_article": "\u00a77.2.2",
+        "is_engineer_only": true
+      },
+      "circuit.dedicated_kitchen_appliances": {
+        "value": true,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2001-56",
+        "confidence": "medium",
+        "source_article": "\u00a79.6.3",
+        "is_engineer_only": true
+      }
+    },
+    "engineering": {
+      "septic_l": {
+        "value": null,
+        "source": "missing"
+      },
+      "pump_head_m": {
+        "value": null,
+        "source": "missing"
+      },
+      "engineer_ack": {
+        "value": null,
+        "source": "missing"
+      },
+      "water_tank_l": {
+        "value": null,
+        "source": "missing"
+      },
+      "ceiling_height_m": {
+        "value": null,
+        "source": "missing"
+      },
+      "floor_to_floor_m": {
+        "unit": "m",
+        "value": 3.0,
+        "source": "system_default",
+        "confidence": 0.6,
+        "profile_id": "SCAFFOLD-RESIDENTIAL-PRELIMINARY-STOREY/1",
+        "source_status": "derived_preliminary"
+      },
+      "soil_bearing_kpa": {
+        "value": null,
+        "source": "missing"
+      },
+      "wall_exterior_mm": {
+        "value": null,
+        "source": "missing"
+      },
+      "wall_interior_mm": {
+        "value": null,
+        "source": "missing"
+      },
+      "engineer_confirmation_status": {
+        "value": null,
+        "source": "missing"
+      }
+    },
+    "architecture": {
+      "roof.overhang": {
+        "unit": "mm",
+        "value": 1000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "stair.rise_max": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "fence.thickness": {
+        "unit": "mm",
+        "value": 100,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a76.1",
+        "is_engineer_only": false
+      },
+      "stair.tread_min": {
+        "unit": "mm",
+        "value": 220,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "stair.width_min": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "roof.gutter_size": {
+        "unit": "mm",
+        "value": 125,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a75.7",
+        "is_engineer_only": false
+      },
+      "roof.pitch_angle": {
+        "unit": "deg",
+        "value": 30,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": false
+      },
+      "balcony.depth_min": {
+        "unit": "mm",
+        "value": 1200,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "medium",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 22",
+        "is_engineer_only": false
+      },
+      "door.type_default": {
+        "value": "hollow_core",
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "roof.type_default": {
+        "value": "gable",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "fence.height_front": {
+        "unit": "mm",
+        "value": 2000,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a76.1",
+        "is_engineer_only": false
+      },
+      "roof.downpipe_size": {
+        "unit": "mm",
+        "value": 75,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 3101-51",
+        "confidence": "medium",
+        "source_article": "\u00a75.7",
+        "is_engineer_only": false
+      },
+      "stair.headroom_min": {
+        "unit": "mm",
+        "value": 1900,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "stair.rise_default": {
+        "unit": "mm",
+        "value": 175,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008",
+        "confidence": "medium",
+        "source_article": "\u00a74",
+        "is_engineer_only": false
+      },
+      "window.sill_height": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "door.height_default": {
+        "unit": "mm",
+        "value": 2000,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "door.width_bathroom": {
+        "unit": "mm",
+        "value": 700,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a74.2",
+        "is_engineer_only": false
+      },
+      "door.width_interior": {
+        "unit": "mm",
+        "value": 800,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 6",
+        "is_engineer_only": false
+      },
+      "stair.tread_default": {
+        "unit": "mm",
+        "value": 260,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008",
+        "confidence": "medium",
+        "source_article": "\u00a74",
+        "is_engineer_only": false
+      },
+      "stair.width_default": {
+        "unit": "mm",
+        "value": 1000,
+        "source": "system_default",
+        "confidence": "medium",
+        "is_engineer_only": false
+      },
+      "wall.height_default": {
+        "unit": "mm",
+        "value": 2700,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e21\u0e32\u0e15\u0e23\u0e32 29 (\u0e04\u0e27\u0e32\u0e21\u0e2a\u0e39\u0e07\u0e0a\u0e31\u0e49\u0e19)",
+        "is_engineer_only": false
+      },
+      "window.type_default": {
+        "value": "sliding",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "stair.railing_height": {
+        "unit": "mm",
+        "value": 900,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 14",
+        "is_engineer_only": false
+      },
+      "window.width_default": {
+        "unit": "mm",
+        "value": 1500,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "floor.thickness_upper": {
+        "unit": "mm",
+        "value": 125,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "roof.material_default": {
+        "value": "csp_roofing",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 380-2530",
+        "confidence": "high",
+        "source_article": "\u00a73",
+        "is_engineer_only": false
+      },
+      "window.height_default": {
+        "unit": "mm",
+        "value": 1100,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a74.3",
+        "is_engineer_only": false
+      },
+      "balcony.drainage_slope": {
+        "unit": "%",
+        "value": 1.0,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a75.3",
+        "is_engineer_only": false
+      },
+      "balcony.railing_height": {
+        "unit": "mm",
+        "value": 1100,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 16",
+        "is_engineer_only": false
+      },
+      "ceiling.height_default": {
+        "unit": "mm",
+        "value": 2700,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e21\u0e32\u0e15\u0e23\u0e32 29",
+        "is_engineer_only": false
+      },
+      "floor.finish_thickness": {
+        "unit": "mm",
+        "value": 10,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a75.2",
+        "is_engineer_only": false
+      },
+      "floor.thickness_ground": {
+        "unit": "mm",
+        "value": 150,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38",
+        "confidence": "high",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "wall.plaster_thickness": {
+        "unit": "mm",
+        "value": 15,
+        "source": "system_default",
+        "standard": "\u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u0e02\u0e49\u0e2d 5.2.3",
+        "is_engineer_only": false
+      },
+      "floor.tile_size_default": {
+        "unit": "mm",
+        "value": "400x400",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 2398-2560",
+        "confidence": "high",
+        "source_article": "\u00a74",
+        "is_engineer_only": false
+      },
+      "wall.thickness_exterior": {
+        "unit": "mm",
+        "value": 200,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38 \u00a73.1 / \u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u0e02\u0e49\u0e2d 3.1 \u0e1c\u0e19\u0e31\u0e07\u0e20\u0e32\u0e22\u0e19\u0e2d\u0e01",
+        "is_engineer_only": false
+      },
+      "wall.thickness_interior": {
+        "unit": "mm",
+        "value": 100,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 1008-38 \u00a73.1 / \u0e21\u0e22\u0e1c. 2101",
+        "confidence": "high",
+        "source_article": "\u0e02\u0e49\u0e2d 3.1 \u0e1c\u0e19\u0e31\u0e07\u0e20\u0e32\u0e22\u0e43\u0e19",
+        "is_engineer_only": false
+      },
+      "ceiling.material_default": {
+        "value": "gypsum_board",
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "door.width_main_entrance": {
+        "unit": "mm",
+        "value": 1000,
+        "source": "system_default",
+        "standard": "\u0e1e.\u0e23.\u0e1a.\u0e04\u0e27\u0e1a\u0e04\u0e38\u0e21\u0e2d\u0e32\u0e04\u0e32\u0e23 2522",
+        "confidence": "high",
+        "source_article": "\u0e01\u0e0e\u0e01\u0e23\u0e30\u0e17\u0e23\u0e27\u0e07 \u0e09.55 \u0e02\u0e49\u0e2d 6",
+        "is_engineer_only": false
+      },
+      "window.glass_type_default": {
+        "value": "clear_6mm",
+        "source": "system_default",
+        "standard": "\u0e21\u0e2d\u0e01. 965-2551",
+        "confidence": "medium",
+        "source_article": "\u00a74.1",
+        "is_engineer_only": false
+      },
+      "parking.carport_size_width": {
+        "unit": "mm",
+        "value": 3000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "parking.carport_size_length": {
+        "unit": "mm",
+        "value": 6000,
+        "source": "system_default",
+        "confidence": "high",
+        "is_engineer_only": false
+      },
+      "wall.retaining_max_before_eng": {
+        "unit": "m",
+        "value": 3.0,
+        "source": "system_default",
+        "standard": "\u0e27\u0e2a\u0e17. 2101",
+        "confidence": "medium",
+        "source_article": "\u00a75.1",
+        "is_engineer_only": true
+      }
+    }
+  }
+}

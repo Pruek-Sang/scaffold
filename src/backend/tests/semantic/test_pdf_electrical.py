@@ -17,17 +17,26 @@ Key assertions:
 from __future__ import annotations
 
 import re
+import json
+import uuid
+from dataclasses import asdict
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from pypdf import PdfReader
-from sqlalchemy.ext.asyncio import AsyncEngine
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
+from app.services.exports import ExportService, _build_generator_input
+from app.services.generators.lighting_rcp_generator import LightingRCPGenerator, RCPLayoutCapacityError
 
 from tests.helpers.format_validators import validate_pdf_format
 from tests.helpers.document_semantic_expectations import validate_document_semantics
+from tests.helpers.report_rcp_pdf import assert_rcp_pdf_source, room_outline_paths
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.current]
 
@@ -231,6 +240,7 @@ class TestE3LightingPDF:
         design_run: dict[str, Any],
         async_client: AsyncClient,
         auth_headers: dict[str, str],
+        tmp_path: Path,
     ) -> None:
         """E3 must contain real lighting RCP content, not just an openable PDF."""
         resp = await async_client.post(
@@ -263,7 +273,47 @@ class TestE3LightingPDF:
         assert content[:5] == b"%PDF-", (
             f"E3 PDF does not start with PDF header: {content[:20]!r}"
         )
-        validate_pdf_format(content, expected_paper_size="A3")
+        factory = async_sessionmaker(test_engine, expire_on_commit=False)
+        async with factory() as session:
+            records = await ExportService()._load_generation_data(
+                session, uuid.UUID(str(design_run["design_run_id"]))
+            )
+            source = _build_generator_input(*records)
+        source.export_id = uuid.UUID(export_id)
+        before = asdict(source)
+        metadata = body["metadata"]
+        (tmp_path / "actual-rcp.pdf").write_bytes(content)
+        (tmp_path / "actual-rcp-source.json").write_text(json.dumps(before, default=str, indent=2), encoding="utf-8")
+        (tmp_path / "actual-rcp-export.json").write_text(json.dumps(body, indent=2), encoding="utf-8")
+        validate_pdf_format(content, expected_paper_size=metadata["sheet_size"])
+        evidence = assert_rcp_pdf_source(content, source, metadata)
+        (tmp_path / "actual-rcp-readback.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+
+        # The exact same source must exhaust smaller sheets, not merely allow any page size.
+        for size, paper in (("A3", A3), ("A2", A2), ("A1", A1), ("A0", A0)):
+            if size == metadata["sheet_size"]:
+                break
+            with pytest.raises(RCPLayoutCapacityError):
+                await LightingRCPGenerator()._generate_on_sheet(source, size, landscape(paper))
+        assert asdict(source) == before
+
+        scaled = PdfWriter()
+        for page in PdfReader(BytesIO(content)).pages:
+            scaled.add_page(page).add_transformation((1.01, 0, 0, 1.01, 0, 0))
+        altered = BytesIO()
+        scaled.write(altered)
+        with pytest.raises(AssertionError, match="RCP_PHYSICAL_ROOM_SCALE"):
+            assert_rcp_pdf_source(altered.getvalue(), source, metadata)
+
+        import pymupdf
+
+        with pymupdf.open(stream=content, filetype="pdf") as drawing:
+            outline = room_outline_paths(drawing[0])[0]
+            drawing[0].add_redact_annot(outline["rect"])
+            drawing[0].apply_redactions(images=0, text=0, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
+            missing = drawing.tobytes()
+        with pytest.raises(AssertionError, match="RCP_ROOM_OUTLINES"):
+            assert_rcp_pdf_source(missing, source, metadata)
         validate_document_semantics(content, "E3")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (

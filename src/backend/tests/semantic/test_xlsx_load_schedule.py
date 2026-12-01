@@ -7,7 +7,8 @@ values, and wire size patterns.
 
 Key assertions:
   - openpyxl.load_workbook succeeds
-  - Header contains >= 3 of circuit/load/current/wire/breaker
+  - Every main-page header matches the complete professional1P/3P schema
+  - Actual printed values/formulas/layout match the persisted source run
   - At least 5 numeric values > 0 in the load (Power/Current) column
   - Text contains mm² patterns for wire sizing
 """
@@ -15,6 +16,7 @@ Key assertions:
 from __future__ import annotations
 
 import re
+import uuid
 from io import BytesIO
 from typing import Any
 
@@ -22,13 +24,16 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from openpyxl import load_workbook
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
+from app.services.exports import ExportService, _build_generator_input
+from app.services.generators.electrical_models import build_electrical_models
+from app.services.generators.panel_workbook_registry import read_panel_registry
+from tests.helpers.report_panel_cad import assert_panel_workbook_headers
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
 DOC_CODE = "LOAD-SCHEDULE"
-REQUIRED_CIRCUIT_TERMS = ["circuit", "load", "current", "wire", "breaker"]
-MIN_CIRCUIT_TERMS = 3
 MIN_LOAD_VALUES = 5
 
 
@@ -128,7 +133,7 @@ class TestE2LoadSchedule:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """Header row must contain >= 3 of circuit/load/current/wire/breaker."""
+        """Actual API bytes retain complete headers and every source-linked cell."""
         content = await _download_schedule_export(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
@@ -136,21 +141,33 @@ class TestE2LoadSchedule:
             headers=auth_headers,
         )
         wb = _load_xlsx(content)
-        ws = wb.active
-        if ws is None:
-            ws = wb[wb.sheetnames[0]]
+        factory = async_sessionmaker(test_engine, expire_on_commit=False)
+        async with factory() as session:
+            records = await ExportService()._load_generation_data(
+                session, uuid.UUID(str(design_run["design_run_id"]))
+            )
+            source = _build_generator_input(*records)
+        _, panel = build_electrical_models(source)
+        model = panel.to_payload()
+        assert_panel_workbook_headers(wb, model)
 
-        # Scan header area (rows 1-15) for circuit terms
-        all_text = ""
-        for row in ws.iter_rows(min_row=1, max_row=15, values_only=True):
-            all_text += " ".join(str(c or "").lower() for c in row) + " "
-
-        found_terms = [t for t in REQUIRED_CIRCUIT_TERMS if t in all_text]
-        assert len(found_terms) >= MIN_CIRCUIT_TERMS, (
-            f"Expected >= {MIN_CIRCUIT_TERMS} of {REQUIRED_CIRCUIT_TERMS} "
-            f"in load schedule header, found {len(found_terms)}: {found_terms}. "
-            f"Header text: {all_text[:400]}"
-        )
+        # Corrupt serialized copies of the actual download, not a fake workbook.
+        for mutation, reason in (("header", "PANEL_COLUMN_SCHEMA"),
+                                 ("source_value", "PANEL_WORKBOOK_SOURCE")):
+            changed = _load_xlsx(content)
+            if mutation == "header":
+                page = next(row for row in read_panel_registry(changed)["pages"] if row["kind"] == "main")
+                header = next(row for row in page["cells"] if row["field"] == "column_header")
+                changed[page["sheet_name"]][header["address"]] = "MISSING HEADER"
+            else:
+                target = changed["PER-ROOM-LOAD"]["E4"]
+                assert isinstance(target.value, (int, float)) and target.value > 0
+                target.value += 100.0
+            buffer = BytesIO()
+            changed.save(buffer)
+            reread = _load_xlsx(buffer.getvalue())
+            with pytest.raises(AssertionError, match=reason):
+                assert_panel_workbook_headers(reread, model)
 
     async def test_e2_load_values_positive(
         self,

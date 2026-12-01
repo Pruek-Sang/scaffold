@@ -93,6 +93,146 @@ const nestedBriefResponse: api.BriefTurnResponse = {
 };
 
 describe("BriefChat", () => {
+  it("selects a declared site region in the same brief and restores the selection", async () => {
+    const question = "???????????????????????? ??????????????????????????";
+    const left = "?????????????????????";
+    const right = "????????????????????";
+    const projectId = "real-site-region-test";
+    const mapping = {
+      ...nestedBriefResponse.mapping,
+      site: {
+        front_orientation: "north",
+        plot_width_m: 12,
+        plot_depth_m: 16,
+        land_area_sqw: 48,
+        lot_dimension_status: "user_provided",
+        vehicle_access_requested: true,
+      },
+    };
+    const first: api.BriefTurnResponse = {
+      ...nestedBriefResponse,
+      mapping,
+      spec_generated: false,
+      spec_id: null,
+      unresolved: ["vehicle_access_side"],
+      follow_up_questions: [question],
+      follow_up_choices: { [question]: [left, right] },
+      source_status: {
+        "site.plot_width_m": "verified",
+        "site.plot_depth_m": "verified",
+      },
+    };
+    const second: api.BriefTurnResponse = {
+      ...first,
+      mapping: {
+        ...mapping,
+        site: { ...mapping.site, vehicle_access_side: "left" },
+      },
+      unresolved: [],
+      follow_up_questions: [],
+      follow_up_choices: {},
+      spec_generated: true,
+      spec_id: "region-spec",
+    };
+    const submit = vi
+      .spyOn(api, "submitBriefTurn")
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    const wrapper = createWrapper();
+    const view = render(<BriefChat projectId={projectId} />, { wrapper });
+    await userEvent.type(
+      screen.getByTestId("brief-input"),
+      "12 x 16 m, driveway",
+    );
+    await userEvent.click(screen.getByTestId("brief-send-button"));
+    const plan = await screen.findByTestId("brief-site-access-plan");
+    expect(
+      within(plan).getByText("Declared site ? 12 ? 16 m"),
+    ).toBeInTheDocument();
+    await userEvent.click(within(plan).getByRole("button", { name: left }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenLastCalledWith(projectId, {
+        conversation_id: first.conversation_id,
+        input: { type: "text", content: left },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("brief-site-access-plan")).toHaveTextContent(
+        "Selected: left",
+      ),
+    );
+    expect(screen.getByRole("button", { name: right })).toBeDisabled();
+    view.unmount();
+    render(<BriefChat projectId={projectId} />, { wrapper });
+    expect(
+      await screen.findByTestId("brief-site-access-plan"),
+    ).toHaveTextContent("Selected: left");
+    expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains text fallback when the lot rectangle is not confirmed", async () => {
+    const question = "???????????????????????? ??????????????????????????";
+    const answer = "?????????????????????";
+    vi.spyOn(api, "submitBriefTurn").mockResolvedValue({
+      ...nestedBriefResponse,
+      spec_generated: false,
+      spec_id: null,
+      mapping: {
+        ...nestedBriefResponse.mapping,
+        site: {
+          plot_width_m: 12,
+          plot_depth_m: 16,
+          lot_dimension_status: "assumed_from_area",
+          vehicle_access_requested: true,
+        },
+      },
+      unresolved: ["vehicle_access_side"],
+      follow_up_questions: [question],
+      follow_up_choices: { [question]: [answer, "????????????????????"] },
+      source_status: {
+        "site.plot_width_m": "verified",
+        "site.plot_depth_m": "verified",
+      },
+    });
+    render(<BriefChat projectId="unconfirmed-region-test" />, {
+      wrapper: createWrapper(),
+    });
+    await userEvent.type(screen.getByTestId("brief-input"), "driveway");
+    await userEvent.click(screen.getByTestId("brief-send-button"));
+    expect(await screen.findByRole("button", { name: answer })).toBeEnabled();
+    expect(
+      screen.queryByTestId("brief-site-access-plan"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends the chosen access side as an answer in the open brief", async () => {
+    const question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ";
+    const answer = "เว้นทางรถเข้าฝั่งซ้าย";
+    const submit = vi
+      .spyOn(api, "submitBriefTurn")
+      .mockResolvedValueOnce({
+        ...nestedBriefResponse,
+        spec_generated: false,
+        spec_id: null,
+        unresolved: ["vehicle_access_side"],
+        follow_up_questions: [question],
+        follow_up_choices: { [question]: [answer, "เว้นทางรถเข้าฝั่งขวา"] },
+      })
+      .mockResolvedValue(nestedBriefResponse);
+    render(<BriefChat projectId="access-choice-test" />, {
+      wrapper: createWrapper(),
+    });
+    await userEvent.type(
+      screen.getByTestId("brief-input"),
+      "อยากให้รถเข้าข้างบ้าน",
+    );
+    await userEvent.click(screen.getByTestId("brief-send-button"));
+    await userEvent.click(await screen.findByRole("button", { name: answer }));
+    expect(submit).toHaveBeenLastCalledWith("access-choice-test", {
+      conversation_id: nestedBriefResponse.conversation_id,
+      input: { type: "text", content: answer },
+    });
+  });
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

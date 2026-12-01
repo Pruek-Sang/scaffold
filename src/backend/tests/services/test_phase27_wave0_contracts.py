@@ -83,6 +83,32 @@ def test_generator_input_from_dict_accepts_wave0_extensions() -> None:
     assert parsed.house_manifest["schema"] == MANIFEST_SCHEMA
 
 
+@pytest.mark.parametrize("value", [False, True, {"value": False, "source": "user"},
+                                   {"value": True, "source": "user"}])
+def test_generator_feature_flags_preserve_scalar_truth_through_export_adapter(value) -> None:
+    from dataclasses import asdict
+
+    project_id, spec_id, run_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    snapshot = {"version": 1, "has_solar": value, "has_ev": value}
+    run = SimpleNamespace(id=run_id, project_id=project_id, spec_id=spec_id, input_snapshot=snapshot)
+    result = _build_generator_input(run, SimpleNamespace(id=project_id, name="Flags", code="FLAGS"),
+                                    [], [], [], geom_data={})
+    expected = value["value"] if isinstance(value, dict) else value
+    assert result.has_solar is expected and result.has_ev is expected
+    readback = GeneratorInput.from_dict(asdict(result))
+    assert readback.has_solar is expected and readback.has_ev is expected
+    wrapped = GeneratorInput.from_dict({"project_id": str(project_id), "design_run_id": str(run_id),
+                                        "has_solar": value, "has_ev": value})
+    assert wrapped.has_solar is expected and wrapped.has_ev is expected
+
+
+@pytest.mark.parametrize("value", ["false", "true", 1, {"source": "unknown"}])
+def test_generator_feature_flags_reject_ambiguous_truthiness(value) -> None:
+    with pytest.raises(ValueError, match="has_ev.*boolean"):
+        GeneratorInput.from_dict({"project_id": str(uuid.uuid4()), "design_run_id": str(uuid.uuid4()),
+                                  "has_ev": value})
+
+
 def test_house_source_ledger_builds_discipline_summaries_from_existing_data() -> None:
     """Wave 0 ledger uses supplied model/calc/BOQ data without DB migration."""
     project_id = uuid.uuid4()

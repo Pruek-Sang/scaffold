@@ -77,6 +77,59 @@ describe("CanvasPage", () => {
     expect(fetchProjectsMock).not.toHaveBeenCalled();
   });
 
+  it("uses the requested design run in both the query and API contract", async () => {
+    const fetchCanvasMock = vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
+      floors: [
+        {
+          floor_id: "floor-1",
+          floor_name: "Floor 1",
+          floor_number: 1,
+          circulation_component_count: 0,
+          circulation_connected_room_count: 0,
+          circulation_room_count: 0,
+          circulation_status: "empty",
+          geometry_lineage_status: "empty",
+          layout_source_status: "empty",
+          layout_variant: "area_rows",
+          rooms: [],
+          wall_segments: [],
+          openings: [],
+          origin_x: 0,
+          origin_y: 0,
+          total_length: 10,
+          total_width: 8,
+        },
+      ],
+      project_id: "proj-route",
+      project_name: "Run-scoped Project",
+      run_id: "run-verified",
+      spec_version: 1,
+    });
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={["/canvas?run_id=run-verified"]}>
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: { queries: { retry: false } },
+            })
+          }
+        >
+          {children}
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+
+    render(<CanvasPage projectId="proj-route" />, { wrapper });
+
+    expect(await screen.findByText("Run-scoped Project")).toBeInTheDocument();
+    expect(fetchCanvasMock).toHaveBeenCalledWith(
+      "proj-route",
+      "run-verified",
+      expect.any(AbortSignal),
+    );
+  });
+
   it("shows a guided brief action when the project has no canvas model", async () => {
     vi.spyOn(api, "fetchCanvasData").mockRejectedValue(new Error("No floors"));
 

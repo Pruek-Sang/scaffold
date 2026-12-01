@@ -80,6 +80,10 @@ async def create_and_run_design(
     except HTTPException:
         raise
     except ValueError as exc:
+        from app.services.calculators.stair_geometry import StairGeometryInputError
+        if isinstance(exc, StairGeometryInputError):
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail) from exc
         message = str(exc)
         engineer_input_marker = "NEEDS_ENGINEER_INPUT:"
         if engineer_input_marker in message:

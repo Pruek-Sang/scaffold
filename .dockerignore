@@ -71,6 +71,8 @@ Dockerfile*
 .dockerignore
 
 # === Tests & Docs (not needed at runtime) ===
+src/shared/third_party/ingetrazo_2d/
+src/shared/third_party/ingecad_066_reference/
 tests/
 docs/
 *.md

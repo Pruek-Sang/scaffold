@@ -25,6 +25,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pump_calculation_model import (
     PumpCalculationModel,
     build_pump_calculation_model,
@@ -79,6 +80,8 @@ class PumpCalcGenerator(BaseGenerator):
         story.append(PageBreak())
         self._append_fixture_and_pump(story, styles, model)
         self._append_pipe_basis(story, styles, model)
+        for note in model.source_notes:
+            story.append(Paragraph(note, styles["notice"]))
         story.append(Spacer(1, 7 * mm))
         story.append(
             Paragraph(
@@ -98,7 +101,7 @@ class PumpCalcGenerator(BaseGenerator):
             )
 
         doc.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -330,6 +333,10 @@ class PumpCalcGenerator(BaseGenerator):
         styles: dict[str, ParagraphStyle],
         model: PumpCalculationModel,
     ) -> None:
+        def nominal(role: str) -> str:
+            value = model.pipe_sizes_mm[role]
+            return self._number(value) if value is not None else "NEEDS INPUT"
+
         story.append(Spacer(1, 5 * mm))
         story.append(Paragraph("5. Pipe and Route Design Basis", styles["heading"]))
         story.append(
@@ -338,25 +345,33 @@ class PumpCalcGenerator(BaseGenerator):
                     ["System", "Nominal diameter", "Unit", "Status"],
                     [
                         "Main supply",
-                        self._number(model.pipe_sizes_mm["supply"]),
+                        nominal("supply"),
                         "mm",
-                        "Preliminary profile / verify pressure and velocity",
+                        "Frozen nominal input only / verify catalog, pressure and velocity",
+                    ],
+                    [
+                        "Supply branch", nominal("branch_supply"), "mm",
+                        "Fixture branch input / not a main pipe size",
+                    ],
+                    [
+                        "Supply riser", nominal("riser_supply"), "mm",
+                        "Frozen riser input / coordinate route and verify hydraulics",
                     ],
                     [
                         "Waste branch",
-                        self._number(model.pipe_sizes_mm["waste"]),
+                        nominal("waste"),
                         "mm",
                         f"Minimum slope {model.minimum_slope}",
                     ],
                     [
                         "Soil stack",
-                        self._number(model.pipe_sizes_mm["soil"]),
+                        nominal("soil"),
                         "mm",
                         f"Minimum slope {model.minimum_slope}",
                     ],
                     [
                         "Vent",
-                        self._number(model.pipe_sizes_mm["vent"]),
+                        nominal("vent"),
                         "mm",
                         "Coordinate with sanitary route model",
                     ],
@@ -434,9 +449,10 @@ class PumpCalcGenerator(BaseGenerator):
                 "PumpTitle",
                 fontName=get_pdf_font_name(bold=True),
                 fontSize=20,
+                leading=26,
                 textColor=TEXT,
                 alignment=TA_CENTER,
-                spaceAfter=2 * mm,
+                spaceAfter=3 * mm,
             ),
             "subtitle": ParagraphStyle(
                 "PumpSubtitle",
@@ -457,6 +473,7 @@ class PumpCalcGenerator(BaseGenerator):
                 "PumpHeading",
                 fontName=get_pdf_font_name(bold=True),
                 fontSize=13,
+                leading=17,
                 textColor=TEXT,
                 spaceBefore=2 * mm,
                 spaceAfter=2 * mm,

@@ -16,6 +16,42 @@ from src.ai.nlp.conversation_state import (
 from src.ai.rag.brief_contract import BriefMappingResult
 
 
+def test_vehicle_access_side_survives_follow_up_and_drives_site_intent():
+    from src.ai.rag.brief_contract import VEHICLE_ACCESS_QUESTION, map_brief_text
+    from app.services.brief_materialization import _site_design_intent
+    from src.ai.nlp.spec_compiler import SpecCompiler
+
+    state = ConversationState(conversation_id=uuid.uuid4(), project_id=uuid.uuid4())
+    state.merge_turn(map_brief_text("บ้านสองชั้น อยากให้รถเข้าข้างบ้านได้ ไม่อยากให้เสาขวาง"))
+    assert "vehicle_access_side" in state.unresolved and not state.is_ready
+    answer = "เว้นทางรถเข้าฝั่งซ้าย"
+    state.merge_turn(map_brief_text(answer))
+    assert "vehicle_access_side" not in state.unresolved
+    assert state.merged_mapping["site"]["vehicle_access_side"] == "left"
+    assert map_brief_text("บ้านสองชั้น " + answer).mapping["site"]["vehicle_access_side"] == "left"
+    assert VEHICLE_ACCESS_QUESTION in map_brief_text("อยากให้รถเข้าข้างบ้าน").follow_up_questions
+    assert "vehicle_access_side" not in map_brief_text("บ้านสองชั้น จอดรถ 2 คัน").unresolved
+    assert "vehicle_access_side" in map_brief_text("เว้นทางรถเข้าฝั่งซ้ายหรือขวา").unresolved
+    assert "vehicle_access_side" not in map_brief_text("ห้ามรถเข้าข้างบ้าน").unresolved
+    from src.ai.nlp.conversation_state import advance_turn
+    another = ConversationState(conversation_id=uuid.uuid4(), project_id=uuid.uuid4())
+    another.merge_turn(map_brief_text("อยากให้รถเข้าข้างบ้าน"))
+    advance_turn(another,map_brief_text("ฝั่งขวา"),"ฝั่งขวา")
+    assert another.merged_mapping["site"]["vehicle_access_side"] == "right"
+    compiler = SpecCompiler([])
+    compiled = compiler.compile(another.merged_mapping, {})
+    revised = compiler.compile({"program":{"bedroom_count":4}}, {}, previous_spec=compiled)
+    assert revised["site"]["vehicle_access_side"] == compiled["site"]["vehicle_access_side"]
+    neutral = _site_design_intent({},20.,30.)
+    for side,x in (("left",5.), ("right",15.)):
+        intent = _site_design_intent({"site":{"vehicle_access_side":{"value":side,"source":"user"}}},20.,30.)
+        assert intent["access_points"][0]["x_m"] == x
+        assert intent["access_points"][0]["requested_side_from_road"] == side
+        assert {k:v for k,v in intent.items() if k != "access_points"} == {
+            k:v for k,v in neutral.items() if k != "access_points"}
+    assert neutral["access_points"][0]["x_m"] == 10.
+
+
 # ---------------------------------------------------------------------------
 # seed_roles override — prevents parent conftest from requiring a live DB
 # ---------------------------------------------------------------------------

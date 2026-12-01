@@ -1,0 +1,11 @@
+{
+  "scope": "ACTUAL_RETAINED_LOCAL_API_NATIVE_NOT_CLOUD",
+  "native_root": "scratch/acceptance-runs/phase28i-api-retained-native-20261104",
+  "probe_file": "phase28i_actual_native_probe_20261104.json",
+  "probe_sha256": "d53e2e2659776d671cc1c1f86debde1384c19a75a1902328e81d0dbe954254fb",
+  "pdf_file": "phase28i_actual_sanitary_native_20261104.pdf",
+  "pdf_sha256": "de40f6149d038d352c0753b12d78ee970570c7a1397ea434d974198982dd5206",
+  "source_package_file": "phase28i_solar_roof_actual_api_20261029.zip",
+  "source_package_sha256": "1e6a6071bb9e53e2d03d613250f3697a362c927aebd6ada9274cbc7858fbab24",
+  "notes": "Exact original bytes. Native probe binds source DXF, reopened DWG and this PDF; no replacement render or inferred geometry. Other original outputs remain outside this bounded sanitary fixture."
+}

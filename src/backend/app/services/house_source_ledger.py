@@ -9,6 +9,7 @@ than recomputing private document values.
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
@@ -120,6 +121,18 @@ def _to_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _route_source_coordinate(value: Any, path: str) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{path}: invalid pipe source coordinate") from exc
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError(f"{path}: pipe source coordinate must be finite numeric data")
+    return number
 
 
 def _prefer_float(primary: Any, fallback: Any) -> float | None:
@@ -600,28 +613,28 @@ def _build_sanitary_ledger(
         if linked_segment_id is not None:
             linked_segment_ids.add(_stringify(linked_segment_id))
         properties = dict(_row_get(route, "properties", {}) or {})
-        points: list[dict[str, float | str]] = []
-        for vertex in vertices_by_route.get(route_id, []):
+        points: list[dict[str, float | str | None]] = []
+        for vertex_index, vertex in enumerate(vertices_by_route.get(route_id, [])):
             points.append(
                 {
-                    "x_m": _to_float(_row_get(vertex, "x_m")) or 0.0,
-                    "y_m": _to_float(_row_get(vertex, "y_m")) or 0.0,
-                    "z_m": _to_float(_row_get(vertex, "z_m")) or 0.0,
+                    **{f"{axis}_m": _route_source_coordinate(
+                        _row_get(vertex, f"{axis}_m"), f"Pipe route {route_id}.vertices[{vertex_index}].{axis}_m")
+                       for axis in ("x", "y", "z")},
                     "role": _stringify(_row_get(vertex, "role", "")),
                 }
             )
         if not points:
             points = [
                 {
-                    "x_m": _to_float(_row_get(route, "start_x_m")) or 0.0,
-                    "y_m": _to_float(_row_get(route, "start_y_m")) or 0.0,
-                    "z_m": _to_float(_row_get(route, "start_z_m")) or 0.0,
+                    **{f"{axis}_m": _route_source_coordinate(
+                        _row_get(route, f"start_{axis}_m"), f"Pipe route {route_id}.start_{axis}_m")
+                       for axis in ("x", "y", "z")},
                     "role": "start",
                 },
                 {
-                    "x_m": _to_float(_row_get(route, "end_x_m")) or 0.0,
-                    "y_m": _to_float(_row_get(route, "end_y_m")) or 0.0,
-                    "z_m": _to_float(_row_get(route, "end_z_m")) or 0.0,
+                    **{f"{axis}_m": _route_source_coordinate(
+                        _row_get(route, f"end_{axis}_m"), f"Pipe route {route_id}.end_{axis}_m")
+                       for axis in ("x", "y", "z")},
                     "role": "end",
                 },
             ]
@@ -943,8 +956,22 @@ def bind_export_to_house_manifest(
     file_hash_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Return a copy of a manifest with one document bound to an export id."""
+    contract = contract_payload_for_document(doc_code)
     bound = deepcopy(manifest)
     documents = bound.get("documents", [])
+    if not isinstance(documents, list):
+        raise ValueError("House manifest documents must be a list")
+    if not any(isinstance(row, dict) and row.get("doc_code") == doc_code for row in documents):
+        # Optional registered outputs are not part of the required-house skeleton.
+        documents.append({
+            "doc_code": doc_code,
+            "title": contract["title"],
+            "format": contract["file_format"],
+            "discipline": contract["discipline"],
+            "source_ledgers": contract["source_ledgers"],
+            "file_hash_sha256": None,
+        })
+    bound["documents"] = documents
     if isinstance(documents, list):
         for document in documents:
             if isinstance(document, dict) and document.get("doc_code") == doc_code:

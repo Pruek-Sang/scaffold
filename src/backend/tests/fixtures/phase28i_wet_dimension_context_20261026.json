@@ -1,0 +1,530 @@
+{
+  "scope": "BYTE_EXACT_REAL_API_DOWNLOADED_DXF_NOT_NATIVE_OR_ENGINEERING_ACCEPTANCE",
+  "package_sha256": "2fb1b1515764cea452d34b61c067e49bd26dedec82669de19c3b98aa46e98ae0",
+  "dxf_member": "P-SANITARY.dxf",
+  "dxf_sha256": "e4b4e63d14674dbae2ee17170a735b976565bbc5329efc72c1fcaea60e47d65f",
+  "lineage": {
+    "project_id": "b1ec859c-18b7-464e-9f75-fe81d323ba3a",
+    "spec_id": "2b482851-c025-4241-9f31-dcd9890aa64e",
+    "design_run_id": "b3ec6d13-8e74-4c28-8389-ed645ef4619c",
+    "export_id": "956a2e4e-f474-4d8b-bd0c-ef9fe34ac77f"
+  },
+  "sheets": [
+    {
+      "basis_note_rows": [],
+      "basis_page_count": 1,
+      "basis_page_number": 1,
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 1 - Kitchen",
+      "floor_number": 1,
+      "gap_codes": [],
+      "model_kind": "wet_room_detail",
+      "page_count": 1,
+      "page_number": 1,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "required_features": [
+        "room_boundary",
+        "fixtures",
+        "traps",
+        "branches",
+        "stack",
+        "cleanout",
+        "dimensions"
+      ],
+      "scale": "1:25",
+      "sheet_id": "P-701",
+      "sheet_number": "P-701",
+      "source_status": "derived_preliminary",
+      "viewport_crop_bounds_mm": null,
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "0049d238-470b-4b3a-9d08-1bcc97573b54",
+      "viewport_policy": {
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "drawing_zone_height_mm": 210.0,
+        "drawing_zone_width_mm": 400.0,
+        "geometry_fill_max": 0.85,
+        "geometry_fill_min": 0.55,
+        "information_band_height_mm": 60.0,
+        "local_source_annotation_banks": false,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "paper_format": "A3",
+        "preferred_scale": 25,
+        "top_annotation_band_height_mm": 20.0
+      },
+      "watermark": "NOT FOR CONSTRUCTION"
+    },
+    {
+      "basis_note_rows": [],
+      "basis_page_count": 1,
+      "basis_page_number": 1,
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 1 - Bathroom 1",
+      "floor_number": 1,
+      "gap_codes": [],
+      "model_kind": "wet_room_detail",
+      "page_count": 1,
+      "page_number": 1,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "required_features": [
+        "room_boundary",
+        "fixtures",
+        "traps",
+        "branches",
+        "stack",
+        "cleanout",
+        "dimensions"
+      ],
+      "scale": "1:25",
+      "sheet_id": "P-702",
+      "sheet_number": "P-702",
+      "source_status": "derived_preliminary",
+      "viewport_crop_bounds_mm": null,
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "054b702f-5ba6-4873-ad09-a2739624f19c",
+      "viewport_policy": {
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "drawing_zone_height_mm": 210.0,
+        "drawing_zone_width_mm": 260.0,
+        "geometry_fill_max": 0.85,
+        "geometry_fill_min": 0.55,
+        "information_band_height_mm": 60.0,
+        "local_source_annotation_banks": false,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "paper_format": "A3",
+        "preferred_scale": 25,
+        "top_annotation_band_height_mm": 20.0
+      },
+      "watermark": "NOT FOR CONSTRUCTION"
+    },
+    {
+      "basis_note_rows": [],
+      "basis_page_count": 1,
+      "basis_page_number": 1,
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 2 - Bathroom 2",
+      "floor_number": 2,
+      "gap_codes": [],
+      "model_kind": "wet_room_detail",
+      "page_count": 1,
+      "page_number": 1,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "required_features": [
+        "room_boundary",
+        "fixtures",
+        "traps",
+        "branches",
+        "stack",
+        "cleanout",
+        "dimensions"
+      ],
+      "scale": "1:25",
+      "sheet_id": "P-703",
+      "sheet_number": "P-703",
+      "source_status": "derived_preliminary",
+      "viewport_crop_bounds_mm": null,
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "50a8c94c-2a70-4707-84ff-0f8347312457",
+      "viewport_policy": {
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "drawing_zone_height_mm": 210.0,
+        "drawing_zone_width_mm": 260.0,
+        "geometry_fill_max": 0.85,
+        "geometry_fill_min": 0.55,
+        "information_band_height_mm": 60.0,
+        "local_source_annotation_banks": false,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "paper_format": "A3",
+        "preferred_scale": 25,
+        "top_annotation_band_height_mm": 20.0
+      },
+      "watermark": "NOT FOR CONSTRUCTION"
+    },
+    {
+      "basis_note_rows": [],
+      "basis_page_count": 1,
+      "basis_page_number": 1,
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 2 - Bathroom 3",
+      "floor_number": 2,
+      "gap_codes": [],
+      "model_kind": "wet_room_detail",
+      "page_count": 1,
+      "page_number": 1,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "required_features": [
+        "room_boundary",
+        "fixtures",
+        "traps",
+        "branches",
+        "stack",
+        "cleanout",
+        "dimensions"
+      ],
+      "scale": "1:25",
+      "sheet_id": "P-704",
+      "sheet_number": "P-704",
+      "source_status": "derived_preliminary",
+      "viewport_crop_bounds_mm": null,
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "5c838c66-7262-4cea-8113-215b15387f05",
+      "viewport_policy": {
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "drawing_zone_height_mm": 210.0,
+        "drawing_zone_width_mm": 260.0,
+        "geometry_fill_max": 0.85,
+        "geometry_fill_min": 0.55,
+        "information_band_height_mm": 60.0,
+        "local_source_annotation_banks": false,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "paper_format": "A3",
+        "preferred_scale": 25,
+        "top_annotation_band_height_mm": 20.0
+      },
+      "watermark": "NOT FOR CONSTRUCTION"
+    }
+  ],
+  "summaries": [
+    {
+      "sheet_id": "P-701",
+      "sheet_number": "P-701",
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 1 - Kitchen",
+      "model_kind": "wet_room_detail",
+      "floor_number": 1,
+      "display_scale": "1:25",
+      "requested_scale": "1:25",
+      "viewport_scale": "1:25",
+      "viewport_twist_deg": 90,
+      "geometry_fill_ratio": 0.500535,
+      "viewport_policy": {
+        "preferred_scale": 25,
+        "paper_format": "A3",
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "geometry_fill_min": 0.55,
+        "geometry_fill_max": 0.85,
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "top_annotation_band_height_mm": 20.0,
+        "information_band_height_mm": 60.0,
+        "drawing_zone_width_mm": 400.0,
+        "drawing_zone_height_mm": 210.0,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "local_source_annotation_banks": false
+      },
+      "viewport_crop": {
+        "mode": "source_wet_room",
+        "bounds_mm": [
+          1775.0,
+          5405.0,
+          5675.0,
+          9605.0
+        ],
+        "source_kind": "room_boundary",
+        "source_id": "0049d238-470b-4b3a-9d08-1bcc97573b54",
+        "source_bounds_mm": null
+      },
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "0049d238-470b-4b3a-9d08-1bcc97573b54",
+      "viewport_crop_bounds_mm": null,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "entity_count": 65,
+      "source_status": "derived_preliminary",
+      "gap_codes": [],
+      "active_layers": [
+        "A-DIMS-F1-DTL01",
+        "A-DOOR-F1-DTL01",
+        "A-FIXT-F1-DTL01",
+        "A-ROOM-F1-DTL01",
+        "A-WALL-F1-DTL01",
+        "A-WIND-F1-DTL01",
+        "P-FIXT-F1-DTL01"
+      ],
+      "presentation_bay_translation_mm": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "sheet_id": "P-702",
+      "sheet_number": "P-702",
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 1 - Bathroom 1",
+      "model_kind": "wet_room_detail",
+      "floor_number": 1,
+      "display_scale": "1:25",
+      "requested_scale": "1:25",
+      "viewport_scale": "1:25",
+      "viewport_twist_deg": 0,
+      "geometry_fill_ratio": 0.571429,
+      "viewport_policy": {
+        "preferred_scale": 25,
+        "paper_format": "A3",
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "geometry_fill_min": 0.55,
+        "geometry_fill_max": 0.85,
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "top_annotation_band_height_mm": 20.0,
+        "information_band_height_mm": 60.0,
+        "drawing_zone_width_mm": 260.0,
+        "drawing_zone_height_mm": 210.0,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "local_source_annotation_banks": false
+      },
+      "viewport_crop": {
+        "mode": "source_wet_room",
+        "bounds_mm": [
+          7275.0,
+          10135.0,
+          10275.0,
+          13535.0
+        ],
+        "source_kind": "room_boundary",
+        "source_id": "054b702f-5ba6-4873-ad09-a2739624f19c",
+        "source_bounds_mm": null
+      },
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "054b702f-5ba6-4873-ad09-a2739624f19c",
+      "viewport_crop_bounds_mm": null,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "entity_count": 77,
+      "source_status": "derived_preliminary",
+      "gap_codes": [],
+      "active_layers": [
+        "A-DIMS-F1-DTL02",
+        "A-DOOR-F1-DTL02",
+        "A-ROOM-F1-DTL02",
+        "A-WALL-F1-DTL02",
+        "A-WIND-F1-DTL02",
+        "P-FIXT-F1-DTL02"
+      ],
+      "presentation_bay_translation_mm": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "sheet_id": "P-703",
+      "sheet_number": "P-703",
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 2 - Bathroom 2",
+      "model_kind": "wet_room_detail",
+      "floor_number": 2,
+      "display_scale": "1:25",
+      "requested_scale": "1:25",
+      "viewport_scale": "1:25",
+      "viewport_twist_deg": 0,
+      "geometry_fill_ratio": 0.571429,
+      "viewport_policy": {
+        "preferred_scale": 25,
+        "paper_format": "A3",
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "geometry_fill_min": 0.55,
+        "geometry_fill_max": 0.85,
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "top_annotation_band_height_mm": 20.0,
+        "information_band_height_mm": 60.0,
+        "drawing_zone_width_mm": 260.0,
+        "drawing_zone_height_mm": 210.0,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "local_source_annotation_banks": false
+      },
+      "viewport_crop": {
+        "mode": "source_wet_room",
+        "bounds_mm": [
+          1475.0,
+          7235.0,
+          4475.0,
+          10635.0
+        ],
+        "source_kind": "room_boundary",
+        "source_id": "50a8c94c-2a70-4707-84ff-0f8347312457",
+        "source_bounds_mm": null
+      },
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "50a8c94c-2a70-4707-84ff-0f8347312457",
+      "viewport_crop_bounds_mm": null,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "entity_count": 66,
+      "source_status": "derived_preliminary",
+      "gap_codes": [],
+      "active_layers": [
+        "A-DIMS-F2-DTL03",
+        "A-DOOR-F2-DTL03",
+        "A-ROOM-F2-DTL03",
+        "A-WALL-F2-DTL03",
+        "A-WIND-F2-DTL03",
+        "P-FIXT-F2-DTL03"
+      ],
+      "presentation_bay_translation_mm": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "sheet_id": "P-704",
+      "sheet_number": "P-704",
+      "drawing_title": "WET-ROOM DETAIL - LEVEL 2 - Bathroom 3",
+      "model_kind": "wet_room_detail",
+      "floor_number": 2,
+      "display_scale": "1:25",
+      "requested_scale": "1:25",
+      "viewport_scale": "1:25",
+      "viewport_twist_deg": 0,
+      "geometry_fill_ratio": 0.571429,
+      "viewport_policy": {
+        "preferred_scale": 25,
+        "paper_format": "A3",
+        "allowed_scales": [
+          25
+        ],
+        "allowed_twists_deg": [
+          0,
+          90
+        ],
+        "geometry_fill_min": 0.55,
+        "geometry_fill_max": 0.85,
+        "annotation_rail_gutter_mm": 7.0,
+        "annotation_rail_width_mm": 46.0,
+        "bottom_annotation_band_height_mm": 20.0,
+        "bottom_legend_reserved_height_mm": 0.0,
+        "top_annotation_band_height_mm": 20.0,
+        "information_band_height_mm": 60.0,
+        "drawing_zone_width_mm": 260.0,
+        "drawing_zone_height_mm": 210.0,
+        "oversize_fallback": "one_wet_room_per_detail",
+        "allow_annotation_crossings": true,
+        "allow_annotation_outline_targets": false,
+        "local_source_annotation_banks": false
+      },
+      "viewport_crop": {
+        "mode": "source_wet_room",
+        "bounds_mm": [
+          1475.0,
+          9435.0,
+          4475.0,
+          12835.0
+        ],
+        "source_kind": "room_boundary",
+        "source_id": "5c838c66-7262-4cea-8113-215b15387f05",
+        "source_bounds_mm": null
+      },
+      "viewport_crop_mode": "source_wet_room",
+      "viewport_crop_source_id": "5c838c66-7262-4cea-8113-215b15387f05",
+      "viewport_crop_bounds_mm": null,
+      "power_annotation_mode": "full",
+      "power_detail_sheet_ids": [],
+      "rcp_annotation_mode": "full",
+      "rcp_detail_sheet_ids": [],
+      "entity_count": 86,
+      "source_status": "derived_preliminary",
+      "gap_codes": [],
+      "active_layers": [
+        "A-DIMS-F2-DTL04",
+        "A-DOOR-F2-DTL04",
+        "A-ROOM-F2-DTL04",
+        "A-WALL-F2-DTL04",
+        "A-WIND-F2-DTL04",
+        "P-FIXT-F2-DTL04",
+        "P-PIPE-CW-F2-DTL04"
+      ],
+      "presentation_bay_translation_mm": [
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

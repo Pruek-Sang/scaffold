@@ -136,8 +136,10 @@ class FloorLayoutDTO(BaseModel):
     )
     circulation_status: str = Field(
         default="incomplete",
-        description="Whether persisted door connections reach every room",
+        description="Whether persisted doors reach every room without unrelated private-room transit",
     )
+    public_access_status: str = Field(default="needs_data")
+    public_access_blocked_room_ids: list[uuid.UUID] = Field(default_factory=list)
     circulation_room_count: int = Field(default=0, ge=0)
     circulation_connected_room_count: int = Field(default=0, ge=0)
     circulation_component_count: int = Field(default=0, ge=0)

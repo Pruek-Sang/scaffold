@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import logging
 import math
-import hashlib
-import zipfile
-import json
 import uuid
+import zipfile
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -16,34 +17,60 @@ import ezdxf
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
-from ezdxf.math import Vec2
+from ezdxf.math import ConstructionArc, Vec2
+from shapely.geometry import Polygon, box
+from shapely.geometry.base import BaseGeometry
 
+from app.services.calculators.calculation_truth_audit import (
+    build_calculation_truth_audit,
+)
 from app.services.calculators.layout_engine import generate_layout
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
+    evaluate_public_circulation_connections,
 )
-from app.services.calculators.calculation_truth_audit import (
-    build_calculation_truth_audit,
+from app.services.generators.architectural_plan_geometry import (
+    opening_span as _opening_span,
+)
+from app.services.generators.architectural_plan_geometry import (
+    point_on_wall as _point_on_wall,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_face_segments,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_geometry as _wall_geometry,
+)
+from app.services.generators.architectural_plan_geometry import (
+    wall_key as _wall_key,
 )
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
+    DXFSiteBoundaryInput,
     required_generator_lineage,
 )
-from app.services.generators.cross_artifact_verifier import (
-    build_cross_artifact_verdict,
-)
+from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA, build_archive_inventory
 from app.services.generators.cad_package_contract import (
+    MIN_RENDERABLE_OPENING_SPAN_MM,
     build_cad_package_contract,
+    electrical_sld_viewport_policy,
     orientation_source_status_from_spec,
     paper_source_status_label,
+    usable_cad_viewport_size_mm,
+    source_door_swing,
+    with_electrical_source_gaps,
+    with_panel_schedule_pages,
 )
 from app.services.generators.cad_package_support import (
     build_assumptions_and_gaps_pdf,
     build_cad_cross_artifact_trace,
     load_cad_support_assets,
 )
+from app.services.generators.cad_font_profile import apply_cad_font_style, load_cad_font_profile
+from app.services.generators.cad_font_readback import PROFILE_MEMBER
+from app.services.generators.cad_export_metadata import cad_snapshot_time, serialize_cad_document
 from app.services.generators.cad_standards_registry import (
     standards_registry_payload,
 )
@@ -52,35 +79,17 @@ from app.services.generators.cad_truth_gate import (
     aggregate_cad_acceptance,
     build_discipline_cad_truth_report,
 )
-from app.services.generators.drawing_set_model import build_drawing_set_model
-from app.services.generators.electrical_symbol_registry import (
-    DXF_SYMBOL_UNIT_MM,
-    SYMBOL_REGISTRY,
-    get_electrical_symbol,
-)
-from app.services.generators.drawing_sheet_scorecard import (
-    build_auxiliary_sheet_scorecards,
-)
-from app.services.generators.discipline_dxf_package import (
-    build_discipline_dxf_artifacts,
+from app.services.generators.cross_artifact_verifier import (
+    build_cross_artifact_verdict,
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
-from app.services.generators.dxf_architectural_views import (
-    ArchitecturalSheetView,
-    draw_electrical_sld_view,
-    draw_reflected_ceiling_view,
-    draw_roof_plan_view,
-    draw_sanitary_riser_view,
-    draw_site_plan_view,
+from app.services.generators.discipline_dxf_package import (
+    _fit_elevation_presentation,
+    _normalize_text_for_scale,
+    _select_layout_entities,
+    build_discipline_dxf_artifacts,
 )
-from app.services.generators.electrical_models import (
-    ElectricalTopologyModel,
-    build_electrical_models,
-)
-from app.services.generators.dxf_section_elevation_views import (
-    draw_elevation_views,
-    draw_section_views,
-)
+from app.services.generators.roof_drainage_model import OUTLET_CAPACITY_MARKER
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
     A3_DRAWING_VIEWPORT_WIDTH_MM,
@@ -90,6 +99,10 @@ from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
     LEGACY_LAYER_NAMES,
+    PLAN_GRID_EXTENSION_MM,
+    PLAN_DRAWING_SCALES,
+    PLAN_OVERALL_DIMENSION_OFFSET_MM,
+    PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM,
     SCALE_BAR_MODEL_LENGTH_M,
     SCALE_BAR_SEGMENTS,
     SHEET_MARGIN_MM,
@@ -100,13 +113,46 @@ from app.services.generators.drawing_conventions import (
     coerce_uuid,
     expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
+    elevation_dimstyle_attributes,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
-    north_arrow_rotation_deg,
+    floor_plan_visual_bounds,
     safe_float,
     safe_int,
+    select_floor_plan_drawing_scale,
     select_plan_drawing_scale,
     xdata_strings,
+)
+from app.services.generators.drawing_set_model import build_drawing_set_model
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
+from app.services.generators.stair_presentation import draw_stair_plan
+from app.services.generators.sanitary_fixture_presentation import draw_fixture_contours
+from app.services.generators.drawing_sheet_scorecard import (
+    build_auxiliary_sheet_scorecards,
+)
+from app.services.generators.dxf_architectural_views import (
+    ArchitecturalSheetView,
+    draw_electrical_sld_view,
+    draw_reflected_ceiling_view,
+    draw_roof_plan_view,
+    draw_sanitary_riser_view,
+    draw_site_plan_view,
+)
+from app.services.generators.dxf_section_elevation_views import (
+    draw_elevation_views,
+    draw_section_views,
+)
+from app.services.generators.electrical_models import (
+    ElectricalTopologyModel,
+    PanelScheduleModel,
+    build_electrical_models,
+)
+from app.services.generators.electrical_panel_presentation import build_panel_presentation
+from app.services.generators.sanitary_schedule_presentation import build_sanitary_schedule_presentation
+from app.services.generators.electrical_symbol_registry import (
+    DXF_SYMBOL_UNIT_MM,
+    SYMBOL_REGISTRY,
+    get_electrical_symbol,
 )
 
 logger = logging.getLogger("scaffold.generators.dxf")
@@ -251,23 +297,34 @@ def _floor_discipline_source_status(
     }
 
 
-def _floor_circulation_evidence(floor: Any) -> dict[str, int | str]:
+def _floor_circulation_evidence(floor: Any) -> dict[str, Any]:
     room_ids = [
         uuid.UUID(str(_item_value(room, "id")))
         for room in floor.rooms
         if _item_value(room, "id")
     ]
     connections: list[tuple[uuid.UUID, uuid.UUID]] = []
+    all_connections: list[tuple[uuid.UUID, uuid.UUID | None]] = []
     for opening in floor.openings:
         if str(_item_value(opening, "opening_type", "")).lower() != "door":
             continue
         room_id = _item_value(opening, "room_id")
         connects_to = _item_value(opening, "connects_to_room_id")
+        if room_id:
+            all_connections.append((uuid.UUID(str(room_id)), uuid.UUID(str(connects_to)) if connects_to else None))
         if room_id and connects_to:
             connections.append((uuid.UUID(str(room_id)), uuid.UUID(str(connects_to))))
     evidence = evaluate_circulation_connections(room_ids, connections)
+    public_access = evaluate_public_circulation_connections(
+        {uuid.UUID(str(_item_value(room, "id"))): str(_item_value(room, "room_type", _item_value(room, "type", "")))
+         for room in floor.rooms if _item_value(room, "id")},
+        all_connections, floor_number=floor.floor_number,
+    )
     return {
-        "status": evidence.status,
+        "status": public_access.status if evidence.status == "complete" else evidence.status,
+        "public_access_status": public_access.status,
+        "blocked_room_ids": [str(value) for value in public_access.blocked_room_ids],
+        "scope": public_access.scope,
         "room_count": evidence.room_count,
         "connected_room_count": evidence.connected_room_count,
         "component_count": evidence.component_count,
@@ -289,6 +346,7 @@ class CompositeAssembler:
 
     def __init__(self) -> None:
         self.doc = ezdxf.new(dxfversion="AC1024")
+        apply_cad_font_style(self.doc, "Standard")
         self.doc.header["$INSUNITS"] = 4  # millimeters
         self.doc.header["$MEASUREMENT"] = 1
         self.doc.header["$LIMMIN"] = (0.0, 0.0)
@@ -309,6 +367,18 @@ class CompositeAssembler:
 
     # ── SCAFFOLD DIMSTYLE definitions (Hardening §6) ──────────────────
     SCAFFOLD_DIMSTYLE_DEFS: dict[str, dict[str, float | int | str]] = {
+        "SCAFFOLD-DIM-PLAN-1-25": {
+            "dimscale": 25,
+            "dimtxt": 2.5,
+            "dimasz": 2.5,
+            "dimexo": 0.625,
+            "dimexe": 1.25,
+            "dimdec": 0,
+            "dimblk": "OBLIQUE",
+            "dimtad": 1,
+            "dimlunit": 2,
+            "dimzin": 8,
+        },
         "SCAFFOLD-DIM-PLAN-1-50": {
             "dimscale": 50,
             "dimtxt": 2.5,
@@ -435,13 +505,19 @@ class CompositeAssembler:
         """Create SCAFFOLD DIMSTYLE entries per Hardening §6 table."""
         from ezdxf import ARROWS
 
-        for dim_name, attrs in self.SCAFFOLD_DIMSTYLE_DEFS.items():
+        definitions = {**self.SCAFFOLD_DIMSTYLE_DEFS,
+            **{f"SCAFFOLD-DIM-ELEV-1-{scale}": elevation_dimstyle_attributes(scale)
+               for scale in PLAN_DRAWING_SCALES}}
+        for dim_name, attrs in definitions.items():
             try:
                 _ = self.doc.dimstyles.get(dim_name)
                 continue  # already exists
             except DXFTableEntryError:
                 pass
             dimstyle = self.doc.dimstyles.new(dim_name)
+            # Native AutoCAD needs a real text-style handle when regenerating
+            # dimensions imported without their anonymous graphics block.
+            dimstyle.dxf.dimtxsty = "Standard"
             for key, value in attrs.items():
                 if key == "dimblk":
                     arrow_name = str(value)
@@ -520,7 +596,7 @@ class CompositeAssembler:
         ("AUDIT_TAG", "Audit Tag?", 8.0, 5.0, 2.5, True),
         ("DESIGN_RUN_ID", "Design Run ID?", 92.0, 12.0, 2.5, False),
         ("EXPORT_ID", "Export ID?", 92.0, 5.0, 2.5, False),
-        ("SOURCE_STATUS", "Source Status?", 112.0, 40.0, 2.5, True),
+        ("SOURCE_STATUS", "Source Status?", 112.0, 19.0, 2.5, True),
         ("LOD_STATUS", "LOD Status?", 152.0, 47.0, 2.8, True),
     ]
 
@@ -626,28 +702,22 @@ class CompositeAssembler:
         design_run_id: str,
         export_id: str,
     ) -> None:
-        """Add a DEFPOINTS anchor entity with metadata lineage XDATA."""
-        marker = self.msp.add_point(point, dxfattribs={"layer": "A-ANNO"})
-        marker.set_xdata(
-            APPID_SCAFFOLD,
+        """Preserve provenance without adding a plotted model-space origin."""
+        record = self.doc.rootdict.add_xrecord(f"SCAFFOLD_LINEAGE_F{floor_number}")
+        record.reset(
             [
-                (1000, audit_tag),
-                (1000, f"floor:{floor_number}"),
-                (1000, f"project_id:{project_id}"),
-                (1000, f"spec_id:{spec_id}"),
-                (1000, f"design_run_id:{design_run_id}"),
-                (1000, f"export_id:{export_id}"),
+                (1, audit_tag),
+                (1, f"floor:{floor_number}"),
+                (1, f"project_id:{project_id}"),
+                (1, f"spec_id:{spec_id}"),
+                (1, f"design_run_id:{design_run_id}"),
+                (1, f"export_id:{export_id}"),
+                (10, (float(point[0]), float(point[1]), 0.0)),
             ],
         )
 
-    def write_buffer(self) -> bytes:
-        buf = io.StringIO()
-        self.doc.write(buf)
-        return buf.getvalue().encode("utf-8")
-
-
-def _wall_key(value: Any) -> str:
-    return str(value or "")
+    def write_buffer(self, *, input_data: GeneratorInput | None = None) -> bytes:
+        return serialize_cad_document(self.doc, input_data)
 
 
 def _item_value(item: Any, key: str, default: Any = None) -> Any:
@@ -816,11 +886,12 @@ def _floor_bounds_source_path(floor: Any, axis: str) -> str:
 
 def _sheet_model_bounds(
     bounds: tuple[float, float, float, float],
+    drawing_scale: int = DEFAULT_DRAWING_SCALE,
 ) -> tuple[float, float, float, float]:
     """Include generated dimensions, grids, north arrow, and notes in a sheet."""
     return cast(
         tuple[float, float, float, float],
-        expand_plan_bounds_for_sheet_evidence(bounds),
+        expand_plan_bounds_for_sheet_evidence(bounds, drawing_scale=drawing_scale),
     )
 
 
@@ -863,112 +934,8 @@ def _validate_rendered_bounds_fit_scale(
         )
 
 
-def _wall_geometry(
-    wall: dict[str, Any],
-) -> tuple[tuple[float, float], tuple[float, float], float, float, float]:
-    start = (
-        float(wall.get("start_x_mm", 0.0)),
-        float(wall.get("start_y_mm", 0.0)),
-    )
-    end = (
-        float(wall.get("end_x_mm", 0.0)),
-        float(wall.get("end_y_mm", 0.0)),
-    )
-    dx = end[0] - start[0]
-    dy = end[1] - start[1]
-    length = math.hypot(dx, dy)
-    if length <= 0.01:
-        raise ValueError(f"Wall {_wall_key(wall.get('id'))} has zero length")
-    return start, end, length, dx / length, dy / length
-
-
-def _point_on_wall(wall: dict[str, Any], distance_mm: float) -> tuple[float, float]:
-    start, _end, length, ux, uy = _wall_geometry(wall)
-    clamped = min(max(distance_mm, 0.0), length)
-    return start[0] + (ux * clamped), start[1] + (uy * clamped)
-
-
-def _project_point_to_wall(wall: dict[str, Any], point: tuple[float, float]) -> float:
-    start, _end, length, ux, uy = _wall_geometry(wall)
-    projected = ((point[0] - start[0]) * ux) + ((point[1] - start[1]) * uy)
-    return min(max(projected, 0.0), length)
-
-
-def _opening_span(wall: dict[str, Any], opening: dict[str, Any]) -> tuple[float, float]:
-    _start, _end, length, _ux, _uy = _wall_geometry(wall)
-    span_start = min(
-        max(float(opening.get("position_along_wall_mm", 0.0)), 0.0),
-        length,
-    )
-    span_end = min(
-        span_start + max(float(opening.get("width_mm", 0.0)), 0.0),
-        length,
-    )
-    return span_start, span_end
-
-
-def _solid_wall_intervals(
-    length_mm: float, opening_spans: list[tuple[float, float]]
-) -> list[tuple[float, float]]:
-    merged: list[list[float]] = []
-    for start, end in sorted(opening_spans):
-        clipped_start = min(max(start, 0.0), length_mm)
-        clipped_end = min(max(end, clipped_start), length_mm)
-        if clipped_end - clipped_start <= 0.01:
-            continue
-        if merged and clipped_start <= merged[-1][1] + 0.01:
-            merged[-1][1] = max(merged[-1][1], clipped_end)
-        else:
-            merged.append([clipped_start, clipped_end])
-
-    intervals: list[tuple[float, float]] = []
-    cursor = 0.0
-    for start, end in merged:
-        if start - cursor > 0.01:
-            intervals.append((cursor, start))
-        cursor = max(cursor, end)
-    if length_mm - cursor > 0.01:
-        intervals.append((cursor, length_mm))
-    return intervals
-
-
 class WallContributor:
     """Draw persisted wall faces and cut source-backed opening gaps."""
-
-    def _opening_spans_by_wall(
-        self,
-        walls: list[dict[str, Any]],
-        openings: list[dict[str, Any]],
-    ) -> dict[str, list[tuple[float, float]]]:
-        walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
-        spans: dict[str, list[tuple[float, float]]] = {}
-        for opening in openings:
-            host_id = _wall_key(opening.get("host_wall_segment_id"))
-            host = walls_by_id.get(host_id)
-            if host is None:
-                logger.warning(
-                    "Skipping wall gap for opening %s without host wall %s",
-                    opening.get("id"),
-                    host_id,
-                )
-                continue
-            host_span = _opening_span(host, opening)
-            spans.setdefault(host_id, []).append(host_span)
-
-            adjacent_id = _wall_key(host.get("adjacent_wall_segment_id"))
-            adjacent = walls_by_id.get(adjacent_id)
-            if adjacent is None:
-                continue
-            first_point = _point_on_wall(host, host_span[0])
-            second_point = _point_on_wall(host, host_span[1])
-            projected = sorted(
-                (
-                    _project_point_to_wall(adjacent, first_point),
-                    _project_point_to_wall(adjacent, second_point),
-                )
-            )
-            spans.setdefault(adjacent_id, []).append((projected[0], projected[1]))
-        return spans
 
     def contribute(
         self,
@@ -979,31 +946,8 @@ class WallContributor:
         offset_y: float,
         audit_tag: str,
     ) -> None:
-        spans_by_wall = self._opening_spans_by_wall(walls, openings)
-        drawn_geometry: set[tuple[tuple[float, float], tuple[float, float], float]] = (
-            set()
-        )
-        for wall in walls:
+        for wall, segments in wall_face_segments(walls, openings):
             wall_id = _wall_key(wall.get("id"))
-            start, end, length, ux, uy = _wall_geometry(wall)
-            thickness = max(float(wall.get("thickness_mm", 150.0)), 20.0)
-            canonical_endpoints = tuple(
-                sorted(
-                    (
-                        (round(start[0], 3), round(start[1], 3)),
-                        (round(end[0], 3), round(end[1], 3)),
-                    )
-                )
-            )
-            geometry_key = (
-                canonical_endpoints[0],
-                canonical_endpoints[1],
-                round(thickness, 3),
-            )
-            if geometry_key in drawn_geometry:
-                continue
-            drawn_geometry.add(geometry_key)
-            nx, ny = -uy, ux
             xdata = xdata_strings(
                 "WALL",
                 f"wall_id={wall_id}",
@@ -1012,46 +956,61 @@ class WallContributor:
                 f"source_status={wall.get('source_status') or wall.get('status') or 'needs_data'}",
                 audit_tag,
             )
-            for interval_start, interval_end in _solid_wall_intervals(
-                length, spans_by_wall.get(wall_id, [])
-            ):
-                center_start = (
-                    offset_x + start[0] + (ux * interval_start),
-                    offset_y + start[1] + (uy * interval_start),
+            for line_start, line_end in segments:
+                entity = msp.add_line(
+                    (line_start[0] + offset_x, line_start[1] + offset_y),
+                    (line_end[0] + offset_x, line_end[1] + offset_y),
+                    dxfattribs={"layer": "A-WALL"},
                 )
-                center_end = (
-                    offset_x + start[0] + (ux * interval_end),
-                    offset_y + start[1] + (uy * interval_end),
-                )
-                half = thickness / 2.0
-                first_start = (
-                    center_start[0] + (nx * half),
-                    center_start[1] + (ny * half),
-                )
-                first_end = (
-                    center_end[0] + (nx * half),
-                    center_end[1] + (ny * half),
-                )
-                second_start = (
-                    center_start[0] - (nx * half),
-                    center_start[1] - (ny * half),
-                )
-                second_end = (
-                    center_end[0] - (nx * half),
-                    center_end[1] - (ny * half),
-                )
-                for line_start, line_end in (
-                    (first_start, first_end),
-                    (first_end, second_end),
-                    (second_end, second_start),
-                    (second_start, first_start),
-                ):
-                    entity = msp.add_line(
-                        line_start,
-                        line_end,
-                        dxfattribs={"layer": "A-WALL"},
-                    )
-                    entity.set_xdata(APPID_SCAFFOLD, xdata)
+                entity.set_xdata(APPID_SCAFFOLD, xdata)
+
+
+def _door_swing_geometry(
+    first: tuple[float, float], second: tuple[float, float], normal: tuple[float, float],
+    width: float, swing: tuple[str, str],
+) -> tuple[tuple[float, float], tuple[float, float], float, float]:
+    side, direction = swing
+    hinge, closed_end = (second, first) if side == "right" else (first, second)
+    signed_width = -width if direction == "outward" else width
+    leaf_end = hinge[0] + normal[0] * signed_width, hinge[1] + normal[1] * signed_width
+    start_angle, end_angle = sorted(
+        math.degrees(math.atan2(end[1] - hinge[1], end[0] - hinge[0])) % 360.0
+        for end in (closed_end, leaf_end)
+    )
+    if end_angle - start_angle > 180.0:
+        start_angle, end_angle = end_angle, start_angle + 360.0
+    return hinge, leaf_end, start_angle, end_angle
+
+
+def architectural_door_sweeps(
+    openings: list[dict[str, Any]], walls: list[dict[str, Any]], offset_x: float, offset_y: float,
+) -> dict[str, list[BaseGeometry]]:
+    """Reserve the operating region of each source-backed door for both rooms."""
+    walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
+    sweeps: dict[str, list[BaseGeometry]] = {}
+    for opening in openings:
+        if str(opening.get("opening_type", "")).lower() != "door":
+            continue
+        swing = source_door_swing(opening)
+        wall = walls_by_id.get(_wall_key(opening.get("host_wall_segment_id")))
+        if swing is None or wall is None:
+            continue
+        start, end = _opening_span(wall, opening)
+        width = end - start
+        if width <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            continue
+        _a, _b, _length, ux, uy = _wall_geometry(wall)
+        x1, y1 = _point_on_wall(wall, start)
+        x2, y2 = _point_on_wall(wall, end)
+        hinge, _leaf, start_angle, end_angle = _door_swing_geometry(
+            (x1 + offset_x, y1 + offset_y), (x2 + offset_x, y2 + offset_y), (-uy, ux), width, swing,
+        )
+        arc = ConstructionArc(hinge, width, start_angle, end_angle)
+        # The buffer covers the maximum inward error of the arc chords.
+        sweep = Polygon([hinge, *((point.x, point.y) for point in arc.flattening(0.05))]).buffer(0.1)
+        for owner in {opening.get("room_id"), opening.get("connects_to_room_id")} - {None}:
+            sweeps.setdefault(_wall_key(owner), []).append(sweep)
+    return sweeps
 
 
 class OpeningContributor:
@@ -1078,7 +1037,7 @@ class OpeningContributor:
                 )
                 continue
             span_start, span_end = _opening_span(host, op)
-            if span_end - span_start <= 0.01:
+            if span_end - span_start <= MIN_RENDERABLE_OPENING_SPAN_MM:
                 logger.warning("Skipping zero-width opening %s", op.get("id"))
                 continue
             _start, _end, _length, ux, uy = _wall_geometry(host)
@@ -1088,45 +1047,32 @@ class OpeningContributor:
             first = (first[0] + offset_x, first[1] + offset_y)
             second = (second[0] + offset_x, second[1] + offset_y)
             op_type = str(op.get("opening_type", "opening")).lower()
-            xdata = xdata_strings(
+            swing = source_door_swing(op) if op_type == "door" else None
+            source_tags = [
                 "OPENING",
                 f"opening_id={op.get('id')}",
                 f"host_wall_id={host_id}",
                 f"room_id={_wall_key(op.get('room_id'))}",
                 f"source_status={op.get('source_status') or op.get('status') or 'needs_data'}",
-                audit_tag,
-            )
+            ]
+            if op_type == "opening":
+                source_tags.append("opening_type=opening")
+            if op_type == "door":
+                source_tags.append(
+                    f"swing_status={'source_backed' if swing else 'needs_engineer_input'}"
+                )
+            xdata = xdata_strings(*source_tags, audit_tag)
 
             if op_type == "door":
-                swing_side = str(op.get("swing_side") or "left").lower()
-                swing_direction = str(op.get("swing_direction") or "inward").lower()
-                hinge = first if swing_side != "right" else second
-                closed_end = second if swing_side != "right" else first
-                swing_sign = 1.0 if swing_direction != "outward" else -1.0
-                leaf_end = (
-                    hinge[0] + (nx * (span_end - span_start) * swing_sign),
-                    hinge[1] + (ny * (span_end - span_start) * swing_sign),
-                )
                 threshold = msp.add_line(first, second, dxfattribs={"layer": "A-DOOR"})
+                threshold.set_xdata(APPID_SCAFFOLD, xdata)
+                if swing is None:
+                    continue
+                hinge, leaf_end, start_angle, end_angle = _door_swing_geometry(
+                    first, second, (nx, ny), span_end - span_start, swing,
+                )
                 leaf = msp.add_line(hinge, leaf_end, dxfattribs={"layer": "A-DOOR"})
-                for entity in (threshold, leaf):
-                    entity.set_xdata(APPID_SCAFFOLD, xdata)
-
-                closed_angle = (
-                    math.degrees(
-                        math.atan2(closed_end[1] - hinge[1], closed_end[0] - hinge[0])
-                    )
-                    % 360.0
-                )
-                open_angle = (
-                    math.degrees(
-                        math.atan2(leaf_end[1] - hinge[1], leaf_end[0] - hinge[0])
-                    )
-                    % 360.0
-                )
-                start_angle, end_angle = sorted((closed_angle, open_angle))
-                if end_angle - start_angle > 180.0:
-                    start_angle, end_angle = end_angle, start_angle + 360.0
+                leaf.set_xdata(APPID_SCAFFOLD, xdata)
                 arc = msp.add_arc(
                     hinge,
                     radius=span_end - span_start,
@@ -1139,6 +1085,14 @@ class OpeningContributor:
 
             layer = "A-WIND" if op_type == "window" else "A-DOOR"
             thickness = max(float(host.get("thickness_mm", 150.0)), 20.0)
+            if op_type == "opening":
+                for point in (first, second):
+                    jamb = msp.add_line(
+                        (point[0]-nx*thickness/2, point[1]-ny*thickness/2),
+                        (point[0]+nx*thickness/2, point[1]+ny*thickness/2),
+                        dxfattribs={"layer": layer})
+                    jamb.set_xdata(APPID_SCAFFOLD, xdata)
+                continue
             for normal_offset in (-thickness / 3.0, 0.0, thickness / 3.0):
                 line = msp.add_line(
                     (
@@ -1220,6 +1174,7 @@ class ArchitecturalDetailContributor:
         rw: float,
         rh: float,
         audit_tag: str,
+        door_sweeps: tuple[BaseGeometry, ...] = (),
     ) -> int:
         normalized = room_type.casefold().replace("-", "_").replace(" ", "_")
         if min(rw, rh) < 900.0:
@@ -1320,30 +1275,49 @@ class ArchitecturalDetailContributor:
 
         if "kitchen" in normalized:
             counter_depth = min(max(min(rw, rh) * 0.14, 450.0), 650.0)
-            count += self._rect(
-                msp,
-                rx + margin,
-                ry + rh - margin - counter_depth,
-                max(rw - margin * 2.0, 500.0),
-                counter_depth,
-                xdata,
-            )
-            count += self._rect(
-                msp,
-                rx + rw - margin - counter_depth,
-                ry + margin,
-                counter_depth,
-                max(rh - margin * 2.0, 500.0),
-                xdata,
-            )
+            horizontal = (rx + margin, ry + rh - margin - counter_depth,
+                          max(rw - margin * 2.0, 500.0), counter_depth)
+            vertical = (rx + rw - margin - counter_depth, ry + margin,
+                        counter_depth, max(rh - margin * 2.0, 500.0))
+            reflect_x, reflect_y = False, False
+            draw_horizontal, draw_vertical = True, True
+
+            def position(x: float, y: float, width: float, height: float) -> tuple[float, float]:
+                return (2 * rx + rw - x - width if reflect_x else x,
+                        2 * ry + rh - y - height if reflect_y else y)
+
+            def clears(rect: tuple[float, float, float, float]) -> bool:
+                x, y = position(*rect)
+                footprint = box(x, y, x + rect[2], y + rect[3])
+                return all(not footprint.intersects(sweep) for sweep in door_sweeps)
+
+            if door_sweeps:
+                best = (0, False, False, False, False)
+                for reflect_x, reflect_y in ((False, False), (True, False), (False, True), (True, True)):
+                    clear_horizontal, clear_vertical = clears(horizontal), clears(vertical)
+                    score = int(clear_horizontal) + int(clear_vertical)
+                    if score > best[0]:
+                        best = (score, reflect_x, reflect_y, clear_horizontal, clear_vertical)
+                    if score == 2:
+                        break
+                _score, reflect_x, reflect_y, draw_horizontal, draw_vertical = best
+                if not draw_horizontal and not draw_vertical:
+                    logger.warning("No preliminary kitchen counter clears the source door sweeps in room %s", room_id)
+            if draw_horizontal:
+                count += self._rect(msp, *position(*horizontal), *horizontal[2:], xdata)
+            if draw_vertical:
+                count += self._rect(msp, *position(*vertical), *vertical[2:], xdata)
             sink_w = min(max(rw * 0.20, 450.0), 800.0)
             sink_h = counter_depth * 0.58
             sink_x = rx + margin + min(rw * 0.14, 600.0)
             sink_y = ry + rh - margin - counter_depth / 2.0 - sink_h / 2.0
-            count += self._rect(
-                msp, sink_x, sink_y, sink_w, sink_h,
-                [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
-            )
+            if draw_horizontal:
+                count += self._rect(
+                    msp, *position(sink_x, sink_y, sink_w, sink_h), sink_w, sink_h,
+                    [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
+                )
+            if not draw_vertical:
+                return count
             cook_x = rx + rw - margin - counter_depth / 2.0
             cook_y = ry + margin + min(rh * 0.24, 800.0)
             ring = min(counter_depth * 0.16, 90.0)
@@ -1354,7 +1328,7 @@ class ArchitecturalDetailContributor:
                 (ring * 1.3, ring * 1.3),
             ):
                 count += self._circle(
-                    msp, (cook_x + delta_x, cook_y + delta_y), ring, xdata
+                    msp, position(cook_x + delta_x, cook_y + delta_y, 0, 0), ring, xdata
                 )
             return count
 
@@ -1528,12 +1502,12 @@ class ElectricalContributor:
                 if hasattr(dev, "load_va")
                 else dev.get("load_va")
             )
-            description = str(
+            description = (
                 getattr(dev, "description", "")
                 if hasattr(dev, "description")
                 else dev.get("description", "")
             )
-            load_type = str(
+            load_type = (
                 getattr(dev, "load_type", "")
                 if hasattr(dev, "load_type")
                 else dev.get("load_type", "")
@@ -1570,7 +1544,6 @@ class ElectricalContributor:
             )
             source_ref = source_ref if isinstance(source_ref, dict) else {}
 
-            layer = "E-LIGHT" if "light" in dev_type.lower() else "E-POWER"
             xdata = xdata_strings(
                 "DEVICE",
                 f"device_id={dev_id}",
@@ -1583,8 +1556,8 @@ class ElectricalContributor:
                 f"conductor_count={conductor_count if conductor_count is not None else ''}",
                 f"ground_wire_mm2={ground_wire_mm2 if ground_wire_mm2 is not None else ''}",
                 f"load_va={load_va if load_va is not None else ''}",
-                f"description={description}",
-                f"load_type={load_type}",
+                f"description={description if description is not None else ''}",
+                f"load_type={load_type if load_type is not None else ''}",
                 *(
                     f"{name}={value if value is not None else ''}"
                     for name, value in exact_values.items()
@@ -1596,8 +1569,10 @@ class ElectricalContributor:
                 audit_tag,
             )
 
-            semantic_source = f"{load_type} {dev_type}".strip().lower()
-            if "light" in semantic_source:
+            semantic_source = f"{load_type or ''} {dev_type}".strip().lower()
+            if "switch" in dev_type.casefold():
+                semantic_type = "switch"
+            elif "light" in semantic_source:
                 semantic_type = "lighting_fixture"
             elif any(token in semantic_source for token in ("recept", "outlet")):
                 semantic_type = "outlet"
@@ -1617,6 +1592,7 @@ class ElectricalContributor:
             else:
                 semantic_type = "electrical_load"
 
+            layer = "E-LIGHT" if semantic_type == "lighting_fixture" else "E-POWER"
             definition = get_electrical_symbol(semantic_type)
             symbol = msp.add_blockref(
                 definition.dxf_block_name,
@@ -1740,7 +1716,10 @@ class SanitaryContributor:
         wsfu = getattr(fixture, "wsfu", None)
         slope_label = getattr(fixture, "slope_label", None)
         source_status = str(getattr(fixture, "source_status", "needs_data"))
-        normalized_type = fixture_type.strip().lower().replace("-", "_")
+        presentation = dict(getattr(fixture, "presentation", {}) or {})
+        if not presentation:
+            raise ValueError(f"Fixture {fixture_id} has no source-resolved footprint")
+        half_width = float(presentation["width_mm"]) / 2.0
         xdata = xdata_strings(
             "SANITARY_FIXTURE",
             f"fixture_id={fixture_id}",
@@ -1759,49 +1738,17 @@ class SanitaryContributor:
             f"source_table={source_ref.get('source_table', '')}",
             f"source_id={source_ref.get('source_id', fixture_id)}",
             f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
+            f"footprint_width_mm={presentation['width_mm']}",
+            f"footprint_depth_mm={presentation['depth_mm']}",
+            f"footprint_profile={presentation['profile_id']}",
+            f"footprint_status={presentation['status']}",
+            "port_status=source_anchor_only;physical_outlet_needs_engineer_input",
             audit_tag,
         )
-
-        if normalized_type in {"toilet", "wc", "water_closet"}:
-            half_width, half_depth = 250.0, 350.0
-        elif normalized_type in {"shower", "shower_tray"}:
-            half_width, half_depth = 450.0, 450.0
-        elif normalized_type in {"lavatory", "basin", "sink", "kitchen_sink"}:
-            half_width, half_depth = 300.0, 225.0
-        elif normalized_type in {"floor_drain", "fd"}:
-            half_width, half_depth = 100.0, 100.0
-        else:
-            half_width, half_depth = 250.0, 250.0
-
-        local_outline = [
-            (-half_width, -half_depth),
-            (half_width, -half_depth),
-            (half_width, half_depth),
-            (-half_width, half_depth),
-        ]
-        outline = [
-            tuple(
-                base + delta
-                for base, delta in zip(
-                    (x, y),
-                    self._rotate_point(px, py, rotation),
-                    strict=True,
-                )
-            )
-            for px, py in local_outline
-        ]
-        symbol = msp.add_lwpolyline(
-            outline,
-            close=True,
-            dxfattribs={"layer": "S-FIXT"},
+        draw_fixture_contours(
+            msp, fixture_type=fixture_type, presentation=presentation,
+            center=(x, y), rotation_deg=rotation, layer="S-FIXT", xdata=xdata,
         )
-        symbol.set_xdata(APPID_SCAFFOLD, xdata)
-        drain = msp.add_circle(
-            (x, y),
-            max(45.0, min(half_width, half_depth) * 0.22),
-            dxfattribs={"layer": "S-FIXT"},
-        )
-        drain.set_xdata(APPID_SCAFFOLD, xdata)
 
         label_parts = [fixture_type.upper()]
         if drain_size is not None:
@@ -2158,6 +2105,12 @@ class DXFGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate DXF content with model geometry and paper-space evidence."""
+        from app.services.calculators.roof_frame_replay_scope import roof_replay_scope
+
+        with roof_replay_scope():
+            return await self._generate_in_replay_scope(input_data)
+
+    async def _generate_in_replay_scope(self, input_data: GeneratorInput) -> GeneratorResult:
         lineage = required_generator_lineage(input_data)
         if input_data.export_id is None:
             raise ValueError(
@@ -2227,6 +2180,13 @@ class DXFGenerator(BaseGenerator):
             floors_override=floors,
         )
         drawing_set_payload = drawing_set_model.to_payload()
+        sanitary_presentation = (
+            build_sanitary_schedule_presentation(drawing_set_payload)
+            if dxf_mode != "mode_2" and (
+                drawing_set_payload["composition"].get("fixtures")
+                or drawing_set_payload["composition"].get("routes")
+            ) else None
+        )
         cad_package_contract = build_cad_package_contract(
             drawing_set_model,
             orientation=orientation,
@@ -2238,6 +2198,7 @@ class DXFGenerator(BaseGenerator):
                 "export_id": str(export_id),
                 "spec_version": str(input_data.spec_version),
             },
+            sanitary_presentation=sanitary_presentation,
         )
         cad_package_payload = cad_package_contract.to_payload()
         calculation_truth_audit = build_calculation_truth_audit(
@@ -2246,6 +2207,7 @@ class DXFGenerator(BaseGenerator):
             else {}
         )
         electrical_topology: ElectricalTopologyModel | None = None
+        panel_schedule: PanelScheduleModel | None = None
         ledger = (
             input_data.house_ledger if isinstance(input_data.house_ledger, dict) else {}
         )
@@ -2269,12 +2231,23 @@ class DXFGenerator(BaseGenerator):
                 for device in input_data.dxf_composition.devices
             )
         ):
-            electrical_topology, _panel = build_electrical_models(input_data)
+            electrical_topology, panel_schedule = build_electrical_models(input_data)
         electrical_topology_payload = (
             electrical_topology.to_payload()
             if electrical_topology is not None
             else None
         )
+        panel_schedule_payload = panel_schedule.to_payload() if panel_schedule is not None else None
+        panel_presentation = (
+            build_panel_presentation(panel_schedule_payload, input_data.project_name)
+            if panel_schedule_payload is not None and dxf_mode != "mode_2" else None
+        )
+        if panel_presentation is not None:
+            cad_package_contract = with_panel_schedule_pages(cad_package_contract, panel_presentation)
+        cad_package_contract = with_electrical_source_gaps(
+            cad_package_contract, electrical_topology_payload,
+        )
+        cad_package_payload = cad_package_contract.to_payload()
 
         # Mode 1 always carries its DXF files and machine-readable proofs in a
         # ZIP package, including one-floor projects. A raw physical DXF is only
@@ -2288,8 +2261,12 @@ class DXFGenerator(BaseGenerator):
             min_x, min_y, max_x, max_y = _floor_bounds_mm(floor)
             total_w = max_x - min_x
             total_h = max_y - min_y
-            paper_bounds = _sheet_model_bounds((min_x, min_y, max_x, max_y))
-            drawing_scale = _select_drawing_scale(paper_bounds)
+            source_bounds = (min_x, min_y, max_x, max_y)
+            drawing_scale = select_floor_plan_drawing_scale(
+                source_bounds, viewport_width_mm=A3_DRAWING_VIEWPORT_WIDTH_MM,
+                viewport_height_mm=A3_DRAWING_VIEWPORT_HEIGHT_MM,
+            )
+            paper_bounds = _sheet_model_bounds(source_bounds, drawing_scale)
 
             self._draw_grid(asm.msp, total_w, total_h, min_x, min_y, audit_tag)
             self._draw_floor_plan_label(
@@ -2311,6 +2288,7 @@ class DXFGenerator(BaseGenerator):
                     0.0,
                     audit_tag,
                 )
+            door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0.0, 0.0)
             for room in floor.rooms:
                 object_counter += 1
                 architectural_detail_entity_count += self._draw_room(
@@ -2323,6 +2301,7 @@ class DXFGenerator(BaseGenerator):
                     draw_wall_outline=not floor.wall_segments,
                     drawing_scale=drawing_scale,
                     grid_x_positions=(min_x, min_x + total_w / 2.0, max_x),
+                    door_sweeps_by_room=door_sweeps,
                 )
             self._draw_floor_dimensions(
                 asm.msp,
@@ -2379,6 +2358,7 @@ class DXFGenerator(BaseGenerator):
                 min_y,
                 orientation,
                 audit_tag,
+                site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
             )
 
             self._draw_paper_space(
@@ -2416,7 +2396,9 @@ class DXFGenerator(BaseGenerator):
                 str(export_id),
             )
 
-            content = asm.write_buffer()
+            self._finalize_auxiliary_sld(
+                asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
+            content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
@@ -2471,8 +2453,11 @@ class DXFGenerator(BaseGenerator):
                 max_y - min_y for _min_x, min_y, _max_x, max_y in mode_2_floor_bounds
             )
             combined_bounds = (0.0, 0.0, combined_width, combined_height)
-            paper_bounds = _sheet_model_bounds(combined_bounds)
-            drawing_scale = _select_drawing_scale(paper_bounds)
+            drawing_scale = select_floor_plan_drawing_scale(
+                combined_bounds, viewport_width_mm=A3_DRAWING_VIEWPORT_WIDTH_MM,
+                viewport_height_mm=A3_DRAWING_VIEWPORT_HEIGHT_MM,
+            )
+            paper_bounds = _sheet_model_bounds(combined_bounds, drawing_scale)
 
             for floor, floor_bounds in zip(
                 floors,
@@ -2512,6 +2497,9 @@ class DXFGenerator(BaseGenerator):
                         floor_offset_y,
                         audit_tag,
                     )
+                door_sweeps = architectural_door_sweeps(
+                    floor.openings, floor.wall_segments, floor_offset_x, floor_offset_y,
+                )
                 for room in floor.rooms:
                     object_counter += 1
                     architectural_detail_entity_count += self._draw_room(
@@ -2523,6 +2511,7 @@ class DXFGenerator(BaseGenerator):
                         audit_tag,
                         draw_wall_outline=not floor.wall_segments,
                         drawing_scale=drawing_scale,
+                        door_sweeps_by_room=door_sweeps,
                         grid_x_positions=(
                             offset_x,
                             offset_x + total_w / 2.0,
@@ -2576,7 +2565,8 @@ class DXFGenerator(BaseGenerator):
                         )
 
                 self._draw_north_arrow(
-                    asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag
+                    asm.msp, total_w, total_h, offset_x, 0.0, orientation, audit_tag,
+                    site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
                 )
 
                 asm.add_anchor(
@@ -2617,7 +2607,9 @@ class DXFGenerator(BaseGenerator):
                 0,
                 frozen_layers=_LEGACY_FLOOR_PLAN_FROZEN_LAYERS,
             )
-            content = asm.write_buffer()
+            self._finalize_auxiliary_sld(
+                asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
+            content = asm.write_buffer(input_data=input_data)
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
@@ -2748,6 +2740,10 @@ class DXFGenerator(BaseGenerator):
                 cad_package_contract,
                 drawing_set_payload,
             )
+            panel_schedule_json = (
+                json.dumps(panel_schedule_payload, indent=2, sort_keys=True).encode("utf-8")
+                if panel_schedule_payload is not None else None
+            )
             cad_cross_artifact_trace_json = json.dumps(
                 cad_cross_artifact_trace,
                 indent=2,
@@ -2760,6 +2756,8 @@ class DXFGenerator(BaseGenerator):
             cad_support_assets, cad_support_asset_manifest = (
                 load_cad_support_assets()
             )
+            font_profile = load_cad_font_profile()
+            font_profile_json = json.dumps(font_profile.to_payload(), sort_keys=True).encode("utf-8")
             calculation_truth_audit_json = json.dumps(
                 calculation_truth_audit,
                 indent=2,
@@ -2793,6 +2791,17 @@ class DXFGenerator(BaseGenerator):
             with zipfile.ZipFile(
                 zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED
             ) as zf:
+                from app.services.generators.roof_member_search_proof import (
+                    PROOF_MEMBER, build_member_search_proof,
+                )
+
+                member_search_proof = build_member_search_proof(
+                    input_data.spec_json.get("architecture_geometry"), drawing_set_payload["lineage"],
+                )
+                member_search_bytes = (json.dumps(member_search_proof, indent=2, allow_nan=False).encode("utf-8")
+                                       if member_search_proof is not None else None)
+                if member_search_bytes is not None:
+                    zf.writestr(PROOF_MEMBER, member_search_bytes)
                 zf.writestr(
                     drawing_set_proofs["model"],
                     drawing_set_model_json,
@@ -2828,6 +2837,9 @@ class DXFGenerator(BaseGenerator):
                 )
                 for package_path, asset_bytes in cad_support_assets.items():
                     zf.writestr(package_path, asset_bytes)
+                for package_path, asset_bytes in font_profile.package_assets().items():
+                    zf.writestr(package_path, asset_bytes)
+                zf.writestr(PROFILE_MEMBER, font_profile_json)
                 zf.writestr(
                     drawing_set_proofs["validation"],
                     drawing_set_validation_json,
@@ -2841,14 +2853,22 @@ class DXFGenerator(BaseGenerator):
                         "proofs/electrical_topology_model.json",
                         electrical_topology_json,
                     )
+                if panel_schedule_json is not None:
+                    zf.writestr("proofs/panel_schedule_model.json", panel_schedule_json)
                 for floor in floors:
                     asm = CompositeAssembler()
 
                     min_x, min_y, max_x, max_y = _floor_bounds_mm(floor)
                     total_w = max_x - min_x
                     total_h = max_y - min_y
-                    paper_bounds = _sheet_model_bounds((min_x, min_y, max_x, max_y))
-                    drawing_scale = _select_drawing_scale(paper_bounds)
+                    source_bounds = (min_x, min_y, max_x, max_y)
+                    visual_bounds = floor_plan_visual_bounds(source_bounds, floor_number=floor.floor_number,
+                        stair_sources=input_data.dxf_composition.stair_sources if input_data.dxf_composition else ())
+                    drawing_scale = select_floor_plan_drawing_scale(
+                        visual_bounds, viewport_width_mm=A3_DRAWING_VIEWPORT_WIDTH_MM,
+                        viewport_height_mm=A3_DRAWING_VIEWPORT_HEIGHT_MM,
+                    )
+                    paper_bounds = _sheet_model_bounds(visual_bounds, drawing_scale)
                     raw_status = (
                         getattr(
                             input_data.dxf_composition, "source_status", "needs_data"
@@ -2887,6 +2907,7 @@ class DXFGenerator(BaseGenerator):
                         )
                     dim_source_entries = []
                     floor_detail_entity_count = 0
+                    door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0.0, 0.0)
                     for room in floor.rooms:
                         object_counter += 1
                         floor_detail_entity_count += self._draw_room(
@@ -2898,6 +2919,7 @@ class DXFGenerator(BaseGenerator):
                             audit_tag,
                             draw_wall_outline=not floor.wall_segments,
                             drawing_scale=drawing_scale,
+                            door_sweeps_by_room=door_sweeps,
                             grid_x_positions=(
                                 min_x,
                                 min_x + total_w / 2.0,
@@ -2972,6 +2994,14 @@ class DXFGenerator(BaseGenerator):
                         )
 
                     if input_data.dxf_composition:
+                        source_floors = {row.floor_number: row for row in input_data.dxf_composition.floors}
+                        for shaft in input_data.dxf_composition.stair_sources:
+                            draw_stair_plan(
+                                asm.msp, shaft, floor_number=floor.floor_number,
+                                bottom_level_mm=source_floors[shaft["bottom_floor_number"]].level_z_mm,
+                                top_level_mm=source_floors[shaft["top_floor_number"]].level_z_mm,
+                                drawing_scale=drawing_scale, audit_tag=audit_tag,
+                            )
                         if input_data.dxf_composition.devices:
                             ElectricalContributor().contribute(
                                 asm.msp,
@@ -3003,12 +3033,11 @@ class DXFGenerator(BaseGenerator):
                         min_y,
                         orientation,
                         audit_tag,
+                        site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
                     )
 
-                    # Dimensions, labels, and the north arrow extend beyond the
-                    # source room/wall envelope. Select the paper-space scale
-                    # from the entities that will actually be shown instead of
-                    # an estimated expansion that can silently clip annotations.
+                    # Validate actual ink against the shared source-selected
+                    # PDF/DXF scale; never silently shrink a delivered viewport.
                     floor_plan_entities = [
                         entity
                         for entity in asm.msp
@@ -3076,6 +3105,8 @@ class DXFGenerator(BaseGenerator):
                         include_elevations=(floor.floor_number == lowest_floor_number),
                     )
                     auxiliary_sheet_count += len(auxiliary_sheets)
+                    dim_source_entries.extend(entry for sheet in auxiliary_sheets
+                        for entry in sheet.get("dimension_sources", []))
                     asm.add_anchor(
                         (0.0, 0.0),
                         audit_tag,
@@ -3086,8 +3117,12 @@ class DXFGenerator(BaseGenerator):
                         str(export_id),
                     )
 
-                    floor_dxf_bytes = asm.write_buffer()
-                    legacy_floor_bytes[floor.floor_number] = floor_dxf_bytes
+                    # Discipline composition consumes source views, not another
+                    # export's fitted paper glyphs and imported font resources.
+                    legacy_floor_bytes[floor.floor_number] = asm.write_buffer(input_data=input_data)
+                    self._finalize_auxiliary_sld(
+                        asm, input_data, auxiliary_sheets, audit_tag, design_run_id, export_id)
+                    floor_dxf_bytes = asm.write_buffer(input_data=input_data)
                     file_path = f"dxf/floor-{floor.floor_number}.dxf"
                     zf.writestr(file_path, floor_dxf_bytes)
 
@@ -3152,6 +3187,8 @@ class DXFGenerator(BaseGenerator):
                     package_contract=cad_package_contract,
                     drawing_set_payload=drawing_set_payload,
                     electrical_topology=electrical_topology_payload,
+                    panel_presentation=panel_presentation,
+                    sanitary_presentation=sanitary_presentation,
                     input_data=input_data,
                     audit_tag=audit_tag,
                     assembler_factory=CompositeAssembler,
@@ -3170,7 +3207,7 @@ class DXFGenerator(BaseGenerator):
                     else str(design_run_id)
                 )
                 manifest: dict[str, Any] = {
-                    "schema": "scaffold.dxf.manifest/2",
+                    "schema": MANIFEST_SCHEMA,
                     "project_id": lineage["project_id"],
                     "spec_id": lineage["spec_id"],
                     "spec_version": input_data.spec_version,
@@ -3189,6 +3226,10 @@ class DXFGenerator(BaseGenerator):
                         "proofs": drawing_set_proofs,
                         "proof_hashes": drawing_set_proof_hashes,
                     },
+                    **({"roof_member_search": {
+                        "schema": member_search_proof["schema"], "proof": PROOF_MEMBER,
+                        "sha256": hashlib.sha256(member_search_bytes).hexdigest(),
+                    }} if member_search_proof is not None and member_search_bytes is not None else {}),
                     "cad_package_contract": {
                         "schema": cad_package_payload["schema"],
                         "drawing_model_hash": cad_package_payload[
@@ -3207,6 +3248,11 @@ class DXFGenerator(BaseGenerator):
                             "required_package_files"
                         ],
                         "support_files": cad_support_asset_manifest,
+                        "font_profile": {
+                            "profile_id": font_profile.to_payload()["profile_id"],
+                            "proof": PROFILE_MEMBER,
+                            "sha256": hashlib.sha256(font_profile_json).hexdigest(),
+                        },
                         "proofs": cad_contract_proofs,
                         "proof_hashes": cad_contract_hashes,
                     },
@@ -3240,6 +3286,15 @@ class DXFGenerator(BaseGenerator):
                         else None
                     ),
                     "floors": file_manifests,
+                    "panel_schedule": (
+                        {
+                            "schema": panel_schedule_payload["schema"],
+                            "model_hash": panel_schedule_payload["model_hash"],
+                            "proof": "proofs/panel_schedule_model.json",
+                            "sha256": hashlib.sha256(panel_schedule_json or b"").hexdigest(),
+                            "circuit_count": len(panel_schedule_payload["circuits"]),
+                        } if panel_schedule_payload is not None else None
+                    ),
                     "auxiliary_sheet_count": auxiliary_sheet_count,
                 }
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
@@ -3249,7 +3304,10 @@ class DXFGenerator(BaseGenerator):
             written_bytes = zip_buffer.getvalue()
             with zipfile.ZipFile(io.BytesIO(written_bytes), "r") as zf_read:
                 bundle = {n: zf_read.read(n) for n in zf_read.namelist()}
-            scorecard_data = build_auxiliary_sheet_scorecards(manifest, bundle)
+            from app.services.calculators.roof_frame_replay_scope import roof_replay_scope
+
+            with roof_replay_scope():
+                scorecard_data = build_auxiliary_sheet_scorecards(manifest, bundle)
             scorecard_path = "proofs/drawing_sheet_scorecards.json"
             scorecard_bytes = json.dumps(
                 scorecard_data,
@@ -3349,6 +3407,9 @@ class DXFGenerator(BaseGenerator):
             bundle[discipline_truth_path] = discipline_truth_bytes
             bundle[acceptance_path] = acceptance_bytes
             verdict_data = build_cross_artifact_verdict(manifest, bundle)
+            bundle["proofs/cross_artifact_verdict.json"] = json.dumps(verdict_data, indent=2).encode("utf-8")
+            manifest["archive_integrity"] = build_archive_inventory(bundle)
+            bundle["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
             # Re-open ZIP, re-write everything plus the verdict
             final_buf = io.BytesIO()
             with zipfile.ZipFile(
@@ -3356,10 +3417,6 @@ class DXFGenerator(BaseGenerator):
             ) as zf_out:
                 for name, data in bundle.items():
                     zf_out.writestr(name, data)
-                zf_out.writestr(
-                    "proofs/cross_artifact_verdict.json",
-                    json.dumps(verdict_data, indent=2),
-                )
 
             content = final_buf.getvalue()
 
@@ -3507,7 +3564,7 @@ class DXFGenerator(BaseGenerator):
         """Draw three structural reference axes per direction, not a 1 m mesh."""
         # Separate the horizontal and vertical axis bubbles at each corner.
         # A 100 mm tail made the A/3 bubbles overlap after projection to paper.
-        extension = 350.0
+        extension = PLAN_GRID_EXTENSION_MM
         x_positions = (0.0, total_w / 2.0, total_w)
         y_positions = (0.0, total_h / 2.0, total_h)
         for index, gx in enumerate(x_positions):
@@ -3599,6 +3656,7 @@ class DXFGenerator(BaseGenerator):
         draw_wall_outline: bool,
         drawing_scale: int,
         grid_x_positions: tuple[float, ...],
+        door_sweeps_by_room: dict[str, list[BaseGeometry]] | None = None,
     ) -> int:
         source_points = _room_boundary_points_mm(room)
         points = [
@@ -3730,6 +3788,7 @@ class DXFGenerator(BaseGenerator):
             rw=rw,
             rh=rh,
             audit_tag=audit_tag,
+            door_sweeps=tuple((door_sweeps_by_room or {}).get(_wall_key(room_id), ())),
         )
         self._draw_dimensions(
             msp,
@@ -3819,7 +3878,8 @@ class DXFGenerator(BaseGenerator):
                 f"floor-{floor_number}-overall-width",
                 (min_x, max_y),
                 (max_x, max_y),
-                300.0,
+                max(PLAN_OVERALL_DIMENSION_OFFSET_MM,
+                    PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM * drawing_scale),
                 "width",
                 width_mm,
             ),
@@ -3827,7 +3887,7 @@ class DXFGenerator(BaseGenerator):
                 f"floor-{floor_number}-overall-length",
                 (min_x, min_y),
                 (min_x, max_y),
-                -900.0,
+                PLAN_OVERALL_DIMENSION_OFFSET_MM,
                 "length",
                 length_mm,
             ),
@@ -3873,8 +3933,9 @@ class DXFGenerator(BaseGenerator):
         offset_y: float,
         orientation: str,
         audit_tag: str,
+        *, site_boundary: DXFSiteBoundaryInput | None = None,
     ) -> None:
-        rotation = north_arrow_rotation_deg(orientation)
+        rotation = resolve_drawing_orientation(orientation, site_boundary).north_arrow_deg
         angle = math.radians(rotation)
         size = 800.0
         # Keep the orientation symbol outside the room footprint. Placing it at
@@ -3927,7 +3988,9 @@ class DXFGenerator(BaseGenerator):
         composition = input_data.dxf_composition
         summaries: list[dict[str, Any]] = []
         views: list[ArchitecturalSheetView] = []
-        cursor_x = start_offset_x
+        roof_plot = None
+        cursor_x = start_offset_x + 75_000.0
+        aux_view_gap_mm = 80_000.0
         ceiling_height_m = (
             _spec_number(input_data.spec_json, "architecture", "ceiling_height_m")
             or _spec_number(input_data.spec_json, "program", "ceiling_height_m")
@@ -3943,7 +4006,7 @@ class DXFGenerator(BaseGenerator):
                 audit_tag=audit_tag,
             )
             views.append(electrical_view)
-            cursor_x = electrical_view.bounds[2] + 5000.0
+            cursor_x = electrical_view.bounds[2] + aux_view_gap_mm
 
         for floor in floors:
             view = draw_reflected_ceiling_view(
@@ -3954,10 +4017,11 @@ class DXFGenerator(BaseGenerator):
                 offset_y=0.0,
                 audit_tag=audit_tag,
                 ceiling_height_m=ceiling_height_m,
+                stair_sources=composition.stair_sources if composition else [],
             )
             if view is not None:
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         if include_sanitary:
             sanitary_view = draw_sanitary_riser_view(
@@ -3969,19 +4033,39 @@ class DXFGenerator(BaseGenerator):
             )
             if sanitary_view is not None:
                 views.append(sanitary_view)
-                cursor_x = sanitary_view.bounds[2] + 5000.0
+                cursor_x = sanitary_view.bounds[2] + aux_view_gap_mm
 
         if include_roof:
+            from app.services.calculators.roof_fitted_joints import frame_context
+
             view = draw_roof_plan_view(
                 asm.msp,
                 composition.roof if composition else None,
                 offset_x=cursor_x,
                 offset_y=0.0,
                 audit_tag=audit_tag,
+                frame_context=frame_context(composition) if composition is not None else None,
             )
             if view is not None:
+                from app.services.calculators.roof_connection_welds import has_connection_note_source
+
+                if composition and composition.roof and any(
+                    "drainage_hydraulics" in (plane.get("properties") or {})
+                    or has_connection_note_source(
+                        (plane.get("properties") or {}).get("frame_analysis"),
+                        (plane.get("properties") or {}).get("structure_bearings"),
+                    )
+                    for plane in composition.roof.planes
+                ):
+                    roof_entities = _select_layout_entities(asm.doc, view.layout_name)
+                    fitted_bounds, roof_plot = _normalize_text_for_scale(
+                        roof_entities, f"1:{_select_drawing_scale(view.bounds)}",
+                        sheet_context=f"{view.layout_name} ({OUTLET_CAPACITY_MARKER})",
+                        model_kind=view.model_kind,
+                    )
+                    view = replace(view, bounds=fitted_bounds)
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         if include_site and floors:
             ground_floor = min(floors, key=lambda floor: floor.floor_number)
@@ -3996,9 +4080,12 @@ class DXFGenerator(BaseGenerator):
             )
             if view is not None:
                 views.append(view)
-                cursor_x = view.bounds[2] + 5000.0
+                cursor_x = view.bounds[2] + aux_view_gap_mm
 
         whole_building_floors = building_floors or floors
+        from app.services.calculators.roof_fitted_joints import assessed_roofs
+
+        assessed = assessed_roofs(composition) if include_sections or include_elevations else {}
         if include_sections and composition and composition.section_lines:
             section_views = draw_section_views(
                 asm.msp,
@@ -4009,10 +4096,12 @@ class DXFGenerator(BaseGenerator):
                 offset_x=cursor_x,
                 offset_y=0.0,
                 audit_tag=audit_tag,
+                stair_shafts=composition.stair_sources,
+                frame_reports=assessed,
             )
             views.extend(section_views)
             if section_views:
-                cursor_x = section_views[-1].bounds[2] + 5000.0
+                cursor_x = section_views[-1].bounds[2] + aux_view_gap_mm
 
         if include_elevations and composition:
             elevation_views = draw_elevation_views(
@@ -4022,11 +4111,32 @@ class DXFGenerator(BaseGenerator):
                 offset_x=cursor_x,
                 offset_y=0.0,
                 audit_tag=audit_tag,
+                front_orientation=orientation,
+                site_boundary=composition.site_boundary,
+                stair_shafts=composition.stair_sources,
+                frame_reports=assessed,
             )
             views.extend(elevation_views)
 
+        occupied_right = start_offset_x
         for view in views:
-            drawing_scale = _select_drawing_scale(view.bounds)
+            roof_solution = roof_plot if view.model_kind == "roof_plan" else None
+            drawing_scale = roof_solution.scale if roof_solution else _select_drawing_scale(view.bounds)
+            entities = _select_layout_entities(asm.doc, view.layout_name)
+            if view.model_kind == "building_elevation":
+                # Final-font lanes can enlarge bounds; converge within supported scales.
+                for _ in PLAN_DRAWING_SCALES:
+                    _fit_elevation_presentation(entities, drawing_scale)
+                    extents = bbox.extents(entities, fast=False)
+                    fitted_bounds = (min(view.bounds[0], extents.extmin.x), min(view.bounds[1], extents.extmin.y),
+                                     max(view.bounds[2], extents.extmax.x), max(view.bounds[3], extents.extmax.y))
+                    selected_scale = max(drawing_scale, _select_drawing_scale(fitted_bounds))
+                    view = replace(view, bounds=fitted_bounds)
+                    if selected_scale == drawing_scale:
+                        break
+                    drawing_scale = selected_scale
+                else:
+                    raise ValueError(f"{view.layout_name}: elevation annotation scale did not converge")
             manifest_source_status = _normalize_source_status(view.source_status)
             self._draw_paper_space(
                 asm.doc,
@@ -4042,7 +4152,32 @@ class DXFGenerator(BaseGenerator):
                 sheet_number=view.sheet_number,
                 drawing_title=view.drawing_title,
                 source_status=manifest_source_status,
+                viewport_twist_deg=roof_solution.twist_deg if roof_solution else 0,
             )
+            if view.model_kind != "electrical_single_line_diagram":
+                # Neighbouring legacy layouts share layers. Reserve the full
+                # viewport projection as well as the ink before placing the
+                # next view. E-SLD is fitted and placed separately at the end.
+                viewport, = [row for row in asm.doc.layout(view.layout_name).query("VIEWPORT")
+                             if row.dxf.id > 1]
+                angle = math.radians(viewport.dxf.view_twist_angle)
+                cosine, sine = math.cos(angle), math.sin(angle)
+                half_width = viewport.dxf.width * drawing_scale / 2
+                half_height = viewport.dxf.view_height / 2
+                x_span = abs(cosine) * half_width + abs(sine) * half_height
+                center = viewport.dxf.view_center_point
+                center_x = cosine * center.x + sine * center.y
+                ink = bbox.extents(entities, fast=False)
+                min_x = min(view.bounds[0], ink.extmin.x) if ink.has_data else view.bounds[0]
+                max_x = max(view.bounds[2], ink.extmax.x) if ink.has_data else view.bounds[2]
+                left = min(min_x, center_x - x_span)
+                right = max(max_x, center_x + x_span)
+                shift = max(0., occupied_right + drawing_scale - left)
+                if shift:
+                    for entity in entities:
+                        entity.translate(shift, 0., 0.)
+                    viewport.dxf.view_center_point = (center.x + shift * cosine, center.y + shift * sine)
+                occupied_right = right + shift
             summaries.append(
                 {
                     "layout_name": view.layout_name,
@@ -4053,9 +4188,47 @@ class DXFGenerator(BaseGenerator):
                     "source_status": manifest_source_status,
                     "source_refs": list(view.source_refs),
                     "model_kind": view.model_kind,
+                    **({"dimension_sources": list(view.dimension_sources)} if view.dimension_sources else {}),
                 }
             )
         return summaries
+
+    def _finalize_auxiliary_sld(
+        self, asm: CompositeAssembler, input_data: GeneratorInput,
+        summaries: list[dict[str, object]], audit_tag: str,
+        design_run_id: uuid.UUID, export_id: uuid.UUID,
+    ) -> None:
+        """Fit delivered schematics only after downstream source views are frozen."""
+        for summary in summaries:
+            if summary["model_kind"] != "electrical_single_line_diagram":
+                continue
+            layout_name = str(summary["layout_name"])
+            entities = [entity for entity in asm.msp if entity.has_xdata(APPID_SCAFFOLD)
+                        and f"sheet_layout={layout_name}" in {
+                            str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}]
+            policy = electrical_sld_viewport_policy()
+            fitted_bounds, solution = _normalize_text_for_scale(
+                entities, "NTS", viewport_policy=policy,
+                sheet_context=f"{layout_name} (standalone)", model_kind=str(summary["model_kind"]))
+            # Auxiliary views share legacy layers, so layer freezing cannot
+            # isolate their ink. Move only the NTS bay beyond all source views.
+            other_ink = bbox.extents([entity for entity in asm.msp if entity not in entities], fast=True)
+            if other_ink.has_data:
+                paper_width, _paper_height = usable_cad_viewport_size_mm(policy)
+                center_x = (fitted_bounds[0] + fitted_bounds[2]) / 2
+                translation = max(0., float(other_ink.extmax.x)
+                    + (paper_width / 2 + 5.) * solution.scale - center_x)
+                for entity in entities:
+                    entity.translate(translation, 0., 0.)
+                fitted_bounds = (fitted_bounds[0] + translation, fitted_bounds[1],
+                                 fitted_bounds[2] + translation, fitted_bounds[3])
+            self._draw_paper_space(
+                asm.doc, input_data, audit_tag, 1, design_run_id, export_id,
+                fitted_bounds, solution.scale, 0, layout_name=layout_name,
+                sheet_number=str(summary["sheet_number"]), drawing_title=str(summary["drawing_title"]),
+                source_status=str(summary["source_status"]),
+                viewport_policy={**asdict(policy), "display_scale": "NTS"})
+            summary.update(drawing_scale=f"1:{solution.scale}", display_scale="NTS")
 
     def _draw_paper_space(
         self,
@@ -4082,22 +4255,28 @@ class DXFGenerator(BaseGenerator):
             psp = doc.layout(layout_name)
         else:
             psp = doc.new_layout(layout_name)
-        # Pin the A3 plot geometry before calculating the drawing zone. Relying
+        from app.services.generators.cad_package_contract import cad_paper_size_mm
+
+        policy = viewport_policy or {}
+        sheet_w, sheet_h = cad_paper_size_mm(policy)
+        paper_format = str(policy.get("paper_format", "A3"))
+        # Pin physical plot geometry before calculating the drawing zone. Relying
         # on an ezdxf default leaves margins implicit and allows the selected
         # printer profile to change the usable viewport after generation.
         psp.page_setup(
-            size=A3_LANDSCAPE_MM,
+            size=(sheet_w, sheet_h),
             margins=(SHEET_MARGIN_MM,) * 4,  # top, right, bottom, left
             # Sheet coordinates are measured from the paper edge, whereas the
             # printer origin starts at its lower-left printable margin.
             offset=(-SHEET_MARGIN_MM, -SHEET_MARGIN_MM),
             units="mm",
             scale=(1, 1),
-            device="DWG To PDF.pc3",
+            name=f"ISO_full_bleed_{paper_format}",
+            device="AutoCAD PDF (High Quality Print).pc3",
         )
         # Model-space colors remain editable, while every paper-space sheet is
         # explicitly bound to the monochrome CTB shipped in the CAD package.
-        psp.dxf.plot_configuration_file = "DWG To PDF.pc3"
+        psp.dxf.plot_configuration_file = "AutoCAD PDF (High Quality Print).pc3"
         psp.set_plot_style("SCAFFOLD-MONO.ctb", show=True)
         psp.set_plot_type(5)
         try:
@@ -4115,10 +4294,8 @@ class DXFGenerator(BaseGenerator):
             # ezdxf inherits the regular VIEWPORTS layer, which AutoCAD repairs.
             main_viewport.dxf.layer = "0"
 
-        sheet_w, sheet_h = A3_LANDSCAPE_MM
         tb_x = sheet_w - SHEET_MARGIN_MM - TITLE_BLOCK_WIDTH_MM
         tb_y = SHEET_MARGIN_MM
-        policy = viewport_policy or {}
         display_scale = str(policy.get("display_scale") or f"1:{drawing_scale}")
         information_band_height = float(
             policy.get("information_band_height_mm", TITLE_BLOCK_HEIGHT_MM)
@@ -4140,6 +4317,11 @@ class DXFGenerator(BaseGenerator):
         )
         if bottom_annotation_band_height < 0.0:
             raise ValueError("bottom annotation band height must not be negative")
+        top_annotation_band_height = float(
+            policy.get("top_annotation_band_height_mm", 0.0)
+        )
+        if top_annotation_band_height < 0.0:
+            raise ValueError("top annotation band height must not be negative")
         # The source model remains in WCS. Only paper space is compacted so a
         # discipline sheet can reserve an A3 drawing zone without shrinking
         # the plan around delivery metadata.
@@ -4174,9 +4356,13 @@ class DXFGenerator(BaseGenerator):
             if requested_viewport_width > 0.0
             else available_viewport_width
         )
-        available_viewport_height = printable_top - viewport_bottom
+        available_viewport_height = (
+            printable_top - viewport_bottom - top_annotation_band_height
+        )
         requested_content_height = (
-            requested_drawing_zone_height - bottom_annotation_band_height
+            requested_drawing_zone_height
+            - bottom_annotation_band_height
+            - top_annotation_band_height
             if requested_drawing_zone_height > 0.0
             else 0.0
         )
@@ -4186,9 +4372,15 @@ class DXFGenerator(BaseGenerator):
             else available_viewport_height
         )
         if viewport_width <= 0.0 or viewport_height <= 0.0:
-            raise ValueError("A3 printable area cannot contain the drawing viewport")
+            raise ValueError(f"{paper_format} printable area cannot contain the drawing viewport")
         min_x, min_y, max_x, max_y = model_bounds
         view_center = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+        # DXF group 51 is degrees; group 12 is the rotated display centre.
+        twist_radians = math.radians(viewport_twist_deg)
+        view_center = (
+            view_center[0] * math.cos(twist_radians) - view_center[1] * math.sin(twist_radians),
+            view_center[0] * math.sin(twist_radians) + view_center[1] * math.cos(twist_radians),
+        )
         viewport = psp.add_viewport(
             center=(
                 printable_left + annotation_rail_width + (viewport_width / 2.0),
@@ -4200,7 +4392,7 @@ class DXFGenerator(BaseGenerator):
             status=2,
             dxfattribs={
                 "layer": "X-VPORT",
-                "view_twist_angle": math.radians(viewport_twist_deg),
+                "view_twist_angle": float(viewport_twist_deg),
             },
         )
         crop_xdata: list[tuple[int, str]] = []
@@ -4212,6 +4404,7 @@ class DXFGenerator(BaseGenerator):
             raw_source_bounds = viewport_crop.get("source_bounds_mm")
             expected_source_kind = {
                 "source_wet_room": "room_boundary",
+                "source_rcp_room": "room_boundary",
                 "source_plan_zone": "plan_zone",
             }.get(crop_mode)
             if (
@@ -4273,6 +4466,7 @@ class DXFGenerator(BaseGenerator):
             if input_data.dxf_composition
             else None
         )
+        snapshot_time = cad_snapshot_time(input_data)
         block_ref.add_auto_attribs(
             {
                 "PROJECT_CODE": input_data.project_code or "N/A",
@@ -4284,8 +4478,8 @@ class DXFGenerator(BaseGenerator):
                     floor_number,
                     floor_count,
                 ),
-                "SCALE": f"1:{drawing_scale}",
-                "DATE": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "SCALE": display_scale,
+                "DATE": snapshot_time.strftime("%Y-%m-%d") if snapshot_time else "NOT PROVIDED",
                 "AUDIT_TAG": "SCAFFOLD TRACE - SEE MANIFEST",
                 "DESIGN_RUN_ID": "TRACE: SEE MANIFEST",
                 "EXPORT_ID": "TRACE: SEE MANIFEST",
@@ -4293,6 +4487,9 @@ class DXFGenerator(BaseGenerator):
                 "LOD_STATUS": "LOD 200",
             }
         )
+        # New compound children inherit layout ownership until explicitly rebound.
+        for attribute in block_ref.attribs:
+            attribute.dxf.owner = block_ref.dxf.handle
         # Some preview/render engines ignore an ATTRIB invisibility flag. Keep
         # opaque database UUIDs in machine-readable XDATA/manifest only.
         block_ref.set_xdata(

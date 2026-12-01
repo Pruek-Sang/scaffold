@@ -24,6 +24,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.models.bim_core import ProjectSpec, Room
+from app.services.site_spec_fields import SITE_FIELD_ALIASES, resolve_site_numeric_leaf
 from app.schemas.runtime_house_spec import (
     FieldProvenance,
     FieldSource,
@@ -191,14 +192,25 @@ def compile_runtime_house_spec(
     }
 
     for field_name, (path, expected_type, coercer) in FIELD_MAP.items():
-        leaf = _get_nested(spec_json, path)
+        if field_name in SITE_FIELD_ALIASES:
+            resolved = resolve_site_numeric_leaf(spec_json, field_name)
+            leaf = resolved[1] if resolved is not None else None
+        else:
+            leaf = _get_nested(spec_json, path)
+        if field_name == "budget_thb" and (leaf is None or leaf.get("value") is None):
+            million = _get_nested(spec_json, ("program", "budget_million_thb"))
+            if million is not None:
+                amount = million.get("value")
+                if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                    leaf = {**million, "value": amount * 1_000_000}
         std_default, std_ref = SYSTEM_DEFAULTS[field_name]
 
         if leaf is not None and leaf.get("value") is not None:
             # User-provided value from spec_json (canonical provenanced leaf)
             raw_value = leaf["value"]
             source = FieldSource(leaf.get("source", "user"))
-            confidence = float(leaf.get("confidence", 0.95))
+            raw_confidence = leaf.get("confidence", 0.95)
+            confidence = float(raw_confidence) if raw_confidence is not None else None
             kwargs[field_name] = ProvenancedValue(
                 value=coercer(raw_value),
                 provenance=FieldProvenance(
@@ -206,6 +218,8 @@ def compile_runtime_house_spec(
                     confidence=confidence,
                     is_assumption=source
                     in {FieldSource.SYSTEM_DEFAULT, FieldSource.INFERRED},
+                    source_ref=leaf.get("source_ref"),
+                    standard_ref=leaf.get("standard_ref"),
                 ),
             )
         else:

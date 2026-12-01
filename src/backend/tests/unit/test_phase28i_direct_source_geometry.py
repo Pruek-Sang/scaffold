@@ -1,0 +1,94 @@
+"""Direct actual-source geometry and physical print-unit checks."""
+from copy import deepcopy
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+
+import openpyxl
+import pytest
+from shapely import union_all
+from shapely.affinity import rotate
+from shapely.geometry import Polygon, box
+
+from app.schemas.runtime_house_spec import RuntimeHouseSpec
+from app.services.calculators.orchestrator import _calc_sanitary
+from app.services.calculators.sanitary_placement import PLACEMENT_POLICY, place_sanitary_fixtures
+from app.services.generators.electrical_panel_workbook import _set_physical_columns
+from app.services.generators.site_footprint import build_site_footprint
+from app.services.mep_design_basis import build_mep_design_basis
+
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
+
+
+def test_direct_actual_ground_coverage_keeps_every_source_ring_and_identity():
+    body = (FIXTURES / "phase28i_report_20261016_recorded_input.json").read_bytes()
+    assert sha256(body).hexdigest() == "a9b119ff1ebf86ca1ee500abd9fc3bdef14fd16cba1bfd8472dc8c7b00615915"
+    architecture = json.loads(body)["runtime_snapshot"]["architecture_geometry"]
+    source = {"floors": architecture["floors"], "rooms": architecture["rooms"],
+              "room_boundary_vertices": architecture["boundaries"], "wall_segments": architecture["walls"]}
+    before = deepcopy(source)
+    model = build_site_footprint(source)
+    ground = min(architecture["floors"], key=lambda row: row["floor_number"])
+    rooms = {row["id"] for row in architecture["rooms"] if row["floor_id"] == ground["id"]}
+    vertices = [row for row in architecture["boundaries"] if row["room_id"] in rooms]
+    expected = union_all([Polygon([(row["x_m"], row["y_m"]) for row in
+                                   sorted(vertices, key=lambda row: row["vertex_order"]) if row["room_id"] == identity])
+                          for identity in sorted(rooms)])
+    actual = union_all([Polygon(region.exterior_m, region.holes_m) for region in model.regions])
+    assert model.floor_id == ground["id"] and model.floor_number == ground["floor_number"]
+    assert set(model.source_room_ids) == rooms
+    assert set(model.source_boundary_ids) == {row["id"] for row in vertices}
+    assert actual.symmetric_difference(expected).area < 1e-10
+    assert "FP_NON_ROOM_FLOOR_SURFACE_GAP" in model.gaps
+    assert source == before
+
+
+def test_direct_current_api_sanitary_packing_preserves_inventory_and_actual_footprints():
+    body = (FIXTURES / "phase28i_report_current_api_3p_input_20261029.json").read_bytes()
+    assert sha256(body).hexdigest() == "0e64f437b22c8e83231d7f8e8a78ae5bbab90ea545f95ba3500ba67ad04386ba"
+    snapshot = json.loads(body)["runtime_snapshot"]
+    basis = build_mep_design_basis(snapshot)
+    source = basis["sanitary_spatial_source"]
+    spec = RuntimeHouseSpec.model_validate(snapshot).to_calculator_payload()
+    fixtures = _calc_sanitary(spec)["fixtures"]
+    before = deepcopy((source, fixtures, PLACEMENT_POLICY))
+    placed = place_sanitary_fixtures(fixtures, source, PLACEMENT_POLICY)
+    assert len(placed) == len(fixtures) == 9
+    assert [row["fixture_id"] for row in placed] == [row["fixture_id"] for row in fixtures]
+    replay = place_sanitary_fixtures(list(reversed(fixtures)), source, PLACEMENT_POLICY)
+    assert {row["fixture_id"]: row for row in placed} == {row["fixture_id"]: row for row in replay}
+    shapes = {}
+    for fixture in placed:
+        identity, room_id = fixture["fixture_id"], fixture["room_id"]
+        profile = fixture["presentation"]
+        x, y = fixture["x_m"], fixture["y_m"]
+        width, depth = profile["width_mm"]/1000., profile["depth_mm"]/1000.
+        footprint = rotate(box(x-width/2, y-depth/2, x+width/2, y+depth/2), profile["rotation_deg"], origin=(x, y))
+        vertices = sorted((row for row in source["boundaries"] if row["room_id"] == room_id),
+                          key=lambda row: row["vertex_order"])
+        room = Polygon([(row["x_m"], row["y_m"]) for row in vertices])
+        thickness = max(row["thickness_m"] for row in source["walls"] if row["room_id"] == room_id)
+        assert room.buffer(-thickness/2).buffer(1e-9).covers(footprint), identity
+        if fixture["fixture_type"] != "floor_drain":
+            assert all(footprint.intersection(other).area <= 1e-10 for other in shapes.get(room_id, [])), identity
+            shapes.setdefault(room_id, []).append(footprint)
+        assert fixture["source_ref"]["placement_policy_id"] == PLACEMENT_POLICY["profile_id"]
+    assert (source, fixtures, PLACEMENT_POLICY) == before
+
+
+@pytest.mark.parametrize("widths", ([254, 127], (254., 127.)))
+def test_readonly_physical_column_tracks_keep_exact_inch_to_point_calibration(widths):
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    before = tuple(widths)
+    _set_physical_columns(sheet, widths)
+    assert sheet.column_dimensions["A"].width == 120.
+    assert sheet.column_dimensions["B"].width == 60.
+    stream = io.BytesIO()
+    workbook.save(stream)
+    reopened = openpyxl.load_workbook(io.BytesIO(stream.getvalue())).active
+    assert reopened.column_dimensions["A"].width == 120.
+    assert reopened.column_dimensions["B"].width == 60.
+    assert tuple(widths) == before

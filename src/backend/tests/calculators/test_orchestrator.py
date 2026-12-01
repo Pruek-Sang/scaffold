@@ -13,8 +13,115 @@ Tests:
 from __future__ import annotations
 
 import pytest
+from copy import deepcopy
 
 from app.services.calculators.orchestrator import calculate_house
+
+
+@pytest.mark.parametrize("locked_area", [16, 64])
+def test_residential_lighting_counts_lock_bedrooms_and_bathrooms_not_living(locked_area):
+    from app.services.calculators.orchestrator import _derived_residential_loads
+
+    spec = {"rooms": [
+        {"id": "bed-1", "type": "bedroom", "floor_number": 2, "area_m2": locked_area},
+        {"id": "bath-1", "type": "bathroom", "floor_number": 1, "area_m2": locked_area},
+        {"id": "living", "type": "living", "floor_number": 1, "area_m2": 20},
+    ]}
+    before = deepcopy(spec)
+    loads = [item for item in _derived_residential_loads(spec, {}) if item["type"] == "lighting"]
+    counts = {}
+    for load in loads:
+        for room_id, count in load["device_counts_by_room"].items():
+            counts[room_id] = counts.get(room_id, 0) + count
+    assert counts == {"bed-1": 1, "bath-1": 1, "living": 3}
+    for load in loads:
+        assert load["source_ref"]["count_policy_id"] == "residential-lighting-inventory/1"
+        assert load["lighting_assessment_status"] == "NEEDS_ENGINEER_INPUT"
+    assert spec == before
+
+
+def test_lighting_inventory_keeps_explicit_load_and_does_not_claim_lumen_adequacy():
+    from app.services.calculators.orchestrator import _calc_electrical, HouseCalculationResult
+
+    spec = {"rooms": [{"id": "bed", "type": "bedroom", "area_m2": 50}],
+            "electrical": {"loads": [{"name": "Confirmed bedroom lighting", "type": "lighting",
+                "power_w": 24, "quantity": 2, "room_ids": ["bed"],
+                "device_counts_by_room": {"bed": 2}, "source_status": "engineer_verified",
+                "lighting_assessment_status": "PASS"}]}}
+    before = deepcopy(spec)
+    result = _calc_electrical(spec, HouseCalculationResult())
+    lights = [row for row in result["circuits"] if row["type"] == "lighting"]
+    assert len(lights) == 1
+    assert lights[0]["quantity"] == 2
+    assert lights[0]["power_w"] == 48
+    assert lights[0]["device_counts_by_room"] == {"bed": 2}
+    assert lights[0]["source_status"] == "engineer_verified"
+    assert lights[0]["lighting_assessment_status"] == "NEEDS_ENGINEER_INPUT"
+    assert spec == before
+
+
+def test_derived_one_light_counts_reach_circuit_power_and_actual_placement_inventory():
+    import uuid
+    from app.services.calculators.orchestrator import _calc_electrical, HouseCalculationResult
+    from app.services.electrical_placement_model import build_electrical_placement_model
+
+    rooms = [{"id": "bed", "type": "bedroom", "floor_number": 1, "area_m2": 25,
+              "boundary_points": [(0, 0), (5, 0), (5, 5), (0, 5)]},
+             {"id": "bath", "type": "bathroom", "floor_number": 1, "area_m2": 9,
+              "boundary_points": [(5, 0), (8, 0), (8, 3), (5, 3)]}]
+    spec = {"rooms": rooms, "electrical": {"lighting": {"watt_per_point": 18}}}
+    result = _calc_electrical(spec, HouseCalculationResult())
+    lights = [row for row in result["circuits"] if row["type"] == "lighting"]
+    assert len(lights) == 1
+    assert lights[0]["quantity"] == 2
+    assert lights[0]["power_w"] == 36
+    assert lights[0]["connected_load_va"] == pytest.approx(36 / .85, abs=.01)
+    assert lights[0]["device_counts_by_room"] == {"bed": 1, "bath": 1}
+    assert lights[0]["requires_rcd"] is True
+    assert lights[0]["rcd_type"] == "RCBO 30mA"
+    assert lights[0]["lighting_assessment_status"] == "NEEDS_ENGINEER_INPUT"
+    assert any("LUMINAIRE_PHOTOMETRY_NEEDS_ENGINEER_INPUT" in warning for warning in result["warnings"])
+    placements = build_electrical_placement_model(design_run_id=uuid.uuid4(), circuits=result["circuits"],
+                                                 rooms=rooms, source_model_hash="local-mechanics")
+    light_devices = [item for item in placements.placements if item.device_type == "light"]
+    assert sorted(item.room_id for item in light_devices) == ["bath", "bed"]
+
+
+@pytest.mark.parametrize("policy", [None, {}, {"profile_id": "", "room_counts": {}},
+    {"profile_id": "local/1", "room_counts": {"bedroom": True}},
+    {"profile_id": "local/1", "room_counts": {"bedroom": 0}},
+    {"profile_id": "local/1", "room_counts": {"bedroom": 1.5}}])
+def test_lighting_count_policy_rejects_invalid_frozen_inputs(policy):
+    from app.services.calculators.orchestrator import _derived_residential_loads
+
+    spec = {"rooms": [{"id": "bed", "type": "bedroom", "area_m2": 20}],
+            "standard_profile": {"rules": {"electrical": {"lighting_inventory_policy": policy}}}}
+    with pytest.raises(ValueError, match="Lighting"):
+        _derived_residential_loads(spec, {})
+
+
+def test_lighting_count_policy_is_frozen_in_basis_and_split_lineage_is_not_duplicated():
+    from app.services.calculators.orchestrator import _derived_residential_loads
+    from app.services.mep_design_basis import build_mep_design_basis
+
+    spec = {"rooms": [{"id": "bed", "type": "bedroom", "area_m2": 50},
+                      {"id": "living", "type": "living", "area_m2": 40}],
+            "electrical": {"circuit": {"max_lights_per_circuit": 2}}}
+    basis = build_mep_design_basis(spec)
+    assert basis["effective_rules"]["electrical"]["lighting_inventory_policy"]["room_counts"] == {"bedroom": 1, "bathroom": 1}
+    loads = [load for load in _derived_residential_loads(spec, spec["electrical"]) if load["type"] == "lighting"]
+    assert sum(load["quantity"] for load in loads) == 7
+    assert all(load["quantity"] <= 2 for load in loads)
+    for load in loads:
+        for room_id, count in load["device_counts_by_room"].items():
+            lineage = load["source_ref"]["count_basis_by_room"][room_id]
+            assert lineage["allocated_count"] == count
+            assert lineage["total_room_count"] == (1 if room_id == "bed" else 6)
+    override = deepcopy(spec)
+    override["standard_profile"] = {"rules": {"electrical": {"lighting_inventory_policy": {
+        "profile_id": "engineer-residential-lighting/2", "room_counts": {"bedroom": 2, "bathroom": 1}}}}}
+    assert build_mep_design_basis(override)["design_basis_hash"] != basis["design_basis_hash"]
+    assert basis["effective_rules"]["electrical"]["lighting_inventory_policy"]["room_counts"]["bedroom"] == 1
 
 
 def _make_house_spec(
@@ -404,9 +511,11 @@ class TestOrchestrator:
         hvac = result.hvac
 
         assert "ac_rooms" in hvac
-        # Should have AC for: living_room (30m²), bed1 (16m²), bed2 (14m²), kitchen (9m²)
-        # NOT for bathrooms
-        assert len(hvac["ac_rooms"]) >= 4
+        # AC conditioning contract excludes kitchens unless explicitly selected.
+        assert {row["room_name"] for row in hvac["ac_rooms"]} == {
+            "living_room", "bedroom_1", "bedroom_2",
+        }
+        assert len(hvac["ac_rooms"]) == 3
         assert hvac["total_btu"] > 0
         for ac in hvac["ac_rooms"]:
             assert "btu" in ac
@@ -426,16 +535,21 @@ class TestOrchestrator:
         assert "conductor" in earthing
         assert "system_check" in earthing
         assert earthing["single_rod_resistance"]["resistance_ohm"] > 0
+        assert earthing["single_rod_resistance"]["rod_length_m"] == 2.4
+        assert earthing["single_rod_resistance"]["rod_diameter_m"] == 0.016
 
     @pytest.mark.asyncio
     async def test_rcd_compliance_results(self) -> None:
-        """RCD compliance discipline checks all room circuits."""
+        """RCD compliance follows the frozen circuit inventory and planned labels."""
         result = await calculate_house(_make_house_spec())
         rcd = result.rcd_compliance
 
         assert "compliance" in rcd
         assert "circuits_checked" in rcd
-        assert rcd["circuits_checked"] >= 12  # 6 rooms × 2 circuits each
+        circuits = result.electrical["circuits"]
+        assert circuits and rcd["circuits_checked"] == len(circuits)
+        assert [c["circuit_id"] for c in rcd["circuit_checks"]] == [c["circuit_id"] for c in circuits]
+        assert [c["rcd_type"] for c in rcd["circuit_checks"]] == [c["rcd_type"] for c in circuits]
         assert rcd["compliance"]["compliant"] is not None
 
     @pytest.mark.asyncio

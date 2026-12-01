@@ -7,6 +7,7 @@ from typing import Any, Sequence
 
 from app.services.calculators.conduit_sizer import select_conduit
 from app.services.calculators.wire_sizer import (
+    declared_minimum_branch_conductor_size,
     resolve_route_wire_sizing,
     select_protective_conductor_size,
 )
@@ -60,12 +61,16 @@ def enrich_mep_calculations_with_geometry(
             continue
         room_ids = [str(value) for value in circuit.get("room_ids", [])]
         targets = [centroids[room_id] for room_id in room_ids if room_id in centroids]
+        route_target_room_ids = list(room_ids)
+        spatial = circuit.get("spatial_placements", [])
+        if spatial:
+            targets = [(float(row["x_m"]), float(row["y_m"])) for row in spatial]
+            route_target_room_ids = []
         if not targets:
             floor_number = int(circuit.get("floor_number", 1) or 1)
             floor_room_ids = [room_id for room_id, floor in floor_by_room.items() if floor == floor_number]
             targets = [centroids[room_id] for room_id in floor_room_ids if room_id in centroids]
-            if targets:
-                circuit["room_ids"] = floor_room_ids
+            route_target_room_ids = floor_room_ids
         if not targets:
             continue
         horizontal = max(
@@ -89,13 +94,14 @@ def enrich_mep_calculations_with_geometry(
         derating_source_status = str(
             circuit.get("ampacity_derating_source_status") or "needs_data"
         )
+        minimum_wire = declared_minimum_branch_conductor_size(circuit)
         wire_result = resolve_route_wire_sizing(
             current,
             length_m=route_length,
             requested_wire_size_mm2=(
                 wire_size
                 if wire_source_status in {"user_provided", "needs_data"}
-                else None
+                else minimum_wire
             ),
             wire_source_status=wire_source_status,
             phases=3 if is_three_phase else 1,
@@ -110,7 +116,12 @@ def enrich_mep_calculations_with_geometry(
             ),
             ampacity_derating_factor=ampacity_derating_factor,
         )
+        if minimum_wire is not None and wire_result.wire_size_mm2 < minimum_wire:
+            raise ValueError(
+                f"Circuit {circuit.get('circuit_id')}: selected wire is below declared minimum wire size"
+            )
         wire_size = wire_result.wire_size_mm2
+        circuit["minimum_wire_source_status"] = "declared" if minimum_wire is not None else "needs_data"
         circuit["wire_mm2"] = wire_size
         circuit["wire_source_status"] = wire_source_status
         circuit["wire_ampacity_status"] = (
@@ -158,7 +169,8 @@ def enrich_mep_calculations_with_geometry(
         source_ref = dict(circuit.get("source_ref") or {})
         source_ref.update(
             {
-                "route_basis": "design_run_room_boundary_manhattan",
+                "route_basis": "design_run_site_equipment_manhattan" if spatial else "design_run_room_boundary_manhattan",
+                "route_target_room_ids": route_target_room_ids,
                 "panel_basis": "derived_service_corner",
                 "wire_source_status": wire_source_status,
                 "wire_sizing_basis": wire_result.sizing_basis,

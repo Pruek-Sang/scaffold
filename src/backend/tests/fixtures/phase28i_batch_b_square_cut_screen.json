@@ -1,0 +1,317 @@
+{
+  "roof_plane_id": "a8a03c80-9602-5967-b628-b5ff927507fd",
+  "body_envelope_source": {
+    "schema": "scaffold.roof_member_section_fit/1",
+    "basis_ref": "Batch B analytical square-cut body envelopes; no connection or fabrication approval",
+    "cuts": {
+      "02008b9c-c9fc-5645-bac8-3c7ee2f744c6": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "032c6858-9363-575f-8a31-baa884cbfbcc": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "05b9b35f-7058-5d0a-8587-739e6a9e0089": {
+        "start_mm": 86.62,
+        "end_mm": 93.32
+      },
+      "0917cb4a-03ea-5746-8fee-aece235f926e": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "09b7aa12-91f4-5399-a4b8-a03ab7442f38": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "0a018315-1507-50e9-9b49-678262780787": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "0b27dfb8-0772-5c52-8525-1dfcf246cf48": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "0b2ff77d-8d3a-596d-8343-669650695f38": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "0f734c90-5ce3-57c7-a1d2-1e964147b521": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "108f8346-bb27-502c-a7e2-499f3204be2e": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "1724d379-1dc5-5087-bfad-0e1dabdb45b9": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "18f2411b-a14f-56df-a2e8-984a846224a1": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "19e9b8de-48da-5a58-ab4b-716082555aa2": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "1db1f0c9-ad8c-555c-a1d8-3bfd7282c98f": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "24fcfbb8-3f8e-5652-b9b1-c3792de0e21c": {
+        "start_mm": 86.62,
+        "end_mm": 93.32
+      },
+      "2e7137fc-e0d5-5704-857f-cbdf70aa6aba": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "2f31c6e2-d1cb-56f1-843c-515a34ded250": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "317d10a4-db41-5ecc-9c12-7eaa3c7a466e": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "37c0c01b-b6fa-5492-b888-03e06d52e5ee": {
+        "start_mm": 86.62,
+        "end_mm": 93.32
+      },
+      "3bafeb43-3f2c-5d91-8b80-1c94a52201a4": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "3ed732ce-a2e0-5a71-a0ca-d3133ecf0018": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "413c5074-df32-5114-ab36-1a39ddf21fd4": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "42ece6df-ee64-5526-aeb9-bc04b2a69a7d": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "44f43280-afd3-5973-8d59-dc15b0146b95": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "45f8458a-6353-567f-b290-3bb3ef85de47": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "4d855276-6800-5b3d-af16-e1d75975d369": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "4f0b290f-2d6f-52f2-9592-0fa213b318f0": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "4f4597f4-c6ed-5a18-b561-4917c3dd32a0": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "5548ccf3-f58a-51d8-8169-babb04830543": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "55760593-0d78-5e42-aa14-f262e50f7c9a": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "58c4564e-baa8-586e-8af9-ab67facaead2": {
+        "start_mm": 86.62,
+        "end_mm": 93.32
+      },
+      "5a0169fe-8cb4-5441-aa2c-3d59fdbb65c8": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "6098e687-c530-59b3-aac5-1fc2e631d244": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "6436a7c8-95c0-5fe1-9015-901b215b94a5": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "6bd436bf-a18e-59f9-8599-e879f6af0115": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "6d18dfe0-b373-55a6-90d6-6350c69300d4": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "74b56c76-4534-5771-a03d-7e423a36c61d": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "79a7fdc0-2134-548d-ad0f-66933ee8019c": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "7e6b6aad-db21-51fd-ae88-02a99ed45428": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "82606159-f6da-5f7f-8b8b-8b1f45231dab": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "840b5420-f120-58d5-b1cc-6e1f64ecb84d": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "868b6886-e296-5ec7-845b-809a1e639603": {
+        "start_mm": 86.62,
+        "end_mm": 93.32
+      },
+      "89c4f08e-6c84-5d93-95a5-71a0dde4a9d3": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "8c09331d-9952-5edf-80ed-f87eb41d7fae": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "8d7d9108-0a79-57da-a6b7-f5d948461731": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "8d7fb782-14f0-5aa8-ba3f-5c602dda0bef": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "9135b01c-a3c5-5ec5-9092-f3d1057974f6": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "967ec2fa-749e-5b23-abda-8ee3cd467952": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "9685ab03-2468-5cf6-b655-02f6c64cf894": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "96b8517b-4a84-5b52-9235-c05c51773b47": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "97f7e57f-f214-5c8f-8834-7561ed777ded": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "97f9dbf1-4ada-547c-ad17-4db1bfdf3fa0": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "9936ae35-f5eb-54ef-b2d0-bec86c811227": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "9da4f4bf-76f5-56b1-943c-4252e7a8161b": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "9e0b7ced-2095-5901-afdf-fc3eb5e4b236": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "a80daef8-9cf5-559a-87da-72d0876b19f8": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "ae1a3f4b-7795-5532-bd7e-d9c2c8147a65": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "aeb98e85-a3d8-5db1-8272-6eb7386165c5": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "af88122b-c7db-5d73-912a-86442bbb78d8": {
+        "start_mm": 373.22,
+        "end_mm": 373.22
+      },
+      "b206e0a0-a0e4-5a1b-9770-5411107951d5": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "b66a6c40-35b4-588d-afb1-54cd3ac50f3e": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "bb62b191-f4b1-5533-a5c6-2011f3d46a65": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "bee4ef8c-b1a9-5ea5-b0d8-bed58ba8a1b6": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "c1276c99-269a-5327-9cd6-e370b108ffc9": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "c4f5ac0b-3682-5023-bca2-ddfd44215e79": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "cd3b4c22-4043-51c3-8741-cf620c95f832": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "d1c9ec16-0257-5d69-9917-fd7f8d0d3d63": {
+        "start_mm": 93.32,
+        "end_mm": 0.0
+      },
+      "d3028ef0-a3f6-5c99-a691-30dabbada43b": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "d71d94aa-a10a-5778-a86f-effd28b0d7eb": {
+        "start_mm": 93.32,
+        "end_mm": 86.62
+      },
+      "d99de358-1f9c-5aab-bf7b-f44669ff747d": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "dcd12b02-ba1f-5f1f-9594-bb5be56d2794": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "e9c64a70-f46b-5f13-883b-ef1f545bb72b": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "f01906f3-0898-5c24-9686-901dfcc19b6d": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "f185c3ad-a459-5e0f-9033-380cae2fe114": {
+        "start_mm": 50.01,
+        "end_mm": 50.01
+      },
+      "f47108b6-b93a-5ae9-9ae9-d5fe8962e695": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      },
+      "fa18c04f-ebdd-5694-8c8a-dd298550d043": {
+        "start_mm": 0.0,
+        "end_mm": 93.32
+      },
+      "fc7307e2-f3a2-5e81-bd0c-f8dd1e416600": {
+        "start_mm": 0.0,
+        "end_mm": 0.0
+      }
+    }
+  }
+}

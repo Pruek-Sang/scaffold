@@ -40,7 +40,7 @@ from src.ai.nlp.conversation_state import (
 )
 from src.ai.nlp.pipeline import NlpPipeline
 from src.ai.nlp.spec_compiler import SpecCompiler
-from src.ai.rag.brief_contract import _compute_source_status, _follow_up_questions
+from src.ai.rag.brief_contract import VEHICLE_ACCESS_QUESTION, _compute_source_status, _follow_up_questions
 
 router = APIRouter(prefix="/brief", tags=["Brief"])
 _logger = logging.getLogger(__name__)
@@ -264,10 +264,38 @@ async def create_brief_turn(
     spec_generated = False
     spec_id: uuid.UUID | None = None
 
-    if state.is_ready:
+    if state.is_ready and state.pending_correction is None:
         compiler = await _get_compiler(db)
         if compiler is not None:
-            spec_json = compiler.compile(state.merged_mapping, state.confidence)
+            previous_result = await db.execute(
+                select(ProjectSpec)
+                .where(ProjectSpec.project_id == project_id, ProjectSpec.is_latest.is_(True))
+                .order_by(ProjectSpec.version.desc())
+                .limit(1)
+            )
+            previous_spec = previous_result.scalars().first()
+            previous_json = None
+            if previous_spec is not None:
+                from app.services.calculators.layout_engine import select_layout_variant
+
+                previous_program = dict(previous_spec.spec_json.get("program", {}))
+                prior_layout = previous_program.get("layout_variant")
+                if prior_layout is None or (
+                    isinstance(prior_layout, dict) and prior_layout.get("value") is None
+                ):
+                    # Record the legacy choice in the NEW spec, never mutate the
+                    # prior version or reselect a default from the new profile.
+                    previous_program["layout_variant"] = {
+                        "value": select_layout_variant(previous_spec.spec_json, project_id),
+                        "source": "system_default",
+                        "profile_id": "residential-layout-legacy-v0",
+                        "source_status": "derived_preliminary",
+                        "source_ref": {"spec_id": str(previous_spec.id)},
+                    }
+                previous_json = {**previous_spec.spec_json, "program": previous_program}
+            spec_json = compiler.compile(
+                state.merged_mapping, state.confidence, previous_spec=previous_json,
+            )
 
             # ── Clear is_latest on existing specs for this project ──
             # This enforces ADR-002's "single latest spec" semantics.
@@ -304,13 +332,34 @@ async def create_brief_turn(
             from app.services.brief_materialization import (
                 materialize_brief_to_rooms,
             )
+            from app.services.calculators.roof_geometry import RoofGeometryInputError
+            from app.services.calculators.opening_layout import OpeningAssemblyInputError
+            from app.services.calculators.stair_geometry import StairGeometryInputError
+            from app.services.site_spec_fields import SiteInputError
 
-            await materialize_brief_to_rooms(
-                db=db,
-                project=project,
-                project_spec=spec,
-                source_mapping_run_id=mapping_run.id,
-            )
+            try:
+                await materialize_brief_to_rooms(
+                    db=db,
+                    project=project,
+                    project_spec=spec,
+                    source_mapping_run_id=mapping_run.id,
+                )
+            except SiteInputError as exc:
+                await db.rollback()
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=exc.detail) from exc
+            except StairGeometryInputError as exc:
+                await db.rollback()
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail) from exc
+            except (RoofGeometryInputError, OpeningAssemblyInputError) as exc:
+                marker = "NEEDS_ENGINEER_INPUT:"
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "NEEDS_ENGINEER_INPUT",
+                            "message": str(exc)[len(marker):].strip(),
+                            "field_path": "catalog.opening_assemblies"
+                            if isinstance(exc, OpeningAssemblyInputError) else "roof"},
+                ) from exc
 
     _logger.info(
         "brief_turn_state project_id=%s conversation_id=%s turn_intent=%s "
@@ -387,6 +436,10 @@ async def create_brief_turn(
         # Bug #1B: derive follow-ups from the ACCUMULATED state, not this turn's
         # sparse result, so already-answered questions are never re-asked.
         follow_up_questions=_follow_up_questions(state.unresolved),
+        follow_up_choices=(
+            {VEHICLE_ACCESS_QUESTION: ["เว้นทางรถเข้าฝั่งซ้าย", "เว้นทางรถเข้าฝั่งขวา"]}
+            if "vehicle_access_side" in state.unresolved else {}
+        ),
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
         spec_id=spec_id,

@@ -251,7 +251,14 @@ def resolve_sanitary_document_source(
 
     aggregate_inputs = {
         "fixtures": fixture_rows,
-        "profiles": profiles,
+        "profiles": {
+            **deepcopy(profiles),
+            # JSON object keys must be strings before the manifest is hashed.
+            "wsfu_demand_curve_gpm": {
+                str(load): flow
+                for load, flow in profiles["wsfu_demand_curve_gpm"].items()
+            },
+        },
         "demand_basis": {
             "occupants": occupants,
             "demand_l_per_person_day": demand_per_person,
@@ -546,12 +553,45 @@ def _resolve_route_constraints(
     constraints["source_status"] = str(
         constraints.get("source_status") or "frozen_profile"
     )
+    role_errors: list[str] = []
+    _verify_supply_input_roles(constraints, role_errors)
+    if role_errors:
+        raise SanitaryCalculationEvidenceError("; ".join(role_errors))
     return constraints
+
+
+def _verify_supply_input_roles(constraints: dict[str, Any], errors: list[str]) -> None:
+    main = constraints.get("main_supply_diameter_mm")
+    if main is not None:
+        _positive_int(main, "route_constraints.main_supply_diameter_mm")
+    supplied = constraints.get("supply_input_roles")
+    if supplied is None:
+        return
+    roles = _required_mapping(supplied, "route_constraints.supply_input_roles")
+    fields = {"main": "main_supply_diameter_mm", "branch": "supply_diameter_mm", "riser": "riser_supply_diameter_mm"}
+    if set(roles) != set(fields):
+        errors.append("supply_input_roles inventory does not reconcile")
+        return
+    for role, field in fields.items():
+        basis = _required_mapping(roles[role], f"supply_input_roles.{role}")
+        value = constraints.get(field)
+        expected = basis.get("nominal_mm")
+        if value is not None:
+            value = _positive_int(value, f"route_constraints.{field}")
+        if expected is not None:
+            expected = _positive_int(expected, f"supply_input_roles.{role}.nominal_mm")
+        if value != expected or value is None and role != "main":
+            errors.append(f"supply_input_roles.{role} nominal does not reconcile with {field}")
+        if basis.get("unit") != "mm" or basis.get("input_path") != f"sanitary.water_supply.pipe_size_{role}":
+            errors.append(f"supply_input_roles.{role} unit/path does not reconcile")
+        if basis.get("representation") not in {"nested", "legacy_dotted", "frozen_profile", "missing"} or not basis.get("source"):
+            errors.append(f"supply_input_roles.{role} provenance is invalid")
 
 
 def _verify_route_constraints(
     constraints: dict[str, Any], errors: list[str]
 ) -> None:
+    _verify_supply_input_roles(constraints, errors)
     supply_diameter = _positive_int(
         constraints.get("supply_diameter_mm"),
         "route_constraints.supply_diameter_mm",

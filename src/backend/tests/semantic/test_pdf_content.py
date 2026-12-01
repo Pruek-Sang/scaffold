@@ -13,22 +13,26 @@ Key assertions:
 from __future__ import annotations
 
 from io import BytesIO
+import json
+from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.drawing_export import Export
+from app.services.generators.cad_archive_integrity import check_archive_inventory
+from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
 
 async def _download_export_content(
-    db_session: AsyncSession,
     async_client: AsyncClient,
     design_run_id: str,
     doc_code: str,
@@ -133,7 +137,6 @@ class TestOwnerSummaryPDF:
         """
         # Generate and download
         content = await _download_export_content(
-            db_session=None,  # type: ignore[arg-type]
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             doc_code="OWNER-SUMMARY",
@@ -183,10 +186,10 @@ class TestOwnerSummaryPDF:
         design_run: dict[str, Any],
         async_client: AsyncClient,
         auth_headers: dict[str, str],
+        tmp_path: Path,
     ) -> None:
         """FLR-PLAN-PDF must contain room names from the brief."""
         content = await _download_export_content(
-            db_session=None,  # type: ignore[arg-type]
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             doc_code="FLR-PLAN-PDF",
@@ -249,9 +252,36 @@ class TestOwnerSummaryPDF:
         assert "floor plan" in text_lower, (
             "Expected 'floor plan' text in floor plan PDF"
         )
-        assert "scale 1:50" in text_lower, (
-            "Expected 'scale 1:50' text in floor plan PDF"
+        cad = await _download_export_content(
+            async_client=async_client, design_run_id=str(design_run["design_run_id"]),
+            doc_code="FLR-PLAN-DXF", headers=auth_headers,
         )
+        with ZipFile(BytesIO(cad)) as archive:
+            assert archive.testzip() is None
+            assert len(archive.namelist()) == len(set(archive.namelist()))
+            bundle = {name: archive.read(name) for name in archive.namelist()}
+        manifest = json.loads(bundle["manifest.json"])
+        checks, errors, verdict = check_archive_inventory(manifest, bundle)
+        assert errors == [] and verdict == "COMPLETE_PAYLOAD_HASHES"
+        assert checks and all(row["pass"] for row in checks)
+        for key in ("project_id", "spec_id", "design_run_id"):
+            assert manifest[key] == str(design_run[key])
+        maps = {str(row["floor_number"]): json.loads(bundle[row["proofs"]["dim_source_map"]])
+                for row in manifest["floors"]}
+        model = json.loads(bundle["proofs/drawing_set_model.json"])
+        floors = {str(row["floor_number"]): row for row in model["composition"]["floors"]}
+        assert set(maps) == set(floors) and len(reader.pages) == len(floors)
+        (tmp_path / "actual-floor-plan.pdf").write_bytes(content)
+        (tmp_path / "same-run-cad.zip").write_bytes(cad)
+        assert verify_pdf_overall_dimensions(content, maps, list(maps), floors) == []
+
+        altered = PdfWriter()
+        for page in PdfReader(BytesIO(content)).pages:
+            altered.add_page(page).add_transformation((1.01, 0, 0, 1.01, 0, 0))
+        buffer = BytesIO()
+        altered.write(buffer)
+        damaged = verify_pdf_overall_dimensions(buffer.getvalue(), maps, list(maps), floors)
+        assert any("PDF overall dimension" in error and "label/stroke/scale" in error for error in damaged)
         assert "scaffold-run" in text_lower, (
             "Expected audit tag text in floor plan PDF"
         )
@@ -266,7 +296,6 @@ class TestOwnerSummaryPDF:
     ) -> None:
         """FLR-PLAN-PDF must be a valid PDF of reasonable size."""
         content = await _download_export_content(
-            db_session=None,  # type: ignore[arg-type]
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             doc_code="FLR-PLAN-PDF",

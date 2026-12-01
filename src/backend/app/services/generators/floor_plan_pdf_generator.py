@@ -11,14 +11,25 @@ from typing import Any
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
-
-from app.services.generators.pdf_fonts import get_pdf_font_name
+from reportlab.pdfgen.pathobject import PDFPathObject
 
 from app.services.calculators.layout_engine import generate_layout
+from app.services.generators.architectural_plan_geometry import (
+    opening_span,
+    point_on_wall,
+    wall_face_segments,
+    wall_geometry,
+    wall_key,
+)
 from app.services.generators.base import (
+    DXFSiteBoundaryInput,
     BaseGenerator,
     GeneratorInput,
     GeneratorResult,
+)
+from app.services.generators.cad_package_contract import (
+    MIN_RENDERABLE_OPENING_SPAN_MM,
+    source_door_swing,
 )
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
@@ -26,7 +37,6 @@ from app.services.generators.drawing_conventions import (
     A3_LANDSCAPE_MM,
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
-    SCALE_BAR_LENGTH_MM,
     SCALE_BAR_MODEL_LENGTH_M,
     SCALE_BAR_SEGMENTS,
     SHEET_MARGIN_MM,
@@ -35,16 +45,16 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
     coerce_uuid,
-    expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
-    meters_to_snapped_mm,
-    north_arrow_rotation_deg,
+    floor_plan_visual_bounds,
     safe_float,
     safe_int,
-    select_plan_drawing_scale,
+    select_floor_plan_drawing_scale,
 )
+from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
 
@@ -132,7 +142,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
 
         return GeneratorResult(
             document_code=self.document_code(),
@@ -233,18 +243,24 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 x_m = safe_float(room.get("x"), 0.0)
                 y_m = safe_float(room.get("y"), 0.0)
                 boundary = room.get("boundary_vertices") or []
+                boundary_points_mm: list[tuple[float, float]] = []
                 if boundary:
                     xs: list[float] = []
                     ys: list[float] = []
                     for point in boundary:
                         if isinstance(point, dict):
-                            xs.append(safe_float(point.get("x_m"), 0.0))
-                            ys.append(safe_float(point.get("y_m"), 0.0))
+                            x_point_m = safe_float(point.get("x_m"), 0.0)
+                            y_point_m = safe_float(point.get("y_m"), 0.0)
                         elif isinstance(point, (list, tuple)) and len(point) >= 2:
                             # DXFCompositionInput serializes boundary tuples in
                             # millimeters, while API snapshots use x_m/y_m.
-                            xs.append(safe_float(point[0], 0.0) / 1000.0)
-                            ys.append(safe_float(point[1], 0.0) / 1000.0)
+                            x_point_m = safe_float(point[0], 0.0) / 1000.0
+                            y_point_m = safe_float(point[1], 0.0) / 1000.0
+                        else:
+                            continue
+                        xs.append(x_point_m)
+                        ys.append(y_point_m)
+                        boundary_points_mm.append((x_point_m * 1000.0, y_point_m * 1000.0))
                     if xs and ys:
                         x_m = min(xs)
                         y_m = min(ys)
@@ -280,14 +296,25 @@ class FloorPlanPDFGenerator(BaseGenerator):
                             room.get("area_m2"),
                             width_m * length_m,
                         ),
+                        boundary_points_mm=boundary_points_mm,
                     )
                 )
             if not rooms:
                 continue
-            min_x = min(room.x for room in rooms)
-            min_y = min(room.y for room in rooms)
-            max_x = max(room.x + room.width for room in rooms)
-            max_y = max(room.y + room.length for room in rooms)
+            x_extents = [
+                value for room in rooms for value in (room.x, room.x + room.width)
+            ]
+            y_extents = [
+                value for room in rooms for value in (room.y, room.y + room.length)
+            ]
+            for wall in floor.wall_segments:
+                for end in ("start", "end"):
+                    x_extents.append(safe_float(wall.get(f"{end}_x_mm"), 0.0) / 1000.0)
+                    y_extents.append(safe_float(wall.get(f"{end}_y_mm"), 0.0) / 1000.0)
+            min_x = min(x_extents)
+            min_y = min(y_extents)
+            max_x = max(x_extents)
+            max_y = max(y_extents)
             layouts.append(
                 SimpleNamespace(
                     floor_id=floor.floor_id,
@@ -298,6 +325,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     min_y=min_y,
                     total_width=max_x - min_x,
                     total_length=max_y - min_y,
+                    wall_segments=floor.wall_segments,
+                    openings=floor.openings,
                 )
             )
         return layouts
@@ -314,7 +343,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFont(_pdf_font_name(), 14)
         c.setFillColorRGB(0.2, 0.2, 0.2)
         c.drawCentredString(page_size[0] / 2.0, page_size[1] / 2.0, "No floor plan data available")
-        self._draw_north_arrow(c, page_size[0] - 55 * mm, page_size[1] - 45 * mm, orientation)
+        self._draw_north_arrow(c, page_size[0] - 55 * mm, page_size[1] - 45 * mm, orientation,
+                               site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
         self._draw_title_block(c, page_size, input_data, audit_tag, "NO FLOOR", 1, 1)
         self._draw_scale_bar(c, page_size)
 
@@ -344,13 +374,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         min_x_m = safe_float(getattr(floor_layout, "min_x", 0.0), 0.0)
         min_y_m = safe_float(getattr(floor_layout, "min_y", 0.0), 0.0)
-        total_w_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_width))
-        total_h_mm = max(1.0, meters_to_snapped_mm(floor_layout.total_length))
+        total_w_mm = float(floor_layout.total_width) * 1000.0
+        total_h_mm = float(floor_layout.total_length) * 1000.0
+        visual_bounds = floor_plan_visual_bounds(
+            (min_x_m*1000., min_y_m*1000.,
+             (min_x_m+floor_layout.total_width)*1000., (min_y_m+floor_layout.total_length)*1000.),
+            floor_number=floor_layout.floor_number,
+            stair_sources=input_data.dxf_composition.stair_sources if input_data.dxf_composition else (),
+        )
         scale = int(
-            select_plan_drawing_scale(
-                expand_plan_bounds_for_sheet_evidence(
-                    (0.0, 0.0, total_w_mm, total_h_mm)
-                ),
+            select_floor_plan_drawing_scale(
+                visual_bounds,
                 viewport_width_mm=drawing_w / mm,
                 viewport_height_mm=drawing_h / mm,
             )
@@ -361,13 +395,37 @@ class FloorPlanPDFGenerator(BaseGenerator):
         origin_y = drawing_bottom + max(0.0, (drawing_h - paper_h) / 2.0)
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
+        source_walls = list(getattr(floor_layout, "wall_segments", []))
         for room in floor_layout.rooms:
+            room_matches_overall = source_walls and all(
+                math.isclose(value, expected, abs_tol=0.001)
+                for value, expected in (
+                    (room.x, min_x_m),
+                    (room.y, min_y_m),
+                    (room.width, floor_layout.total_width),
+                    (room.length, floor_layout.total_length),
+                )
+            )
             self._draw_room(
                 c,
                 origin_x,
                 origin_y,
                 scale,
                 room,
+                min_x_m,
+                min_y_m,
+                draw_outline=not source_walls,
+                show_dimensions=not room_matches_overall,
+                source_walls=source_walls,
+            )
+        if source_walls:
+            self._draw_source_walls_and_openings(
+                c,
+                source_walls,
+                list(getattr(floor_layout, "openings", [])),
+                origin_x,
+                origin_y,
+                scale,
                 min_x_m,
                 min_y_m,
             )
@@ -381,7 +439,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             total_h_mm,
         )
 
-        self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation)
+        self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation,
+                               site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
         self._draw_title_block(
             c,
             page_size,
@@ -398,13 +457,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFillColorRGB(0.18, 0.18, 0.18)
         c.drawString(drawing_left, page_h - 16.0 * mm, f"{floor_layout.floor_name} / {CONVENTION_VERSION}")
         c.drawString(drawing_left, page_h - 21.0 * mm, "Origin: bottom-left building footprint")
+        if source_walls:
+            c.drawString(
+                drawing_left,
+                page_h - 26.0 * mm,
+                "Dashed lines: source room boundaries (not walls)",
+            )
         if is_prelim:
             c.saveState()
-            c.setFont(_pdf_font_name(bold=True), 42)
-            c.setFillGray(0.85)
-            c.translate(page_w / 2.0, page_h / 2.0)
-            c.rotate(35)
-            c.drawCentredString(0.0, 0.0, "PRELIMINARY")
+            c.setFont(_pdf_font_name(bold=True), 11)
+            c.setFillColorRGB(0.55, 0.15, 0.15)
+            c.drawCentredString(page_w / 2.0, page_h - 16.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
         c.setFont(_pdf_font_name(), 6)
@@ -459,11 +522,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
         room: Any,
         min_x_m: float = 0.0,
         min_y_m: float = 0.0,
+        *,
+        draw_outline: bool = True,
+        show_dimensions: bool = True,
+        source_walls: list[dict[str, Any]] | None = None,
     ) -> None:
-        rx_mm = meters_to_snapped_mm(room.x - min_x_m)
-        ry_mm = meters_to_snapped_mm(room.y - min_y_m)
-        rw_mm = max(100.0, meters_to_snapped_mm(room.width))
-        rh_mm = max(100.0, meters_to_snapped_mm(room.length))
+        rx_mm = float(room.x - min_x_m) * 1000.0
+        ry_mm = float(room.y - min_y_m) * 1000.0
+        rw_mm = float(room.width) * 1000.0
+        rh_mm = float(room.length) * 1000.0
 
         rx = origin_x + (rx_mm / scale) * mm
         ry = origin_y + (ry_mm / scale) * mm
@@ -474,24 +541,185 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFillColorRGB(*fill_color)
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.75)
-        c.rect(rx, ry, rw, rh, fill=1, stroke=1)
+        boundary_points_mm = getattr(room, "boundary_points_mm", [])
+        if len(boundary_points_mm) >= 3:
+            boundary_path = c.beginPath()
+            for index, (x_mm, y_mm) in enumerate(boundary_points_mm):
+                x_point = origin_x + ((x_mm - min_x_m * 1000.0) / scale) * mm
+                y_point = origin_y + ((y_mm - min_y_m * 1000.0) / scale) * mm
+                if index == 0:
+                    boundary_path.moveTo(x_point, y_point)
+                else:
+                    boundary_path.lineTo(x_point, y_point)
+            boundary_path.close()
+            c.drawPath(boundary_path, fill=1, stroke=int(draw_outline))
+        else:
+            c.rect(rx, ry, rw, rh, fill=1, stroke=int(draw_outline))
 
-        c.setFont(_pdf_font_name(bold=True), ROOM_NAME_FONT_SIZE_PT)
+        if source_walls and len(boundary_points_mm) >= 3:
+            c.saveState()
+            c.setStrokeColorRGB(0.48, 0.48, 0.48)
+            c.setLineWidth(0.35)
+            c.setDash(2.0, 1.5)
+            for first, second in zip(
+                boundary_points_mm,
+                boundary_points_mm[1:] + boundary_points_mm[:1],
+            ):
+                if self._room_edge_follows_wall(first, second, source_walls):
+                    continue
+                first_x = origin_x + (first[0] - min_x_m * 1000.0) / scale * mm
+                first_y = origin_y + (first[1] - min_y_m * 1000.0) / scale * mm
+                second_x = origin_x + (second[0] - min_x_m * 1000.0) / scale * mm
+                second_y = origin_y + (second[1] - min_y_m * 1000.0) / scale * mm
+                c.line(first_x, first_y, second_x, second_y)
+            c.restoreState()
+
+        name_font = _pdf_font_name(bold=True)
+        area_font = _pdf_font_name()
+        max_text_w = max(rw - 4.0, 12.0)
+        name_size = float(ROOM_NAME_FONT_SIZE_PT)
+        name_lines = [room.name]
+        if c.stringWidth(room.name, name_font, name_size) > max_text_w:
+            words = room.name.split()
+            if len(words) >= 2:
+                mid = max(1, len(words) // 2)
+                name_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
+            while name_size > 5.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
+                name_size -= 0.5
+        area_text = f"{room.area_m2:.1f} m\u00b2"
+        area_size = float(ROOM_AREA_FONT_SIZE_PT)
+        while area_size > 5.0 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
+            area_size -= 0.5
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 + 5.0, room.name)
-        c.setFont(_pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)
-        c.drawCentredString(rx + rw / 2.0, ry + rh / 2.0 - 6.0, f"{room.area_m2:.1f} m\u00b2")
-        c.setFont(_pdf_font_name(), 5.5)
-        c.drawCentredString(
-            rx + rw / 2.0,
-            ry + rh + 2.0,
-            f"{rw_mm:.0f} mm",
-        )
-        c.saveState()
-        c.translate(rx - 2.0, ry + rh / 2.0)
-        c.rotate(90)
-        c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
-        c.restoreState()
+        c.setFont(name_font, name_size)
+        cx_room = rx + rw / 2.0
+        cy_room = ry + rh / 2.0
+        if len(name_lines) == 1:
+            c.drawCentredString(cx_room, cy_room + 5.0, name_lines[0])
+            area_y = cy_room - 6.0
+        else:
+            line_gap = name_size + 1.5
+            c.drawCentredString(cx_room, cy_room + line_gap * 0.75, name_lines[0])
+            c.drawCentredString(cx_room, cy_room - line_gap * 0.25, name_lines[1])
+            area_y = cy_room - line_gap * 1.25
+        c.setFont(area_font, area_size)
+        c.drawCentredString(cx_room, area_y, area_text)
+        if show_dimensions:
+            c.setFont(_pdf_font_name(), 5.5)
+            c.drawCentredString(
+                rx + rw / 2.0,
+                ry + rh + 2.0,
+                f"{rw_mm:.0f} mm",
+            )
+            c.saveState()
+            c.translate(rx - 2.0, ry + rh / 2.0)
+            c.rotate(90)
+            c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
+            c.restoreState()
+
+    @staticmethod
+    def _room_edge_follows_wall(
+        first: tuple[float, float],
+        second: tuple[float, float],
+        walls: list[dict[str, Any]],
+    ) -> bool:
+        edge_dx = second[0] - first[0]
+        edge_dy = second[1] - first[1]
+        edge_length = math.hypot(edge_dx, edge_dy)
+        if edge_length <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            return True
+        mid_x = (first[0] + second[0]) / 2.0
+        mid_y = (first[1] + second[1]) / 2.0
+        for wall in walls:
+            start, _end, length, ux, uy = wall_geometry(wall)
+            if abs(edge_dx * uy - edge_dy * ux) > edge_length * 0.01:
+                continue
+            distance = abs((mid_x - start[0]) * uy - (mid_y - start[1]) * ux)
+            thickness = max(float(wall.get("thickness_mm", 150.0)), 20.0)
+            if distance > thickness / 2.0 + 1.0:
+                continue
+            projected = (mid_x - start[0]) * ux + (mid_y - start[1]) * uy
+            if -1.0 <= projected <= length + 1.0:
+                return True
+        return False
+
+    def _draw_source_walls_and_openings(
+        self,
+        c: pdf_canvas.Canvas,
+        walls: list[dict[str, Any]],
+        openings: list[dict[str, Any]],
+        origin_x: float,
+        origin_y: float,
+        scale: int,
+        min_x_m: float,
+        min_y_m: float,
+    ) -> None:
+        """Plot persisted wall faces and openings without inventing door swings."""
+
+        min_x_mm = min_x_m * 1000.0
+        min_y_mm = min_y_m * 1000.0
+
+        def paper(point: tuple[float, float]) -> tuple[float, float]:
+            return (
+                origin_x + (point[0] - min_x_mm) / scale * mm,
+                origin_y + (point[1] - min_y_mm) / scale * mm,
+            )
+
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.9)
+        for _wall, segments in wall_face_segments(walls, openings):
+            for first, second in segments:
+                c.line(*paper(first), *paper(second))
+
+        walls_by_id = {wall_key(wall.get("id")): wall for wall in walls}
+        for opening in openings:
+            host = walls_by_id.get(wall_key(opening.get("host_wall_segment_id")))
+            if host is None:
+                continue
+            span_start, span_end = opening_span(host, opening)
+            width_mm = span_end - span_start
+            if width_mm <= MIN_RENDERABLE_OPENING_SPAN_MM:
+                continue
+            _start, _end, _length, ux, uy = wall_geometry(host)
+            nx, ny = -uy, ux
+            first = point_on_wall(host, span_start)
+            second = point_on_wall(host, span_end)
+            opening_type = str(opening.get("opening_type") or "").casefold()
+            c.setLineWidth(0.6)
+            if opening_type == "window":
+                c.setStrokeColorRGB(0.0, 0.42, 0.58)
+                thickness = max(float(host.get("thickness_mm", 150.0)), 20.0)
+                for normal_offset in (-thickness / 3.0, 0.0, thickness / 3.0):
+                    shifted_first = (first[0] + nx * normal_offset, first[1] + ny * normal_offset)
+                    shifted_second = (second[0] + nx * normal_offset, second[1] + ny * normal_offset)
+                    c.line(*paper(shifted_first), *paper(shifted_second))
+                continue
+
+            c.setStrokeColorRGB(0.05, 0.05, 0.05)
+            c.line(*paper(first), *paper(second))
+            if opening_type != "door":
+                continue
+            swing = source_door_swing(opening)
+            if swing is None:
+                continue
+            swing_side, swing_direction = swing
+            hinge = first if swing_side == "left" else second
+            closed_end = second if swing_side == "left" else first
+            swing_sign = 1.0 if swing_direction == "inward" else -1.0
+            leaf_end = (hinge[0] + nx * width_mm * swing_sign, hinge[1] + ny * width_mm * swing_sign)
+            c.line(*paper(hinge), *paper(leaf_end))
+            closed_angle = math.degrees(math.atan2(closed_end[1] - hinge[1], closed_end[0] - hinge[0])) % 360.0
+            open_angle = math.degrees(math.atan2(leaf_end[1] - hinge[1], leaf_end[0] - hinge[0])) % 360.0
+            start_angle, end_angle = sorted((closed_angle, open_angle))
+            if end_angle - start_angle > 180.0:
+                start_angle, end_angle = end_angle, start_angle + 360.0
+            hinge_x, hinge_y = paper(hinge)
+            radius = width_mm / scale * mm
+            c.arc(
+                hinge_x - radius, hinge_y - radius,
+                hinge_x + radius, hinge_y + radius,
+                startAng=start_angle, extent=end_angle - start_angle,
+            )
 
     def _draw_overall_dimensions(
         self,
@@ -532,8 +760,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
         c.restoreState()
 
-    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str) -> None:
-        rotation = north_arrow_rotation_deg(orientation)
+    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str,
+                          *, site_boundary: DXFSiteBoundaryInput | None = None) -> None:
+        from app.services.generators.drawing_orientation import resolve_drawing_orientation
+        rotation = resolve_drawing_orientation(orientation, site_boundary).north_arrow_deg
         angle = math.radians(rotation)
         size = 20.0 * mm
         tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
@@ -550,7 +780,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             )
             c.line(tip[0], tip[1], head[0], head[1])
         c.setFont(_pdf_font_name(bold=True), 8)
-        c.drawCentredString(x, y + 15.0 * mm, "N")
+        c.drawCentredString(x + math.cos(angle) * (size + 5.0 * mm),
+                            y + math.sin(angle) * (size + 5.0 * mm) - 1.5 * mm, "N")
 
     def _draw_title_block(
         self,
@@ -625,7 +856,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
-        bar_w = SCALE_BAR_LENGTH_MM * mm
+        if type(drawing_scale) is not int or drawing_scale <= 0:
+            raise ValueError("Scale bar requires a positive integer drawing scale")
+        bar_w = SCALE_BAR_MODEL_LENGTH_M * 1000.0 / drawing_scale * mm
         bar_h = 5.0 * mm
         x = page_w - (SHEET_MARGIN_MM + TITLE_BLOCK_WIDTH_MM) * mm
         y = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 8.0) * mm
@@ -638,7 +871,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
             else:
                 c.setFillColorRGB(1.0, 1.0, 1.0)
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
-            c.rect(x + index * segment_w, y, segment_w, bar_h, fill=1, stroke=1)
+            # Match source-path precision instead of six-significant-digit
+            # rectangle coordinates at the small end of supported scales.
+            path = PDFPathObject(code=[f"n {x + index * segment_w:.10f} {y:.10f} {segment_w:.10f} {bar_h:.10f} re"])
+            c.drawPath(path, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(_pdf_font_name(), SCALE_BAR_FONT_SIZE_PT)
         c.drawString(

@@ -292,3 +292,181 @@ Full original scope remains in `28I-PLAN.md` and `28I-REVIEW-PACKET.md`.
   Preview/Download hashes, run native AutoCAD Core Console on deployed bytes,
   then evaluate the final gate. Human AutoCAD GUI sign-off remains external and
   cannot be replaced by Core Console.
+
+## 2026-09-27 Current CAD Readability Checkpoint
+
+- Continue in `D:\Linux_Work\SCAFFOLD_canvas_detail` only. Do not create a
+  worktree or modify the dirty main checkout.
+- A full rendered drafting probe caught 12 failing sheets after an earlier
+  parser/native green result. The latest local patch addresses architectural
+  room/fixture and adjacent-room dimension overlap without changing measured
+  endpoints; E/P viewports hide only decorative A-FIXT entities, not source
+  Model Space entities or discipline fixtures.
+- Focused CAD tests: 84/84 pass. AutoCAD 2026 Core Console: 69/69 pass on four
+  local ZIPs. Full native-rendered report: 100/100 sheets pass, minimum score
+  97.56 and minimum category score 87.82. Exact ZIP hashes are recorded in
+  `28I-PLAN.md`. Local evidence paths are
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-dim-room-20260927` and
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-dim-room-native-20260927`.
+- These are synthetic local packages, not production exports. Native GUI
+  editing, live artifact identity, budgeted evidence failover and human
+  sign-off remain open. Keep Phase 28I `NEEDS_EVIDENCE` and PR #115 unmerged
+  until exact-SHA CI/CD and required live/human gates pass.
+
+## 2026-09-27 Strict Room-Label Follow-Up
+
+- PR #115 is still open on `codex/phase28-engineer-ready-cad`. CI run
+  `36305975686` passed on earlier SHA `1ab21ee50099d41e6335aa0ce5edbd14bac4c31d`;
+  it does not certify the room-label changes in this checkpoint.
+- A stricter wall/Paper Space leader oracle exposed 15 false-green sheets.
+  Sanitary room names and source areas now use the existing four-sided Paper
+  Space rails. Architecture room labels avoid source walls. The gate compares
+  printed room names exactly with source room boundary XDATA and rejects
+  altered or missing names. Source-plan-zone ownership follows validated crop
+  bounds, not the entire oversized Paper Space viewport.
+- Current-code local packages:
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-room-rail-final-20260927`.
+  Native and rendered evidence:
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-room-rail-final-native-20260927`.
+  On these exact local ZIPs, AutoCAD Core Console passed 69/69 assertions;
+  rendered drafting passed 100/100 sheets, minimum sheet 97.56, minimum
+  category 87.82, with zero source-name mismatches. Focused tests: 56 drafting
+  contracts and 22 MEP DXF mapper tests passed; scoped mypy/Ruff passed.
+- The local package still reports cross-artifact `NEEDS_EVIDENCE`: floor-plan
+  PDF was not included for paired dimension comparison. No live production
+  project, deployed export ID, Preview/Download byte identity, AutoCAD GUI
+  human sign-off or real Actions-to-GCS failover proof has been established
+  for this source revision. Keep Phase 28I open and do not merge solely on
+  this local evidence.
+
+## 2026-09-28 Paper Callout Clearance Follow-Up
+
+- PR #115 CI run `36323026517` passed on `8f9aac3`; pull-request CD dispatch
+  was skipped. This is CI evidence only, not deployed-byte live proof.
+- The earlier native P-201 sheet still grouped adjacent sanitary label blocks
+  too tightly (about 1 mm). A new independent 2 mm printed-clearance check
+  failed 17 sheets from the previous local packages. The annotation helper now
+  reserves 9.5 mm per two-line block, up from 7.5 mm, without changing
+  engineering model hashes.
+- New local packages are in
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-callout-clearance-v2-20260928`;
+  native/rendered evidence is in
+  `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-callout-clearance-v2-native-20260928`.
+  ZIP SHA-256 canonical/A/B/C: `1139c839189ec3b0dcbac9c246dab0cc9ffa8cdc262645a5075ba864cade45ab`,
+  `abe015811397f3f7edcda4530c15d3320319431ac12c570cb434f81aac5e5258`,
+  `42ab42e0bd173b693498b5a0594394fe45e761597945b92de3cbc227f34d92e8`,
+  `58e4b7cd652d6915743afe0ee31ffd3b7411c7a2ba9ced908d4b65fd7b36ba82`.
+  Native Core Console passed 69/69; rendered drafting passed 100/100 sheets
+  (minimum sheet 97.56, minimum category 87.82), with zero P-201 callout
+  collision. MEP mapper passed 22/22; 57 drafting contracts passed, and four
+  extra DB-fixture cases were blocked by local PostgreSQL connectivity.
+- These ZIPs are synthetic local evidence. Cross-artifact Floor Plan PDF/DXF,
+  exact-new-SHA CI/CD, production Preview/Download identity, GCS fallback on
+  a real GitHub artifact failure and human GUI sign-off remain unproven.
+  Phase 28I stays `FINAL_NEEDS_EVIDENCE`.
+
+## 2026-09-28 Paired PDF/DXF Dimension Follow-Up
+
+- On the same canonical `GeneratorInput`, `verify_dxf_zip_quality` initially
+  failed: DXF overall width was 10,000 mm from room+wall source bounds, while
+  Floor Plan PDF printed 6,200 mm from room-only bounds. Floors 1 and 2 both
+  lacked the required 10,000 mm PDF label.
+- A new red-before regression test checks the paired PDF/DXF bytes. The Floor
+  Plan PDF's persisted layout now includes the source wall segment endpoints
+  when selecting overall bounds. The paired verifier passes for synthetic
+  canonical/A/B/C inputs, and both canonical PDF pages print 10,000 mm.
+- This fixes an observed dimension-value drift; it does not prove full visual
+  wall/opening parity in the PDF, or same-run production export identity.
+  Local PostgreSQL remains unavailable for unrelated DB-fixture tests.
+
+## 2026-09-28 Strict Paper Clearance Oracle
+
+- The Paper Space callout check no longer ignores a small positive overlap
+  after expanding each printed label bound by 1 mm. A 1.95 mm separation is
+  rejected and a 2.05 mm separation is accepted in the existing drafting
+  contract test; 59/59 focused tests pass.
+- Re-evaluating the same four current-source local CAD ZIPs and native plot
+  images at `C:\Users\Welcome\AppData\Local\Temp\scaffold-p28i-pdf-parity-final-native-20260928\cad-rendered-strict2mm-verdict.json`
+  passes 100/100 sheets, minimum total 97.56 and category 87.82, with no
+  Paper Space callout collisions. The ZIPs and their 69/69 native verdict are
+  unchanged; this patch only tightens the independent oracle.
+- This is local synthetic evidence, not deployed UI/AutoCAD GUI sign-off.
+
+## 2026-09-28 CI And Evidence Payload Budget
+
+- PR CI run `36341978847` passed all required jobs on `ff24f91`; its CD
+  dispatch was skipped because this is a pull request. No production behavior
+  is inferred from this result.
+- A retained old CD evidence sample (`34646764615`) measured with the current
+  compressed-archive preflight code: file-open 3,434,762 bytes, live E2E
+  179,642,091 bytes and visual 33,230,894 bytes. Local four-scenario native
+  output measured 13,187,645 compressed bytes. These are different runs and
+  are capacity planning samples, not one exact-run ledger.
+- The E2E sample includes 163,025,274 raw bytes of Playwright trace ZIPs and
+  20,397,204 raw bytes of videos. Live mode now retains these on failure,
+  while keeping screenshots for successful tests. The primary UI journey
+  records a compact method/path/status API response receipt so successful
+  screenshot proof is paired with network evidence.
+- Four fixed pre-upload archive caps are 20 MiB file-open, 50 MiB native,
+  70 MiB E2E and 60 MiB visual; together they cap the normal evidence
+  producers at 200 MiB per CD run. The same cap is used for GitHub-primary
+  preflight and each GCS-fallback upload. A job exceeding its own allocation
+  fails closed; required proof is not deleted to make it fit.
+- This policy still needs a new exact-SHA CD to measure actual run payloads,
+  check that no required network evidence is missing, and verify fallback on
+  a real GitHub artifact failure. It does not establish a cloud billing hard
+  cap or Phase 28I acceptance.
+- A follow-up preflight fix also checks uncompressed source bytes, not just
+  the locally compressed ZIP. An 8 KiB repeated-text payload previously passed
+  a 1 KiB archive cap; it now fails both primary preflight and GCS upload.
+  Transport tests pass 11/11, including a structured workflow assertion that
+  all four preflight/fallback caps sum to 200 MiB. This conservative byte gate
+  does not claim GitHub's final artifact size equals the local ZIP size.
+  The same transport suite is now wired into the existing backend CI job;
+  new-head CI proof is pending.
+
+## 2026-09-28 Opening Source Truth Follow-Up
+
+- An observed DXF renderer fallback drew a left/inward door leaf and arc when
+  the persisted opening had no swing fields. Unsupported swing values also
+  silently took that path. Red-before tests reproduced both behaviors.
+- `OpeningContributor` now draws only the source-backed threshold in those
+  cases and tags it `swing_status=needs_engineer_input` in XDATA. The CAD
+  package contract reports `ARCH_DOOR_SWING_SOURCE_GAP` for missing or
+  unsupported swing and `ARCH_OPENING_WIDTH_SOURCE_GAP` for absent/unrenderable
+  opening width; affected A/E/P coordination sheets inherit the blocking gap.
+- A red-before 0.005 mm width mutation also proved the previous contract could
+  accept an opening that the renderer silently skipped. Both now share the
+  same minimum renderable span (>0.01 mm).
+- Focused architectural/contract tests passed 78/78 and paired PDF/DXF MEP
+  tests passed 23/23 locally after the change. This does not prove that a
+  missing-width opening is visible, that door swing handedness is correct for
+  every host-wall orientation, or that Floor Plan PDF draws the same walls and
+  openings as DXF. PDF visual parity and live/native GUI proof stay open.
+
+## 2026-09-28 Floor Plan PDF Source Geometry Follow-Up
+
+- A red-before vector test found that persisted Floor Plan PDF still drew a
+  room rectangle through the source window instead of the source wall gap.
+  The PDF now plots the same pure wall-face interval geometry used by DXF;
+  windows, door thresholds and valid-source door swings are rendered from
+  persisted openings. Missing swing does not create a synthetic arc.
+- The one-room visual fixture at 1:50 has a 1,200 mm window gap, wall faces and
+  exactly one 8,000/6,000 mm overall label pair. Local regression passed
+  103/103, selected generator tests 3/3, and scoped mypy. Old/new canonical
+  DXF wall/door/window entity geometry compared equal on both floors.
+- This is synthetic local evidence. Multi-room label/readability, same-run
+  deployed PDF/DXF/Canvas hashes, GUI AutoCAD editability, and final live gate
+  remain open. Do not turn `NEEDS_EVIDENCE` into PASS from this checkpoint.
+- Code SHA `0d8cef2` generated canonical/A/B/C synthetic ZIPs. The local
+  AutoCAD Core Console gate passed 69/69 assertions, including AUDIT, DWG
+  reopen and plots; canonical ZIP SHA-256 is
+  `980a9ebd5c7fd9c5b80915c4ad1d9c9a6b7decedbcc58706c7b6aef7337ff374`.
+  This does not establish native compatibility for deployed downloaded bytes.
+- CI Required `36396760629` completed successfully on `9fede13`. A later
+  Scenario A multi-room PDF review exposed faint source-room subdivisions,
+  not missing rooms: the earlier comparison had mixed canonical PDF with
+  Scenario A CAD and was corrected. The PDF follow-up adds thin dashed
+  interior room-boundary lines (explicitly labeled `not walls`) without
+  crossing exterior opening gaps. Six focused PDF/generator tests pass locally;
+  CI on that later edit and live same-run proof remain pending.

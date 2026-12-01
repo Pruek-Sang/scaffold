@@ -66,6 +66,18 @@ HORIZONTAL_PORTS = (
 # PDF uses its own scale, while topology ports remain renderer-neutral.
 DXF_SYMBOL_UNIT_MM = 150.0
 
+# Presentation dimensions only, not equipment ratings or IEC certification.
+SLD_PRESENTATION_PROFILE = "scaffold.sld-paper-symbols/2"
+SLD_PAPER_UNITS_MM: dict[str, float] = {
+    "utility_supply": 4.0, "fuse": 5.0, "energy_meter": 5.0,
+    "current_transformer": 4.0, "main_breaker": 4.0, "panel_bus": 4.0,
+    "branch_breaker": 3.0, "rcd": 3.5, "load_terminal": 3.0,
+    "phase_indicator": 4.0, "neutral_bus": 4.0, "ground_bus": 4.0,
+    "earth": 4.0, "future_connection": 4.0, "pv_array": 5.0,
+    "dc_isolator": 4.0, "inverter": 5.0, "ac_isolator": 4.0,
+    "pv_protection": 4.0,
+}
+
 
 SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
     "utility_supply": ElectricalSymbolDefinition(
@@ -77,6 +89,7 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
             _line((-0.8, 0.0), (0.8, 0.0)),
             _line((-0.65, 0.0), (-0.45, 0.45)),
             _line((0.65, 0.0), (0.45, 0.45)),
+            _line((0.0, 0.0), (0.0, -1.0)),
         ),
     ),
     "fuse": ElectricalSymbolDefinition(
@@ -85,9 +98,10 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "SCAFFOLD-E-FUSE",
         VERTICAL_PORTS,
         (
-            _line((0.0, 1.0), (0.0, 0.45)),
-            _line((-0.22, 0.45), (0.22, -0.45)),
-            _line((0.0, -0.45), (0.0, -1.0)),
+            _line((0.0, 1.0), (0.0, 0.6)),
+            _rect(0.6, 1.2),
+            _line((0.0, 0.6), (0.0, -0.6)),
+            _line((0.0, -0.6), (0.0, -1.0)),
         ),
     ),
     "energy_meter": ElectricalSymbolDefinition(
@@ -95,14 +109,17 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "Energy meter",
         "SCAFFOLD-E-METER",
         VERTICAL_PORTS,
-        (_circle(0.55),),
+        (_circle(0.8), _line((0.0, 1.0), (0.0, 0.8)),
+         _line((0.0, -0.8), (0.0, -1.0))),
     ),
     "current_transformer": ElectricalSymbolDefinition(
         "current_transformer",
         "Current transformer",
         "SCAFFOLD-E-CT",
         VERTICAL_PORTS,
-        (_circle(0.45), _line((0.0, 1.0), (0.0, -1.0))),
+        (_circle(0.75), _line((0.0, 1.0), (0.0, -1.0)),
+         _line((0.75, 0.25), (1.2, 0.25)),
+         _line((0.75, -0.25), (1.2, -0.25))),
     ),
     "main_breaker": ElectricalSymbolDefinition(
         "main_breaker",
@@ -111,8 +128,11 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         VERTICAL_PORTS,
         (
             _line((0.0, 1.0), (0.0, 0.3)),
-            _circle(0.10),
-            _line((0.08, 0.15), (0.55, -0.35)),
+            _line((-0.15, 0.3), (0.15, 0.3)),
+            _line((0.0, 0.3), (0.55, -0.35)),
+            _line((-0.15, -0.45), (0.15, -0.45)),
+            _line((0.25, -0.05), (0.55, -0.05)),
+            _line((0.55, -0.05), (0.55, 0.2)),
             _line((0.0, -0.45), (0.0, -1.0)),
         ),
     ),
@@ -127,7 +147,12 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
             SymbolPort("ground", 0.35, -1.0),
             SymbolPort("solar", -1.0, 0.0),
         ),
-        (_rect(1.8, 0.8), _line((-0.75, 0.15), (0.75, 0.15))),
+        (_rect(1.8, 0.8), _line((-0.9, 0.0), (0.9, 0.0)),
+         _line((0.0, 1.0), (0.0, 0.4)),
+         _line((0.9, 0.0), (1.0, 0.0)),
+         _line((-0.9, 0.0), (-1.0, 0.0)),
+         _line((-0.35, -0.4), (-0.35, -1.0)),
+         _line((0.35, -0.4), (0.35, -1.0))),
     ),
     "branch_breaker": ElectricalSymbolDefinition(
         "branch_breaker",
@@ -136,8 +161,11 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         VERTICAL_PORTS,
         (
             _line((0.0, 1.0), (0.0, 0.3)),
-            _circle(0.10),
-            _line((0.08, 0.2), (0.45, -0.35)),
+            _line((-0.15, 0.3), (0.15, 0.3)),
+            _line((0.0, 0.3), (0.45, -0.35)),
+            _line((-0.15, -0.45), (0.15, -0.45)),
+            _line((0.2, -0.05), (0.45, -0.05)),
+            _line((0.45, -0.05), (0.45, 0.2)),
             _line((0.0, -0.45), (0.0, -1.0)),
         ),
     ),
@@ -146,7 +174,9 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "RCD / RCBO",
         "SCAFFOLD-E-RCD",
         VERTICAL_PORTS,
-        (_rect(1.2, 0.9), _line((0.0, 0.3), (0.0, -0.3))),
+        (_rect(1.2, 0.9), _circle(0.35),
+         _line((0.0, 1.0), (0.0, -1.0)),
+         _line((0.35, 0.0), (0.6, 0.0))),
     ),
     "load_terminal": ElectricalSymbolDefinition(
         "load_terminal",
@@ -160,21 +190,23 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "Phase indicator",
         "SCAFFOLD-E-PHASE-INDICATOR",
         (SymbolPort("incoming", -1.0, 0.0),),
-        (_circle(0.25), _circle(0.5)),
+        (_circle(0.5), _line((-0.35, -0.35), (0.35, 0.35)),
+         _line((-0.35, 0.35), (0.35, -0.35)),
+         _line((-1.0, 0.0), (-0.5, 0.0))),
     ),
     "neutral_bus": ElectricalSymbolDefinition(
         "neutral_bus",
         "Neutral bus",
         "SCAFFOLD-E-NEUTRAL-BUS",
         VERTICAL_PORTS,
-        (_line((-0.8, 0.0), (0.8, 0.0)),),
+        (_line((-0.8, 0.0), (0.8, 0.0)), _line((0.0, 1.0), (0.0, -1.0))),
     ),
     "ground_bus": ElectricalSymbolDefinition(
         "ground_bus",
         "Ground bus",
         "SCAFFOLD-E-GROUND-BUS",
         VERTICAL_PORTS,
-        (_line((-0.8, 0.0), (0.8, 0.0)),),
+        (_line((-0.8, 0.0), (0.8, 0.0)), _line((0.0, 1.0), (0.0, -1.0))),
     ),
     "earth": ElectricalSymbolDefinition(
         "earth",
@@ -182,7 +214,7 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "SCAFFOLD-E-EARTH",
         (SymbolPort("incoming", 0.0, 1.0),),
         (
-            _line((0.0, 1.0), (0.0, 0.35)),
+            _line((0.0, 1.0), (0.0, 0.3)),
             _line((-0.75, 0.3), (0.75, 0.3)),
             _line((-0.5, 0.0), (0.5, 0.0)),
             _line((-0.25, -0.3), (0.25, -0.3)),
@@ -193,7 +225,9 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "Future connection",
         "SCAFFOLD-E-FUTURE",
         HORIZONTAL_PORTS,
-        (_rect(1.5, 0.9, dashed=True),),
+        (_rect(1.5, 0.9, dashed=True),
+         _line((-1.0, 0.0), (-0.75, 0.0), dashed=True),
+         _line((0.75, 0.0), (1.0, 0.0), dashed=True)),
     ),
     "pv_array": ElectricalSymbolDefinition(
         "pv_array",
@@ -204,6 +238,8 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
             _rect(1.6, 1.0),
             _line((-0.8, 0.0), (0.8, 0.0)),
             _line((0.0, -0.5), (0.0, 0.5)),
+            _line((0.8, 0.0), (1.0, 0.0)),
+            _line((0.0, -0.5), (0.0, -1.0)),
         ),
     ),
     "dc_isolator": ElectricalSymbolDefinition(
@@ -211,28 +247,49 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         "DC isolator",
         "SCAFFOLD-E-DC-ISOLATOR",
         HORIZONTAL_PORTS,
-        (_rect(1.1, 0.8), _line((-0.35, -0.25), (0.35, 0.25))),
+        (_line((-1.0, 0.0), (-0.35, 0.0)),
+         _line((-0.35, 0.0), (0.35, 0.45)),
+         _line((0.35, -0.15), (0.35, 0.15)),
+         _line((0.35, 0.0), (1.0, 0.0))),
     ),
     "inverter": ElectricalSymbolDefinition(
         "inverter",
         "Inverter",
         "SCAFFOLD-E-SOLAR-INVERTER",
         (SymbolPort("dc_in", -1.0, 0.0), SymbolPort("ac_out", 1.0, 0.0)),
-        (_rect(1.5, 1.1), _line((-0.55, 0.35), (0.55, -0.35))),
+        (_rect(1.5, 1.1), _line((-0.55, 0.35), (0.55, -0.35)),
+         _line((-1.0, 0.0), (-0.75, 0.0)),
+         _line((0.75, 0.0), (1.0, 0.0)),
+         _line((-0.5, -0.1), (-0.15, -0.1)),
+         _line((0.15, 0.15), (0.3, 0.3)),
+         _line((0.3, 0.3), (0.5, 0.15))),
     ),
     "ac_isolator": ElectricalSymbolDefinition(
         "ac_isolator",
         "AC isolator",
         "SCAFFOLD-E-AC-ISOLATOR",
         HORIZONTAL_PORTS,
-        (_rect(1.1, 0.8), _line((-0.35, -0.25), (0.35, 0.25))),
+        (_line((-1.0, 0.0), (-0.35, 0.0)),
+         _line((-0.35, 0.0), (0.35, 0.45)),
+         _line((0.35, -0.15), (0.35, 0.15)),
+         _line((0.35, 0.0), (1.0, 0.0))),
     ),
     "pv_protection": ElectricalSymbolDefinition(
         "pv_protection",
         "PV AC protection",
         "SCAFFOLD-E-PV-PROTECTION",
         HORIZONTAL_PORTS,
-        (_rect(1.1, 0.8), _line((-0.3, 0.0), (0.3, 0.0))),
+        (_rect(1.1, 0.8), _line((-1.0, 0.0), (-0.3, 0.0)),
+         _line((-0.3, 0.0), (0.3, 0.3)),
+         _line((0.3, 0.0), (1.0, 0.0))),
+    ),
+    "switch": ElectricalSymbolDefinition(
+        "switch",
+        "Switch",
+        "SCAFFOLD-E-SWITCH",
+        (SymbolPort("incoming", 0.0, 1.0),),
+        (_circle(2.0 / 3.0),
+         _line((-7.0 / 15.0, -7.0 / 15.0), (7.0 / 15.0, 7.0 / 15.0))),
     ),
     "lighting_fixture": ElectricalSymbolDefinition(
         "lighting_fixture",
@@ -304,6 +361,16 @@ def get_electrical_symbol(semantic_type: str) -> ElectricalSymbolDefinition:
         raise ValueError(f"Unknown electrical symbol type: {semantic_type}") from exc
 
 
+def lighting_plan_device_kind(device_type: str) -> str | None:
+    kind = device_type.casefold()
+    # A light_switch controls a luminaire; it is not another luminaire.
+    if "switch" in kind:
+        return "switch"
+    if any(token in kind for token in ("light", "lamp", "ceiling")):
+        return "lighting_fixture"
+    return None
+
+
 def validate_electrical_symbol_registry() -> list[str]:
     errors: list[str] = []
     block_names: set[str] = set()
@@ -330,5 +397,6 @@ __all__ = [
     "SymbolPort",
     "SymbolPrimitive",
     "get_electrical_symbol",
+    "lighting_plan_device_kind",
     "validate_electrical_symbol_registry",
 ]

@@ -1,0 +1,249 @@
+"""Explicit per-Room ceiling design source shared by CAD and PDF renderers."""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+import math
+import re
+from typing import Any, SupportsFloat, SupportsIndex
+import uuid
+
+from typing_extensions import Buffer
+
+from shapely import affinity
+from shapely.geometry import LineString, Polygon
+
+SCHEMA = "scaffold.ceiling_finish/1"
+MAX_GRID_LINES = 10000
+SOURCE_STATUSES = frozenset({"preliminary", "derived_preliminary", "explicit_design_input",
+                             "user_provided", "profile_default"})
+Point = tuple[float, float]
+Segment = tuple[Point, Point]
+
+
+def _value(row: object, key: str, default: Any = None) -> Any:
+    return row.get(key, default) if isinstance(row, Mapping) else getattr(row, key, default)
+
+
+def _error(field: str, identity: object) -> ValueError:
+    return ValueError(f"CEILING_FINISH_{field}: room={identity}")
+
+
+def _number(value: object, field: str, identity: object, *, positive: bool = False) -> float:
+    try:
+        if not isinstance(value, (str, Buffer, SupportsFloat, SupportsIndex)):
+            raise TypeError("unsupported numeric source")
+        number = float(value) if not isinstance(value, bool) else math.nan
+    except (TypeError, ValueError, OverflowError):
+        raise _error(field, identity) from None
+    if not math.isfinite(number) or (positive and number <= 0):
+        raise _error(field, identity)
+    return number
+
+
+def _identity(value: object, field: str, room_id: object) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError, AttributeError):
+        raise _error(field, room_id) from None
+
+
+@dataclass(frozen=True)
+class CeilingFinish:
+    finish_id: str
+    room_id: str
+    floor_id: str
+    height_mm: float
+    material_ref: str
+    source_status: str
+    source_id: str
+    source_path: str
+    kind: str
+    module_x_mm: float | None = None
+    module_y_mm: float | None = None
+    origin_mm: Point | None = None
+    rotation_deg: float | None = None
+    voids_mm: tuple[tuple[Point, ...], ...] = ()
+
+    @property
+    def label(self) -> str:
+        return f"CLG {self.height_mm / 1000:.2f}m / {self.material_ref}"
+
+    @property
+    def source_tags(self) -> tuple[str, ...]:
+        return (f"finish_id={self.finish_id}", f"room_id={self.room_id}",
+                f"height_above_floor_mm={self.height_mm}", f"material_ref={self.material_ref}",
+                f"source_status={self.source_status}", f"source_id={self.source_id}",
+                f"source_path={self.source_path}", f"finish_pattern={self.kind}")
+
+
+def read_ceiling_finish(room: Mapping[str, Any], floor_id: object, *, spec_id: object = None) -> CeilingFinish | None:
+    raw = room.get("ceiling_finish")
+    if raw is None:
+        return None
+    identity = str(room.get("id") or "")
+    if not isinstance(raw, Mapping) or raw.get("schema") != SCHEMA:
+        raise _error("SCHEMA", identity)
+    room_id = _identity(raw.get("room_id"), "ROOM_ID", identity)
+    source_floor_id = _identity(raw.get("floor_id"), "FLOOR_ID", identity)
+    if room_id != identity or source_floor_id != str(floor_id):
+        raise _error("OWNERSHIP", identity)
+    finish_id = _identity(raw.get("finish_id"), "ID", identity)
+    height = _number(raw.get("height_above_floor_mm"), "HEIGHT", identity, positive=True)
+    material = raw.get("material_ref")
+    if not isinstance(material, str) or not material.strip() or any(c in material for c in "\r\n\x00"):
+        raise _error("MATERIAL", identity)
+    status = raw.get("source_status")
+    if not isinstance(status, str) or status not in SOURCE_STATUSES:
+        raise _error("STATUS", identity)
+    source_ref = raw.get("source_ref")
+    if not isinstance(source_ref, Mapping):
+        raise _error("SOURCE_REF", identity)
+    source_id = _identity(source_ref.get("source_id"), "SOURCE_REF", identity)
+    path = source_ref.get("source_path")
+    if not isinstance(path, str) or re.fullmatch(r"architecture\.ceiling_finishes(?:\[\d+\])?", path) is None:
+        raise _error("SOURCE_REF", identity)
+    if spec_id is not None and source_id != str(spec_id):
+        raise _error("SPEC_CONFLICT", identity)
+    pattern = raw.get("pattern")
+    if (not isinstance(pattern, Mapping) or not isinstance(pattern.get("kind"), str)
+            or pattern["kind"] not in {"plain", "rectangular_grid"}):
+        raise _error("PATTERN", identity)
+    kind = str(pattern["kind"])
+    grid: dict[str, Any] = {}
+    if kind == "rectangular_grid":
+        origin = pattern.get("origin_mm")
+        if not isinstance(origin, (tuple, list)) or len(origin) != 2:
+            raise _error("GRID_ORIGIN", identity)
+        grid = dict(
+            module_x_mm=_number(pattern.get("module_x_mm"), "GRID_MODULE", identity, positive=True),
+            module_y_mm=_number(pattern.get("module_y_mm"), "GRID_MODULE", identity, positive=True),
+            origin_mm=tuple(_number(v, "GRID_ORIGIN", identity) for v in origin),
+            rotation_deg=_number(pattern.get("rotation_deg"), "GRID_ROTATION", identity),
+        )
+    elif set(pattern) != {"kind"}:
+        raise _error("PLAIN_PATTERN_CONFLICT", identity)
+    voids = raw.get("voids_mm", [])
+    if not isinstance(voids, (tuple, list)):
+        raise _error("VOID", identity)
+    rings = []
+    for ring in voids:
+        if not isinstance(ring, (list, tuple)) or len(ring) < 3:
+            raise _error("VOID", identity)
+        points = []
+        for point in ring:
+            if not isinstance(point, (list, tuple)) or len(point) != 2:
+                raise _error("VOID", identity)
+            points.append((_number(point[0], "VOID", identity), _number(point[1], "VOID", identity)))
+        rings.append(tuple(points))
+    return CeilingFinish(finish_id, room_id, source_floor_id, height, material.strip(),
+                         str(status), source_id, path, kind, **grid, voids_mm=tuple(rings))
+
+
+def validate_ceiling_finishes(floors: Sequence[object], *, spec_id: object = None,
+                             spec_json: Mapping[str, Any] | None = None) -> dict[str, CeilingFinish]:
+    result: dict[str, CeilingFinish] = {}
+    identities: set[str] = set()
+    raw_by_room: dict[str, Mapping[str, Any]] = {}
+    for floor in floors:
+        for room in _value(floor, "rooms", []):
+            finish = read_ceiling_finish(room, _value(floor, "floor_id"), spec_id=spec_id)
+            if finish is None:
+                continue
+            if finish.room_id in result or finish.finish_id in identities:
+                raise _error("DUPLICATE", finish.room_id)
+            wall_heights = [_number(_value(wall, "height_mm"), "HOST_HEIGHT", finish.room_id, positive=True)
+                            for wall in _value(floor, "wall_segments", [])
+                            if str(_value(wall, "room_id", "")) == finish.room_id
+                            and _value(wall, "height_mm") is not None]
+            if wall_heights and finish.height_mm > min(wall_heights) + 1e-6:
+                raise _error("HEIGHT_EXCEEDS_HOST", finish.room_id)
+            result[finish.room_id] = finish
+            raw_by_room[finish.room_id] = room["ceiling_finish"]
+            identities.add(finish.finish_id)
+    if spec_json is not None:
+        architecture = spec_json.get("architecture", {})
+        rows = architecture.get("ceiling_finishes", []) if isinstance(architecture, Mapping) else []
+        if not isinstance(rows, list):
+            raise _error("SPEC_ROWS", "")
+        declared: set[str] = set()
+        for index, row in enumerate(rows):
+            identity = str(_value(row, "room_id", ""))
+            if (not isinstance(row, Mapping) or identity in declared
+                    or identity not in raw_by_room or dict(row) != dict(raw_by_room[identity])):
+                raise _error("SPEC_CONFLICT", identity)
+            declared.add(identity)
+            path = result[identity].source_path
+            if "[" in path and path != f"architecture.ceiling_finishes[{index}]":
+                raise _error("SOURCE_PATH", identity)
+        if declared != set(result):
+            raise _error("SPEC_SOURCE_MISSING", sorted(set(result) - declared))
+    return result
+
+
+def bind_spec_ceiling_finishes(floors: Sequence[object], spec_json: Mapping[str, Any], *, spec_id: object) -> None:
+    architecture = spec_json.get("architecture", {})
+    if not isinstance(architecture, Mapping) or "ceiling_finishes" not in architecture:
+        return
+    rows = architecture["ceiling_finishes"]
+    if not isinstance(rows, list):
+        raise _error("SPEC_ROWS", "")
+    rooms = {str(room["id"]): (floor, room) for floor in floors for room in _value(floor, "rooms", [])}
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, Mapping) or str(row.get("room_id")) not in rooms:
+            raise _error("OWNERSHIP", _value(row, "room_id"))
+        identity = str(row["room_id"])
+        if identity in seen:
+            raise _error("DUPLICATE", identity)
+        seen.add(identity)
+        floor, room = rooms[identity]
+        if room.get("ceiling_finish") is not None and room["ceiling_finish"] != row:
+            raise _error("SOURCE_CONFLICT", identity)
+        candidate = {**room, "ceiling_finish": deepcopy(dict(row))}
+        read_ceiling_finish(candidate, _value(floor, "floor_id"), spec_id=spec_id)
+        room["ceiling_finish"] = candidate["ceiling_finish"]
+    validate_ceiling_finishes(floors, spec_id=spec_id)
+
+
+def finish_surface(finish: CeilingFinish, points: Sequence[Point]) -> Polygon:
+    polygon = Polygon(points)
+    holes = [Polygon(ring) for ring in finish.voids_mm]
+    if (not polygon.is_valid or polygon.area <= 0
+            or any(not hole.is_valid or hole.area <= 0 or not polygon.contains(hole) for hole in holes)
+            or any(a.intersects(b) for i, a in enumerate(holes) for b in holes[i+1:])):
+        raise _error("SURFACE", finish.room_id)
+    return Polygon(polygon.exterior.coords, [hole.exterior.coords for hole in holes])
+
+
+def finish_grid_segments(finish: CeilingFinish, points: Sequence[Point]) -> tuple[Segment, ...]:
+    surface = finish_surface(finish, points)
+    if finish.kind == "plain":
+        return ()
+    assert finish.origin_mm is not None and finish.rotation_deg is not None
+    assert finish.module_x_mm is not None and finish.module_y_mm is not None
+    local = affinity.rotate(surface, -finish.rotation_deg, origin=finish.origin_mm)
+    x0, y0, x1, y1 = local.bounds
+    ranges = []
+    for low, high, origin, module in ((x0, x1, finish.origin_mm[0], finish.module_x_mm),
+                                      (y0, y1, finish.origin_mm[1], finish.module_y_mm)):
+        lo, hi = (low-origin)/module, (high-origin)/module
+        if not math.isfinite(lo) or not math.isfinite(hi) or hi-lo > MAX_GRID_LINES:
+            raise _error("GRID_CAPACITY", finish.room_id)
+        ranges.append(range(math.ceil(lo), math.floor(hi)+1))
+    if sum(len(indices) for indices in ranges) > MAX_GRID_LINES:
+        raise _error("GRID_CAPACITY", finish.room_id)
+    segments: list[Segment] = []
+    for axis, indices in enumerate(ranges):
+        module = finish.module_x_mm if axis == 0 else finish.module_y_mm
+        for index in indices:
+            value = finish.origin_mm[axis] + index * module
+            line = LineString(((value, y0), (value, y1)) if axis == 0 else ((x0, value), (x1, value)))
+            clipped = local.intersection(line)
+            for part in (clipped.geoms if hasattr(clipped, "geoms") else (clipped,)):
+                if part.geom_type != "LineString" or part.length <= 1e-8:
+                    continue
+                rotated = affinity.rotate(part, finish.rotation_deg, origin=finish.origin_mm)
+                segments.append((tuple(rotated.coords[0]), tuple(rotated.coords[-1])))
+    return tuple(segments)

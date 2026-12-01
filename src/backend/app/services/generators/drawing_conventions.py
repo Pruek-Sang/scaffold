@@ -6,9 +6,11 @@ SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md v1.0.
 
 from __future__ import annotations
 
+import math
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 CONVENTION_VERSION = "SCAFFOLD-BIM-GEOMETRY-v1.0"
 
@@ -16,7 +18,16 @@ MM_PER_M = 1000.0
 COARSE_SNAP_MM = 100.0
 DEFAULT_DRAWING_SCALE = 50
 CAD_VIEWPORT_FIT_PADDING = 1.05
+PLAN_DRAWING_SCALES = (50, 75, 100, 150, 200, 250, 500)
+PLAN_GRID_EXTENSION_MM = 350.0
+PLAN_OVERALL_DIMENSION_OFFSET_MM = 900.0
+PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM = 18.0
+# 2.5 mm dimension text plus font ascent/descender and its above-line gap.
+PLAN_DIMENSION_INK_RESERVE_PAPER_MM = 4.0
 WET_ROOM_CONTEXT_MARGIN_MM = 600.0
+RCP_BASELINE_NOTE = "RCP BASELINE - VERIFY SWITCHING, CIRCUITS, CEILING LEVELS AND COORDINATION"
+RCP_FINISH_GAP_NOTE = "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED"
+RCP_FINISH_EXPLICIT_NOTE = "CEILING FINISHES - EXPLICIT SOURCE / SEE ROOM TAGS"
 PLAN_ZONE_CONTEXT_MARGIN_MM = 600.0
 PLAN_ZONE_OVERLAP_MM = 1000.0
 PLAN_COORDINATION_NORTH_RESERVE_X_MM = 2000.0
@@ -44,6 +55,15 @@ SCALE_BAR_SEGMENTS = 5
 SCALE_BAR_MODEL_LENGTH_M = 5.0
 
 APPID_SCAFFOLD = "SCAFFOLD"
+
+
+def elevation_dimstyle_attributes(scale: int) -> dict[str, Any]:
+    """Locked ELEV paper profile,shared by assemblers and standalone contributors."""
+    if scale not in PLAN_DRAWING_SCALES:
+        raise ValueError("Unsupported elevation dimension scale")
+    return {"dimscale": scale, "dimtxt": 2.5, "dimasz": 3.0, "dimexo": .625,
+            "dimexe": 1.25, "dimdec": 0, "dimblk": "", "dimtad": 1, "dimgap": 1.0,
+            "dimlunit": 2, "dimzin": 8, "dimlwd": 13, "dimlwe": 13}
 
 
 def canonical_sanitary_pipe_type(route_type: str) -> str:
@@ -102,8 +122,8 @@ def select_plan_drawing_scale(
     required = max(
         model_width / viewport_width_mm,
         model_height / viewport_height_mm,
-    ) * 1.05
-    for scale in (50, 75, 100, 150, 200, 250, 500):
+    ) * CAD_VIEWPORT_FIT_PADDING
+    for scale in PLAN_DRAWING_SCALES:
         if scale >= required:
             return scale
     raise ValueError(
@@ -114,22 +134,74 @@ def select_plan_drawing_scale(
 
 def expand_plan_bounds_for_sheet_evidence(
     bounds: tuple[float, float, float, float],
+    *,
+    drawing_scale: int = DEFAULT_DRAWING_SCALE,
 ) -> tuple[float, float, float, float]:
     """Reserve model-space room for dimensions and the north arrow.
 
     Delivery notes belong in paper space, so they must not inflate the model
-    viewport or silently change an otherwise valid residential 1:50 plan to
-    1:75. The vertical allowance matches the compact 100 mm grid extension
-    and 300 mm plan-dimension offset used on an A3 residential sheet.
+    viewport. Overall dimensions and their plotted text, unlike delivery notes,
+    are real model-space ink and must be reserved at the candidate plot scale.
     """
 
     min_x, min_y, max_x, max_y = bounds
-    return (
-        min_x - 1100.0,
-        min_y - 100.0,
-        max_x + 2200.0,
-        max_y + 300.0,
+    text_reserve = PLAN_DIMENSION_INK_RESERVE_PAPER_MM * drawing_scale
+    top_dimension_offset = max(
+        PLAN_OVERALL_DIMENSION_OFFSET_MM,
+        PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM * drawing_scale,
     )
+    return (
+        min_x - max(1100.0, PLAN_OVERALL_DIMENSION_OFFSET_MM + text_reserve),
+        min_y - PLAN_GRID_EXTENSION_MM,
+        max_x + 2200.0,
+        max_y + top_dimension_offset + text_reserve,
+    )
+
+
+def floor_plan_visual_bounds(
+    source_bounds: tuple[float, float, float, float], *, floor_number: int,
+    stair_sources: Sequence[Mapping[str, Any]] = (),
+) -> tuple[float, float, float, float]:
+    """Frame real stair reservations without changing room/dimension source bounds."""
+    if (type(floor_number) is not int or floor_number < 1
+            or len(source_bounds) != 4
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in source_bounds)
+            or source_bounds[0] >= source_bounds[2] or source_bounds[1] >= source_bounds[3]):
+        raise ValueError("Invalid floor-plan visual source bounds or floor")
+    x0, y0, x1, y1 = source_bounds
+    for shaft in stair_sources:
+        bottom, top = shaft.get("bottom_floor_number"), shaft.get("top_floor_number")
+        if type(bottom) is not int or type(top) is not int or bottom < 1 or top <= bottom:
+            raise ValueError("Invalid floor-plan stair floor source")
+        if floor_number not in (bottom, top):
+            continue
+        values = tuple(shaft.get(key) for key in ("x_mm", "y_mm", "width_mm", "length_mm"))
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            raise ValueError("Invalid floor-plan stair reservation source")
+        sx, sy, width, length = cast(tuple[float, float, float, float], values)
+        if width <= 0. or length <= 0.:
+            raise ValueError("Invalid floor-plan stair reservation source")
+        x0, y0, x1, y1 = min(x0, sx), min(y0, sy), max(x1, sx+width), max(y1, sy+length)
+    return x0, y0, x1, y1
+
+
+def select_floor_plan_drawing_scale(
+    source_bounds: tuple[float, float, float, float],
+    *,
+    viewport_width_mm: float,
+    viewport_height_mm: float,
+) -> int:
+    """Choose a shared PDF/DXF scale including scale-dependent annotation ink."""
+    for scale in PLAN_DRAWING_SCALES:
+        min_x, min_y, max_x, max_y = expand_plan_bounds_for_sheet_evidence(
+            source_bounds, drawing_scale=scale,
+        )
+        if (
+            (max_x - min_x) * CAD_VIEWPORT_FIT_PADDING <= viewport_width_mm * scale
+            and (max_y - min_y) * CAD_VIEWPORT_FIT_PADDING <= viewport_height_mm * scale
+        ):
+            return scale
+    raise ValueError("Floor plan and annotation bands do not fit the supported sheet scales")
 
 
 def expand_plan_bounds_for_coordination_evidence(
@@ -173,7 +245,12 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("A-WALL-HATCH", 7, "CONTINUOUS", "Wall poché hatch (fill)",                     0),
     LayerSpec("A-DOOR",       4, "CONTINUOUS", "Doors + swing arcs",                         25),
     LayerSpec("A-WIND",       5, "CONTINUOUS", "Windows",                                    25),
+    LayerSpec("A-OPEN-FRAME",  7, "CONTINUOUS", "Source-owned joinery contours",                18),
+    LayerSpec("A-OPEN-GLAZ",   8, "CONTINUOUS", "Glazing notation (graphic only)",              13),
+    LayerSpec("A-OPEN-TONE",   8, "CONTINUOUS", "Opening edge tone (not reveal depth)",          0),
     LayerSpec("A-ROOM",       3, "CONTINUOUS", "Room labels/area polygons",                  18),
+    LayerSpec("A-STAIR",      7, "CONTINUOUS", "Source stair steps, landings and travel",     18),
+    LayerSpec("A-STAIR-OVERHEAD", 8, "HIDDEN", "Stair above cut / reserved upper void",       13),
     LayerSpec("A-DIMS",       3, "CONTINUOUS", "Architecture dimensions",                    13),
     LayerSpec("A-FIXT",       6, "CONTINUOUS", "Fixtures (WC, sink, etc.)",                  18),
     LayerSpec("A-ANNO",       7, "CONTINUOUS", "Notes/legend/NEEDS_DATA markers",            13),
@@ -181,24 +258,28 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("A-ELEV",       7, "CONTINUOUS", "Elevation markers",                          18),
     LayerSpec("A-CEIL",       8, "CONTINUOUS", "Reflected ceiling plan grid/boundary",        13),
     LayerSpec("A-ROOF",       30, "CONTINUOUS", "Roof outline, ridge, hip, and drainage",      25),
+    LayerSpec("A-ROOF-HATCH", 8, "CONTINUOUS", "Roof covering graphic notation (not takeoff)", 13),
+    LayerSpec("A-ROOF-EDGE", 7, "CONTINUOUS", "Source-resolved fascia and verge faces", 25),
     # ── Electrical (E-*) ────────────────────────────────────────────────
     LayerSpec("E-LIGHT",      2, "CONTINUOUS", "Light fixtures",                             25),
     LayerSpec("E-POWER",      5, "CONTINUOUS", "Receptacles / outlets",                      25),
     LayerSpec("E-CIRC",       1, "DASHED",     "Circuit / home-run lines",                   18),
-    LayerSpec("E-PANEL",      2, "CONTINUOUS", "Panelboard symbols",                         25),
-    LayerSpec("E-TEXT",       2, "CONTINUOUS", "Electrical text/labels",                     13),
+    LayerSpec("E-PANEL",      7, "CONTINUOUS", "Panelboard symbols",                         25),
+    LayerSpec("E-TEXT",       7, "CONTINUOUS", "Electrical text/labels",                     13),
     LayerSpec("E-DIMS",       2, "CONTINUOUS", "Electrical dims (rare)",                     13),
     # ── Plumbing / sanitary package v2 (P-*) ─────────────────────────────
     # The discipline ZIP uses P for plumbing.  Legacy per-floor DXFs retain
     # their older S-* source layers for one compatibility cycle and are mapped
     # during package projection; see ``discipline_dxf_package``.
-    LayerSpec("P-PIPE-CW",    5, "CONTINUOUS", "Cold-water pipe runs",                       35),
+    LayerSpec("P-PIPE-CW",    5, "CONTINUOUS", "Cold-water pipe runs",                       25),
     LayerSpec("P-PIPE-HW",    1, "CONTINUOUS", "Hot-water pipe runs",                        35),
     LayerSpec("P-PIPE-SAN",   3, "CONTINUOUS", "Sanitary drainage pipe runs",                35),
     LayerSpec("P-PIPE-VNT",   4, "DASHED2",    "Vent stacks and vent pipe runs",             25),
     LayerSpec("P-FIXT",       6, "CONTINUOUS", "Plumbing fixtures",                          18),
     LayerSpec("P-RISER",      1, "CONTINUOUS", "Plumbing riser penetration markers",         25),
-    LayerSpec("P-ANNO",       6, "CONTINUOUS", "Plumbing labels, schedules and callouts",    13),
+    # The shipped monochrome CTB maps ACI 6 to black. Do not use ACI 7 here:
+    # the DXF renderer treats it as the white foreground colour on paper.
+    LayerSpec("P-ANNO",       6, "CONTINUOUS", "Plumbing labels, schedules and callouts",    18),
     # ── Structural package v2 (S-*) ──────────────────────────────────────
     LayerSpec("S-GRID",       4, "CENTER",     "Structural grid lines",                      18),
     LayerSpec("S-COLS",       7, "CONTINUOUS", "Columns (heavy like walls)",                 50),
@@ -227,9 +308,12 @@ CANONICAL_LAYER_SPECS: tuple[LayerSpec, ...] = (
     LayerSpec("C-ROAD",       5, "CONTINUOUS", "Road frontage and access edge",               50),
     LayerSpec("C-SETBACK",    4, "DASHED", "Brief-derived setback envelope",                   18),
     # ── Shared / Sheet (X-*) ────────────────────────────────────────────
+    # These are paper-space entities.  ACI 6 stays black under the packaged
+    # CTB and in the local DXF rasterizer; ACI 7 is treated as a white
+    # foreground colour by the latter and makes title data unreadable.
     LayerSpec("X-TBLK",       7, "CONTINUOUS", "Title block frame + ATTRIB",                 35),
-    LayerSpec("X-NORT",       7, "CONTINUOUS", "North arrow",                                25),
-    LayerSpec("X-SCBAR",      7, "CONTINUOUS", "Scale bar",                                  25),
+    LayerSpec("X-NORT",       6, "CONTINUOUS", "North arrow",                                25),
+    LayerSpec("X-SCBAR",      6, "CONTINUOUS", "Scale bar",                                  25),
     LayerSpec("X-VPORT",      7, "CONTINUOUS", "Paper-space viewport frames (non-plot)",       0),
     # ── Non-plot ────────────────────────────────────────────────────────
     LayerSpec("DEFPOINTS",    7, "CONTINUOUS", "Audit XDATA marker points",                   0),
@@ -385,7 +469,7 @@ def extract_orientation(spec_json: dict[str, Any]) -> str:
 
 
 def north_arrow_rotation_deg(orientation: str) -> float:
-    """Return north-arrow rotation in degrees, CCW from +X."""
+    """Legacy +Y-front angle; source-aware drawings use drawing_orientation."""
 
     return NORTH_ARROW_ROTATION_DEG.get(normalize_orientation(orientation), 90.0)
 

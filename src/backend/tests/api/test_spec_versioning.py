@@ -83,6 +83,31 @@ class TestSpecIsLatest:
         # Verify spec2 is latest
         assert spec2["is_latest"] is True
 
+    async def test_nonfitting_stair_revision_keeps_previous_latest_spec(
+        self, async_client, auth_headers_fixture, project_factory,
+    ) -> None:
+        project = await project_factory()
+        base = f"/api/v1/projects/{project['id']}/specs"
+        original_json = {"program": {"floor_count": 2, "bedroom_count": 3,
+            "bathroom_count": 2, "parking_count": 1}}
+        response = await async_client.post(base, json={"spec_json": original_json, "status": "draft"},
+                                           headers=auth_headers_fixture)
+        assert response.status_code == 201, response.text
+        original = response.json()
+        revision = await async_client.post(f"{base}/{original['id']}/revise",
+            json={"edits": {"program.stair_design": {"type": "u_shaped", "available_width_mm": 1000}}},
+            headers=auth_headers_fixture)
+        assert revision.status_code == 409, revision.text
+        assert revision.json()["detail"]["code"] == "NEEDS_ENGINEER_INPUT"
+        assert revision.json()["detail"]["field_path"] == "program.stair_design"
+        reloaded = await async_client.get(f"{base}/{original['id']}", headers=auth_headers_fixture)
+        assert reloaded.status_code == 200, reloaded.text
+        assert reloaded.json()["is_latest"] is True
+        assert reloaded.json()["spec_json"] == original_json
+        listing = await async_client.get(base, headers=auth_headers_fixture)
+        assert listing.status_code == 200, listing.text
+        assert listing.json()["total"] == 1
+
 
 class TestSpecImmutability:
     """Non-latest specs cannot be edited."""

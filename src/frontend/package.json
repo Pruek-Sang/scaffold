@@ -15,7 +15,9 @@
     "format": "prettier --write src/",
     "format:check": "prettier --check src/",
     "type-check": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:report-source": "playwright test --config playwright.report-source.config.ts",
+    "e2e:pdf-incident": "playwright test --config playwright.pdf-incident.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-tooltip": "^1.2.8",
@@ -37,6 +39,7 @@
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/node": "20.19.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",

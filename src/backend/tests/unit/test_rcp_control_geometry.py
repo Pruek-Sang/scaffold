@@ -1,0 +1,65 @@
+"""Geometry-unit variants; real engineering/API source tests live separately."""
+
+from copy import deepcopy
+import math
+
+from ezdxf.entities import LWPolyline
+from ezdxf.path import make_path
+import pytest
+from shapely.geometry import LineString, Point, Polygon
+
+from app.services.generators.rcp_control_geometry import control_curve_vertices
+
+
+@pytest.mark.parametrize("shape", ["rectangle", "concave_u"])
+@pytest.mark.parametrize("turns", range(4))
+def test_editable_arc_recipe_is_deterministic_and_source_contained(shape, turns):
+    ring = ([(0., 0.), (4000., 0.), (4000., 4000.), (0., 4000.)] if shape == "rectangle" else
+            [(0., 0.), (4000., 0.), (4000., 4000.), (3000., 4000.), (3000., 1000.),
+             (1000., 1000.), (1000., 4000.), (0., 4000.)])
+    a, b = ((500., 500.), (3500., 3500.)) if shape == "rectangle" else ((500., 3500.), (3500., 3500.))
+    theta = turns*math.pi/2
+
+    def rotate(point):
+        return (point[0]*math.cos(theta)-point[1]*math.sin(theta)+125.5,
+                point[0]*math.sin(theta)+point[1]*math.cos(theta)-87.25)
+
+    a, b, ring = rotate(a), rotate(b), [rotate(point) for point in ring]
+    before = deepcopy((a, b, ring))
+    vertices = control_curve_vertices(a, b, ring)
+    assert vertices == control_curve_vertices(a, b, ring)
+    assert vertices == control_curve_vertices(a, b, list(reversed(ring)))
+    assert vertices[0][:2] == a and vertices[-1][:2] == b
+    assert all(value[2] != 0 for value in vertices[:-1]) and vertices[-1][2] == 0
+    if shape == "concave_u":
+        assert len(vertices) > 2, "Concave source must not be crossed by a direct chord"
+    entity = LWPolyline.new()
+    entity.set_points(vertices, format="xyb")
+    ink = LineString([tuple(point)[:2] for point in make_path(entity).flattening(.01)])
+    assert ink.is_simple and Polygon(ring).buffer(1.).covers(ink)
+    assert (a, b, ring) == before
+
+
+def test_symbol_clearance_uses_real_curve_not_endpoint_chord():
+    a, b = (0., 2000.), (4000., 2000.)
+    ring = [(0., 0.), (4000., 0.), (4000., 4000.), (0., 4000.)]
+    protected = [((2000., 1500.), 120.)]
+    vertices = control_curve_vertices(a, b, ring, protected_symbols=protected)
+    entity = LWPolyline.new()
+    entity.set_points(vertices, format="xyb")
+    ink = LineString([tuple(point)[:2] for point in make_path(entity).flattening(.01)])
+    assert ink.distance(Point(protected[0][0])) >= 145.
+
+
+@pytest.mark.parametrize("invalid", ["same_anchor", "outside", "invalid_ring"])
+def test_invalid_source_has_explicit_failure_not_straight_fallback(invalid):
+    a, b = (0., 2000.), (4000., 2000.)
+    ring = [(0., 0.), (4000., 0.), (4000., 4000.), (0., 4000.)]
+    if invalid == "same_anchor":
+        b = a
+    elif invalid == "outside":
+        a = (-100., 2000.)
+    else:
+        ring = [(0., 0.), (4000., 4000.), (4000., 0.), (0., 4000.)]
+    with pytest.raises(ValueError, match="RCP_CONTROL_(CURVE_INVALID_SOURCE|ANCHOR_OUTSIDE_SOURCE_ROOM|ROOM_POLYGON_INVALID)"):
+        control_curve_vertices(a, b, ring)

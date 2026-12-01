@@ -1,0 +1,97 @@
+"""Source flag semantics and real PDF paths, without a canvas or engine mock."""
+from __future__ import annotations
+
+import asyncio
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import uuid
+
+import pytest
+import pymupdf
+
+from app.services.generators.base import GeneratorInput
+from app.services.generators.geometry_loader import load_geometry
+from app.services.generators.site_plan_generator import SitePlanGenerator
+from tests.helpers.report_site_frontage import pdf_road_readback, boundary_page_readback
+
+
+@pytest.fixture
+def recorded_site():
+    path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_report_20261016_recorded_input.json"
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "a9b119ff1ebf86ca1ee500abd9fc3bdef14fd16cba1bfd8472dc8c7b00615915"
+    record = json.loads(raw)
+    return record, deepcopy(record["runtime_snapshot"]["architecture_geometry"]["ancillary_geometry"]["site_boundary_vertices"])
+
+
+def test_flag_loader_retains_each_source_outgoing_edge_with_unknown_width(recorded_site):
+    _, vertices = recorded_site
+    before = deepcopy(vertices)
+    geo = load_geometry({"site_boundary_vertices": list(reversed(vertices))})
+    expected = [(i, (i+1) % len(vertices)) for i, row in enumerate(sorted(vertices, key=lambda r: r["vertex_order"]))
+                if row["properties"].get("is_road_frontage")]
+    assert len(expected) == 2  # Preserve historical defect as input, do not edit the recorded evidence.
+    assert [(r.start_vertex_index, r.end_vertex_index) for r in geo.road_frontages] == expected
+    assert all(r.road_width_m is None for r in geo.road_frontages), "FRONTAGE_UNKNOWN_WIDTH_INVENTED"
+    assert vertices == before
+
+
+def test_explicit_road_without_width_does_not_acquire_an_eight_metre_default(recorded_site):
+    _, vertices = recorded_site
+    geo = load_geometry({"site_boundary_vertices": vertices, "project": {"properties": {
+        "road_frontage": [{"start_vertex_index": 0, "end_vertex_index": 1, "road_name": "SURVEY WIDTH PENDING"}]}}})
+    assert len(geo.road_frontages) == 1 and geo.road_frontages[0].road_width_m is None
+
+
+@pytest.mark.parametrize("flag_count", [0, 1, 2])
+def test_each_explicit_corner_road_is_drawn_once_independent_of_flag_count(recorded_site, tmp_path, flag_count):
+    record, vertices = recorded_site
+    for index, row in enumerate(vertices):
+        row["properties"]["is_road_frontage"] = index < flag_count
+    payload = {"site_boundary_vertices": vertices, "project": {"properties": {"road_frontage": [
+        {"start_vertex_index": 0, "end_vertex_index": 1, "road_name": "SOURCE ROAD A", "road_width_m": 6.},
+        {"start_vertex_index": 1, "end_vertex_index": 2, "road_name": "SOURCE ROAD B", "road_width_m": 8.},
+    ]}}}
+    before = deepcopy(payload)
+    geo = load_geometry(payload)
+    source = GeneratorInput(project_id=uuid.UUID(record["provenance"]["project_id"]),
+        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]), project_name="Recorded site road inputs",
+        project_code="FRONTAGE-INPUT-VARIATION", spec_version=1, spec_json=payload, geometry_data=geo)
+    result = asyncio.run(SitePlanGenerator().generate(source))
+    (tmp_path / "actual-site.pdf").write_bytes(result.content)
+    actual = pdf_road_readback(result.content, geo)
+    assert actual["road_paths"] == 2 and sorted(actual["paper_lengths_mm"]) == pytest.approx([200., 400.], abs=.001)
+    assert [r.road_width_m for r in geo.road_frontages] == [6., 8.]
+    assert payload == before
+
+
+def test_no_source_road_stays_empty(recorded_site):
+    _, vertices = recorded_site
+    for row in vertices:
+        row["properties"]["is_road_frontage"] = False
+    assert load_geometry({"site_boundary_vertices": vertices}).road_frontages == []
+
+
+def test_actual_pdf_depth_is_not_the_opposite_width_edge(recorded_site, tmp_path):
+    record, vertices = recorded_site
+    source = GeneratorInput(project_id=uuid.UUID(record["provenance"]["project_id"]),
+        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]), project_name="Recorded numeric site source",
+        project_code="SITE-DIMENSIONS", spec_version=1, spec_json={"site_boundary_vertices": vertices})
+    result = asyncio.run(SitePlanGenerator().generate(source))
+    (tmp_path / "actual-site-dimensions.pdf").write_bytes(result.content)
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        text = document[0].get_text()
+    assert "Lot Width: 10.0m" in text and "Lot Depth: 20.0m" in text, ("FRONTAGE_SITE_DIMENSION_VALUE", text)
+
+
+def test_actual_source_boundary_is_not_clipped_to_a_fixed_a3_sheet(recorded_site, tmp_path):
+    record, vertices = recorded_site
+    source = GeneratorInput(project_id=uuid.UUID(record["provenance"]["project_id"]),
+        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]), project_name="Recorded fixed-scale site",
+        project_code="SITE-PAPER-FIT", spec_version=1, spec_json={"site_boundary_vertices": vertices})
+    result = asyncio.run(SitePlanGenerator().generate(source))
+    (tmp_path / "actual-site-fit.pdf").write_bytes(result.content)
+    record = boundary_page_readback(result.content)
+    assert record["page_mm"][0] >= 420. and record["boundary_paths"] == 4

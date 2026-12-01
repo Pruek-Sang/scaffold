@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import uuid
 from fastapi import HTTPException
 
 from app.services.brief_materialization import _derive_lot_dimensions
@@ -60,8 +61,13 @@ def seed_roles() -> None:
 @pytest.fixture
 def mock_db() -> MagicMock:
     db = MagicMock()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
+    db.flush = AsyncMock()
+    db.rollback = AsyncMock()
     return db
 
 
@@ -193,6 +199,68 @@ class TestDeepMerge:
 class TestReviseSpec:
     """Tests for SpecService.revise_spec."""
 
+    @pytest.mark.parametrize("fails", [False, True, "unexpected"])
+    async def test_actual_spec_creation_waits_for_stair_materialization_before_commit(
+        self, service, mock_db, project_id, spec_id, current_user, monkeypatch, fails,
+    ):
+        from app.services import spec_service as module
+        from app.services.calculators.stair_geometry import StairGeometryInputError
+        from app.services.brief_materialization import MaterializationSummary
+
+        trace = []
+        monkeypatch.setattr(service, "_get_spec_or_404", AsyncMock(return_value=make_mock_spec(id=spec_id)))
+        monkeypatch.setattr(service, "_check_signed_locks", AsyncMock())
+        monkeypatch.setattr(service, "_check_engineer_fields", AsyncMock())
+        monkeypatch.setattr(service, "_mark_all_not_latest", AsyncMock())
+        monkeypatch.setattr(service, "_get_next_version", AsyncMock(return_value=2))
+
+        async def flush():
+            trace.append("flush")
+            mock_db.add.call_args.args[0].id = uuid.uuid4()
+
+        async def commit():
+            trace.append("commit")
+
+        async def materialize(**kwargs):
+            trace.append("materialize")
+            mock_db.commit.assert_not_awaited()
+            assert kwargs["project_spec"] is mock_db.add.call_args.args[0]
+            if fails == "unexpected":
+                raise RuntimeError("unexpected materializer failure")
+            if fails:
+                raise StairGeometryInputError("NEEDS_ENGINEER_RECONFIRMATION: room overlaps stair")
+            return MaterializationSummary()
+
+        async def emit(event, payload):
+            assert trace[-1] in {"commit", "spec.created"}
+            trace.append(event)
+
+        mock_db.flush.side_effect, mock_db.commit.side_effect = flush, commit
+        monkeypatch.setattr(module, "materialize_brief_to_rooms", AsyncMock(side_effect=materialize))
+        event_mock = AsyncMock(side_effect=emit)
+        monkeypatch.setattr(module.EventBus, "emit", event_mock)
+        if fails == "unexpected":
+            with pytest.raises(RuntimeError, match="unexpected materializer failure"):
+                await service.revise_spec(project_id, spec_id, {"site.plot_width_m": 14}, current_user)
+            mock_db.commit.assert_not_awaited()
+            mock_db.rollback.assert_awaited_once()
+            event_mock.assert_not_awaited()
+        elif fails:
+            with pytest.raises(HTTPException) as error:
+                await service.revise_spec(project_id, spec_id, {"site.plot_width_m": 14}, current_user)
+            assert error.value.status_code == 409
+            assert error.value.detail == {"code": "NEEDS_ENGINEER_RECONFIRMATION",
+                "message": "room overlaps stair", "field_path": "program.stair_design"}
+            mock_db.commit.assert_not_awaited()
+            mock_db.rollback.assert_awaited_once()
+            event_mock.assert_not_awaited()
+        else:
+            result = await service.revise_spec(project_id, spec_id, {"site.plot_width_m": 14}, current_user)
+            assert result.version == 2
+            assert trace == ["flush", "materialize", "commit", "spec.created", "spec.revised"]
+            mock_db.commit.assert_awaited_once()
+            mock_db.rollback.assert_not_awaited()
+
     @patch.object(SpecService, "_get_spec_or_404")
     @patch.object(SpecService, "_check_signed_locks")
     @patch.object(SpecService, "_check_engineer_fields")
@@ -238,7 +306,8 @@ class TestReviseSpec:
         patch_revise_side_effects.assert_awaited_once()
         assert patch_revise_side_effects.call_args.kwargs["project_spec"] == new_spec
         assert result == new_spec
-        mock_emit.assert_called_once()
+        assert mock_create_spec.call_args.kwargs["_defer_commit"] is True
+        assert [call.args[0] for call in mock_emit.call_args_list] == ["spec.created", "spec.revised"]
 
     @patch.object(SpecService, "_get_spec_or_404")
     @patch.object(SpecService, "_check_signed_locks")
@@ -361,6 +430,7 @@ class TestReviseSpec:
         """All fields not in the edits dict should remain as-is."""
         existing = make_mock_spec(id=spec_id, is_latest=True)
         mock_get_spec.return_value = existing
+        mock_create_spec.return_value = make_mock_spec(version=2)
 
         await service.revise_spec(
             project_id=project_id,

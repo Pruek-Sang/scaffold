@@ -29,6 +29,8 @@ from app.services.generators.geometry_loader import (
     load_geometry,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.section_pdf_projection import draw_canonical_section_pdf
 
 logger = logging.getLogger("scaffold.generators.section_pdf")
 
@@ -52,6 +54,31 @@ class SectionGenerator(BaseGenerator):
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        composition = input_data.dxf_composition
+        if composition is not None and composition.section_lines:
+            audit_tag = build_audit_tag(
+                input_data.project_code, input_data.spec_version, input_data.design_run_id, input_data.export_id,
+            )
+            content, canonical_sections, status = draw_canonical_section_pdf(input_data, composition, audit_tag)
+            counts = {
+                "section_lines": len(canonical_sections),
+                "floors": len(composition.floors),
+                "exterior_walls": sum(bool(wall.get("is_exterior")) for floor in composition.floors
+                                      for wall in floor.wall_segments),
+                "wall_segments": sum(len(floor.wall_segments) for floor in composition.floors),
+                "openings": sum(len(floor.openings) for floor in composition.floors),
+                "roof_planes": len(composition.roof.planes) if composition.roof is not None else 0,
+            }
+            return GeneratorResult(
+                document_code=self.document_code(), document_name=self.document_name(),
+                file_format=self.file_format(), content=content, file_size_bytes=len(content),
+                metadata={"section_count": len(canonical_sections), "audit_tag": audit_tag,
+                          "convention_version": CONVENTION_VERSION, "sheet_size": "A3",
+                          "source_status": status, "canonical_sections": canonical_sections,
+                          "source_data_contract": {"document_code": self.document_code(), "source_status": status,
+                              "geometry_source_status": composition.source_status,
+                              "data_present": all(counts.values()), "required_sources": counts}},
+            )
         buf = io.BytesIO()
         page_size = landscape(A3)
         c = pdf_canvas.Canvas(buf, pagesize=page_size)
@@ -128,7 +155,7 @@ class SectionGenerator(BaseGenerator):
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -201,7 +228,7 @@ class SectionGenerator(BaseGenerator):
             text = "PRELIMINARY"
         c.translate(page_w / 2.0, page_h / 2.0)
         c.rotate(35)
-        c.drawCentredString(0.0, 0.0, text)
+        c.drawCentredString(0.0, 18.0 * mm, text)
         c.restoreState()
 
     def _draw_sheet_background(
@@ -600,23 +627,24 @@ class SectionGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
-            c.line(tb_x, y, tb_x + tb_w, y)
-
         fields = [
-            ("BUILDING SECTIONS", _font(bold=True), 11),
+            ("BUILDING SECTIONS", _font(bold=True), 10),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (floor_name, _font(), 7),
             (f"SHEET A-01 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
-            (f"STATUS: {source_status.upper()}", _font(), 5),
+            (f"STATUS: {source_status.upper()}", _font(), 6),
             (audit_tag, _font(), 5),
         ]
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        row_h = tb_h / len(fields)
+        for row_idx in range(1, len(fields)):
+            y = tb_y + row_idx * row_h
+            c.line(tb_x, y, tb_x + tb_w, y)
+
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (idx + 0.68) * row_h, str(text))

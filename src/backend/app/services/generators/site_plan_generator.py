@@ -5,10 +5,13 @@ from __future__ import annotations
 import io
 import logging
 import math
+from dataclasses import asdict
+from decimal import Decimal
 
-from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
+from reportlab.pdfgen.pathobject import PDFPathObject
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -22,21 +25,68 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    extract_orientation,
 )
 from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.site_footprint import (
+    FootprintSourceError, SiteFootprintModel, simple_region,
+)
 
 logger = logging.getLogger("scaffold.generators.site_plan_pdf")
 
 MM_PER_M = 1000.0
 
 
+def _distance_label(value: float) -> str:
+    return format(Decimal(str(value)).normalize(), "f")
+
+
 def _font(bold: bool = False) -> str:
     return get_pdf_font_name(bold=bold)
 
 
+def _draw_source_path(c: pdf_canvas.Canvas, rings: list[list[tuple[float, float]]],
+                      *, close: bool = False, fill: int = 0) -> None:
+    """Retain model precision instead of short significant-digit path formatting."""
+    code = ["n"]
+    for ring in rings:
+        if not ring or not all(math.isfinite(value) for point in ring for value in point):
+            raise ValueError("Site PDF path requires finite source points")
+        code.append(f"{ring[0][0]:.10f} {ring[0][1]:.10f} m")
+        code.extend(f"{x:.10f} {y:.10f} l" for x, y in ring[1:])
+        if close:
+            code.append("h")
+    c.drawPath(PDFPathObject(code=code), stroke=1, fill=fill, fillMode=0)
+
+
+def _site_bounds(geo: GeometryData) -> tuple[float, float, float, float]:
+    points = [(0., 0.), *((v.x_m, v.y_m) for v in geo.site_boundary), *geo.building_footprint_vertices]
+    if geo.site_footprint is not None:
+        points.extend(point for region in geo.site_footprint.regions for point in region.exterior_m)
+    if not all(math.isfinite(value) for point in points for value in point):
+        raise ValueError("Site plan requires finite source coordinates")
+    return (min(p[0] for p in points)-2., min(p[1] for p in points)-2.,
+            max(p[0] for p in points)+2., max(p[1] for p in points)+2.)
+
+
+def _site_sheet(geo: GeometryData) -> tuple[str, tuple[float, float]]:
+    min_x, min_y, max_x, max_y = _site_bounds(geo)
+    width = (max_x-min_x)*MM_PER_M/DEFAULT_DRAWING_SCALE*mm
+    height = (max_y-min_y)*MM_PER_M/DEFAULT_DRAWING_SCALE*mm
+    # Match the protected drawing area, keeping physical scale and source ink.
+    for name, size in (("A3", A3), ("A2", A2), ("A1", A1), ("A0", A0)):
+        page = landscape(size)
+        available_width = page[0]-(2*SHEET_MARGIN_MM+TITLE_BLOCK_WIDTH_MM+10.)*mm
+        available_height = page[1]-(2*SHEET_MARGIN_MM+TITLE_BLOCK_HEIGHT_MM+35.)*mm
+        if width <= available_width and height <= available_height:
+            return name, page
+    raise ValueError("Site plan and context do not fit standard sheets at declared scale; no geometry reduced")
+
+
 class SitePlanGenerator(BaseGenerator):
-    """Generate an A3 landscape PDF showing site plan with boundary and setbacks."""
+    """Generate a fixed-scale site plan on a fitting standard landscape sheet."""
 
     def document_code(self) -> str:
         return "X3"
@@ -49,7 +99,17 @@ class SitePlanGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         buf = io.BytesIO()
-        page_size = landscape(A3)
+        geo = input_data.geometry_data or load_geometry(input_data.spec_json)
+        if geo.site_footprint is None:
+            # Legacy callers may supply an ordered ring, but never an inferred enclosure.
+            try:
+                region = simple_region(geo.building_footprint_vertices)
+                footprint = SiteFootprintModel(regions=(region,), gaps=("FP_LEGACY_OWNERSHIP_SOURCE_GAP",))
+            except FootprintSourceError as exc:
+                footprint = SiteFootprintModel(gaps=(str(exc),))
+        else:
+            footprint = geo.site_footprint
+        sheet_name, page_size = _site_sheet(geo)
         c = pdf_canvas.Canvas(buf, pagesize=page_size)
 
         audit_tag = build_audit_tag(
@@ -64,11 +124,12 @@ class SitePlanGenerator(BaseGenerator):
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
-        geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
         source_status = self._compute_source_status({
             "site_boundary": len(geo.site_boundary) >= 3,
         }, geo=geo)
+        if footprint.gaps:
+            source_status = "needs_data"
 
         self._draw_site_sheet(
             c=c,
@@ -78,11 +139,12 @@ class SitePlanGenerator(BaseGenerator):
             is_prelim=is_prelim,
             source_status=source_status,
             geo=geo,
+            footprint=footprint,
         )
 
         c.save()
         buf.seek(0)
-        content = buf.getvalue()
+        content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -94,8 +156,10 @@ class SitePlanGenerator(BaseGenerator):
                 "footing_count": len(geo.footings),
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
-                "sheet_size": "A3",
+                "sheet_size": sheet_name,
+                "drawing_scale": DEFAULT_DRAWING_SCALE,
                 "source_status": source_status,
+                "site_footprint_source": asdict(footprint),
             },
         )
 
@@ -125,6 +189,7 @@ class SitePlanGenerator(BaseGenerator):
         is_prelim: bool,
         source_status: str,
         geo: GeometryData,
+        footprint: SiteFootprintModel,
     ) -> None:
         page_w, page_h = page_size
         self._draw_sheet_background(c, page_size)
@@ -141,21 +206,8 @@ class SitePlanGenerator(BaseGenerator):
 
         scale = DEFAULT_DRAWING_SCALE
 
-        # Determine bounding box from site boundary
-        all_x: list[float] = [0.0]
-        all_y: list[float] = [0.0]
         has_site_data = len(geo.site_boundary) >= 3
-        for sv in geo.site_boundary:
-            all_x.append(sv.x_m)
-            all_y.append(sv.y_m)
-        # Add building footprint
-        for bf in geo.building_footprint_vertices:
-            all_x.append(bf[0])
-            all_y.append(bf[1])
-        min_x = min(all_x) - 2.0
-        max_x = max(all_x) + 2.0
-        min_y = min(all_y) - 2.0
-        max_y = max(all_y) + 2.0
+        min_x, min_y, max_x, max_y = _site_bounds(geo)
         total_w_m = max(max_x - min_x, 1.0)
         total_h_m = max(max_y - min_y, 1.0)
 
@@ -178,11 +230,11 @@ class SitePlanGenerator(BaseGenerator):
             prev_px, prev_py = _to_pdf(first_v.x_m, first_v.y_m)
             for sv in geo.site_boundary[1:]:
                 px, py = _to_pdf(sv.x_m, sv.y_m)
-                c.line(prev_px, prev_py, px, py)
+                _draw_source_path(c, [[(prev_px, prev_py), (px, py)]])
                 prev_px, prev_py = px, py
             # Close boundary
             px, py = _to_pdf(first_v.x_m, first_v.y_m)
-            c.line(prev_px, prev_py, px, py)
+            _draw_source_path(c, [[(prev_px, prev_py), (px, py)]])
 
             # Site boundary label — always label the boundary line
             mid_sv = geo.site_boundary[len(geo.site_boundary) // 2]
@@ -194,23 +246,19 @@ class SitePlanGenerator(BaseGenerator):
             # ── Road frontage (thick line) ────────────────────────────────
             c.setStrokeColorRGB(0.0, 0.3, 0.6)
             c.setLineWidth(2.0)
-            for rv in geo.site_boundary:
-                if rv.is_road_frontage:
-                    # Find the matching road frontage segment
-                    for rf in geo.road_frontages:
-                        if (rf.start_vertex_index < len(geo.site_boundary)
-                                and rf.end_vertex_index < len(geo.site_boundary)):
-                            start_v = geo.site_boundary[rf.start_vertex_index]
-                            end_v = geo.site_boundary[rf.end_vertex_index]
-                            spx, spy = _to_pdf(start_v.x_m, start_v.y_m)
-                            epx, epy = _to_pdf(end_v.x_m, end_v.y_m)
-                            c.line(spx, spy, epx, epy)
-                            # Road label
-                            cmx = (spx + epx) / 2.0
-                            cmy = (spy + epy) / 2.0 - 8.0 * mm
-                            c.setFont(_font(bold=True), 8)
-                            c.setFillColorRGB(0.0, 0.3, 0.6)
-                            c.drawCentredString(cmx, cmy, rf.road_name)
+            for rf in geo.road_frontages:
+                if (0 <= rf.start_vertex_index < len(geo.site_boundary)
+                        and 0 <= rf.end_vertex_index < len(geo.site_boundary)):
+                    start_v = geo.site_boundary[rf.start_vertex_index]
+                    end_v = geo.site_boundary[rf.end_vertex_index]
+                    spx, spy = _to_pdf(start_v.x_m, start_v.y_m)
+                    epx, epy = _to_pdf(end_v.x_m, end_v.y_m)
+                    _draw_source_path(c, [[(spx, spy), (epx, epy)]])
+                    cmx = (spx + epx) / 2.0
+                    cmy = (spy + epy) / 2.0 - 8.0 * mm
+                    c.setFont(_font(bold=True), 8)
+                    c.setFillColorRGB(0.0, 0.3, 0.6)
+                    c.drawCentredString(cmx, cmy, rf.road_name)
 
         # ── Setback lines (dashed) ────────────────────────────────────────
         if geo.site_boundary:
@@ -232,57 +280,53 @@ class SitePlanGenerator(BaseGenerator):
             fs_y = site_min_y + sr.front_m
             fx1, fy1 = _to_pdf(site_min_x, fs_y)
             fx2, fy2 = _to_pdf(site_max_x, fs_y)
-            c.line(fx1, fy1, fx2, fy2)
+            _draw_source_path(c, [[(fx1, fy1), (fx2, fy2)]])
             c.setFont(_font(), 6)
             c.setFillColorRGB(0.8, 0.4, 0.0)
-            c.drawString(fx1 + 2.0 * mm, fy1 + 1.0 * mm, f"Front Setback {sr.front_m:.0f}m")
+            c.drawString(fx1 + 2.0 * mm, fy1 + 1.0 * mm, f"Front Setback {_distance_label(sr.front_m)}m")
 
             # Rear setback
             rs_y = site_max_y - sr.rear_m
             rx1, ry1 = _to_pdf(site_min_x, rs_y)
             rx2, ry2 = _to_pdf(site_max_x, rs_y)
-            c.line(rx1, ry1, rx2, ry2)
-            c.drawString(rx1 + 2.0 * mm, ry1 + 1.0 * mm, f"Rear Setback {sr.rear_m:.0f}m")
+            _draw_source_path(c, [[(rx1, ry1), (rx2, ry2)]])
+            c.drawString(rx1 + 2.0 * mm, ry1 + 1.0 * mm, f"Rear Setback {_distance_label(sr.rear_m)}m")
 
             # Left setback
             ls_x = site_min_x + sr.left_m
             lx1, ly1 = _to_pdf(ls_x, site_min_y)
             lx2, ly2 = _to_pdf(ls_x, site_max_y)
-            c.line(lx1, ly1, lx2, ly2)
-            c.drawString(lx1 + 1.0 * mm, ly1 + 2.0 * mm, f"Left Setback {sr.left_m:.0f}m")
+            _draw_source_path(c, [[(lx1, ly1), (lx2, ly2)]])
+            c.drawString(lx1 + 1.0 * mm, ly1 + 2.0 * mm, f"Left Setback {_distance_label(sr.left_m)}m")
 
             # Right setback
             rs_x = site_max_x - sr.right_m
             rx1, ry1 = _to_pdf(rs_x, site_min_y)
             rx2, ry2 = _to_pdf(rs_x, site_max_y)
-            c.line(rx1, ry1, rx2, ry2)
-            c.drawString(rx1 + 1.0 * mm, ry1 + 2.0 * mm, f"Right Setback {sr.right_m:.0f}m")
+            _draw_source_path(c, [[(rx1, ry1), (rx2, ry2)]])
+            c.drawString(rx1 + 1.0 * mm, ry1 + 2.0 * mm, f"Right Setback {_distance_label(sr.right_m)}m")
 
             c.restoreState()
 
-        # ── Building footprint (hatched) ──────────────────────────────────
-        if geo.building_footprint_vertices:
-            verts = geo.building_footprint_vertices
-            poly: list[tuple[float, float]] = []
-            for v in verts:
-                poly.append(_to_pdf(v[0], v[1]))
-            if len(poly) >= 3:
-                c.setFillColorRGB(0.85, 0.85, 0.88)
-                c.setStrokeColorRGB(0.05, 0.05, 0.05)
-                c.setLineWidth(0.6)
-                p = c.beginPath()
-                p.moveTo(poly[0][0], poly[0][1])
-                for pt in poly[1:]:
-                    p.lineTo(pt[0], pt[1])
-                p.close()
-                c.drawPath(p, fill=1, stroke=1)
-
-            # Building label
-            b_cx = sum(pt[0] for pt in poly) / len(poly)
-            b_cy = sum(pt[1] for pt in poly) / len(poly)
+        # Compound paths preserve actual voids and disconnected source coverage.
+        for region in footprint.regions:
+            c.setFillColorRGB(0.85, 0.85, 0.88)
+            c.setStrokeColorRGB(0.05, 0.05, 0.05)
+            c.setLineWidth(0.6)
+            _draw_source_path(c, [[_to_pdf(*point) for point in ring]
+                for ring in (region.exterior_m, *region.holes_m)], close=True, fill=1)
+            b_cx, b_cy = _to_pdf(*region.label_point_m)
             c.setFont(_font(bold=True), 9)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawCentredString(b_cx, b_cy, "BUILDING FOOTPRINT")
+            c.drawCentredString(b_cx, b_cy, "GROUND ROOM COVERAGE")
+
+        if footprint.gaps:
+            c.setFillColorRGB(0.2, 0.2, 0.2)
+            notes = ["BUILDING FOOTPRINT - PARTIAL SOURCE", "Ground floor room coverage only",
+                "Exterior wall enclosure needs source", "Non-room floor surfaces need source"]
+            for index, text in enumerate(notes):
+                c.setFont(_font(bold=index == 0), 8)
+                c.drawString(draw_right + 8*mm, draw_top - index*5*mm, text)
 
         # ── Utility meters ────────────────────────────────────────────────
         for meter in geo.utility_meters:
@@ -309,12 +353,13 @@ class SitePlanGenerator(BaseGenerator):
             c.drawCentredString(dmx, dmy, f"Lot Width: {lot_width:.1f}m")
 
             if len(geo.site_boundary) >= 4:
-                v3 = geo.site_boundary[3]
+                v3 = geo.site_boundary[1]
                 v4 = geo.site_boundary[2]
                 lot_depth = math.hypot(v3.x_m - v4.x_m, v3.y_m - v4.y_m)
                 px3, py3 = _to_pdf(v3.x_m, v3.y_m)
-                ddx = (px3 + px3) / 2.0 + 8.0 * mm
-                ddy = (py3 + py3) / 2.0
+                px4, py4 = _to_pdf(v4.x_m, v4.y_m)
+                ddx = (px3 + px4) / 2.0 + 8.0 * mm
+                ddy = (py3 + py4) / 2.0
                 c.drawString(ddx, ddy, f"Lot Depth: {lot_depth:.1f}m")
 
         # ── Fallback site labels (when boundary data is absent) ──────────
@@ -336,7 +381,10 @@ class SitePlanGenerator(BaseGenerator):
                                 "Setback: front/rear/side setbacks shown when site boundary data loaded")
 
         # ── North arrow ───────────────────────────────────────────────────
-        self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm)
+        from app.services.generators.drawing_orientation import resolve_drawing_orientation
+        frame = resolve_drawing_orientation(extract_orientation(input_data.spec_json),
+            input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
+        self._draw_north_arrow(c, draw_right - 30.0 * mm, draw_top - 25.0 * mm, rotation=frame.north_arrow_deg)
 
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(
@@ -363,11 +411,12 @@ class SitePlanGenerator(BaseGenerator):
             c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
-    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float) -> None:
+    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, *, rotation: float = 90.) -> None:
         """Draw a north arrow indicator."""
         size = 15.0 * mm
-        tip_x = x
-        tip_y = y + size
+        angle = math.radians(rotation)
+        tip_x = x + math.cos(angle) * size
+        tip_y = y + math.sin(angle) * size
 
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setFillColorRGB(0.05, 0.05, 0.05)
@@ -376,11 +425,12 @@ class SitePlanGenerator(BaseGenerator):
         c.line(x, y, tip_x, tip_y)
         head_angle = math.radians(150)
         for sign in (1, -1):
-            hx = tip_x + math.cos(math.radians(90) + sign * head_angle) * size * 0.35
-            hy = tip_y + math.sin(math.radians(90) + sign * head_angle) * size * 0.35
+            hx = tip_x + math.cos(angle + sign * head_angle) * size * 0.35
+            hy = tip_y + math.sin(angle + sign * head_angle) * size * 0.35
             c.line(tip_x, tip_y, hx, hy)
         c.setFont(_font(bold=True), 7)
-        c.drawCentredString(x, y + 12.0 * mm, "North")
+        c.drawCentredString(x + math.cos(angle) * (size + 5.0 * mm),
+                            y + math.sin(angle) * (size + 5.0 * mm) - 1.5 * mm, "North")
 
     def _draw_source_status_watermark(
         self,
@@ -402,7 +452,7 @@ class SitePlanGenerator(BaseGenerator):
             text = "PRELIMINARY"
         c.translate(page_w / 2.0, page_h / 2.0)
         c.rotate(35)
-        c.drawCentredString(0.0, 0.0, text)
+        c.drawCentredString(0.0, 18.0 * mm, text)
         c.restoreState()
 
     def _draw_title_block(
@@ -422,23 +472,24 @@ class SitePlanGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
-        for offset_mm in (18.0, 32.0, 46.0, 60.0):
-            y = tb_y + offset_mm * mm
-            c.line(tb_x, y, tb_x + tb_w, y)
-
         fields = [
-            ("SITE PLAN", _font(bold=True), 11),
+            ("SITE PLAN", _font(bold=True), 10),
             (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
             (floor_name, _font(), 7),
             (f"SHEET X-01 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
-            (f"STATUS: {source_status.upper()}", _font(), 5),
+            (f"STATUS: {source_status.upper()}", _font(), 6),
             (audit_tag, _font(), 5),
         ]
+        c.setStrokeColorRGB(0.05, 0.05, 0.05)
+        c.setLineWidth(0.6)
+        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        row_h = tb_h / len(fields)
+        for row_idx in range(1, len(fields)):
+            y = tb_y + row_idx * row_h
+            c.line(tb_x, y, tb_x + tb_w, y)
+
         for idx, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
             c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (10.0 + idx * 10.5) * mm, str(text))
+            c.drawString(tb_x + 4.0 * mm, tb_y + tb_h - (idx + 0.68) * row_h, str(text))

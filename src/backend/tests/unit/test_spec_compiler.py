@@ -181,6 +181,43 @@ class TestParseDefaultValue:
 class TestSpecCompilerEmptyMapping:
     """Empty mapping → all defaults should fill in, no user overrides."""
 
+    @pytest.mark.parametrize("engineering", [{}, {"floor_to_floor_m": None}])
+    def test_missing_storey_height_is_resolved_before_materialization(self, engineering):
+        compiled = SpecCompiler([]).compile({"engineering": engineering}, {})
+        assert compiled["engineering"]["floor_to_floor_m"] == {
+            "value": 3.0, "source": "system_default", "confidence": 0.6,
+            "profile_id": "SCAFFOLD-RESIDENTIAL-PRELIMINARY-STOREY/1",
+            "source_status": "derived_preliminary", "unit": "m",
+        }
+        assert engineering == {} or engineering == {"floor_to_floor_m": None}
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_unrelated_revision_keeps_selected_storey_height(self, wrapped):
+        prior = {"engineering": {"floor_to_floor_m": {
+            "value": 3.2, "source": "engineer", "source_ref": {"spec_id": "previous"},
+        } if wrapped else 3.2}}
+        compiled = SpecCompiler([]).compile(
+            {"engineering": {"floor_to_floor_m": None}}, {}, previous_spec=prior,
+        )
+        result = compiled["engineering"]["floor_to_floor_m"]
+        assert result["value"] == 3.2
+        if wrapped:
+            assert result == prior["engineering"]["floor_to_floor_m"]
+            result["source_ref"]["spec_id"] = "detached"
+            assert prior["engineering"]["floor_to_floor_m"]["source_ref"]["spec_id"] == "previous"
+        else:
+            assert result["source_status"] == "derived_preliminary"
+
+    @pytest.mark.parametrize("height", [3.4, 0, -1, True, "unknown"])
+    def test_explicit_storey_height_is_not_replaced_by_a_profile(self, height):
+        compiled = SpecCompiler([]).compile(
+            {"engineering": {"floor_to_floor_m": height}}, {},
+            previous_spec={"engineering": {"floor_to_floor_m": {"value": 3.2}}},
+        )
+        assert compiled["engineering"]["floor_to_floor_m"] == {
+            "value": height, "source": "user", "confidence": 0.9,
+        }
+
     def test_empty_mapping_uses_all_defaults(self, compiler: SpecCompiler) -> None:
         mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}
         confidence: dict[str, float] = {"overall": 0.9}
@@ -222,15 +259,17 @@ class TestSpecCompilerEmptyMapping:
         site = spec.get("site", {})
         assert site["land_area_sqw"]["value"] == 50
 
+    @pytest.mark.parametrize("variant", ["wet_core_left", "wet_core_right", "area_rows"])
     def test_layout_variant_survives_compilation(
         self,
         compiler: SpecCompiler,
+        variant: str,
     ) -> None:
         spec = compiler.compile(
             {
                 "program": {
                     "floor_count": 1,
-                    "layout_variant": "wet_core_right",
+                    "layout_variant": variant,
                 },
                 "site": {},
                 "catalog": {},
@@ -239,10 +278,80 @@ class TestSpecCompilerEmptyMapping:
         )
 
         assert spec["program"]["layout_variant"] == {
-            "value": "wet_core_right",
+            "value": variant,
             "source": "user",
             "confidence": 0.9,
         }
+
+    @pytest.mark.parametrize("program", [{}, {"layout_variant": None}])
+    def test_new_spec_freezes_preliminary_layout_default(
+        self, compiler: SpecCompiler, program: dict[str, Any],
+    ) -> None:
+        spec = compiler.compile({"program": program}, {"overall": 0.99})
+
+        assert spec["program"]["layout_variant"] == {
+            "value": "wet_core_left",
+            "source": "system_default",
+            "confidence": 0.6,
+            "profile_id": "residential-layout-v1",
+            "source_status": "derived_preliminary",
+        }
+        assert program == {} or program == {"layout_variant": None}
+
+    def test_revision_inherits_prior_layout_without_mutating_prior_spec(
+        self, compiler: SpecCompiler,
+    ) -> None:
+        prior = {
+            "program": {
+                "layout_variant": {
+                    "value": "wet_core_right", "source": "user", "confidence": 1.0,
+                    "source_ref": {"spec_id": "previous-spec"},
+                },
+            },
+        }
+        spec = compiler.compile({"program": {"bedroom_count": 4}}, {}, previous_spec=prior)
+
+        assert spec["program"]["layout_variant"] == prior["program"]["layout_variant"]
+        spec["program"]["layout_variant"]["source_ref"]["spec_id"] = "changed-copy"
+        assert prior["program"]["layout_variant"]["source_ref"]["spec_id"] == "previous-spec"
+
+    def test_explicit_layout_correction_wins_over_inherited_layout(
+        self, compiler: SpecCompiler,
+    ) -> None:
+        prior = {"program": {"layout_variant": {"value": "wet_core_right", "source": "user"}}}
+        spec = compiler.compile(
+            {"program": {"layout_variant": "area_rows"}}, {"overall": 1.0},
+            previous_spec=prior,
+        )
+
+        assert spec["program"]["layout_variant"] == {
+            "value": "area_rows", "source": "user", "confidence": 1.0,
+        }
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_unrelated_brief_revision_retains_owned_joinery_without_aliasing_prior(self, compiler, wrapped):
+        selection = {"window": {"catalog_code": "OWNED-WINDOW-V1", "catalog_sha256": "a" * 64}}
+        prior = {"catalog": {"opening_assemblies": {"value": selection, "source": "user",
+            "confidence": 1.0} if wrapped else selection}}
+        compiled = compiler.compile({"program": {"bedroom_count": 4}}, {}, previous_spec=prior)
+        assert compiled["catalog"]["opening_assemblies"] == prior["catalog"]["opening_assemblies"]
+        output = compiled["catalog"]["opening_assemblies"]
+        output = output["value"] if wrapped else output
+        output["window"]["catalog_sha256"] = "b" * 64
+        assert selection["window"]["catalog_sha256"] == "a" * 64
+
+    @pytest.mark.parametrize("replacement", [None, {}, {"door": {
+        "catalog_code": "OWNED-DOOR-V2", "catalog_sha256": "b" * 64}}])
+    def test_explicit_joinery_replacement_or_clear_does_not_inherit_previous_selection(self, compiler, replacement):
+        prior = {"catalog": {"opening_assemblies": {"value": {"window": {
+            "catalog_code": "OWNED-WINDOW-V1", "catalog_sha256": "a" * 64}}, "source": "user"}}}
+        compiled = compiler.compile({"catalog": {"opening_assemblies": replacement}}, {}, previous_spec=prior)
+        assert compiled["catalog"]["opening_assemblies"]["value"] == replacement
+        assert compiled["catalog"]["opening_assemblies"]["source"] == ("missing" if replacement is None else "user")
+
+    def test_legacy_null_catalog_does_not_gain_joinery_during_revision(self, compiler):
+        compiled = compiler.compile({"program": {"bedroom_count": 4}}, {}, previous_spec={"catalog": None})
+        assert "opening_assemblies" not in compiled["catalog"]
 
     def test_empty_mapping_has_no_missing_in_default_sections(self, compiler: SpecCompiler) -> None:
         mapping: dict[str, Any] = {"program": {}, "site": {}, "catalog": {}}

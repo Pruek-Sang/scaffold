@@ -145,6 +145,7 @@ export type BriefTurnResponse = {
   unresolved: string[];
   confidence: Record<string, number>;
   follow_up_questions: string[];
+  follow_up_choices?: Record<string, string[]>;
   citations: RagCitation[];
   spec_generated: boolean;
   spec_id: string | null;
@@ -683,7 +684,9 @@ export interface CanvasDataDTO {
       | "mixed_atomic_room_units"
       | "incomplete"
       | "empty";
-    circulation_status: "complete" | "incomplete" | "empty";
+    circulation_status: "complete" | "incomplete" | "empty" | "needs_data";
+    public_access_status?: "complete" | "incomplete" | "empty" | "needs_data";
+    public_access_blocked_room_ids?: string[];
     circulation_room_count: number;
     circulation_connected_room_count: number;
     circulation_component_count: number;
