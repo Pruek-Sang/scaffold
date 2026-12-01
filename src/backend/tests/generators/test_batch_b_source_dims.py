@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
@@ -544,10 +545,29 @@ def _make_level2_batch_b_input() -> GeneratorInput:
 
 
 @pytest.fixture(scope="module")
-def level2_batch_b_delivery() -> tuple[GeneratorInput, bytes]:
+def level2_batch_b_delivery(tmp_path_factory: pytest.TempPathFactory) -> tuple[GeneratorInput, bytes]:
     """Export once so the paired and unpaired gates inspect the same CAD bytes."""
-    source = _make_level2_batch_b_input()
-    return source, _generate_zip(source)
+    from app.services.calculators import roof_level2_assembly_evidence as assembly
+
+    check_binding = assembly._receipt_response_mismatch
+
+    def record_mismatch(raw: dict[str, Any], physical: dict[str, Any], receipt: dict[str, Any]) -> str | None:
+        reason = check_binding(raw, physical, receipt)
+        if reason is not None:
+            captured = {
+                "reason": reason,
+                "physical_source_sha256": assembly.physical_source_digest(raw),
+                "physical": physical,
+                "binding": receipt.get("physical_load_binding"),
+            }
+            path = tmp_path_factory.mktemp("batch-b-receipt-binding") / "observed-physical-response.json.gz"
+            path.write_bytes(gzip.compress(json.dumps(captured, sort_keys=True).encode("utf-8"), mtime=0))
+        return reason
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(assembly, "_receipt_response_mismatch", record_mismatch)
+        source = _make_level2_batch_b_input()
+        return source, _generate_zip(source)
 
 
 def _load_manifest(zip_bytes: bytes) -> dict:

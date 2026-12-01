@@ -921,6 +921,41 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   seven semantic groups keep 30 minutes. Actionlint passed and group 1
   still collects 230 tests out of the same 1,859-test semantic suite.
 
+### 2026-12-02 — Cross-platform Batch B comparison and hosted readback
+
+- Required CI 46695524037 tested b982167 on the PR merge, completed with
+  failure and retained the exact Actions artifacts alongside the final
+  receipt and the 24-shard JUnit index under the candidate directory.
+  Integration passed all 167 cases. Unit JUnit shows all 3,448 assertions
+  passed, including the retained architecture and electrical raw checks.
+  Unit group 1 finished all 424 tests in 1,711.128 s, then its job hit
+  its 30-minute allowance before evidence verification could finish.
+  The unit job remains cancelled and Required CI remains failed.
+- Semantic JUnit shows 1,857 passed and two failed. Both were the original
+  Batch B checks on GitHub Linux Python 3.12.16. Each rejected the exact
+  worker-load receipt binding during CAD source validation before any PDF
+  decision. Semantic group 1 ran to completion. Fresh Windows replays
+  had passed both original assertions under the same previous binding.
+- The bundled receipt now uses a versioned comparison of the first three
+  decimal places for solved loads and motions in their recorded units.
+  The model source, matrix, archive action digest, ports and payload
+  structure retain strict binding. The already authenticated historical
+  archive supplies the expected section digests. The saved Windows
+  replay matches all seven expected sections. The original worker input
+  digest and the other preset fields were retained. Provenance is in
+  original-batch-b-three-decimal-worker-binding-provenance.json under
+  the local archive replay. The new preset SHA-256 is
+  5d76dcbf629b1db9cea486e831ed9db3315be5427517af59ca1dfe6f51ea7a9d.
+- Eight local controls passed. They include changes below the third
+  decimal that preserve the original three digits, changes at the third
+  decimal, source changes, matrix changes and wrong port identities.
+  Ruff, Mypy across 315 source files, and Actionlint passed. Both first
+  semantic and first unit groups have 45 minutes. Other shard allowances
+  stay at 30 minutes. A fresh hosted run still has to verify portable
+  acceptance. If its original Batch B fixture detects a mismatch, it
+  uploads the exact generated response with the failed field group.
+  CD and deployed file acceptance remain pending.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older

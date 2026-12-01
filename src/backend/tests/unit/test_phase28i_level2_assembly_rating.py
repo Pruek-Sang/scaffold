@@ -159,9 +159,11 @@ def test_level3_engineer_review_checklist_preserves_mandatory_site_obligations()
 
 def test_receipt_load_binding_checks_worker_inputs_separately_from_report_diagnostics() -> None:
     from app.services.calculators.roof_level2_assembly_evidence import (
+        RECEIPT_LOAD_BINDING_DECIMAL_SCHEMA,
         RECEIPT_LOAD_BINDING_SCHEMA,
         _matches_receipt_response,
         receipt_load_inputs_digest,
+        receipt_load_section_digests,
         response_actions_digest,
     )
     from app.services.calculators.roof_multiport_reanalysis import digest, physical_source_digest
@@ -196,6 +198,11 @@ def test_receipt_load_binding_checks_worker_inputs_separately_from_report_diagno
         "matrix_sha256": previous["source_sha256"],
         "load_inputs_sha256": receipt_load_inputs_digest(previous),
     }}
+    decimal_receipt = {**legacy, "physical_load_binding": {
+        **receipt["physical_load_binding"],
+        "schema": RECEIPT_LOAD_BINDING_DECIMAL_SCHEMA,
+        "load_section_sha256": receipt_load_section_digests(previous),
+    }}
     replay = deepcopy(previous)
     joint = replay["joint_actions"]["N"]["G"]
     plate = replay["contact_checks"]["B"]["cases"]["G"]["flexible_plate_check"]
@@ -204,22 +211,33 @@ def test_receipt_load_binding_checks_worker_inputs_separately_from_report_diagno
     assert _matches_receipt_response(raw, previous, legacy)
     assert not _matches_receipt_response(raw, replay, legacy)
     assert _matches_receipt_response(raw, replay, receipt)
+    assert _matches_receipt_response(raw, replay, decimal_receipt)
     assert not _matches_receipt_response(raw, previous, {**receipt, "physical_actions_sha256": "0" * 64})
     assert not _matches_receipt_response(raw, replay, {**receipt, "physical_load_binding": None})
 
     changed_source = deepcopy(raw)
     changed_source["load_combinations"]["G"]["SELF_WEIGHT"] += 0.001
     assert not _matches_receipt_response(changed_source, replay, receipt)
+    assert not _matches_receipt_response(changed_source, replay, decimal_receipt)
     changed_matrix = {**raw, "multiport_joint_stiffness": {"version": 2}}
     assert not _matches_receipt_response(changed_matrix, replay, receipt)
+    assert not _matches_receipt_response(changed_matrix, replay, decimal_receipt)
     for values in (joint["elastic_body_port_actions_n_nmm_per_100"], joint["port_motion_mm_100rad"],
                    replay["qualification_support_states"]["B"]["G"]["top_actions_kn_knm"]):
         previous_value = values[0]
-        values[0] = previous_value + 0.001
+        values[0] = previous_value + 0.0009
         assert not _matches_receipt_response(raw, replay, receipt)
+        assert _matches_receipt_response(raw, replay, decimal_receipt)
+        values[0] = previous_value + 0.0011
+        assert not _matches_receipt_response(raw, replay, receipt)
+        assert not _matches_receipt_response(raw, replay, decimal_receipt)
         values[0] = previous_value
-    plate["plate_elastic_vm_corner_bound_mpa"] += 0.001
+    plate["plate_elastic_vm_corner_bound_mpa"] = 1.0011
     assert not _matches_receipt_response(raw, replay, receipt)
+    assert not _matches_receipt_response(raw, replay, decimal_receipt)
+    plate["plate_elastic_vm_corner_bound_mpa"] = 1.0
+    replay["ports_by_node"]["N"] = ["WRONG"]
+    assert not _matches_receipt_response(raw, replay, decimal_receipt)
 
 
 def test_level2_verified_50of50_vetoes_tampered_stress_hash_and_tool_clearance() -> None:

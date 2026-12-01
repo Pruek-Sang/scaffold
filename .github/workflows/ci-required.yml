@@ -282,7 +282,8 @@ jobs:
       needs.detect.outputs.backend == 'true' ||
       needs.detect.outputs.database == 'true'
     runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 30
+    # Group 1 replays retained CAD exports with coverage and completed-readback controls.
+    timeout-minutes: ${{ matrix.group == 1 && 45 || 30 }}
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -928,6 +929,7 @@ jobs:
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.json
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.xml
             scratch/python-suite-evidence/semantic-${{ matrix.group }}.progress.jsonl
+            scratch/python-suite-evidence/semantic-${{ matrix.group }}-temp/batch-b-receipt-binding*/observed-physical-response.json.gz
           retention-days: 7
           compression-level: 9
           if-no-files-found: error

@@ -4,8 +4,9 @@ Combines independent calculated evidence across all 50 physical assembly items
 (42 whole joints, 4 bearing links, 4 bearing contacts) without issuing
 construction certification or altering the curated issued-archive trust boundary.
 
-Every check enforces real utilization <= 1.00 and exact source/response hash
-binding. Level 3 site/fabrication/geotechnical obligations remain explicitly
+Every check enforces real utilization <= 1.00 and exact source binding.
+Versioned replay bindings define how to compare solved loads. Level 3
+site/fabrication/geotechnical obligations remain explicitly
 listed in ``engineer_review_required`` with ``capacity_approval = False`` and
 ``review_status = "PENDING"``.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any, NoReturn
 
 import numpy as np
@@ -39,6 +41,8 @@ KEY = "level2_assembly_evidence"
 SCHEMA = "scaffold.roof_level2_assembly_evidence/1"
 RESULT_SCHEMA = "scaffold.roof_level2_assembly_assessment/1"
 RECEIPT_LOAD_BINDING_SCHEMA = "scaffold.roof_receipt_load_binding/1"
+RECEIPT_LOAD_BINDING_DECIMAL_SCHEMA = "scaffold.roof_receipt_load_binding/2"
+RECEIPT_LOAD_DECIMAL_QUANTUM = Decimal("0.001")
 BASIS_REF = (
     "EN 1993-1-1:2005 / EN 1993-1-8:2005 / EN 1992-1-1:2004 / EN 1992-4:2018 / "
     "WST 1008-38; Level 2 preliminary calculated evidence (not construction approval)"
@@ -195,12 +199,11 @@ def response_actions_digest(physical: dict[str, Any]) -> str:
     return digest({k: v for k, v in physical.items() if k != "source_sha256"})
 
 
-def receipt_load_inputs_digest(physical: dict[str, Any]) -> str:
-    """Hash exact inputs to the frozen body worker and lower plate samples."""
+def receipt_load_inputs(physical: dict[str, Any]) -> dict[str, Any]:
+    """Select the loads and motions used by the archived body and plate checks."""
     body_keys = ("elastic_body_port_actions_n_nmm_per_100", "port_motion_mm_100rad")
     plate_keys = ("plate_elastic_vm_corner_bound_mpa", "coarse_plate_elastic_vm_corner_bound_mpa", "plate_weight_kn")
-    return digest({
-        "schema": RECEIPT_LOAD_BINDING_SCHEMA,
+    return {
         "response_schema": physical["schema"],
         "ports_by_node": physical["ports_by_node"],
         "member_end_actions": physical["member_end_actions"],
@@ -223,28 +226,76 @@ def receipt_load_inputs_digest(physical: dict[str, Any]) -> str:
             }
             for bearing, check in physical["contact_checks"].items()
         },
-    })
+    }
+
+
+def receipt_load_inputs_digest(physical: dict[str, Any]) -> str:
+    """Preserve the exact worker-input digest used by v1 receipts."""
+    return digest({"schema": RECEIPT_LOAD_BINDING_SCHEMA, **receipt_load_inputs(physical)})
+
+
+def _first_three_replay_decimals(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _first_three_replay_decimals(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_first_three_replay_decimals(item) for item in value]
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            fail("finite replay load input required")
+        truncated = Decimal(str(value)).quantize(RECEIPT_LOAD_DECIMAL_QUANTUM, rounding=ROUND_DOWN)
+        return 0.0 if truncated.is_zero() else float(truncated)
+    return value
+
+
+def receipt_load_section_digests(physical: dict[str, Any]) -> dict[str, str]:
+    """Bind solved loads to the first three decimal places in their recorded units."""
+    inputs = receipt_load_inputs(physical)
+    return {
+        key: digest(value if key == "ports_by_node" else _first_three_replay_decimals(value))
+        for key, value in inputs.items()
+    }
+
+
+def _receipt_response_mismatch(raw: dict[str, Any], physical: dict[str, Any], receipt: dict[str, Any]) -> str | None:
+    if "physical_load_binding" not in receipt:
+        if (receipt.get("physical_response_sha256") == digest(physical)
+                or receipt.get("physical_actions_sha256") == response_actions_digest(physical)):
+            return None
+        return "legacy response digest"
+
+    binding = receipt["physical_load_binding"]
+    if not isinstance(binding, dict) or binding.get("schema") not in (
+        RECEIPT_LOAD_BINDING_SCHEMA, RECEIPT_LOAD_BINDING_DECIMAL_SCHEMA,
+    ):
+        return "binding schema"
+    matrix = raw.get("multiport_joint_stiffness")
+    if (not isinstance(matrix, dict) or binding.get("matrix_sha256") != digest(matrix)
+            or binding.get("matrix_sha256") != physical.get("source_sha256")):
+        return "matrix digest"
+    if binding.get("physical_source_sha256") != physical_source_digest(raw):
+        return "physical source digest"
+    if not binding.get("archived_actions_sha256") or binding["archived_actions_sha256"] != receipt.get(
+        "physical_actions_sha256"
+    ):
+        return "archive action digest"
+
+    try:
+        if binding["schema"] == RECEIPT_LOAD_BINDING_SCHEMA:
+            if binding.get("load_inputs_sha256") != receipt_load_inputs_digest(physical):
+                return "exact worker load digest"
+            return None
+        expected = binding.get("load_section_sha256")
+        current = receipt_load_section_digests(physical)
+        if not isinstance(expected, dict) or expected.keys() != current.keys():
+            return "worker load section inventory"
+        changed = [name for name, value in current.items() if expected[name] != value]
+        return "three-decimal worker load sections: " + ", ".join(changed) if changed else None
+    except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError):
+        return "invalid worker load inputs"
 
 
 def _matches_receipt_response(raw: dict[str, Any], physical: dict[str, Any], receipt: dict[str, Any]) -> bool:
-    if "physical_load_binding" not in receipt:
-        return (receipt.get("physical_response_sha256") == digest(physical)
-                or receipt.get("physical_actions_sha256") == response_actions_digest(physical))
-
-    binding = receipt["physical_load_binding"]
-    matrix = raw.get("multiport_joint_stiffness")
-    if (not isinstance(binding, dict) or not isinstance(matrix, dict)
-            or binding.get("schema") != RECEIPT_LOAD_BINDING_SCHEMA
-            or binding.get("physical_source_sha256") != physical_source_digest(raw)
-            or binding.get("archived_actions_sha256") != receipt.get("physical_actions_sha256")
-            or not binding.get("archived_actions_sha256")
-            or binding.get("matrix_sha256") != digest(matrix)
-            or binding.get("matrix_sha256") != physical.get("source_sha256")):
-        return False
-    try:
-        return bool(binding.get("load_inputs_sha256") == receipt_load_inputs_digest(physical))
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
+    return _receipt_response_mismatch(raw, physical, receipt) is None
 
 
 def _check_body_stress_and_slenderness(
@@ -284,8 +335,9 @@ def _check_body_stress_and_slenderness(
         or receipt.get("physical_source_sha256") != physical_source_digest(raw)
     ):
         fail("body stress receipt does not match current physical source")
-    if not _matches_receipt_response(raw, physical, receipt):
-        fail("body stress receipt does not match current solved physical response")
+    mismatch = _receipt_response_mismatch(raw, physical, receipt)
+    if mismatch is not None:
+        fail(f"body stress receipt does not match current solved physical response ({mismatch})")
 
     raw_base = strip_level2_evidence(raw)
     receipt_for_screen = {
