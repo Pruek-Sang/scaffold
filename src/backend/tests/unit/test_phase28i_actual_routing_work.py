@@ -495,7 +495,7 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
                 actual_content = _content_with_unordered_class_metadata(current.read(name))
                 if name == "A-ARCH.dxf":
                     assert_architecture_raw_migration(expected_content, actual_content,
-                        previous.read(name), current.read(name), source.dxf_composition)
+                        previous.read(name), current.read(name), source)
                 elif name == "E-ELECTRICAL.dxf":
                     assert_electrical_raw_migration(expected_content, actual_content,
                         previous.read(name), current.read(name), source)
@@ -1035,7 +1035,7 @@ def test_actual_architecture_raw_migration_checks_complete_record_inventory(capt
     source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
     before = asdict(source)
     evidence = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new),
-        old, new, source.dxf_composition)
+        old, new, source)
     assert evidence == {"raw_records_compared": 2541, "added_source_notes": 36,
         "bijective_handle_count": 2504, "translated_records": 820,
         "coordinates_compared": 3968, "source_roof_views": 6, "unreferenced_dimension_blocks": 64}
@@ -1061,7 +1061,7 @@ def test_actual_architecture_raw_migration_checks_complete_record_inventory(capt
 def test_architecture_migration_rejects_real_raw_corruption(captured_source, actual_raw_replay, mutation, error):
     source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
     before = asdict(source)
-    baseline = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source.dxf_composition)
+    baseline = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
     assert baseline["raw_records_compared"] == 2541 and baseline["coordinates_compared"] == 3968
     groups = [tuple((tag.code, tag.value) for tag in group)
               for group in group_tags(ascii_tags_loader(io.StringIO(new.decode("utf-8-sig"))))]
@@ -1126,7 +1126,7 @@ def test_architecture_migration_rejects_real_raw_corruption(captured_source, act
         groups[index] = tuple(row)
     damaged = _serialize_raw_groups(groups)
     with pytest.raises(AssertionError, match=error):
-        assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(damaged), old, damaged, source.dxf_composition)
+        assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(damaged), old, damaged, source)
     assert asdict(source) == before
 
 

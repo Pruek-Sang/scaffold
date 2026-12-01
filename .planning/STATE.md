@@ -802,6 +802,15 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   `arch-electrical-wcs-actual-readback.json` records a maximum endpoint delta
   less than 3e-12 mm. This separates those intended changes from unchecked
   callout, cache, and electrical record differences.
+- The two archive readers now verify native dimensions by sheet and source
+  ID, independent of the anonymous block name. They derive the WCS frame
+  from the Brief frontage and check both measured witnesses, every retained
+  source tag, numeric measurement and native label text. Direct readback of
+  the actual ZIP passed for all 26 architecture and 34 electrical dimensions.
+  The reader rejected a 1 mm witness mutation in each file. Receipts:
+  `arch-electrical-measured-dimension-reprojection.json` and
+  `dimension-source-reader-controls.json`. The complete raw inventory gates
+  remain open.
 - The Windows Original Batch B run finished with 2 failures and zero setup
   errors in 794.574 seconds. Both gates reached the same physical response
   binding failure on the same roof plane as the Linux run, before PDF.

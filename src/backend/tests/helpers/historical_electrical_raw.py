@@ -11,6 +11,7 @@ from ezdxf import bbox
 from app.services.generators.cad_font_profile import canonical_cad_font
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.electrical_symbol_registry import DXF_SYMBOL_UNIT_MM, SLD_PAPER_UNITS_MM, get_electrical_symbol
+from tests.helpers.historical_architecture_raw import assert_source_dimension_projection
 from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_sld_pdf import expected_sld_summary_notes
 
@@ -179,6 +180,8 @@ def assert_electrical_raw_migration(expected, actual, previous_bytes, current_by
     drawing = bbox.extents([entity for entity in entities if entity is not note], fast=True)
     measured = bbox.extents([note], fast=False)
     assert measured.has_data and measured.extmin.y >= drawing.extmax.y + 3 * scale - TOLERANCE, "HISTORICAL_E_SUMMARY_BODY_CLEARANCE"
+    assert_source_dimension_projection(previous, current, source, view_deltas={},
+                                       geometry_error="HISTORICAL_E_DIMENSION_GEOMETRY")
     assert len(expected) == len(actual) and all(before[0] == after[0] for before, after in zip(expected, actual, strict=True)), "HISTORICAL_E_RAW_RECORD_INVENTORY"
     labels = points = 0
     for before, after in zip(expected, actual, strict=True):

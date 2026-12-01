@@ -10,7 +10,10 @@ from ezdxf import bbox
 from ezdxf.lldxf.tagwriter import TagCollector
 from shapely.geometry import LineString, Polygon
 
+from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_font_profile import canonical_cad_font
+from app.services.generators.drawing_conventions import extract_orientation
+from tests.helpers.report_orientation_cad import expected_site_orientation
 from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_roof_views import _visible_note, verify_roof_view_geometry
 
@@ -101,6 +104,51 @@ def _view_deltas(previous, current):
     return {layout: tuple(after[layout].dxf.start - entity.dxf.start) for layout, entity in before.items()}
 
 
+def assert_source_dimension_projection(previous, current, source: GeneratorInput, *, view_deltas, geometry_error):
+    """Bind native dimensions to the same witnesses through the verified coordinate frame."""
+    composition = source.dxf_composition
+    assert composition is not None and composition.site_boundary is not None
+    north, _titles = expected_site_orientation(composition.site_boundary, extract_orientation(source.spec_json))
+    rotation = math.atan2(north[0], north[1])
+    degrees = math.degrees(rotation) % 360.0
+    cosine, sine = math.cos(rotation), math.sin(rotation)
+
+    def by_source(document):
+        dimensions = {}
+        for entity in document.modelspace().query("DIMENSION"):
+            binding = data(entity)
+            identity = (binding["cad_sheet_id"], binding["dim_id"])
+            assert identity not in dimensions, ("HISTORICAL_DIMENSION_SOURCE_DUPLICATE", identity)
+            dimensions[identity] = entity
+        return dimensions
+
+    old_rows, new_rows = by_source(previous), by_source(current)
+    assert old_rows and old_rows.keys() == new_rows.keys(), "HISTORICAL_DIMENSION_SOURCE_INVENTORY"
+    for identity, old in old_rows.items():
+        new = new_rows[identity]
+        expected, actual = data(old), data(new)
+        is_world = expected["coordinate_frame"] == "WCS"
+        if is_world:
+            assert _close(float(expected.pop("wcs_rotation_deg")), 0.0), "HISTORICAL_DIMENSION_ARCHIVED_FRAME"
+            assert _close(float(actual.pop("wcs_rotation_deg")), degrees), "HISTORICAL_DIMENSION_CURRENT_FRAME"
+        assert expected == actual, ("HISTORICAL_DIMENSION_SOURCE_TAGS", identity)
+
+        delta = view_deltas.get(expected.get("sheet_layout"), (0., 0., 0.))
+        for field in ("defpoint2", "defpoint3"):
+            point = getattr(old.dxf, field)
+            target = (cosine * point.x - sine * point.y, sine * point.x + cosine * point.y, point.z) if is_world else (
+                point.x + delta[0], point.y + delta[1], point.z + delta[2],
+            )
+            observed = tuple(getattr(new.dxf, field))
+            assert all(_close(a, b) for a, b in zip(target, observed, strict=True)), (
+                geometry_error, identity, field, target, observed,
+            )
+        assert _close(float(old.get_measurement()), float(new.get_measurement())), (geometry_error, identity)
+        old_ink, new_ink = ([part.plain_text() for part in row.virtual_entities() if part.dxftype() == "MTEXT"]
+                            for row in (old, new))
+        assert len(old_ink) == 1 and new_ink == old_ink, ("HISTORICAL_DIMENSION_LABEL_INK", identity, old_ink, new_ink)
+
+
 def _unused_dimension_deltas(previous, current):
     def references(document):
         return {entity.dxf.get("name" if entity.dxftype() == "INSERT" else "geometry")
@@ -139,19 +187,22 @@ def _viewport_inside_ink(previous, current, old, new, *, layout_field="cad_sheet
             and bounds.extmax.y <= center.y + height / 2 + tolerance), "HISTORICAL_A_VIEWPORT_CLIPS_INK"
 
 
-def assert_architecture_raw_migration(expected, actual, previous_bytes, current_bytes, composition):
+def assert_architecture_raw_migration(expected, actual, previous_bytes, current_bytes, source):
     canonical_cad_font(1.)
     previous = ezdxf.read(io.StringIO(previous_bytes.decode("utf-8-sig")))
     current = ezdxf.read(io.StringIO(current_bytes.decode("utf-8-sig")))
+    composition = source.dxf_composition
     roof = verify_roof_view_geometry(current, composition)
     added = _source_notes(current, composition)
+    deltas = _view_deltas(previous, current)
+    assert_source_dimension_projection(previous, current, source, view_deltas=deltas,
+                                       geometry_error="HISTORICAL_A_GEOMETRY_CHANGED")
     current_records = [row for row in actual if not any(code == 1000 and value in GAP_MARKERS for code, value in row)]
     assert len(expected) == len(current_records) and len(actual) == len(expected) + len(added), "HISTORICAL_A_RAW_RECORD_INVENTORY"
     assert all(before[0] == after[0] for before, after in zip(expected, current_records, strict=True)), "HISTORICAL_A_RAW_TYPE_ORDER"
     mapping = {_handle(before): _handle(after) for before, after in zip(expected[1:], current_records[1:], strict=True)
                if _handle(before) is not None}
     assert len(set(mapping.values())) == len(mapping), "HISTORICAL_A_NONBIJECTIVE_HANDLES"
-    deltas = _view_deltas(previous, current)
     unused_dimension_deltas = _unused_dimension_deltas(previous, current)
     dimension_views = {entity.dxf.geometry: data(entity).get("sheet_layout") for entity in previous.modelspace().query("DIMENSION")}
     translatable = {handle for handle, entity in previous.entitydb.items()
