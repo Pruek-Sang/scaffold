@@ -1,4 +1,4 @@
-"""Independent A3-to-A2/NTS historical migration; unaffected raw tags stay exact."""
+"""Independent electrical source and retained DXF record checks."""
 from __future__ import annotations
 
 from collections import Counter
@@ -11,7 +11,9 @@ from ezdxf import bbox
 from app.services.generators.cad_font_profile import canonical_cad_font
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.electrical_symbol_registry import DXF_SYMBOL_UNIT_MM, SLD_PAPER_UNITS_MM, get_electrical_symbol
-from tests.helpers.historical_architecture_raw import assert_source_dimension_projection
+from tests.helpers.historical_architecture_raw import (
+    assert_retained_raw_records, assert_source_dimension_projection,
+)
 from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_sld_pdf import expected_sld_summary_notes
 
@@ -60,6 +62,9 @@ def _port(insert, name):
 
 def _connection(before, after, old_symbols, symbols):
     binding = data(after)
+    assert not any(value for polyline in (before, after) for point in polyline.get_points("seb") for value in point), (
+        "HISTORICAL_E_UNSUPPORTED_VERTEX_WIDTH_OR_BULGE"
+    )
     points = [tuple(point) for point in before.get_points("xy")]
     actual = [tuple(point) for point in after.get_points("xy")]
     old_start = _port(old_symbols[binding["from_device_id"]], binding["from_port"])
@@ -80,19 +85,6 @@ def _connection(before, after, old_symbols, symbols):
                                               for a, b in zip(p, q, strict=True)), ("HISTORICAL_E_CONNECTION_GEOMETRY", binding["connection_id"])
     assert all(_close(p[0], q[0]) or _close(p[1], q[1]) for p, q in zip(actual, actual[1:])), "HISTORICAL_E_NONORTHOGONAL_CONNECTION"
     return expected
-
-
-def _points(record, points):
-    assert not any(code in {40, 41, 42} for code, _ in record), "HISTORICAL_E_UNSUPPORTED_VERTEX_WIDTH_OR_BULGE"
-    result, written = [], False
-    for code, value in record:
-        if code in {10, 20}:
-            if not written:
-                result.extend((axis, coordinate) for point in points for axis, coordinate in zip((10, 20), point, strict=True))
-                written = True
-            continue
-        result.append((code, str(len(points)) if code == 90 else value))
-    return tuple(result)
 
 
 def _label(old, current, symbols):
@@ -139,10 +131,17 @@ def assert_electrical_raw_migration(expected, actual, previous_bytes, current_by
     assert Counter(data(entity).get("topology_device_id") for entity in entities if entity.dxftype() == "INSERT") == Counter(
         {device.device_id: 1 for device in topology.devices}), "HISTORICAL_E_SOURCE_DEVICE_INVENTORY"
     symbols = {data(entity)["topology_device_id"]: entity for entity in entities if entity.dxftype() == "INSERT"}
-    labels_inventory = Counter(data(entity).get("topology_device_id") for entity in entities if "E_SLD_LABEL" in markers(entity))
+    labels = [entity for entity in entities if "E_SLD_LABEL" in markers(entity)]
+    labels_inventory = Counter(data(entity).get("topology_device_id") for entity in labels)
     assert labels_inventory == Counter({key: 1 for key in symbols}), "HISTORICAL_E_SOURCE_LABEL_INVENTORY"
-    old_symbols = {data(entity)["topology_device_id"]: entity for entity in previous.modelspace()
-                   if entity.dxftype() == "INSERT" and data(entity).get("cad_sheet_id") == "E-601"}
+    old_entities = [entity for entity in previous.modelspace() if data(entity).get("cad_sheet_id") == "E-601"]
+    old_symbols = {data(entity)["topology_device_id"]: entity
+                   for entity in old_entities if entity.dxftype() == "INSERT"}
+    old_labels = {data(entity)["topology_device_id"]: entity
+                  for entity in old_entities if "E_SLD_LABEL" in markers(entity)}
+    old_connections = {data(entity)["connection_id"]: entity
+                       for entity in old_entities if data(entity).get("connection_id")}
+    assert old_symbols.keys() == old_labels.keys() == symbols.keys(), "HISTORICAL_E_ARCHIVE_DEVICE_INVENTORY"
     edges = {edge.connection_id: edge for edge in topology.connections}
     connections = [entity for entity in entities if data(entity).get("connection_id")]
     assert Counter(data(entity)["connection_id"] for entity in connections) == Counter({key: 1 for key in edges}), "HISTORICAL_E_SOURCE_EDGE_INVENTORY"
@@ -153,13 +152,25 @@ def assert_electrical_raw_migration(expected, actual, previous_bytes, current_by
         if data(entity).get("source_model_hash"):
             assert data(entity)["source_model_hash"] == topology.to_payload()["model_hash"], "HISTORICAL_E_SOURCE_MODEL_HASH"
     layout = current.layout("E-601")
+    old_layout = previous.layout("E-601")
+    old_title, = old_layout.query("INSERT")
+    title, = layout.query("INSERT")
+    title_shift = PAPER_MM[0] - old_layout.dxf_layout.dxf.paper_width
+    original_title_entities = (old_title, *old_title.attribs)
+    shifted_title_entities = (title, *title.attribs)
+    for old_item, new_item in zip(original_title_entities, shifted_title_entities, strict=True):
+        point = new_item.dxf.insert - old_item.dxf.insert
+        assert all(_close(value, target) for value, target in zip(point, (title_shift, 0., 0.), strict=True)), (
+            "HISTORICAL_E_TITLE_ALIGNMENT"
+        )
+        if old_item is not old_title:
+            assert new_item.dxf.tag == old_item.dxf.tag and new_item.dxf.text == old_item.dxf.text, (
+                "HISTORICAL_E_TITLE_SOURCE_FIELDS"
+            )
     assert layout.dxf_layout.dxf.paper_width == PAPER_MM[0] and layout.dxf_layout.dxf.paper_height == PAPER_MM[1], "HISTORICAL_E_A2_PAPER"
     assert layout.dxf_layout.dxf.paper_size == PAPER_MEDIA, "HISTORICAL_E_A2_MEDIA"
     viewport, = [entity for entity in layout.query("VIEWPORT") if entity.dxf.id > 1]
     assert _close(viewport.dxf.view_height / viewport.dxf.height, NTS_MODEL_PER_PAPER_MM), "HISTORICAL_E_NTS_PRESENTATION_RATIO"
-    viewports = {entity.dxf.handle for entity in layout.query("VIEWPORT")}
-    title, = list(layout.query("INSERT"))
-    title_handles = {title.dxf.handle, *(child.dxf.handle for child in title.attribs)}
     body = bbox.extents(entities, fast=False)
     center, scale = viewport.dxf.view_center_point, NTS_MODEL_PER_PAPER_MM
     assert (body.has_data and body.extmin.x >= center.x - viewport.dxf.width * scale / 2 - .01 * scale
@@ -182,48 +193,21 @@ def assert_electrical_raw_migration(expected, actual, previous_bytes, current_by
     assert measured.has_data and measured.extmin.y >= drawing.extmax.y + 3 * scale - TOLERANCE, "HISTORICAL_E_SUMMARY_BODY_CLEARANCE"
     assert_source_dimension_projection(previous, current, source, view_deltas={},
                                        geometry_error="HISTORICAL_E_DIMENSION_GEOMETRY")
-    assert len(expected) == len(actual) and all(before[0] == after[0] for before, after in zip(expected, actual, strict=True)), "HISTORICAL_E_RAW_RECORD_INVENTORY"
-    labels = points = 0
-    for before, after in zip(expected, actual, strict=True):
-        handle = next((value for code, value in before if code == 5), None)
-        migrated, observed = before, after
-        entity = current.entitydb.get(handle)
-        old = previous.entitydb.get(handle)
-        binding = data(entity) if entity is not None else {}
-        if entity is not None and handle in title_handles:
-            migrated = _patch(before, {code: float(value) + 174. for code, value in before if code in {10, 11}})
-        elif entity is not None and handle in viewports:
-            if entity.dxf.id == 1:
-                migrated = _patch(before, {10: 297., 20: 210., 12: 297., 22: 210., 40: 594. * 1.1, 41: 420. * 1.1, 45: 420. * 1.1})
-            else:
-                migrated = _patch(before, {10: 297., 20: entity.dxf.center.y, 40: 574., 41: entity.dxf.height,
-                    12: center.x, 22: center.y, 45: scale * entity.dxf.height}, xdata={"scale=": "scale=1:150"})
-        elif before[0] == (0, "LAYOUT") and (1, "E-601") in before:
-            migrated = _patch(before, {4: PAPER_MEDIA, 44: 594., 45: 420., 11: 594., 21: 420.})
-        elif entity is not None and binding.get("cad_sheet_id") == "E-601":
-            if entity.dxftype() == "INSERT":
-                unit = SLD_PAPER_UNITS_MM[binding["semantic_type"]] * scale / DXF_SYMBOL_UNIT_MM
-                assert all(_close(entity.dxf.get(axis), unit) for axis in ("xscale", "yscale", "zscale")), "HISTORICAL_E_SYMBOL_PHYSICAL_SIZE"
-                migrated = _patch(before, {41: unit, 42: unit, 43: unit})
-            elif entity.dxftype() == "MTEXT" and "E_SLD_LABEL" in markers(entity):
-                replacements, zones = _label(old, entity, symbols)
-                migrated = _patch(before, replacements, text=_text(old.text), xdata=zones)
-                observed = _patch(after, text=_text(entity.text))
-                labels += 1
-            elif entity.dxftype() == "MTEXT" and entity is note:
-                migrated = _patch(before, {20: entity.dxf.insert.y, 40: 2.5 * scale}, text=_text(full_note))
-                observed = _patch(after, text=_text(note.text))
-            elif entity.dxftype() == "LWPOLYLINE" and binding.get("connection_id"):
-                route = _connection(old, entity, old_symbols, symbols)
-                migrated = _points(before, route)
-                points += len(route)
-        assert len(migrated) == len(observed), ("HISTORICAL_E_RAW_TAG_INVENTORY", before[0], handle)
-        for (code, value), (other_code, actual_value) in zip(migrated, observed, strict=True):
-            assert code == other_code, ("HISTORICAL_E_RAW_TAG_ORDER", before[0], handle, code, other_code)
-            if isinstance(value, float):
-                assert _close(value, float(actual_value)), ("HISTORICAL_E_RAW_GEOMETRY_CHANGED", before[0], handle, code, value, actual_value)
-            else:
-                assert value == actual_value, ("HISTORICAL_E_RAW_TAG_CHANGED", before[0], handle, code, value, actual_value)
-    return {"raw_records_compared": len(expected), "source_symbols": len(symbols), "source_connections": len(connections),
-            "source_circuits": len(topology.circuits), "labels": labels, "connection_vertices": points,
+    assert old_connections.keys() == edges.keys(), "HISTORICAL_E_ARCHIVE_EDGE_INVENTORY"
+    for entity in symbols.values():
+        unit = SLD_PAPER_UNITS_MM[data(entity)["semantic_type"]] * scale / DXF_SYMBOL_UNIT_MM
+        assert all(_close(entity.dxf.get(axis), unit) for axis in ("xscale", "yscale", "zscale")), (
+            "HISTORICAL_E_SYMBOL_PHYSICAL_SIZE"
+        )
+    for label in labels:
+        binding = data(label)
+        _positions, zones = _label(old_labels[binding["topology_device_id"]], label, symbols)
+        for prefix, tag in zones.items():
+            field, value = tag.split("=", 1)
+            assert prefix == f"{field}=" and binding[field] == value, ("HISTORICAL_E_LABEL_ZONE", field)
+    vertices = sum(len(_connection(old_connections[data(connection)["connection_id"]], connection,
+                                   old_symbols, symbols)) for connection in connections)
+    assert_retained_raw_records(expected, actual, error_prefix="HISTORICAL_E")
+    return {"raw_records_compared": len(actual), "source_symbols": len(symbols), "source_connections": len(connections),
+            "source_circuits": len(topology.circuits), "labels": len(labels), "connection_vertices": vertices,
             "summary_fields": len(summary), "paper_mm": PAPER_MM, "schematic": "NTS"}

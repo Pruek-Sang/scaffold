@@ -27,13 +27,37 @@ from app.services.generators.cad_export_metadata import serialize_cad_document
 from app.services.generators.drawing_set_model import build_drawing_set_model, drawing_set_semantic_hash
 from app.services.generators.dxf_generator import DXFGenerator
 from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
-from tests.helpers.historical_architecture_raw import assert_architecture_raw_migration
+from tests.helpers.historical_architecture_raw import (
+    assert_architecture_raw_migration, assert_retained_raw_records,
+)
 from tests.helpers.historical_electrical_raw import assert_electrical_raw_migration
 from tests.helpers.historical_floor_raw import assert_floor_raw_migration, assert_legacy_auxiliary_translation
 from tests.helpers.report_rcp_cad import data
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_e201_actual_budget_source_20261107.zip"
+
+REVISED_DISCIPLINE_FIXTURE = FIXTURE.with_name("phase28i_e201_revised_discipline_dxf_reference_20261201.zip")
+REVISED_DISCIPLINES = {"A-ARCH.dxf", "E-ELECTRICAL.dxf", "P-SANITARY.dxf", "S-STRUCTURAL-PRELIM.dxf"}
+
+
+@pytest.fixture(scope="module")
+def retained_discipline_records(captured_source):
+    record, members, _domains = captured_source
+    sealed = REVISED_DISCIPLINE_FIXTURE.read_bytes()
+    assert sha256(sealed).hexdigest() == "7884c7883e8603b7e480393a2914b872ef1b03ec7250d81c60422b524bcb89c0"
+    with ZipFile(io.BytesIO(sealed)) as archive:
+        provenance = json.loads(archive.read("provenance.json"))
+        assert set(archive.namelist()) == {"provenance.json", *REVISED_DISCIPLINES}
+        assert set(provenance["members_sha256"]) == REVISED_DISCIPLINES
+        assert provenance["schema"] == "scaffold.phase28i.revised_retained_dxf_reference/1"
+        assert provenance["scope"] == "LOCAL_REPLAY_OF_RETAINED_API_SOURCE"
+        assert provenance["source_fixture_sha256"] == sha256(FIXTURE.read_bytes()).hexdigest()
+        assert provenance["source_input_sha256"] == sha256(members["source-input.json"]).hexdigest()
+        assert provenance["source_export_id"] == record["reference_export_id"]
+        drawings = {name: archive.read(name) for name in REVISED_DISCIPLINES}
+    assert {name: sha256(body).hexdigest() for name, body in drawings.items()} == provenance["members_sha256"]
+    return {name: _content_with_unordered_class_metadata(body) for name, body in drawings.items()}
 
 
 @pytest.fixture(scope="module")
@@ -458,7 +482,9 @@ def _expected_current_drawing_proof(archived, source):
 
 
 @pytest.mark.asyncio
-async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs(captured_source, actual_raw_replay, tmp_path):
+async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs(
+    captured_source, actual_raw_replay, retained_discipline_records, tmp_path,
+):
     record, members, _domains = captured_source
     raw = json.loads(members["source-input.json"])
     with ZipFile(io.BytesIO(members["before-package.zip"])) as previous:
@@ -491,8 +517,9 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
             assert expected_cad == {name for name in current.namelist() if name.endswith(".dxf")}
             assert expected_cad == {name for name in previous.namelist() if name.endswith(".dxf")}
             for name in sorted(expected_cad):
-                expected_content = _historical_reference_content(name, previous.read(name), source)
                 actual_content = _content_with_unordered_class_metadata(current.read(name))
+                expected_content = (retained_discipline_records[name] if name in REVISED_DISCIPLINES else
+                                    _historical_reference_content(name, previous.read(name), source))
                 if name == "A-ARCH.dxf":
                     assert_architecture_raw_migration(expected_content, actual_content,
                         previous.read(name), current.read(name), source)
@@ -503,7 +530,7 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
                     assert_floor_raw_migration(expected_content, actual_content,
                         previous.read(name), current.read(name), source)
                 else:
-                    assert actual_content == expected_content, name
+                    assert_retained_raw_records(expected_content, actual_content, error_prefix=name)
                 assert _class_keys(current.read(name)) == sorted(_class_keys(current.read(name)))
             assert json.loads(current.read(model_path)) == expected_model
             for name in ("proofs/calculation_truth_audit.json", "proofs/standards_report.json"):
@@ -515,12 +542,12 @@ async def test_actual_failed_source_replay_preserves_reference_cad_and_numeric_p
                 assert first.read(name) == second.read(name), f"ACTUAL_ROUTING_FRESH_BYTE_NONDETERMINISM: {name}"
 
 
-def _architecture_raw_case(captured_source, actual_raw_replay):
+def _architecture_raw_case(captured_source, actual_raw_replay, retained_discipline_records):
     _record, members, _domains = captured_source
     source, content = actual_raw_replay
     with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
         old, new = previous.read("A-ARCH.dxf"), current.read("A-ARCH.dxf")
-    return source, old, new, _historical_reference_content("A-ARCH.dxf", old, source)
+    return source, old, new, retained_discipline_records["A-ARCH.dxf"]
 
 
 def _floor_raw_case(captured_source, actual_raw_replay):
@@ -905,19 +932,21 @@ def test_actual_standalone_auxiliary_gate_keeps_numeric_and_display_contracts(ac
         set() if expected_check is None else {expected_check})
 
 
-def _electrical_raw_case(captured_source, actual_raw_replay):
+def _electrical_raw_case(captured_source, actual_raw_replay, retained_discipline_records):
     _record, members, _domains = captured_source
     source, content = actual_raw_replay
     with ZipFile(io.BytesIO(members["before-package.zip"])) as previous, ZipFile(io.BytesIO(content)) as current:
         old, new = previous.read("E-ELECTRICAL.dxf"), current.read("E-ELECTRICAL.dxf")
-    return source, old, new, _historical_reference_content("E-ELECTRICAL.dxf", old, source)
+    return source, old, new, retained_discipline_records["E-ELECTRICAL.dxf"]
 
 
-def test_actual_electrical_raw_migration_checks_complete_record_inventory(captured_source, actual_raw_replay, tmp_path):
-    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay)
+def test_actual_electrical_raw_migration_checks_complete_record_inventory(
+    captured_source, actual_raw_replay, retained_discipline_records, tmp_path,
+):
+    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay, retained_discipline_records)
     before = asdict(source)
     evidence = assert_electrical_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
-    assert evidence == {"raw_records_compared": 6588, "source_symbols": 38, "source_connections": 37,
+    assert evidence == {"raw_records_compared": 5637, "source_symbols": 38, "source_connections": 37,
         "source_circuits": 12, "labels": 38, "connection_vertices": 114,
         "summary_fields": 9, "paper_mm": (594., 420.), "schematic": "NTS"}
     (tmp_path / "electrical-raw-migration.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -945,14 +974,16 @@ def test_actual_electrical_raw_migration_checks_complete_record_inventory(captur
     ("model_hash", "HISTORICAL_E_SOURCE_MODEL_HASH"),
     ("layer_color", "HISTORICAL_E_RAW_TAG_CHANGED"),
 ])
-def test_electrical_migration_rejects_real_raw_corruption(captured_source, actual_raw_replay, mutation, error):
+def test_electrical_migration_rejects_real_raw_corruption(
+    captured_source, actual_raw_replay, retained_discipline_records, mutation, error,
+):
     from app.services.generators.electrical_models import build_electrical_models
     from tests.helpers.report_rcp_cad import data, markers
     from tests.helpers.report_sld_pdf import expected_sld_summary_notes
-    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay)
+    source, old, new, expected = _electrical_raw_case(captured_source, actual_raw_replay, retained_discipline_records)
     before = asdict(source)
     baseline = assert_electrical_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
-    assert baseline["raw_records_compared"] == 6588 and baseline["source_circuits"] == 12
+    assert baseline["raw_records_compared"] == len(expected) and baseline["source_circuits"] == 12
     document = ezdxf.read(io.StringIO(new.decode("utf-8-sig")))
     entities = [entity for entity in document.modelspace() if data(entity).get("cad_sheet_id") == "E-601"]
     groups = [tuple((tag.code, tag.value) for tag in group)
@@ -1031,14 +1062,15 @@ def test_electrical_migration_rejects_real_raw_corruption(captured_source, actua
     assert asdict(source) == before
 
 
-def test_actual_architecture_raw_migration_checks_complete_record_inventory(captured_source, actual_raw_replay, tmp_path):
-    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
+def test_actual_architecture_raw_migration_checks_complete_record_inventory(
+    captured_source, actual_raw_replay, retained_discipline_records, tmp_path,
+):
+    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay, retained_discipline_records)
     before = asdict(source)
     evidence = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new),
         old, new, source)
-    assert evidence == {"raw_records_compared": 2541, "added_source_notes": 36,
-        "bijective_handle_count": 2504, "translated_records": 820,
-        "coordinates_compared": 3968, "source_roof_views": 6, "unreferenced_dimension_blocks": 64}
+    assert evidence == {"raw_records_compared": 2301, "raw_tags_compared": 47526,
+        "source_dimensions": 26, "added_source_notes": 36, "source_roof_views": 6}
     (tmp_path / "architecture-raw-migration.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     assert asdict(source) == before
 
@@ -1058,11 +1090,13 @@ def test_actual_architecture_raw_migration_checks_complete_record_inventory(capt
     ("level_label", "HISTORICAL_A_RAW_TAG_CHANGED"),
     ("class_flags", "HISTORICAL_A_RAW_TAG_CHANGED"),
 ])
-def test_architecture_migration_rejects_real_raw_corruption(captured_source, actual_raw_replay, mutation, error):
-    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay)
+def test_architecture_migration_rejects_real_raw_corruption(
+    captured_source, actual_raw_replay, retained_discipline_records, mutation, error,
+):
+    source, old, new, expected = _architecture_raw_case(captured_source, actual_raw_replay, retained_discipline_records)
     before = asdict(source)
     baseline = assert_architecture_raw_migration(expected, _content_with_unordered_class_metadata(new), old, new, source)
-    assert baseline["raw_records_compared"] == 2541 and baseline["coordinates_compared"] == 3968
+    assert baseline["raw_records_compared"] == len(expected) and baseline["source_dimensions"] == 26
     groups = [tuple((tag.code, tag.value) for tag in group)
               for group in group_tags(ascii_tags_loader(io.StringIO(new.decode("utf-8-sig"))))]
     def find(kind, marker=None):

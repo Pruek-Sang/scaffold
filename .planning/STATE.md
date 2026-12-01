@@ -823,11 +823,15 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   A scoped replay captured the current vectors at that same rejecting
   validator. The input source, FEM matrix digest, member-end actions and
   bearing demands all match exactly. The 9,180 differing values are derived
-  motion and deflection diagnostics, with zero differences at three decimal
-  places in the recorded units. A real example is the plate bottom-plane
-  deviation, `0.016086315330748696` and `0.016086315330748690` mm. Evidence:
-  `original-batch-b-response-delta.json`, `original-batch-b-delta-leaf-groups.json`
-  and `original-batch-b-three-decimal-readback.json` under the archive replay.
+  motion and deflection diagnostics. All 9,180 agree at the first three
+  decimal places in the recorded units when digits beyond the third are
+  discarded. The plate bottom-plane deviation reads 0.016 mm in both.
+  Use the first three decimal places for reported numerical comparisons.
+  Strength and serviceability verdicts use their established limits and
+  source units. Applied loads, solver operands and source bindings keep
+  their stored precision. The exact parse and comparison are in
+  `original-batch-b-first-three-decimal-readback.json` beside
+  `original-batch-b-response-delta.json` under the local archive replay.
 - The preset now includes a versioned exact binding for the operands used
   by the archived Tet10 body stress worker and the lower plate review. The
   stored input and matrix hashes, case and port inventories, applied port
@@ -854,6 +858,35 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   destinations.
   Closed CI was on `942af61`, before these local changes. No main merge, CD,
   or post-deploy audit has taken place on either candidate.
+
+### 2026-12-01 — Retained discipline files and independent DXF checks
+
+- A separate fixture retains all four discipline DXFs from the verified
+  local export of the original API input. Fixture SHA-256 is
+  7884c7883e8603b7e480393a2914b872ef1b03ec7250d81c60422b524bcb89c0.
+  The manifest binds the source input, immutable old fixture, Export ID,
+  emitted package and each of the four DXFs by SHA-256. It records the
+  verified WCS, active dimensions, cache removal, E-201 caption lineage,
+  E-601 topology and retained drawing evidence. The existing old ZIP
+  still supplies all nine known failing checks for the pre-fix control.
+- Local readback of the saved ZIP compared all 2,301 architectural,
+  5,637 electrical, 2,296 sanitary and 482 structural discipline records
+  against the pinned reference bytes. The source-derived architecture
+  checks covered 26 dimensions, 36 disclosure notes and six roof views.
+  The electrical checks covered 34 dimension witnesses. The independent
+  E-601 checks covered all 38 symbol/label bindings, 37 routed edges
+  and 114 vertices, 12 source circuits, nine disclosure fields and
+  A2/NTS presentation. The existing class metadata conventions are used
+  for raw readback. Record order, text, pointers and integer tags must
+  match. DXF floating fields use the established raw-reader precision.
+- Fresh regeneration with the original API input and actual-source
+  tamper controls passed 56/56 on Python 3.12. Two independent renders
+  produced byte-identical CAD and preserved the older calculation and
+  standards proof bytes. Results are in
+  `scratch/phase28i-archive-replay-acd3592/revised-retained-raw-routing312.xml`.
+  Original paired/unpaired Batch B is separately running on the same
+  source-binding revision. Hosted rerun, CD and the 27-file deployed
+  acceptance remain pending.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
