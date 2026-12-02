@@ -173,28 +173,26 @@ def _export_content_bytes(
     return bytes(content)
 
 
-def _export_content_integrity_error(
+def _export_content_length_integrity_error(
     *,
-    content: bytes | bytearray | memoryview | None,
+    content_length: int | None,
     doc_code: str,
     export_id: uuid.UUID | None = None,
     file_size_bytes: int | None = None,
     generator_metadata: dict[str, Any] | None = None,
 ) -> str | None:
-    content_bytes = _export_content_bytes(content)
     export_label = f"export {export_id}" if export_id else f"document {doc_code}"
-    if content_bytes is None:
+    if content_length is None:
         return f"{export_label} content not available"
-    actual_size = len(content_bytes)
-    if actual_size <= MIN_EXPORT_CONTENT_BYTES:
+    if content_length <= MIN_EXPORT_CONTENT_BYTES:
         return (
             f"{export_label} content is too small "
-            f"({actual_size} bytes <= {MIN_EXPORT_CONTENT_BYTES})"
+            f"({content_length} bytes <= {MIN_EXPORT_CONTENT_BYTES})"
         )
-    if file_size_bytes is not None and file_size_bytes != actual_size:
+    if file_size_bytes is not None and file_size_bytes != content_length:
         return (
             f"{export_label} file_size_bytes mismatch "
-            f"(metadata={file_size_bytes}, actual={actual_size})"
+            f"(metadata={file_size_bytes}, actual={content_length})"
         )
     required_model_hash = {
         "SLD": "topology_model_hash",
@@ -205,6 +203,24 @@ def _export_content_integrity_error(
         if not str(generator_metadata.get(required_model_hash) or "").strip():
             return f"{export_label} is missing {required_model_hash} lineage"
     return None
+
+
+def _export_content_integrity_error(
+    *,
+    content: bytes | bytearray | memoryview | None,
+    doc_code: str,
+    export_id: uuid.UUID | None = None,
+    file_size_bytes: int | None = None,
+    generator_metadata: dict[str, Any] | None = None,
+) -> str | None:
+    content_bytes = _export_content_bytes(content)
+    return _export_content_length_integrity_error(
+        content_length=len(content_bytes) if content_bytes is not None else None,
+        doc_code=doc_code,
+        export_id=export_id,
+        file_size_bytes=file_size_bytes,
+        generator_metadata=generator_metadata,
+    )
 
 
 def _valid_export_content(
@@ -2322,31 +2338,49 @@ class ExportService:
         *,
         batch_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
-        """List all exports for a design run."""
+        """List all exports for a design run without transferring BYTEA payloads."""
         stmt = (
-            select(Export)
+            select(
+                Export.id,
+                Export.format,
+                Export.file_size_bytes,
+                Export.export_metadata,
+                Export.exported_at,
+                func.octet_length(Export.content).label("content_length"),
+            )
             .where(Export.design_run_id == design_run_id)
             .order_by(Export.exported_at)
         )
         if batch_id is not None:
             stmt = stmt.where(Export.export_metadata["batch_id"].astext == str(batch_id))
         result = await db.execute(stmt)
-        exports = result.scalars().all()
+        exports = result.all()
 
         rows: list[dict[str, Any]] = []
         for e in exports:
-            doc_code = str(e.export_metadata.get("document_code", e.format))
-            content_bytes = _valid_export_content(e, doc_code=doc_code)
-            if content_bytes is None:
+            metadata = e.export_metadata or {}
+            doc_code = str(metadata.get("document_code", e.format))
+            content_length = (
+                int(e.content_length) if e.content_length is not None else None
+            )
+            error = _export_content_length_integrity_error(
+                content_length=content_length,
+                doc_code=doc_code,
+                export_id=e.id,
+                file_size_bytes=e.file_size_bytes,
+            )
+            if error:
+                logger.warning("Ignoring invalid export content: %s", error)
                 continue
+            assert content_length is not None
             rows.append(
                 {
                     "id": str(e.id),
                     "document_code": doc_code,
-                    "document_name": e.export_metadata.get("document_name", ""),
+                    "document_name": metadata.get("document_name", ""),
                     "file_format": e.format,
-                    "file_size_bytes": len(content_bytes),
-                    "batch_id": e.export_metadata.get("batch_id"),
+                    "file_size_bytes": content_length,
+                    "batch_id": metadata.get("batch_id"),
                     "exported_at": e.exported_at.isoformat() if e.exported_at else "",
                 }
             )

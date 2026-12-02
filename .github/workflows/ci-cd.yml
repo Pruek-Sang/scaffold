@@ -890,7 +890,7 @@ jobs:
             --canary-percent=${{ vars.CANARY_PERCENT || 10 }} \
             -- \
             --allow-unauthenticated \
-            --cpu=1 \
+            --cpu=2 \
             --memory="${GATEWAY_MEMORY_LIMIT}" \
             --no-cpu-throttling \
             --service-account="scaffold-gateway-sa@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
