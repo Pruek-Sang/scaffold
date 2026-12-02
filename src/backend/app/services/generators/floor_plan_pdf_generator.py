@@ -5,16 +5,22 @@ from __future__ import annotations
 import io
 import logging
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import getAscentDescent
 from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.pdfgen.pathobject import PDFPathObject
+from shapely.geometry import LineString, Polygon, box
 
 from app.services.calculators.layout_engine import generate_layout
 from app.services.generators.architectural_plan_geometry import (
+    LineSegment,
+    Point,
     opening_span,
     point_on_wall,
     wall_face_segments,
@@ -80,9 +86,72 @@ ROOM_COLORS: dict[str, tuple[float, float, float]] = {
 DEFAULT_ROOM_COLOR = (0.90, 0.90, 0.93)
 ROOM_NAME_FONT_SIZE_PT = 9
 ROOM_AREA_FONT_SIZE_PT = 7.5
+ROOM_CAPTION_CLEARANCE_PT = 1.0
+ROOM_CAPTION_SEARCH_STEP_PT = 4.0
 SCALE_BAR_FONT_SIZE_PT = 7
 TITLE_BLOCK_ROW_COUNT = 6
 TITLE_BLOCK_FONT_SIZES_PT = (12, 9, 8, 8, 8, 6)
+
+
+@dataclass(frozen=True)
+class _DoorSwing:
+    hinge: tuple[float, float]
+    leaf_end: tuple[float, float]
+    radius: float
+    start_angle: float
+    end_angle: float
+
+    def clearance(self) -> Polygon:
+        segments = math.ceil((self.end_angle - self.start_angle) / 5.0)
+        step = (self.end_angle - self.start_angle) / segments
+        # The circumscribed radius covers the printed arc between samples.
+        radius = self.radius / math.cos(math.radians(step / 2.0))
+        x, y = self.hinge
+        angles = [math.radians(self.start_angle + i * step) for i in range(segments + 1)]
+        return Polygon([self.hinge, *((x + radius * math.cos(a), y + radius * math.sin(a)) for a in angles)])
+
+
+def _caption_center(
+    center: tuple[float, float],
+    text_bounds: tuple[float, float, float, float],
+    room_outline: Polygon,
+    door_clearances: tuple[Polygon, ...],
+    wall_ink: tuple[LineString, ...],
+) -> tuple[float, float]:
+    def caption_at(x: float, y: float) -> Polygon:
+        left, bottom, right, top = text_bounds
+        return box(x + left, y + bottom, x + right, y + top)
+
+    preferred_caption = caption_at(*center)
+    if not any(door.intersects(preferred_caption) for door in door_clearances):
+        return center
+
+    obstacles = [shape for shape in (*door_clearances, *wall_ink) if shape.intersects(room_outline)]
+    min_x, min_y, max_x, max_y = room_outline.bounds
+    left, bottom, right, top = text_bounds
+
+    def axis_positions(start: float, end: float, preferred: float) -> list[float]:
+        if start > end:
+            return []
+        steps = max(1, math.ceil((end - start) / ROOM_CAPTION_SEARCH_STEP_PT))
+        return [
+            min(max(preferred, start), end),
+            *(start + (end - start) * index / steps for index in range(steps + 1)),
+        ]
+
+    positions = sorted(
+        (
+            (x, y)
+            for x in axis_positions(min_x - left, max_x - right, center[0])
+            for y in axis_positions(min_y - bottom, max_y - top, center[1])
+        ),
+        key=lambda point: math.dist(center, point),
+    )
+    for x, y in positions:
+        caption = caption_at(x, y)
+        if room_outline.covers(caption) and not any(shape.intersects(caption) for shape in obstacles):
+            return x, y
+    return center
 
 
 class FloorPlanPDFGenerator(BaseGenerator):
@@ -396,6 +465,22 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
         source_walls = list(getattr(floor_layout, "wall_segments", []))
+        source_openings = list(getattr(floor_layout, "openings", [])) if source_walls else []
+
+        def paper(point: Point) -> Point:
+            return (
+                origin_x + (point[0] - min_x_m * 1000.0) / scale * mm,
+                origin_y + (point[1] - min_y_m * 1000.0) / scale * mm,
+            )
+
+        wall_faces = tuple(
+            (paper(first), paper(second))
+            for _wall, segments in wall_face_segments(source_walls, source_openings)
+            for first, second in segments
+        )
+        door_swings = self._paper_door_swings(source_walls, source_openings, paper, scale)
+        door_clearances = tuple(swing.clearance() for swing in door_swings.values())
+        wall_ink = tuple(LineString(segment) for segment in wall_faces) if door_clearances else ()
         for room in floor_layout.rooms:
             room_matches_overall = source_walls and all(
                 math.isclose(value, expected, abs_tol=0.001)
@@ -417,17 +502,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 draw_outline=not source_walls,
                 show_dimensions=not room_matches_overall,
                 source_walls=source_walls,
+                door_clearances=door_clearances,
+                wall_ink=wall_ink,
             )
         if source_walls:
             self._draw_source_walls_and_openings(
                 c,
                 source_walls,
-                list(getattr(floor_layout, "openings", [])),
-                origin_x,
-                origin_y,
-                scale,
-                min_x_m,
-                min_y_m,
+                source_openings,
+                paper,
+                wall_faces,
+                door_swings,
             )
         self._draw_overall_dimensions(
             c,
@@ -526,6 +611,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         draw_outline: bool = True,
         show_dimensions: bool = True,
         source_walls: list[dict[str, Any]] | None = None,
+        door_clearances: tuple[Polygon, ...] = (),
+        wall_ink: tuple[LineString, ...] = (),
     ) -> None:
         rx_mm = float(room.x - min_x_m) * 1000.0
         ry_mm = float(room.y - min_y_m) * 1000.0
@@ -542,11 +629,16 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.75)
         boundary_points_mm = getattr(room, "boundary_points_mm", [])
+        room_outline = box(rx, ry, rx + rw, ry + rh)
         if len(boundary_points_mm) >= 3:
             boundary_path = c.beginPath()
-            for index, (x_mm, y_mm) in enumerate(boundary_points_mm):
-                x_point = origin_x + ((x_mm - min_x_m * 1000.0) / scale) * mm
-                y_point = origin_y + ((y_mm - min_y_m * 1000.0) / scale) * mm
+            paper_boundary = [
+                (origin_x + (x_mm - min_x_m * 1000.0) / scale * mm,
+                 origin_y + (y_mm - min_y_m * 1000.0) / scale * mm)
+                for x_mm, y_mm in boundary_points_mm
+            ]
+            room_outline = Polygon(paper_boundary)
+            for index, (x_point, y_point) in enumerate(paper_boundary):
                 if index == 0:
                     boundary_path.moveTo(x_point, y_point)
                 else:
@@ -590,20 +682,39 @@ class FloorPlanPDFGenerator(BaseGenerator):
         area_size = float(ROOM_AREA_FONT_SIZE_PT)
         while area_size > 5.0 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
             area_size -= 0.5
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(name_font, name_size)
-        cx_room = rx + rw / 2.0
-        cy_room = ry + rh / 2.0
+        center = (rx + rw / 2.0, ry + rh / 2.0)
+        name_offsets: tuple[float, ...]
         if len(name_lines) == 1:
-            c.drawCentredString(cx_room, cy_room + 5.0, name_lines[0])
-            area_y = cy_room - 6.0
+            name_offsets = (5.0,)
+            area_offset = -6.0
         else:
             line_gap = name_size + 1.5
-            c.drawCentredString(cx_room, cy_room + line_gap * 0.75, name_lines[0])
-            c.drawCentredString(cx_room, cy_room - line_gap * 0.25, name_lines[1])
-            area_y = cy_room - line_gap * 1.25
+            name_offsets = (line_gap * 0.75, -line_gap * 0.25)
+            area_offset = -line_gap * 1.25
+        if door_clearances and room_outline.is_valid:
+            half_width = max(
+                max(c.stringWidth(line, name_font, name_size) for line in name_lines),
+                c.stringWidth(area_text, area_font, area_size),
+            ) / 2.0 + ROOM_CAPTION_CLEARANCE_PT
+            name_ascent, name_descent = getAscentDescent(name_font, name_size)
+            area_ascent, area_descent = getAscentDescent(area_font, area_size)
+            bottom = min(name_offsets[-1] + name_descent, area_offset + area_descent)
+            top = max(name_offsets[0] + name_ascent, area_offset + area_ascent)
+            center = _caption_center(
+                center,
+                (-half_width, bottom - ROOM_CAPTION_CLEARANCE_PT,
+                 half_width, top + ROOM_CAPTION_CLEARANCE_PT),
+                room_outline,
+                door_clearances,
+                wall_ink,
+            )
+        cx_room, cy_room = center
+        c.setFillColorRGB(0.05, 0.05, 0.05)
+        c.setFont(name_font, name_size)
+        for line, offset in zip(name_lines, name_offsets, strict=True):
+            c.drawCentredString(cx_room, cy_room + offset, line)
         c.setFont(area_font, area_size)
-        c.drawCentredString(cx_room, area_y, area_text)
+        c.drawCentredString(cx_room, cy_room + area_offset, area_text)
         if show_dimensions:
             c.setFont(_pdf_font_name(), 5.5)
             c.drawCentredString(
@@ -643,36 +754,67 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 return True
         return False
 
+    @staticmethod
+    def _paper_door_swings(
+        walls: list[dict[str, Any]],
+        openings: list[dict[str, Any]],
+        paper: Callable[[Point], Point],
+        scale: int,
+    ) -> dict[int, _DoorSwing]:
+        """Use the same persisted door geometry for plotting and caption clearance."""
+        walls_by_id = {wall_key(wall.get("id")): wall for wall in walls}
+        swings: dict[int, _DoorSwing] = {}
+        for index, opening in enumerate(openings):
+            if str(opening.get("opening_type") or "").casefold() != "door":
+                continue
+            host = walls_by_id.get(wall_key(opening.get("host_wall_segment_id")))
+            swing = source_door_swing(opening)
+            if host is None or swing is None:
+                continue
+            span_start, span_end = opening_span(host, opening)
+            width_mm = span_end - span_start
+            if width_mm <= MIN_RENDERABLE_OPENING_SPAN_MM:
+                continue
+            _start, _end, _length, ux, uy = wall_geometry(host)
+            swing_side, swing_direction = swing
+            first = point_on_wall(host, span_start)
+            second = point_on_wall(host, span_end)
+            hinge = first if swing_side == "left" else second
+            closed_end = second if swing_side == "left" else first
+            swing_sign = 1.0 if swing_direction == "inward" else -1.0
+            leaf_end = (hinge[0] - uy * width_mm * swing_sign, hinge[1] + ux * width_mm * swing_sign)
+            closed_angle = math.degrees(math.atan2(closed_end[1] - hinge[1], closed_end[0] - hinge[0])) % 360.0
+            open_angle = math.degrees(math.atan2(leaf_end[1] - hinge[1], leaf_end[0] - hinge[0])) % 360.0
+            start_angle, end_angle = sorted((closed_angle, open_angle))
+            if end_angle - start_angle > 180.0:
+                start_angle, end_angle = end_angle, start_angle + 360.0
+            swings[index] = _DoorSwing(
+                paper(hinge),
+                paper(leaf_end),
+                width_mm / scale * mm,
+                start_angle,
+                end_angle,
+            )
+        return swings
+
     def _draw_source_walls_and_openings(
         self,
         c: pdf_canvas.Canvas,
         walls: list[dict[str, Any]],
         openings: list[dict[str, Any]],
-        origin_x: float,
-        origin_y: float,
-        scale: int,
-        min_x_m: float,
-        min_y_m: float,
+        paper: Callable[[Point], Point],
+        wall_faces: tuple[LineSegment, ...],
+        door_swings: dict[int, _DoorSwing],
     ) -> None:
         """Plot persisted wall faces and openings without inventing door swings."""
 
-        min_x_mm = min_x_m * 1000.0
-        min_y_mm = min_y_m * 1000.0
-
-        def paper(point: tuple[float, float]) -> tuple[float, float]:
-            return (
-                origin_x + (point[0] - min_x_mm) / scale * mm,
-                origin_y + (point[1] - min_y_mm) / scale * mm,
-            )
-
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.9)
-        for _wall, segments in wall_face_segments(walls, openings):
-            for first, second in segments:
-                c.line(*paper(first), *paper(second))
+        for first, second in wall_faces:
+            c.line(*first, *second)
 
         walls_by_id = {wall_key(wall.get("id")): wall for wall in walls}
-        for opening in openings:
+        for index, opening in enumerate(openings):
             host = walls_by_id.get(wall_key(opening.get("host_wall_segment_id")))
             if host is None:
                 continue
@@ -697,28 +839,16 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.line(*paper(first), *paper(second))
-            if opening_type != "door":
-                continue
-            swing = source_door_swing(opening)
+            swing = door_swings.get(index)
             if swing is None:
                 continue
-            swing_side, swing_direction = swing
-            hinge = first if swing_side == "left" else second
-            closed_end = second if swing_side == "left" else first
-            swing_sign = 1.0 if swing_direction == "inward" else -1.0
-            leaf_end = (hinge[0] + nx * width_mm * swing_sign, hinge[1] + ny * width_mm * swing_sign)
-            c.line(*paper(hinge), *paper(leaf_end))
-            closed_angle = math.degrees(math.atan2(closed_end[1] - hinge[1], closed_end[0] - hinge[0])) % 360.0
-            open_angle = math.degrees(math.atan2(leaf_end[1] - hinge[1], leaf_end[0] - hinge[0])) % 360.0
-            start_angle, end_angle = sorted((closed_angle, open_angle))
-            if end_angle - start_angle > 180.0:
-                start_angle, end_angle = end_angle, start_angle + 360.0
-            hinge_x, hinge_y = paper(hinge)
-            radius = width_mm / scale * mm
+            c.line(*swing.hinge, *swing.leaf_end)
+            hinge_x, hinge_y = swing.hinge
+            radius = swing.radius
             c.arc(
                 hinge_x - radius, hinge_y - radius,
                 hinge_x + radius, hinge_y + radius,
-                startAng=start_angle, extent=end_angle - start_angle,
+                startAng=swing.start_angle, extent=swing.end_angle - swing.start_angle,
             )
 
     def _draw_overall_dimensions(

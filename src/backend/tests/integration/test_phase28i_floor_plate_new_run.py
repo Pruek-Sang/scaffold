@@ -29,7 +29,8 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
     "auth_headers_fixture", "project_factory")]
 
 
-async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_path):
+@pytest.mark.parametrize("source_kind", ["spec_row", "import_on_zero_axis"])
+async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_path, source_kind):
     """Use a supplied test geometry row to prove transport, without sizing a beam."""
     from decimal import Decimal
     import re
@@ -40,6 +41,7 @@ async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_pat
 
     from app.models.bim_core import Floor
     from app.models.geometry_runtime import GradeBeamORM, StructuralColumn
+    from app.services.generators.geometry_materializer import materialize_all
 
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -54,20 +56,52 @@ async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_pat
             StructuralColumn.project_id == project_id, StructuralColumn.floor_id == floor.id,
         ).order_by(StructuralColumn.x_m, StructuralColumn.y_m))).all()
         start, end = columns[:2]
-        supplied = GradeBeamORM(
-            project_id=project_id, floor_id=floor.id, source_spec_id=spec_id,
-            start_x_m=start.x_m, start_y_m=start.y_m, end_x_m=end.x_m, end_y_m=end.y_m,
-            width_m=width, depth_m=depth, material="reinforced_concrete",
-            status="preliminary", source="engineer", properties={"scope": "local takeoff fixture"},
-        )
-        db.add(supplied)
+        coordinates = {
+            "start_x_m": start.x_m, "start_y_m": start.y_m,
+            "end_x_m": end.x_m, "end_y_m": end.y_m,
+        }
+        if source_kind == "import_on_zero_axis":
+            coordinates["start_x_m"] = coordinates["end_x_m"] = Decimal("0")
+            valid = {**coordinates, "width_m": width, "depth_m": depth, "material": "reinforced_concrete"}
+            report = await materialize_all(
+                db,
+                project_id=project_id,
+                design_run_id=None,
+                floor_id_map={key: floor.id for key in ("grade_beams", "stair_shafts", "riser_zones", "route_vertices")},
+                full_payload={"grade_beams": [
+                    valid,
+                    {**valid, "end_y_m": valid["start_y_m"]},
+                    {**valid, "end_x_m": None},
+                    {**valid, "start_x_m": "NaN"},
+                    {**valid, "start_y_m": "unknown"},
+                ]},
+                source_spec_id=spec_id,
+            )
+            assert report.table_counts == {"grade_beams": 1}
+            assert report.warnings == [
+                "grade_beams[1]: coincident endpoints, skipping",
+                "grade_beams[2]: missing or invalid coords ['end_x_m'], skipping",
+                "grade_beams[3]: missing or invalid coords ['start_x_m'], skipping",
+                "grade_beams[4]: missing or invalid coords ['start_y_m'], skipping",
+            ]
+            supplied = (await db.scalars(select(GradeBeamORM).where(GradeBeamORM.project_id == project_id))).one()
+            assert supplied.source_spec_id == spec_id
+        else:
+            supplied = GradeBeamORM(
+                project_id=project_id, floor_id=floor.id, source_spec_id=spec_id,
+                **coordinates, width_m=width, depth_m=depth, material="reinforced_concrete",
+                status="preliminary", source="engineer", properties={"scope": "local takeoff fixture"},
+            )
+            db.add(supplied)
         await db.commit()
     run, _calculations, _boq = await _run_design(client, headers, project["id"], brief["spec_id"])
     geometry = run["input_snapshot"]["architecture_geometry"]
     beam, = geometry["ancillary_geometry"]["grade_beams"]
     assert beam["id"] == str(supplied.id)
     assert (beam["width_m"], beam["depth_m"]) == (float(width), float(depth))
-    span = math.hypot(float(end.x_m - start.x_m), float(end.y_m - start.y_m))
+    assert {key: beam[key] for key in coordinates} == {key: float(value) for key, value in coordinates.items()}
+    span = math.hypot(float(coordinates["end_x_m"] - coordinates["start_x_m"]),
+                      float(coordinates["end_y_m"] - coordinates["start_y_m"]))
     assert span > 0
 
     async with factory() as db:
@@ -107,12 +141,103 @@ async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_pat
     (tmp_path / "C4.pdf").write_bytes(c4["content"])
     (tmp_path / "grade-beam-readback.json").write_text(json.dumps({
         "scope": "LOCAL_SUPPLIED_TEST_GEOMETRY",
+        "source_kind": source_kind,
+        "coordinates_m": {key: beam[key] for key in coordinates},
         "design_run_id": run["id"], "source_id": beam["id"], "takeoff": component,
         "c4_plot_width_m": plot_width_m, "boq_sha256": concrete["sha256"], "c4_sha256": c4["sha256"],
     }, indent=2), encoding="utf-8")
 
 
+async def test_actual_ceiling_finish_spec_survives_new_run_and_reaches_boq_and_e3(request, tmp_path):
+    """Freeze a supplied room finish before generating the two documents."""
+    import openpyxl
+    import pymupdf
+    from sqlalchemy import select
+
+    from app.models.bim_core import ProjectSpec, Room
+
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I ceiling finish source readback")
+    brief = await _create_brief_spec(client, headers, project["id"])
+    project_id, spec_id = uuid.UUID(project["id"]), uuid.UUID(brief["spec_id"])
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as db:
+        room = (await db.scalars(select(Room).where(
+            Room.project_id == project_id, Room.name == "Living Room",
+        ))).one()
+        spec = await db.get(ProjectSpec, spec_id)
+        assert spec is not None
+        finish = {
+            "schema": "scaffold.ceiling_finish/1",
+            "finish_id": str(uuid.uuid4()),
+            "room_id": str(room.id),
+            "floor_id": str(room.floor_id),
+            "height_above_floor_mm": 2450,
+            "material_ref": "GYPSUM-PAINTED-TEST",
+            "source_status": "explicit_design_input",
+            "source_ref": {"source_id": str(spec_id), "source_path": "architecture.ceiling_finishes[0]"},
+            "pattern": {"kind": "plain"},
+        }
+        spec.spec_json = {
+            **spec.spec_json,
+            "architecture": {**spec.spec_json.get("architecture", {}), "ceiling_finishes": [finish]},
+        }
+        await db.commit()
+
+    run, _calculations, _boq = await _run_design(client, headers, project["id"], brief["spec_id"])
+    snapshot = run["input_snapshot"]
+    assert snapshot.get("architecture", {}).get("ceiling_finishes") == [finish]
+
+    async with factory() as db:
+        spec = await db.get(ProjectSpec, spec_id)
+        assert spec is not None
+        spec.spec_json = {
+            **spec.spec_json,
+            "architecture": {**spec.spec_json["architecture"], "ceiling_finishes": [
+                {**finish, "height_above_floor_mm": 2350, "material_ref": "EDITED-LATER"},
+            ]},
+        }
+        await db.commit()
+
+    boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
+    roof_lighting = await _generate_export(client, headers, run["id"], "E3")
+    measured, = [
+        row for row in boq["metadata"]["architectural_finish_takeoff"]["rows"] if row["kind"] == "Ceiling finish"
+    ]
+    boundary = Polygon(measured["boundary_mm"])
+    assert boundary.is_valid and boundary.area > 0
+    assert measured["area_m2"] == pytest.approx(boundary.area / 1_000_000)
+    assert (measured["source_id"], measured["room_id"], measured["floor_id"], measured["spec_id"]) == (
+        finish["finish_id"], finish["room_id"], finish["floor_id"], str(spec_id),
+    )
+    assert measured["material_ref"] == finish["material_ref"]
+    with io.BytesIO(boq["content"]) as stream:
+        workbook = openpyxl.load_workbook(stream, data_only=True)
+        visible, = [
+            row for row in workbook["BOQ-ARCH"].iter_rows(values_only=True)
+            if row[10] == finish["finish_id"]
+        ]
+        assert visible[3:9] == (
+            finish["material_ref"], pytest.approx(measured["area_m2"]), "m2", None, None, "UNPRICED",
+        )
+        workbook.close()
+
+    with pymupdf.open(stream=roof_lighting["content"], filetype="pdf") as pdf:
+        printed = "\n".join(page.get_text() for page in pdf)
+    assert "CLG 2.45m" in printed and finish["material_ref"] in printed
+    assert "EDITED-LATER" not in printed and "CLG 2.35m" not in printed
+    (tmp_path / "BOQ-ARCH.xlsx").write_bytes(boq["content"])
+    (tmp_path / "E3.pdf").write_bytes(roof_lighting["content"])
+    (tmp_path / "ceiling-finish-readback.json").write_text(json.dumps({
+        "scope": "LOCAL_SUPPLIED_CEILING_FINISH_TEST",
+        "design_run_id": run["id"], "spec_id": str(spec_id), "finish": finish,
+        "quantity": measured, "boq_sha256": boq["sha256"], "e3_sha256": roof_lighting["sha256"],
+    }, indent=2), encoding="utf-8")
+
+
 async def test_new_run_brief_budget_and_east_site_match_exported_documents(request, tmp_path):
+    import openpyxl
     from pypdf import PdfReader
 
     client = request.getfixturevalue("async_client")
@@ -161,6 +286,32 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
         )
         for printed in expected:
             assert printed in text, (code, printed)
+        receipt[code] = {key: artifact[key] for key in ("export_id", "sha256")}
+
+    roof_plan = await _generate_export(client, headers, run["id"], "A7")
+    architecture_boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
+    takeoff = architecture_boq["metadata"]["architectural_finish_takeoff"]
+    roof, = [row for row in takeoff["rows"] if row["kind"] == "Roof covering"]
+    assert any("no declared finish" in finding for finding in takeoff["findings"])
+    assert not [row for row in takeoff["rows"] if row["kind"] == "Ceiling finish"]
+    roof_sources = snapshot["architecture_geometry"]["ancillary_geometry"]["roof_planes"]
+    source, = [row for row in roof_sources if row["id"] == roof["source_id"]]
+    model = source["properties"]["solved_geometry"]
+    assert roof["geometry_sha256"] == model["geometry_sha256"]
+    assert roof["material_ref"] == source["material"]
+    assert roof["area_m2"] == pytest.approx(sum(face["surface_area_m2"] for face in model["faces"]))
+    roof_text = " ".join(" ".join((page.extract_text() or "").split())
+                         for page in PdfReader(io.BytesIO(roof_plan["content"])).pages)
+    assert f"ROOF AREA {roof['area_m2']:.2f}m2" in roof_text
+    workbook = openpyxl.load_workbook(io.BytesIO(architecture_boq["content"]), data_only=True)
+    roof_line, = [row for row in workbook["BOQ-ARCH"].iter_rows(values_only=True)
+                  if row[10] == roof["source_id"] and row[1].startswith("Roof covering")]
+    assert roof_line[3] == roof["material_ref"]
+    assert roof_line[4] == pytest.approx(roof["area_m2"])
+    assert roof_line[5:9] == ("m2", None, None, "UNPRICED")
+    for code, artifact in (("A7", roof_plan), ("BOQ-ARCH", architecture_boq)):
+        extension = "pdf" if code == "A7" else "xlsx"
+        (tmp_path / f"{code}.{extension}").write_bytes(artifact["content"])
         receipt[code] = {key: artifact[key] for key in ("export_id", "sha256")}
     (tmp_path / "export-readback.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
 
@@ -400,6 +551,19 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     saved_separations = [json.loads(row[1]) for row in arch_book["metadata"].iter_rows(values_only=True)
                          if row[0] == "wall_surface_takeoff_separate_wall_link"]
     assert saved_separations == faces["separate_wall_links"]
+    volumes = {item["floor_id"]: item for item in faces["wall_assembly_volumes"]}
+    assert set(volumes) == {wall["floor_id"] for wall in source_walls.values()}
+    rendered_volumes = [row for row in arch_book["BOQ-ARCH"].iter_rows(values_only=True)
+                        if row[1] == "Modeled wall assembly"]
+    assert len(rendered_volumes) == len(volumes)
+    for row in rendered_volumes:
+        volume = volumes[row[10]]
+        assert row[3:10] == (volume["gross_volume_m3"], volume["net_volume_m3"], "m3", None, None,
+                            "UNPRICED", volume["opening_volume_m3"])
+        assert set(volume["wall_ids"]) == {identity for identity, wall in source_walls.items()
+                                           if wall["floor_id"] == row[10]}
+        assert volume["net_volume_m3"] == pytest.approx(
+            volume["gross_volume_m3"] - volume["opening_volume_m3"], abs=2e-6)
     lines = [r for r in arch_book["BOQ-ARCH"].iter_rows(values_only=True) if r[3] in {"Room side", "Exterior side"}]
     assert len(lines) == len(surface_rows)
     for line in lines:

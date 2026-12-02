@@ -633,6 +633,10 @@ async def execute_design_run(
                 # Never reuse a mismatched 3D FEM receipt on different roof geometry.
                 pass
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        # Freeze the declared drawing source outside the typed calculation payload.
+        declared_architecture = spec.spec_json.get("architecture")
+        if isinstance(declared_architecture, dict) and "ceiling_finishes" in declared_architecture:
+            runtime_snapshot["architecture"] = {"ceiling_finishes": declared_architecture["ceiling_finishes"]}
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 
         residential_inputs=resolve_residential_inputs(

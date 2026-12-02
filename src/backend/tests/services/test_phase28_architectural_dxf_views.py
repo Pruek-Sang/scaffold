@@ -330,12 +330,19 @@ def test_unknown_roof_material_does_not_borrow_a_plausible_tile_or_metal_pattern
     assert len(_entities_with_xdata(legacy, "ELEVATION_ROOF_GAP")) == 4
 
 
+@pytest.mark.parametrize(
+    ("width_mm", "depth_mm", "overhang_mm", "scale"),
+    [(6000, 4000, 400, 50), (8000, 6000, 600, 75)],
+    ids=["compact-roof-fits", "larger-roof-needs-room-for-ink"],
+)
 @pytest.mark.asyncio
-async def test_frozen_roof_package_retains_one_to_fifty_when_physical_plan_and_notes_fit():
+async def test_frozen_roof_package_fits_physical_plan_and_notes(
+    width_mm, depth_mm, overhang_mm, scale,
+):
     source = _architectural_input()
     solved = solve_rectangular_roof(
-        footprint_mm=[(0, 0), (8000, 0), (8000, 6000), (0, 6000)],
-        roof_type="gable_roof", slope_deg=30, eave_elevation_mm=6000, overhang_mm=600,
+        footprint_mm=[(0, 0), (width_mm, 0), (width_mm, depth_mm), (0, depth_mm)],
+        roof_type="gable_roof", slope_deg=30, eave_elevation_mm=6000, overhang_mm=overhang_mm,
     )
     source.dxf_composition.roof = DXFRoofInput(planes=[{
         "id": "R1", "material": "metal_sheet",
@@ -349,10 +356,15 @@ async def test_frozen_roof_package_retains_one_to_fifty_when_physical_plan_and_n
         doc = ezdxf.read(io.StringIO(archive.read("A-ARCH.dxf").decode("utf-8")))
     viewport = next(entity for entity in doc.layouts.get("A-301").query("VIEWPORT")
                     if entity.dxf.id > 1 and entity.dxf.status > 0)
-    assert viewport.dxf.height / viewport.dxf.view_height == pytest.approx(1/50)
+    assert viewport.dxf.height / viewport.dxf.view_height == pytest.approx(1 / scale)
     # Inspect the packaged HATCH, not only the pre-import contributor: pattern
     # and boundary must travel together when the discipline projector recentres it.
-    for hatch in _entities_with_xdata(doc, "ROOF_MATERIAL"):
+    hatches = _entities_with_xdata(doc, "ROOF_MATERIAL")
+    plan_hatches = [hatch for hatch in hatches if "cad_sheet_id=A-301" in _xdata(hatch)]
+    assert len(plan_hatches) == 2
+    assert {tag for hatch in plan_hatches for tag in _xdata(hatch)
+            if tag.startswith("roof_face_id=")} == {"roof_face_id=F1", "roof_face_id=F2"}
+    for hatch in hatches:
         assert tuple(hatch.pattern.lines[0].base_point) == pytest.approx(
             hatch.paths[0].vertices[0][:2], abs=1e-6,
         )
@@ -405,15 +417,24 @@ async def test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_materia
     ))
     with fitz.open(stream=result.content, filetype="pdf") as pdf:
         page = pdf[0]
-        assert "GRAPHIC ONLY; NOT MODULE DIMENSIONS" in page.get_text()
-        strokes = [path for path in page.get_drawings()
+        text = page.get_text()
+        assert "GRAPHIC ONLY; NOT MODULE DIMENSIONS" in text
+        assert "SCALE 1:50" in text
+        drawings = page.get_drawings()
+        strokes = [path for path in drawings
                    if path["color"] and all(abs(channel-0.45) < 0.001 for channel in path["color"])]
         assert len(strokes) > 20
-        # Independent page formula: 8x6 m, scale50, centred in reserved drawing region.
-        left = (23 + (374-160)/2)*mm
-        bottom = (112 + (162-120)/2)*mm
-        roof_box = fitz.Rect(left-0.01, page.rect.height-bottom-120*mm-0.01,
-                             left+160*mm+0.01, page.rect.height-bottom+0.01)
+        # Measure the actual outer roof stroke against the 8 × 6 m source
+        # at 1:50. The topology notes can shift the drawing within its band.
+        outline, = [path["rect"] for path in drawings
+                    if path["width"] == pytest.approx(0.35 * mm, abs=0.001)
+                    and path["rect"].width == pytest.approx(160 * mm, abs=0.01)
+                    and path["rect"].height == pytest.approx(120 * mm, abs=0.01)]
+        assert (outline.x0 + outline.x1) / 2 == pytest.approx(page.rect.width / 2, abs=0.01)
+        assert outline.y0 >= 23 * mm - 0.01
+        note, = page.search_for("GRAPHIC ONLY; NOT MODULE DIMENSIONS")
+        assert outline.y1 < note.y0
+        roof_box = outline + (-0.01, -0.01, 0.01, 0.01)
         for path in strokes:
             assert roof_box.contains(path["rect"])
             assert path["width"] == pytest.approx(0.13*mm, abs=0.001)
@@ -1694,8 +1715,10 @@ async def test_elevation_pdf_projects_actual_host_spans_on_four_faces_and_two_le
     pdf = fitz.open(stream=generated.content, filetype="pdf")
     assert len(pdf) == 4, "PDF ignored frozen facade source"
     points_per_mm = 72 / 25.4
-    bearings = ("SOUTH", "NORTH", "WEST", "EAST") if orientation == "north" else ("WEST", "EAST", "NORTH", "SOUTH")
-    for page, face, role, width in zip(pdf, bearings, ("REAR", "FRONT", "RIGHT", "LEFT"), (8000, 8000, 6000, 6000)):
+    # This fixture declares access on its local south edge. The front follows
+    # the Brief bearing after rotation, while the four local faces keep their order.
+    bearings = ("NORTH", "SOUTH", "EAST", "WEST") if orientation == "north" else ("EAST", "WEST", "SOUTH", "NORTH")
+    for page, face, role, width in zip(pdf, bearings, ("FRONT", "REAR", "LEFT", "RIGHT"), (8000, 8000, 6000, 6000)):
         text = page.get_text()
         assert f"{role} ELEVATION - {face}" in text and "SCALE 1:50" in text
         rects = [item[1] for path in page.get_drawings() for item in path["items"] if item[0] == "re"]
@@ -2238,8 +2261,10 @@ async def test_delivered_elevation_truth_rejects_geometric_tampering_without_new
     monkeypatch.setitem(consumer.__func__.__globals__, "EVIDENCE_DIR", str(tmp_path / "consumer-evidence"))
     monkeypatch.setitem(consumer.__func__.__globals__, "ARTIFACT_DIR", str(tmp_path / "consumer-artifacts"))
     registry = {"A2": {"export_id": str(pdf_source.export_id), "body": sibling.content,
+                       "metadata": sibling.metadata,
                        "sha256": hashlib.sha256(sibling.content).hexdigest()},
                 "FLR-PLAN-DXF": {"export_id": str(source.export_id), "body": result.content,
+                                 "metadata": result.metadata,
                                  "sha256": hashlib.sha256(result.content).hexdigest()}}
     pipeline = {"headers": {}, "dr_id": str(source.design_run_id),
                 "project_id": str(source.project_id), "spec_id": str(source.spec_id)}
@@ -2799,6 +2824,76 @@ async def test_floor_pdf_door_arc_requires_persisted_swing() -> None:
 
     assert door_arcs(with_swing.content) == 1
     assert door_arcs(without_swing.content) == 0
+
+
+@pytest.mark.asyncio
+async def test_floor_pdf_room_caption_clears_swing_and_wall_faces() -> None:
+    from shapely.geometry import LineString, box
+
+    input_data = _architectural_input()
+    floor = input_data.dxf_composition.floors[1]
+    room = floor.rooms[0]
+    room.update(
+        name="Hallway Floor 2",
+        room_type="hallway",
+        boundary_vertices=[(7000., 0.), (8000., 0.), (8000., 2666.667), (7000., 2666.667)],
+        area_m2=2.667,
+    )
+    floor.wall_segments.append({
+        "id": _stable_uuid("hallway-west-wall"),
+        "room_id": room["id"],
+        "start_x_mm": 7000., "start_y_mm": 2666.667,
+        "end_x_mm": 7000., "end_y_mm": 0.,
+        "thickness_mm": 100.,
+    })
+    door = next(opening for opening in floor.openings if opening["opening_type"] == "door")
+    door.update(position_along_wall_mm=1033.333, width_mm=600.)
+    generator = FloorPlanPDFGenerator()
+    result = await generator.generate(input_data)
+
+    def caption_bounds(page: fitz.Page, room_bounds: fitz.Rect) -> list[tuple[float, float, float, float]]:
+        expected_text = {"Hallway", "Floor 2", "2.7 m²"}
+        spans = [
+            span for block in page.get_text("dict")["blocks"]
+            for line in block.get("lines", []) for span in line["spans"]
+            if span["text"] in expected_text and room_bounds.contains(fitz.Point(span["origin"]))
+        ]
+        assert {span["text"] for span in spans} == expected_text
+        assert len(spans) == 3
+        return [span["bbox"] for span in spans]
+
+    with fitz.open(stream=result.content, filetype="pdf") as pdf:
+        page = pdf[1]
+        draws = page.get_drawings()
+        room_shapes = [drawing["rect"] for drawing in draws if drawing.get("fill") == pytest.approx((0.9, 0.9, 0.93))]
+        assert len(room_shapes) == 1
+        room_bounds = room_shapes[0]
+        caption = caption_bounds(page, room_bounds)
+        assert all(room_bounds.contains(fitz.Rect(bounds)) for bounds in caption)
+        wall_lines = [
+            LineString([tuple(first), tuple(second)])
+            for drawing in draws if drawing.get("width") == pytest.approx(0.9)
+            for kind, first, second in drawing["items"] if kind == "l"
+        ]
+        curves = [
+            item[1:] for drawing in draws if drawing.get("width") == pytest.approx(0.6)
+            for item in drawing["items"] if item[0] == "c"
+        ]
+        assert len(curves) == 1
+        curve = curves[0]
+        samples = []
+        for sample in range(101):
+            t = sample / 100
+            weights = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3)
+            point = sum((control * weight for control, weight in zip(curve, weights, strict=True)), fitz.Point())
+            samples.append(tuple(point))
+        swing = LineString(samples)
+        assert all(not geometry.intersects(box(*bounds)) for bounds in caption for geometry in [swing, *wall_lines])
+
+    door.pop("swing_direction")
+    centered = await generator.generate(input_data)
+    with fitz.open(stream=centered.content, filetype="pdf") as pdf:
+        assert any(swing.intersects(box(*bounds)) for bounds in caption_bounds(pdf[1], room_bounds))
 
 
 @pytest.mark.asyncio

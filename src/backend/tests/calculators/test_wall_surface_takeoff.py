@@ -81,6 +81,41 @@ def test_takeoff_rejects_mismatched_run_and_duplicate_sources(snapshot):
         wall_surface_takeoff(snapshot, lineage=LINEAGE)
 
 
+def test_wall_volume_unions_shared_and_crossing_walls_before_counting_openings(snapshot):
+    for wall in snapshot["walls"]:
+        wall["thickness_m"] = .2
+    cross = snapshot["walls"][2]
+    cross.update(start_x_m=7, end_x_m=7, start_y_m=-1, end_y_m=2)
+    snapshot["openings"][1]["position_along_wall_m"] = 3.0
+    takeoff = wall_surface_takeoff(snapshot, lineage=LINEAGE)
+    assert takeoff is not None
+    row, = takeoff["wall_assembly_volumes"]
+    assert row["wall_ids"] == ["a1", "a2", "b1"] and row["opening_ids"] == ["o1", "o2"]
+    # The partial shared wall fits inside a1. The cross-wall intersection
+    # covers 0.2 x 0.2 x 3 m. The two aperture rectangles overlap 0.5 x 1.5 m.
+    gross = (10 + 3) * .2 * 3 - .2 * .2 * 3
+    void = (3 * 2 + 1.5 * 1.5 - .5 * 1.5) * .2
+    assert row["gross_volume_m3"] == pytest.approx(gross)
+    assert row["opening_volume_m3"] == pytest.approx(void)
+    assert row["net_volume_m3"] == pytest.approx(gross - void)
+    assert row["price_status"] == "UNPRICED"
+
+
+@pytest.mark.parametrize("condition", ["missing_thickness", "unknown_opening_host"])
+def test_wall_volume_reports_incomplete_floor_sources(snapshot, condition):
+    for wall in snapshot["walls"]:
+        wall["thickness_m"] = .2
+    if condition == "missing_thickness":
+        snapshot["walls"][0].pop("thickness_m")
+    else:
+        snapshot["openings"][0]["wall_segment_id"] = "unassigned"
+    takeoff = wall_surface_takeoff(snapshot, lineage=LINEAGE)
+    assert takeoff is not None
+    row, = takeoff["wall_assembly_volumes"]
+    assert row["net_volume_m3"] is None and row["price_status"] == "NEEDS_EVIDENCE"
+    assert row["findings"]
+
+
 @pytest.mark.parametrize("condition", ["separate", "through_opening", "incomplete_route", "projected", "touching"])
 def test_adjacent_rooms_can_have_separate_wall_faces(snapshot, condition):
     snapshot["rooms"].append({"id": "c", "name": "Dining", "floor_id": "f"})

@@ -5,6 +5,9 @@ from __future__ import annotations
 import io
 import logging
 import math
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from itertools import product
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
@@ -13,6 +16,8 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
     BaseGenerator,
+    DXFDeviceInput,
+    DXFFloorInput,
     GeneratorInput,
     GeneratorResult,
 )
@@ -100,19 +105,48 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        source_status = self._compute_source_status({
-            "rooms": len(input_data.rooms) > 0,
-            "walls": len(geo.walls) > 0,
-        }, geo=geo)
+        composition = input_data.dxf_composition
+        comp_floors = composition.floors if composition is not None else []
+        checks = {"rooms": bool(input_data.rooms), "walls": bool(geo.walls)}
+        receptacles_by_floor: dict[int, list[DXFDeviceInput]] = defaultdict(list)
+        if composition is not None and comp_floors:
+            rooms_by_floor = {
+                floor.floor_number: {str(room["id"]) for room in floor.rooms if room.get("id")}
+                for floor in comp_floors
+            }
+            placement_complete = True
+            seen: set[str] = set()
+            for device in composition.devices:
+                if device.device_type.lower() not in {"receptacle", "outlet"}:
+                    continue
+                floor_num = device.floor_number
+                identity = str(device.id)
+                if (floor_num is None or floor_num not in rooms_by_floor or identity in seen
+                        or device.source_status == "needs_data"
+                        or not (math.isfinite(device.x_mm) and math.isfinite(device.y_mm))):
+                    placement_complete = False
+                    continue
+                seen.add(identity)
+                if device.room_id is not None and device.room_id not in rooms_by_floor[floor_num]:
+                    placement_complete = False
+                receptacles_by_floor[floor_num].append(device)
+            checks = {
+                "rooms": all(floor.rooms for floor in comp_floors),
+                "walls": all(floor.wall_segments or floor.footprint for floor in comp_floors),
+                "receptacle_placements": placement_complete and all(
+                    receptacles_by_floor[floor.floor_number] for floor in comp_floors
+                ),
+            }
+        if composition is not None and not comp_floors:
+            checks["floor_layout"] = False
+        source_status = self._compute_source_status(checks, geo=geo)
+        if source_status == "verified" and any(
+            device.source_status not in {"verified", "engineer_verified"}
+            for devices in receptacles_by_floor.values() for device in devices
+        ):
+            source_status = "preliminary"
 
-        has_data = len(input_data.rooms) > 0
-        comp_floors = (
-            list(input_data.dxf_composition.floors)
-            if input_data.dxf_composition is not None
-            and getattr(input_data.dxf_composition, "floors", None)
-            else []
-        )
-        if not has_data and not comp_floors:
+        if not comp_floors and (composition is not None or not input_data.rooms):
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status,
             )
@@ -130,6 +164,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
                     source_status=source_status,
                     geo=geo,
                     comp_floor=comp_floor,
+                    source_devices=receptacles_by_floor[comp_floor.floor_number],
                     sheet_index=idx,
                     sheet_count=sheet_count,
                 )
@@ -242,7 +277,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
         is_prelim: bool,
         source_status: str,
         geo: GeometryData,
-        comp_floor: Any | None = None,
+        comp_floor: DXFFloorInput | None = None,
+        source_devices: Sequence[DXFDeviceInput] = (),
         sheet_index: int = 1,
         sheet_count: int = 1,
     ) -> None:
@@ -266,15 +302,14 @@ class ReceptaclePlanGenerator(BaseGenerator):
         view_name = "RECEPTACLE PLAN"
 
         if comp_floor is not None:
-            floor_num = getattr(comp_floor, "floor_number", sheet_index)
-            view_name = f"RECEPTACLE PLAN - LEVEL {floor_num}"
-            for ws in getattr(comp_floor, "wall_segments", None) or []:
+            view_name = f"RECEPTACLE PLAN - LEVEL {comp_floor.floor_number}"
+            for ws in comp_floor.wall_segments:
                 sx = safe_float(ws.get("start_x_mm", 0.0), 0.0) / 1000.0
                 sy = safe_float(ws.get("start_y_mm", 0.0), 0.0) / 1000.0
                 ex = safe_float(ws.get("end_x_mm", 0.0), 0.0) / 1000.0
                 ey = safe_float(ws.get("end_y_mm", 0.0), 0.0) / 1000.0
                 wall_segments_m.append((sx, sy, ex, ey, str(ws.get("room_id") or "")))
-            for rm in getattr(comp_floor, "rooms", None) or []:
+            for rm in comp_floor.rooms:
                 rooms_list.append(rm)
                 rid = str(rm.get("id") or rm.get("name") or "")
                 verts = rm.get("boundary_vertices") or rm.get("vertices") or []
@@ -315,6 +350,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
         if not all_x:
             self._draw_empty_sheet(c, page_size, input_data, audit_tag, is_prelim, source_status)
             return
+        all_x.extend(device.x_mm / MM_PER_M for device in source_devices)
+        all_y.extend(device.y_mm / MM_PER_M for device in source_devices)
 
         min_x = min(all_x)
         max_x = max(all_x)
@@ -376,23 +413,39 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 if isinstance(panel, dict) and "x_m" in panel and "y_m" in panel:
                     panel_x = safe_float(panel.get("x_m", 0.0), 0.0)
                     panel_y = safe_float(panel.get("y_m", 0.0), 0.0)
-        if (
-            panel_x is None
-            or panel_y is None
-            or not (min_x - 0.5 <= panel_x <= max_x + 0.5 and min_y - 0.5 <= panel_y <= max_y + 0.5)
-        ):
+        panel_in_plan = (
+            panel_x is not None and panel_y is not None
+            and min_x - 0.5 <= panel_x <= max_x + 0.5
+            and min_y - 0.5 <= panel_y <= max_y + 0.5
+        )
+        if not panel_in_plan and comp_floor is None:
             panel_x = min_x + 0.35
             panel_y = min_y + 0.35
 
-        # Draw panel location
-        ppx, ppy = _to_pdf(panel_x, panel_y)
-        c.setFillColorRGB(0.8, 0.3, 0.1)
-        c.setStrokeColorRGB(0.3, 0.1, 0.05)
-        c.setLineWidth(0.5)
-        c.rect(ppx - 4.0 * mm, ppy - 3.0 * mm, 8.0 * mm, 6.0 * mm, fill=1, stroke=1)
-        c.setFont(_font(bold=True), 6)
-        c.setFillColorRGB(1.0, 1.0, 1.0)
-        c.drawCentredString(ppx, ppy - 1.5 * mm, "Panel")
+        panel_pdf = None
+        if panel_x is not None and panel_y is not None and (comp_floor is None or (panel_in_plan and sheet_index == 1)):
+            panel_pdf = _to_pdf(panel_x, panel_y)
+            ppx, ppy = panel_pdf
+            c.setFillColorRGB(0.8, 0.3, 0.1)
+            c.setStrokeColorRGB(0.3, 0.1, 0.05)
+            c.setLineWidth(0.5)
+            c.rect(ppx - 4.0 * mm, ppy - 3.0 * mm, 8.0 * mm, 6.0 * mm, fill=1, stroke=1)
+            c.setFont(_font(bold=True), 6)
+            c.setFillColorRGB(1.0, 1.0, 1.0)
+            c.drawCentredString(ppx, ppy - 1.5 * mm, "Panel")
+
+        source_room_counts = Counter(device.room_id for device in source_devices)
+        source_symbols = []
+        symbol_bounds = []
+        for device in source_devices:
+            opx, opy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
+            note = device.label or device.circuit_id or ""
+            if device.requires_rcd:
+                protection = "RCD" if device.rcd_type else "RCD pending"
+                note = " / ".join(filter(None, (note, protection)))
+            source_symbols.append((opx, opy, note))
+            half_width = max(3 * mm, c.stringWidth(note, _font(bold=True), 4) / 2)
+            symbol_bounds.append((opx - half_width, opy - 5 * mm, opx + half_width, opy + 3 * mm))
 
         # Process each room
         fallback_room_count = max(len(rooms_list), 1)
@@ -428,8 +481,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 cy = min_y + frac * (max_y - min_y)
 
             # Place outlets along room walls/edges
-            placed_in_room = 0
-            if room_edges:
+            placed_in_room = source_room_counts[rid]
+            if comp_floor is None and room_edges:
                 edge_walls = [
                     WallSegment(start_x_m=sx, start_y_m=sy, end_x_m=ex, end_y_m=ey)
                     for sx, sy, ex, ey in room_edges
@@ -452,27 +505,31 @@ class ReceptaclePlanGenerator(BaseGenerator):
                     oy_m = my + 0.18 * (dy / dist)
                     opx, opy = _to_pdf(ox_m, oy_m)
 
-                    c.setFillColorRGB(1.0, 0.9, 0.4)
-                    c.setStrokeColorRGB(0.3, 0.3, 0.1)
-                    c.setLineWidth(0.4)
-                    c.circle(opx, opy, 2.2 * mm, fill=1, stroke=1)
-                    c.setFont(_font(), 5)
-                    c.setFillColorRGB(0.1, 0.1, 0.1)
-                    c.drawCentredString(opx, opy - 1.4 * mm, f"R{outlet_counter}")
-                    if is_wet_room:
-                        c.setFont(_font(bold=True), 4)
-                        c.drawCentredString(opx, opy - 4.0 * mm, "GFCI")
+                    self._draw_outlet_symbol(c, opx, opy, outlet_counter, "GFCI" if is_wet_room else "")
 
-                    c.setStrokeColorRGB(0.65, 0.35, 0.15)
-                    c.setLineWidth(0.18)
-                    c.setDash(3, 2)
-                    c.line(opx, opy, ppx, ppy)
-                    c.setDash()
+                    if panel_pdf is not None:
+                        c.setStrokeColorRGB(0.65, 0.35, 0.15)
+                        c.setLineWidth(0.18)
+                        c.setDash(3, 2)
+                        c.line(opx, opy, *panel_pdf)
+                        c.setDash()
 
             # Label room cleanly at its own centroid with actual room outlet count
             outlet_noun = "outlet" if placed_in_room == 1 else "outlets"
             outlet_note = f"{placed_in_room} {outlet_noun}" if placed_in_room else "Outlets pending"
             cpx, cpy = _to_pdf(cx, cy)
+            if source_symbols:
+                half_width = max(c.stringWidth(room_name, _font(bold=True), 7.5),
+                                 c.stringWidth(outlet_note, _font(), 6)) / 2
+                for offset_x, offset_y in product((0, -6, 6, -10, 10), (0, 6.5, -7.5, 11, -12)):
+                    label_x, label_y = cpx + offset_x * mm, cpy + offset_y * mm
+                    if not any(
+                        label_x - half_width < right and label_x + half_width > left
+                        and label_y - 3.5 * mm < top and label_y + 4.5 * mm > bottom
+                        for left, bottom, right, top in symbol_bounds
+                    ):
+                        cpx, cpy = label_x, label_y
+                        break
             c.setFont(_font(bold=True), 7.5)
             c.setFillColorRGB(0.1, 0.1, 0.3)
             c.drawCentredString(cpx, cpy + 2.0 * mm, room_name)
@@ -480,24 +537,32 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.setFillColorRGB(0.35, 0.35, 0.35)
             c.drawCentredString(cpx, cpy - 2.5 * mm, outlet_note)
 
+        for index, (opx, opy, note) in enumerate(source_symbols, start=1):
+            self._draw_outlet_symbol(c, opx, opy, index, note)
+
         # Legend
         legend_x = draw_left + 5.0 * mm
         legend_y = draw_bottom - 8.0 * mm
         c.setFont(_font(bold=True), 7)
         c.setFillColorRGB(0.1, 0.1, 0.1)
-        c.drawString(legend_x, legend_y, "R = Receptacle (Outlet)   --- = Circuit Homerun")
+        legend = ("R = Receptacle (Outlet)   Labels link to circuit schedule" if comp_floor is not None
+                  else "R = Receptacle (Outlet)   --- = Circuit Homerun")
+        c.drawString(legend_x, legend_y, legend)
         c.drawString(legend_x, legend_y - 3.5 * mm, "Panel = Electrical Distribution Panel")
-        c.drawString(legend_x, legend_y - 7.0 * mm, "GFCI = Wet-area protected receptacle")
+        protection_legend = ("RCD = Circuit protection. See circuit schedule for RCBO/GFCI type."
+                             if comp_floor is not None else "GFCI = Wet-area protected receptacle")
+        c.drawString(legend_x, legend_y - 7.0 * mm, protection_legend)
         c.drawString(
             legend_x,
             legend_y - 10.5 * mm,
             "Units: room dimensions in m; receptacle mounting heights and conduit sizes in mm",
         )
-        c.drawString(
-            legend_x,
-            legend_y - 14.0 * mm,
-            "Typical mounting: dry area 300 mm AFFL; wet-area GFCI 1200 mm AFFL; conduit 20 mm PVC",
-        )
+        if comp_floor is None:
+            c.drawString(
+                legend_x,
+                legend_y - 14.0 * mm,
+                "Typical mounting: dry area 300 mm AFFL; wet-area GFCI 1200 mm AFFL; conduit 20 mm PVC",
+            )
 
         # Title block
         self._draw_title_block(
@@ -525,6 +590,21 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.rotate(35)
             c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
+
+    @staticmethod
+    def _draw_outlet_symbol(
+        c: pdf_canvas.Canvas, x: float, y: float, number: int, note: str,
+    ) -> None:
+        c.setFillColorRGB(1.0, 0.9, 0.4)
+        c.setStrokeColorRGB(0.3, 0.3, 0.1)
+        c.setLineWidth(0.4)
+        c.circle(x, y, 2.2 * mm, fill=1, stroke=1)
+        c.setFont(_font(), 5)
+        c.setFillColorRGB(0.1, 0.1, 0.1)
+        c.drawCentredString(x, y - 1.4 * mm, f"R{number}")
+        if note:
+            c.setFont(_font(bold=True), 4)
+            c.drawCentredString(x, y - 4.0 * mm, note)
 
     def _draw_title_block(
         self,

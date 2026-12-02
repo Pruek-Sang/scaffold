@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,7 +97,7 @@ def _safe_dec(value: Any, default: Decimal | None = None) -> Decimal | None:
         return default
     try:
         return Decimal(str(value))
-    except (ValueError, TypeError):
+    except (InvalidOperation, ValueError, TypeError):
         return default
 
 
@@ -213,11 +213,15 @@ async def materialize_grade_beams(
     design_run_id: uuid.UUID | None,
     floor_id: uuid.UUID,
     payload: list[dict[str, Any]],
+    *,
+    source_spec_id: uuid.UUID | None = None,
 ) -> MaterializationReport:
     """Materialize grade beams into grade_beams table.
 
     Payload items require: start_x_m, start_y_m, end_x_m, end_y_m.
     width_m, depth_m, material are optional (defaults applied if missing).
+    A beam intended for New Run must be bound to its source spec and
+    remain an editable source row (`design_run_id=None`).
     """
     report = MaterializationReport()
     rows: list[GradeBeamORM] = []
@@ -229,21 +233,24 @@ async def materialize_grade_beams(
         end_y = _safe_dec(item.get("end_y_m"))
 
         # Check required coordinates before creating row
-        required_coords: dict[str, Any] = {
+        required_coords = {
             "start_x_m": start_x,
             "start_y_m": start_y,
             "end_x_m": end_x,
             "end_y_m": end_y,
         }
-        missing_coords = [
+        invalid_coords = [
             k for k, v in required_coords.items()
-            if v is None or (isinstance(v, Decimal) and v == Decimal("0"))
+            if v is None or not v.is_finite()
         ]
-        if missing_coords:
+        if invalid_coords:
             report.warnings.append(
-                f"grade_beams[{idx}]: missing required coords {missing_coords}, skipping"
+                f"grade_beams[{idx}]: missing or invalid coords {invalid_coords}, skipping"
             )
-            continue  # DO NOT INSERT
+            continue
+        if (start_x, start_y) == (end_x, end_y):
+            report.warnings.append(f"grade_beams[{idx}]: coincident endpoints, skipping")
+            continue
 
         status = _determine_status(
             required_fields=required_coords,
@@ -257,6 +264,7 @@ async def materialize_grade_beams(
         row = GradeBeamORM(
             project_id=project_id,
             design_run_id=design_run_id,
+            source_spec_id=source_spec_id,
             floor_id=floor_id,
             start_x_m=start_x or Decimal("0"),
             start_y_m=start_y or Decimal("0"),
@@ -591,6 +599,8 @@ async def materialize_all(
     design_run_id: uuid.UUID | None,
     floor_id_map: dict[str, uuid.UUID],
     full_payload: dict[str, list[dict[str, Any]]] | None = None,
+    *,
+    source_spec_id: uuid.UUID | None = None,
 ) -> MaterializationReport:
     """Aggregate all individual materializers into one run.
 
@@ -604,6 +614,7 @@ async def materialize_all(
     ``floor_id_map`` provides floor UUIDs. If a table requires a floor_id
     and the payload does not supply one via the map, a warning is emitted
     and that table is skipped.
+    ``source_spec_id`` binds imported grade beams to a New Run source spec.
 
     Returns a combined MaterializationReport.
     """
@@ -636,6 +647,7 @@ async def materialize_all(
             design_run_id=design_run_id,
             floor_id=floor_id,
             payload=full_payload["grade_beams"],
+            source_spec_id=source_spec_id,
         )
         combined._merge(report)
 

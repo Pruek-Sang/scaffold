@@ -1,0 +1,125 @@
+# =============================================================================
+# Cloud Build — Full Anti-Cheat Suite Audit (PostgreSQL 16 + veraPDF + Shards)
+# =============================================================================
+# Runs the exact cad_shards.py suite(s) on Google Cloud Build with zero GitHub
+# Actions minutes. Starts a clean PostgreSQL 16 (pgvector) container on the
+# Cloud Build network, runs Alembic + 3 reference seeds, installs SHA-pinned
+# veraPDF 1.30.4, runs every selected shard, and runs cad_shards.py audit +
+# summarize_junit.py (fail-closed on any missing node, failure, or skip).
+#
+# Substitutions:
+#   _SUITE       : integration | unit | semantic (default: integration)
+#   _GROUPS      : space-separated shard numbers (default: "1 2 3 4 5 6 7 8")
+#   _GITHUB_REPO : GitHub owner/repo (default: Pruek-Sang/scaffold)
+# =============================================================================
+
+substitutions:
+  _SUITE: "integration"
+  _GROUPS: "1 2 3 4 5 6 7 8"
+  _GITHUB_REPO: "Pruek-Sang/scaffold"
+
+steps:
+  # ── 1. Prepare Shared PostgreSQL 16 + Pinned veraPDF + Test Runner Image ──
+  - name: gcr.io/cloud-builders/docker
+    id: run-suite-with-postgres-and-audit
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        mkdir -p /workspace/_cb_suite_receipts
+        PG_NAME="scaffold-cb-pg-${BUILD_ID:0:8}"
+        trap 'docker rm -f "$PG_NAME" >/dev/null 2>&1 || true' EXIT
+
+        echo "=== Starting isolated PostgreSQL 16 (pgvector) ==="
+        docker run -d --name "$PG_NAME" --network cloudbuild \
+          -e POSTGRES_USER=postgres \
+          -e POSTGRES_PASSWORD=postgres \
+          -e POSTGRES_DB=scaffold_ci \
+          pgvector/pgvector:pg16
+
+        for i in $(seq 1 30); do
+          if docker exec "$PG_NAME" pg_isready -U postgres >/dev/null 2>&1; then
+            echo "PostgreSQL ready."
+            break
+          fi
+          sleep 2
+        done
+
+        echo "=== Building ephemeral test container (Python 3.12 + Java + Node 20) ==="
+        cat <<'EOF' > /tmp/Dockerfile.cb-test
+        FROM python:3.12-slim
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+            curl ca-certificates default-jre-headless gnupg \
+            && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+            && apt-get install -y --no-install-recommends nodejs \
+            && rm -rf /var/lib/apt/lists/*
+        WORKDIR /workspace
+        COPY src/backend/requirements.txt /tmp/requirements.txt
+        COPY scratch/ci/requirements.txt /tmp/ci-requirements.txt
+        RUN pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/ci-requirements.txt
+        EOF
+        docker build -f /tmp/Dockerfile.cb-test -t scaffold-cb-test:local .
+
+        echo "=== Running migrations, seeds, pinned veraPDF, suite=${_SUITE}, groups=${_GROUPS} ==="
+        docker run --rm --network cloudbuild \
+          -v /workspace:/workspace \
+          -w /workspace \
+          -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@${PG_NAME}:5432/scaffold_ci" \
+          -e SYNC_DB_URL="postgresql+psycopg2://postgres:postgres@${PG_NAME}:5432/scaffold_ci" \
+          -e ENVIRONMENT=test \
+          -e PYTHONPATH=/workspace \
+          scaffold-cb-test:local bash -ceu '
+            cd /workspace/src/database/migrations
+            alembic -x "sqlalchemy.url=${SYNC_DB_URL}" upgrade head
+            cd /workspace
+            python src/database/seeds/seed_roles.py
+            python src/database/seeds/seed_standard_profiles.py
+            python src/database/seeds/seed_catalog_price_v2.py
+
+            python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
+            export PATH="/tmp/verapdf-1.30.4/installed:${PATH}"
+            verapdf --version
+
+            if [ "'"${_SUITE}"'" = "semantic" ]; then
+              (cd /workspace/src/frontend && npm ci --ignore-scripts --no-audit --fund=false)
+            fi
+
+            cd /workspace/src/backend
+            for grp in '"${_GROUPS}"'; do
+              echo ">>> Running suite='"${_SUITE}"' group=${grp} <<<"
+              python ../../scratch/ci/cad_shards.py run \
+                --suite "'"${_SUITE}"'" \
+                --group "${grp}" \
+                --output "/workspace/_cb_suite_receipts/'"${_SUITE}"'-${grp}.json"
+            done
+
+            cd /workspace
+            python scratch/ci/cad_shards.py audit \
+              --suites "'"${_SUITE}"'" \
+              --directory /workspace/_cb_suite_receipts \
+              --output /workspace/_cb_suite_receipts/suite-audit.json
+          '
+
+  # ── 2. Anti-Cheat Summary Report (0 failed, 0 errors, 0 skipped) ──────────
+  - name: python:3.12-slim
+    id: anti-cheat-summary
+    entrypoint: python
+    args:
+      - src/deploy/cloudbuild/summarize_junit.py
+      - --junit-glob=/workspace/_cb_suite_receipts/*.xml
+      - --context=cloud-build/ci-${_SUITE}
+      - --min-tests=1
+      - --max-skipped=0
+      - --github-repo=${_GITHUB_REPO}
+      - --commit-sha=${COMMIT_SHA}
+      - --pr-number=${_PR_NUMBER}
+      - --build-url=https://console.cloud.google.com/cloud-build/builds;region=${LOCATION}/${BUILD_ID}?project=${PROJECT_ID}
+      - --output-markdown=/workspace/_cb_suite_receipts/summary.md
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+  sourceProvenanceHash: [SHA256]
+  substitutionOption: ALLOW_LOOSE
+
+timeout: 3600s

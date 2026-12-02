@@ -53,6 +53,26 @@ def test_actual_sld_contract_reserves_readable_summary_paper():
         (594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)"), "SLD_A2_SOURCE_PLOT_CONTRACT_NOT_RECOGNIZED"
 
 
+def test_rendered_sld_a2_uses_declared_nts_with_a_fitted_viewport():
+    from dataclasses import asdict
+    from tests.helpers.report_sanitary_cad import retained_sanitary_input
+    from app.services.generators.cad_package_contract import _electrical_contract
+    from app.services.generators.cad_truth_gate import expected_sheet_paper_contract
+
+    composition = retained_sanitary_input()["model"]["composition"]
+    contract = _electrical_contract(composition, tuple(sorted(f["floor_number"] for f in composition["floors"])))
+    assert contract is not None
+    sheet, = [asdict(s) for s in contract.sheets if s.model_kind == "electrical_single_line_diagram"]
+    del sheet["scale"]
+    sheet.update(display_scale="NTS", requested_scale="NTS", viewport_scale="1:150", viewport_twist_deg=0)
+    assert expected_sheet_paper_contract(sheet) == ((594., 420.), "ISO_full_bleed_A2_(594.00_x_420.00_MM)")
+    for field, tampered in (("display_scale", "1:150"), ("requested_scale", "1:100"),
+                           ("viewport_scale", "1:0"), ("viewport_twist_deg", 90),
+                           ("viewport_crop", {"mode": "source_plan_zone"}),
+                           ("viewport_crop_mode", "source_plan_zone")):
+        assert expected_sheet_paper_contract({**sheet, field: tampered}) is None, field
+
+
 @pytest.mark.parametrize("mutation", ["physical_scale", "wrong_kind", "crop", "a1", "a0", "scaled_policy", "rotated_policy", "fallback"])
 def test_sld_a2_paper_approval_rejects_other_scopes(mutation):
     from dataclasses import asdict

@@ -9,7 +9,8 @@ import json
 import math
 from typing import Any
 
-from shapely.geometry import box
+from shapely.geometry import LineString, box
+from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
 
@@ -29,6 +30,46 @@ class WallBasis:
         uy = (self.end[1] - self.start[1]) / self.length
         dx, dy = point[0] - self.start[0], point[1] - self.start[1]
         return dx * ux + dy * uy, dx * uy - dy * ux
+
+    def strip(self, left: float, right: float, thickness: float) -> BaseGeometry:
+        dx = (self.end[0] - self.start[0]) / self.length
+        dy = (self.end[1] - self.start[1]) / self.length
+        return LineString([
+            (self.start[0] + dx * distance, self.start[1] + dy * distance)
+            for distance in (left, right)
+        ]).buffer(thickness / 2, cap_style=2)
+
+
+@dataclass(frozen=True)
+class WallPrism:
+    height: float
+    footprint: BaseGeometry
+    apertures: tuple[tuple[float, float, BaseGeometry], ...]
+
+
+def _measure_wall_prisms(prisms: list[WallPrism]) -> tuple[float, float, float]:
+    """Integrate the union of solid footprints between changes in vertical geometry."""
+    breaks = {0.0, *(prism.height for prism in prisms)}
+    for prism in prisms:
+        for bottom, top, _ in prism.apertures:
+            breaks.update((bottom, top))
+
+    gross_volume = net_volume = 0.0
+    boundaries = sorted(breaks)
+    for bottom, top in zip(boundaries, boundaries[1:]):
+        level = (bottom + top) / 2
+        active = [prism for prism in prisms if level < prism.height]
+        full = unary_union([prism.footprint for prism in active])
+        remaining = unary_union([
+            prism.footprint.difference(unary_union([
+                region for start, end, region in prism.apertures if start < level < end
+            ]))
+            for prism in active
+        ])
+        gross_volume += full.area * (top - bottom)
+        net_volume += remaining.area * (top - bottom)
+    net_volume = min(net_volume, gross_volume)
+    return round(gross_volume, 6), round(gross_volume - net_volume, 6), round(net_volume, 6)
 
 
 def _number(value: Any) -> float:
@@ -164,6 +205,10 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
         neighbours[adjacent].add(wall_id)
 
     rows = []
+    floor_prisms: dict[str, list[WallPrism]] = defaultdict(list)
+    volume_wall_ids: dict[str, list[str]] = defaultdict(list)
+    volume_opening_ids: dict[str, set[str]] = defaultdict(set)
+    volume_findings: dict[str, list[str]] = defaultdict(list)
     for wall_id, row in sorted(walls.items()):
         basis = bases.get(wall_id)
         cuts = dict(hosted[wall_id])
@@ -184,6 +229,23 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
         gross = basis.length * basis.height if basis is not None else None
         opening_area = unary_union([box(*bounds) for bounds in cuts.values()]).area
         net = round(max(0.0, gross - opening_area), 6) if gross is not None and not issues and not unbound_openings else None
+        floor_id = str(row.get("floor_id") or "")
+        volume_wall_ids[floor_id].append(wall_id)
+        volume_opening_ids[floor_id].update(cuts)
+        try:
+            thickness = _number(row.get("thickness_m"))
+        except ValueError:
+            thickness = 0.0
+        if issues or basis is None:
+            volume_findings[floor_id].append(f"Wall {wall_id}: incomplete geometry or opening source")
+        elif thickness <= GEOMETRY_TOLERANCE_M or not math.isfinite(basis.length * basis.height * thickness):
+            volume_findings[floor_id].append(f"Wall {wall_id}: valid modeled thickness required")
+        else:
+            floor_prisms[floor_id].append(WallPrism(
+                basis.height, basis.strip(0.0, basis.length, thickness),
+                tuple((bottom, top, basis.strip(left, right, thickness))
+                      for left, bottom, right, top in cuts.values()),
+            ))
         room = rooms.get(str(row.get("room_id")), {})
         face_codes = [("Room side", row.get("finish_interior"))]
         if row.get("is_exterior") is True:
@@ -204,11 +266,32 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
                 "source_status": row.get("status"),
                 "findings": sorted(issues),
             })
+    assembly_volumes: list[dict[str, Any]] = []
+    for floor_id, source_ids in volume_wall_ids.items():
+        volume_issues = volume_findings[floor_id]
+        if unbound_openings:
+            volume_issues.append("Opening inventory contains unbound hosts")
+        volume, removed, solid = (None, None, None) if volume_issues else _measure_wall_prisms(floor_prisms[floor_id])
+        assembly_volumes.append({
+            "floor_id": floor_id,
+            "floor_number": floors.get(floor_id, {}).get("floor_number"),
+            "wall_ids": source_ids,
+            "opening_ids": sorted(volume_opening_ids[floor_id]),
+            "gross_volume_m3": volume,
+            "opening_volume_m3": removed,
+            "net_volume_m3": solid,
+            "price_status": "NEEDS_EVIDENCE" if volume_issues else "UNPRICED",
+            "findings": volume_issues,
+        })
+    assembly_volumes.sort(key=lambda row: (
+        row["floor_number"] if type(row["floor_number"]) is int else 0, row["floor_id"],
+    ))
     return {
         "schema": "scaffold.wall_surface_takeoff/1",
         "scope": "nominal_wall_face_area_unpriced",
         "source_geometry_sha256": sha256(json.dumps(geometry, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
         "rows": rows,
+        "wall_assembly_volumes": assembly_volumes,
         "unbound_opening_ids": sorted(unbound_openings),
         "separate_wall_links": [{"wall_ids": list(pair), "face_clearance_m": clearance}
                                 for pair, clearance in sorted(separations.items())],

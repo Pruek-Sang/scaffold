@@ -48,6 +48,49 @@ def _tags(entity):
                 if isinstance(tag.value, str) and "=" in tag.value)
 
 
+def test_boq_takes_declared_ceiling_area_less_voids_without_pricing_it():
+    import openpyxl
+
+    from app.services.generators.boq_generator import generate_arch_boq
+
+    data = _source()
+    floor = data.dxf_composition.floors[0]
+    room = floor.rooms[0]
+    finish = room["ceiling_finish"]
+    room["boundary_vertices"] = [(0., 0.), (4_000., 0.), (4_000., 3_000.), (0., 3_000.)]
+    finish["voids_mm"] = [[(500., 500.), (1500., 500.), (1500., 1000.), (500., 1000.)]]
+    for other_floor in data.dxf_composition.floors:
+        for other_room in other_floor.rooms:
+            if other_room is not room:
+                other_room.pop("ceiling_finish")
+    declared_rows = data.spec_json["architecture"]["ceiling_finishes"]
+    declared_rows[:] = [deepcopy(finish)]
+    data.boq_items = [{
+        "description": "Floor finish", "discipline": "architecture", "section": "floor_finish",
+        "quantity": 12., "unit": "m2", "unit_price_thb": 10., "total_price_thb": 120.,
+        "source_table": "bim.rooms", "source_id": room["id"],
+        "price_snapshot": {"price_source_status": "VERIFIED", "unit_price": 10.},
+    }]
+
+    result = asyncio.run(generate_arch_boq(data))
+    evidence = result.metadata["architectural_finish_takeoff"]
+    measured, = [row for row in evidence["rows"] if row["kind"] == "Ceiling finish"]
+    book = openpyxl.load_workbook(BytesIO(result.content), data_only=True)
+    visible, = [row for row in book["BOQ-ARCH"].iter_rows(values_only=True) if row[10] == finish["finish_id"]]
+    assert visible[2:9] == (floor.floor_number, "UNIT-GYPSUM-PAINTED", 11.5, "m2", None, None, "UNPRICED")
+    hidden = [json.loads(row[1]) for row in book["metadata"].iter_rows(values_only=True)
+              if row[0] == "architectural_finish_takeoff_row"]
+    assert next(row for row in hidden if row["source_id"] == finish["finish_id"]) == json.loads(json.dumps(measured))
+    assert measured["spec_id"] == str(data.spec_id)
+    assert any("no declared finish" in finding for finding in evidence["findings"])
+    assert result.metadata["grand_total_thb"] == 120.
+
+    room["boundary_vertices"] = []
+    with_missing_boundary = asyncio.run(generate_arch_boq(data)).metadata["architectural_finish_takeoff"]
+    assert not [row for row in with_missing_boundary["rows"] if row["kind"] == "Ceiling finish"]
+    assert any("requires a sourced room boundary" in finding for finding in with_missing_boundary["findings"])
+
+
 def _floor_doc(data):
     with zipfile.ZipFile(BytesIO(real_trace_export(data))) as archive:
         return ezdxf.read(StringIO(archive.read("dxf/floor-1.dxf").decode("utf-8")))

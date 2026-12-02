@@ -94,6 +94,10 @@ jobs:
             echo "::error::Invalid or missing head_sha input: ${TARGET_SHA:-<empty>}"
             exit 1
           fi
+          if [ "$TARGET_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::The dispatch revision must match the CI-verified commit."
+            exit 1
+          fi
 
           if [ -n "${CI_RUN_ID:-}" ] && ! printf '%s' "$CI_RUN_ID" | grep -Eq '^[0-9]+$'; then
             echo "::error::Invalid ci_run_id input: $CI_RUN_ID"
@@ -494,8 +498,8 @@ jobs:
   build-push-gateway:
     name: "🚪 build-push-gateway"
     needs: [setup, deploy-safety-guard]
-    runs-on: ${{ fromJSON(vars.SCAFFOLD_DOCKER_RUNNER_LABELS || vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
-    timeout-minutes: 45
+    runs-on: ${{ fromJSON(vars.SCAFFOLD_RUNNER_LABELS || '["ubuntu-24.04"]') }}
+    timeout-minutes: 20
     outputs:
       image_digest: ${{ steps.push-gateway.outputs.digest }}
     steps:
@@ -513,14 +517,6 @@ jobs:
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.REGISTRY_HOST }} --quiet
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
-        with:
-          driver-opts: network=host
-
       # --- Extract Docker metadata (gateway) ---
       - name: Extract Docker metadata (gateway)
         id: meta-gateway
@@ -534,19 +530,14 @@ jobs:
             type=raw,value=${{ needs.setup.outputs.branch_tag }},enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}
 
-      # --- Build and push gateway image ---
-      - name: Build and push gateway image
+      - name: Build gateway in Google Cloud Build
         id: push-gateway
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Docker/Dockerfile.backend
-          target: production
-          push: true
-          tags: ${{ steps.meta-gateway.outputs.tags }}
-          labels: ${{ steps.meta-gateway.outputs.labels }}
-          cache-from: type=gha,scope=gateway
-          cache-to: type=gha,mode=max,scope=gateway
+        shell: bash
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GATEWAY_TAGS: ${{ steps.meta-gateway.outputs.tags }}
+        run: bash src/deploy/infra/build_gateway_on_cloud.sh
 
   # ===========================================================================
   # Job 4B: Build & push RAG image to Google Artifact Registry

@@ -5422,6 +5422,56 @@ def _reflow_sanitary_callouts(entities: Sequence[Any]) -> None:
             placed_segments.append((anchor, best_position))
 
 
+def _upright_measurement_rotation(model_angle: float, viewport_twist: float = 0.) -> float:
+    paper_angle = (model_angle + viewport_twist) % 360.
+    if any(math.isclose(paper_angle, vertical, rel_tol=0., abs_tol=1e-9) for vertical in (90., 270.)):
+        # Read vertical dimensions from bottom to top even after a WCS transform.
+        return (90. - viewport_twist) % 360.
+    return (model_angle + (180. if 90. < paper_angle < 270. else 0.)) % 360.
+
+
+def _fit_site_dimension_text(entities: Sequence[Any], parcel_center: Vec2) -> None:
+    """Align lot measurements to their projected strokes and clear site markers."""
+    labels = []
+    measures = []
+    circles = []
+    for entity in entities:
+        markers = _xdata_values(entity)
+        if entity.dxftype() == "CIRCLE" and {"SITE_ACCESS", "SITE_UTILITY"}.intersection(markers):
+            circles.append((Vec2(entity.dxf.center), float(entity.dxf.radius)))
+        elif "SITE_DIMENSION" in markers:
+            if entity.dxftype() == "TEXT":
+                labels.append(entity)
+            elif entity.dxftype() == "LINE":
+                start, end = Vec2(entity.dxf.start), Vec2(entity.dxf.end)
+                length = start.distance(end)
+                spans = [_xdata_value(entity, key) for key in ("width_mm", "depth_mm")]
+                if length > 0. and any(value and math.isclose(length, float(value), abs_tol=1e-6)
+                                      for value in spans):
+                    measures.append((start.lerp(end), (end-start).normalize()))
+    if not measures:
+        return
+
+    for label in labels:
+        anchor = Vec2(label.dxf.get("align_point", label.dxf.insert))
+        center, direction = min(measures, key=lambda measure: measure[0].distance(anchor))
+        normal = direction.orthogonal()
+        outward = -normal if normal.dot(parcel_center-center) > 0. else normal
+        label.dxf.rotation = _upright_measurement_rotation(math.degrees(direction.angle))
+        label.set_placement(center, align=TextEntityAlignment.CENTER)
+        extent = bbox.extents((label,), fast=False)
+        if not extent.has_data:
+            raise ValueError("Site dimension requires measurable text")
+        corners = [Vec2(x, y)-center for x in (extent.extmin.x, extent.extmax.x)
+                   for y in (extent.extmin.y, extent.extmax.y)]
+        nearest_ink = min(outward.dot(corner) for corner in corners)
+        half_span = max(abs(direction.dot(corner)) for corner in corners)
+        obstacle = max((outward.dot(point-center)+radius for point, radius in circles
+                        if abs(direction.dot(point-center)) <= half_span+radius), default=0.)
+        offset = max(0., obstacle) + float(label.dxf.height)/2 - nearest_ink
+        label.set_placement(center + outward*offset, align=TextEntityAlignment.CENTER)
+
+
 def _reflow_site_annotations(entities: Sequence[Any]) -> None:
     boundaries = [
         _entity_bounds((entity,))
@@ -5453,16 +5503,7 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
         sum(frontage_y_samples) / len(frontage_y_samples) > mid_y
     )
 
-    # Keep horizontal site width dimension clear of access/utility circles on the road edge
-    if access_circles:
-        for entity in entities:
-            if "SITE_DIMENSION" not in _xdata_values(entity):
-                continue
-            eb = _entity_bounds((entity,))
-            if road_at_top and eb[1] > mid_y and eb[3] < top + 900.0:
-                entity.translate(0.0, 480.0, 0.0)
-            elif not road_at_top and eb[3] < mid_y and eb[1] > bottom - 900.0:
-                entity.translate(0.0, -480.0, 0.0)
+    _fit_site_dimension_text(entities, Vec2((left+right)/2., mid_y))
 
     top_note_base = top + (1_500.0 if road_at_top else 1_000.0)
     marker_positions = {
@@ -5611,11 +5652,8 @@ def _fit_frozen_roof_dimensions(entities: Sequence[Any], scale: float, twist_deg
         left, bottom, right, top = _entity_bounds((plane,))
         inside = Vec2((left+right)/2, (bottom+top)/2)
         outward = -normal if normal.dot(inside-center) > 0. else normal
-        angle = math.degrees(direction.angle)
-        if 90. < (angle+twist_deg) % 360. < 270.:
-            angle += 180.
         label = labels[0]
-        label.dxf.rotation = angle % 360.
+        label.dxf.rotation = _upright_measurement_rotation(math.degrees(direction.angle), twist_deg)
         label.set_placement(center, align=TextEntityAlignment.CENTER)
         extent = bbox.extents((label,), fast=False)
         if not extent.has_data:

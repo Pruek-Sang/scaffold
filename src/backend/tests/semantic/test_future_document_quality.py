@@ -317,13 +317,36 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
         "id": "pending-outlets-control", "name": "Room Pending Geometry", "type": "bedroom", "area_m2": 24.0,
     })
     result = await DOCUMENT_GENERATORS["E4"]().generate(source)
-    page = PdfReader(BytesIO(result.content)).pages[0]
-    lines = [line.strip() for line in page.extract_text().splitlines()]
-    label = lines.index("Room Pending Geometry")
-    assert lines[label + 1] == "Outlets pending"
-    placed = [line for line in lines if re.fullmatch(r"R\d+", line)]
-    counts = [int(match[1]) for line in lines if (match := re.fullmatch(r"(\d+) outlets?", line))]
-    assert placed and len(set(placed)) == len(placed) == sum(counts)
+    pages = PdfReader(BytesIO(result.content)).pages
+    assert len(pages) == len(source.dxf_composition.floors)
+    for page, floor in zip(pages, source.dxf_composition.floors, strict=True):
+        lines = [line.strip() for line in page.extract_text().splitlines()]
+        placed = [line for line in lines if re.fullmatch(r"R\d+", line)]
+        devices = [device for device in source.dxf_composition.devices
+                   if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
+        for room in floor.rooms:
+            count = sum(device.room_id == room["id"] for device in devices)
+            expected = f"{count} outlet" if count == 1 else f"{count} outlets"
+            assert lines[lines.index(room["name"]) + 1] == (expected if count else "Outlets pending")
+        assert placed and len(set(placed)) == len(placed) == len(devices)
+        printed_source_labels = [line.split(" / ", 1)[0] for line in lines if line.startswith("R-C-")]
+        assert sorted(printed_source_labels) == sorted(device.label for device in devices)
+
+
+@pytest.mark.current
+@pytest.mark.asyncio
+async def test_e4_discloses_missing_placement_inventory(actual_document_source):
+    from pypdf import PdfReader
+
+    source = actual_document_source
+    assert source.dxf_composition is not None
+    source.dxf_composition.devices.clear()
+    result = await DOCUMENT_GENERATORS["E4"]().generate(source)
+    assert result.metadata["source_status"] == "needs_data"
+    for page in PdfReader(BytesIO(result.content)).pages:
+        lines = [line.strip() for line in page.extract_text().splitlines()]
+        assert "Outlets pending" in lines
+        assert not any(re.fullmatch(r"R\d+|\d+ outlets?", line) for line in lines)
 
 
 @pytest.mark.current

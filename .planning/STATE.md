@@ -184,30 +184,30 @@ Native drawings, plotted files, hashes and image inventory:
 
 | # | Latest scope and remaining evidence |
 |---|---|
-| 1 | OPEN. The workflow declares 1 GiB. Baseline and east local CAD downloads succeed. The east E-201-Z06 callout fault was reproduced and repaired. Required CI, deployed canary and gateway peak remain outstanding. |
-| 2 | Local source, real XLSX rows, section grouping, formula and total checks passed. |
-| 3 | Local same-Run files agree on PV Ready, 9.00 kWp and 17 modules. The frozen 9/8 strings fit the calculated limits. Solar uses 116.30 m², the A7 roof area. Intent, short strings and overvoltage controls remain exercised. |
-| 4 | Local API and calculated alternate proof. X2 assesses the 18 actual circuit IDs, reads the same TN-C-S target and uses the same 2.4 m rod as SLD. The TT/7.5 Ω alternate shows all 12 deliberately introduced 100 mA findings in X2. Hosted verification remains open. |
-| 5 | Local 18,651.52 VA at 81.09 A prints 30(100)A and a 100 A main breaker. Other meter-demand ranges are covered by calculator controls. Live test remains outstanding. |
-| 6 | Local SLD prints unique sheet IDs and shows the per-sheet and total circuit counts on schedule pages. PDF readback verifies the full 50-character project code within its title-block cell on every sheet in both 1-phase and 3-phase cases. |
-| 7 | Local C3/STR-CALC source parity at 1.00 kN/m² roof live and 0.60 kN/m² reference, plus explicit 1.20 kN/m² alternate input. |
-| 8 | Local count-to-ink and missing room geometry control passed. |
-| 9 | Real east-facing local API export matches the Brief budget and 240 m² land source. North baseline lot also agrees with X3. |
-| 10 | OPEN. Local BOQ-CONC covers slabs, 4 footings and 4 columns. A supplied grade-beam source independently passed same-Run BOQ/C4 readback. Baseline BOQ-ARCH measures all 65 nominal faces. The baseline has no grade-beam source, assigned wall systems/finishes or matching prices. |
-| 11 | Local X2 p2 warning text fits its designated row and column in the plotted PDF. |
-| 12 | Local FLR-PLAN-PDF p2 hallway text wraps inside the room. Preliminary watermark is above the geometry. |
-| 13 | Baseline kitchen vent crossing changed from 1 to 0 without changing 49 pipe lines. The east API PDF also has zero vent intersections with its 6 printed room labels and zero wall intersections across 11 pipe tags. Both cases preserve short fixture IDs. |
-| 14 | Local printed SLD p1 and p2 earth and RCD labels sit within the schematic frame. |
-| 15 | Local A7 changed from 3 to 2 sheets at the same primary scale. Displaced findings remain visible. |
-| 16 | Local E3 p2 shows SW-C-03-3 clear of the dividing wall. |
-| 17 | Local native A-201 prints 2700 and 2200. Cached dimension text has zero intersections with 228 wall/stair lines. The nearest tested clearance is 2.528 mm on paper at 1:100. |
-| 18 | Local native A-101 north arrow points to the frontage with the whole plan in North-up WCS. X3's plan frame rotates both frontage and arrow to the opposite side. Native width dimension clears the utility circles. Orientation tests passed. |
-| 19 | Latest native E-602 and SLD PDF agree on all 12 calculated RCBO circuit IDs and 30 mA protection. The two missing capacity quantities are distinctly labelled Ways and Modules. Archived CAD compatibility and deliberate RCBO-to-MCB substitutions are verified. |
-| 20 | Native P-401 prints the full coordination banner, with clear riser text and circles. |
-| 21 | Baseline E-201/E-202 checks found no power leader intersection with room labels. The latest east API CAD readback also clears independent label and leader checks on all 13 power sheets, including E-201-Z06, using measured glyph edges. |
-| 22 | In the actual legacy floor-1 SITE-PLAN and floor-2 ROOF-PLAN viewport extents, all 31 and 37 printable entities respectively belong to the selected view. No foreign view entities or unmeasurable printable entities. Receipt: `scratch/phase28i-doc-acceptance-pg-42831eaa/legacy-viewport-readback.json`. |
+| 1 | Production OPEN. The 1 GiB Preview generated and served all 27 files without an OOM or 5xx. During the browser run the highest sampled gateway memory bucket was 407.615–465.361 MiB. Required main CI, production canary and production peak remain outstanding. |
+| 2 | Same-Run local north and east BOQ-ELEC each print five unique section headings and 63 priced source rows. Independent row rounding and cached formulas agree at 118,412.26 and 119,333.16 THB, respectively. |
+| 3 | Same-Run local OWNER-SUMMARY, SLD and X2 agree on PV Ready. North has 9.00 kWp, 17 modules and 39.74 m² reserved of 116.30 m² on A7. East has 12.60 kWp, 23 modules and 53.76 m² of 148.79 m². Separate actual PV controls retain the 9/8 strings and overvoltage checks. |
+| 4 | Both local Runs use effective TN-C-S and a 5 Ω project target. SLD and X2 print that basis. X2 prints 4.73 Ω modeled, 18 circuits assessed and 0 findings in both. The separate local TT/7.5 Ω control still reports all 12 deliberately introduced 100 mA findings. |
+| 5 | North and east have 18,651.52 VA and 20,783.29 VA at 230 V, giving 81.09 A and 90.36 A. SLD prints the demand, 30(100)A meter and 100 A breaker. The same-Run LOAD-SCHEDULE metadata matches the frozen demand and current. |
+| 6 | Both local SLD PDFs print distinct E-SLD-1 through E-SLD-5. Schedule pages print 12 and 6 rows and disclose 18 total. Every C-01 through C-18 matches the frozen circuit list once. The complete local SLD module passes 78/78, including 1-phase and 3-phase controls. |
+| 7 | Both local C3 and STR-CALC PDFs agree with the frozen Run at 1.00 kN/m² ordinary roof live and 0.60 kN/m² main-structure wind reference. The reference has not been applied to the roof frame. The separate 1.20 kN/m² explicit input also passes locally. |
+| 8 | The old Preview E4 had 37 symbols against 40 CAD source receptacles. The combined local candidate's actual API download has 25/25 on Floor 1 and 15/15 on Floor 2, with source labels and matching plotted coordinates. The deployed Preview is still the older build. |
+| 9 | Both local OWNER-SUMMARY files preserve the 2,500,000.00 THB budget from the Brief. North shows 50 sq.w. (200 m²), east 60 sq.w. (240 m²). X3 prints 10 × 20 m and 12 × 20 m, respectively, matching each frozen site boundary. |
+| 10 | OPEN. BOQ-CONC measures slabs, 4 footings and 4 columns. Supplied grade-beam controls agree through New Run, BOQ and C4 at 1.1375 m³. BOQ-ARCH measures 37.009 m³ north and 42.170 m³ east of net modeled wall assembly. A supplied ceiling finish now freezes with the Run and reaches BOQ-ARCH and E3 at 20.000 m² and 2.45 m. Actual audit Runs still lack grade-beam geometry, wall/ceiling assignments and matching price snapshots. |
+| 11 | Latest same-Run local X2 p2 prints all five INFO rules within their rows and Rule column. Minimum right clearance 31.910 pt. |
+| 12 | Latest same-Run local FLR-PLAN-PDF p2 has 9.024 pt minimum hallway wall clearance and 17.548 pt minimum door arc clearance. The watermark is above Bedroom 2. |
+| 13 | Baseline kitchen vent crossing changed from 1 to 0 with the same 49 pipe lines. The latest local east Run has zero intersections with 6 room captions and 11 pipe tags, and prints 9 short fixture IDs on the detail pages. |
+| 14 | Latest same-Run local SLD p1–p2 has 59.084 pt earth-label clearance and 32.530 pt RCBO-label clearance from the right inner frame. |
+| 15 | Latest same-Run local A7 has a 1:100 roof plan with the findings on p1 and a separate 1:75 coverage diagram on p2. Source CAD matches all 77 coverage boundary segments. |
+| 16 | Latest same-Run local E3 p2 has 10.415 pt clearance between SW-C-03-3 and the nearest room outline. |
+| 17 | Baseline native A-201 prints two 2700 labels and one 2200 label. Its recorded clearance check reports 2.528 mm minimum against 228 wall/stair lines. The latest east A-201 has a different dimension set and its native drafting check passes. |
+| 18 | Latest local east A-101 native plot and X3 agree on the frontage after accounting for their paper frames. The 12.00 m dimension reads upward and clears all three site markers by at least 1.921 mm on paper. |
+| 19 | Latest local native E-602/E-602-02 prints all 18 frozen protection labels. Its 12 RCBO 30 mA IDs match the same Run's SLD PDF. Each schedule page discloses Ways and Modules once. |
+| 20 | Latest local native P-401 prints the complete coordination banner. The supply riser label clears the six ring strokes by at least 6.117 mm on paper. |
+| 21 | Latest local E-201/E-202 parent and detail sheets have zero measured leader-to-caption or device-to-boundary violations on all 13 sheets, including E-201-Z06. |
+| 22 | In the latest local east ZIP the legacy floor-1 SITE-PLAN and floor-2 ROOF-PLAN viewport windows contain 31 and 35 printable entities respectively, all belonging to their own view. The separate baseline roof window contained 37 with no bleed. |
 
-Release remains OPEN. Latest hosted Required CI 46250450818 still has
+Release remains OPEN. Latest main Required CI 46717513954 still has
 the account payment/spending-limit rejection before runner steps.
 No candidate publication, Cloud Run revision change, or deployed
 27/27 user-path claim was made.
@@ -980,6 +980,722 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   CI rerun must pass before merging or starting CD. The release target
   and live 27-file evidence remain outstanding.
 
+### 2026-12-02 — PR #115 merged after Required CI passed
+
+- PR Required CI 46710263997 completed SUCCESS on head 4303d6b. The
+  exact Actions artifacts and 24 indexed JUnits show 3,448 unit, 167
+  integration and 1,859 semantic tests, with no failures, errors or
+  skips. The CI check receipt, JUnit SHA-256 index and merge receipt are
+  in scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/candidate-46710263997-attempt-1/.
+- GitHub merged PR #115 into main at 2026-12-01T18:40:28Z. Main commit is
+  111d6cb5ec8dd9c1e0f6e61bd6639552b736fd53. The push's independent
+  Required CI run 46717513954 started. CD has not been dispatched or
+  validated at this checkpoint. The prior Cloud Run service still
+  showed revision scaffold-gateway-00263-sw2 at 512 MiB.
+
+### 2026-12-02 — Main integration rejected a bounded E-201 export on attempt 1
+
+- The passing PR checkout afe5d8123f1c11bc1e653b4dbc525e5e5cbb7a08 and
+  the main merge 111d6cb5ec8dd9c1e0f6e61bd6639552b736fd53 have identical
+  Git trees, 2e68959e6db26c2ca133df47455bb8fd95849b9f.
+- Main CI 46717513954 attempt 1 failed in the real integration case
+  test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_checks[fitted].
+  Its FLR-PLAN-DXF request returned HTTP 400 from E-201. The path search
+  stopped at 64.000 s and 2,849,163 expansions against the 3,800,000
+  expansion cap, explicitly reporting search_inconclusive. The paired
+  legacy variant and the fitted variant on five earlier PR CI runs
+  passed. The failed main attempt has no CD. Keep the current routing
+  and document acceptance limits.
+- A full second attempt of the same main SHA is running. The first
+  attempt's terminal receipt, failed JUnit and GitHub job logs ZIP were
+  downloaded. GitHub removed the first attempt's artifact URLs when
+  rerunning all jobs. The archived failure artifacts remain local.
+- The same fitted integration case passed on isolated Windows PostgreSQL
+  and Python 3.12 in 130.89 s. The independent router observation captured
+  21 real planner calls. The dense 41-request sheet completed at 31.531 s
+  and 1,801,844 expansions, inside both original limits. The complete
+  API-issued source and routing readback are under
+  scratch/phase28i-archive-replay-acd3592/main-e201-fitted-local/.
+  This reproduces a passing source through the same fixture. The exact
+  failed Linux source was unavailable in the hosted JUnit, so the
+  difference in search work remains unexplained. No production route
+  limits or assertions were changed.
+
+### 2026-12-02 — Same-Run workbook, elevation and section readback
+
+- The retained local browser delivery Run
+  ca4fc142-3b16-4973-90a2-4d790d6d3516 has 27 matching file hashes.
+  Independent content checks pass on all 27. A3 binds 10 doors and A4
+  binds 9 windows to the same Run and CAD source, including dimensions
+  and positions. The saved A6 sections agree with both CAD cuts.
+- The old A2 contour reader checks PDF rectangle records only. Actual
+  WEST page 3 uses a seven-vertex closed stroke for one stepped wall.
+  Independent registration matches all 32 contours including that wall
+  and the two slabs. Its maximum vertex delta is 0.002 mm. The same
+  registered view passes all three dimension-ink checks. A 25 mm
+  intermediate vertex corruption was rejected. The original failed
+  report and independent shape readback are both retained.
+- CAD truth passes. The A2 original verdict still has
+  STOREY_JUNCTION_UNRESOLVED:L1-L2 from the source. The contour reader
+  discrepancy and missing storey junction evidence are distinct.
+  See document-audit.json and a2-independent-polygon-controls.json in
+  scratch/phase28i-local-ui-proof-20261201/attempt-5/. This is local
+  artifact proof ahead of CD and the deployed Run audit.
+
+### 2026-12-02 — Main test receipts complete, Actions billing stopped release
+
+- Required CI 46717513954 attempt 2 ran the exact main merge
+  111d6cb5ec8dd9c1e0f6e61bd6639552b736fd53. Integration group 1 passed
+  21/21 including the fitted E-201 export that timed out in attempt 1.
+  The 24 hosted JUnits record 3,448 unit, 167 integration and 1,859
+  semantic tests with zero failures, errors or skips. An independent
+  offline application of the existing inventory auditor found every
+  test node and execution phase on the same source and dependency
+  digests.
+- GitHub recorded failure for python-suite-audit and ci-pass before a
+  runner or step started. Both check annotations report a payment or
+  spending-limit condition. The Required CI workflow conclusion is
+  failure. The JUnits, SHA-256 index, offline audit and billing
+  annotations are under
+  scratch/acceptance-runs/phase28i-ci-cd-hosted-check-20261201/main-46717513954-attempt-2/.
+  The repository has no registered self-hosted runner or alternate
+  runner labels. No CD run exists for this main SHA.
+- Cloud Run readback still shows scaffold-gateway-00263-sw2 serving
+  all traffic with 512 MiB. Latest-release canary, memory peak, 1 GiB
+  configuration, image and revision verification, and the deployed
+  one-Run 27-file journey remain pending.
+- The independent archived browser audit verified all 27 local hashes
+  and contents, passed veraPDF 1.30.4 PDF/A-2b for all 15 exact PDFs,
+  and rendered 43 pages. CAD truth passed 889 checks. The local
+  workbooks expose the unpriced wall faces, four footings and four
+  columns. BOQ-CONC explicitly reports unavailable grade-beam inventory.
+  Masonry and finish assemblies still require source specifications
+  and price evidence. These results describe Run ca4fc142 locally.
+
+### 2026-12-02 — East floor-plan caption and native CAD readback
+
+- On local Run ca4fc142-3b16-4973-90a2-4d790d6d3516, the downloaded
+  second-floor PDF had a door arc through all three hallway caption
+  lines. The floor-plan renderer now uses its persisted door sweep and
+  plotted wall faces to find a clear position inside that room. The same
+  saved Run was replayed through the normal export input builder. All
+  printed text values and both pages' drawing vectors match the download.
+  Only the three affected caption boxes moved. The minimum printed gap
+  to a door arc is 4.215 pt and the minimum gap to a wall face is 5.254 pt.
+  The reprinted PDF passes PDF/A-2b. See caption-readback.json and the
+  before/after crops in scratch/acceptance-runs/phase28i-a1-door-caption-20261202/.
+- The new vector regression fails against the original renderer at the
+  ink-overlap assertion. The updated renderer passes the same test and
+  the ten existing scale, wall and opening tests. Another 13 selected
+  document tests passed with isolated PostgreSQL and veraPDF 1.30.4.
+  The first invocation of that group missed both prerequisites and
+  returned one validator failure and one database setup error. The
+  original and configured JUnits are retained separately. Scoped Ruff
+  and Mypy pass. The local correction has no hosted or deployed
+  verification yet.
+- AutoCAD Core Console opened, audited, saved, reopened, re-audited and
+  plotted all four discipline DXFs from the original browser ZIP of that
+  Run. Native audit found zero errors on all eight openings. Plot page
+  counts are A 9, E 24, P 12 and S 2. The ZIP, DWG, log, PDF and image
+  hashes are in local-native-probe.json under
+  scratch/acceptance-runs/phase28i-local-ui-east-native-20261202/.
+  This verifies local file operations and plotting. The probe's full
+  release gate and human review still read NEEDS_EVIDENCE.
+
+### 2026-12-02 — BOQ item 10 source-bound finish quantities
+
+- BOQ-ARCH now lists unpriced roof covering quantities from validated
+  frozen, source-linked roof surfaces. It lists ceiling finish area
+  only when a finish and room boundary are supplied and removes the
+  declared ceiling voids. These are preliminary quantities. The roof
+  rows report gross sloped areas per source roof before intersections,
+  laps or waste. The original priced rows and price snapshots determine
+  the subtotal.
+- Same-Run workbook readback found 116.296 m² on the north baseline
+  and 148.791 m² on the east browser Run. Both agree with the area
+  printed in their original A7 PDF. All eleven priced rows, their
+  formulas and the original subtotal matched in each Run. The wall
+  takeoff retained 65 north and 66 east source faces. Both inputs show
+  eleven rooms without a declared ceiling finish. North was replayed
+  from the hashed source input retained at generation. East used the
+  persisted Run and the normal export input builder.
+- Two authenticated Brief/New Run export tests passed on isolated
+  PostgreSQL. The East test compared the downloaded BOQ-ARCH with A7
+  and the frozen roof face inventory. The explicit grade-beam test
+  found 1.1375 m³ from the same source shown by C4. Seven local unit
+  tests passed, including a declared 12 m² ceiling with a 0.5 m² void,
+  a missing-boundary control and an unchanged workbook subtotal.
+  Scoped Ruff and Mypy passed. JUnits, workbook replays, API downloads
+  and SHA-256 receipts are under
+  scratch/acceptance-runs/phase28i-boq-finishes-20261202/.
+- Item 10 remains open. The two saved houses have no declared
+  grade-beam geometry, assigned masonry or ceiling assemblies, or
+  matching new material price snapshots. Exact quantities for a
+  supported explicit beam and ceiling are shown separately above.
+  This patch is local and has no hosted or deployed verification.
+
+### 2026-12-02 — A2 public verifier reads the projected wall contour
+
+- The public A2/CAD verifier now reads closed stroked PDF polygons as
+  well as rectangle and quadrilateral records. It matches the ordered
+  corners of every source contour one-to-one at the existing 1 mm
+  model tolerance. PDF generation and CAD export are unchanged.
+- The original browser-delivered A2 and CAD ZIP, verified against their
+  archived SHA-256 hashes, pass geometry, slab geometry, contour count
+  and dimension ink on all four views. The WEST model view is the
+  printed LEFT ELEVATION – SOUTH on page 3. The original checker had
+  rejected that valid stepped wall because it was stored as seven
+  connected lines. A deliberate 25 mm notch shift with identical outer
+  bounds and contour count now fails geometry registration.
+- The original pair still reports `STOREY_JUNCTION_UNRESOLVED:L1-L2`.
+  The frozen model shows a +3,000 mm upper floor with a 150 mm slab.
+  Some lower walls reach the 2,850 mm underside. Others stop at 2,800
+  mm. A2 and CAD agree on the remaining 50 mm at aligned contacts.
+  The source junction still requires a declared detail. The gate
+  remains `FAIL` on that single source-readiness check.
+- Both full, hash-linked public-verifier reports and the mutated PDF
+  are under scratch/acceptance-runs/phase28i-a2-actual-contours-20261202/.
+  The saved old 27-file report remains the record of its original gate.
+  The focused contour and archived dimension-ink suite passed 25 tests.
+  Three existing service cases passed across two invocations. One older
+  fixture initially omitted the metadata required by the live registry.
+  The rerun used the actual generator metadata and pinned veraPDF. The
+  original negative assertions and failed JUnit remain recorded. Scoped
+  Ruff and Mypy passed. No hosted or deployed proof for this correction
+  yet.
+
+### 2026-12-02 — Low-cost external CD preview verified
+
+- GitHub Billing usage through the latest available record lists 2,991
+  Linux runner minutes for this private repository in December, with
+  gross 17.946 USD and net 0 USD in the reported sample. Active Actions
+  cache was 8,297,942,739 bytes and active artifacts 180,303,580 bytes.
+  CI and canary runs were present since November 29. No CD Deploy run
+  was present in that window. The active job annotation still points
+  to payment or spending conditions. Its exact account trigger remains
+  unverified.
+- The owner asked to use a remote alternative and prioritize included
+  quota. The preview runs on standard Google Cloud Build and preserves
+  the existing production release criteria. The source is the merged
+  main SHA 111d6cb5ec8dd9c1e0f6e61bd6639552b736fd53, verified against
+  the tested tree. The 2,066,756-byte source archive contains only the
+  tracked files required by the production gateway Docker build.
+- Cloud Build b7b049c6-4b96-45d7-8e11-ae0922b70300 started in
+  asia-southeast1 with a 12-minute cap. Build and push finished
+  successfully in 242.531 seconds on a standard worker. The actual
+  worker smoke check verified gateway startup, a PostgreSQL query and
+  a 1,073,741,824-byte memory limit. Artifact Registry independently
+  read the emitted image digest. At 0.006 USD per minute, the measured
+  duration represents about 0.024 USD if no included build minutes
+  remain. Actual charges and storage or logging are separate.
+- Cloud Run preview scaffold-cd-preview-111d6cb-00001-zgs is ready.
+  It uses the exact build digest, a 1 GiB gateway, an isolated disposable
+  PostgreSQL sidecar, request-based billing and a verified zero-to-one
+  instance range. The unauthenticated health request returned 403.
+  Authenticated liveness and startup passed with a real database check.
+  The production gateway was verified at the same revision, traffic
+  and memory before and after. The official Required CI conclusion
+  on main and the deployed production 27-file journey remain open.
+  The external preview tests gateway build, deployment and startup.
+  The remote receipts and startup logs are under
+  scratch/acceptance-runs/phase28i-cloud-cd-preview-20261202/.
+
+### 2026-12-02 — External browser preview delivered one Run of 27 files
+
+- The second standard Cloud Build 101fdcf6-09aa-411b-be5d-56fb41f035a4
+  built the Web Portal and a disposable PostgreSQL image in 149.947 s.
+  The worker applied the main commit's migrations to an empty database
+  and seeded only repository reference and synthetic account data. The
+  two Cloud Builds total 392.478 seconds, about 0.039 USD of build compute
+  if the included quota is exhausted. Runtime and storage are separate.
+- Verified the three images on private Cloud Run revision
+  scaffold-cd-preview-111d6cb-00002-l7d at commit 111d6cb. The first
+  browser wrapper used an unsupported CLI projection for container
+  fields. The corrected wrapper inspected the full data and reused
+  the existing revision and image digests without a rebuild. The test
+  used a temporary instance-billed revision with one maximum and zero
+  minimum instances so background generation had CPU after HTTP 202.
+- The real Browser Brief → New Run → Generate All → Preview/Download
+  created Run 5b76fe72-4669-4673-80e2-dfc99158f677. Generation settled
+  in 111.991 s. All 27 document previews, authenticated server bytes
+  and saved downloads matched with unique export IDs and SHA-256
+  hashes. Cloud Run request logs independently show 54 HTTP 200 file
+  reads for those exact 27 IDs on the named revision. The test project
+  was archived and read back as 404. The gateway had a 1 GiB limit and
+  the scoped system/HTTP logs show no OOM or HTTP 5xx. Cloud Monitoring
+  peak memory had no sample yet at the last read.
+- Independent file validation checks passed for all 27 artifacts.
+  veraPDF passed 15/15 and 43 pages rendered. A3 has ten source-linked
+  doors and A4 has nine windows. A6 matches CAD for both cuts. CAD
+  truth passed 889 checks. Selected printed sheets were visually
+  inspected. The separate A2 cross-artifact gate remains FAIL only on
+  STOREY_JUNCTION_UNRESOLVED:L1-L2. BOQ-CONC discloses missing grade
+  beam inventory. BOQ-ARCH reports 66 unpriced wall faces and source
+  gaps for finish assemblies. This preview ran the merged commit. It
+  does not include the later local A1 and BOQ corrections.
+- Restored 100% preview traffic to the original request-billed revision
+  scaffold-cd-preview-111d6cb-00001-zgs after the browser session.
+  Verified production traffic did not change. The exact Cloud Build,
+  deployment, browser receipt, snapshots, downloads, reports and
+  printed evidence are in
+  scratch/acceptance-runs/phase28i-cloud-cd-preview-20261202/browser-preview/.
+  This is a full preview browser delivery. The official main CI, CD
+  canary and production 27-file acceptance remain open.
+
+### 2026-12-02 Preview native plots and E4 source replay
+
+- Verified the downloaded FLR-PLAN-DXF ZIP against the browser receipt and
+  replayed the four discipline DXFs in AutoCAD Core 2025. Each opened, saved
+  as DWG and reopened with zero AUDIT errors. All 47 layouts printed as native
+  PDFs (9 architectural, 24 electrical, 12 sanitary, 2 structural). Evidence:
+  `scratch/acceptance-runs/phase28i-cloud-cd-preview-20261202/browser-preview/native-preview/local-native-probe.json`.
+  The receipt retains `NEEDS_EVIDENCE` for the complete human CAD gate.
+- The same Run's preview E4 printed 20 + 17 outlets while the CAD placement
+  model contains 25 + 15. Kitchen 4 versus 8, living and dining 4 versus 6
+  each, and the second-floor hallway 4 versus 2 exposed the old E4
+  perimeter-based calculation. Both the count regression and the missing
+  placement control failed on the original renderer. See `e4-before.xml`.
+- E4 now plots the frozen outlet coordinates and source device labels by
+  floor and counts them by room. When a composed layout has missing placement
+  data it reports pending outlets. The source-based sheet omits estimated
+  homeruns and uses the circuit's RCD information. The legacy non-composed
+  renderer is still exercised by its contract tests.
+- Regenerated just E4 locally from the same Preview Run's hash-verified CAD
+  placement model and input snapshot. Independent readback confirmed all
+  40 names, room counts and vector locations, with a maximum observed offset
+  below 0.001 PDF point after fitting the transform from actual wall ink.
+  Evidence: `e4-local-source-replay/receipt.json` and both rendered pages.
+  Local checks: 22 passed across the archival and E4 suite, 8 passed on the
+  final E4 rerun, 1 passed on actual API generate/download with PostgreSQL,
+  Ruff and scoped Mypy passed. JUnits `e4-after.xml`, `e4-final.xml` and
+  `e4-api.xml` are with the Preview evidence above.
+- Main required CI run 46717513954 attempt 2 still fails at the final GitHub
+  billing check. Its 24 retained JUnits contain 5,474 passed tests. The E4
+  fix is local. Official production CD is open. No additional cloud build or
+  deployment was started for this readback and repair.
+
+### 2026-12-02 Native plot audit and measured Preview memory
+
+- Evaluated all 47 native AutoCAD sheets against the exact Preview archives
+  and plotted bytes. The original drafting report flags two sheets. A-301's
+  8.70 m dimension points down at 270 degrees, where the legacy flip used a
+  strict upper bound. E-601 prints the approved A2 media and NTS title but the
+  paper reader confused the internal 1:150 viewport fit with the printed NTS
+  declaration. Corrected both rules locally. Retained the wrong scale, media,
+  viewport twist and crop controls. The corrected reader restored E-601 to
+  the approved A2 contract on the original files. Its 47-sheet replay leaves
+  just the old A-301 ink failure in `rendered-drafting-gate-current-reader.json`.
+  Native scale and media independently pass for all four discipline PDFs.
+  E-601 measured 594.078 by 420.158 mm with NTS on the sheet, a 1:150 internal
+  viewport and zero printed scale bars. See `native-scale-current-reader.json`.
+  The original reports stay immutable.
+- The images independently exposed overlapping text on A-101 in the actual
+  east-facing Preview. The 12.00 m dimension crossed the access circle, and
+  a global Y offset had moved a tick away from its measurement. The local
+  repair realigns text to the projected measurement and reserves clearance
+  from access/utility markers, preserving endpoints and ticks. A-101 and X3
+  use different drawing frames and agree on the east frontage.
+- Regenerated the complete CAD ZIP locally from the frozen east-facing API
+  input for Run 0283934c-67a2-4fa7-92c8-f1e44922506d. Independent CAD truth
+  passed 889 checks. The regenerated A-101 12.00 m and A-301 8.70 m labels
+  both read upward at 90 degrees. Input and output hashes and the exact
+  entity handles are in `candidate-east-final-receipt.json`.
+- AutoCAD opened, saved and reopened the regenerated four discipline files
+  with zero AUDIT errors. It plotted all 47 layouts. Independent native
+  scale and drafting checks both passed on that local replay. The A-101
+  printed 12.00 m label clears the three site marker bounds by at least
+  1.921 mm. The 8.70 m A-301 label is upright in the actual native PDF.
+  See `scratch/acceptance-runs/phase28i-native-plot-repair-20261202/native-plot-repair-readback.json`.
+- Exact Preview evidence for defects 19, 20 and 22 is in
+  `scratch/acceptance-runs/phase28i-cloud-cd-preview-20261202/browser-preview/native-preview/defects-19-20-22-readback.json`.
+  Native E-201/E-202 leader results and the two original drafting failures
+  are in `rendered-drafting-gate.json` in the same directory. Tests recorded
+  three red controls for the A-301/E-601 roots plus the separate red A-101
+  control. An existing rotated-site test also caught a floating-point edge
+  near cardinal bearings. The shared direction rule handles both vertical
+  endpoints with tolerance. The final expanded gate has 30 passed checks
+  (`plot-rules-final-all.xml`). The E-601 follow-up with a contradictory crop
+  control has 10 passed (`e601-paper-final.xml`). Two actual local API runs
+  passed (baseline and east) on the candidate before the A-101 adjustment.
+  Ruff/Mypy passed on the two changed production modules.
+- Retrieved Cloud Monitoring using invariant Gregorian UTC. The earlier
+  PowerShell time interval inherited the Thai Buddhist calendar. In the
+  browser window the highest sampled gateway bucket was 407.615–465.361 MiB
+  on the 1 GiB Preview. The full query window has a single exact 473.121 MiB
+  point and the upper bound of the highest occupied bucket is 531.286 MiB.
+  These are 60-second sampled distributions, with no instantaneous peak
+  claim. Source and measurement are `memory-followup-gregorian.json` and
+  `memory-verified-readback.json` under `browser-preview/`. Production
+  canary, peak, CI and live acceptance remain open. No new cloud builds or
+  deployments were started to obtain the evidence.
+
+### 2026-12-02 BOQ wall volumes and the exact Preview A2 junction
+
+- BOQ-ARCH now integrates the union of modeled wall footprints at each
+  level where a wall starts or ends or an opening begins or ends. It counts
+  shared and intersecting solid once and deducts source-bound apertures.
+  The workbook records gross, aperture and net m³ by floor with source wall
+  and opening IDs in metadata. It reports incomplete thickness or opening
+  inventory as `NEEDS_EVIDENCE`. The new items are unpriced modeled wall
+  assembly volumes. Allocation to masonry, finishes or structural elements
+  requires assembly sources. The original priced rows and formulas are
+  unchanged.
+- An independent rectangular interval integration reproduced all measured
+  values. North floor 1/2 net 18.794719/18.214500 m³, east floor 1/2 net
+  22.220250/19.950000 m³. The actual Cloud Run Preview snapshot gives the
+  same east values and matches the 44 CAD wall IDs, endpoints, heights and
+  thicknesses. The two regenerated local workbooks each preserve all 11
+  priced lines, formulas and cached totals (42,318.00 and 59,296.50 THB).
+- Read the Preview XLSX files independently. A3/A4 and BOQ-DW match by type,
+  dimensions and count (10 doors, 9 windows), with 90,500.00 THB rounded/cached.
+  BOQ-ELEC has five unique groups, 63 priced rows and total 119,333.16 THB.
+  Preview PDF source and arithmetic evidence for defects 3, 4, 5, 6, 7 and 9
+  is in `preview-pdf-semantic-readback.json`, with SHA-256 for each file.
+- Three local PostgreSQL API cases passed, including two new Runs and
+  same-Run C4/BOQ-CONC for a supplied 13 m beam. 57 wall, ceiling and export
+  controls passed with the final source held fixed. The initial combined
+  run correctly rejected a code stamp change while the test was in flight.
+  Scoped Ruff, Mypy and diff checks passed. Evidence, regenerated workbooks
+  and JUnit under `scratch/acceptance-runs/phase28i-wall-volume-20261202/`.
+- Re-ran the A2/CAD public verifier on the hash-verified Cloud Run Preview
+  pair for Run 5b76fe72-4669-4673-80e2-dfc99158f677. The earlier contour
+  repair receipt was a different local browser Run. On the Preview all
+  drawing geometry, dimensions and print checks pass. The sole remaining
+  result is `storey_source_readiness` for `L1-L2`. Page 3 shows two partial
+  contacts beneath Bedroom 3. On Bathroom 1 wall 0c5a6cf9-f704-4eb3-8039-511b606100c5,
+  the aligned contact is 225,000 mm². On Living Room wall
+  ece60e15-1da9-4dd1-909f-8b2bbc9fcf50 it is 294,000 mm². Both wall tops
+  are 2,800 mm and the slab underside is 2,850 mm. The wall datum policy
+  preserved both walls because only part of each footprint is covered.
+  A site-specific junction detail is still needed. Source IDs, ranges and
+  exact file hashes are in `a2-storey-contact-readback.json`. No geometry
+  or readiness criteria were changed for this finding.
+- BOQ item 10 awaits the missing material/finish assemblies, grade-beam
+  inventory for the real houses and matching Run-bound pricing. GitHub
+  required CI on main 111d6cb remains failed at billing. No cloud build or
+  deployment started for this update. Production acceptance stays open.
+
+### 2026-12-02 Combined local candidate delivery
+
+- On the combined local code, ran the authenticated Brief → New Run →
+  generation and download routes against isolated PostgreSQL. Run
+  aadef89e-eec9-43c3-b4c2-ef1291576cf9 returned 27/27 actual artifacts with
+  unique Export IDs and SHA-256 checks. The API suite completed in 211.249 s
+  with no failures or skips. It ran veraPDF on all 15 PDFs, format and
+  semantic checks on every file, and the CAD power annotation checks on all
+  13 power sheets. See `full27-api.xml` and `full27-api/test_east_variant_full_deliver0/receipt.json`.
+- Independent readback from those exact bytes verified 889 CAD checks, A6
+  cuts A-A and B-B, and all 40 E4 placements (25/15 by floor). The A2 source
+  readiness result remains FAIL for the same wall/slab junction. See
+  `full27-current-cross-artifacts.json`. All three files are under
+  `scratch/acceptance-runs/phase28i-wall-volume-20261202/`.
+- Refreshed GitHub and Cloud Run on resumption. PR #115 remains merged at
+  111d6cb. Its latest main CI run 46717513954 still shows failure and the
+  deployed gateway is scaffold-gateway-00263-sw2, 100% traffic with 512 MiB.
+  The new BOQ and drawing fixes have local evidence. They await hosted
+  required CI and production release verification.
+
+### 2026-12-02 Printed verification of defects 11–16 and Cloud Run readback
+
+- Opened six PDFs from the same authenticated local Run
+  aadef89e-eec9-43c3-b4c2-ef1291576cf9 and matched each SHA-256 to the
+  saved export receipt. Reviewed plotted crops and independently measured
+  table, caption, symbol and frame clearances. The A7 second sheet has a
+  scaled storey coverage diagram. The same Run's CAD ZIP confirms its
+  77 printed edges, three regions, 5 m scale bar, and displayed Level 2
+  and Level 1 areas of 62.828 and 18.363 m².
+- Checked the saved files with Python 3.12. The readback, visual crops and
+  verifier are under
+  scratch/acceptance-runs/phase28i-wall-volume-20261202/targeted-print/.
+  This round changed the evidence only.
+- A read-only Cloud Run check found 100% of preview traffic at
+  scaffold-cd-preview-111d6cb-00001-zgs, request-billed with 0–1
+  instances. The separate, previously verified 27-file browser Run
+  used scaffold-cd-preview-111d6cb-00002-l7d with a 1 GiB gateway.
+  Production still serves scaffold-gateway-00263-sw2 with 512 MiB.
+  GitHub still reports Required CI failure for exact main SHA 111d6cb,
+  and the CD workflow shows no runs for that SHA. This round used no
+  additional external build, deployment or runner.
+
+### 2026-12-02 Exact local API native plots for defects 17–22
+
+- Plotted the exact SHA-256-bound local API CAD ZIP for Run
+  aadef89e-eec9-43c3-b4c2-ef1291576cf9. AutoCAD opened, saved, reopened
+  and audited four discipline files with zero audit errors or repairs.
+  The native reader checked 47 layouts. Drafting, paper/scale, sanitary
+  schedule and panel numeric checks produced zero errors. The full CAD
+  delivery verdict remains separate from these scoped results.
+- Audited the exact same Run's X3 and SLD PDF, read P-401 and the east
+  power sheets in the native output, and measured the two legacy
+  viewport windows directly from the packaged DXFs. The north baseline
+  A-201 print from Run 943e4da8-05fd-44b6-a067-b963ea47d041 separately
+  confirms the literal 2700 and 2200 labels named by the audit. Current
+  figures and both Run identities are in
+  scratch/acceptance-runs/phase28i-combined-native-20261202/current-run-audit-rows.json.
+  That directory also contains the exact native readback and printed crops.
+- Read-only GitHub check still shows main Required CI run 46717513954
+  failed and no CD workflow for its SHA. No cloud builds, runner jobs
+  or deployments were started for this verification. Production and
+  the source exceptions for A2 and BOQ remain open.
+
+### 2026-12-02 BOQ item 10 grade-beam source import
+
+- Reproduced an import defect with a supplied test beam on X=0. Both
+  zero coordinates were marked missing and the database got zero rows.
+  Existing imports also had no way to bind a grade beam to the editable
+  source spec that the New Run snapshot reads. The importer accepts
+  valid zero coordinates, refuses missing, non-finite or coincident
+  endpoints, and carries the optional source spec through the aggregate
+  materializer. Existing callers can continue without the argument.
+- Two local Brief/New Run API cases passed on isolated PostgreSQL.
+  Direct spec geometry and the imported zero-axis fixture both froze
+  the exact source row. Their same-Run BOQ-CONC workbooks measure
+  1.1375 m³ unpriced from the supplied 13 m × 0.25 m × 0.35 m,
+  preserved after editing the mutable source row. C4 plotted the
+  source length and width at declared scale. Both PDFs passed
+  PDF/A-2b. These cases verify import and takeoff transport.
+- Scope checks recorded 12 passed, Ruff and Mypy passed. The red JUnit,
+  final JUnit and hash-bound readbacks are under
+  scratch/acceptance-runs/phase28i-grade-beam-import-20261202/.
+  The isolated database stopped after the verification.
+- The exact local east and Cloud Run Preview source snapshots each
+  contain 44 walls with zero per-wall type or surface assignments and
+  zero grade beams. The generic wall-program default does not establish
+  individual assembly layers or a matching price-book item. The current
+  BOQ remains partial. Required main CI still shows failure. No hosted
+  runner, Cloud Build or deployment was started.
+
+### 2026-12-02 Exact A2 wall-to-slab source comparison
+
+- Re-read the original A2 PDF and CAD ZIP with their download SHA-256s
+  for local Run aadef89e-eec9-43c3-b4c2-ef1291576cf9 and Cloud Run Preview
+  5b76fe72-4669-4673-80e2-dfc99158f677. Each has 63 other passing
+  cross-document checks and the same sole storey_source_readiness issue.
+- Independent polygon measurements confirmed matching physical contacts
+  across Runs despite different wall IDs. Bathroom 1 and Living Room
+  both end at 2,800 mm under a 2,850 mm upper slab underside. Their wall
+  footprints exposed beyond the net slab measure 144,375 mm² and
+  211,500 mm² respectively. The Bathroom 1 wall also owns an opening.
+  The current height rule preserves both whole wall segments because
+  the upper slab covers only parts of their footprints.
+- Both modeled wall heads still require a source-bound junction detail
+  for the affected and exposed spans. The evidence leaves A2 readiness
+  unresolved. Evidence and the replay script are in
+  scratch/acceptance-runs/phase28i-a2-junction-source-20261202/.
+  No deploy, remote runner or geometry edits were started.
+
+### 2026-12-02 Exact north baseline delivery from 27 API downloads
+
+- The north baseline Brief uses 10 x 20 m, 50 sq.w. and two floors.
+  New Run fc176968-d0d3-4972-93c7-a7ba595b0e55 generated and downloaded
+  all 27 documents through the authenticated local API on the current
+  worktree in 158.994 s. All 27 export IDs and SHA-256s are distinct.
+  All 15 PDFs passed PDF/A-2b. The receipt binds the tracked backend
+  diff, both untracked application files used by the candidate and
+  the exact input snapshot. The isolated PostgreSQL instance stopped.
+- Independent readback of those exact bytes confirms CAD source
+  truth, both A6 cuts at 1:75, all 25 + 15 E4 receptacle labels and
+  locations, and every priced formula and cached total in all five
+  BOQs. A2 still fails on storey_source_readiness. The earlier east
+  and Preview findings remain separate. The new baseline file and
+  pricing checks do not close the outstanding source gaps.
+- The initial Windows collection attempt resolved the test across
+  drives through an inaccessible directory. The successful run
+  used an explicit local test path and the same database and auth
+  fixtures. It retained every file and semantic assertion.
+- Raw downloads, fingerprints, validator reports, JUnit, visual
+  sample and independent checks are under
+  scratch/acceptance-runs/phase28i-north-full27-20261202/.
+  No hosted runner, Cloud Build or deployment was started.
+
+### 2026-12-02 Gateway build context from the tested candidate
+
+- Froze the production gateway COPY inputs from the exact worktree used
+  by north Run fc176968-d0d3-4972-93c7-a7ba595b0e55. The backend diff and
+  two untracked application files match the Run receipt. The build
+  context has 349 source files and 2,063,906 compressed bytes with
+  SHA-256 de27c04ef4abfe85032ebeecd59aa49dd14de92fe5af63112ac039e132d41459.
+  The production Dockerfile, requirements and ignore rules match the
+  built main 111d6cb Preview inputs after line-ending normalization.
+- Staged the production COPY layout and imported all nine changed
+  modules, the application and its 27 document registrations on
+  Windows Python 3.12.15. The staged Sarabun font and shared site module
+  are present. pip check reported no broken requirements.
+- Compared eight dependency versions to the prior Linux build.
+  FastAPI differs (0.162.6 versus 0.165.0) and ReportLab differs
+  (5.1.0 versus 5.1.3). Replayed the frozen north input with ReportLab
+  5.1.3 in a separate package directory. FLR-PLAN-PDF, A2, A6 and E4
+  retained matching text, paper size, vectors and raster across ten
+  pages. The four replays passed PDF/A-2b. This is a local layout
+  compatibility result. The exact latest Linux build and API version
+  parity remain open.
+- The workstation had no usable Docker runtime or WSL distribution.
+  The new archive is ready for the existing build target and has not
+  been run through Docker. No Actions job, Cloud Build or deploy was
+  started. Keep both new application sources in the release revision.
+  Receipts and scripts are in
+  scratch/acceptance-runs/phase28i-gateway-context-20261202/.
+
+### 2026-12-02 Exact candidate Docker build passed on Linux
+
+- One standard Google Cloud Build in Singapore passed for the exact
+  349-file candidate archive. Build
+  01180a8c-9bfe-477e-abb2-0aff04003653 records source SHA-256
+  de27c04ef4abfe85032ebeecd59aa49dd14de92fe5af63112ac039e132d41459,
+  matching the archived context and the local north candidate receipt.
+  The initial CLI validation rejected an explicit default machine
+  field before submission. The tracked job used the default pool.
+- The actual Dockerfile production target built on Linux amd64. Its
+  image stayed on the worker. Dependency check passed. The smoke
+  ran as UID 1001, with networking disabled and a 1 GiB limit, on
+  Python 3.12.16, FastAPI 0.165.0 and ReportLab 5.1.3. It verified
+  ten exact source and font hashes, all 27 document registrations,
+  four Brief/New Run/export/download route definitions and a
+  successful ASGI OpenAPI HTTP request. This is an image smoke test.
+- Google recorded 252.238 execution seconds. At the standard rate,
+  compute represents about 0.0252 USD if free minutes were exhausted.
+  The before-build read observed 392.478 seconds in this project across
+  the queried locations, and the billing account has three linked
+  projects. The account-wide free balance and final charges were not
+  verified. The 480 s cap limited build compute to about 0.048 USD
+  before applicable free usage. Source storage and logging are separate.
+- No registry push, new Cloud Run revision or hosted Actions job was
+  part of this build. Production Required CI/CD and live acceptance
+  remain open. The terminal Build, logs, exact provenance and proof
+  are in scratch/acceptance-runs/phase28i-linux-worker-20261202/.
+
+### 2026-12-02 Candidate patch and exact-main local comparison
+
+- PR #115 is merged. At this check GitHub main was
+  `111d6cb5ec8dd9c1e0f6e61bd6639552b736fd53`, with the same tree as
+  the existing worktree HEAD `4303d6b5d325a31f001db3417e753b4d5462bcf1`.
+  The local follow-up is a 17-file patch (9 application files, 8 test
+  files, including 3 additions). Its application passed an index
+  round trip against the clean main inputs and Ruff passed on all
+  17. All 9 application files match the exact Linux build context
+  contents before normalization of line endings for Git.
+- Windows Python 3.12.15 focused run: 78 passed and 6 failed. The
+  exact same six test cases give the same failures with application
+  files archived from `111d6cb` in the same test environment. One
+  A-301 fixture expects 1:50 where both produce 1:75. Three A7 hatch
+  tests expect the pre-note-band page coordinates. Two A2 tests
+  expect the rear page first where both produce the front first.
+  The comparisons establish pre-existing failures. Reconcile the
+  A-301 physical fit and approved presentation before altering the
+  scale assertion. Keep the independent A7 clipping and A2 source
+  dimensions and face checks when updating their layout assumptions.
+- The broader 340-case Windows selection terminated before JUnit
+  after a Windows access violation during ezdxf rereading in
+  `test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details`.
+  No broad-run verdict is claimed. The focused and exact-main JUnit
+  receipts, logs, patch and provenance are under
+  `scratch/acceptance-runs/phase28i-release-patch-20261202/`.
+- Candidate remains local. Required main CI/CD and live acceptance
+  on the candidate are open. This verification added no hosted job.
+
+### 2026-12-02 A-301 fit, A7 clipping and A2 frontage test contracts
+
+- The test-only follow-up resolves the six pre-existing red cases.
+  The delivered A-301 viewport has 202 mm usable paper height with
+  the 1.05 fit factor. The 8 × 6 m roof has 10,011.857 mm of primary
+  ink height before the note band. That needs 210.249 paper mm at
+  1:50. The DXF fits at 1:75. The 6 × 4 m control still fits at
+  1:50. Both checks require the two A-301 roof-face patterns and
+  check their alignment with the transformed boundary.
+- A7 reads the actual outline and checks 160 × 120 paper mm and
+  the printed 1:50. It keeps every hatch line inside the outline,
+  keeps the note below the roof, and checks all three materials for
+  their original line weights, spacing and direction. A2 checks
+  all four face titles on the physical frontage frame for north
+  and east. Counts, opening offsets, sill, FFL and text clearances
+  remain measured. The six failing rows now pass with the extra
+  compact-roof control.
+- Python 3.12.15: 85/85 on the exact installed local selection and
+  19/19 on the adjoining layout cases. Ruff passed. The isolated
+  joinery case that interrupted the 340-case Windows run passed in a fresh Windows process, including the altered-geometry rejection checks.
+  The incomplete 340-case run remains without a full result.
+- Refreshed 17-file patch applies to the clean main input snapshot.
+  All nine application files still match the successful Linux Docker
+  build byte for byte. Evidence, patch, raw PDF/DXF and renders are in
+  scratch/acceptance-runs/phase28i-layout-contract-20261202/.
+- GitHub run 46717513954 is still the latest main Required CI at
+  111d6cb. The ci-pass check annotation confirms failed payments or
+  a spending-limit requirement before the job starts. No hosted run
+  was started. No deploy or production live acceptance on this patch.
+
+### 2026-12-02 SLD regression and two-Run source audit for rows 2-7 and 9
+
+- The full SLD PDF/CAD module passed 78/78 on Windows Python 3.12.15
+  in 80.900 s, including one- and three-phase, absent and installed
+  solar, grounding, note legibility, title and schedule cases.
+  Mutations of actual files still reject removed or altered ink.
+- The independent readback reconciled all 27 SHA-256 receipts for
+  north Run fc176968-d0d3-4972-93c7-a7ba595b0e55 and east Run
+  aadef89e-eec9-43c3-b4c2-ef1291576cf9. Seven audit rows now have
+  actual local output and frozen-source checks on both Runs.
+  See the numbered register above. The effective earthing rules
+  are TN-C-S and 5 Ω. The modeled resistance and circuit assessment
+  were verified from the calculated Run data and the printed reports.
+- The 17 local application/test files match the current release
+  patch. This round updated evidence and STATE only. Required main
+  CI/CD and same-revision production acceptance remain open.
+  Item 10 still lacks project grade beams, wall/ceiling assemblies
+  and matching price snapshots. A2 still lacks a verified physical
+  wall-head detail at two partially covered slab junctions.
+- Receipts and source-bound readback script are in
+  scratch/acceptance-runs/phase28i-sld-audit-20261202/.
+
+### 2026-12-02 Declared ceiling finish in the frozen New Run source
+
+- Reproduced with a supplied test finish on the persisted project spec.
+  New Run completed but its architecture.ceiling_finishes was absent.
+  The run compiler now retains that declared field in the frozen
+  snapshot. The typed calculation input and the renderer's existing
+  source validation are independent of this transport correction.
+- The real New Run 15ebe001-0391-4942-8bbe-3a20102c6b42 retained the declared
+  2,450 mm finish on the Living Room. After editing the mutable spec
+  to 2,350 mm and a different material, the same Run's BOQ-ARCH still
+  listed 20.000 m² unpriced with the original source ID. Its E3 printed
+  2.45 m and the original material. Both exported bytes match their
+  readback SHA-256. E3 passed PDF/A-2b and the label was inspected in
+  the rendered page.
+- The expected old test failed at the missing snapshot row. The
+  corrected integration and ceiling-source controls passed 46/46,
+  including the original no-declared-finish Brief and deliberate
+  source conflicts. Ruff and full Mypy (317 application files)
+  passed. The isolated PostgreSQL service stopped.
+- The local release patch now contains 10 app files and 8 test files.
+  It applies cleanly to main 111d6cb. The successful Linux build from
+  the previous checkpoint predates design_runs.py in this patch.
+  New image and production CI/CD and live acceptance remain open.
+  The supplied test finish confirms transport. It supplies no
+  project material or price for either original audit Run.
+- Evidence is under scratch/acceptance-runs/phase28i-ceiling-source-20261202/.
+
+### 2026-12-02 Cloud Build direct GitHub triggers and latest Preview 27/27
+
+- Direct Cloud Build `cb34d0f2-b3a2-4994-9994-1e549b3376f2` built the combined
+  candidate gateway image (`sha256:783e4cdbf165964cb919eb8ad0011fd184c2c3f8902206525632d60ed36e8a91`)
+  and deployed private Cloud Run Preview revision `scaffold-cd-preview-111d6cb-00003-w8z`
+  (`1Gi`). The browser journey completed Run `54537e9b-8d43-4a12-90fa-48946f59d609`
+  with all 27/27 files downloaded, archived the test project (`204`/`404`), and
+  restored 100% Preview traffic to request-billed `scaffold-cd-preview-111d6cb-00001-zgs`
+  (`minScale=0`). Production remains `scaffold-gateway-00263-sw2` (`512Mi`, `bd08f64`).
+- Configured direct GitHub -> Google Cloud Build 2nd-gen CI (`0` GitHub Actions
+  runner minutes) in `gen-lang-client-0658701327` (`asia-southeast1`):
+  - Connection `github-scaffold` (`COMPLETE`, GitHub App installation `188205913`,
+    linked repository `Pruek-Sang/scaffold`).
+  - Active triggers: `scaffold-ci-fast-pr` (PRs to `main`), `scaffold-ci-fast-push`
+    (pushes to `main`, `codex/*`, `ci/*`) running `src/deploy/cloudbuild/ci-fast-verify.yaml`,
+    and manual trigger `scaffold-ci-full-audit` running `src/deploy/cloudbuild/ci-full-audit.yaml`.
+- Added fail-closed anti-cheat JUnit/receipt summarizer `src/deploy/cloudbuild/summarize_junit.py`
+  (rejects missing reports, `< --min-tests`, failures/errors, and `> --max-skipped`)
+  with 7/7 local unit tests passing in `src/deploy/test/test_cloudbuild_reporter.py`.
+- Preserved Codex's `.github/workflows/ci-cd.yml` Cloud Build gateway delegation
+  (`src/deploy/infra/build_gateway_on_cloud.sh` and `src/deploy/docker/cloudbuild-gateway.yaml`).
+  Production deployment, BOQ item 10 source completeness and A2 `L1-L2` junction
+  readiness remain open.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older
@@ -1081,6 +1797,65 @@ Batch B milestone, tracked in the Brief checkpoint below.
 Starting evidence stays Basic 50/50, Engineering Rating 0/50, 262
 unresolved evidence occurrences and Original Batch B 0/2. Record receipts
 and the exact scope of any progress here after each execution round.
+
+### Phase 28I Full 27/27 Live Audit & Defect Registry (2026-11-29 — Commit `bd08f64`)
+
+- **Deployed Production State (Direct Cloud Build / Cloud Run, No GitHub Actions CI/CD, Redis Untouched):**
+  - Branch: `codex/phase28-engineer-ready-cad` (PR #115), HEAD: `bd08f644eba6cc77dcde37579feeb838a079a08d` (`bd08f64`).
+  - `scaffold-gateway`: revision `scaffold-gateway-00263-sw2` (`100% LATEST`, `cpu=1`, `memory=512Mi`, `minScale=0`, `maxScale=2`).
+  - `scaffold-web-portal`: revision `scaffold-web-portal-00223-gs2` (`100% LATEST`, exposes all `27/27` backend documents including `A7`, `A2`, `A3`, `A4`, `A6`, `C3`, `C4`, `E3`, `E4`, `X2`, `X3`).
+  - Fixes already shipped & live-verified in `5fc54b4`..`bd08f64`:
+    - Exposed all 9 missing backend document codes in Frontend `documentsCatalog.ts` & API `/api/v1/exports/available` (`27/27`), marked `A3`/`A4` as `XLSX`.
+    - Wired `roof_level2_auto_pipeline` into `design_runs.py` for exact V6-matching 2F concrete-frame runs (zero stale FEM reuse).
+    - Fixed title-block strikethrough/overflow and overlapping diagonal watermarks across 5 sheet PDF generators (`A7`, `A6`, `C4`, `E4`, `X3`).
+    - Fixed `C4` Foundation Plan auto-fit scale (`SCALE 1:100`, all 4 footings `F1–F4` + grids `A, B, 1, 2` visible) and `E4` per-floor layout (`LEVEL 1` & `LEVEL 2`, centroid labels, in-bounds `Panel`).
+- **Zero-Exception Full 27/27 Live Production Audit (`run 11946026-b4ae-4c39-9f50-6f394eb264b9`, owned project `59cf08ac-...` deleted `DELETE=204, GET=404`, `redis_touched: false`):**
+  - Score: **`26/27` live PASS** (`15/15` PDFs `veraPDF 1.30.4 PDF/A-2b exit=0`, Thai Sarabun font embedded, **zero tofu `□□□` glyphs**; `10/10` XLSX `0` white-on-white; `1/1` `AUTOLISP` valid `paren_balance=0`; `0/1` `FLR-PLAN-DXF` `HTTP 503` OOM).
+  - Evidence receipts:
+    - `scratch/phase28i-live-full27-audit-20261129/full27_live_receipt.json`
+    - `scratch/phase28i-live-full27-audit-20261129/deep_27doc_value_audit.json`
+    - `scratch/phase28i-live-full27-audit-20261129/VISUAL_AUDIT_DEFECT_LOG.md`
+
+#### Open Defects Recorded (Zero Exceptions — Both Old & New Documents)
+
+**P0 — Cloud Run Runtime / Blocking**
+1. **`FLR-PLAN-DXF` `HTTP 503` OOM on Cloud Run (`scaffold-gateway`):** Cloud Run log `2026-11-29T10:25:18Z` confirmed `Memory limit of 512 MiB exceeded with 514 MiB used.` during sequential 27-doc export burst. Not a Neon DB issue. Fix: increase Cloud Run memory `512Mi` → `1Gi` (`~+$0.0043–$0.0063/active hr` on `asia-southeast1` with `minScale=0`, mostly inside 360k GiB-s Free Tier).
+
+**P1 — Data, Duplicate, Engineering-Value & Cross-Document Parity Defects**
+2. **`BOQ-ELEC.xlsx` repeated section headers (50 duplicate header rows):** `boq_generator.py` emits `--- wiring ---` 18 times, `--- conduit ---` 18 times, `--- branch_protection ---` 7 times, and `--- connected_equipment ---` 7 times (not grouped by section before emitting subheaders).
+3. **Solar PV contradictions across `OWNER-SUMMARY` / `SLD` / `X2` / `A7`:**
+   - `OWNER-SUMMARY` p6 & `SLD` show `PV READY: 9.60 kWp / 18 modules / 42.08 m²`, while **`X2` p1 reports `Has Solar: No`**.
+   - `SLD` p4–p5 repeats `Roof area required 42.1m² exceeds available 30.0m²` using fallback `30.0 m²` (`orchestrator.py:2069`) even though `A7` shows actual roof area `112.19 m²` (plan `101.68 m²`).
+   - `SLD` p4–p5 warns `String Voc 776V exceeds max DC voltage 600V` and `String Vmp 555V exceeds MPPT max 500V` because 18 panels are placed in 1 series string instead of splitting into 2 strings × 9 panels.
+4. **Earthing & RCD contradictions between `SLD` and `X2`:**
+   - `SLD` specifies `System: TN-C-S`, `Target <= 5 ohm`, and `RCBO 30mA` on all receptacle, water-heater, and pump circuits.
+   - Yet **`X2` p2** reports `TT system with RCD: R=31.4Ω > 25Ω — exceeds maximum per วสท. 2001-56 §7` and emits 5 `RCD violation: RCD required for kitchen/bathroom` rows (including duplicate `RCD required for bathroom (general)` rows).
+5. **Electrical utility meter undersized vs demand (`E-601` / `SLD`):** Demand is `19,004.5 VA` (~`82.6 A` at `1ph-230V`, `MAIN BREAKER 100 A`), but utility meter prints hardcoded `kWh Meter 15(45)A` (`mep_design_basis.py:92`). Thai MEA/PEA standard for ~83 A 1-phase requires `30(100)A` (or 3-phase `15(45)A` 3P-400V).
+6. **`SLD` p4–p5 schedule metadata errors:** Sheet title block on p4 (`Page 1/2`) and p5 (`Page 2/2`) reuses `E-SLD-1` / `E-SLD-2` (colliding with schematic pages 1–2); p5 prints `Circuit rows: 1` (page row count instead of 18 total circuits); project code string is truncated by 1 character in the title block (`L2ALL-179594768`).
+7. **`C3` Load Combinations vs `STR-CALC` roof live & wind values differ:** `C3` prints `Roof Live/Rain: 0.75 kN/m²` and `Wind Load: 0.80 kN/m² (ASCE 7-16)`, while `STR-CALC` p2 & p7 print `roof live: 1.000 kN/m²` and `Reference wind pressure: 0.6 kN/m² (SCAFFOLD-RESIDENTIAL-2F-V1)`.
+8. **`E4` Receptacle Plan room outlet count subtitle inflated:** Displays `42 outlets` / `85 outlets` under each room name because `_compute_outlets_for_room` falls back to whole-house `geo.walls` instead of counting placed/per-room outlets.
+9. **`OWNER-SUMMARY` p2 & p5 drops Brief inputs:** Prints `Budget: —` (Brief supplied `2.5 million THB`) and `Lot Area: — (not specified)` (Brief supplied `50 square wah` / `200 m²`, which `X3` renders).
+10. **Partial BOQ scope (`BOQ-CONC` / `BOQ-ARCH`):** `BOQ-CONC` currently includes only concrete floor slab (`15.276 m³`; no footing/column/beam concrete yet) and `BOQ-ARCH` includes only floor finishes (`Grand Total 317,461.01 THB` is partial preliminary scope). (`BOQ-DW` counts match `A3` 10 doors + `A4` 9 windows exactly.)
+
+**P1/P2 — Visual & Drafting Blemishes**
+11. **`X2` Validation Report p2 (P1 — unreadable text overflow):** Top 3 long `INFO` rows are raw `str` instead of wrapped `Paragraph(...)`, overflowing past both left and right page margins and colliding with `Discipline` and `Outcome` columns.
+12. **`FLR-PLAN-PDF` p2 (P2):** `Hallway Floor 2` text is wider than the corridor and crosses both vertical walls; `PRELIMINARY` watermark touches `Bedroom 2`.
+13. **`PIPE-LAYOUT` p2–p3 (P2):** Vertical purple vent pipe passes through `Kitchen 2.7 x 3 m` and `Bathroom 2 1.8 x 2.2 m`; pipe tags touch wall lines; `Fixtures` legend exposes internal UUID strings (`FX-0949f341-...`).
+14. **`SLD` p1–p2 (P2):** `EARTH <= 5 ohm` and `RCBO 30mA | C-06 / C-12` touch the right inner schematic border.
+15. **`A7` Roof Plan p2 (P2):** Continuation note sheet has only 3 lines on an almost blank A3 page.
+16. **`E3` Lighting RCP p2 (P2):** Switch label `SW-C-03-3` sits over the dividing wall line.
+17. **`A-ARCH.dxf` (`A-201`) (P2):** Internal dimension `2700` crosses a stair tread line and `2200` touches a wall line (minor, legible).
+18. **`A-ARCH.dxf` (`A-101` Site Plan) (P1/P2):** `North` arrow points UP (`N ↑`) while `ROAD FRONTAGE / PRELIMINARY SITE ACCESS` is placed at the BOTTOM (contradicting `facing north` & `X3` Site Plan PDF where `N ↓` aligns with road at bottom); top dimension `11.55 m` overlaps the blue utility circle.
+19. **`E-ELECTRICAL.dxf` (`E-602` Panel Schedule) (P1/P2):** `CAPACITY` header prints `18 circuits / NEEDS ENGINEER INPUT / NEEDS ENGINEERINPUT` (duplicate notice + missing space typo); `CB TYPE` column lists `MCB` for every circuit including wet/receptacle circuits `C-04..C-09, C-11, C-12` that `E-601` SLD specifies as `RCBO 30mA`.
+20. **`P-SANITARY.dxf` (`P-401` Riser Diagram) (P1):** Bottom banner `SANITARY RISER DIAGRAM - PRELIMINARY; VERIFY PENETRATIONS AND COORDINATION` is clipped on the right viewport edge (`...COORDINA`); top of `SUPPLY_COLD RISER DN32 F1-F2` touches the upper riser circle.
+21. **`E-ELECTRICAL.dxf` (`E-201` / `E-202`) (P2):** Some leader lines and `R-C-08-1` slightly cross room-name text (`Parking`, `Living Room`, `Bedroom 2`).
+22. **Legacy `floor-1.dxf` / `floor-2.dxf` (`SITE-PLAN` / `ROOF-PLAN` layouts) (P2):** Adjacent Modelspace views (`RCP`, `SAN-RISER`, `SECTION-A-A`) bleed into the edges of legacy Paperspace viewports (new discipline DXFs `A-ARCH`/`E-ELECTRICAL`/`P-SANITARY` isolate sheets cleanly; zero UUID leaks across all 2,645 text entities in all 6 DXFs).
+
+- **Additional CAD Audit Evidence:** `scratch/phase28i-live-full27-audit-20261129/cad_deep_png/cad_deep_audit.json` + 11 full-font rendered CAD PNGs (`A-101/A-202/A-401/A-601`, `E-201/E-202/E-602`, `P-202/P-401/P-601/P-701`).
+
+**Live Level 2 Scope Boundary Note:** Canonical V6-matching 2F runs receive automatic `50/50` + `SLS 6/6` SCHEMA7 roof closure; arbitrary custom-footprint Main Prompt runs on Cloud Run retain honest `ROOF STRUCTURE NEEDS ENGINEER INPUT` without reusing mismatched 42-joint FEM receipts.
+
+---
 
 ### Phase 28I Level 2 Closure Checkpoint (2026-11-29)
 

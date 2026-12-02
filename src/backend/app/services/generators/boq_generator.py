@@ -37,6 +37,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.structural_document import concrete_component_takeoff
 from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -718,6 +719,7 @@ class BOQGenerator(BaseGenerator):
             wall_surface_takeoff(input_data.spec_json.get("architecture_geometry"), lineage=lineage)
             if self._doc_code == "BOQ-ARCH" else None
         )
+        finish_takeoff = architectural_finish_takeoff(input_data) if self._doc_code == "BOQ-ARCH" else None
         row += 2
         _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
         scope_notes = {
@@ -727,9 +729,9 @@ class BOQGenerator(BaseGenerator):
                 "require separate takeoff. See STR-CALC, C4 Foundation Plan and REBAR-SCHEDULE."
             ),
             "BOQ-ARCH": (
-                "Scope Disclosure (Partial Preliminary Takeoff): Priced subtotal covers room floor finishes. "
-                "Wall face quantities below are unpriced. Masonry assemblies, ceiling and roof finishes "
-                "require source specifications and price evidence (see BOQ-DW, A2, A6, and A7)."
+                "Scope Disclosure (Partial Preliminary Takeoff): Subtotal covers the rows with a Run price snapshot. "
+                "Wall faces and source-bound finish areas below carry quantities only. Masonry assemblies and "
+                "prices need separate evidence (see BOQ-DW, A2, A6, E3 and A7)."
             ),
         }
         if self._doc_code in scope_notes:
@@ -802,6 +804,64 @@ class BOQGenerator(BaseGenerator):
                     _write_text_cell(ws_meta, index, 1, "wall_surface_takeoff_separate_wall_link")
                     _write_text_cell(ws_meta, index, 2, json.dumps(separation, sort_keys=True))
 
+        if wall_takeoff and wall_takeoff["wall_assembly_volumes"]:
+            row += 2
+            _write_text_cell(ws, row, 2, "Modeled wall assembly volumes · unpriced", font=SECTION_FONT)
+            row += 1
+            _write_text_cell(ws, row, 2, ("Overlap counted once. Net volume deducts modeled openings. "
+                "Separating masonry, finishes and structural inserts requires assembly details."), font=BODY_FONT_MUTED)
+            row += 1
+            for column, label in (
+                (2, "Quantity"), (3, "Floor"), (4, "Gross volume"), (5, "Net volume"),
+                (6, "Unit"), (9, "Price status"), (10, "Modeled opening volume"), (11, "Source floor ID"),
+            ):
+                _write_text_cell(ws, row, column, label, font=SECTION_FONT, fill=SECTION_FILL)
+            for assembly in wall_takeoff["wall_assembly_volumes"]:
+                row += 1
+                _write_text_cell(ws, row, 2, "Modeled wall assembly", font=BODY_FONT)
+                if type(assembly["floor_number"]) is int:
+                    _write_numeric_cell(ws, row, 3, assembly["floor_number"], number_format="0")
+                if assembly["net_volume_m3"] is not None:
+                    for column, key in ((4, "gross_volume_m3"), (5, "net_volume_m3"), (10, "opening_volume_m3")):
+                        _write_numeric_cell(ws, row, column, assembly[key], number_format="#,##0.000")
+                    _write_text_cell(ws, row, 6, "m3", font=BODY_FONT)
+                _write_text_cell(ws, row, 9, assembly["price_status"], font=BODY_FONT_MUTED)
+                _write_text_cell(ws, row, 11, assembly["floor_id"], font=BODY_FONT_MUTED)
+                for finding in assembly["findings"]:
+                    row += 1
+                    _write_text_cell(ws, row, 2, finding, font=BODY_FONT_MUTED)
+                metadata_row = ws_meta.max_row + 1
+                _write_text_cell(ws_meta, metadata_row, 1, "wall_assembly_volume_row")
+                _write_text_cell(ws_meta, metadata_row, 2, json.dumps(assembly, sort_keys=True))
+
+        if finish_takeoff is not None:
+            row += 2
+            _write_text_cell(ws, row, 2, "Ceiling and roof finish areas · unpriced", font=SECTION_FONT)
+            if finish_takeoff["rows"]:
+                row += 1
+                for column, label in (
+                    (2, "Finish or covering"), (3, "Floor"), (4, "Material"), (5, "Area"), (6, "Unit"),
+                    (9, "Price status"), (10, "Measurement basis"), (11, "Finish or roof ID"),
+                ):
+                    _write_text_cell(ws, row, column, label, font=SECTION_FONT, fill=SECTION_FILL)
+            for finish in finish_takeoff["rows"]:
+                row += 1
+                _write_text_cell(ws, row, 2, f"{finish['kind']} · {finish['label']}", font=BODY_FONT)
+                if "floor_number" in finish:
+                    _write_numeric_cell(ws, row, 3, finish["floor_number"], number_format="0")
+                _write_text_cell(ws, row, 4, finish["material_ref"], font=BODY_FONT)
+                _write_numeric_cell(ws, row, 5, finish["area_m2"], number_format="#,##0.000")
+                _write_text_cell(ws, row, 6, "m2", font=BODY_FONT)
+                _write_text_cell(ws, row, 9, finish["price_status"], font=BODY_FONT_MUTED)
+                _write_text_cell(ws, row, 10, finish["basis"], font=BODY_FONT_MUTED)
+                _write_text_cell(ws, row, 11, finish["source_id"], font=BODY_FONT_MUTED)
+                metadata_row = ws_meta.max_row + 1
+                _write_text_cell(ws_meta, metadata_row, 1, "architectural_finish_takeoff_row")
+                _write_text_cell(ws_meta, metadata_row, 2, json.dumps(finish, ensure_ascii=False, sort_keys=True))
+            for finding in finish_takeoff["findings"]:
+                row += 1
+                _write_text_cell(ws, row, 2, finding, font=BODY_FONT_MUTED)
+
         # Column widths
         ws.column_dimensions["A"].width = 6
         ws.column_dimensions["B"].width = 50
@@ -836,6 +896,7 @@ class BOQGenerator(BaseGenerator):
             "boq_truth_independent_total_thb": independent_total,
             **({"concrete_geometry_takeoff": concrete_takeoff} if concrete_takeoff else {}),
             **({"wall_surface_takeoff": wall_takeoff} if wall_takeoff else {}),
+            **({"architectural_finish_takeoff": finish_takeoff} if finish_takeoff else {}),
         }
 
         return GeneratorResult(

@@ -119,8 +119,19 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
                          and policy.get("preferred_scale") == 25
                          and tuple(policy.get("allowed_scales") or ()) == (25,)
                          and bool(scale_fields) and all(value == "1:25" for value in scale_fields))
+        if "requested_scale" in sheet or "display_scale" in sheet:
+            # The printed diagram remains NTS while the viewport uses a finite fit.
+            viewport_scale = sheet.get("viewport_scale")
+            sld_declares_nts = (sheet.get("requested_scale") == sheet.get("display_scale") == "NTS"
+                               and sheet.get("scale", "NTS") == "NTS"
+                               and isinstance(viewport_scale, str)
+                               and re.fullmatch(r"1:[1-9][0-9]*", viewport_scale) is not None
+                               and sheet.get("viewport_twist_deg") == 0)
+        else:
+            sld_declares_nts = bool(scale_fields) and all(value == "NTS" for value in scale_fields)
         sld_summary = (sheet.get("model_kind") == "electrical_single_line_diagram"
-                       and bool(scale_fields) and all(value == "NTS" for value in scale_fields)
+                       and sld_declares_nts
+                       and sheet.get("viewport_crop") is None
                        and all(key in sheet and sheet[key] is None for key in (
                            "viewport_crop_mode", "viewport_crop_source_id", "viewport_crop_bounds_mm"))
                        and policy.get("oversize_fallback") == "fail_closed"
@@ -6322,6 +6333,9 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
     completeness. It never calls the projection or PDF rendering algorithm.
     """
     import pymupdf
+    from app.services.generators.elevation_pdf_contour_proof import (
+        MODEL_TOLERANCE_MM, Ring, read_closed_pdf_contours, register_facade_contours,
+    )
     from app.services.generators.roof_structure_model import (
         ELEVATION_AXIS_GRAY, ELEVATION_AXIS_LEGEND, ELEVATION_AXIS_MARKER,
     )
@@ -6380,7 +6394,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 check(f"{prefix}:cad_datum", False, len(grounds))
                 continue
             ground_x, ground_y = grounds[0].dxf.start.x, grounds[0].dxf.start.y
-            expected: list[tuple[str, tuple[float, float, float, float]]] = []
+            expected: list[tuple[str, Ring]] = []
             tone_expected = []
             glazing_expected = []
             roof_expected = []
@@ -6419,16 +6433,10 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 if "ELEVATION_SLAB" in markers:
                     identity = f"slab:{data.get('floor_id', 'missing-id')}"
                     slab_ids.add(identity)
-                expected.append((identity, (min(p[0] for p in contour_points) - ground_x,
-                                            min(p[1] for p in contour_points) - ground_y,
-                                            max(p[0] for p in contour_points) - ground_x,
-                                            max(p[1] for p in contour_points) - ground_y)))
+                expected.append((identity, tuple((x - ground_x, y - ground_y) for x, y in contour_points)))
             factor = 72 / 25.4 / scale
             drawings = page.get_drawings()
-            contours = [item[1] for path in drawings for item in path["items"]
-                        if item[0] == "re" and path["type"] in {"s", "fs"}
-                        and path.get("color") is not None
-                        and all(abs(channel-38/255) >= .005 for channel in path["color"])]
+            contours = read_closed_pdf_contours(drawings)
             bars = [item for path in drawings for item in path["items"] if item[0] == "l"
                     and abs(item[1].y - item[2].y) < .01
                     and 82 < (page.rect.height - item[1].y) * 25.4 / 72 < 95]
@@ -6439,32 +6447,16 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 check(f"{prefix}:geometry", False, "CAD facade has no source contours")
                 check(f"{prefix}:dimension_ink", False, {"issues": ["Wall registration unproven"]})
                 continue
-            # Recover the rigid paper registration from a source wall, then
-            # require every contour to agree. Width alone cannot justify PASS.
-            reference = max(expected, key=lambda row: row[1][2] - row[1][0])[1]
-            candidates = [rect for rect in contours
-                          if abs(rect.width / factor - (reference[2] - reference[0])) <= 1
-                          and abs(rect.height / factor - (reference[3] - reference[1])) <= 1]
-            registrations = []
-            for rect in candidates:
-                origin = (rect.x0 - reference[0] * factor, rect.y1 + reference[1] * factor)
-                matches = []
-                for identity, bounds in expected:
-                    target = pymupdf.Rect(origin[0] + bounds[0] * factor, origin[1] - bounds[3] * factor,
-                                         origin[0] + bounds[2] * factor, origin[1] - bounds[1] * factor)
-                    found = [actual for actual in contours
-                             if max(abs(a - b) / factor for a, b in zip(
-                                 actual, (target.x0, target.y0, target.x1, target.y1))) <= 1]
-                    matches.append((identity, target, len(found)))
-                registrations.append(matches)
-            chosen = next((matches for matches in registrations if all(row[2] == 1 for row in matches)), None)
-            check(f"{prefix}:geometry", chosen is not None,
-                  {"contours_expected": len(expected), "datum_candidates": len(candidates),
-                   "model_tolerance_mm": 1})
-            matched_slabs = [row for row in chosen or [] if row[0] in slab_ids and row[2] == 1]
+            origin, projected_bounds, candidates, registrations = register_facade_contours(
+                [ring for _, ring in expected], contours, factor,
+            )
+            check(f"{prefix}:geometry", origin is not None,
+                  {"contours_expected": len(expected), "datum_candidates": candidates,
+                   "valid_registrations": registrations, "model_tolerance_mm": MODEL_TOLERANCE_MM})
+            matched_slabs = [identity for identity, _ in expected if identity in slab_ids] if origin else []
             check(f"{prefix}:storey_geometry", bool(slab_ids) and len(matched_slabs) == len(slab_ids),
                   {"expected_slabs": len(slab_ids), "matched_actual_pdf_contours": len(matched_slabs),
-                   "model_tolerance_mm": 1})
+                   "model_tolerance_mm": MODEL_TOLERANCE_MM})
             # All source wall/aperture/frame/pane/leaf contours plus one page border.
             check(f"{prefix}:contour_inventory", len(contours) == len(expected) + 1,
                   {"actual": len(contours), "expected_source": len(expected)})
@@ -6472,11 +6464,9 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                      for line in block["lines"] for span in line["spans"]]
             check(f"{prefix}:text_size", bool(spans) and all(span["size"] >= 2.5 * 72 / 25.4 - .01 for span in spans),
                   {"minimum_mm": min((s["size"] * 25.4 / 72 for s in spans), default=0)})
-            if chosen is None:
+            if origin is None:
                 check(f"{prefix}:dimension_ink", False, {"issues": ["Wall registration unproven"]})
-            if chosen is not None:
-                origin = (chosen[0][1].x0 - expected[0][1][0] * factor,
-                          chosen[0][1].y1 + expected[0][1][1] * factor)
+            else:
                 source_checks = [row for row in cad["checks"]
                                  if row["check"] == f"A-ARCH.dxf:elevation_dimensions:{direction}"]
                 dimensions = [e for e in entities if "ELEVATION_DIMENSION" in _xdata_markers(e)]
@@ -6611,7 +6601,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     sum(segment_matches(actual, target) for actual in texture_lines) == 1 for target in texture_expected)
                 check(f"{prefix}:roof_covering", texture_good,
                       {"expected_clipped_segments": len(texture_expected), "actual_segments": len(texture_lines)})
-                occupied = [target for _, target, _ in chosen]
+                occupied = [pymupdf.Rect(*bounds) for bounds in projected_bounds]
                 collisions = [span["text"] for span in spans
                               if any(pymupdf.Rect(span["bbox"]).intersects(rect) for rect in occupied)]
                 check(f"{prefix}:text_clearance", not collisions, collisions)
