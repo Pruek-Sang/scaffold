@@ -98,10 +98,23 @@ steps:
         print(f'[OK] Production Gateway ASGI loaded; registered exports = {len(AVAILABLE_DOCUMENTS)}')
         "
 
+  # ── 3B. Fetch SHA-pinned veraPDF 1.30.4 archive from regional GCS cache ───
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    id: fetch-verapdf-cache
+    waitFor: ["verify-source"]
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        mkdir -p /workspace/_cb_live_report
+        gcloud storage cp \
+          "gs://scaffold-cd-evidence-${PROJECT_ID}/ci-cache/verapdf-greenfield-1.30.4-installer.zip" \
+          /workspace/_cb_live_report/verapdf-1.30.4-installer.zip --quiet || true
+
   # ── 4. REAL Live 27/27 x 2 Houses against Built 1 GiB Gateway + PG16 ──────
   - name: gcr.io/cloud-builders/docker
     id: live-27-end-to-end-audit
-    waitFor: ["build-gateway-production"]
+    waitFor: ["build-gateway-production", "fetch-verapdf-cache"]
     entrypoint: bash
     env:
       - SCAFFOLD_BUILD_ID=${BUILD_ID}
@@ -189,7 +202,11 @@ steps:
           -e GW_NAME="$$GW_NAME" \
           -e PYTHONPATH=/workspace/src/backend:/workspace \
           scaffold-live-auditor:local bash -ceu '
-            python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
+            if [ -f /workspace/_cb_live_report/verapdf-1.30.4-installer.zip ]; then
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4 --archive /workspace/_cb_live_report/verapdf-1.30.4-installer.zip
+            else
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
+            fi
             export SCAFFOLD_VERAPDF=/tmp/verapdf-1.30.4/installed/verapdf
             python src/deploy/cloudbuild/run_live_27_audit.py \
               --base-url "http://$${GW_NAME}:8080" \
