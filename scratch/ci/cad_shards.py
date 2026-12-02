@@ -361,17 +361,31 @@ def audit_reports(records: list[dict[str, Any]], *, suite: str,
     return {"suite": suite, "groups": count, "collected": len(inventory), "executed": len(union)}
 
 
+def execution_identity(revision: str, *, local: bool) -> tuple[str, str]:
+    if local:
+        return "local", "1"
+    build_id = os.environ.get("SCAFFOLD_CLOUD_BUILD_ID")
+    if build_id is not None:
+        require(os.environ.get("GITHUB_ACTIONS") != "true", "AMBIGUOUS_HOSTED_CONTEXT")
+        require(bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", build_id)),
+                "HOSTED_BUILD_IDENTITY_REQUIRED")
+        require(revision == os.environ.get("SCAFFOLD_CLOUD_BUILD_COMMIT"), "CHECKOUT_SHA_MISMATCH")
+        return build_id, "1"
+    require(os.environ.get("GITHUB_ACTIONS") == "true", "HOSTED_CONTEXT_REQUIRED")
+    require(revision == os.environ.get("GITHUB_SHA"), "CHECKOUT_SHA_MISMATCH")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    require(bool(run_id and attempt), "HOSTED_RUN_IDENTITY_REQUIRED")
+    return run_id, attempt
+
+
 def run(args: argparse.Namespace) -> int:
     require(not os.environ.get("PYTEST_ADDOPTS"), "ENVIRONMENT_TEST_FILTER_FORBIDDEN")
     require(args.suite != "smoke" or args.local, "SMOKE_IS_LOCAL_ONLY")
     require(1 <= args.group <= GROUPS[args.suite], "INVALID_GROUP")
     os.chdir(ROOT)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if not args.local:
-        require(os.environ.get("GITHUB_ACTIONS") == "true", "HOSTED_CONTEXT_REQUIRED")
-        require(revision == os.environ.get("GITHUB_SHA"), "CHECKOUT_SHA_MISMATCH")
-        require(bool(os.environ.get("GITHUB_RUN_ID")) and bool(os.environ.get("GITHUB_RUN_ATTEMPT")),
-                "HOSTED_RUN_IDENTITY_REQUIRED")
+    run_id, attempt = execution_identity(revision, local=args.local)
     source_before, clean_before = source_state()
     require(args.local or clean_before, "DIRTY_SOURCE_BEFORE_EXECUTION")
     output = args.output.resolve()
@@ -397,16 +411,14 @@ def run(args: argparse.Namespace) -> int:
     with progress_path.open("x", encoding="utf-8", buffering=1) as progress:
         observer = ExecutionObserver(progress)
         observer.record_progress({"type": "shard_start", "suite": args.suite, "group": args.group,
-                                  "revision": revision, "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
-                                  "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1")})
+                                  "revision": revision, "run_id": run_id, "attempt": attempt})
         code = int(pytest.main(command, plugins=[observer]))
         observer.record_progress({"type": "pytest_exit", "exit_code": code})
     source_after, clean_after = source_state()
     record = {
         "schema": "scaffold.cad-shard/1", "suite": args.suite,
         "group": args.group, "groups": GROUPS[args.suite], "revision": revision,
-        "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
-        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+        "run_id": run_id, "attempt": attempt,
         "mode": "local" if args.local else "ci", "source_before": source_before,
         "source_after": source_after, "dependencies": dependencies,
         "dependency_inventory": dependency_inventory,
@@ -447,13 +459,12 @@ def main() -> int:
     suites = ("smoke",) if args.local_smoke else tuple(args.suites or ("cad", "api"))
     require(len(suites) == len(set(suites)) and (args.local_smoke or "smoke" not in suites), "INVALID_AUDIT_SUITES")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    require(args.local_smoke or revision == os.environ.get("GITHUB_SHA"), "AUDIT_SHA_MISMATCH")
+    run_id, attempt = execution_identity(revision, local=args.local_smoke)
     require(all(isinstance(row, dict) and row.get("suite") in suites for row in records),
             "UNEXPECTED_RECEIPT")
     results = [audit_reports([row for row in records if row["suite"] == suite], suite=suite,
                             expected_revision=revision,
-                            run_id=os.environ.get("GITHUB_RUN_ID", "local"),
-                            attempt=os.environ.get("GITHUB_RUN_ATTEMPT", "1"), mode=mode)
+                            run_id=run_id, attempt=attempt, mode=mode)
                for suite in suites]
     require(len({(row["source_before"], row["dependencies"]) for row in records}) == 1,
             "CROSS_SUITE_SOURCE_OR_DEPENDENCY_MISMATCH")

@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -83,16 +84,25 @@ def test_whole_actual_drawing_repeat_provenance_is_in_cad_and_api_lanes():
         "CAD_API_LANE_MISSING_ACTUAL_DRAWING_REPEAT_SOURCE")
 
 
-@pytest.mark.parametrize("job_name,suite", [
-    ("test-backend", "unit"), ("document-semantic-gate", "semantic"),
-    ("integration", "integration"),
+@pytest.mark.parametrize("job_name,suite,minimum_minutes", [
+    ("test-backend", "unit", [45] * 8),
+    ("document-semantic-gate", "semantic", [45] + [30] * 7),
+    ("integration", "integration", [30] * 8),
 ])
-def test_actual_hosted_python_gates_allow_the_complete_measured_inventory(job_name, suite):
+def test_actual_hosted_python_gates_allow_the_complete_measured_inventory(job_name, suite, minimum_minutes):
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / ".github/workflows/ci-required.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"][job_name]
-    assert job["timeout-minutes"] == 30, (
-        "HOSTED_FULL_INVENTORY_DEADLINE_TOO_SHORT", job_name, job["timeout-minutes"])
+    timeout = job["timeout-minutes"]
+    if type(timeout) is int:
+        allowances = [timeout] * len(minimum_minutes)
+    else:
+        match = re.fullmatch(r"\$\{\{\s*matrix\.group == (\d+) && (\d+) \|\| (\d+)\s*\}\}", str(timeout))
+        assert match, ("HOSTED_FULL_INVENTORY_DEADLINE_UNVERIFIED", job_name, timeout)
+        group, selected, other = map(int, match.groups())
+        allowances = [selected if index == group else other for index in range(1, len(minimum_minutes) + 1)]
+    assert all(allowance >= minimum for allowance, minimum in zip(allowances, minimum_minutes, strict=True)), (
+        "HOSTED_FULL_INVENTORY_DEADLINE_TOO_SHORT", job_name, allowances, minimum_minutes)
     assert job["strategy"]["matrix"]["group"] == list(range(1, 9))
     assert job["strategy"]["max-parallel"] == 8 and job["strategy"]["fail-fast"] is False
     command, = [step["run"] for step in job["steps"]
@@ -399,6 +409,50 @@ def test_complete_disjoint_execution_receipts(receipts):
     runner = load_runner()
     result = audit(runner, receipts)
     assert result == {"suite": "cad", "groups": 8, "collected": 16, "executed": 16}
+
+
+@pytest.mark.parametrize("fault, expected_error", [
+    (None, None),
+    ("local", None),
+    ("github", None),
+    ("other_commit", "SHARD_CHECKOUT_SHA_MISMATCH"),
+    ("missing_commit", "SHARD_CHECKOUT_SHA_MISMATCH"),
+    ("invalid_build_id", "SHARD_HOSTED_BUILD_IDENTITY_REQUIRED"),
+    ("mixed_providers", "SHARD_AMBIGUOUS_HOSTED_CONTEXT"),
+    ("missing_provider", "SHARD_HOSTED_CONTEXT_REQUIRED"),
+])
+def test_hosted_shard_identity_is_bound_to_provider_and_exact_checkout(monkeypatch, fault, expected_error):
+    runner = load_runner()
+    revision = "a" * 40
+    build_id = "e0b45a63-44be-4a52-bd01-726bb093d154"
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv("SCAFFOLD_CLOUD_BUILD_ID", build_id)
+    monkeypatch.setenv("SCAFFOLD_CLOUD_BUILD_COMMIT", revision)
+    expected_identity = (build_id, "1")
+    if fault == "local":
+        expected_identity = ("local", "1")
+    elif fault == "github":
+        monkeypatch.delenv("SCAFFOLD_CLOUD_BUILD_ID")
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setenv("GITHUB_SHA", revision)
+        monkeypatch.setenv("GITHUB_RUN_ID", "123")
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+        expected_identity = ("123", "2")
+    elif fault == "other_commit":
+        monkeypatch.setenv("SCAFFOLD_CLOUD_BUILD_COMMIT", "b" * 40)
+    elif fault == "missing_commit":
+        monkeypatch.delenv("SCAFFOLD_CLOUD_BUILD_COMMIT")
+    elif fault == "invalid_build_id":
+        monkeypatch.setenv("SCAFFOLD_CLOUD_BUILD_ID", "")
+    elif fault == "mixed_providers":
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    elif fault == "missing_provider":
+        monkeypatch.delenv("SCAFFOLD_CLOUD_BUILD_ID")
+    if expected_error:
+        with pytest.raises(ValueError, match=expected_error):
+            runner.execution_identity(revision, local=False)
+    else:
+        assert runner.execution_identity(revision, local=fault == "local") == expected_identity
 
 
 def test_native_font_cli_source_is_frozen_with_its_runtime_tests():

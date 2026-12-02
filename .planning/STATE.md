@@ -191,7 +191,7 @@ Native drawings, plotted files, hashes and image inventory:
 | 5 | North and east have 18,651.52 VA and 20,783.29 VA at 230 V, giving 81.09 A and 90.36 A. SLD prints the demand, 30(100)A meter and 100 A breaker. The same-Run LOAD-SCHEDULE metadata matches the frozen demand and current. |
 | 6 | Both local SLD PDFs print distinct E-SLD-1 through E-SLD-5. Schedule pages print 12 and 6 rows and disclose 18 total. Every C-01 through C-18 matches the frozen circuit list once. The complete local SLD module passes 78/78, including 1-phase and 3-phase controls. |
 | 7 | Both local C3 and STR-CALC PDFs agree with the frozen Run at 1.00 kN/m² ordinary roof live and 0.60 kN/m² main-structure wind reference. The reference has not been applied to the roof frame. The separate 1.20 kN/m² explicit input also passes locally. |
-| 8 | The old Preview E4 had 37 symbols against 40 CAD source receptacles. The combined local candidate's actual API download has 25/25 on Floor 1 and 15/15 on Floor 2, with source labels and matching plotted coordinates. The deployed Preview is still the older build. |
+| 8 | The old Preview E4 had 37 symbols against 40 CAD source receptacles. Same-revision Preview north and east now each print 25 on Floor 1 and 15 on Floor 2. All room counts, unique source labels and plotted coordinates match the archived CAD ZIP. Maximum paper offset is below 0.001 pt. Production verification is open. |
 | 9 | Both local OWNER-SUMMARY files preserve the 2,500,000.00 THB budget from the Brief. North shows 50 sq.w. (200 m²), east 60 sq.w. (240 m²). X3 prints 10 × 20 m and 12 × 20 m, respectively, matching each frozen site boundary. |
 | 10 | OPEN. BOQ-CONC measures slabs, 4 footings and 4 columns. Supplied grade-beam controls agree through New Run, BOQ and C4 at 1.1375 m³. BOQ-ARCH measures 37.009 m³ north and 42.170 m³ east of net modeled wall assembly. A supplied ceiling finish now freezes with the Run and reaches BOQ-ARCH and E3 at 20.000 m² and 2.45 m. Actual audit Runs still lack grade-beam geometry, wall/ceiling assignments and matching price snapshots. |
 | 11 | Latest same-Run local X2 p2 prints all five INFO rules within their rows and Rule column. Minimum right clearance 31.910 pt. |
@@ -1672,29 +1672,174 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   project material or price for either original audit Run.
 - Evidence is under scratch/acceptance-runs/phase28i-ceiling-source-20261202/.
 
-### 2026-12-02 Cloud Build direct GitHub triggers and latest Preview 27/27
+### 2026-12-02 [ANTIGRAVITY UPDATE] Direct Cloud Build GitHub CI verified live & handoff to Codex
 
-- Direct Cloud Build `cb34d0f2-b3a2-4994-9994-1e549b3376f2` built the combined
+- **Scope boundary:** This section records work completed by Antigravity on
+  `codex/phase28-engineer-ready-cad` (commit `50b5879b025a83b35e7b545b7a97749ddd2ed6df`).
+  All prior sections above (`lines 1-1673`) belong to the Codex thread and were
+  preserved intact without reverting or conflicting with Codex edits.
+- **Prior Codex Preview 27/27 completion (observed after Codex credit limit):**
+  Direct Cloud Build `cb34d0f2-b3a2-4994-9994-1e549b3376f2` built the combined
   candidate gateway image (`sha256:783e4cdbf165964cb919eb8ad0011fd184c2c3f8902206525632d60ed36e8a91`)
   and deployed private Cloud Run Preview revision `scaffold-cd-preview-111d6cb-00003-w8z`
-  (`1Gi`). The browser journey completed Run `54537e9b-8d43-4a12-90fa-48946f59d609`
-  with all 27/27 files downloaded, archived the test project (`204`/`404`), and
-  restored 100% Preview traffic to request-billed `scaffold-cd-preview-111d6cb-00001-zgs`
-  (`minScale=0`). Production remains `scaffold-gateway-00263-sw2` (`512Mi`, `bd08f64`).
-- Configured direct GitHub -> Google Cloud Build 2nd-gen CI (`0` GitHub Actions
-  runner minutes) in `gen-lang-client-0658701327` (`asia-southeast1`):
-  - Connection `github-scaffold` (`COMPLETE`, GitHub App installation `188205913`,
-    linked repository `Pruek-Sang/scaffold`).
-  - Active triggers: `scaffold-ci-fast-pr` (PRs to `main`), `scaffold-ci-fast-push`
-    (pushes to `main`, `codex/*`, `ci/*`) running `src/deploy/cloudbuild/ci-fast-verify.yaml`,
-    and manual trigger `scaffold-ci-full-audit` running `src/deploy/cloudbuild/ci-full-audit.yaml`.
-- Added fail-closed anti-cheat JUnit/receipt summarizer `src/deploy/cloudbuild/summarize_junit.py`
-  (rejects missing reports, `< --min-tests`, failures/errors, and `> --max-skipped`)
-  with 7/7 local unit tests passing in `src/deploy/test/test_cloudbuild_reporter.py`.
-- Preserved Codex's `.github/workflows/ci-cd.yml` Cloud Build gateway delegation
-  (`src/deploy/infra/build_gateway_on_cloud.sh` and `src/deploy/docker/cloudbuild-gateway.yaml`).
-  Production deployment, BOQ item 10 source completeness and A2 `L1-L2` junction
-  readiness remain open.
+  (`1Gi`). The browser script finished Run `54537e9b-8d43-4a12-90fa-48946f59d609`
+  with all 27/27 files downloaded under
+  `C:/Users/Welcome/.codex/visualizations/2026/11/26/01a21688-94e8-7de0-a6e6-28194aa96718/phase28i-cd-cloud-build/browser/files/`,
+  archived the test project (`204`/`404`), and restored 100% Preview traffic to
+  request-billed `scaffold-cd-preview-111d6cb-00001-zgs` (`minScale=0`, verified
+  live via `gcloud run services describe`). Production remains
+  `scaffold-gateway-00263-sw2` (`512Mi`, `bd08f64`).
+- **Direct GitHub -> Google Cloud Build 2nd-gen CI (`0` GitHub Actions minutes):**
+  - Project `gen-lang-client-0658701327`, region `asia-southeast1`, P4SA granted
+    `roles/secretmanager.admin`, connection `github-scaffold` (`COMPLETE`, GitHub
+    App installation `188205913`, linked repo `Pruek-Sang/scaffold`).
+  - Active triggers created:
+    1. `scaffold-ci-fast-pr` (PRs to `main`) -> `src/deploy/cloudbuild/ci-fast-verify.yaml`
+    2. `scaffold-ci-fast-push` (pushes to `main`, `codex/*`, `ci/*`) -> `src/deploy/cloudbuild/ci-fast-verify.yaml`
+    3. `scaffold-ci-full-audit` (manual trigger, PG16 + `veraPDF 1.30.4` + `cad_shards.py audit`) -> `src/deploy/cloudbuild/ci-full-audit.yaml`
+  - Added fail-closed anti-cheat JUnit/receipt summarizer
+    `src/deploy/cloudbuild/summarize_junit.py` (rejects missing reports,
+    `< --min-tests`, failures/errors, and `> --max-skipped`) with 7/7 local unit
+    tests passing in `src/deploy/test/test_cloudbuild_reporter.py` and docs in
+    `src/deploy/cloudbuild/README.md`.
+- **Live end-to-end Cloud Build + GitHub Check proof (`commit 50b5879`):**
+  - Pushing combined commit `50b5879b025a83b35e7b545b7a97749ddd2ed6df`
+    automatically triggered Cloud Build `b9fb7efc-49a9-4c82-8c21-dba6da722717`
+    (`asia-southeast1`), which completed **`SUCCESS`** (`2026-12-02T10:47:02Z`,
+    `0` GitHub Actions runner minutes).
+  - Verified live GitHub Check Run:
+    `scaffold-ci-fast-push (gen-lang-client-0658701327)` (`google-cloud-build`) =
+    **`completed / success`**.
+  - Verified step outputs from Cloud Logging:
+    - `backend-lint-and-fast-tests`: Ruff + Mypy + pytest PASS.
+    - `frontend-lint-and-types`: ESLint + Prettier + `tsc --noEmit` PASS.
+    - `gateway-docker-smoke`: Linux production Docker build + `1Gi` `pip check`
+      (`No broken requirements found.`) + ASGI loaded (`registered exports = 27`).
+    - `anti-cheat-summary`: **`130/130 passed` · `0` failed · `0` errors · `0` skipped** (`106.63s`).
+  - **Important scope note:** `b9fb7efc` verified **Fast Gate only** (`6` test
+    files, `130/130`, no PostgreSQL/veraPDF full suite). Full suite verification
+    (`unit` / `integration` / `semantic` + `cad_shards.py audit`) on `50b5879`
+    via `scaffold-ci-full-audit` has **NOT** been executed yet.
+- **Preserved work & standby for Codex:**
+  - Codex's `.github/workflows/ci-cd.yml` Cloud Build gateway delegation
+    (`src/deploy/infra/build_gateway_on_cloud.sh` and
+    `src/deploy/docker/cloudbuild-gateway.yaml`) is preserved in `50b5879`.
+  - Still OPEN / RED: full suite (`scaffold-ci-full-audit`) on `50b5879`,
+    auditing the 27 downloaded Preview `00003-w8z` files, A2 cross-artifact gate
+    (`STOREY_JUNCTION_UNRESOLVED:L1-L2`), BOQ item 10 source completeness, and
+    Production deployment (`scaffold-gateway-00263-sw2` still `512Mi`, `bd08f64`).
+    Antigravity is standing by for Codex to run its tests first.
+
+### 2026-12-02 CD Gateway build on Google Cloud and current document delivery
+
+- CD Gateway now submits only committed runtime Docker inputs to
+  Google Cloud Build. The GitHub job summary shows the Cloud Build
+  link, final status and published commit-image digest. CD continues
+  from the SHA-gated immutable digest and uses the existing post-deploy
+  Live, native CAD, visual and rollback stages. Gateway now uses the
+  standard Cloud Build worker with an 8-minute execution cap.
+- Actionlint and Bash syntax verification passed. The local Cloud
+  response replay covered success and five blocked cases, including
+  wrong checkout, failed build, wrong image and malformed digest.
+  Only success emitted the digest needed by deployment. The 21-file
+  release patch applies to clean main inputs at 111d6cb.
+- The exact latest local backend produced 27/27 authenticated
+  downloads with unique Export IDs and 15/15 PDF/A-2b. Run c2eada16-ac50-43cb-801d-e5cbf7a4f67d
+  includes a supplied test Living Room ceiling, independently sized
+  at 11.200 m². E3 prints 2.45 m and BOQ preserves the unpriced source.
+  Both A6 cuts, all 40 E4 placements and all five priced BOQs were
+  re-read from the exact downloads. A2 still flags storey source
+  readiness. Three initial harness errors involved the test area,
+  the Windows collection path and the UUID representation. The
+  successful run retained all document assertions.
+- Direct Google Cloud Build cb34d0f2-b3a2-4994-9994-1e549b3376f2 finished SUCCESS for the archive bound to the local Run. It published sha256:783e4cdbf165964cb919eb8ad0011fd184c2c3f8902206525632d60ed36e8a91 as a Preview image.
+- Private Cloud Run scaffold-cd-preview-111d6cb-00003-w8z opened and downloaded 27/27 from Run 54537e9b-8d43-4a12-90fa-48946f59d609. Original private traffic was restored and production traffic was verified. Cloud Run recorded 54 HTTP 200 file reads for 27 of the 27 exact export IDs and 0 HTTP 5xx. Independent audit passed 27 artifact checks. Extra oracle findings: A2_CAD.
+- Independently checked the Antigravity handoff. Cloud Build
+  b9fb7efc and the GitHub Check on 50b5879 confirm 130/130 in the
+  six-file Fast Gate. Cloud Build history has no Full Audit on this
+  commit. The configured Full Audit selects one suite per invocation
+  and defaults to integration. The manual trigger source defaults to
+  refs/heads/main, which still points to 111d6cb. All 349 Preview Docker input files
+  match the commit contents after line-ending normalization.
+- The latest Preview snapshot still has no grade beams or ceiling
+  finishes and no wall type or surface assignment on its 44 walls.
+  The A2 cross-artifact gate remains red at
+  STOREY_JUNCTION_UNRESOLVED:L1-L2. The 27-file readback verifies the
+  files separately from source readiness and production acceptance.
+- Main Required CI 46717513954 remains blocked at billing. The
+  GitHub-dispatched job and official production CD have no new
+  result. CD still reads GitHub Actions Required CI records for its
+  commit gate. The direct Google Cloud Check is separate. Item 10
+  still requires the actual project assignments and
+  matching prices. Local, Cloud Build and Preview records are under
+  scratch/acceptance-runs/phase28i-cd-cloud-build-20261202/.
+
+### 2026-12-02 Codex repeat Cloud Preview and CI migration check
+
+- Evidence for this round is in
+  `scratch/acceptance-runs/phase28i-live-round-20261202/`. Local pre-cloud
+  regression was 100/100 with no skips. Source proof binds all 349 inputs in
+  the existing Cloud Build image to commit `50b5879`, with only text line
+  endings normalized for comparison.
+- Private Preview revision `scaffold-cd-preview-111d6cb-00003-w8z` completed
+  a new north-facing, 50 sq.wah, two-storey browser Run
+  `57574a28-06ee-48e6-b0d9-15cb199d1ba6`. All 27 downloads match their
+  recorded hashes and pass their individual checks. Independent validation
+  passed 15 PDFs for PDF/A and 790 CAD truth checks. Server logs confirm
+  54 successful reads of the exact export IDs and zero HTTP 5xx or OOM
+  events. Owned test project cleanup returned 204 then 404. Previous
+  private Preview traffic was restored and production traffic was verified.
+- Overall document acceptance remains red on
+  `STOREY_JUNCTION_UNRESOLVED:L1-L2`. The frozen Run has 2,800 mm lower
+  wall tops and a 2,850 mm slab underside at real aligned contacts in the
+  Kitchen, Dining Room and Parking. Parts of the same wall strips extend
+  beyond the net slab. Resolving A2 requires source geometry for the
+  supported junction segments. BOQ item 10 still lacks source assignments
+  for wall and ceiling assemblies and declared grade-beam geometry.
+- The local Cloud Build migration gives the manual Full Audit native
+  Build ID and commit binding. It retains all eight shards per suite,
+  isolated PostgreSQL state, pinned veraPDF, complete inventory audit and the
+  JUnit failure gate. The optional GitHub Actions report reads only the
+  exact Google Cloud Build app check for the selected commit and build ID.
+  A live GitHub API read matched the prior Fast Gate. Wrong commit, wrong
+  gate and missing build controls returned nonzero. The existing Fast Check
+  covers 130 tests.
+- CI tooling verification initially found two stale 30-minute timeout
+  assertions. The test now checks the recorded per-shard minimum from
+  `4303d6b` and `990d034`. The same tooling suite passed 134/134 on rerun.
+  Both receipts are retained. No new build or paid runner job was submitted.
+  The migration remains local. Full Audit hosted execution, Actions report
+  execution, production release and the A2 and BOQ source gaps remain open.
+
+### 2026-12-02 Two Preview Runs, physical wall/slab coverage and production gate
+
+- Reopened original north and east Preview downloads from revision
+  `scaffold-cd-preview-111d6cb-00003-w8z` after verifying their receipt
+  hashes and CAD model Run/Export IDs. Defect 8 is verified for both
+  Preview Runs and all 22 room subtitles. A6 also matches the same-Run
+  CAD geometry for cuts A-A and B-B at 1:75 on both cases.
+- A2 fails only `storey_source_readiness` in each Run. Measuring the
+  full wall footprint against the net L2 slab resolves the affected
+  spans more precisely. For the north model, full-thickness coverage
+  along source wall direction is 0–300 and 2,100–3,000 mm at Kitchen,
+  0–1,300 and 2,500–2,700 mm at Dining Room, and 0–4,800 mm at Parking.
+  For east it is 0–1,420 and 4,240–5,000 mm at Living Room and
+  1,000–2,500 mm at Bathroom 1. The 50 mm open junction also touches
+  walls with source openings. The distinct full-coverage and partially
+  covered runs need explicitly designed wall-head geometry and preserved
+  opening ownership. Raising entire walls would extend into exposed regions.
+- Both frozen audit Runs carry 44 walls, zero wall type and finish
+  assignments, zero specified ceiling finishes and zero grade beams.
+  A matching catalog item and price-book snapshot must follow valid
+  quantity and material assignments for BOQ item 10. The open row is
+  retained. The independent script and readback are
+  `verify_preview_outlets.py` and `two-preview-outlet-section-readback.json`
+  under `scratch/acceptance-runs/phase28i-live-round-20261202/`.
+- GitHub currently records zero started steps in both
+  `python-suite-audit` and `ci-pass` of Required CI 46717513954.
+  No CD run exists for its main SHA. Production still serves
+  `scaffold-gateway-00263-sw2` at 512 MiB. Evidence, script and status
+  updates only. No new remote build, Actions job or deployment.
 
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
