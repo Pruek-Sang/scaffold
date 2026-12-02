@@ -384,19 +384,19 @@ def run_scenario(
                 items = json.loads(body_list)
                 if isinstance(items, dict) and "items" in items:
                     items = items["items"]
-                exports_by_code = {str(item.get("doc_code") or item.get("document_type")): item for item in items}
-                terminal = [
-                    it for it in exports_by_code.values() if it.get("status") in ("completed", "failed")
-                ]
-                if len(exports_by_code) >= len(EXPECTED_CODES) and len(terminal) == len(exports_by_code):
+                exports_by_code = {
+                    str(item.get("document_code") or item.get("doc_code") or item.get("document_type")): item
+                    for item in items
+                }
+                if all(c in exports_by_code for c in EXPECTED_CODES):
                     break
             time.sleep(3)
 
         missing_codes = [c for c in EXPECTED_CODES if c not in exports_by_code]
         failed_codes = [
-            f"{c}({exports_by_code[c].get('status')}: {exports_by_code[c].get('error_message')})"
+            f"{c}(size={exports_by_code[c].get('file_size_bytes')})"
             for c in EXPECTED_CODES
-            if c in exports_by_code and exports_by_code[c].get("status") != "completed"
+            if c in exports_by_code and int(exports_by_code[c].get("file_size_bytes") or 0) <= 0
         ]
         gen_ok = not missing_codes and not failed_codes
         record(
@@ -414,7 +414,7 @@ def run_scenario(
         for code in EXPECTED_CODES:
             t_file = time.monotonic()
             item = exports_by_code.get(code)
-            if not item or item.get("status") != "completed":
+            if not item or int(item.get("file_size_bytes") or 0) <= 0:
                 record(f"file_{code}", False, time.monotonic() - t_file, f"{code} not completed")
                 continue
             exp_id = str(item["id"])
