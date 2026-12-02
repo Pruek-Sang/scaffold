@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -321,13 +322,62 @@ def check_dxf_zip_bytes(data: bytes) -> tuple[bool, str, dict[str, Any]]:
     return True, f"dxfs={len(dxf_names)}, cad_truth=PASS, checks={checks}", truth
 
 
+def _e4_outlet_centers(page: Any) -> list[Any]:
+    return [
+        (item["rect"].tl + item["rect"].br) / 2
+        for item in page.get_drawings()
+        if item["fill"] and math.dist(item["fill"], (1.0, 0.9, 0.4)) < 0.01
+    ]
+
+
+def _e4_room_subtitles(page: Any, floor: Any) -> dict[str, str]:
+    lines = [line.strip() for line in page.get_text().splitlines()]
+    return {room["name"]: lines[lines.index(room["name"]) + 1] for room in floor.rooms}
+
+
+def _verify_e4_source_coordinates(page: Any, floor: Any, devices: list[Any]) -> float:
+    """Find the model-to-paper transform from actual drawn wall endpoints."""
+    wall_paths = [
+        item for item in page.get_drawings()
+        if item["color"] and math.dist(item["color"], (0.2, 0.2, 0.2)) < 0.001
+        and abs(item["width"] - 0.55) < 0.001
+    ]
+    wall_points = [
+        point for item in wall_paths for kind, *points in item["items"]
+        if kind == "l" for point in points
+    ]
+    wx = [segment[f"{end}_x_mm"] for segment in floor.wall_segments for end in ("start", "end")]
+    wy = [segment[f"{end}_y_mm"] for segment in floor.wall_segments for end in ("start", "end")]
+    px = [point.x for point in wall_points]
+    py = [point.y for point in wall_points]
+    scale_x = (max(px) - min(px)) / (max(wx) - min(wx))
+    scale_y = (max(py) - min(py)) / (max(wy) - min(wy))
+    if abs(scale_x - scale_y) >= 1e-6:
+        raise ValueError(f"E4 non-uniform wall transform: scale_x={scale_x}, scale_y={scale_y}")
+    remaining = _e4_outlet_centers(page)
+    if len(remaining) != len(devices):
+        raise ValueError(f"E4 outlet count mismatch: drawn={len(remaining)} vs expected={len(devices)}")
+    errors = []
+    for device in devices:
+        expected = (
+            min(px) + (device.x_mm - min(wx)) * scale_x,
+            min(py) + (max(wy) - device.y_mm) * scale_y,
+        )
+        nearest = min(remaining, key=lambda point: math.dist(point, expected))
+        errors.append(math.dist(nearest, expected))
+        remaining.remove(nearest)
+    max_error = max(errors)
+    if max_error >= 0.01:
+        raise ValueError(f"E4 outlet coordinate drift: max_error={max_error:.6f} pt")
+    return max_error
+
+
 def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> dict[str, str]:
     """Read independent cross-document checks from the actual batch bytes."""
     import ezdxf
     import pymupdf
 
     from app.services.generators.base import DXFCompositionInput
-    from scratch.readback_phase28i_preview_e4 import room_subtitles, verify_source_coordinates
     from src.backend.tests.helpers.report_roof_views import verify_section_pdf_cut_ink
 
     def pdf_text(code: str) -> str:
@@ -351,12 +401,12 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
             expected = [device.label for device in devices]
             if not expected or sorted(labels) != sorted(expected):
                 raise ValueError(f"E4 outlet IDs differ from CAD on floor {floor.floor_number}")
-            subtitles = room_subtitles(page, floor)
+            subtitles = _e4_room_subtitles(page, floor)
             for room in floor.rooms:
                 count = sum(device.room_id == room["id"] for device in devices)
                 if subtitles.get(room["name"]) != f"{count} {'outlet' if count == 1 else 'outlets'}":
                     raise ValueError(f"E4 outlet count differs from CAD in room {room['id']}")
-            offsets.append(verify_source_coordinates(page, floor, devices))
+            offsets.append(_verify_e4_source_coordinates(page, floor, devices))
 
     c3, structural = pdf_text("C3"), pdf_text("STR-CALC")
     basis = snapshot["residential_roof_design_inputs"]
