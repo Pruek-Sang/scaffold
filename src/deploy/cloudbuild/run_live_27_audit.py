@@ -276,7 +276,7 @@ def run_scenario(
             report["reds"].append({"check": f"{cls}::{name}", "message": message})
 
     stamp = f"{int(time.time())}-{os.getpid()}-{scenario_name}"
-    email = f"cb-{stamp}@scaffold.test"
+    email = f"cb-{stamp}@scaffold-live.io"
     password = "CloudBuildLive!2026"
 
     # 1. Register + Login

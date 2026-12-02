@@ -76,7 +76,9 @@ steps:
           npm run format:check
           npx tsc --noEmit
         ' || rc=1
-        docker build -f Docker/Dockerfile.frontend-cloudrun -t scaffold-web-live:local . || rc=1
+        docker build -f Docker/Dockerfile.frontend-cloudrun \
+          --build-arg VITE_SCAFFOLD_API_BASE_URL="https://scaffold-gateway-ci.run.app" \
+          -t scaffold-web-live:local . || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/stage2.exit
 
   # ── 3. Gateway Production Docker Build + 1 GiB Smoke (parallel) ───────────
