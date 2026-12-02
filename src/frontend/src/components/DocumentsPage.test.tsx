@@ -1293,4 +1293,50 @@ describe("DocumentsPage", () => {
       screen.queryByTestId("documents-generation-status"),
     ).not.toBeInTheDocument();
   });
+
+  it("reports the current batch failure while keeping older exports available", async () => {
+    const previous = {
+      id: "previous-summary",
+      batch_id: "previous-batch",
+      document_code: "OWNER-SUMMARY",
+      document_name: "Owner Summary",
+      file_format: "pdf",
+      file_size_bytes: 256,
+      exported_at: "2026-09-09T00:00:00Z",
+    };
+    const exportsRequest = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue([previous]);
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "generateAllDesignRunExports").mockResolvedValue({
+      design_run_id: "run-001",
+      batch_id: "current-batch",
+      document_count: 27,
+      message: "Generation accepted",
+      status: "processing",
+    });
+    const statusRequest = vi
+      .spyOn(api, "fetchExportBatchStatus")
+      .mockResolvedValue({
+        status: "failed",
+        failed_codes: ["A2"],
+      });
+
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Generate all" }),
+    );
+    expect(
+      await screen.findByText("Document generation failed: A2."),
+    ).toBeInTheDocument();
+    expect(exportsRequest).toHaveBeenCalledWith(
+      "run-001",
+      undefined,
+      "current-batch",
+    );
+    expect(statusRequest).toHaveBeenCalledWith("run-001", "current-batch");
+    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+  });
 });

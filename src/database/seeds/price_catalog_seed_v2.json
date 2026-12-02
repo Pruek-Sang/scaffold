@@ -6,1447 +6,2212 @@
   "items": [
     {
       "code": "0101010107200000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์300 กก./ตร.ซม. และรปทรงกระบอก 250 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 300 กก./ตร.ซม. และรูปทรงกระบอก 250 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2543.4,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 50,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 50,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์300 กก./ตร.ซม. และรปทรงกระบอก 250 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108100000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์180 กก./ตร.ซม. และรปทรงกระบอก 140 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 180 กก./ตร.ซม. และรูปทรงกระบอก 140 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2449.4,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 54,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 54,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์180 กก./ตร.ซม. และรปทรงกระบอก 140 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108200000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์210 กก./ตร.ซม. และรปทรงกระบอก 180 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 210 กก./ตร.ซม. และรูปทรงกระบอก 180 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2434.2,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 58,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 58,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์210 กก./ตร.ซม. และรปทรงกระบอก 180 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108300000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์240 กก./ตร.ซม. และรปทรงกระบอก 210 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 240 กก./ตร.ซม. และรูปทรงกระบอก 210 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2470.6,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 62,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 62,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์240 กก./ตร.ซม. และรปทรงกระบอก 210 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108400000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์280 กก./ตร.ซม. และรปทรงกระบอก 240 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 280 กก./ตร.ซม. และรูปทรงกระบอก 240 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2507.0,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 66,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 66,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์280 กก./ตร.ซม. และรปทรงกระบอก 240 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108500000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์320 กก./ตร.ซม. และรปทรงกระบอก 280 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 320 กก./ตร.ซม. และรูปทรงกระบอก 280 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2579.8,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 70,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 70,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์320 กก./ตร.ซม. และรปทรงกระบอก 280 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108600000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์350 กก./ตร.ซม. และรปทรงกระบอก 300 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 350 กก./ตร.ซม. และรูปทรงกระบอก 300 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2625.3,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 74,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 74,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์350 กก./ตร.ซม. และรปทรงกระบอก 300 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108700000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์380 กก./ตร.ซม. และรปทรงกระบอก 320 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 380 กก./ตร.ซม. และรูปทรงกระบอก 320 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2679.9,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 78,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 78,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์380 กก./ตร.ซม. และรปทรงกระบอก 320 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0101010108800000",
-      "name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์400 กก./ตร.ซม. และรปทรงกระบอก 350 กก./ตร.ซม. ตราซแี พคููู",
+      "name_th": "คอนกรีตผสมเสร็จรูปลูกบาศก์ 400 กก./ตร.ซม. และรูปทรงกระบอก 350 กก./ตร.ซม. ตราซีแพค",
       "unit_price": 2743.6,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 82,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 82,
+          "table_name_th": "คอนกรตี ผสมเสร็จรปลกบาศก ์400 กก./ตร.ซม. และรปทรงกระบอก 350 กก./ตร.ซม. ตราซแี พคููู",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0102010100300000",
-      "name_th": "คอนกรตี หยาบ ตราซแี พค",
+      "name_th": "คอนกรีตหยาบ ตราซีแพค",
       "unit_price": 2460.0,
       "unit_th": "ลบ.ม.",
       "unit": "m³",
       "kind": "concrete_material",
       "discipline": "civil",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 86,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 86,
+          "table_name_th": "คอนกรตี หยาบ ตราซแี พค",
+          "table_unit_th": "ลบ.ม.",
+          "raw_unit_th": "ลบ.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020101800000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตราแอร์บล็อก",
       "unit_price": 184.77,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 90,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 90,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020101900000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 10.0 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 10.0 ซม. ตราแอร์บล็อก",
       "unit_price": 200.56,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 94,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 94,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 10.0 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020102000000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตราแอร์บล็อก",
       "unit_price": 248.4,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 98,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 98,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020102100000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 15.0 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 15.0 ซม. ตราแอร์บล็อก",
       "unit_price": 294.4,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 102,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 102,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 15.0 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020102200000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตราแอร์บล็อก",
       "unit_price": 340.4,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 106,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 106,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020102300000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 20.0 ซม. ตราแอรบ์ ล็อก",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 20.0 ซม. ตราแอร์บล็อก",
       "unit_price": 391.92,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 110,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 110,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 20.0 ซม. ตราแอรบ์ ล็อก",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020104700000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตรา THAI CON",
       "unit_price": 175.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 114,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 114,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.5 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020104800000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 10 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 10 ซม. ตรา THAI CON",
       "unit_price": 233.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 160,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 160,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 10 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020104900000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตรา THAI CON",
       "unit_price": 292.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 164,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 164,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 12.5 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105000000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 15 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 15 ซม. ตรา THAI CON",
       "unit_price": 350.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 168,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 168,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 15 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105100000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตรา THAI CON",
       "unit_price": 408.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 172,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 172,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 17.5 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105200000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 20 ซม. ตรา THAI CON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 20 ซม. ตรา THAI CON",
       "unit_price": 466.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAI",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 176,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 176,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 20 ซม. ตรา THAI CON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105300000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราควิ คอน",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราคิวคอน",
       "unit_price": 253.79,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 180,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 180,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราควิ คอน",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105400000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 12.5 ซม. ตราควิ คอน",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 12.5 ซม. ตราคิวคอน",
       "unit_price": 316.85,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 184,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 184,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 12.5 ซม. ตราควิ คอน",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105500000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 15.0 ซม. ตราควิ คอน",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 15.0 ซม. ตราคิวคอน",
       "unit_price": 379.91,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 188,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 188,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 15.0 ซม. ตราควิ คอน",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105600000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 17.5 ซม. ตราควิ คอน",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 17.5 ซม. ตราคิวคอน",
       "unit_price": 445.69,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 192,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 192,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 17.5 ซม. ตราควิ คอน",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105700000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราควิ คอน",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราคิวคอน",
       "unit_price": 509.93,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 196,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 196,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราควิ คอน",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105800000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 7.0 ซม. ตราเพชร",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 7.0 ซม. ตราเพชร",
       "unit_price": 175.23,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "เพชร",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 200,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 200,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 7.0 ซม. ตราเพชร",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020105900000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 7.5 ซม. ตราเพชร",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 7.5 ซม. ตราเพชร",
       "unit_price": 191.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "เพชร",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 204,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 204,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 7.5 ซม. ตราเพชร",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020106000000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราเพชร",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราเพชร",
       "unit_price": 311.52,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "เพชร",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 208,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 208,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 10.0 ซม. ตราเพชร",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020106100000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราเพชร",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราเพชร",
       "unit_price": 675.63,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "เพชร",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 212,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 212,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G2 ขนาด 20 x 60 x 20.0 ซม. ตราเพชร",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020106200000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
       "unit_price": 175.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 216,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 216,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020106300000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 7.5 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 7.5 ซม. ตรา THAICON",
       "unit_price": 183.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 220,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 220,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 7.5 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107100000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
       "unit_price": 167.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 224,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 224,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 7.0 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107200000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 10.0 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 10.0 ซม. ตรา THAICON",
       "unit_price": 244.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 228,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 228,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 10.0 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107300000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 12.5 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 12.5 ซม. ตรา THAICON",
       "unit_price": 306.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 288,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 288,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 12.5 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107400000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 15.0 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 15.0 ซม. ตรา THAICON",
       "unit_price": 366.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 292,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 292,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 15.0 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107500000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 17.5 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 17.5 ซม. ตรา THAICON",
       "unit_price": 427.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 296,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 296,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 17.5 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0201020107600000",
-      "name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 20.0 ซม. ตรา THAICON",
+      "name_th": "คอนกรีตบล็อกก่อผนังมวลเบา G4 ขนาด 20 x 60 x 20.0 ซม. ตรา THAICON",
       "unit_price": 489.0,
       "unit_th": "ตร.ม.",
       "unit": "m²",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "THAICON",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 300,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 300,
+          "table_name_th": "คอนกรตี บล็อกกอ่ ผนังมวลเบา G4 ขนาด 20 x 60 x 20.0 ซม. ตรา THAICON",
+          "table_unit_th": "ตร.ม.",
+          "raw_unit_th": "ตร.ม.",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200100000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคดกริช หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 10.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 304,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 304,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200200000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สแี ดง ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคดกริช หนา 6 ซม. สีแดง ตรา SCG",
       "unit_price": 12.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 308,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 308,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สแี ดง ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200300000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สเี หลอื ง ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคดกริช หนา 6 ซม. สีเหลือง ตรา SCG",
       "unit_price": 12.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 312,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 312,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 6 ซม. สเี หลอื ง ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200400000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 10 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคดกริช หนา 10 ซม. สีเทา ตรา SCG",
       "unit_price": 21.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 316,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 316,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 10 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200500000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 10 ซม. สแี ดง ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคดกริช หนา 10 ซม. สีแดง ตรา SCG",
       "unit_price": 24.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 320,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 320,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคดกรชิ หนา 10 ซม. สแี ดง ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200600000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปตัวไอ หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 16.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 324,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 324,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200700000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สแี ดง ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปตัวไอ หนา 6 ซม. สีแดง ตรา SCG",
       "unit_price": 19.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 328,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 328,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สแี ดง ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200800000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปตัวไอ หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 19.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 332,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 332,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปตวั ไอ หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010200900000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปรวงผงึ้ หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปรวงผึ้ง หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 17.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 336,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 336,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปรวงผงึ้ หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201000000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปรวงผงึ้ หนา 6 ซม. สแี ดง ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปรวงผึ้ง หนา 6 ซม. สีแดง ตรา SCG",
       "unit_price": 18.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 340,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 340,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปรวงผงึ้ หนา 6 ซม. สแี ดง ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201100000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปอัฐศิลา หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 19.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 344,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 344,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201200000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปอัฐศิลา หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 20.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 348,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 348,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201300000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปอัฐศิลา หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 20.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 352,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 352,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201400000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สดี ำ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปอัฐศิลา หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 20.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 356,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 356,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สดี ำ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201500000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สฟี ้า ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปอัฐศิลา หนา 6 ซม. สีฟ้า ตรา SCG",
       "unit_price": 36.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 420,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 420,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปอฐั ศลิ า หนา 6 ซม. สฟี ้า ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201600000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สเี ทา ตรา SCGูู ุ",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปจัตุรัส หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 4.83,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 424,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 424,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สเี ทา ตรา SCGูู ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201700000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สสี ม้ ตรา SCGูู ุ",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปจัตุรัส หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 5.5,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 428,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 428,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สสี ม้ ตรา SCGูู ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201800000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู ุ",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปจัตุรัส หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 5.5,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 432,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 432,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010201900000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สดี ำ ตรา SCGูู ุ",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปจัตุรัส หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 5.5,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 436,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 436,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สดี ำ ตรา SCGูู ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202000000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สฟี ้า ตรา SCGูู ุ",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปจัตุรัส หนา 6 ซม. สีฟ้า ตรา SCG",
       "unit_price": 9.16,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 440,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 440,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปจัตรัส หนา 6 ซม. สฟี ้า ตรา SCGูู ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202100000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคฑา หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 12.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 444,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 444,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202200000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคฑา หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 448,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 448,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202300000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคฑา หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 452,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 452,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202400000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สดี ำ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคฑา หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 456,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 456,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สดี ำ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202500000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สฟี ้า ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปคฑา หนา 6 ซม. สีฟ้า ตรา SCG",
       "unit_price": 21.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 460,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 460,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปคฑา หนา 6 ซม. สฟี ้า ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202600000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปศิลาหกเหลี่ยม หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 10.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 464,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 464,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202700000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปศิลาหกเหลี่ยม หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 11.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 468,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 468,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202800000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปศิลาหกเหลี่ยม หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 11.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 472,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 472,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010202900000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สดี ำ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปศิลาหกเหลี่ยม หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 11.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 476,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 476,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สดี ำ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203000000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สฟี ้า ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปศิลาหกเหลี่ยม หนา 6 ซม. สีฟ้า ตรา SCG",
       "unit_price": 18.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 480,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 480,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปศลิ าหกเหลยี่ ม หนา 6 ซม. สฟี ้า ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203100000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 10x20 หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 12.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 484,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 484,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203200000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 10x20 หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 488,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 488,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203300000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 10x20 หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 547,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 547,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203400000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สดี ำ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 10x20 หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 13.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 551,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 551,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สดี ำ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203500000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สเี ขยี ว ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 10x20 หนา 6 ซม. สีเขียว ตรา SCG",
       "unit_price": 17.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 555,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 555,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 10x20 หนา 6 ซม. สเี ขยี ว ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203600000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สเี ทา ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 30x30 หนา 6 ซม. สีเทา ตรา SCG",
       "unit_price": 50.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 559,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 559,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สเี ทา ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203700000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สสี ม้ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 30x30 หนา 6 ซม. สีส้ม ตรา SCG",
       "unit_price": 55.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 563,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 563,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สสี ม้ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203800000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 30x30 หนา 6 ซม. สีน้ำตาล ตรา SCG",
       "unit_price": 55.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 567,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 567,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สนี ้ำ ตาล ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010203900000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สดี ำ ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 30x30 หนา 6 ซม. สีดำ ตรา SCG",
       "unit_price": 55.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 571,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 571,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สดี ำ ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0203010204000000",
-      "name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สเี ขยี ว ตรา SCGูู",
+      "name_th": "คอนกรีตบล๊อกปูพื้นภายนอกหรือทางเท้า รูปสี่เหลี่ยม 30x30 หนา 6 ซม. สีเขียว ตรา SCG",
       "unit_price": 80.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
-      "manufacturer": null,
-      "source": "table",
+      "manufacturer": "SCG",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 575,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 575,
+          "table_name_th": "คอนกรตี บลอ๊ กปพนื้ ภายนอกหรอื ทางเทา้ รปสเี่ หลยี่ ม 30x30 หนา 6 ซม. สเี ขยี ว ตรา SCGูู",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0204010100500000",
-      "name_th": "ขอบคนั หนิ คอนกรตี เล็กทรงมน ขนาด 11 x 20 x 50 ซม. ตรา SCG",
+      "name_th": "ขอบคันหินคอนกรีตเล็กทรงมน ขนาด 11 x 20 x 50 ซม. ตรา SCG",
       "unit_price": 100.0,
-      "unit_th": "ทอ่ น",
-      "unit": "ทอ่ น",
+      "unit_th": "ท่อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "SCG",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 579,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 579,
+          "table_name_th": "ขอบคนั หนิ คอนกรตี เล็กทรงมน ขนาด 11 x 20 x 50 ซม. ตรา SCG",
+          "table_unit_th": "ทอ่ น",
+          "raw_unit_th": "ท่อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0205010101300000",
-      "name_th": "อฐิ มอญ บรรจ 100 กอ้ น/ถง ขนาด 6 x 14 x 3 ซม. ตรา GIANT KINGKONG รน่ ตนั มอื ุ ุ ุ",
+      "name_th": "อิฐมอญ บรรจุ 100 ก้อน/ถุง ขนาด 6 x 14 x 3 ซม. ตรา GIANT KINGKONG รุ่น ตันมือ",
       "unit_price": 168.22,
-      "unit_th": "100 กอ้ น/",
-      "unit": "100 กอ้ น/",
+      "unit_th": "100 ก้อน/",
+      "unit": "100 ก้อน/",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "GIANT",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 583,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 583,
+          "table_name_th": "อฐิ มอญ บรรจ 100 กอ้ น/ถง ขนาด 6 x 14 x 3 ซม. ตรา GIANT KINGKONG รน่ ตนั มอื ุ ุ ุ",
+          "table_unit_th": "100 กอ้ น/",
+          "raw_unit_th": "100 ก้อน/",
+          "unit_state": "unresolved"
+        }
       }
     },
     {
       "code": "0208010100400000",
-      "name_th": "อฐิ ทนไฟ ขนาด 11 x 23 x 7 ซม. ตรา บปก. (BPK 49 F)",
+      "name_th": "อิฐทนไฟ ขนาด 11 x 23 x 7 ซม. ตรา บปก. (BPK 49 F)",
       "unit_price": 17.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "บปก.",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 588,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 588,
+          "table_name_th": "อฐิ ทนไฟ ขนาด 11 x 23 x 7 ซม. ตรา บปก. (BPK 49 F)",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0209020100600000",
-      "name_th": "อฐิ แกว้ (บล็อกแกว้ ) ประกายแกว้ รน่ N-001/01 ขนาด 190 x 190 x 100 มม. ตราชา้ งแกว้ ุ",
+      "name_th": "อิฐแก้ว (บล็อกแก้ว) ประกายแก้ว รุ่น N-001/01 ขนาด 190 x 190 x 100 มม. ตราช้างแก้ว",
       "unit_price": 41.12,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 592,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 592,
+          "table_name_th": "อฐิ แกว้ (บล็อกแกว้ ) ประกายแกว้ รน่ N-001/01 ขนาด 190 x 190 x 100 มม. ตราชา้ งแกว้ ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0209020100700000",
-      "name_th": "อฐิ แกว้ (บล็อกแกว้ ) อฐิ เพชร รน่ N-019 ขนาด 190 x 190 x 80 มม. ตราชา้ งแกว้ ุ",
+      "name_th": "อิฐแก้ว (บล็อกแก้ว) อิฐเพชร รุ่น N-019 ขนาด 190 x 190 x 80 มม. ตราช้างแก้ว",
       "unit_price": 46.73,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": null,
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 596,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 596,
+          "table_name_th": "อฐิ แกว้ (บล็อกแกว้ ) อฐิ เพชร รน่ N-019 ขนาด 190 x 190 x 80 มม. ตราชา้ งแกว้ ุ",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {
       "code": "0210010100500000",
-      "name_th": "อฐิ กลวง (2 ชอ่ ง) ขนาด 23 x 7 x 8 ซม. ตรา บปก. (BPK94-2)",
+      "name_th": "อิฐกลวง (2 ช่อง) ขนาด 23 x 7 x 8 ซม. ตรา บปก. (BPK94-2)",
       "unit_price": 12.0,
-      "unit_th": "กอ้ น",
-      "unit": "กอ้ น",
+      "unit_th": "ก้อน",
+      "unit": "ea",
       "kind": "brick_block_stone",
       "discipline": "architectural",
       "manufacturer": "บปก.",
-      "source": "table",
+      "source": "raw_text",
       "source_meta": {
         "source": "government_official",
         "confidence": "medium",
         "status": "unverified",
-        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์"
+        "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "raw_code_line": 600,
+        "source_text": {
+          "document": "src/docs/price_material_central.md",
+          "code_line": 600,
+          "table_name_th": "อฐิ กลวง (2 ชอ่ ง) ขนาด 23 x 7 x 8 ซม. ตรา บปก. (BPK94-2)",
+          "table_unit_th": "กอ้ น",
+          "raw_unit_th": "ก้อน",
+          "unit_state": "mapped"
+        }
       }
     },
     {

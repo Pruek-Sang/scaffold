@@ -49,6 +49,7 @@ from app.services.generators.architectural_plan_geometry import (
     elevation_dimension_sources,
     section_slab_projection,
     section_wall_projection,
+    section_wall_head_bounds,
     SectionOpeningProfile,
 )
 from app.services.generators.opening_assembly_geometry import (
@@ -616,6 +617,21 @@ def draw_section_views(
                     _add_rectangle(msp, (cursor_x+left, base_y+bottom, cursor_x+right, base_y+top),
                         layer="A-WALL", xdata=wall_xdata+[(1000, f"material_span_index={index}")])
                     entity_count += 2
+                assembly = wall_by_id[wall.wall_id].get("wall_head_assembly")
+                if assembly is not None:
+                    for index, (left, bottom, right, top) in enumerate(section_wall_head_bounds(assembly, start, end)):
+                        _add_rectangle(msp, (cursor_x+left, base_y+bottom, cursor_x+right, base_y+top),
+                            layer="A-WALL", xdata=xdata_strings(
+                                "SECTION_WALL_HEAD",
+                                f"sheet_layout=SECTION-{section.section_id}",
+                                f"section_id={section.section_id}",
+                                f"floor_id={wall.floor_id}", f"wall_id={wall.wall_id}",
+                                f"upper_floor_id={assembly['upper_floor_id']}",
+                                f"slab_profile_sha256={assembly['slab_profile_sha256']}",
+                                f"joint_span_index={index}", "supports_gravity=false",
+                                "source_status=derived_preliminary", audit_tag,
+                            ))
+                        entity_count += 1
 
             for opening in openings:
                 if opening.cut_bounds is None:
@@ -969,6 +985,8 @@ def draw_elevation_views(
     facades = elevation_facades(floors)
     storeys = {facade.direction: elevation_storey_projection(facade, wall_heights)
                for facade in facades}
+    wall_heads = {str(wall["id"]): wall["wall_head_assembly"] for floor in floors
+                  for wall in floor.wall_segments if "wall_head_assembly" in wall}
     max_wall_top = max(
         (
             floor.level_z_mm + wall_heights[str(wall["id"])]
@@ -1050,6 +1068,21 @@ def draw_elevation_views(
                     f"floor_id={selected_floor.floor_id}",
                     f"source_status={wall_status}",
                     audit_tag,
+                ),
+            )
+
+        for wall_id, region in facade.wall_head_regions.items():
+            head = wall_heads[wall_id]
+            statuses.append("derived_preliminary")
+            source_refs.append(wall_id)
+            entity_count += _add_elevation_region(
+                msp, translate(region, cursor_x, offset_y), layer="A-ELEV",
+                xdata=xdata_strings(
+                    "ELEVATION_WALL_HEAD", f"sheet_layout=ELEV-{direction}", f"direction={direction}",
+                    f"wall_id={wall_id}", f"floor_id={head['floor_id']}",
+                    f"upper_floor_id={head['upper_floor_id']}",
+                    f"slab_profile_sha256={head['slab_profile_sha256']}",
+                    "supports_gravity=false", "source_status=derived_preliminary", audit_tag,
                 ),
             )
 

@@ -119,6 +119,12 @@ def _assert_runtime_binding(font: fonts.TrueTypeFont) -> None:
         raise CadFontProfileError('CAD_FONT_RUNTIME_BINDING_MISMATCH', f'{FONT_FILENAME}: {actual}')
 
 
+@lru_cache(maxsize=2)
+def _measurement_dependency_version(dependency: str) -> str:
+    # The deployed measurement libraries stay loaded for the process lifetime.
+    return version(dependency)
+
+
 def canonical_cad_font(cap_height_mm: float) -> fonts.TrueTypeFont:
     """Measure exact shipped font bytes, including when a host cache is stale."""
     if type(cap_height_mm) not in (float, int):
@@ -130,7 +136,7 @@ def canonical_cad_font(cap_height_mm: float) -> fonts.TrueTypeFont:
     if not math.isfinite(height) or height <= 0:
         raise CadFontProfileError('CAD_FONT_CAP_HEIGHT_INVALID', repr(cap_height_mm))
     for dependency, required in MEASUREMENT_VERSIONS:
-        actual = version(dependency)
+        actual = _measurement_dependency_version(dependency)
         if actual != required:
             raise CadFontProfileError('CAD_FONT_DEPENDENCY_VERSION_MISMATCH',
                                       f'{dependency}={actual}, required={required}')

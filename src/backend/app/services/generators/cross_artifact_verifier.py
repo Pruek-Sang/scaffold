@@ -48,8 +48,9 @@ def extract_boq_xlsx_rows(
     import openpyxl
 
     wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
-    # The active sheet is the BOQ type sheet (e.g. BOQ-ARCH)
-    ws = wb.active
+    # The estimate opens on ปร.4. The named ledger keeps the legacy trace columns.
+    ledger_name = next((name for name in wb.sheetnames if name.startswith("BOQ-")), None)
+    ws = wb[ledger_name] if ledger_name else wb.active
     if ws is None:
         raise ValueError("Workbook has no active sheet")
 

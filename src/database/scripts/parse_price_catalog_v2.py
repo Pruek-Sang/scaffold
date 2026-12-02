@@ -11,7 +11,6 @@ Usage:
 """
 
 import json
-import os
 import re
 from collections import Counter
 from datetime import datetime, timezone
@@ -29,6 +28,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent  # src/
 DOC_PATH = PROJECT_ROOT / "docs" / "price_material_central.md"
 OUTPUT_DIR = PROJECT_ROOT / "database" / "seeds"
 OUTPUT_PATH = OUTPUT_DIR / "price_catalog_seed_v2.json"
+BOQ_MATERIAL_TEXT_KINDS = frozenset({"concrete_material", "brick_block_stone"})
+TABLE_UNIT_TEXT = {"กอ้ น": "ก้อน", "ทอ่ น": "ท่อน", "100 กอ้ น/": "100 ก้อน/"}
+BOQ_MATERIAL_UNITS = {"ลบ.ม.": "m³", "ตร.ม.": "m²", "ก้อน": "ea", "ท่อน": "ea"}
 
 # ---------------------------------------------------------------------------
 # 4-digit prefix → (kind, discipline) mapping
@@ -547,6 +549,7 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
             continue
 
         code = stripped
+        code_line = i + 1
 
         # Already seen? skip and advance past the 4 lines
         if code in items:
@@ -618,6 +621,9 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
                 "source_name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
             },
         }
+        if kind in BOQ_MATERIAL_TEXT_KINDS:
+            items[code]["unit"] = BOQ_MATERIAL_UNITS.get(unit_th, unit_th)
+            items[code]["source_meta"]["raw_code_line"] = code_line
 
     return items, i
 
@@ -686,6 +692,39 @@ def _parse_raw_text_sections(lines: list[str]) -> dict[str, dict[str, Any]]:
 # Main parse function
 # ============================================================================
 
+def _reconcile_boq_material_text(table_item: dict[str, Any], raw_item: dict[str, Any]) -> dict[str, Any]:
+    """Use better source text only where both representations agree on the commercial row."""
+    if table_item["kind"] not in BOQ_MATERIAL_TEXT_KINDS:
+        return table_item
+    table_unit = table_item["unit_th"]
+    raw_unit = raw_item["unit_th"]
+    if (table_item["code"] != raw_item["code"] or table_item["unit_price"] != raw_item["unit_price"]
+            or raw_item["kind"] != table_item["kind"] or not raw_item["name_th"]
+            or TABLE_UNIT_TEXT.get(table_unit, table_unit) != raw_unit):
+        logger.warning("boq_material_text_conflict", code=table_item["code"])
+        return table_item
+
+    return {
+        **table_item,
+        "name_th": raw_item["name_th"],
+        "manufacturer": raw_item["manufacturer"],
+        "unit_th": raw_unit,
+        "unit": BOQ_MATERIAL_UNITS.get(raw_unit, raw_unit),
+        "source": "raw_text",
+        "source_meta": {
+            **raw_item["source_meta"],
+            "source_text": {
+                "document": "src/docs/price_material_central.md",
+                "code_line": raw_item["source_meta"]["raw_code_line"],
+                "table_name_th": table_item["name_th"],
+                "table_unit_th": table_unit,
+                "raw_unit_th": raw_unit,
+                "unit_state": "mapped" if raw_unit in BOQ_MATERIAL_UNITS else "unresolved",
+            },
+        },
+    }
+
+
 def parse_price_document() -> list[dict[str, Any]]:
     """Parse the markdown price document and return a list of item dicts."""
     logger.info("parsing_start", path=str(DOC_PATH))
@@ -703,7 +742,7 @@ def parse_price_document() -> list[dict[str, Any]]:
     raw_text_items = _parse_raw_text_sections(raw_lines)
     logger.info("raw_text_parse_complete", count=len(raw_text_items))
 
-    # Phase 3: Merge — table items take priority for same code
+    # Phase 3: Merge; reconcile material text against the raw source where both agree.
     merged: dict[str, dict[str, Any]] = {}
     table_only = 0
     raw_text_only = 0
@@ -717,6 +756,7 @@ def parse_price_document() -> list[dict[str, Any]]:
         if code in merged:
             both += 1
             table_only -= 1
+            merged[code] = _reconcile_boq_material_text(merged[code], item)
         else:
             merged[code] = item
             raw_text_only += 1
@@ -749,16 +789,16 @@ def parse_price_document() -> list[dict[str, Any]]:
 
     # Print summary
     print(f"\n{'='*60}")
-    print(f"  Price Catalog Parser v2 — Summary")
+    print("  Price Catalog Parser v2 — Summary")
     print(f"{'='*60}")
     print(f"  Total items:       {len(items)}")
     print(f"  From tables:       {table_only}")
     print(f"  From raw text:     {raw_text_only}")
     print(f"  In both (overlap): {both}")
-    print(f"\n  By discipline:")
+    print("\n  By discipline:")
     for disc, cnt in sorted(disc_counts.items()):
         print(f"    {disc}: {cnt}")
-    print(f"\n  By kind:")
+    print("\n  By kind:")
     for kind, cnt in sorted(kind_counts.items()):
         print(f"    {kind}: {cnt}")
     print(f"{'='*60}")

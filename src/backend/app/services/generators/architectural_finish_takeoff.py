@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+from itertools import combinations
 from typing import Any
+
+from shapely.geometry import Polygon
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.ceiling_finish_model import finish_surface, validate_ceiling_finishes
@@ -43,6 +46,7 @@ def architectural_finish_takeoff(input_data: GeneratorInput) -> dict[str, Any]:
         findings.append(f"Ceiling: {missing_ceilings} room(s) have no declared finish.")
 
     seen_roofs: set[str] = set()
+    coverings = []
     for plane in source.roof.planes if source.roof else ():
         label = str(plane.get("label") or "Roof")
         identity = str(plane.get("id") or "")
@@ -61,13 +65,24 @@ def architectural_finish_takeoff(input_data: GeneratorInput) -> dict[str, Any]:
         area = model["surface_area_m2"]
         if type(area) not in (int, float) or not math.isfinite(area) or area <= 0:
             raise ValueError(f"Invalid roof covering surface area for {identity}")
-        rows.append({
+        row = {
             "kind": "Roof covering", "label": label, "floor_id": plane.get("floor_id"),
             "material_ref": material, "area_m2": area, "source_id": identity,
             "source_table": ref["source_table"], "source_status": plane.get("source_status"),
             "geometry_sha256": model["geometry_sha256"], "price_status": "UNPRICED",
             "basis": "Gross sloped surface for this roof before intersections, laps and waste",
-        })
+        }
+        rows.append(row)
+        footprint = Polygon([point[:2] for point in model["boundary_mm"]])
+        coverings.append((row, footprint))
+    overlaps: set[str] = set()
+    for (left, a), (right, b) in combinations(coverings, 2):
+        if a.is_valid and b.is_valid and a.intersection(b).area > 1.0:
+            overlaps.update((left["source_id"], right["source_id"]))
+    for covering, footprint in coverings:
+        if footprint.is_valid and not footprint.is_empty and covering["source_id"] not in overlaps:
+            covering["net_geometric_area_m2"] = covering["area_m2"]
+            covering["basis"] = "Sloped surface of a non-overlapping frozen roof footprint before laps and waste"
     if not source.roof or not source.roof.planes:
         findings.append("Roof covering: frozen roof inventory unavailable.")
     return {"rows": rows, "findings": findings}

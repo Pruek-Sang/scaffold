@@ -14,7 +14,7 @@ from shapely.ops import unary_union
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 from app.services.generators.dxf_generator import CompositeAssembler
 from app.services.generators.dxf_section_elevation_views import draw_elevation_views, draw_section_views
-from tests.helpers.report_rcp_cad import data, markers
+from src.backend.tests.helpers.report_rcp_cad import data, markers
 
 
 COORDINATION_GAPS = {"ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT", "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
@@ -286,6 +286,10 @@ def verify_section_pdf_cut_ink(pdf_bytes, cad, section_lines):
                 ring = list(row.get_points("xy"))
                 expect_segments(edges(paths(.08)), list(zip(ring, ring[1:]+ring[:1])),
                                 exact=False, label="wall/slab/footing")
+            heads = [list(row.get_points("xy")) for row in rows if "SECTION_WALL_HEAD" in markers(row)]
+            expect_segments(edges(paths(.34)), [pair for ring in heads for pair in zip(ring, ring[1:]+ring[:1])],
+                            exact=True, label="nonbearing wall head")
+            assert ("Wall head joints: nonbearing / engineer review pending" in text) is bool(heads)
 
             axes = [row for row in rows if "SECTION_ROOF_MEMBER_AXIS" in markers(row)]
             strokes = [draw for draw in paths(.18) if draw.get("dashes") not in {None, "[] 0"}]
@@ -311,5 +315,5 @@ def verify_section_pdf_cut_ink(pdf_bytes, cad, section_lines):
                            "A6_SECTION_TEXT_OVERLAP", section.section_id, spans)
             checked.append({"section_id": section.section_id, "scale": int(scale),
                             "levels": len(levels), "roof_paths": len(roof), "axes": len(axes),
-                            "structural_outlines": len(structural)})
+                            "structural_outlines": len(structural), "wall_head_outlines": len(heads)})
     return checked

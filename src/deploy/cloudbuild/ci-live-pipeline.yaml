@@ -16,6 +16,10 @@
 
 substitutions:
   _GITHUB_REPO: "Pruek-Sang/scaffold"
+  _EVIDENCE_BUCKET: ""
+  _USE_VERAPDF_CACHE: "true"
+  _WEB_API_BASE_URL: "https://scaffold-gateway-ci.run.app"
+  _PUBLISH_VERIFIED_IMAGES: "false"
 
 steps:
   # ── 0. Bind exact Git source SHA ──────────────────────────────────────────
@@ -57,6 +61,7 @@ steps:
           tests/unit/test_phase28i_ceiling_finish_source.py \
           tests/unit/test_phase28i_elevation_pdf_contours.py \
           tests/unit/test_phase28i_measurement_ink.py \
+          tests/unit/test_preliminary_wall_catalog.py \
           --junitxml=/workspace/_cb_live_report/01-backend-fast.xml \
           -v --tb=short || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/stage1.exit
@@ -66,6 +71,8 @@ steps:
     id: frontend-verify-and-build
     waitFor: ["verify-source"]
     entrypoint: bash
+    env:
+      - WEB_API_BASE_URL=${_WEB_API_BASE_URL}
     args:
       - -ceu
       - |
@@ -77,7 +84,7 @@ steps:
           npx tsc --noEmit
         ' || rc=1
         docker build -f Docker/Dockerfile.frontend-cloudrun \
-          --build-arg VITE_SCAFFOLD_API_BASE_URL="https://scaffold-gateway-ci.run.app" \
+          --build-arg VITE_SCAFFOLD_API_BASE_URL="$$WEB_API_BASE_URL" \
           -t scaffold-web-live:local . || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/stage2.exit
 
@@ -103,10 +110,17 @@ steps:
     id: fetch-verapdf-cache
     waitFor: ["verify-source"]
     entrypoint: bash
+    env:
+      - USE_VERAPDF_CACHE=${_USE_VERAPDF_CACHE}
     args:
       - -ceu
       - |
         mkdir -p /workspace/_cb_live_report
+        if [ "$$USE_VERAPDF_CACHE" = "false" ]; then
+          echo "Regional installer cache disabled for this build."
+          exit 0
+        fi
+        test "$$USE_VERAPDF_CACHE" = "true"
         gcloud storage cp \
           "gs://scaffold-cd-evidence-${PROJECT_ID}/ci-cache/verapdf-greenfield-1.30.4-installer.zip" \
           /workspace/_cb_live_report/verapdf-1.30.4-installer.zip --quiet || true
@@ -171,12 +185,14 @@ steps:
             python src/database/seeds/seed_roles.py
             python src/database/seeds/seed_standard_profiles.py
             python src/database/seeds/seed_catalog_price_v2.py
+            python src/database/seeds/seed_geometry_type_catalog.py
           '
 
         echo "=== Starting EXACT built Production Gateway container (1 GiB, 1 CPU) ==="
         docker run -d --name "$$GW_NAME" --network cloudbuild \
           --memory=1g --cpus=1 \
           -e ENVIRONMENT=development \
+          -e DEBUG=false \
           -e DATABASE_SSL=false \
           -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
           -e SECRET_KEY="cloudbuild-ephemeral-live-audit-secret-key-2026-phase28i" \
@@ -212,8 +228,46 @@ steps:
               --base-url "http://$${GW_NAME}:8080" \
               --out-dir /workspace/_cb_live_report/live27
           ' || live_rc=$$?
-        cp /workspace/_cb_live_report/live27/live_27_audit.xml /workspace/_cb_live_report/02-live-27-audit.xml || true
+        if ! cp /workspace/_cb_live_report/live27/live_27_audit.xml /workspace/_cb_live_report/02-live-27-audit.xml; then
+          live_rc=1
+        fi
+        if ! docker inspect "$$GW_NAME" --format '{{.State.OOMKilled}}' | grep -qx false; then
+          live_rc=1
+        fi
+        if ! docker exec "$$GW_NAME" python -c '
+        from pathlib import Path
+        paths = [Path("/sys/fs/cgroup/memory.peak"),
+                 Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes")]
+        peak = int(next(path for path in paths if path.is_file()).read_text().strip())
+        print(f"Gateway peak RSS + cache cgroup bytes: {peak}")
+        raise SystemExit(not 0 < peak <= 1024**3)
+        ' > /workspace/_cb_live_report/gateway-memory.txt; then
+          live_rc=1
+        fi
+        cat /workspace/_cb_live_report/gateway-memory.txt
         printf '%s\n' "$$live_rc" > /workspace/_cb_live_report/stage4.exit
+
+  # Save both red and green receipts in the existing short-retention prefix when configured.
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    id: retain-live-evidence
+    waitFor: ["live-27-end-to-end-audit"]
+    entrypoint: bash
+    env:
+      - EVIDENCE_BUCKET=${_EVIDENCE_BUCKET}
+      - SCAFFOLD_BUILD_ID=${BUILD_ID}
+    args:
+      - -ceu
+      - |
+        if [ -z "$$EVIDENCE_BUCKET" ]; then
+          echo "Evidence upload disabled for this build."
+          exit 0
+        fi
+        test "$$EVIDENCE_BUCKET" = 'scaffold-cd-evidence-gen-lang-client-0658701327'
+        archive=/tmp/live-27-evidence.tar.gz
+        tar -C /workspace/_cb_live_report -czf "$$archive" live27 stage4.exit gateway-memory.txt
+        test "$$(stat -c %s "$$archive")" -le 25165824
+        gcloud storage cp --if-generation-match=0 "$$archive" \
+          "gs://$$EVIDENCE_BUCKET/scaffold-evidence/normal/cloud-build/$$SCAFFOLD_BUILD_ID/live-27-evidence.tar.gz"
 
   # ── 5. Master Anti-Cheat Ledger & Fail-Closed Verdict ─────────────────────
   - name: python:3.12-slim
@@ -222,6 +276,7 @@ steps:
       - backend-lint-and-fast-tests
       - frontend-verify-and-build
       - live-27-end-to-end-audit
+      - retain-live-evidence
     entrypoint: bash
     env:
       - SCAFFOLD_COMMIT=${COMMIT_SHA}
@@ -249,6 +304,38 @@ steps:
         test "$$s2" = "0"
         test "$$s4" = "0"
         exit "$$report_rc"
+
+  # Registry retention incurs storage usage. Publish only when the release
+  # invocation enables it, after the same build's validation has passed.
+  - name: gcr.io/cloud-builders/docker
+    id: publish-verified-images
+    waitFor: ["master-red-ledger"]
+    entrypoint: bash
+    env:
+      - PUBLISH_VERIFIED_IMAGES=${_PUBLISH_VERIFIED_IMAGES}
+      - WEB_API_BASE_URL=${_WEB_API_BASE_URL}
+      - RELEASE_REGISTRY=${LOCATION}-docker.pkg.dev/${PROJECT_ID}/scaffold
+      - SCAFFOLD_COMMIT=${COMMIT_SHA}
+    args:
+      - -ceu
+      - |
+        if [ "$$PUBLISH_VERIFIED_IMAGES" = "false" ]; then
+          echo "Registry publication disabled for this build."
+          exit 0
+        fi
+        test "$$PUBLISH_VERIFIED_IMAGES" = "true"
+        case "$$WEB_API_BASE_URL" in
+          https://scaffold-gateway-ci.run.app) exit 1 ;;
+          https://scaffold-gateway-*.run.app) ;;
+          *) exit 1 ;;
+        esac
+        for item in 'scaffold-gateway-live:local scaffold-gateway' 'scaffold-web-live:local scaffold-web-portal'; do
+          read -r source service <<< "$$item"
+          release_image="$$RELEASE_REGISTRY/$$service:$$SCAFFOLD_COMMIT"
+          docker tag "$$source" "$$release_image"
+          docker push "$$release_image"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$$release_image"
+        done
 
 options:
   logging: CLOUD_LOGGING_ONLY

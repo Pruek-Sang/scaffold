@@ -1,17 +1,21 @@
 """Declared variations of real recorded source;not live/structural approval."""
 from copy import deepcopy
+from dataclasses import asdict
 from hashlib import sha256
 import json
 from pathlib import Path
 import uuid
 
 import pytest
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import GeometryCollection, LineString, Polygon, box, mapping, shape
 from shapely import union_all
 
 from app.services.architecture_snapshot import load_architecture_geometry_snapshot
 from app.services.calculators.floor_plate_source import derive_floor_plate_sources, validate_floor_plate_sources
-from app.services.calculators.wall_datum_source import WALL_DATUM_RULE, propose_wall_datum, read_wall_datum_basis
+from app.services.calculators.wall_datum_source import (
+    WALL_DATUM_RULE, derive_wall_head_assemblies, propose_wall_datum, read_wall_datum_basis,
+    measure_wall_head_contact, propose_preliminary_wall_heads, read_wall_head_assemblies, unresolved_wall_head_contacts,
+)
 
 
 def profiles(snapshot):
@@ -50,6 +54,132 @@ def test_loader_rejects_changed_datum_quantity(source):
         load_architecture_geometry_snapshot({"architecture_geometry": proposed},
             project_id=uuid.UUID(proposed["project_id"]), spec_id=uuid.UUID(proposed["spec_id"]),
             design_run_id=uuid.UUID(proposed["design_run_id"]))
+
+
+@pytest.fixture
+def wall_head_control(source):
+    proposed = propose_wall_datum(source, WALL_DATUM_RULE)
+    contact = next(row for row in unresolved_wall_head_contacts(proposed) if row["opening_ids"])
+    declared = {
+        key: contact[key] for key in ("wall_id", "upper_floor_id", "slab_profile_sha256", "opening_ids")
+    }
+    declared.update({
+        "type": "nonbearing_movement_joint",
+        # Fixture values test software limits only and do not certify a construction detail.
+        "assembly_code": "DECLARED_TEST_ASSEMBLY",
+        "product_detail_ref": "test-product-detail",
+        "movement_basis_ref": "test-movement-calculation",
+        "lateral_restraint_basis_ref": "test-restraint-calculation",
+        "min_gap_mm": 35, "max_gap_mm": 65,
+        "closing_movement_mm": 5, "opening_movement_mm": 7,
+    })
+    return proposed, contact, declared
+
+
+def test_wall_head_geometry_uses_partial_contact_and_keeps_opening_owner(wall_head_control):
+    proposed, contact, declared = wall_head_control
+    before = deepcopy(proposed)
+    proposed["wall_head_assemblies"] = derive_wall_head_assemblies(proposed, [declared])
+    restored = json.loads(json.dumps(proposed))
+    assembly, = read_wall_head_assemblies(restored)
+    assert before["openings"] == proposed["openings"]
+    assert before["walls"] == proposed["walls"]
+    assert assembly["opening_ids"] == contact["opening_ids"]
+    assert assembly["supports_gravity"] is False and assembly["engineer_review"] == "PENDING"
+    footprint = shape(assembly["footprint_mm"])
+    assert footprint.intersection(shape(contact["exposed_footprint_mm"])).area < 1e-6
+    assert assembly["nominal_void_volume_m3"] == pytest.approx(footprint.area * 50 / 1e9)
+    assembly["footprint_mm"] = contact["exposed_footprint_mm"]
+    restored["wall_head_assemblies"]["assemblies"] = [assembly]
+    with pytest.raises(ValueError, match="WALL_HEAD_SOURCE"):
+        read_wall_head_assemblies(restored)
+
+
+def test_preliminary_wall_head_defaults_are_geometry_bound_and_versioned(wall_head_control):
+    snapshot, contact, _ = wall_head_control
+    assert not propose_preliminary_wall_heads(snapshot)
+    wall = next(row for row in snapshot["walls"] if row["id"] == contact["wall_id"])
+    wall["wall_type_code"] = "wall_brick_150_nonbearing"
+    declarations = propose_preliminary_wall_heads(snapshot)
+    snapshot["wall_head_assemblies"] = derive_wall_head_assemblies(snapshot, declarations)
+    head, = read_wall_head_assemblies(json.loads(json.dumps(snapshot)))
+    assert head["opening_ids"] == contact["opening_ids"]
+    assert head["supports_gravity"] is False and head["engineer_review"] == "PENDING"
+    basis = head["movement_joint_design"]
+    assert basis["nominal_gap_mm"] == pytest.approx(50.)
+    assert basis["review_status"] == "ENGINEER REVIEW REQUIRED"
+    with pytest.raises(ValueError, match="preliminary concept"):
+        derive_wall_head_assemblies(snapshot, [{**declarations[0], "opening_movement_mm": 4.}])
+
+
+def test_wall_head_takeoff_excludes_slab_boundary_touch_without_area():
+    wall = {"start_x_m": 0., "start_y_m": 0., "end_x_m": 3., "end_y_m": 0., "thickness_m": .15}
+    contact = GeometryCollection([box(0, -75, 1000, 75), LineString([(1000, 75), (3000, 75)])])
+    takeoff = measure_wall_head_contact(wall, {"footprint_mm": mapping(contact)})
+    assert takeoff["covered_length_m"] == 1.
+    assert takeoff["covered_intervals_mm"] == [[0., 1000.]]
+    assert takeoff["constant_width_bands"] == [{"start_mm": 0., "end_mm": 1000., "support_strips_mm": [[-75., 75.]]}]
+
+
+def test_wall_head_section_cuts_cover_only_the_clipped_footprint(wall_head_control):
+    from app.services.generators.architectural_plan_geometry import section_wall_head_bounds
+
+    proposed, contact, declared = wall_head_control
+    assembly, = derive_wall_head_assemblies(proposed, [declared])["assemblies"]
+
+    def cut_inside(polygon):
+        center = polygon.representative_point()
+        half = center.distance(polygon.boundary) / 2.
+        return (center.x-half, center.y), (center.x+half, center.y), half
+
+    start, end, half = cut_inside(shape(assembly["footprint_mm"]))
+    cut, = section_wall_head_bounds(assembly, start, end)
+    reverse, = section_wall_head_bounds(assembly, end, start)
+    assert cut == pytest.approx((0., assembly["bottom_z_mm"], 2*half, assembly["top_z_mm"]))
+    assert reverse == pytest.approx(cut)
+    start, end, _half = cut_inside(shape(contact["exposed_footprint_mm"]))
+    assert section_wall_head_bounds(assembly, start, end) == ()
+
+
+def test_wall_head_facade_uses_disconnected_contacts_and_foreground_visibility():
+    from app.services.generators.architectural_plan_geometry import elevation_facades
+    from app.services.generators.base import DXFFloorInput
+    from app.services.generators.cad_truth_gate import _WallHeadSource, _reader_elevation_regions
+
+    def wall(identity, x0, x1, y, height):
+        return {"id": identity, "is_exterior": True, "start_x_mm": x0, "end_x_mm": x1,
+                "start_y_mm": y, "end_y_mm": y, "height_mm": height}
+
+    footprint = union_all([box(1000., -50., 3000., 50.), box(5000., -50., 9000., 50.)])
+    host = wall("host", 0., 10000., 0., 2800.)
+    host["wall_head_assembly"] = {"footprint_mm": mapping(footprint), "bottom_z_mm": 2800., "top_z_mm": 2850.}
+    foreground = wall("near-north", 2000., 7000., 200., 3000.)
+    background = wall("behind-south", 1000., 3000., 400., 2850.)
+    floor = DXFFloorInput(uuid.uuid4(), 1, 0., [(0., -100.), (10000., 400.)], [], [host, foreground, background], [], 150.)
+    source = _WallHeadSource(str(floor.floor_id), "upper-floor", "test-slab-hash", footprint, 2800., 2850.)
+
+    facades = {facade.direction: facade for facade in elevation_facades([floor])}
+    expected = {"SOUTH": [(1000., 3000.), (5000., 9000.)], "NORTH": [(1000., 3000.)]}
+    for direction, spans in expected.items():
+        target = union_all([box(left, 2800., right, 2850.) for left, right in spans])
+        facade = facades[direction]
+        oracle = _reader_elevation_regions([asdict(floor)], axis=0, reverse=facade.reverse,
+            view_min=0., view_max=10000., nearest_max=direction == "NORTH", wall_heads={"host": source})
+        assert target.equals(facade.wall_head_regions["host"])
+        assert target.equals(oracle["head:host"])
+    assert "behind-south" not in facades["SOUTH"].wall_regions
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("opening_ids", []),
+    ("slab_profile_sha256", "different-slab-profile"),
+    ("max_gap_mm", 50),
+    ("lateral_restraint_basis_ref", ""),
+])
+def test_wall_head_rejects_missing_ownership_or_engineering_evidence(wall_head_control, key, value):
+    proposed, _, declared = wall_head_control
+    with pytest.raises(ValueError, match="WALL_HEAD_SOURCE"):
+        derive_wall_head_assemblies(proposed, [{**declared, key: value}])
 
 
 def test_source_geometry_quantities_protection_and_replay_are_exact(source):

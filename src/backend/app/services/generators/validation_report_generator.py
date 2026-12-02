@@ -87,6 +87,7 @@ class ValidationReportGenerator(BaseGenerator):
             leftMargin=20 * mm, rightMargin=20 * mm,
         )
 
+        doc.subject = f"Design run {input_data.design_run_id}"
         styles = self._build_styles()
         story: list[Any] = []
 
@@ -133,7 +134,6 @@ class ValidationReportGenerator(BaseGenerator):
             ["Attribute", "Value"],
             ["Project Name", Paragraph(escape(input_data.project_name or "—"), styles["cell"])],
             ["Project Code", Paragraph(escape(input_data.project_code or "—"), styles["cell"])],
-            ["Design Run ID", Paragraph(escape(str(input_data.design_run_id)), styles["cell"])],
             ["Spec Version", f"v{input_data.spec_version}"],
             ["Drawing Size Code", "A3 (420mm × 297mm) — standard sheet"],
             ["Has Solar", solar_label],

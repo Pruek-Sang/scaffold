@@ -45,7 +45,7 @@ from typing import Awaitable, Callable
 from fastapi import Depends, HTTPException, Path, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, load_only
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
@@ -169,6 +169,8 @@ def require_project_access(
 
 def require_design_run_access(
     policy: AccessPolicy = AccessPolicy.READ,
+    *,
+    metadata_only: bool = False,
 ) -> Callable[..., Awaitable[DesignRun]]:
     """FastAPI dependency factory that enforces project-level access via a
     design_run_id path parameter.
@@ -182,6 +184,7 @@ def require_design_run_access(
 
     Args:
         policy: Required access level (default: READ).
+        metadata_only: Load only the run identity and project ownership link.
 
     Returns:
         A FastAPI dependency that returns the validated ``DesignRun``.
@@ -196,6 +199,8 @@ def require_design_run_access(
         current_user: User = Depends(get_current_user),
     ) -> DesignRun:
         stmt = select(DesignRun).where(DesignRun.id == design_run_id)
+        if metadata_only:
+            stmt = stmt.options(load_only(DesignRun.id, DesignRun.project_id, raiseload=True))
         result = await db.execute(stmt)
         run = result.unique().scalars().first()
 

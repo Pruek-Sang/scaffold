@@ -362,7 +362,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             room_data: list[list[str]] = [["Room", "Type", "Area (m²)"]]
             for room in rooms_list:
                 rname = room.get("name", "Unknown")
-                rtype = room.get("type", "unknown")
+                rtype = str(room.get("type", "unknown")).replace("_", " ").title()
                 area = room.get("area_m2", 0)
                 room_data.append([rname, rtype, f"{area:.2f}"])
             room_data.append(["Total", "", f"{sum(r.get('area_m2', 0) for r in rooms_list):.2f}"])

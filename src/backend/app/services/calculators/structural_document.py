@@ -276,13 +276,19 @@ def concrete_component_takeoff(
             except StructuralCalculationEvidenceError:
                 missing.append(f"{description}: dimensions or endpoints incomplete")
                 continue
+            design_quantity = (source.get("properties") or {}).get("concrete_quantity") if table == "grade_beams" else None
+            volume = round(math.prod(measurements.values()), 6)
+            if design_quantity is not None and geometry.get("grade_beam_design") is not None:
+                if abs(volume - design_quantity["net_volume_m3"]) > 1e-6:
+                    raise StructuralCalculationEvidenceError(f"{description} clear geometry differs from its concrete quantity.")
             rows.append({
                 "description": description,
-                "quantity_m3": round(math.prod(measurements.values()), 6),
+                "quantity_m3": volume,
                 "dimensions_m": measurements,
                 "source_table": f"bim.{table}",
                 "source_id": str(source["id"]),
                 "source_status": str(source.get("status") or "preliminary"),
+                **({"quantity_basis": design_quantity} if design_quantity and geometry.get("grade_beam_design") else {}),
             })
     return {
         "scope": "preliminary_gross_geometry_unpriced",
@@ -421,10 +427,22 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
     )
     column_count = max(len(expected_rooms) * multiplier // 2, minimum_columns)
     column_source: dict[str, Any] = {}
+    grade_beam_bearing: dict[str, Any] = {}
     if "foundation_policy" in inputs:
         from app.services.calculators.foundation_source import foundation_support_basis
+        from app.services.calculators.grade_beam_source import grade_beam_bearing_screen, read_grade_beam_design
         try:
-            column_source = foundation_support_basis(inputs["architecture_geometry"], inputs["foundation_policy"])
+            geometry = inputs["architecture_geometry"]
+            column_source = foundation_support_basis(geometry, inputs["foundation_policy"])
+            beam_design = read_grade_beam_design(geometry, profile)
+            if beam_design and beam_design["beams"]:
+                bearing = grade_beam_bearing_screen(
+                    geometry, beam_design["beams"], profile, round(total_dead, 2), round(base_live, 2),
+                    _positive_float(inputs.get("soil_bearing_kpa"), "soil_bearing_kpa"),
+                )
+                if geometry.get("grade_beam_bearing_screen") != bearing:
+                    raise ValueError("GRADE_BEAM_SOURCE: saved bearing screen differs from frozen loads or supports")
+                grade_beam_bearing["grade_beam_bearing_screen"] = bearing
         except ValueError as error:
             raise StructuralCalculationEvidenceError(str(error)) from error
         column_count = column_source["column_count"]
@@ -464,6 +482,7 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
     return {
         "dead_load_components_kn_m2": components,
         **foundation_quantity,
+        **grade_beam_bearing,
         **slab_replacement,
         "total_dead_load_kn_m2": round(total_dead_per_area, 3),
         "slab_dead_load_kn_m2": round(components["slab"], 2),

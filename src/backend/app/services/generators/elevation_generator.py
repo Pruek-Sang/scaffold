@@ -15,6 +15,7 @@ from shapely.geometry import LineString, box
 
 from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 from app.services.generators.architectural_plan_geometry import (
+    ELEVATION_WALL_HEAD_GRAY, ELEVATION_WALL_HEAD_LEGEND,
     ElevationFacade, elevation_facades, elevation_opening_spans, wall_geometry,
     elevation_wall_heights, elevation_storey_projection,
     elevation_region_rings,
@@ -192,7 +193,8 @@ class ElevationGenerator(BaseGenerator):
         canvas.drawString(x * mm, y * mm, text)
 
     def _sheet_frame(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, title: str,
-                     index: int, count: int, scale: int | None, status: str, gaps: list[str]) -> None:
+                     index: int, count: int, scale: int | None, status: str, gaps: list[str],
+                     *, has_wall_heads: bool = False) -> None:
         canvas.setStrokeGray(.35)
         canvas.setLineWidth(.18 * mm)
         canvas.rect(10 * mm, 10 * mm, 400 * mm, 277 * mm)
@@ -227,6 +229,8 @@ class ElevationGenerator(BaseGenerator):
                  f"A2 / {title} / SHEET {index} OF {count}",
                  f"SCALE 1:{scale}" if scale else "SCALE N/A - NO PROVEN GEOMETRY",
                  f"SPEC VERSION {source.spec_version}", f"STATUS: {paper_source_status_label(status)}"]
+        if has_wall_heads:
+            right.append(ELEVATION_WALL_HEAD_LEGEND)
         for x, lines in ((20, left), (220, right)):
             wrapped = [line for text in lines for line in _wrapped(text, 178)]
             if len(wrapped) > 14:
@@ -258,9 +262,12 @@ class ElevationGenerator(BaseGenerator):
             if structure is not None:
                 member_axes.extend(axis for member in structure.members
                     if (axis := project_roof_member_elevation(member, facade.project)) is not None)
+        head_bounds = [region.bounds for region in facade.wall_head_regions.values()]
         xs = [0., facade.width_mm, *[v for edge in roof for v in (edge[0], edge[2])],
+              *[v for bounds in head_bounds for v in (bounds[0], bounds[2])],
               *[x for axis in member_axes for x, _ in axis]]
         zs = [0., *[p[1] for face in fascia_faces for p in face["polygon"]],
+              *[v for bounds in head_bounds for v in (bounds[1], bounds[3])],
               *[v for slab in slabs for v in (slab.bounds[1], slab.bounds[3])],
               *[v for wall in walls for v in (wall[1], wall[3])],
               *[v for edge in roof for v in (edge[1], edge[3])],
@@ -278,7 +285,7 @@ class ElevationGenerator(BaseGenerator):
         orientation = extract_orientation(source.spec_json)
         frame = resolve_drawing_orientation(orientation, source.dxf_composition.site_boundary if source.dxf_composition else None)
         self._sheet_frame(canvas, source, facade.title(orientation, orientation_frame=frame),
-                          index, count, scale, status, gaps)
+                          index, count, scale, status, gaps, has_wall_heads=bool(head_bounds))
         canvas.setStrokeGray(0.05)
         canvas.setLineWidth(.35 * mm)
         def draw_region(region: Any, *, fill: bool = False) -> None:
@@ -303,6 +310,13 @@ class ElevationGenerator(BaseGenerator):
                 canvas.drawPath(path, stroke=not fill, fill=fill, fillMode=0)
         for _floor, wall in facade.walls:
             draw_region(facade.wall_regions[str(wall["id"])])
+        if facade.wall_head_regions:
+            canvas.saveState()
+            canvas.setStrokeGray(ELEVATION_WALL_HEAD_GRAY)
+            canvas.setLineWidth(.18 * mm)
+            for region in facade.wall_head_regions.values():
+                draw_region(region)
+            canvas.restoreState()
         canvas.setLineWidth(.18 * mm)
         for slab in slabs:
             left, bottom, right, top = slab.bounds

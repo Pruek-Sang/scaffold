@@ -19,7 +19,7 @@ import json
 import os
 import uuid
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -196,7 +196,12 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
                         (:id, :price_book_id, :catalog_entry_id, :unit_price, 'THB',
                          CAST(:source_meta AS jsonb), now())
                     ON CONFLICT (price_book_id, catalog_entry_id) DO UPDATE SET
-                        unit_price = EXCLUDED.unit_price
+                        unit_price = EXCLUDED.unit_price,
+                        source_meta = CASE WHEN EXCLUDED.source_meta ? 'source_text'
+                            THEN COALESCE(bim.price_book_items.source_meta, '{}'::jsonb)
+                                || jsonb_build_object('source_text', EXCLUDED.source_meta->'source_text')
+                            ELSE bim.price_book_items.source_meta
+                        END
                     RETURNING
                         CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END AS action
                 """),
@@ -268,7 +273,7 @@ async def main() -> None:
                 f"{counts['price_items_inserted']} price items inserted, "
                 f"{counts['price_items_updated']} price items updated"
             )
-            print(f"\nDiscipline breakdown:")
+            print("\nDiscipline breakdown:")
             for disc, cnt in sorted(counts["total_disciplines"].items()):
                 print(f"  {disc}: {cnt}")
     finally:

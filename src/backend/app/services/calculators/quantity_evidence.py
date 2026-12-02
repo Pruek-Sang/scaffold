@@ -9,6 +9,10 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.calculators.floor_plate_source import FloorSlabBasis, floor_slab_basis
+from app.services.calculators.preliminary_boq import (
+    ARCH_FORMULA, GRADE_BEAM_FORMULA, GRADE_BEAM_FORMWORK_FORMULA, GRADE_BEAM_FORMWORK_METHOD,
+    SUPPORT_CONCRETE_FORMULA, measure_grade_beam_takeoff, measure_preliminary_architecture, measure_support_concrete,
+)
 
 from app.services.calculators.evidence_contract import (
     QUANTITY_EVIDENCE_SCHEMA_V1,
@@ -343,6 +347,64 @@ def resolve_quantity_evidence(
         item["quantity_source_status"] = source_status
         items.append(item)
 
+    architecture_source: dict[str, Any] = {}
+    grade_beam_source: dict[str, Any] = {}
+    architecture_measurements = {}
+    grade_beam_measurements: dict[str, dict[str, Any]] = {}
+    grade_beam_formwork: dict[str, dict[str, Any]] = {}
+    support_concrete = {}
+    if runtime_snapshot.get("wall_datum_policy") and geometry:
+        finishes = _mapping(runtime_snapshot.get("architecture")).get("ceiling_finishes", [])
+        if not isinstance(finishes, list):
+            raise QuantityEvidenceError("Invalid frozen ceiling finish inventory.")
+        architecture_measurements = measure_preliminary_architecture(geometry, finishes)
+        if architecture_measurements:
+            architecture_source = {
+                "architecture_geometry": {key: geometry[key] for key in (
+                    "schema", "project_id", "spec_id", "design_run_id", "floors", "rooms", "boundaries", "walls", "openings",
+                )},
+                "ceiling_finishes": finishes,
+            }
+            if "wall_head_assemblies" in geometry:
+                for key in ("wall_head_assemblies", "wall_datum_basis"):
+                    architecture_source["architecture_geometry"][key] = geometry[key]
+        if "grade_beam_design" in geometry:
+            profile = _mapping(_mapping(calc_results.get("civil")).get("calculation_profile"))
+            grade_beam_measurements, grade_beam_formwork = measure_grade_beam_takeoff(
+                geometry, profile, formwork_method=GRADE_BEAM_FORMWORK_METHOD,
+            )
+            if grade_beam_measurements:
+                grade_beam_source = {"architecture_geometry": {key: geometry[key] for key in (
+                    "project_id", "spec_id", "design_run_id", "floors", "walls", "grade_beam_design",
+                )}, "calculation_profile": profile, "formwork_method": GRADE_BEAM_FORMWORK_METHOD}
+                grade_beam_source["architecture_geometry"]["ancillary_geometry"] = {key: geometry["ancillary_geometry"][key]
+                    for key in ("columns", "footings", "grade_beams")}
+                support_concrete = measure_support_concrete(geometry, profile)
+                if support_concrete:
+                    grade_beam_source["support_concrete_method"] = SUPPORT_CONCRETE_FORMULA
+    for formula, measurements in (
+        (ARCH_FORMULA, architecture_measurements), (GRADE_BEAM_FORMULA, grade_beam_measurements),
+        (GRADE_BEAM_FORMWORK_FORMULA, grade_beam_formwork),
+        (SUPPORT_CONCRETE_FORMULA, support_concrete),
+    ):
+        for evidence_id, row in measurements.items():
+            quantity = row["quantity"]
+            entries.append(_entry(
+                evidence_id=evidence_id, formula_id=formula, inputs={"measurement_id": evidence_id},
+                outputs={"quantity": quantity, "unit": row["unit"]},
+                source_refs=[{"source_field": row["source_path"], "source_ids": row["source_ids"]}],
+                status="derived_preliminary",
+            ))
+            items.append({
+                "item_id": evidence_id, "discipline": row.get("discipline", "architecture"), "section": row["section"],
+                "kind": row["kind"], "catalog_code": row["catalog_code"], "description": row["description"],
+                "quantity": quantity, "unit": row["unit"], "quantity_evidence_id": evidence_id,
+                "quantity_source_ids": row["source_ids"], "quantity_source_status": "derived_preliminary",
+                "quantity_basis": row["basis"],
+                **({"solid_takeoff": row["solid_takeoff"]} if "solid_takeoff" in row else {}),
+                "quantity_trace": _distributed_trace(row["room_ids"], quantity),
+            })
+
     manifest = finalize_evidence_manifest({
         "schema": QUANTITY_EVIDENCE_SCHEMA,
         "discipline": "boq",
@@ -365,10 +427,12 @@ def resolve_quantity_evidence(
                     "unit",
                     "quantity_evidence_id",
                 )
-            }
+            } | ({"quantity_source_ids": item["quantity_source_ids"]} if "quantity_source_ids" in item else {})
             for item in items
         ],
         "warnings": warnings,
+        **({"preliminary_architecture_source": architecture_source} if architecture_source else {}),
+        **({"preliminary_grade_beam_source": grade_beam_source} if grade_beam_source else {}),
     }, schema=QUANTITY_EVIDENCE_SCHEMA)
     verification_errors = verify_quantity_evidence_manifest(manifest)
     if verification_errors:
@@ -402,6 +466,34 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         return ["manifest items must be a list"]
 
     quantities: dict[str, tuple[float, str]] = {}
+    preliminary = {}
+    if "preliminary_architecture_source" in manifest:
+        source = _mapping(manifest["preliminary_architecture_source"])
+        try:
+            preliminary = measure_preliminary_architecture(source["architecture_geometry"], source["ceiling_finishes"])
+        except (KeyError, ValueError, TypeError) as error:
+            errors.append(f"preliminary architecture source is invalid: {error}")
+    grade_beams: dict[str, dict[str, Any]] = {}
+    formwork: dict[str, dict[str, Any]] = {}
+    supports = {}
+    if "preliminary_grade_beam_source" in manifest:
+        source = _mapping(manifest["preliminary_grade_beam_source"])
+        try:
+            grade_beams, formwork = measure_grade_beam_takeoff(
+                source["architecture_geometry"], source["calculation_profile"],
+                formwork_method=source.get("formwork_method"),
+            )
+            if "support_concrete_method" in source:
+                if source["support_concrete_method"] != SUPPORT_CONCRETE_FORMULA:
+                    raise ValueError("Unknown support concrete method")
+                supports = measure_support_concrete(source["architecture_geometry"], source["calculation_profile"])
+        except (KeyError, ValueError, TypeError) as error:
+            errors.append(f"preliminary grade beam source is invalid: {error}")
+    preliminary_by_formula = {
+        ARCH_FORMULA: preliminary, GRADE_BEAM_FORMULA: grade_beams, GRADE_BEAM_FORMWORK_FORMULA: formwork,
+        SUPPORT_CONCRETE_FORMULA: supports,
+    }
+    preliminary_measurements = preliminary | grade_beams | formwork | supports
     for raw_entry in entries:
         if not isinstance(raw_entry, dict):
             errors.append("quantity entry is invalid")
@@ -416,10 +508,23 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
             errors.append(f"{evidence_id} inputs/outputs are invalid")
             continue
         formula_id = str(raw_entry.get("formula_id") or "")
-        expected = _oracle_quantity(formula_id, inputs, evidence_id, errors)
+        if formula_id in preliminary_by_formula:
+            measurement = preliminary_by_formula[formula_id].get(evidence_id)
+            if measurement is None or inputs.get("measurement_id") != evidence_id:
+                errors.append(f"{evidence_id} has no verified source quantity")
+                continue
+            expected = measurement["quantity"]
+            if raw_entry.get("source_refs") != [
+                {"source_field": measurement["source_path"], "source_ids": measurement["source_ids"]}
+            ] or outputs.get("unit") != measurement["unit"]:
+                errors.append(f"{evidence_id} source or unit does not reconcile")
+        else:
+            expected = _oracle_quantity(formula_id, inputs, evidence_id, errors)
         actual = _oracle_float(outputs.get("quantity"), evidence_id, errors)
         unit = str(outputs.get("unit") or "")
-        if abs(actual - expected) > 0.011:
+        quantity_mismatch = (round(actual, 3) != round(expected, 3) if formula_id in preliminary_by_formula
+                             else abs(actual - expected) > 0.011)
+        if quantity_mismatch:
             errors.append(f"{evidence_id} quantity does not reconcile")
         if not unit:
             errors.append(f"{evidence_id} unit is missing")
@@ -441,12 +546,23 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         actual_quantity = _oracle_float(
             raw_item.get("quantity"), f"item.{evidence_id}", errors
         )
-        if abs(actual_quantity - expected_quantity) > 0.011:
+        item_mismatch = (round(actual_quantity, 3) != round(expected_quantity, 3) if evidence_id in preliminary_measurements
+                         else abs(actual_quantity - expected_quantity) > 0.011)
+        if item_mismatch:
             errors.append(f"item {evidence_id} quantity does not reconcile")
         if str(raw_item.get("unit") or "") != expected_unit:
             errors.append(f"item {evidence_id} unit does not reconcile")
+        if evidence_id in preliminary_measurements:
+            measurement = preliminary_measurements[evidence_id]
+            if (raw_item.get("quantity_source_ids") != measurement["source_ids"]
+                    or raw_item.get("catalog_code") != measurement["catalog_code"]
+                    or raw_item.get("kind") != measurement["kind"]
+                    or raw_item.get("section") != measurement["section"]):
+                errors.append(f"item {evidence_id} {raw_item.get('discipline')} lineage or catalog selection differs")
     if projected_ids != set(quantities):
         errors.append("quantity entries and item projections do not match")
+    if not set(preliminary_measurements).issubset(projected_ids):
+        errors.append("preliminary source quantities are missing from the item projection")
 
     stable = deepcopy(manifest)
     recorded_hash = str(stable.pop("manifest_hash", ""))

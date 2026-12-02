@@ -1,0 +1,363 @@
+"""Editable Thai estimates built from the same persisted rows as the BOQ ledger."""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import defaultdict
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.worksheet import Worksheet
+
+from app.core.money import line_total_thb, sum_thb
+
+PR4 = "แบบ ปร.4"
+PR5 = "แบบ ปร.5"
+HOUSE = "ปร.5 รวมทั้งบ้าน"
+DIRECT_COST = "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"
+RATE_PENDING = "รอกรอกราคา / ระบุสเปกวัสดุ"
+DISCIPLINES = {
+    "architecture": "งานสถาปัตยกรรม",
+    "civil": "งานโครงสร้างและคอนกรีต",
+    "structural": "งานโครงสร้างและคอนกรีต",
+    "door_window": "งานประตูและหน้าต่าง",
+    "electrical": "งานระบบไฟฟ้า",
+    "sanitary": "งานระบบสุขาภิบาล",
+}
+SECTION_NAMES = {
+    "masonry": "งานก่ออิฐผนัง", "wall_head_joint": "งานรอยต่อหัวผนัง",
+    "ceiling_finish": "งานฝ้าเพดาน", "floor_finish": "งานวัสดุปูพื้น",
+    "plaster_paint": "งานฉาบและทาสีผนัง", "roof_covering": "งานวัสดุมุงหลังคา",
+    "concrete": "งานคอนกรีตพื้น", "footing_concrete": "งานคอนกรีตฐานราก",
+    "grade_beam_concrete": "งานคอนกรีตคานคอดิน", "grade_beam_formwork": "งานแบบหล่อคานคอดิน",
+    "column_concrete": "งานคอนกรีตเสา", "doors": "งานประตู", "windows": "งานหน้าต่าง",
+    "wiring": "งานสายไฟฟ้า", "conduit": "งานท่อร้อยสายไฟฟ้า", "panel": "งานตู้ควบคุมไฟฟ้า",
+    "branch_protection": "งานอุปกรณ์ป้องกันวงจร", "connected_equipment": "งานอุปกรณ์ไฟฟ้า",
+    "fixtures": "งานสุขภัณฑ์และอุปกรณ์ห้องน้ำและครัว", "solar": "งานระบบผลิตไฟฟ้าจากแสงอาทิตย์",
+    "piping": "งานท่อสุขาภิบาล", "wall_finish": "งานตกแต่งผนัง",
+}
+CATALOG_TH = {
+    "ARCH-FLOOR-FINISH-GENERIC": "งานวัสดุปูพื้นสำเร็จรูป",
+    "CIV-CONCRETE-FLOOR-SLAB": "คอนกรีตผสมเสร็จสำหรับพื้น ค.ส.ล.",
+    "ELEC-MDB-RESIDENTIAL": "ตู้เมนไฟฟ้าสำหรับบ้านพักอาศัย",
+    "ELEC-AC-UNIT": "เครื่องปรับอากาศแบบติดผนัง 12,000 BTU",
+    "ELEC-WATER-HEATER": "เครื่องทำน้ำอุ่น 3,500 W",
+    "ELEC-WATER-PUMP": "ปั๊มน้ำอัตโนมัติ 180 W",
+    "ELEC-EV-CHARGER": "เครื่องชาร์จรถยนต์ไฟฟ้า 7 kW 1 เฟส",
+    "SAN-FIXTURE-WATER_CLOSET": "โถสุขภัณฑ์แบบชิ้นเดียว",
+    "SAN-FIXTURE-LAVATORY": "อ่างล้างหน้าแบบแขวนผนัง",
+    "SAN-FIXTURE-SHOWER": "ชุดฝักบัวอาบน้ำ",
+    "SAN-FIXTURE-FLOOR_DRAIN": "ตะแกรงระบายน้ำทิ้งพื้น",
+    "SAN-FIXTURE-KITCHEN_SINK": "อ่างล้างจาน",
+    "ARCH-DOOR-GENERIC": "ชุดประตูสำหรับบ้านพักอาศัย",
+    "ARCH-WINDOW-GENERIC": "ชุดหน้าต่างสำหรับบ้านพักอาศัย",
+    "ARCH-WALL-HEAD-SLIP-JOINT-50MM": "ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน ร่อง 50 มม.",
+    "CLG-KNAUF-CONCEALED-STD-9": "ฝ้ายิปซัมฉาบเรียบ หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
+    "CLG-KNAUF-CONCEALED-MOIST-9": "ฝ้ายิปซัมฉาบเรียบทนชื้น หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
+    "ELEC-SOLAR-PV-MODULE": "แผงเซลล์แสงอาทิตย์ 550 W",
+    "ELEC-SOLAR-INVERTER-ON-GRID": "อินเวอร์เตอร์เชื่อมต่อโครงข่าย 5 kW",
+    "ELEC-SOLAR-PROTECTION-SET": "ชุดป้องกันไฟฟ้ากระแสตรงและกระแสสลับสำหรับโซลาร์",
+    "ELEC-SOLAR-MOUNTING-SET": "ชุดยึดแผงเซลล์แสงอาทิตย์กับหลังคา",
+}
+ROOM_NAMES = {
+    "Living Room": "ห้องนั่งเล่น", "Dining Room": "ห้องรับประทานอาหาร",
+    "Kitchen": "ห้องครัว", "Bathroom": "ห้องน้ำ", "Bedroom": "ห้องนอน",
+    "Utility Room": "ห้องอเนกประสงค์", "Hallway": "โถงทางเดิน", "Parking": "ที่จอดรถ",
+}
+SOURCE_NAMES = {
+    "Department of Lands public construction estimate": "แบบ ปร.4 กรมที่ดิน",
+    "Ministry of Commerce construction material index": "อ้างอิงดัชนีวัสดุก่อสร้าง กระทรวงพาณิชย์",
+    "Revenue Department public residential construction estimate": "แบบ ปร.4 กรมสรรพากร",
+    "Sub Perb Subdistrict public construction estimate": "แบบ ปร.4 อบต.ซับเปิบ",
+    "HomePro": "ราคาอ้างอิง HomePro",
+}
+UNITS = {
+    "m": "ม.", "m2": "ตร.ม.", "m3": "ลบ.ม.", "sq.m": "ตร.ม.", "cu.m": "ลบ.ม.",
+    "set": "ชุด", "point": "จุด", "each": "ชิ้น", "kg": "กก.",
+}
+UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+MONEY = "#,##0.00"
+INPUT_FILL = PatternFill("solid", fgColor="FFF2CD")
+
+
+def _text(sheet: Worksheet, row: int, column: int, value: str) -> None:
+    cell = sheet.cell(row, column, UUID_TEXT.sub("", value).strip())
+    cell.data_type = "s"
+
+
+def _style(sheet: Worksheet, widths: tuple[int, ...], bars: list[int]) -> None:
+    sheet.sheet_view.showGridLines = False
+    sheet.freeze_panes = "C8"
+    sheet.print_options.horizontalCentered = True
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.print_title_rows = "1:7"
+    sheet.print_area = f"A1:{get_column_letter(len(widths))}{sheet.max_row}"
+    for column, width in enumerate(widths, 1):
+        sheet.column_dimensions[get_column_letter(column)].width = width
+    for cells in sheet.iter_rows(max_col=len(widths)):
+        for cell in cells:
+            bar = cell.row in bars
+            cell.font = Font(name="Sarabun", size=11, bold=bar or cell.row == 1,
+                             color="FFFFFF" if bar else "162637")
+            cell.alignment = Alignment(vertical="center", wrap_text=isinstance(cell.value, str))
+            if bar:
+                cell.fill = PatternFill("solid", fgColor="193B4A")
+    sheet.row_dimensions[7].height = 36
+
+
+def _header(sheet: Worksheet, title: str, header: dict[str, Any], columns: int) -> None:
+    for row, value in enumerate((
+        title, f"โครงการ {header['project_name']}", f"รหัสโครงการ {header['project_code']}",
+        f"วันที่จัดทำ {header['generated_at'][:10]}",
+        "PRELIMINARY · ประมาณการเบื้องต้น ยังไม่ได้รับรองโดยวิศวกร",
+    ), 1):
+        sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=columns)
+        _text(sheet, row, 1, value)
+
+
+def _rates(item: dict[str, Any]) -> tuple[float, float, str]:
+    snapshot = item.get("price_snapshot") or {}
+    source = snapshot.get("source_meta") or {}
+    price = float(item["unit_price_thb"])
+    material, labor = source.get("material_thb"), source.get("labor_thb")
+    supplier = str(source.get("supplier") or "")
+    remark = str(source.get("source_name_th") or SOURCE_NAMES.get(supplier, supplier)
+                 or source.get("source_url") or "ราคาตามทะเบียนของงาน")
+    if snapshot.get("price_source_status") == "PROVISIONAL":
+        remark = f"{remark} · ราคาเบื้องต้น"
+    if material is None or labor is None:
+        return price, 0., f"{remark} · ราคาต้นทางรวมรายการ ยังไม่มีอัตราค่าแรงแยก"
+    if sum_thb((material, labor)) != price:
+        raise ValueError("BOQ material and labor rates do not match the frozen unit rate")
+    return float(material), float(labor), remark
+
+
+def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]:
+    snapshot = item.get("price_snapshot") or {}
+    catalog = snapshot.get("catalog_presentation") or {}
+    data = catalog.get("data") or {}
+    section = item["section"]
+    description = item["description"]
+    brand = catalog.get("manufacturer")
+    code = str(catalog.get("code") or "")
+    generic = CATALOG_TH.get(code)
+    if isinstance(data.get("diameter_mm"), (int, float)) and code.startswith("ELEC-CONDUIT-PVC-"):
+        generic = f"ท่อร้อยสายไฟฟ้า PVC ขนาด {data['diameter_mm']:g} มม."
+    if isinstance(data.get("wire_mm2"), (int, float)) and code.startswith("ELEC-CABLE-THW-"):
+        generic = f"สายไฟฟ้าทองแดง THW ขนาด {data['wire_mm2']:g} ตร.มม."
+    if isinstance(data.get("rating_a"), (int, float)) and data.get("poles") and code.startswith("ELEC-MCB-"):
+        generic = f"เซอร์กิตเบรกเกอร์ {data['poles']} ขั้ว {data['rating_a']:g} A"
+    name = str(data.get("generic_name_th") or generic or catalog.get("name") or description)
+    if brand:
+        name = re.sub(re.escape(str(brand)), "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\s*ตรา\s*[^\s()]+", "", name)
+    trace = item.get("quantity_trace")
+    trace_rooms = [rooms[key] for key in trace if key in rooms] if isinstance(trace, dict) else []
+    location = trace_rooms[0] if len(trace_rooms) == 1 else ""
+    if section in {"wiring", "conduit", "branch_protection"}:
+        circuit = re.search(r"\bC-?\d+\b", description)
+        if circuit:
+            location = f"วงจร {circuit[0]}"
+    if section in {"doors", "windows"}:
+        dimensions = re.search(r"(\d+)\s*[x×]\s*(\d+)\s*mm", description)
+        tag = re.search(r"\b[DW]\d+\b", description)
+        if tag and dimensions:
+            label = {"entry_single_swing": "บานเปิดเดี่ยวทางเข้า", "single_swing": "บานเปิดเดี่ยว",
+                     "sliding": "บานเลื่อน"}
+            for key, text in label.items():
+                if key in description:
+                    name = f"{'ประตู' if section == 'doors' else 'หน้าต่าง'}{text}"
+                    break
+            name = f"{name} {tag[0]} ขนาด {dimensions[1]} × {dimensions[2]} มม."
+    if section in {"footing_concrete", "column_concrete", "grade_beam_concrete", "grade_beam_formwork", "masonry"}:
+        if description != name and name not in description:
+            name = f"{name} · {description}"
+    if location and location not in name:
+        name = f"{name} · {location}"
+    reference = " ".join(str(value) for value in (brand, catalog.get("model"), data.get("board"), data.get("standard_ref")) if value)
+    return name.replace("_", " "), reference
+
+
+def estimate_room_label(room: dict[str, Any]) -> str:
+    name = str(room.get("name") or "").strip()
+    match = re.fullmatch(r"(.*?)( \d+)?", name)
+    if match and match[1] in ROOM_NAMES:
+        name = ROOM_NAMES[match[1]] + (match[2] or "")
+    level = room.get("floor_number")
+    return f"{name} (ชั้น {level})" if name and level else name
+
+
+def add_thai_boq_forms(
+    book: Workbook, *, title: str, header: dict[str, Any], items: list[dict[str, Any]],
+    all_items: list[dict[str, Any]], rooms: dict[str, str], measured: list[dict[str, Any]], whole_house: bool,
+) -> dict[str, dict[str, float]]:
+    """Return evaluated formula values, keyed by worksheet and cell."""
+    detail = book.create_sheet(PR4)
+    summary = book.create_sheet(PR5)
+    book.active = detail
+    _header(detail, title, header, 10)
+    _header(summary, title, header, 5)
+    for cell, label in enumerate((
+        "ลำดับ (No.)", "รายการงานก่อสร้าง (Item Description)", "จำนวน (Quantity)", "หน่วย (Unit)",
+        "ค่าวัสดุ/หน่วย (Material Unit Price)", "รวมค่าวัสดุ (Material Amount)",
+        "ค่าแรง/หน่วย (Labor Unit Price)", "รวมค่าแรง (Labor Amount)", "รวมเป็นเงิน (Total THB)",
+        "หมายเหตุ / แหล่งอ้างอิง (Price Source)",
+    ), 1):
+        _text(detail, 7, cell, label)
+    sections: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in (*items, *measured):
+        sections[item["section"]].append(item)
+    detail_cache: dict[str, float] = {}
+    section_links = []
+    bars = [7]
+    index = 0
+    for section, rows in sections.items():
+        label = SECTION_NAMES.get(section, section.replace("_", " ").title())
+        start = detail.max_row + 2
+        _text(detail, start - 1, 2, label)
+        bars.append(start - 1)
+        amounts = []
+        for row, item in enumerate(rows, start):
+            index += 1
+            pending = item.get("unpriced", False)
+            name, reference = _detail_name(item, rooms)
+            material, labor, remark = (0., 0., RATE_PENDING) if pending else _rates(item)
+            quantity = item["quantity"]
+            detail.cell(row, 1, index)
+            _text(detail, row, 2, name)
+            detail.cell(row, 3, quantity).number_format = "#,##0.000"
+            _text(detail, row, 4, UNITS.get(item["unit"], item["unit"]))
+            for column, rate in ((5, material), (7, labor)):
+                cell = detail.cell(row, column, rate)
+                cell.number_format = MONEY
+                cell.fill = INPUT_FILL
+            remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
+            _text(detail, row, 10, remark)
+            source = (item.get("price_snapshot") or {}).get("source_meta") or {}
+            source_url = source.get("source_url")
+            if isinstance(source_url, str) and source_url.startswith("https://"):
+                detail.cell(row, 10).hyperlink = source_url
+            detail.row_dimensions[row].height = max(32, 15 * math.ceil(max(len(name) / 48, len(remark) / 40)))
+            part1, part2 = line_total_thb(quantity, material), line_total_thb(quantity, labor)
+            combined = sum_thb((part1, part2))
+            for col, expression, value in (("F", f"ROUND(C{row}*E{row},2)", part1),
+                                           ("H", f"ROUND(C{row}*G{row},2)", part2),
+                                           ("I", f"F{row}+H{row}", combined)):
+                detail[f"{col}{row}"] = "=" + expression
+                detail[f"{col}{row}"].number_format = MONEY
+                detail_cache[f"{col}{row}"] = value
+            amounts.append((part1, part2, combined))
+        # Separate computed source-rounding differences from the physical quantity rows.
+        delta = sum_thb(item["total_price_thb"] for item in rows if not item.get("unpriced"))
+        delta = sum_thb((delta, -sum_thb(item[2] for item in amounts)))
+        if delta:
+            row = detail.max_row + 1
+            _text(detail, row, 2, "ปรับเศษสตางค์ตามยอดราคาใน Run")
+            _text(detail, row, 10, "ผลต่างจากการปัดเศษค่าวัสดุและค่าแรงแยกกัน")
+            for col, value in (("F", delta), ("I", delta)):
+                detail[f"{col}{row}"] = value
+                detail[f"{col}{row}"].number_format = MONEY
+            amounts.append((delta, 0., delta))
+        subtotal = detail.max_row + 1
+        totals = tuple(sum_thb(values) for values in zip(*amounts, strict=True))
+        _text(detail, subtotal, 2, f"รวม {label}")
+        for col, value in zip("FHI", totals, strict=True):
+            detail[f"{col}{subtotal}"] = f"=SUM({col}{start}:{col}{subtotal - 1})"
+            detail[f"{col}{subtotal}"].number_format = MONEY
+            detail_cache[f"{col}{subtotal}"] = value
+        section_links.append((label, subtotal, totals))
+    direct = detail.max_row + 1
+    _text(detail, direct, 2, DIRECT_COST)
+    bars.append(direct)
+    for index, col in enumerate("FHI"):
+        detail[f"{col}{direct}"] = "=" + "+".join(f"{col}{row}" for _, row, _ in section_links)
+        detail[f"{col}{direct}"].number_format = MONEY
+        detail_cache[f"{col}{direct}"] = sum_thb(amounts[index] for _, _, amounts in section_links)
+    last = detail.max_row + 2
+    detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
+    _text(detail, last, 2, "ขอบเขตเพิ่มเติมที่ต้องถอดแบบและตั้งราคาแยก ได้แก่ เหล็กเสริม แบบหล่อส่วนอื่น งานดิน "
+                         "ท่อสุขาภิบาล ถังบำบัด โครงหลังคา และชุดยึดหัวผนัง")
+    detail.row_dimensions[last].height = 30
+    _style(detail, (8, 55, 13, 10, 14, 15, 14, 15, 17, 44), bars)
+
+    summary_rows = [
+        (label, tuple(f"='{PR4}'!{col}{row}" for col in "FHI"), amounts)
+        for label, row, amounts in section_links
+    ]
+    summary_cache, summary_total = _summary(summary, summary_rows)
+    cached = {PR4: detail_cache, PR5: summary_cache}
+    if whole_house:
+        house = book.create_sheet(HOUSE)
+        _header(house, "สรุปค่าก่อสร้างรวมทั้งบ้าน", header, 5)
+        other: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+        for item in all_items:
+            discipline = item.get("discipline")
+            if discipline not in DISCIPLINES or discipline == "architecture":
+                continue
+            _, labor, _ = _rates(item)
+            amount = item["total_price_thb"]
+            labor_amount = line_total_thb(item["quantity"], labor)
+            other[DISCIPLINES[discipline]].append((sum_thb((amount, -labor_amount)), labor_amount, amount))
+        total_values = tuple(summary_cache[f"{c}{summary_total}"] for c in "CDE")
+        house_rows: list[tuple[str, tuple[Any, ...], tuple[float, ...]]] = [
+            (DISCIPLINES["architecture"], tuple(f"='{PR5}'!{c}{summary_total}" for c in "CDE"), total_values),
+        ]
+        for label in dict.fromkeys(DISCIPLINES.values()):
+            if label != DISCIPLINES["architecture"]:
+                discipline_totals = tuple(sum_thb(value[i] for value in other[label]) for i in range(3))
+                house_rows.append((label, discipline_totals, discipline_totals))
+        cached[HOUSE], _ = _summary(house, house_rows)
+    return cached
+
+
+def _summary(
+    sheet: Worksheet,
+    rows: list[tuple[str, tuple[Any, ...], tuple[float, ...]]],
+) -> tuple[dict[str, float], int]:
+    for cell, label in enumerate(("ลำดับ", "หมวดงาน", "รวมค่าวัสดุ (บาท)", "รวมค่าแรง (บาท)", "ค่างานต้นทุน (บาท)"), 1):
+        _text(sheet, 7, cell, label)
+    cached: dict[str, float] = {}
+    for row, (label, sources, amounts) in enumerate(rows, 8):
+        sheet.cell(row, 1, row - 7)
+        _text(sheet, row, 2, label)
+        for col, source, amount in zip("CDE", sources, amounts, strict=True):
+            sheet[f"{col}{row}"] = source
+            sheet[f"{col}{row}"].number_format = MONEY
+            if isinstance(source, str):
+                cached[f"{col}{row}"] = amount
+    total_row = 8 + len(rows)
+    _text(sheet, total_row, 2, DIRECT_COST)
+    totals = tuple(sum_thb(amounts[index] for _, _, amounts in rows) for index in range(3))
+    for col, amount in zip("CDE", totals, strict=True):
+        sheet[f"{col}{total_row}"] = f"=SUM({col}8:{col}{total_row - 1})"
+        sheet[f"{col}{total_row}"].number_format = MONEY
+        cached[f"{col}{total_row}"] = amount
+    factor, after, vat_rate, vat, grand = range(total_row + 1, total_row + 6)
+    _text(sheet, factor, 2, "ตัวคูณค่าก่อสร้าง (Factor F)")
+    sheet[f"E{factor}"] = 1.
+    sheet[f"E{factor}"].number_format = "0.0000"
+    sheet[f"E{factor}"].fill = INPUT_FILL
+    _text(sheet, vat_rate, 2, "อัตราภาษีมูลค่าเพิ่มที่คิดแยก")
+    sheet[f"E{vat_rate}"] = .07
+    sheet[f"E{vat_rate}"].number_format = "0%"
+    sheet[f"E{vat_rate}"].fill = INPUT_FILL
+    vat_value = line_total_thb(totals[2], .07)
+    for row, label, formula, value in (
+        (after, "ค่าก่อสร้างหลังคูณ Factor F", f"ROUND(E{total_row}*E{factor},2)", totals[2]),
+        (vat, "ภาษีมูลค่าเพิ่ม (VAT)", f"ROUND(E{after}*E{vat_rate},2)", vat_value),
+        (grand, "รวมค่าก่อสร้างประมาณการทั้งสิ้น", f"ROUND(E{after}+E{vat},2)", sum_thb((totals[2], vat_value))),
+    ):
+        _text(sheet, row, 2, label)
+        sheet[f"E{row}"] = "=" + formula
+        sheet[f"E{row}"].number_format = MONEY
+        cached[f"E{row}"] = value
+    sheet.merge_cells(start_row=grand+2, start_column=2, end_row=grand+2, end_column=5)
+    _text(sheet, grand+2, 2, "เมื่อใช้ Factor F ที่รวม VAT แล้ว ให้ใส่ภาษีที่คิดแยกเป็น 0%")
+    _style(sheet, (8, 54, 20, 20, 24), [7, total_row, grand])
+    return cached, total_row

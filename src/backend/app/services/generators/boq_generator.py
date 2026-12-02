@@ -26,9 +26,8 @@ import io
 import json
 import logging
 import math
-import zipfile
+from collections import defaultdict
 from typing import Any
-from xml.etree import ElementTree
 
 from openpyxl import Workbook
 from openpyxl.cell import Cell
@@ -44,6 +43,8 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
+from app.services.generators.thai_boq_forms import add_thai_boq_forms, estimate_room_label
+from app.services.generators.xlsx_formula_cache import cache_formula_results
 
 logger = logging.getLogger("scaffold.generators.boq")
 
@@ -192,86 +193,6 @@ def _trace_text(value: Any) -> str:
     return "; ".join(parts)
 
 
-def _with_cached_formula_results(
-    workbook_body: bytes,
-    *,
-    sheet_name: str,
-    values_by_cell: dict[str, float],
-) -> bytes:
-    """Embed formula caches while keeping the formulas as workbook truth."""
-    workbook_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    relationship_ns = (
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    )
-    package_relationship_ns = (
-        "http://schemas.openxmlformats.org/package/2006/relationships"
-    )
-
-    with zipfile.ZipFile(io.BytesIO(workbook_body), "r") as archive:
-        workbook_root = ElementTree.fromstring(archive.read("xl/workbook.xml"))
-        target_sheet = next(
-            (
-                sheet
-                for sheet in workbook_root.findall(f".//{{{workbook_ns}}}sheet")
-                if sheet.get("name") == sheet_name
-            ),
-            None,
-        )
-        if target_sheet is None:
-            raise ValueError(f"Workbook sheet {sheet_name} is missing")
-        relationship_id = target_sheet.get(f"{{{relationship_ns}}}id")
-        relationships_root = ElementTree.fromstring(
-            archive.read("xl/_rels/workbook.xml.rels")
-        )
-        relationship = next(
-            (
-                item
-                for item in relationships_root.findall(
-                    f".//{{{package_relationship_ns}}}Relationship"
-                )
-                if item.get("Id") == relationship_id
-            ),
-            None,
-        )
-        if relationship is None:
-            raise ValueError(f"Workbook relationship for {sheet_name} is missing")
-        raw_target = str(relationship.get("Target") or "")
-        worksheet_path = (
-            raw_target.lstrip("/")
-            if raw_target.startswith("/xl/")
-            else f"xl/{raw_target.lstrip('/')}"
-        )
-        worksheet_root = ElementTree.fromstring(archive.read(worksheet_path))
-        cells = {
-            str(cell.get("r")): cell
-            for cell in worksheet_root.findall(f".//{{{workbook_ns}}}c")
-        }
-        for cell_ref, result in values_by_cell.items():
-            cell = cells.get(cell_ref)
-            if cell is None or cell.find(f"{{{workbook_ns}}}f") is None:
-                raise ValueError(f"Formula cell {sheet_name}!{cell_ref} is missing")
-            value_element = cell.find(f"{{{workbook_ns}}}v")
-            if value_element is None:
-                value_element = ElementTree.SubElement(cell, f"{{{workbook_ns}}}v")
-            value_element.text = format(float(result), ".15g")
-        worksheet_body = ElementTree.tostring(
-            worksheet_root,
-            encoding="utf-8",
-            xml_declaration=True,
-        )
-
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w") as rebuilt:
-            for info in archive.infolist():
-                body = (
-                    worksheet_body
-                    if info.filename == worksheet_path
-                    else archive.read(info.filename)
-                )
-                rebuilt.writestr(info, body)
-    return output.getvalue()
-
-
 def _validated_boq_rows(
     doc_code: str,
     all_items: list[dict[str, Any]],
@@ -324,6 +245,11 @@ def _validated_boq_rows(
         snapshot = item.get("price_snapshot")
         if not isinstance(snapshot, dict) or not snapshot:
             raise ValueError(f"{label} has no price snapshot")
+        source_ids = snapshot.get("quantity_source_ids")
+        if source_ids is not None and (not isinstance(source_ids, list) or not source_ids
+                or any(not isinstance(identity, str) or not identity for identity in source_ids)
+                or len(set(source_ids)) != len(source_ids)):
+            raise ValueError(f"{label} has invalid quantity source identities")
         status = str(snapshot.get("price_source_status") or "").upper()
         if status not in _ALLOWED_PRICE_STATUSES:
             raise ValueError(
@@ -425,6 +351,8 @@ def _validated_boq_rows(
             "price_source_status": item["price_source_status"],
             "quantity_trace": item["trace_text"],
             "quantity_evidence_id": item.get("quantity_evidence_id"),
+            **({"quantity_source_ids": item["price_snapshot"]["quantity_source_ids"]}
+               if "quantity_source_ids" in item["price_snapshot"] else {}),
         }
         for item in normalized
     ]
@@ -720,12 +648,23 @@ class BOQGenerator(BaseGenerator):
             if self._doc_code == "BOQ-ARCH" else None
         )
         finish_takeoff = architectural_finish_takeoff(input_data) if self._doc_code == "BOQ-ARCH" else None
+        source_price_status = {
+            identity: item["price_source_status"]
+            for item in truth_payload for identity in item.get("quantity_source_ids", [])
+        }
+        priced_grade_beams = any(item["section"] == "grade_beam_concrete" for item in truth_payload)
+        priced_grade_formwork = any(item["section"] == "grade_beam_formwork" for item in truth_payload)
+        net_support_ids = {identity for item in truth_payload if item["section"] in {"footing_concrete", "column_concrete"}
+                           for identity in item.get("quantity_source_ids", [])}
         row += 2
         _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
         scope_notes = {
             "BOQ-CONC": (
-                "Priced preliminary scope covers calculated floor slabs. Measured concrete components shown "
-                "below carry quantities only. Stairs, formwork, reinforcing steel and other beam details "
+                "Priced preliminary scope covers calculated floor slabs"
+                + (", net modeled support concrete and placement" if net_support_ids else "")
+                + (", grade-beam concrete and placement" if priced_grade_beams else "")
+                + (", and grade-beam form facing and labor" if priced_grade_formwork else "")
+                + ". Measured rows marked UNPRICED carry quantities only. Stairs, framing and shoring for formwork, reinforcing steel and other beam details "
                 "require separate takeoff. See STR-CALC, C4 Foundation Plan and REBAR-SCHEDULE."
             ),
             "BOQ-ARCH": (
@@ -739,17 +678,27 @@ class BOQGenerator(BaseGenerator):
             _write_text_cell(ws, row, 1, scope_notes[self._doc_code], font=BODY_FONT_MUTED)
 
         if self._doc_code == "BOQ-CONC":
+            concrete_price_status = {
+                identity: item["price_source_status"]
+                for item in truth_payload if item["unit"] == "m3" for identity in item.get("quantity_source_ids", [])
+            }
             row += 2
-            _write_text_cell(ws, row, 2, "Concrete geometry takeoff · unpriced", font=SECTION_FONT)
+            concrete_title = "Concrete geometry takeoff" if priced_grade_beams else "Concrete geometry takeoff · unpriced"
+            _write_text_cell(ws, row, 2, concrete_title, font=SECTION_FONT)
             row += 1
             if concrete_takeoff and concrete_takeoff["rows"]:
-                _write_text_cell(ws, row, 2, "Gross component volumes before joint deductions", font=BODY_FONT_MUTED)
+                volume_note = ("Foundations and columns shown gross; generated grade beams measured between support faces"
+                               if any("quantity_basis" in item for item in concrete_takeoff["rows"])
+                               else "Gross component volumes before joint deductions")
+                _write_text_cell(ws, row, 2, volume_note, font=BODY_FONT_MUTED)
                 for component in concrete_takeoff["rows"]:
                     row += 1
                     _write_text_cell(ws, row, 2, component["description"], font=BODY_FONT)
                     _write_numeric_cell(ws, row, 5, component["quantity_m3"], number_format="#,##0.000")
                     _write_text_cell(ws, row, 6, "m3", font=BODY_FONT)
-                    _write_text_cell(ws, row, 9, "UNPRICED", font=BODY_FONT_MUTED)
+                    price_label = ("NET PRICED ABOVE" if component["source_id"] in net_support_ids else
+                                   concrete_price_status.get(component["source_id"], "UNPRICED"))
+                    _write_text_cell(ws, row, 9, price_label, font=BODY_FONT_MUTED)
                     _write_text_cell(ws, row, 11, component["source_table"], font=BODY_FONT_MUTED)
             else:
                 _write_text_cell(ws, row, 2, "Source-bound component quantities unavailable", font=BODY_FONT_MUTED)
@@ -762,6 +711,43 @@ class BOQGenerator(BaseGenerator):
                 for index, component in enumerate(concrete_takeoff["rows"], start=16):
                     _write_text_cell(ws_meta, index, 1, "concrete_geometry_takeoff_component")
                     _write_text_cell(ws_meta, index, 2, json.dumps(component, ensure_ascii=False, sort_keys=True))
+
+            from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
+
+            support_register = [entry for entry in input_data.spec_json.get("preliminary_boq_parameter_register") or []
+                                if "solid_takeoff" in entry]
+            if support_register:
+                row += 2
+                _write_text_cell(ws, row, 2, "Support concrete volume reconciliation", font=SECTION_FONT)
+                row += 1
+                for column, heading in enumerate(("Section", "Bottom (m)", "Top (m)", "Gross (m3)",
+                                                  "Deduction (m3)", "Net BOQ (m3)", "Price status", "Source ID"), start=2):
+                    _write_text_cell(ws, row, column, heading, font=BODY_FONT)
+                for entry in support_register:
+                    solid = entry["solid_takeoff"]
+                    row += 1
+                    _write_text_cell(ws, row, 2, entry["section"], font=BODY_FONT)
+                    for column, value in enumerate((solid["bottom_z_m"], solid["top_z_m"], solid["gross_m3"],
+                                                    solid["deduction_m3"], entry["quantity"]), start=3):
+                        _write_numeric_cell(ws, row, column, value, number_format="#,##0.000")
+                    _write_text_cell(ws, row, 8, entry["price_status"], font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 9, entry["source_ids"][0], font=BODY_FONT_MUTED)
+
+            unpriced_formwork = [
+                entry for entry in input_data.spec_json.get("preliminary_boq_parameter_register") or []
+                if entry.get("catalog_code") == GRADE_BEAM_FORMWORK_CODE and entry.get("price_status") == "UNPRICED"
+            ]
+            if unpriced_formwork:
+                row += 2
+                _write_text_cell(ws, row, 2, "Grade-beam form facing · unpriced", font=SECTION_FONT)
+                for entry in unpriced_formwork:
+                    row += 1
+                    _write_text_cell(ws, row, 2, "วัสดุผิวแบบและค่าแรงทำแบบหล่อคานคอดิน", font=BODY_FONT)
+                    _write_numeric_cell(ws, row, 5, entry["quantity"], number_format="#,##0.000")
+                    _write_text_cell(ws, row, 6, "m2", font=BODY_FONT)
+                    _write_text_cell(ws, row, 9, "UNPRICED", font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 10, entry["basis"], font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 11, entry["source_ids"][0], font=BODY_FONT_MUTED)
 
         if self._doc_code == "BOQ-ARCH":
             row += 2
@@ -806,7 +792,8 @@ class BOQGenerator(BaseGenerator):
 
         if wall_takeoff and wall_takeoff["wall_assembly_volumes"]:
             row += 2
-            _write_text_cell(ws, row, 2, "Modeled wall assembly volumes · unpriced", font=SECTION_FONT)
+            wall_title = "Modeled wall assembly volumes" if source_price_status else "Modeled wall assembly volumes · unpriced"
+            _write_text_cell(ws, row, 2, wall_title, font=SECTION_FONT)
             row += 1
             _write_text_cell(ws, row, 2, ("Overlap counted once. Net volume deducts modeled openings. "
                 "Separating masonry, finishes and structural inserts requires assembly details."), font=BODY_FONT_MUTED)
@@ -825,7 +812,10 @@ class BOQGenerator(BaseGenerator):
                     for column, key in ((4, "gross_volume_m3"), (5, "net_volume_m3"), (10, "opening_volume_m3")):
                         _write_numeric_cell(ws, row, column, assembly[key], number_format="#,##0.000")
                     _write_text_cell(ws, row, 6, "m3", font=BODY_FONT)
-                _write_text_cell(ws, row, 9, assembly["price_status"], font=BODY_FONT_MUTED)
+                price_status = "PRICED ABOVE" if all(
+                    identity in source_price_status for identity in assembly["wall_ids"]
+                ) else assembly["price_status"]
+                _write_text_cell(ws, row, 9, price_status, font=BODY_FONT_MUTED)
                 _write_text_cell(ws, row, 11, assembly["floor_id"], font=BODY_FONT_MUTED)
                 for finding in assembly["findings"]:
                     row += 1
@@ -836,7 +826,8 @@ class BOQGenerator(BaseGenerator):
 
         if finish_takeoff is not None:
             row += 2
-            _write_text_cell(ws, row, 2, "Ceiling and roof finish areas · unpriced", font=SECTION_FONT)
+            finish_title = "Ceiling and roof finish areas" if source_price_status else "Ceiling and roof finish areas · unpriced"
+            _write_text_cell(ws, row, 2, finish_title, font=SECTION_FONT)
             if finish_takeoff["rows"]:
                 row += 1
                 for column, label in (
@@ -852,7 +843,7 @@ class BOQGenerator(BaseGenerator):
                 _write_text_cell(ws, row, 4, finish["material_ref"], font=BODY_FONT)
                 _write_numeric_cell(ws, row, 5, finish["area_m2"], number_format="#,##0.000")
                 _write_text_cell(ws, row, 6, "m2", font=BODY_FONT)
-                _write_text_cell(ws, row, 9, finish["price_status"], font=BODY_FONT_MUTED)
+                _write_text_cell(ws, row, 9, source_price_status.get(finish["source_id"], finish["price_status"]), font=BODY_FONT_MUTED)
                 _write_text_cell(ws, row, 10, finish["basis"], font=BODY_FONT_MUTED)
                 _write_text_cell(ws, row, 11, finish["source_id"], font=BODY_FONT_MUTED)
                 metadata_row = ws_meta.max_row + 1
@@ -861,6 +852,70 @@ class BOQGenerator(BaseGenerator):
             for finding in finish_takeoff["findings"]:
                 row += 1
                 _write_text_cell(ws, row, 2, finding, font=BODY_FONT_MUTED)
+
+        if self._doc_code == "BOQ-ARCH":
+            from app.services.calculators.wall_datum_source import measure_wall_head_contact, read_wall_head_assemblies
+
+            geometry = input_data.spec_json.get("architecture_geometry")
+            heads = read_wall_head_assemblies(geometry) if isinstance(geometry, dict) else []
+            if heads:
+                assert isinstance(geometry, dict)
+                walls_by_id = {wall["id"]: wall for wall in geometry["walls"]}
+                head_price_status = {identity: item["price_source_status"] for item in truth_payload
+                                     if item["section"] == "wall_head_joint" for identity in item["quantity_source_ids"]}
+                contact_by_wall = {entry["wall_id"]: entry["contact_takeoff"]
+                                   for entry in input_data.spec_json.get("preliminary_wall_head_parameter_register", [])
+                                   if "contact_takeoff" in entry}
+                row += 2
+                _write_text_cell(ws, row, 2, "Wall head joints · unpriced envelope geometry", font=SECTION_FONT)
+                for head in heads:
+                    contact = contact_by_wall.get(head["wall_id"])
+                    if contact is not None and contact != measure_wall_head_contact(walls_by_id[head["wall_id"]], head):
+                        raise ValueError("WALL_HEAD_SOURCE: BOQ contact differs from the frozen wall and slab")
+                    row += 1
+                    _write_text_cell(ws, row, 2, head["assembly_code"], font=BODY_FONT)
+                    _write_numeric_cell(ws, row, 5, head["nominal_void_volume_m3"], number_format="#,##0.000")
+                    _write_text_cell(ws, row, 6, "m3", font=BODY_FONT)
+                    _write_text_cell(ws, row, 9, "UNPRICED", font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 10, "Nominal joint envelope; engineer review pending", font=BODY_FONT_MUTED)
+                    _write_text_cell(ws, row, 11, head["wall_id"], font=BODY_FONT_MUTED)
+                    metadata_row = ws_meta.max_row + 1
+                    _write_text_cell(ws_meta, metadata_row, 1, "wall_head_assembly")
+                    _write_text_cell(ws_meta, metadata_row, 2, json.dumps(head, ensure_ascii=False, sort_keys=True))
+                    if contact is not None:
+                        row += 1
+                        _write_text_cell(ws, row, 2, "Wall head · length beneath slab", font=BODY_FONT)
+                        _write_numeric_cell(ws, row, 5, contact["covered_length_m"], number_format="#,##0.000")
+                        _write_text_cell(ws, row, 6, "m", font=BODY_FONT)
+                        _write_text_cell(ws, row, 9, head_price_status.get(head["wall_id"], "UNPRICED"), font=BODY_FONT_MUTED)
+                        _write_text_cell(ws, row, 10, "Projected slab contact length. Lateral restraints priced separately.",
+                                         font=BODY_FONT_MUTED)
+                        _write_text_cell(ws, row, 11, head["wall_id"], font=BODY_FONT_MUTED)
+            wall_register = input_data.spec_json.get("preliminary_wall_parameter_register") or {}
+            ceiling_register = input_data.spec_json.get("preliminary_ceiling_parameter_register") or []
+            boq_register = input_data.spec_json.get("preliminary_boq_parameter_register") or []
+            wall_parameters = wall_register.get("parameters") or []
+            wall_findings = wall_register.get("findings") or []
+            if wall_parameters or ceiling_register or wall_findings or boq_register:
+                row += 2
+                _write_text_cell(ws, row, 2, "Preliminary catalog parameter register", font=SECTION_FONT)
+                row += 1
+                _write_text_cell(
+                    ws, row, 2,
+                    f"Wall defaults: {len(wall_parameters)}. Wall source gaps: {len(wall_findings)}. "
+                    f"Ceiling defaults: {len(ceiling_register)}. Engineer review required.",
+                    font=BODY_FONT_MUTED,
+                )
+                for key, entries in (
+                    ("preliminary_wall_parameter", wall_parameters),
+                    ("preliminary_wall_finding", wall_findings),
+                    ("preliminary_ceiling_parameter", ceiling_register),
+                    ("preliminary_boq_parameter", boq_register),
+                ):
+                    for entry in entries:
+                        metadata_row = ws_meta.max_row + 1
+                        _write_text_cell(ws_meta, metadata_row, 1, key)
+                        _write_text_cell(ws_meta, metadata_row, 2, json.dumps(entry, ensure_ascii=False, sort_keys=True))
 
         # Column widths
         ws.column_dimensions["A"].width = 6
@@ -875,15 +930,46 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["J"].width = 45
         ws.column_dimensions["K"].width = 45
 
+        measured_rows = []
+        if wall_takeoff:
+            faces: dict[tuple[int, str], list[float]] = defaultdict(list)
+            for face in wall_takeoff["rows"]:
+                if face["net_area_m2"] and face["floor_number"] is not None:
+                    faces[face["floor_number"], face["face"]].append(face["net_area_m2"])
+            for (floor, face_type), areas in sorted(faces.items()):
+                side = "ด้านนอก" if face_type == "Exterior side" else "ด้านใน"
+                measured_rows.append({
+                    "section": "plaster_paint",
+                    "description": f"ฉาบและทาสีผนัง{side} ชั้น {floor} หักช่องเปิด",
+                    "quantity": round(sum(areas), 3), "unit": "m2", "unpriced": True,
+                })
+        if finish_takeoff:
+            for finish in finish_takeoff["rows"]:
+                if finish["kind"] == "Roof covering":
+                    net_area = finish.get("net_geometric_area_m2")
+                    basis = "พื้นที่ผืนลาดสุทธิ" if net_area is not None else "พื้นที่ผืนลาดก่อนหักซ้อน"
+                    measured_rows.append({
+                        "section": "roof_covering",
+                        "description": f"วัสดุมุงหลังคา {finish['label']} · {basis}",
+                        "quantity": round(finish["area_m2"] if net_area is None else net_area, 3),
+                        "unit": "m2", "unpriced": True,
+                    })
+                if finish["kind"] == "Ceiling finish" and finish["source_id"] not in source_price_status:
+                    measured_rows.append({
+                        "section": "ceiling_finish",
+                        "description": f"ฝ้าเพดาน {finish['label']} (ชั้น {finish['floor_number']})",
+                        "quantity": round(finish["area_m2"], 3), "unit": "m2", "unpriced": True,
+                    })
+        form_caches = add_thai_boq_forms(
+            wb, title=self.document_name(), header=header, items=filtered_items, all_items=input_data.boq_items,
+            rooms={str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")},
+            measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
+        )
+        ws.sheet_state = "hidden"
         # Write to bytes
         buf = io.BytesIO()
         wb.save(buf)
-        buf.seek(0)
-        content = _with_cached_formula_results(
-            buf.getvalue(),
-            sheet_name=self._doc_code,
-            values_by_cell=formula_results_by_cell,
-        )
+        content = cache_formula_results(buf.getvalue(), {self._doc_code: formula_results_by_cell, **form_caches})
 
         metadata: dict[str, Any] = {
             **lineage,

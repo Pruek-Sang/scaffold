@@ -18,7 +18,10 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
                       lineage: dict[str, str]) -> dict[str, Any]:
     book = openpyxl.load_workbook(BytesIO(content), data_only=False)
     cached = openpyxl.load_workbook(BytesIO(content), data_only=True)
-    assert book.sheetnames == [code, "metadata"], "BOQ_SHEET_INVENTORY"
+    names = [code, "metadata", "แบบ ปร.4", "แบบ ปร.5"]
+    if code == "BOQ-ARCH":
+        names.append("ปร.5 รวมทั้งบ้าน")
+    assert book.sheetnames == names and book.active.title == "แบบ ปร.4", "BOQ_SHEET_INVENTORY"
     sheet, values = book[code], cached[code]
     metadata = {row[0]: row[1] for row in book["metadata"].iter_rows(values_only=True) if row[0]}
     assert book["metadata"].sheet_state == "hidden"

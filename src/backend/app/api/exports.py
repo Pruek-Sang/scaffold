@@ -98,7 +98,7 @@ async def _get_user_role_names(db: AsyncSession, user: User) -> set[str]:
 # ── Background task helper ─────────────────────────────────────────────────
 
 
-async def _generate_all_background(design_run_id: uuid.UUID) -> None:
+async def _generate_all_background(design_run_id: uuid.UUID, batch_id: uuid.UUID) -> None:
     """Background task: generate all exports with its own DB session.
 
     Uses an independent session factory so the background task does not
@@ -107,11 +107,13 @@ async def _generate_all_background(design_run_id: uuid.UUID) -> None:
     factory = _get_session_factory()
     async with factory() as db:
         try:
-            # generate_all() commits internally; rollback on any unexpected error.
-            await export_service.generate_all(db, design_run_id)
+            await export_service.generate_all(
+                db, design_run_id, batch_id=batch_id, release_read_transaction=True,
+            )
         except Exception as exc:
-            logger.error("Background export generation failed for run %s: %s", design_run_id, exc)
+            logger.error("Background export generation failed for batch %s: %s", batch_id, exc)
             await db.rollback()
+            await export_service.fail_batch(db, design_run_id, batch_id)
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────
@@ -137,12 +139,15 @@ async def generate_all_exports(
     Returns 202 Accepted immediately. The actual generation runs as a
     FastAPI BackgroundTask with its own DB session.
     """
-    # Schedule background generation
-    background_tasks.add_task(_generate_all_background, run.id)
+    design_run_id = run.id
+    batch_id, claimed = await export_service.claim_batch(db, design_run_id)
+    if claimed:
+        background_tasks.add_task(_generate_all_background, design_run_id, batch_id)
 
     return {
         "status": "processing",
-        "design_run_id": str(run.id),
+        "design_run_id": str(design_run_id),
+        "batch_id": str(batch_id),
         "document_count": len(AVAILABLE_DOCUMENTS),
         "message": "Generation started. Poll GET endpoint to check progress.",
     }
@@ -181,12 +186,27 @@ async def generate_single_export(
     description="Returns a list of all generated export records.",
 )
 async def list_exports(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    batch_id: uuid.UUID | None = None,
 ) -> list[dict]:
     """List all exports for a design run."""
-    return await export_service.list_exports(db, run.id)
+    if batch_id is None:
+        return await export_service.list_exports(db, run.id)
+    return await export_service.list_exports(db, run.id, batch_id=batch_id)
+
+
+@router.get("/design-runs/{design_run_id}/exports/batches/{batch_id}")
+async def export_batch_status(
+    batch_id: uuid.UUID,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await export_service.batch_status(db, run.id, batch_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Export batch not found")
+    return result
 
 
 @router.get(

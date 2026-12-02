@@ -35,6 +35,7 @@ from app.services.generators.electrical_models import (
     build_electrical_models,
 )
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.electrical_panel_presentation import build_panel_presentation
 from app.services.generators.panel_workbook_registry import write_panel_registry
 from app.services.generators.electrical_panel_workbook import format_support_sheet, write_panel_workbook
@@ -351,7 +352,7 @@ class ScheduleGenerator(BaseGenerator):
         _write_text_cell(ws, 2, 1, self.document_name(),
                          font=Font(name="Sarabun", size=11, color="374151"))
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
-        _write_text_cell(ws, 4, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED)
+        _write_text_cell(ws, 4, 1, f"Project code: {header['project_code']}", font=BODY_FONT_MUTED)
 
         start_row = 6
         # PRELIMINARY stamp when LOD < 300
@@ -365,16 +366,26 @@ class ScheduleGenerator(BaseGenerator):
         if self._type == "LOAD-SCHEDULE":
             self._write_load_schedule(ws, start_row, input_data)
         elif self._type == "FIXTURE-SCHEDULE":
-            self._write_fixture_schedule(ws, start_row, input_data)
+            self._write_fixture_schedule(ws, ws_meta, start_row, input_data)
         elif self._type == "REBAR-SCHEDULE":
             self._write_rebar_schedule(ws, start_row, input_data)
 
         # Formula row (validator requires Excel formulas in schedule sheets)
-        formula_row = ws.max_row + 1
+        first_item = start_row + 1
+        last_item = ws.max_row
+        formula_row = last_item + 1
+        items = range(first_item, last_item + 1)
         _write_text_cell(ws, formula_row, 1, "Total Items:", font=BODY_FONT)
         formula_cell = ws.cell(row=formula_row, column=2)
-        formula_cell.value = f"=COUNTA(B{start_row}:B{ws.max_row - 1})"
+        formula_cell.value = f"=COUNTA(B{first_item}:B{last_item})" if items else "=0"
         formula_cell.font = BODY_FONT
+        formula_cache: dict[str, float] = {f"B{formula_row}": sum(ws[f"B{row}"].value is not None for row in items)}
+        for column in {"FIXTURE-SCHEDULE": "EGH", "REBAR-SCHEDULE": "EF"}.get(self._type, ""):
+            cell = ws[f"{column}{formula_row}"]
+            cell.value = f"=SUM({column}{first_item}:{column}{last_item})" if items else "=0"
+            cell.font = BODY_FONT
+            cell.number_format = "#,##0.00"
+            formula_cache[cell.coordinate] = sum(float(ws[f"{column}{row}"].value or 0) for row in items)
 
         # Disclaimer
         row = ws.max_row + 2
@@ -382,8 +393,7 @@ class ScheduleGenerator(BaseGenerator):
 
         buf = io.BytesIO()
         wb.save(buf)
-        buf.seek(0)
-        content = buf.getvalue()
+        content = cache_formula_results(buf.getvalue(), {ws.title: formula_cache})
 
         return GeneratorResult(
             document_code=self._type,
@@ -1293,7 +1303,7 @@ class ScheduleGenerator(BaseGenerator):
                 )
 
     def _write_fixture_schedule(
-        self, ws: Any, start_row: int, input_data: GeneratorInput
+        self, ws: Any, ws_meta: Any, start_row: int, input_data: GeneratorInput
     ) -> None:
         """Write the same source fixture inventory consumed by PIPE-LAYOUT."""
         headers = [
@@ -1311,17 +1321,26 @@ class ScheduleGenerator(BaseGenerator):
         row += 1
 
         route_model = build_sanitary_route_model(input_data)
+        ws_meta.append(["fixture_ids_by_tag", json.dumps({fixture.display_id: fixture.fixture_id
+                                                         for fixture in route_model.fixtures})])
+        labels = {
+            "water_closet": "โถสุขภัณฑ์ (Water Closet)",
+            "lavatory": "อ่างล้างหน้า (Lavatory)",
+            "shower": "ชุดฝักบัวอาบน้ำ (Shower)",
+            "kitchen_sink": "อ่างล้างจาน (Kitchen Sink)",
+            "floor_drain": "ตะแกรงระบายน้ำพื้น (Floor Drain)",
+        }
         for idx, fixture in enumerate(route_model.fixtures, 1):
             _write_numeric_cell(ws, row, 1, idx, "#,##0", font=BODY_FONT, border=THIN_BORDER)
-            _write_text_cell(ws, row, 2, fixture.fixture_id, font=BODY_FONT, border=THIN_BORDER)
+            _write_text_cell(ws, row, 2, fixture.display_id, font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(
                 ws, row, 3,
-                fixture.room_name or fixture.room_id,
+                fixture.room_name if fixture.room_name != fixture.room_id else "Room name unavailable",
                 font=BODY_FONT, border=THIN_BORDER,
             )
             _write_text_cell(
                 ws, row, 4,
-                fixture.fixture_type,
+                labels.get(fixture.fixture_type, fixture.fixture_type.replace("_", " ").title()),
                 font=BODY_FONT, border=THIN_BORDER,
             )
             # Each route-model fixture is a traceable physical instance.  The
@@ -1332,7 +1351,8 @@ class ScheduleGenerator(BaseGenerator):
             _write_numeric_cell(ws, row, 8, fixture.dfu, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(
                 ws, row, 9,
-                fixture.source_status,
+                "Preliminary (เบื้องต้น)" if fixture.source_status == "derived_preliminary"
+                else fixture.source_status.replace("_", " ").title(),
                 font=BODY_FONT, border=THIN_BORDER,
             )
             _write_text_cell(ws, row, 10, fixture.display_id, font=BODY_FONT, border=THIN_BORDER)

@@ -72,6 +72,7 @@ class PumpCalcGenerator(BaseGenerator):
             title=f"Pump Calculation - {input_data.project_code}",
             author="SCAFFOLD",
             creator="SCAFFOLD",
+            subject=f"Design run {input_data.design_run_id}",
         )
         styles = self._build_styles()
         story: list[Any] = []
@@ -166,7 +167,6 @@ class PumpCalcGenerator(BaseGenerator):
                     styles["subtitle"],
                 ),
                 Paragraph(
-                    f"Design run: {input_data.design_run_id} | "
                     f"Model: {model_hash[:16]}",
                     styles["audit"],
                 ),
@@ -240,7 +240,7 @@ class PumpCalcGenerator(BaseGenerator):
                     ],
                     [
                         "Selection status",
-                        model.tank_selection_status,
+                        model.tank_selection_status.replace("_", " ").title(),
                         "-",
                         "Minimum sufficient catalog capacity, then unit count",
                     ],
@@ -396,7 +396,7 @@ class PumpCalcGenerator(BaseGenerator):
             18 * mm,
             8 * mm,
             f"PUMP-CALC | {input_data.project_code} | "
-            f"Run {input_data.design_run_id} | Model {model_hash[:16]}",
+            f"Spec v{input_data.spec_version} | Model {model_hash[:16]}",
         )
         canvas.drawRightString(width - 18 * mm, 8 * mm, f"Page {canvas.getPageNumber()}")
         if is_preliminary:

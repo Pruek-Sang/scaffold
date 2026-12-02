@@ -206,6 +206,33 @@ FORMULA_DEFINITIONS: dict[str, FormulaDefinition] = {
             authority_status="NEEDS_AUTHORITY_CLAUSE_REVIEW",
         ),
         _formula(
+            "scaffold.boq.preliminary-grade-beam-concrete/1",
+            "quantity = clear span between support faces times beam width times beam depth",
+            input_units={"measurement_id": "id"},
+            output_units={"quantity": "m3"},
+            rounding_profile="boq-volume-3dp-half-even/1",
+        ),
+        _formula(
+            "scaffold.boq.net-support-concrete/1",
+            "quantity = gross concrete volume minus union of previously allocated contacting solids in each elevation interval",
+            input_units={"measurement_id": "id"}, output_units={"quantity": "m3"},
+            rounding_profile="boq-volume-3dp-half-even/1",
+        ),
+        _formula(
+            "scaffold.boq.preliminary-grade-beam-formwork/1",
+            "quantity = clear span between support faces times (beam width + twice beam depth)",
+            input_units={"measurement_id": "id"},
+            output_units={"quantity": "m2"},
+            rounding_profile="boq-area-3dp-half-even/1",
+        ),
+        _formula(
+            "scaffold.boq.preliminary-architecture/1",
+            "masonry = net union volume / nominal thickness; ceiling = boundary area minus declared voids",
+            input_units={"measurement_id": "id"},
+            output_units={"quantity": "m2"},
+            rounding_profile="boq-area-3dp-half-even/1",
+        ),
+        _formula(
             "scaffold.boq.concrete-volume/2",
             "quantity_m3 = sum(validated_floor_net_area_m2 * frozen_floor_slab_thickness_m)",
             input_units={"architecture_geometry.floors.floor_plate_source.net_area_m2": "m2",

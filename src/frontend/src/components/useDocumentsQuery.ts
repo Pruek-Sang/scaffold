@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import {
   downloadProjectPackage,
   fetchDesignRunExports,
+  fetchExportBatchStatus,
   fetchProjectSchedule,
   generateAllDesignRunExports,
   generateDesignRunExport,
@@ -23,6 +24,7 @@ import {
 
 const GENERATE_ALL_POLL_INTERVAL_MS = 2_000;
 const GENERATE_ALL_POLL_ATTEMPTS = 45;
+const GENERATE_BATCH_POLL_ATTEMPTS = 180;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -51,24 +53,54 @@ async function waitForCanonicalExports(
   queryClient: QueryClient,
   designRunId: string,
   previousExportIds: ReadonlySet<string>,
+  batch?: { id: string; count: number },
 ): Promise<ExportRead[]> {
   let latestExports: ExportRead[] = [];
 
-  for (let attempt = 0; attempt < GENERATE_ALL_POLL_ATTEMPTS; attempt += 1) {
+  const attempts = batch
+    ? GENERATE_BATCH_POLL_ATTEMPTS
+    : GENERATE_ALL_POLL_ATTEMPTS;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     // A POST 202 means the server accepted the job, not that the Documents
     // view can already preview its output. Fetch a fresh response rather than
     // reading the cache invalidation race from the previous render.
     latestExports = await queryClient.fetchQuery({
-      queryFn: () => fetchDesignRunExports(designRunId),
-      queryKey: ["design-run-exports", designRunId],
+      queryFn: () =>
+        batch
+          ? fetchDesignRunExports(designRunId, undefined, batch.id)
+          : fetchDesignRunExports(designRunId),
+      queryKey: batch
+        ? ["design-run-exports", designRunId, batch.id]
+        : ["design-run-exports", designRunId],
       staleTime: 0,
     });
 
-    if (hasEveryCanonicalExport(latestExports, previousExportIds)) {
+    if (
+      hasEveryCanonicalExport(latestExports, previousExportIds) &&
+      (!batch ||
+        (latestExports.every(
+          (item) => item.batch_id === batch.id && hasDownloadableExport(item),
+        ) &&
+          latestExports.length === batch.count &&
+          new Set(latestExports.map((item) => item.document_code)).size ===
+            batch.count))
+    ) {
       return latestExports;
     }
 
-    if (attempt < GENERATE_ALL_POLL_ATTEMPTS - 1) {
+    if (batch) {
+      const state = await fetchExportBatchStatus(designRunId, batch.id);
+      if (state.status === "failed" || state.status === "expired") {
+        const details = state.failed_codes.join(", ");
+        throw new Error(
+          details
+            ? `Document generation failed: ${details}.`
+            : "Document generation stopped. Try again.",
+        );
+      }
+    }
+
+    if (attempt < attempts - 1) {
       await wait(GENERATE_ALL_POLL_INTERVAL_MS);
     }
   }
@@ -126,11 +158,14 @@ export function useDocumentsQuery(projectId: string) {
         queryKey: ["design-run-exports", designRunId],
         staleTime: 0,
       });
-      await generateAllDesignRunExports(designRunId!);
+      const batch = await generateAllDesignRunExports(designRunId!);
       return waitForCanonicalExports(
         queryClient,
         designRunId!,
         new Set(previousExports.map((item) => item.id)),
+        batch.batch_id
+          ? { id: batch.batch_id, count: batch.document_count }
+          : undefined,
       );
     },
     onSuccess: async () => {

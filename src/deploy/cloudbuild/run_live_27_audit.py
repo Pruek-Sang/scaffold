@@ -19,6 +19,7 @@ import io
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import time
 import urllib.error
@@ -159,28 +160,39 @@ def check_pdf_bytes(code: str, data: bytes, tmp_dir: Path, verapdf_bin: str | No
         return False, f"{code}: 0 pages"
     total_chars = 0
     tofu_pages: list[int] = []
+    internal_id_pages: list[int] = []
     for idx in range(page_count):
         txt = doc[idx].get_text("text")
         total_chars += len(txt.strip())
         if "\ufffd" in txt or "\u25a1" in txt:
             tofu_pages.append(idx + 1)
+        if code in {"STR-CALC", "OWNER-SUMMARY", "PUMP-CALC", "X2"} and re.search(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", txt, re.I,
+        ):
+            internal_id_pages.append(idx + 1)
     doc.close()
     if total_chars == 0:
         return False, f"{code}: extracted 0 text chars across {page_count} page(s)"
     if tofu_pages:
         return False, f"{code}: tofu/replacement glyph detected on page(s) {tofu_pages}"
-    if verapdf_bin:
-        pdf_file = tmp_dir / f"{code}.pdf"
+    if internal_id_pages:
+        return False, f"{code}: visible internal IDs on page(s) {internal_id_pages}"
+    if not verapdf_bin:
+        return False, f"{code}: no veraPDF evidence"
+    pdf_file = tmp_dir / "files" / f"{code}.pdf"
+    if not pdf_file.is_file():
+        pdf_file.parent.mkdir(exist_ok=True)
         pdf_file.write_bytes(data)
-        proc = subprocess.run(
-            [verapdf_bin, "--flavour", "2b", "--format", "mrr", str(pdf_file)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        if proc.returncode != 0 or 'isCompliant="true"' not in proc.stdout:
-            return False, f"{code}: veraPDF PDF/A-2b failed (rc={proc.returncode})"
+    proc = subprocess.run(
+        [verapdf_bin, "--flavour", "2b", "--format", "mrr", str(pdf_file)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    (tmp_dir / f"{code}.verapdf.xml").write_text(proc.stdout, encoding="utf-8")
+    if proc.returncode != 0 or 'isCompliant="true"' not in proc.stdout:
+        return False, f"{code}: veraPDF PDF/A-2b failed (rc={proc.returncode})"
     return True, f"pages={page_count}, chars={total_chars}, pdfa=2b"
 
 
@@ -194,6 +206,31 @@ def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
     total_rows = sum(wb[name].max_row for name in wb.sheetnames)
     if total_rows < 2:
         return False, f"{code}: workbook has only {total_rows} row(s)"
+
+    forms = ("แบบ ปร.4", "แบบ ปร.5", "ปร.5 รวมทั้งบ้าน") if code == "BOQ-ARCH" else ("แบบ ปร.4", "แบบ ปร.5")
+    if code.startswith("BOQ-"):
+        if wb.active.title != forms[0] or not set(forms) <= set(wb.sheetnames):
+            return False, f"{code}: missing Thai estimate sheets or incorrect active sheet"
+        expected = next((row[1] for row in wb_val["metadata"].values if row[0] == "boq_truth_independent_total_thb"), None)
+        for name, col in zip(forms[:2], (8, 4), strict=True):
+            totals = [row[col] for row in wb_val[name].values if row[1] == "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"]
+            if expected is None or totals != [expected]:
+                return False, f"{code}: {name} direct cost differs from frozen line totals"
+    elif code in {"A3", "A4", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"}:
+        forms = (wb.active.title,)
+    else:
+        forms = ()
+    for name in forms:
+        if wb[name].sheet_state != "visible":
+            return False, f"{code}: {name} must be visible"
+        for row in wb[name].iter_rows():
+            for cell in row:
+                if cell.data_type == "f" and not isinstance(wb_val[name][cell.coordinate].value, (int, float)):
+                    return False, f"{code}: {name}!{cell.coordinate} is missing a numeric formula cache"
+                if isinstance(cell.value, str) and re.search(
+                    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", cell.value, re.I,
+                ):
+                    return False, f"{code}: internal ID visible in {name}!{cell.coordinate}"
 
     if code == "BOQ-ELEC":
         section_headers: list[str] = []
@@ -228,6 +265,35 @@ def check_autolisp_bytes(data: bytes) -> tuple[bool, str]:
     return True, f"bytes={len(data)}, paren_balance=0"
 
 
+def verify_market_boq_total(files: dict[str, bytes]) -> str:
+    """Read the issued five workbooks and owner's PDF at exact currency precision."""
+    from decimal import Decimal
+
+    import openpyxl
+    import pymupdf
+
+    total = Decimal(0)
+    for code in ("BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN"):
+        book = openpyxl.load_workbook(io.BytesIO(files[code]), data_only=True, read_only=True)
+        try:
+            direct, = (
+                row[1] for row in book["metadata"].values if row[0] == "boq_truth_independent_total_thb"
+            )
+            total += Decimal(str(direct))
+            if code == "BOQ-ARCH":
+                house_total, = (
+                    row[4] for row in book["ปร.5 รวมทั้งบ้าน"].values if row[1] == "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"
+                )
+        finally:
+            book.close()
+    with pymupdf.open(stream=files["OWNER-SUMMARY"], filetype="pdf") as pdf:
+        printed = "\n".join(page.get_text() for page in pdf)
+    match = re.search(r"Grand Total\s+([0-9,]+\.\d{2})", printed)
+    if match is None or Decimal(match[1].replace(",", "")) != total or Decimal(str(house_total)) != total:
+        raise ValueError("Whole-house market BOQ and Owner Summary direct costs differ from the five issued workbooks")
+    return f"5 workbooks, whole-house summary and Owner Summary agree at {total:,.2f} THB"
+
+
 def check_dxf_zip_bytes(data: bytes) -> tuple[bool, str, dict[str, Any]]:
     import ezdxf
     from app.services.generators.cad_truth_gate import verify_cad_package_truth
@@ -255,20 +321,139 @@ def check_dxf_zip_bytes(data: bytes) -> tuple[bool, str, dict[str, Any]]:
     return True, f"dxfs={len(dxf_names)}, cad_truth=PASS, checks={checks}", truth
 
 
+def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> dict[str, str]:
+    """Read independent cross-document checks from the actual batch bytes."""
+    import ezdxf
+    import pymupdf
+
+    from app.services.generators.base import DXFCompositionInput
+    from scratch.readback_phase28i_preview_e4 import room_subtitles, verify_source_coordinates
+    from src.backend.tests.helpers.report_roof_views import verify_section_pdf_cut_ink
+
+    def pdf_text(code: str) -> str:
+        with pymupdf.open(stream=files[code], filetype="pdf") as document:
+            return "\n".join(page.get_text() for page in document)
+
+    with zipfile.ZipFile(io.BytesIO(files["FLR-PLAN-DXF"])) as archive:
+        model = json.loads(archive.read("proofs/drawing_set_model.json"))
+        architecture = ezdxf.read(io.StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
+    if model["lineage"]["design_run_id"] != snapshot["architecture_geometry"]["design_run_id"]:
+        raise ValueError("CAD drawing model and input snapshot have different Run IDs")
+    composition = DXFCompositionInput.from_dict(model["composition"])
+    sections = verify_section_pdf_cut_ink(files["A6"], architecture, composition.section_lines)
+    offsets = []
+    with pymupdf.open(stream=files["E4"], filetype="pdf") as document:
+        for page, floor in zip(document, composition.floors, strict=True):
+            devices = [row for row in composition.devices
+                       if row.floor_number == floor.floor_number and row.device_type == "receptacle"]
+            labels = [line.strip().partition(" / ")[0] for line in page.get_text().splitlines()
+                      if line.strip().startswith("R-C-")]
+            expected = [device.label for device in devices]
+            if not expected or sorted(labels) != sorted(expected):
+                raise ValueError(f"E4 outlet IDs differ from CAD on floor {floor.floor_number}")
+            subtitles = room_subtitles(page, floor)
+            for room in floor.rooms:
+                count = sum(device.room_id == room["id"] for device in devices)
+                if subtitles.get(room["name"]) != f"{count} {'outlet' if count == 1 else 'outlets'}":
+                    raise ValueError(f"E4 outlet count differs from CAD in room {room['id']}")
+            offsets.append(verify_source_coordinates(page, floor, devices))
+
+    c3, structural = pdf_text("C3"), pdf_text("STR-CALC")
+    basis = snapshot["residential_roof_design_inputs"]
+    for label, symbol, value in (
+        ("Ordinary Roof Live", "Lr", basis["gravity_defaults_kn_m2"]["ordinary_roof_live"]),
+        ("Reference wind pressure", "W", basis["wind_reference"]["value_kn_m2"]),
+    ):
+        printed = re.search(rf"{re.escape(label)}\n([\d.]+) kN/m2", structural)
+        if (f"{label}\n{symbol}\n{value:.2f}\nkN/m2" not in c3
+                or printed is None or round(float(printed[1]), 3) != round(float(value), 3)):
+            raise ValueError(f"C3 and STR-CALC are inconsistent with the frozen {label}")
+
+    electrical = snapshot["mep_design_basis"]["effective_rules"]["electrical"]
+    system, target = electrical["grounding_system"], electrical["earth_resistance_ohm"]
+    sld, x2 = pdf_text("SLD"), pdf_text("X2")
+    if (f"System: {system}" not in sld or f"Target: <= {target:g} ohm" not in sld
+            or not re.search(rf"{re.escape(system)} / modeled [\d.]+ ohm / design target ≤ {target:g} ohm", x2)):
+        raise ValueError("SLD and X2 are inconsistent with the frozen earthing basis")
+    return {
+        "A6_vs_CAD": f"{len(sections)} section cuts",
+        "E4_vs_CAD": f"max paper offset {max(offsets):.6f} pt",
+        "C3_vs_STR_CALC": "gravity and wind reference agree",
+        "SLD_vs_X2": f"{system}; earth target {target:g} ohm",
+    }
+
+
+def _unpriced_boq_source_ids(
+    content: bytes, expected_ids: set[str], *, doc_code: str, snapshot: dict[str, Any], section: str | None = None,
+) -> set[str]:
+    from collections import Counter
+    from decimal import Decimal, ROUND_HALF_UP
+
+    from openpyxl import load_workbook
+
+    register = {row["quantity_evidence_id"]: row for row in snapshot.get("preliminary_boq_parameter_register", [])}
+    book = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    try:
+        payload = next(
+            row[1] for row in book["metadata"].values if row[0] == "boq_truth_payload_json"
+        )
+        rows = json.loads(payload)
+        visible = Counter((*row[1:9], row[10]) for row in book[doc_code].values if row and type(row[0]) is int)
+        support_rows = None
+        if section in {"footing_concrete", "column_concrete"}:
+            support_rows = Counter(tuple(row[1:9]) for row in book[doc_code].values if row[1] == section)
+        price_traces: set[str] = set()
+        for row in rows:
+            if section is not None and row["section"] != section:
+                continue
+            identities = row.get("quantity_source_ids", [])
+            if not identities:
+                continue
+            evidence_id = row["quantity_evidence_id"]
+            parameter = register.get(evidence_id)
+            if parameter is None or identities != parameter.get("source_ids"):
+                raise ValueError(f"{evidence_id}: BOQ source IDs differ from the frozen Run")
+            rate = parameter["unit_price_thb"]
+            status = parameter["price_status"]
+            if (rate <= 0 or row["quantity"] <= 0 or status not in {"PROVISIONAL", "VERIFIED"}
+                    or parameter["unit"] != row["unit"] or rate != row["unit_price_thb"]
+                    or parameter.get("section", row["section"]) != row["section"]
+                    or status != row["price_source_status"]
+                    or round(parameter["quantity"], 3) != round(row["quantity"], 3)):
+                raise ValueError(f"{evidence_id}: BOQ quantity, unit or price differs from the frozen Run")
+            amount = (Decimal(str(row["quantity"])) * Decimal(str(rate))).quantize(Decimal(".01"), ROUND_HALF_UP)
+            key = (row["description"], row["discipline"], row["section"], row["quantity"],
+                   row["unit"], rate, float(amount), status, row["quantity_trace"])
+            if row["total_price_thb"] != float(amount) or visible[key] != 1:
+                raise ValueError(f"{evidence_id}: BOQ priced line or amount is missing, duplicated or different")
+            if support_rows is not None:
+                solid = parameter["solid_takeoff"]
+                support_key = (section, solid["bottom_z_m"], solid["top_z_m"], solid["gross_m3"],
+                               solid["deduction_m3"], row["quantity"], status, identities[0])
+                if (len(identities) != 1 or support_rows[support_key] != 1 or solid["deduction_m3"] < 0
+                        or solid["top_z_m"] <= solid["bottom_z_m"]
+                        or abs(solid["gross_m3"] - solid["deduction_m3"] - row["quantity"]) > .000501):
+                    raise ValueError(f"{evidence_id}: support volume reconciliation differs from the frozen Run")
+            price_traces.update(identities)
+    finally:
+        book.close()
+    return expected_ids - price_traces
+
+
 def run_scenario(
     client: HttpClient,
     scenario_name: str,
     brief_text: str,
     out_dir: Path,
     verapdf_bin: str | None,
+    checks: list[CheckResult],
+    report: dict[str, Any],
 ) -> tuple[list[CheckResult], dict[str, Any]]:
     from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
 
-    checks: list[CheckResult] = []
     cls = f"live27.{scenario_name}"
     scenario_dir = out_dir / scenario_name
     scenario_dir.mkdir(parents=True, exist_ok=True)
-    report: dict[str, Any] = {"scenario": scenario_name, "files": {}, "reds": []}
 
     def record(name: str, passed: bool, elapsed: float, message: str = "") -> None:
         checks.append(CheckResult(cls, name, passed, elapsed, message))
@@ -376,21 +561,79 @@ def run_scenario(
             record("generate_all_27", False, time.monotonic() - t0, f"HTTP {rc_gen}: {body_gen[:240]!r}")
             return checks, report
 
+        batch_id = json.loads(body_gen).get("batch_id")
+        if not batch_id:
+            record("generate_all_27", False, time.monotonic() - t0, "Missing export batch ID")
+            return checks, report
+        report["export_batch_id"] = batch_id
         deadline = time.monotonic() + 360
+        # Keep receipts for a late batch. Publishing after the deadline is still RED.
+        observation_deadline = deadline + 120
+        inventory_seen_at: float | None = None
         exports_by_code: dict[str, dict[str, Any]] = {}
-        while time.monotonic() < deadline:
-            rc_list, body_list, _ = client.request("GET", f"/api/v1/design-runs/{run_id}/exports", token=token)
-            if rc_list == 200:
-                items = json.loads(body_list)
-                if isinstance(items, dict) and "items" in items:
-                    items = items["items"]
-                exports_by_code = {
-                    str(item.get("document_code") or item.get("doc_code") or item.get("document_type")): item
-                    for item in items
-                }
-                if all(c in exports_by_code for c in EXPECTED_CODES):
-                    break
-            time.sleep(3)
+        exact_inventory = False
+        samples: dict[str, list[float]] = {"health": [], "list_exports": []}
+        probe_errors: list[str] = []
+
+        def timed_probe(name: str, path: str, auth_token: str | None) -> tuple[int, bytes]:
+            start = time.monotonic()
+            try:
+                status, data, _ = client.request("GET", path, token=auth_token, timeout=5)
+            except (TimeoutError, urllib.error.URLError) as exc:
+                probe_errors.append(f"{name}: {type(exc).__name__}: {exc}")
+                return 0, b""
+            finally:
+                samples[name].append(time.monotonic() - start)
+            if status != 200:
+                probe_errors.append(f"{name}: HTTP {status}")
+            return status, data
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            while time.monotonic() < observation_deadline:
+                listing = pool.submit(timed_probe, "list_exports",
+                                      f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", token)
+                health = pool.submit(timed_probe, "health", "/health", None)
+                rc_list, body_list = listing.result()
+                health.result()
+                if rc_list == 200:
+                    items = json.loads(body_list)
+                    if any(item.get("batch_id") != batch_id for item in items):
+                        raise ValueError("Export listing contains a different generation batch")
+                    exports_by_code = {item["document_code"]: item for item in items}
+                    exact_inventory = len(items) == len(EXPECTED_CODES) and set(exports_by_code) == set(EXPECTED_CODES)
+                    if exact_inventory:
+                        inventory_seen_at = time.monotonic()
+                        break
+                    state, payload, _ = client.request(
+                        "GET", f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}", token=token, timeout=5,
+                    )
+                    if state == 200:
+                        batch = json.loads(payload)
+                        report["last_export_batch_state"] = batch
+                        if batch["status"] in {"failed", "expired"}:
+                            report["export_batch_failure"] = batch
+                            # The preceding list may have read before the terminal batch commit.
+                            partial_status, partial_body = timed_probe(
+                                "list_exports", f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", token,
+                            )
+                            if partial_status == 200:
+                                partial = json.loads(partial_body)
+                                if any(item.get("batch_id") != batch_id for item in partial):
+                                    raise ValueError("Partial export listing contains a different generation batch")
+                                exports_by_code = {item["document_code"]: item for item in partial}
+                            break
+                time.sleep(1)
+        report["responsiveness"] = {
+            name: {"seconds": values, "max_seconds": max(values, default=0),
+                   "p95_seconds": sorted(values)[(95 * len(values) + 99) // 100 - 1] if values else None}
+            for name, values in samples.items()
+        }
+        responsive = not probe_errors and all(
+            values["seconds"] and values["max_seconds"] <= 5 and values["p95_seconds"] <= 2
+            for values in report["responsiveness"].values()
+        )
+        record("gateway_responsive_during_generate_all", responsive, time.monotonic() - t0,
+               f"{probe_errors[:5]} max and p95 in responsiveness receipt")
 
         missing_codes = [c for c in EXPECTED_CODES if c not in exports_by_code]
         failed_codes = [
@@ -398,14 +641,16 @@ def run_scenario(
             for c in EXPECTED_CODES
             if c in exports_by_code and int(exports_by_code[c].get("file_size_bytes") or 0) <= 0
         ]
-        gen_ok = not missing_codes and not failed_codes
+        within_deadline = inventory_seen_at is not None and inventory_seen_at <= deadline
+        gen_ok = exact_inventory and within_deadline and not failed_codes
         record(
             "generate_all_27",
             gen_ok,
             time.monotonic() - t0,
             f"completed={len(EXPECTED_CODES) - len(missing_codes) - len(failed_codes)}/27"
             + (f" missing={missing_codes}" if missing_codes else "")
-            + (f" failed={failed_codes}" if failed_codes else ""),
+            + (f" failed={failed_codes}" if failed_codes else "")
+            + ("; complete inventory not observed within 360s" if not within_deadline else ""),
         )
 
         # 6. Download & Deep Audit every single file
@@ -429,7 +674,17 @@ def run_scenario(
                 continue
             file_sha = hashlib.sha256(content).hexdigest()
             downloaded_bytes[code] = content
-            report["files"][code] = {"export_id": exp_id, "bytes": len(content), "sha256": file_sha}
+            suffix = "pdf" if code in PDF_CODES else "xlsx" if code in XLSX_CODES else (
+                "zip" if code == "FLR-PLAN-DXF" else "lsp"
+            )
+            files_dir = scenario_dir / "files"
+            files_dir.mkdir(exist_ok=True)
+            path = files_dir / f"{code}.{suffix}"
+            path.write_bytes(content)
+            report["files"][code] = {
+                "export_id": exp_id, "bytes": len(content), "sha256": file_sha,
+                "file": path.relative_to(scenario_dir).as_posix(),
+            }
 
             try:
                 if code in PDF_CODES:
@@ -473,6 +728,14 @@ def run_scenario(
         # 8. BOQ Item #10 Source Completeness Gate (anti-cheat: honestly flags missing real-house sources!)
         t0 = time.monotonic()
         snapshot = run_obj.get("input_snapshot") or {}
+        started_pairs = time.monotonic()
+        try:
+            report["document_pairs"] = verify_document_pairs(downloaded_bytes, snapshot)
+        except (AssertionError, KeyError, ValueError) as exc:
+            record("document_pair_readback", False, time.monotonic() - started_pairs, str(exc))
+        else:
+            record("document_pair_readback", True, time.monotonic() - started_pairs,
+                   json.dumps(report["document_pairs"], ensure_ascii=False))
         geo = snapshot.get("architecture_geometry") or {}
         walls = geo.get("walls") or []
         grade_beams = (geo.get("ancillary_geometry") or {}).get("grade_beams") or []
@@ -481,10 +744,47 @@ def run_scenario(
         boq_gaps: list[str] = []
         if len(grade_beams) == 0:
             boq_gaps.append("grade_beams=0")
-        if len(walls) > 0 and walls_with_type == 0:
-            boq_gaps.append(f"wall_type_assignments=0/{len(walls)}")
-        if len(ceilings) == 0:
-            boq_gaps.append("ceiling_finishes=0")
+        if not walls or walls_with_type != len(walls):
+            boq_gaps.append(f"wall_type_assignments={walls_with_type}/{len(walls)}")
+        room_ids = {str(room["id"]) for room in geo.get("rooms") or []}
+        ceiling_rooms = {str(finish["room_id"]) for finish in ceilings if finish.get("room_id")}
+        if not room_ids or ceiling_rooms != room_ids or len(ceiling_rooms) != len(ceilings):
+            boq_gaps.append(f"ceiling_finishes={len(ceiling_rooms & room_ids)}/{len(room_ids)}")
+        ancillary = geo.get("ancillary_geometry") or {}
+        expected_arch = {str(row["id"]) for row in walls}
+        expected_arch.update(str(row["finish_id"]) for row in ceilings if row.get("finish_id"))
+        expected_civil = {
+            str(row["id"]) for kind in ("footings", "columns", "grade_beams") for row in ancillary.get(kind, [])
+        }
+        priced_sources = [
+            ("BOQ-ARCH", expected_arch, None, "BOQ-ARCH"),
+            ("BOQ-CONC", expected_civil, None, "BOQ-CONC"),
+        ]
+        if grade_beams and geo.get("grade_beam_design"):
+            expected_beams = {str(row["id"]) for row in grade_beams}
+            priced_sources.extend([
+                ("BOQ-CONC", expected_beams, "grade_beam_concrete", "grade_beam_concrete"),
+                ("BOQ-CONC", expected_beams, "grade_beam_formwork", "grade_beam_formwork"),
+                ("BOQ-CONC", {str(row["id"]) for row in ancillary["footings"]}, "footing_concrete", "footing_concrete"),
+                ("BOQ-CONC", {str(row["id"]) for row in ancillary["columns"]}, "column_concrete", "column_concrete"),
+            ])
+        expected_heads = {str(row["wall_id"]) for row in (geo.get("wall_head_assemblies") or {}).get("assemblies", [])}
+        if expected_heads:
+            priced_sources.append(("BOQ-ARCH", expected_heads, "wall_head_joint", "wall_head_joints"))
+        for code, expected_ids, section, label in priced_sources:
+            if code not in downloaded_bytes or not expected_ids:
+                boq_gaps.append(f"{label}: missing priced source inventory")
+                continue
+            try:
+                unpriced = _unpriced_boq_source_ids(
+                    downloaded_bytes[code], expected_ids, doc_code=code, snapshot=snapshot, section=section,
+                )
+            except (KeyError, ValueError, StopIteration, TypeError) as exc:
+                boq_gaps.append(f"{label}: price trace audit failed ({type(exc).__name__})")
+                continue
+            if unpriced:
+                report.setdefault("boq_unpriced_source_ids", {})[label] = sorted(unpriced)
+                boq_gaps.append(f"{label}: unpriced_sources={len(unpriced)}")
         record(
             "boq_item10_source_completeness",
             len(boq_gaps) == 0,
@@ -498,6 +798,27 @@ def run_scenario(
             "ceiling_finishes": len(ceilings),
             "gaps": boq_gaps,
         }
+        try:
+            market_total = verify_market_boq_total(downloaded_bytes)
+        except (KeyError, ValueError, TypeError) as exc:
+            record("market_boq_total_reconciliation", False, 0.0, str(exc))
+        else:
+            record("market_boq_total_reconciliation", True, 0.0, market_total)
+        bearing = geo.get("grade_beam_bearing_screen") or {}
+        pads = bearing.get("rows") or []
+        allowable = bearing.get("assumed_allowable_bearing_kpa")
+        coordination = (snapshot.get("derived_foundation_assumption") or {}).get("grade_beam_coordination_findings") or []
+        record(
+            "preliminary_footing_bearing",
+            not coordination and allowable == 80.0 and len(pads) == 4 and all(
+                row["average_service_pressure_kpa"] <= 80 and row["exceeds_assumed_bearing"] is False
+                for row in pads
+            ),
+            0.0,
+            f"assumed allowable={allowable} kPa; average pressures="
+            + ", ".join(f"{row['average_service_pressure_kpa']:.3f}" for row in pads)
+            + f"; coordination findings={len(coordination)}",
+        )
 
         # 9. Gateway HTTP 5xx / OOM Gate
         record(
@@ -509,14 +830,13 @@ def run_scenario(
     finally:
         # 10. Cleanup owned test project (DELETE 204 -> GET 404)
         t0 = time.monotonic()
-        rc_del, _, _ = client.request("DELETE", f"/api/v1/projects/{project_id}", token=token)
-        rc_get, _, _ = client.request("GET", f"/api/v1/projects/{project_id}", token=token)
-        record(
-            "cleanup_owned_project",
-            rc_del == 204 and rc_get == 404,
-            time.monotonic() - t0,
-            f"DELETE={rc_del}, readback GET={rc_get}",
-        )
+        try:
+            rc_del, _, _ = client.request("DELETE", f"/api/v1/projects/{project_id}", token=token, timeout=15)
+            rc_get, _, _ = client.request("GET", f"/api/v1/projects/{project_id}", token=token, timeout=15)
+            record("cleanup_owned_project", rc_del == 204 and rc_get == 404,
+                   time.monotonic() - t0, f"DELETE={rc_del}, readback GET={rc_get}")
+        except (TimeoutError, urllib.error.URLError) as exc:
+            record("cleanup_owned_project", False, time.monotonic() - t0, f"{type(exc).__name__}: {exc}")
 
     return checks, report
 
@@ -563,7 +883,18 @@ def main() -> int:
 
     for scenario_name, brief_text in SCENARIOS:
         print(f"\n================ LIVE 27/27 SCENARIO: {scenario_name} ================", flush=True)
-        checks, rep = run_scenario(HttpClient(args.base_url), scenario_name, brief_text, args.out_dir, verapdf_bin)
+        checks: list[CheckResult] = []
+        rep: dict[str, Any] = {"scenario": scenario_name, "files": {}, "reds": []}
+        started = time.monotonic()
+        try:
+            run_scenario(HttpClient(args.base_url), scenario_name, brief_text, args.out_dir, verapdf_bin, checks, rep)
+        except Exception as exc:
+            failure = CheckResult(
+                f"live27.{scenario_name}", "scenario_execution", False, time.monotonic() - started,
+                f"{type(exc).__name__}: {exc}",
+            )
+            checks.append(failure)
+            rep["reds"].append({"check": f"{failure.classname}::{failure.name}", "message": failure.message})
         all_checks.extend(checks)
         full_report["scenarios"][scenario_name] = rep
         full_report["all_reds"].extend(rep["reds"])
@@ -574,8 +905,12 @@ def main() -> int:
         )
         for red in rep["reds"]:
             print(f"    [RED] {red['check']}: {red['message']}", flush=True)
+        write_junit(checks, args.out_dir / scenario_name / "checks.xml")
+        (args.out_dir / scenario_name / "receipt.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        write_junit(all_checks, args.out_dir / "live_27_audit.xml")
 
-    write_junit(all_checks, args.out_dir / "live_27_audit.xml")
     (args.out_dir / "live_27_audit.json").write_text(
         json.dumps(full_report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

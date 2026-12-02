@@ -187,14 +187,25 @@ def _rcp_floor_views(input_data: GeneratorInput, geo: GeometryData,
                 if room_floors.get(str(target.room_id or "")) != number:
                     raise ValueError("RCP_CONTROL_FLOOR_NEEDS_DETAIL")
 
+    def room_order(room_id: str) -> tuple[float, float, float, str, str]:
+        vertices = boundaries[room_id]
+        left, right = min(v.x_m for v in vertices), max(v.x_m for v in vertices)
+        bottom, top = min(v.y_m for v in vertices), max(v.y_m for v in vertices)
+        return (min(right - left, top - bottom), bottom, left,
+                str(rooms.get(room_id, {}).get("name") or ""), room_id)
+
+    # Fresh Run IDs can differ with identical plans. Allocate tight rooms
+    # first and use drawing coordinates and printed names to break ties.
+    ordered_rooms = sorted(room_floors, key=room_order)
     return [_RCPFloorView(
         number,
-        replace(geo, room_boundary_vertices=[vertex for room_id in sorted(boundaries)
+        replace(geo, room_boundary_vertices=[vertex for room_id in ordered_rooms
                                             if room_floors[room_id] == number for vertex in boundaries[room_id]]),
-        [rooms.get(room_id, {"id": room_id}) for room_id in sorted(room_floors) if room_floors[room_id] == number],
+        [rooms.get(room_id, {"id": room_id}) for room_id in ordered_rooms if room_floors[room_id] == number],
         sorted((device for device in devices
                 if (stair_device_floors[str(device.id)] if str(device.id) in stair_device_floors
-                    else room_floors[str(device.room_id)]) == number), key=lambda device: str(device.id)),
+                    else room_floors[str(device.room_id)]) == number),
+               key=lambda device: (device.y_mm, device.x_mm, device.label or "", str(device.id))),
     ) for number in sorted(set(room_floors.values()), key=lambda value: (value is None, value or 0))]
 
 
@@ -385,6 +396,9 @@ class LightingRCPGenerator(BaseGenerator):
             source_status = "needs_data"
         finishes = validate_ceiling_finishes(input_data.dxf_composition.floors, spec_id=input_data.spec_id,
                                             spec_json=input_data.spec_json) if input_data.dxf_composition else {}
+        finish_tags = {material: f"CF{number}" for number, material in enumerate(
+            sorted({finish.material_ref for finish in finishes.values()}), 1,
+        )}
         if any(str(room["id"]) not in finishes for view in views for room in view.rooms):
             source_status = "needs_data"
         elif source_status == "verified":
@@ -416,12 +430,15 @@ class LightingRCPGenerator(BaseGenerator):
                 floor_number=view.floor_number,
                 sheet_index=index,
                 sheet_count=len(views),
+                finish_tags=finish_tags,
             )
             pages.append({"sheet_index": index, "floor_number": view.floor_number,
                           "drawing_scale": drawing_scale,
                           "room_ids": [str(room["id"]) for room in view.rooms],
                           "device_ids": [str(device.id) for device in view.devices]})
         scales = {page["drawing_scale"] for page in pages}
+        if finish_tags:
+            self._draw_ceiling_material_register(c, page_size, finish_tags)
 
         c.save()
         buf.seek(0)
@@ -439,6 +456,7 @@ class LightingRCPGenerator(BaseGenerator):
                 "drawing_scale": next(iter(scales)) if len(scales) == 1 else None,
                 "pages": pages,
                 "ceiling_finish_ids": sorted(finish.finish_id for finish in finishes.values()),
+                "ceiling_finish_tags": finish_tags,
                 "source_status": source_status,
                 "fixture_count": len(light_devices),
                 "switch_count": len(switch_devices),
@@ -622,6 +640,36 @@ class LightingRCPGenerator(BaseGenerator):
             f"occupied={len(occupied)} segments={len(segments)}"
         )
 
+    def _draw_ceiling_material_register(
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str],
+    ) -> None:
+        width, height = page_size
+        left = SHEET_MARGIN_MM * mm
+        font = _font()
+        size = _paper_font_size(font, BODY_TEXT_MM)
+        code_col = left + 32 * mm
+        row_pitch = 8 * mm
+        y = 0.
+        for material, tag in finish_tags.items():
+            lines = simpleSplit(material, font, size, width - left - code_col)
+            if y - len(lines) * row_pitch < left:
+                c.showPage()
+                y = height - left - 10 * mm
+                bold = _font(bold=True)
+                c.setFont(bold, _paper_font_size(bold, ROOM_TEXT_MM))
+                c.drawString(left, y, "E3 · CEILING MATERIAL REGISTER")
+                y -= 12 * mm
+                c.setFont(font, size)
+                c.drawString(left, y, "PRELIMINARY · NOT FOR CONSTRUCTION")
+                y -= row_pitch
+                c.drawString(left, y, "Plan tag")
+                c.drawString(code_col, y, "Specified material reference")
+                y -= row_pitch
+            c.drawString(left, y, tag)
+            for line in lines:
+                c.drawString(code_col, y, line)
+                y -= row_pitch
+
     def _draw_rcp_sheet(
         self,
         c: pdf_canvas.Canvas,
@@ -632,6 +680,7 @@ class LightingRCPGenerator(BaseGenerator):
         source_status: str,
         geo: GeometryData,
         devices: list[DXFDeviceInput],
+        finish_tags: dict[str, str],
         floor_number: int | None = None,
         sheet_index: int = 1,
         sheet_count: int = 1,
@@ -729,7 +778,8 @@ class LightingRCPGenerator(BaseGenerator):
                 if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-3:
                     room_wall_segments.append((p1, p2))
 
-        # Room boundaries do not establish a ceiling finish or grid module.
+        # Reserve room labels before device leaders consume the shared space.
+        room_label_regions: dict[str, tuple[PaperPoint, PaperBounds]] = {}
         for rid, verts in room_verts.items():
             if len(verts) < 3:
                 continue
@@ -757,12 +807,15 @@ class LightingRCPGenerator(BaseGenerator):
             room_left, room_bottom = _to_pdf(min(v.x_m for v in verts), min(v.y_m for v in verts))
             room_right, room_top = _to_pdf(max(v.x_m for v in verts), max(v.y_m for v in verts))
             label_area = (room_left, room_bottom, room_right, room_top)
+            room_label_regions[rid] = ((cpx, cpy), label_area)
             finish = finishes.get(str(rid))
-            self._draw_plan_label(c, lines=[room_name, finish.label] if finish else [room_name], anchor=(cpx, cpy), allowed=label_area,
+            finish_label = f"CLG {finish.height_mm / 1000:.2f}m · {finish_tags[finish.material_ref]}" if finish else ""
+            self._draw_plan_label(c, lines=[room_name, finish_label] if finish else [room_name], anchor=(cpx, cpy), allowed=label_area,
                                   height_mm=ROOM_TEXT_MM, occupied=occupied,
                                   segments=control_segments, room_label=True,
                                   fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top))
 
+        for rid, ((cpx, cpy), label_area) in room_label_regions.items():
             room_lights = [
                 device
                 for device in light_devices
@@ -892,7 +945,7 @@ class LightingRCPGenerator(BaseGenerator):
             legend_x,
             legend_y - 14.0 * mm,
             "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" if set(room_by_id) - set(finishes) else
-            "CEILING FINISHES - EXPLICIT SOURCE / SEE ROOM TAGS",
+            "CEILING FINISHES - SEE CF TAGS AND MATERIAL REGISTER",
         )
         c.drawString(
             legend_x,

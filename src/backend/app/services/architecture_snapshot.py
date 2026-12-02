@@ -479,6 +479,7 @@ def build_architecture_geometry_snapshot(
     roof_storey_surfaces: dict[str, Any] | None = None,
     roof_framing_draft: dict[str, Any] | None = None,
     roof_eave_drainage_draft: dict[str, Any] | None = None,
+    preliminary_wall_catalog: Sequence[Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize a complete atomic room geometry set for one design run."""
 
@@ -531,7 +532,7 @@ def build_architecture_geometry_snapshot(
         _serialize_floor(floor)
         for floor in sorted(floors_by_id.values(), key=lambda row: row.floor_number)
     ]
-    payload = {
+    payload: dict[str, Any] = {
         "schema": ARCHITECTURE_SNAPSHOT_SCHEMA,
         "project_id": str(project_id),
         "spec_id": str(spec_id),
@@ -552,6 +553,12 @@ def build_architecture_geometry_snapshot(
     from app.services.calculators.stair_access import validate_stair_access_snapshot
 
     validate_stair_access_snapshot(payload)
+    if preliminary_wall_catalog is not None:
+        from app.services.calculators.preliminary_wall_catalog import assign_preliminary_brick_types
+
+        payload["preliminary_wall_catalog"] = assign_preliminary_brick_types(
+            payload["walls"], preliminary_wall_catalog,
+        )
     if floor_plate_policy is not None:
         from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE, derive_floor_plate_sources
 
@@ -649,10 +656,11 @@ def load_architecture_geometry_snapshot(
 
     from app.services.calculators.floor_plate_source import validate_floor_plate_sources
     from app.services.calculators.roof_coverage_source import validate_roof_storey_coverage
-    from app.services.calculators.wall_datum_source import read_wall_datum_basis
+    from app.services.calculators.wall_datum_source import read_wall_datum_basis, read_wall_head_assemblies
 
     validated_profiles = validate_floor_plate_sources(payload)
     read_wall_datum_basis(payload)
+    read_wall_head_assemblies(payload)
     validate_roof_storey_coverage(payload)
     from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 

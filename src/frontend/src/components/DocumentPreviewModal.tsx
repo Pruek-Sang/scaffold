@@ -140,7 +140,10 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         }
 
         if (document.format === "XLSX") {
-          nextPreview.xlsxPreview = await readXlsxPreview(download.blob);
+          nextPreview.xlsxPreview = await readXlsxPreview(
+            download.blob,
+            document.code,
+          );
         }
 
         objectUrl = URL.createObjectURL(download.blob);
@@ -499,10 +502,17 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
   );
 }
 
-async function readXlsxPreview(blob: Blob): Promise<string[][]> {
+async function readXlsxPreview(blob: Blob, code: string): Promise<string[][]> {
   try {
-    const { default: readXlsxFile } = await import("read-excel-file");
-    const rows = await readXlsxFile(blob);
+    const { default: readXlsxFile, readSheetNames } =
+      await import("read-excel-file");
+    const marketSheet = "แบบ ปร.4";
+    const sheet =
+      code.startsWith("BOQ-") &&
+      (await readSheetNames(blob)).includes(marketSheet)
+        ? marketSheet
+        : 1;
+    const rows = await readXlsxFile(blob, { sheet });
     return rows
       .slice(0, 30)
       .map((row) =>

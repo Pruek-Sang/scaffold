@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from openpyxl import Workbook
+from app.services.generators.xlsx_formula_cache import cache_formula_results
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
@@ -107,7 +108,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
 
         content_buffer = io.BytesIO()
         workbook.save(content_buffer)
-        content = content_buffer.getvalue()
+        content = cache_formula_results(content_buffer.getvalue(), {worksheet.title: {f"F{6 + len(rows)}": len(rows)}})
         return GeneratorResult(
             document_code=self.document_code(),
             document_name=self.document_name(),
@@ -227,7 +228,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             ("PROJECT", header["project_name"]),
             ("PROJECT CODE", header["project_code"]),
             ("DOCUMENT", self.document_code()),
-            ("DESIGN RUN", header["run_id"]),
+            ("SPEC VERSION", header["spec_version"]),
         )
         for column, (label, value) in enumerate(project_values, start=1):
             label_cell = worksheet.cell(row=3, column=column * 3 - 2, value=label)
@@ -256,7 +257,6 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             "Position (mm)",
             "Swing",
             "Source Status",
-            "Opening ID",
         )
         for column, label in enumerate(columns, start=1):
             cell = worksheet.cell(row=5, column=column, value=label)
@@ -265,20 +265,24 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             cell.border = _BORDER
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
+        subtypes = {
+            "single_swing": "บานเปิดเดี่ยว (Single Swing)",
+            "entry_single_swing": "บานเปิดเดี่ยวทางเข้า (Entry Single Swing)",
+            "sliding": "บานเลื่อน (Sliding)",
+        }
         for row_number, row in enumerate(rows, start=6):
             values = (
                 row.tag,
                 row.floor_number,
                 row.room_name,
                 row.host_wall,
-                row.subtype,
+                subtypes.get(row.subtype, row.subtype.replace("_", " ").title()),
                 row.width_mm,
                 row.height_mm,
                 row.sill_height_mm,
                 row.position_along_wall_mm,
                 row.swing,
-                row.source_status,
-                row.opening_id,
+                row.source_status.replace("_", " ").title(),
             )
             for column, value in enumerate(values, start=1):
                 cell = worksheet.cell(row=row_number, column=column, value=value)
@@ -306,8 +310,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         total_count.alignment = Alignment(horizontal="center")
 
         worksheet.freeze_panes = "A6"
-        worksheet.auto_filter.ref = f"A5:L{5 + len(rows)}"
-        widths = (12, 9, 22, 14, 20, 13, 14, 12, 15, 15, 20, 38)
+        worksheet.auto_filter.ref = f"A5:K{5 + len(rows)}"
+        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20)
         for column, width in enumerate(widths, start=1):
             worksheet.column_dimensions[chr(64 + column)].width = width
         worksheet.sheet_view.showGridLines = False

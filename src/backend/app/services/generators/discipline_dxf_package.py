@@ -783,11 +783,10 @@ def _project_group(
             group.layout_name,
         ):
             continue
-        # ``BaseLayout.__len__`` includes entities that an earlier sheet pass
-        # has destroyed.  Projection must instead compare live graphics on
-        # both sides, otherwise a valid import after callout extraction looks
-        # like a silently dropped entity.
-        before = len(list(target_modelspace))
+        # Importer appends one graphic to the target layout on success.
+        # Both indexed length and lookup include destroyed slots, so check only
+        # the appended slot and its liveness. Earlier sheets may leave dead slots.
+        before = len(target_modelspace)
         import_entity = source_entity
         source_handle = str(source_entity.dxf.get("handle", ""))
         if source_handle and source_handle in target_document.entitydb:
@@ -799,13 +798,12 @@ def _project_group(
             import_entity = source_entity.copy()
             import_entity.dxf.discard("handle")
         importer.import_entity(import_entity, target_modelspace)
-        target_entities = list(target_modelspace)
-        if len(target_entities) != before + 1:
+        if len(target_modelspace) != before + 1 or not target_modelspace[before].is_alive:
             raise ValueError(
                 f"Unsupported DXF entity during discipline projection: "
                 f"{source_entity.dxftype()} on {source_layer}"
             )
-        target_entity = target_entities[-1]
+        target_entity = target_modelspace[before]
         target_base_layer = _discipline_target_base_layer(
             source_entity,
             source_layer,

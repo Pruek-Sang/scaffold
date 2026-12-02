@@ -14,6 +14,7 @@ Generators produce real output, so no mocking needed.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 from typing import Any
@@ -279,11 +280,23 @@ async def test_generate_one_saves_to_db(test_session: AsyncSession) -> None:
 
 @pytest.mark.asyncio
 async def test_generate_all_parallel(test_session: AsyncSession) -> None:
-    """generate_all() should create all 16 documents and save content to BYTEA."""
+    """Persist real exports without starving the API event loop."""
     run_id = await _provision_design_run(test_session)
     await test_session.commit()
 
-    results = await SERVICE.generate_all(test_session, run_id)
+    batch_id, created = await SERVICE.claim_batch(test_session, run_id)
+    assert created
+    assert await SERVICE.claim_batch(test_session, run_id) == (batch_id, False)
+    generation = asyncio.create_task(SERVICE.generate_all(
+        test_session, run_id, batch_id=batch_id, release_read_transaction=True,
+    ))
+    ticks = []
+    while not generation.done():
+        started = asyncio.get_running_loop().time()
+        await asyncio.sleep(0.05)
+        ticks.append(asyncio.get_running_loop().time() - started)
+    results = await generation
+    assert len(ticks) >= 2 and max(ticks) < 2
 
     # Count successes
     ok_results = [r for r in results if r["status"] == "ok"]
@@ -294,6 +307,16 @@ async def test_generate_all_parallel(test_session: AsyncSession) -> None:
         f"Expected {len(DOCUMENT_GENERATORS)} results, got {len(results)}"
     )
     assert len(ok_results) > 0, "At least some documents should succeed"
+    assert {row["id"] for row in await SERVICE.list_exports(test_session, run_id, batch_id=batch_id)} == {
+        row["id"] for row in ok_results
+    }
+    status = await SERVICE.batch_status(test_session, run_id, batch_id)
+    assert status is not None
+    assert status["status"] == ("completed" if len(ok_results) == len(results) else "failed")
+    assert status["failed_codes"] == [row["document_code"] for row in results if row["status"] == "error"]
+    next_id, created = await SERVICE.claim_batch(test_session, run_id)
+    assert created and next_id != batch_id
+    assert await SERVICE.list_exports(test_session, run_id, batch_id=next_id) == []
 
     # Verify each successful export has content in BYTEA
     for r in ok_results:

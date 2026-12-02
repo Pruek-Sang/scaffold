@@ -6,15 +6,17 @@ import logging
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, SupportsFloat, SupportsIndex
 
 from typing_extensions import Buffer
 
 from ezdxf.math import Vec2
 from ezdxf.math.clipping import ConcaveClippingPolygon2d
-from shapely.geometry import GeometryCollection, LineString, MultiLineString, Polygon, box as shape_box
+from shapely.geometry import GeometryCollection, LineString, MultiLineString, Polygon, box as shape_box, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
 
 from app.services.generators.base import DXFFloorInput
 from app.services.generators.drawing_orientation import DrawingOrientation
@@ -25,6 +27,9 @@ logger = logging.getLogger("scaffold.generators.architectural_plan_geometry")
 
 Point = tuple[float, float]
 LineSegment = tuple[Point, Point]
+_ElevationFace = tuple[float, float, float, float, float, float]
+ELEVATION_WALL_HEAD_GRAY = .34
+ELEVATION_WALL_HEAD_LEGEND = "Wall-head movement joint - preliminary, non-bearing"
 
 
 def _floor_plate_region(floor: DXFFloorInput) -> BaseGeometry | None:
@@ -69,6 +74,7 @@ class ElevationFacade:
     view_max_mm: float
     walls: tuple[tuple[DXFFloorInput, dict[str, Any]], ...]
     wall_regions: dict[str, BaseGeometry] = field(default_factory=dict)
+    wall_head_regions: dict[str, BaseGeometry] = field(default_factory=dict)
 
     @property
     def width_mm(self) -> float:
@@ -91,57 +97,83 @@ class ElevationFacade:
         return f"{self.role} ELEVATION - {bearing.upper()}"
 
 
+def _visible_face(face: _ElevationFace, blockers: Iterator[_ElevationFace], sign: float) -> BaseGeometry:
+    left, right, bottom, top, slope, intercept = face
+    region = shape_box(left, bottom, right, top)
+    for other in blockers:
+        lo, hi = max(left, other[0]), min(right, other[1])
+        low, high = max(bottom, other[2]), min(top, other[3])
+        if hi-lo <= 1e-6 or high-low <= 1e-6:
+            continue
+        gradient = sign*(other[4]-slope)
+        constant = sign*(other[5]-intercept)
+        if abs(gradient) <= 1e-12:
+            if constant <= 1e-6:
+                continue
+        else:
+            crossing = (1e-6-constant)/gradient
+            if gradient > 0:
+                lo = max(lo, crossing)
+            else:
+                hi = min(hi, crossing)
+        if hi-lo > 1e-6:
+            region = region.difference(shape_box(lo, low, hi, high))
+    return region
+
+
 def _visible_elevation_walls(
     floors: list[DXFFloorInput], axis: int, reverse: bool,
     view_min: float, view_max: float, near_maximum: bool,
-) -> tuple[tuple[tuple[DXFFloorInput, dict[str, Any]], ...], dict[str, BaseGeometry]]:
+) -> tuple[tuple[tuple[DXFFloorInput, dict[str, Any]], ...], dict[str, BaseGeometry], dict[str, BaseGeometry]]:
     """Clip source centre-plane faces against genuinely nearer projected wall domains."""
-    profiles = []
+    profiles: list[tuple[DXFFloorInput, dict[str, Any], _ElevationFace]] = []
+    heads: list[tuple[str, _ElevationFace]] = []
     depth_axis = 1-axis
+
+    def face(start: Point, end: Point, bottom: float, top: float) -> _ElevationFace | None:
+        u, v = (view_max-p[axis] if reverse else p[axis]-view_min for p in (start, end))
+        if abs(v-u) <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            return None
+        slope = (end[depth_axis]-start[depth_axis])/(v-u)
+        return min(u, v), max(u, v), bottom, top, slope, start[depth_axis]-slope*u
+
     for floor in floors:
         for wall in floor.wall_segments:
             if not wall.get("is_exterior"):
                 continue
             start, end, *_ = wall_geometry(wall)
-            u = [view_max-p[axis] if reverse else p[axis]-view_min for p in (start, end)]
-            if abs(u[1]-u[0]) <= MIN_RENDERABLE_OPENING_SPAN_MM:
-                continue
             bottom, height = floor.level_z_mm, _source_dimension(wall["height_mm"])
             if (isinstance(wall["height_mm"], bool) or isinstance(bottom, bool)
                     or not all(math.isfinite(v) for v in (*start, *end, bottom, height)) or height <= 0):
                 raise ValueError("Invalid elevation wall source dimensions")
-            slope = (end[depth_axis]-start[depth_axis])/(u[1]-u[0])
-            profiles.append((floor, wall, min(u), max(u), bottom, bottom+height,
-                             slope, start[depth_axis]-slope*u[0]))
+            if (profile := face(start, end, bottom, bottom+height)) is not None:
+                profiles.append((floor, wall, profile))
+            head = wall.get("wall_head_assembly")
+            if head is not None:
+                for ring, hole in elevation_region_rings(shape(head["footprint_mm"])):
+                    if hole:
+                        continue
+                    for first, second in zip(ring, ring[1:]+ring[:1]):
+                        chunk = face(first, second, head["bottom_z_mm"], head["top_z_mm"])
+                        if chunk is not None:
+                            heads.append((str(wall["id"]), chunk))
     selected = []
     regions = {}
-    for floor, wall, left, right, bottom, top, slope, intercept in profiles:
-        region = shape_box(left, bottom, right, top)
-        for other in profiles:
-            if other[1] is wall:
-                continue
-            lo, hi = max(left, other[2]), min(right, other[3])
-            low, high = max(bottom, other[4]), min(top, other[5])
-            if hi-lo <= 1e-6 or high-low <= 1e-6:
-                continue
-            sign = 1. if near_maximum else -1.
-            gradient = sign*(other[6]-slope)
-            constant = sign*(other[7]-intercept)
-            if abs(gradient) <= 1e-12:
-                if constant <= 1e-6:
-                    continue  # Coplanar source faces retain their legitimate owners.
-            else:
-                crossing = (1e-6-constant)/gradient
-                if gradient > 0:
-                    lo = max(lo, crossing)
-                else:
-                    hi = min(hi, crossing)
-            if hi-lo > 1e-6:
-                region = region.difference(shape_box(lo, low, hi, high))
+    sign = 1. if near_maximum else -1.
+    head_profiles = [profile for _, profile in heads]
+    for floor, wall, profile in profiles:
+        blockers = chain((row[2] for row in profiles if row[1] is not wall), head_profiles)
+        region = _visible_face(profile, blockers, sign)
         if not region.is_empty and region.area > 1e-6:
             selected.append((floor, wall))
             regions[str(wall["id"])] = region
-    return tuple(selected), regions
+    all_profiles = [profile for _, _, profile in profiles] + head_profiles
+    head_parts: dict[str, list[BaseGeometry]] = {}
+    for identity, profile in heads:
+        region = _visible_face(profile, (other for other in all_profiles if other is not profile), sign)
+        if region.area > 1e-6:
+            head_parts.setdefault(identity, []).append(region)
+    return tuple(selected), regions, {key: unary_union(parts).simplify(0.) for key, parts in head_parts.items()}
 
 
 def elevation_region_rings(region: BaseGeometry) -> Iterator[tuple[tuple[Point, ...], bool]]:
@@ -186,12 +218,12 @@ def elevation_facades(floors: list[DXFFloorInput]) -> tuple[ElevationFacade, ...
         ("WEST", "RIGHT", 6, 0, 0, 1, True),
         ("EAST", "LEFT", 2, 0, 2, 1, False),
     ):
-        selected, regions = _visible_elevation_walls(
+        selected, regions, heads = _visible_elevation_walls(
             [floor for floor, _ in envelopes], axis, reverse, bounds[axis], bounds[axis+2],
             direction in {"NORTH", "EAST"})
         if selected and bounds[axis + 2] - bounds[axis] > 1.0:
             facades.append(ElevationFacade(direction, role, bearing, axis, reverse,
-                                           bounds[axis], bounds[axis + 2], selected, regions))
+                                           bounds[axis], bounds[axis + 2], selected, regions, heads))
     return tuple(facades)
 
 
@@ -425,7 +457,9 @@ def elevation_storey_projection(
             if not has_contact:
                 continue  # A setback is not a same-plane wall/slab junction.
             top = lower.level_z_mm + wall_heights[str(wall["id"])]
-            if abs(top-upper_slabs[0].bounds[1]) > 1.0:
+            head = wall.get("wall_head_assembly")
+            resolved = head is not None and head["upper_floor_id"] == str(upper.floor_id)
+            if abs(top-upper_slabs[0].bounds[1]) > 1.0 and not resolved:
                 gaps.add(f"STOREY_JUNCTION_UNRESOLVED:L{lower.floor_number}-L{upper.floor_number}")
     return tuple(slabs), tuple(sorted(gaps))
 
@@ -500,6 +534,27 @@ class SectionWallProfile:
     bounds: tuple[float, float, float, float]
     solids: tuple[tuple[float, float, float, float], ...]
     source_status: str
+
+
+def section_wall_head_bounds(
+    assembly: dict[str, Any], start: Point, end: Point,
+) -> tuple[tuple[float, float, float, float], ...]:
+    """Slice the clipped joint polygon along the finite section line."""
+    cut = LineString((start, end))
+    footprint = shape(assembly["footprint_mm"])
+    if not footprint.is_valid or footprint.is_empty or footprint.area <= 0:
+        raise ValueError("Invalid section wall-head footprint")
+    bottom, top = float(assembly["bottom_z_mm"]), float(assembly["top_z_mm"])
+    if assembly["supports_gravity"] is not False or not math.isfinite(top - bottom) or top <= bottom:
+        raise ValueError("Invalid section nonbearing wall-head elevations")
+    origin = Vec2(start)
+    direction = (Vec2(end) - origin).normalize()
+    intervals = []
+    for part in _line_parts(cut.intersection(footprint)):
+        values = sorted((Vec2(point) - origin).dot(direction) for point in part.coords)
+        if values[-1] - values[0] > MIN_RENDERABLE_OPENING_SPAN_MM:
+            intervals.append((values[0], values[-1]))
+    return tuple((left, bottom, right, top) for left, right in _merge_intervals(intervals))
 
 
 @dataclass(frozen=True)

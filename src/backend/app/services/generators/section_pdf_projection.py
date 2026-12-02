@@ -115,6 +115,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             canvas.setLineWidth(.13*mm)
         if "SECTION_ROOF_PROFILE" in markers:
             canvas.setStrokeGray(.12)
+        if "SECTION_WALL_HEAD" in markers:
+            canvas.setStrokeGray(.34)
+            canvas.setLineWidth(.18*mm)
         if SECTION_AXIS_MARKER in markers:
             canvas.setStrokeGray(.18)
             canvas.setFillGray(.18)
@@ -192,6 +195,8 @@ def draw_canonical_section_pdf(
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
             canvas.drawString(20*mm, 31*mm, "Ground line follows the section datum")
         canvas.drawString(220*mm, 31*mm, "CAD source mm / section levels m")
+        if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
+            canvas.drawString(220*mm, 24*mm, "Wall head joints: nonbearing / engineer review pending")
         canvas.drawString(220*mm, 52*mm, f"A6 / {view.drawing_title} / {index} OF {len(views)}")
         canvas.drawString(220*mm, 45*mm, f"SCALE 1:{scale} / SPEC V{source.spec_version}")
         canvas.drawString(220*mm, 38*mm, f"RUN {source.design_run_id}")

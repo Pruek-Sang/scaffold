@@ -29,6 +29,414 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
     "auth_headers_fixture", "project_factory")]
 
 
+@pytest.mark.parametrize(("site", "expected_heads"), [("50 sq.wah width 10 m depth 20 m facing north", 3),
+                                                    ("60 sq.wah width 12 m depth 20 m facing east", 2)])
+async def test_actual_brief_new_run_defaults_wall_heads_and_matches_a2_cad(request, tmp_path, monkeypatch, site, expected_heads):
+    import openpyxl
+
+    from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4]))
+    from src.database.seeds.seed_geometry_type_catalog import seed_geometry_type_catalog
+    from src.deploy.cloudbuild.run_live_27_audit import _unpriced_boq_source_ids, check_xlsx_bytes
+
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as db:
+        await seed_geometry_type_catalog(db)
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="Phase 28I automatic wall heads")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        f"two floor house 3 bedrooms 2 bathrooms land {site} budget 2.5 million THB 4 people "
+        "parking 1 car architecture electrical sanitary structural BOQ gable roof solar-ready"
+    ))
+    run, _, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
+    frozen = run["input_snapshot"]
+    heads = frozen["architecture_geometry"]["wall_head_assemblies"]["assemblies"]
+    assert len(heads) == expected_heads and frozen["unresolved_wall_head_contacts"] == []
+    assert len(frozen["preliminary_wall_head_parameter_register"]) == expected_heads
+    assert all(head["engineer_review"] == "PENDING" and not head["supports_gravity"] for head in heads)
+    contacts = {row["wall_id"]: row["contact_takeoff"] for row in frozen["preliminary_wall_head_parameter_register"]}
+    widths = set()
+    for head in heads:
+        bands = contacts[head["wall_id"]]["constant_width_bands"]
+        area = 0.
+        for band in bands:
+            strip_widths = [hi - lo for lo, hi in band["support_strips_mm"]]
+            widths.update(strip_widths)
+            area += (band["end_mm"] - band["start_mm"]) * sum(strip_widths)
+        assert head["nominal_void_volume_m3"] == pytest.approx(area * 50 / 1e9)
+    assert {75., 150.} <= widths
+    boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
+    assert check_xlsx_bytes("BOQ-ARCH", boq["content"])[0]
+    assert _unpriced_boq_source_ids(
+        boq["content"], set(contacts), doc_code="BOQ-ARCH", snapshot=frozen, section="wall_head_joint",
+    ) == set()
+    rates = [row for row in frozen["preliminary_boq_parameter_register"] if row["section"] == "wall_head_joint"]
+    assert len(rates) == expected_heads
+    assert all(row["unit_price_thb"] == 596.8 and row["price_status"] == "PROVISIONAL" for row in rates)
+    workbook = openpyxl.load_workbook(io.BytesIO(boq["content"]), read_only=True, data_only=True)
+    try:
+        measurements = {row[10]: row[4] for row in workbook["BOQ-ARCH"].values
+                        if row[1] == "Wall head · length beneath slab" and row[5] == "m"
+                        and row[8] == "PROVISIONAL"}
+        assert measurements == {wall_id: contact["covered_length_m"] for wall_id, contact in contacts.items()}
+    finally:
+        workbook.close()
+    cad = await _generate_export(client, headers, run["id"], "FLR-PLAN-DXF")
+    a2 = await _generate_export(client, headers, run["id"], "A2")
+    check = verify_elevation_pdf_against_cad(a2["content"], cad["content"])
+    (tmp_path / "wall-head-a2.pdf").write_bytes(a2["content"])
+    (tmp_path / "wall-head-cad.zip").write_bytes(cad["content"])
+    (tmp_path / "wall-head-boq.xlsx").write_bytes(boq["content"])
+    (tmp_path / "wall-head-source-proof.json").write_text(json.dumps({
+        "design_run_id": run["id"], "spec_id": brief["spec_id"], "assemblies": heads,
+        "a2_sha256": a2["sha256"], "cad_sha256": cad["sha256"], "boq_sha256": boq["sha256"],
+        "contacts": contacts, "rates": rates, "proof": check,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    assert check["verdict"] == "PASS", check["errors"]
+
+
+@pytest.mark.parametrize(("site", "ceiling_case"), [
+    ("50 sq.wah width 10 m depth 20 m facing north", "automatic"),
+    ("60 sq.wah width 12 m depth 20 m facing east", "automatic"),
+    ("50 sq.wah width 10 m depth 20 m facing north", "explicit"),
+    ("60 sq.wah width 12 m depth 20 m facing east", "wrong_unit"),
+])
+async def test_actual_new_run_prices_masonry_and_selected_ceiling(request, tmp_path, monkeypatch, site, ceiling_case):
+    from decimal import Decimal, ROUND_HALF_UP
+
+    import openpyxl
+    from sqlalchemy import select
+
+    from app.models.bim_core import ProjectSpec, Room
+    from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem
+    from app.services.calculators.quantity_evidence import verify_quantity_evidence_manifest
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4]))
+    from src.database.seeds.seed_geometry_type_catalog import PRELIMINARY_PRICE_BOOK, seed_geometry_type_catalog
+
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="Phase 28I priced architecture")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        f"two floor house 3 bedrooms 2 bathrooms land {site} budget 2.5 million THB 4 people "
+        "parking 1 car architecture electrical sanitary structural BOQ gable roof solar-ready"
+    ))
+    project_id, spec_id = uuid.UUID(project["id"]), uuid.UUID(brief["spec_id"])
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as db:
+        await seed_geometry_type_catalog(db)
+        room = (await db.scalars(select(Room).where(Room.project_id == project_id, Room.name == "Living Room"))).one()
+        spec = await db.get(ProjectSpec, spec_id)
+        assert spec is not None
+        finish_id = str(uuid.uuid4())
+        finish = {"schema": "scaffold.ceiling_finish/1", "finish_id": finish_id,
+            "room_id": str(room.id), "floor_id": str(room.floor_id), "height_above_floor_mm": 2450,
+            "material_ref": "CLG-KNAUF-CONCEALED-STD-9", "source_status": "explicit_design_input",
+            "source_ref": {"source_id": str(spec_id), "source_path": "architecture.ceiling_finishes[0]"},
+            "pattern": {"kind": "plain"}}
+        if ceiling_case != "automatic":
+            spec.spec_json = {**spec.spec_json,
+                "architecture": {**spec.spec_json.get("architecture", {}), "ceiling_finishes": [finish]}}
+        rate = None
+        if ceiling_case == "wrong_unit":
+            rate = (await db.scalars(select(PriceBookItem)
+                .join(CatalogEntry, CatalogEntry.id == PriceBookItem.catalog_entry_id)
+                .join(PriceBook, PriceBook.id == PriceBookItem.price_book_id)
+                .where(CatalogEntry.code == finish["material_ref"], PriceBook.version == PRELIMINARY_PRICE_BOOK["version"])
+            )).one()
+            saved_meta = dict(rate.source_meta or {})
+            rate.source_meta = {**saved_meta, "unit": "m3"}
+        await db.commit()
+
+    try:
+        run, calculations, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
+    finally:
+        if rate is not None:
+            async with factory() as db:
+                rate_to_restore = await db.get(PriceBookItem, rate.id)
+                assert rate_to_restore is not None
+                rate_to_restore.source_meta = saved_meta
+                await db.commit()
+    register = run["input_snapshot"]["preliminary_boq_parameter_register"]
+    masonry = [row for row in register if row["catalog_code"] == "wall_brick_150_nonbearing"]
+    if ceiling_case == "automatic":
+        defaults = run["input_snapshot"]["preliminary_ceiling_parameter_register"]
+        assert len(defaults) == 11 and all(row["overhead_sources"] for row in defaults)
+        assert sum("stair_passage_clearance_sources" in row for row in defaults) == 2
+        parking, = [row for row in register if row["catalog_code"] == "CLG-FIBRECEMENT-VENTED-4"]
+        assert parking["unit_price_thb"] == 344 and parking["price_status"] == "PROVISIONAL"
+        selected, = [row for row in defaults if row["room_id"] == finish["room_id"]]
+        finish_id = selected["finish_id"]
+        import pymupdf
+
+        rcp = await _generate_export(client, headers, run["id"], "E3")
+        with pymupdf.open(stream=rcp["content"], filetype="pdf") as pdf:
+            material_register = pdf[-1].get_text()
+            plans = "\n".join(pdf[index].get_text() for index in range(len(pdf) - 1))
+        assert "CEILING MATERIAL REGISTER" in material_register
+        for material, tag in rcp["metadata"]["ceiling_finish_tags"].items():
+            assert material in material_register and tag in plans
+        assert set(rcp["metadata"]["ceiling_finish_ids"]) == {row["finish_id"] for row in defaults}
+        (tmp_path / "ceiling-E3.pdf").write_bytes(rcp["content"])
+    ceiling, = [row for row in register if row["source_ids"] == [finish_id]]
+    assert len(masonry) == 2
+    assert all(row["price_status"] == "PROVISIONAL" and row["unit_price_thb"] == 848 for row in masonry)
+    if ceiling_case == "wrong_unit":
+        assert ceiling["price_status"] == "UNPRICED" and "CATALOG_UNIT_MISMATCH" in ceiling["finding"]
+        boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
+        workbook = openpyxl.load_workbook(io.BytesIO(boq["content"]), data_only=True)
+        assert any(row[8] == "UNPRICED" and row[10] == finish_id for row in workbook["BOQ-ARCH"].values)
+        workbook.close()
+        return
+    assert ceiling["unit_price_thb"] == 341.11
+    manifest = calculations["boq"]["quantity_evidence_manifest"]
+    assert verify_quantity_evidence_manifest(manifest) == []
+    forged = deepcopy(manifest)
+    next(row for row in forged["items"] if row["quantity_evidence_id"] == ceiling["quantity_evidence_id"])["quantity_source_ids"] = [str(uuid.uuid4())]
+    assert any("architecture lineage" in error for error in verify_quantity_evidence_manifest(forged))
+    forged_quantity = deepcopy(manifest)
+    next(row for row in forged_quantity["entries"] if row["evidence_id"] == ceiling["quantity_evidence_id"])["outputs"]["quantity"] += .002
+    assert any("quantity does not reconcile" in error for error in verify_quantity_evidence_manifest(forged_quantity))
+
+    price_id = uuid.UUID(ceiling["price_snapshot"]["price_book_item_id"])
+    async with factory() as db:
+        rate = await db.get(PriceBookItem, price_id)
+        assert rate is not None
+        original_rate = rate.unit_price
+        rate.unit_price = original_rate + Decimal("1.00")
+        await db.commit()
+    try:
+        boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
+    finally:
+        async with factory() as db:
+            rate = await db.get(PriceBookItem, price_id)
+            assert rate is not None
+            rate.unit_price = original_rate
+            await db.commit()
+    workbook = openpyxl.load_workbook(io.BytesIO(boq["content"]), data_only=True)
+    truth = json.loads(next(row[1] for row in workbook["metadata"].values if row[0] == "boq_truth_payload_json"))
+    priced = {row["quantity_evidence_id"]: row for row in truth if "quantity_source_ids" in row}
+    for row in [*masonry, ceiling]:
+        rendered = priced[row["quantity_evidence_id"]]
+        assert rendered["quantity_source_ids"] == row["source_ids"]
+        assert rendered["unit_price_thb"] == row["unit_price_thb"]
+        amount = (Decimal(str(row["quantity"])) * Decimal(str(row["unit_price_thb"]))).quantize(Decimal(".01"), ROUND_HALF_UP)
+        assert rendered["total_price_thb"] == float(amount)
+        assert any(line[4:8] == (row["quantity"], "m2", row["unit_price_thb"], float(amount))
+                   for line in workbook["BOQ-ARCH"].values)
+    workbook.close()
+    (tmp_path / "priced-BOQ-ARCH.xlsx").write_bytes(boq["content"])
+    (tmp_path / "preliminary-price-proof.json").write_text(json.dumps({
+        "run": run["id"], "hash": boq["sha256"], "register": register, "priced_rows": list(priced.values()),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("site", "short_span"), [
+    ("50 sq.wah width 10 m depth 20 m facing north", 5.6),
+    ("60 sq.wah width 12 m depth 20 m facing east", 7.5),
+])
+async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(request, tmp_path, monkeypatch, site, short_span):
+    import re
+    from decimal import Decimal, ROUND_HALF_UP
+
+    import openpyxl
+    import pymupdf
+
+    from app.services.calculators.grade_beam_source import propose_grade_beams, read_grade_beam_design
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4]))
+    from src.database.seeds.seed_geometry_type_catalog import seed_geometry_type_catalog
+    from src.deploy.cloudbuild.run_live_27_audit import _unpriced_boq_source_ids
+
+    factory = async_sessionmaker(request.getfixturevalue("test_engine"), expire_on_commit=False)
+    async with factory() as db:
+        await seed_geometry_type_catalog(db)
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="Phase 28I automatic grade beams")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        f"two floor house 3 bedrooms 2 bathrooms land {site} budget 2.5 million THB 4 people "
+        "parking 1 car architecture electrical sanitary structural BOQ gable roof solar-ready"
+    ))
+    run, calculations, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
+    snapshot = run["input_snapshot"]
+    geometry = snapshot["architecture_geometry"]
+    profile = calculations["civil"]["calculation_profile"]
+    design = read_grade_beam_design(geometry, profile)
+    assert design and not design["findings"]
+    beams = design["beams"]
+    assert len(beams) == 4
+    assert len({identity for beam in beams for identity in beam["properties"]["support_footing_ids"]}) == 4
+    assert sorted(beam["properties"]["concrete_quantity"]["clear_length_m"] for beam in beams) == [short_span]*2 + [14.3]*2
+    for beam in beams:
+        basis = beam["properties"]["concrete_quantity"]
+        assert basis["axis_length_m"] - basis["clear_length_m"] == pytest.approx(.2)
+        assert basis["net_volume_m3"] == pytest.approx(basis["clear_length_m"] * beam["width_m"] * beam["depth_m"])
+        assert beam["properties"]["review_status"] == "ENGINEER REVIEW REQUIRED"
+    first_floor_id = min(geometry["floors"], key=lambda floor: floor["floor_number"])["id"]
+    ground_walls = {wall["id"]: wall for wall in geometry["walls"] if wall["floor_id"] == first_floor_id}
+    grade_wall_ids = {wall_id for beam in beams for wall_id in beam["properties"]["wall_ids"]}
+    assert grade_wall_ids and grade_wall_ids <= ground_walls.keys()
+    duplicate_geometry = deepcopy(geometry)
+    duplicate_geometry["walls"].append({**ground_walls[min(grade_wall_ids)], "id": "duplicate-geometry"})
+    duplicate_design = propose_grade_beams(duplicate_geometry, profile)
+    assert [beam["properties"]["section_screen"] for beam in duplicate_design["beams"]] == [
+        beam["properties"]["section_screen"] for beam in beams
+    ]
+    bearing = snapshot["preliminary_grade_beam_bearing_parameter_register"]
+    assert bearing == geometry["grade_beam_bearing_screen"] == calculations["civil"]["grade_beam_bearing_screen"]
+    footings = {row["id"]: row for row in geometry["ancillary_geometry"]["footings"]}
+    assert set(footings) == {row["footing_id"] for row in bearing["rows"]}
+    for row in bearing["rows"]:
+        footing = footings[row["footing_id"]]
+        reaction = sum(
+            beam["properties"]["section_screen"]["service_load_kn_m"]
+            * beam["properties"]["concrete_quantity"]["clear_length_m"] / 2
+            for beam in beams if footing["id"] in beam["properties"]["support_footing_ids"]
+        )
+        area = footing["width_m"] * footing["length_m"]
+        pressure = ((bearing["building_dead_kn"] + bearing["building_live_kn"]) / 4 + reaction) / area
+        pressure += footing["depth_m"] * profile["reinforced_concrete_unit_weight_kn_m3"]
+        assert row["average_service_pressure_kpa"] == pytest.approx(pressure, abs=.0005)
+        assert bearing["assumed_allowable_bearing_kpa"] == 80
+        assert pressure <= 80 and row["exceeds_assumed_bearing"] is False
+    changed_geometry = deepcopy(geometry)
+    changed_geometry["ancillary_geometry"]["grade_beams"][0]["width_m"] += .05
+    with pytest.raises(ValueError, match="GRADE_BEAM_SOURCE"):
+        read_grade_beam_design(changed_geometry, profile)
+
+    boq = await _generate_export(client, headers, run["id"], "BOQ-CONC")
+    c4 = await _generate_export(client, headers, run["id"], "C4")
+    report = await _generate_export(client, headers, run["id"], "STR-CALC")
+    with pymupdf.open(stream=report["content"], filetype="pdf") as pdf:
+        text = "\n".join(page.get_text() for page in pdf)
+    assert "Service bearing with preliminary grade beams" in text
+    for row in bearing["rows"]:
+        tag = footings[row["footing_id"]]["footing_type_code"]
+        assert tag in text and f"{row['average_service_pressure_kpa']:.3f}" in text
+        assert row["footing_id"][:8] not in text
+    assert ("EXCEEDS ASSUMPTION" in text) is any(row["exceeds_assumed_bearing"] for row in bearing["rows"])
+    assert c4["metadata"]["grade_beam_design"] == beams
+    with pymupdf.open(stream=c4["content"], filetype="pdf") as pdf:
+        page = pdf[0]
+        printed = page.get_text()
+        scale = int(re.search(r"SCALE\s+1:(\d+)", printed, re.I)[1])
+        points_per_m = 1000 * 72 / 25.4 / scale
+        strokes = [item[1:] for drawing in page.get_drawings() if drawing["color"] == pytest.approx((.3, .3, .5), abs=1e-5)
+                   for item in drawing["items"] if item[0] == "l"]
+        assert len(strokes) == 8
+        for (a, b), (c, d) in zip(strokes[::2], strokes[1::2], strict=True):
+            assert (a.distance_to(c) / points_per_m, b.distance_to(d) / points_per_m) == pytest.approx((.2, .2), abs=.001)
+        plotted_spans = sorted(pair[0].distance_to(pair[1]) / points_per_m for pair in strokes)
+        assert plotted_spans == pytest.approx([short_span]*4 + [14.3]*4, abs=.001)
+        assert all(f"GB{i}" in printed for i in range(1, 5)) and "GB top -0.150 m" in printed
+    with io.BytesIO(boq["content"]) as stream:
+        workbook = openpyxl.load_workbook(stream, data_only=True)
+        truth_cell = next(row[1] for row in workbook["metadata"].iter_rows() if row[0].value == "boq_truth_payload_json")
+        truth = json.loads(truth_cell.value)
+        priced = {row["quantity_source_ids"][0]: row for row in truth if row["section"] == "grade_beam_concrete"}
+        formwork = {row["quantity_source_ids"][0]: row for row in truth if row["section"] == "grade_beam_formwork"}
+        assert set(priced) == {beam["id"] for beam in beams}
+        assert set(formwork) == set(priced)
+        from shapely.geometry import LineString, Polygon, box
+        from shapely import union_all
+
+        ground = min(geometry["floors"], key=lambda floor: floor["level_z_m"])
+        slab = union_all([Polygon(region["exterior_m"], region["holes_m"])
+                          for region in ground["floor_plate_source"]["regions"]])
+        support_register = {entry["source_ids"][0]: entry for entry in snapshot["preliminary_boq_parameter_register"]
+                            if entry["section"] in {"footing_concrete", "column_concrete"}}
+        expected_supports = {}
+        for pad in footings.values():
+            x, y = pad["x_m"], pad["y_m"]
+            pad_area = box(x, y, x + pad["width_m"], y + pad["length_m"])
+            net = pad_area.area * pad["depth_m"] - pad_area.intersection(slab).area * ground["slab_thickness_m"]
+            for beam in beams:
+                axis = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])])
+                overlap_area = pad_area.intersection(axis.buffer(beam["width_m"] / 2, cap_style=2)).area
+                net -= overlap_area * min(beam["depth_m"], pad["depth_m"] - ground["slab_thickness_m"])
+            expected_supports[pad["id"]] = round(net, 3)
+            assert support_register[pad["id"]]["solid_takeoff"]["deduction_m3"] > 0
+        for col in geometry["ancillary_geometry"]["columns"]:
+            expected_supports[col["id"]] = round(col["section_width_m"] * col["section_depth_m"] * col["height_m"], 3)
+        support_lines = {item["quantity_source_ids"][0]: item for item in truth
+                         if item["section"] in {"footing_concrete", "column_concrete"}}
+        assert set(support_lines) == set(expected_supports) == set(support_register)
+        reconciled = {line[8]: line for line in workbook["BOQ-CONC"].values
+                      if line[1] in {"footing_concrete", "column_concrete"}}
+        assert set(reconciled) == set(expected_supports)
+        for identity, net in expected_supports.items():
+            item = support_lines[identity]
+            assert (item["quantity"], item["unit"], item["unit_price_thb"]) == (net, "m3", 3029)
+            assert item["total_price_thb"] == float((Decimal(str(net)) * 3029).quantize(Decimal(".01"), ROUND_HALF_UP))
+            solid = support_register[identity]["solid_takeoff"]
+            assert reconciled[identity][2:8] == (solid["bottom_z_m"], solid["top_z_m"], solid["gross_m3"],
+                                                solid["deduction_m3"], net, "PROVISIONAL")
+        from app.services.calculators.quantity_evidence import verify_quantity_evidence_manifest
+
+        forged = deepcopy(calculations["boq"]["quantity_evidence_manifest"])
+        moved = forged["preliminary_grade_beam_source"]["architecture_geometry"]["ancillary_geometry"]["footings"][0]
+        moved["x_m"] += 20
+        assert any(f"boq.footing_concrete.{moved['id']} quantity does not reconcile" in error
+                   for error in verify_quantity_evidence_manifest(forged))
+        for section in ("column_concrete", "footing_concrete"):
+            ids = {identity for identity, item in support_lines.items() if item["section"] == section}
+            assert not _unpriced_boq_source_ids(boq["content"], ids, doc_code="BOQ-CONC", snapshot=snapshot, section=section)
+        pad_gross = next(row[4] for row in workbook["BOQ-CONC"].iter_rows() if row[1].value == "footing_concrete")
+        original_gross = pad_gross.value
+        pad_gross.value += .01
+        with io.BytesIO() as broken:
+            workbook.save(broken)
+            with pytest.raises(ValueError, match="support volume reconciliation"):
+                _unpriced_boq_source_ids(
+                    broken.getvalue(), set(footings), doc_code="BOQ-CONC", snapshot=snapshot, section="footing_concrete",
+                )
+        pad_gross.value = original_gross
+        for beam in beams:
+            row = priced[beam["id"]]
+            assert row["unit"] == "m3" and row["unit_price_thb"] == 3029 and row["price_source_status"] == "PROVISIONAL"
+            assert row["quantity"] == round(beam["properties"]["concrete_quantity"]["net_volume_m3"], 3)
+            amount = (Decimal(str(row["quantity"])) * Decimal(3029)).quantize(Decimal(".01"), ROUND_HALF_UP)
+            assert row["total_price_thb"] == float(amount)
+            form = formwork[beam["id"]]
+            span = beam["properties"]["concrete_quantity"]["clear_length_m"]
+            contact = round(span * (beam["width_m"] + 2 * beam["depth_m"]), 3)
+            assert (form["quantity"], form["unit"], form["unit_price_thb"], form["price_source_status"]) == (
+                contact, "m2", 529, "PROVISIONAL",
+            )
+            assert form["total_price_thb"] == float((Decimal(str(contact)) * Decimal(529)).quantize(Decimal(".01"), ROUND_HALF_UP))
+            assert any(line[4:8] == (contact, "m2", 529, form["total_price_thb"])
+                       for line in workbook["BOQ-CONC"].values)
+            price, = [entry for entry in snapshot["preliminary_boq_parameter_register"]
+                      if entry["quantity_evidence_id"] == form["quantity_evidence_id"]]
+            source = price["price_snapshot"]["source_meta"]
+            assert source["material_thb"] == 385 and source["labor_thb"] == 144
+            assert source["source_url"].endswith("#page=4")
+        expected_ids = set(priced)
+        for section in ("grade_beam_concrete", "grade_beam_formwork"):
+            assert not _unpriced_boq_source_ids(
+                boq["content"], expected_ids, doc_code="BOQ-CONC", snapshot=snapshot, section=section,
+            )
+        missing = formwork[beams[0]["id"]]
+        truth_cell.value = json.dumps([row for row in truth if row != missing], ensure_ascii=False)
+        with io.BytesIO() as broken:
+            workbook.save(broken)
+            assert _unpriced_boq_source_ids(
+                broken.getvalue(), expected_ids, doc_code="BOQ-CONC", snapshot=snapshot, section="grade_beam_formwork",
+            ) == {beams[0]["id"]}
+        workbook.close()
+    (tmp_path / "grade-beam-C4.pdf").write_bytes(c4["content"])
+    (tmp_path / "grade-beam-STR-CALC.pdf").write_bytes(report["content"])
+    (tmp_path / "grade-beam-BOQ-CONC.xlsx").write_bytes(boq["content"])
+    (tmp_path / "grade-beam-proof.json").write_text(json.dumps({
+        "run_id": run["id"], "c4_sha256": c4["sha256"], "boq_sha256": boq["sha256"],
+        "grade_beams": beams, "bearing_screen": bearing, "priced": priced, "formwork": formwork,
+        "plotted_spans_m": plotted_spans, "supports": support_lines,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 @pytest.mark.parametrize("source_kind", ["spec_row", "import_on_zero_axis"])
 async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_path, source_kind):
     """Use a supplied test geometry row to prove transport, without sizing a beam."""
@@ -292,8 +700,12 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
     architecture_boq = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
     takeoff = architecture_boq["metadata"]["architectural_finish_takeoff"]
     roof, = [row for row in takeoff["rows"] if row["kind"] == "Roof covering"]
-    assert any("no declared finish" in finding for finding in takeoff["findings"])
-    assert not [row for row in takeoff["rows"] if row["kind"] == "Ceiling finish"]
+    ceiling_sources = snapshot["architecture"]["ceiling_finishes"]
+    ceilings = {row["source_id"]: row for row in takeoff["rows"] if row["kind"] == "Ceiling finish"}
+    assert len(ceiling_sources) == len(ceilings) == 11
+    assert set(ceilings) == {finish["finish_id"] for finish in ceiling_sources}
+    assert all(finish["source_status"] == "derived_preliminary" for finish in ceiling_sources)
+    assert not any("no declared finish" in finding for finding in takeoff["findings"])
     roof_sources = snapshot["architecture_geometry"]["ancillary_geometry"]["roof_planes"]
     source, = [row for row in roof_sources if row["id"] == roof["source_id"]]
     model = source["properties"]["solved_geometry"]
@@ -304,6 +716,14 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
                          for page in PdfReader(io.BytesIO(roof_plan["content"])).pages)
     assert f"ROOF AREA {roof['area_m2']:.2f}m2" in roof_text
     workbook = openpyxl.load_workbook(io.BytesIO(architecture_boq["content"]), data_only=True)
+    price_register = snapshot["preliminary_boq_parameter_register"]
+    ceiling_prices = {entry["source_ids"][0]: entry for entry in price_register if entry["source_ids"][0] in ceilings}
+    assert set(ceiling_prices) == set(ceilings)
+    for finish_id, finish in ceilings.items():
+        price = ceiling_prices[finish_id]
+        assert (price["catalog_code"], price["quantity"], price["unit"], price["price_status"]) == (
+            finish["material_ref"], round(finish["area_m2"], 3), "m2", "PROVISIONAL",
+        )
     roof_line, = [row for row in workbook["BOQ-ARCH"].iter_rows(values_only=True)
                   if row[10] == roof["source_id"] and row[1].startswith("Roof covering")]
     assert roof_line[3] == roof["material_ref"]
@@ -526,9 +946,12 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     }
     assert set(concrete_rows) == {row["id"] for row in footing_source}
     assert sum(row["quantity_m3"] for row in concrete_rows.values()) == pytest.approx(volume, abs=0.000004)
-    displayed = {row[1]: row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[8] == "UNPRICED"}
+    displayed = {row[1]: row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[10] == "bim.footings"}
+    priced_footings = {entry["source_ids"][0] for entry in snapshot.get("preliminary_boq_parameter_register", [])
+                       if entry.get("section") == "footing_concrete" and entry["price_status"] in {"PROVISIONAL", "VERIFIED"}}
     for row in concrete_rows.values():
         cells = displayed[row["description"]]
+        assert cells[8] == ("NET PRICED ABOVE" if row["source_id"] in priced_footings else "UNPRICED")
         assert (cells[4], cells[5], cells[6], cells[7]) == (row["quantity_m3"], "m3", None, None)
     assert concrete_metadata["source_manifest_hash"] == civil["calculation_evidence_manifest"]["manifest_hash"]
 
@@ -558,8 +981,14 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     assert len(rendered_volumes) == len(volumes)
     for row in rendered_volumes:
         volume = volumes[row[10]]
+        price_row, = [entry for entry in snapshot["preliminary_boq_parameter_register"]
+                      if entry["catalog_code"] == "wall_brick_150_nonbearing"
+                      and set(entry["source_ids"]) == set(volume["wall_ids"])]
+        assert (price_row["quantity"], price_row["unit"], price_row["price_status"]) == (
+            round(volume["net_volume_m3"] / .15, 3), "m2", "PROVISIONAL",
+        )
         assert row[3:10] == (volume["gross_volume_m3"], volume["net_volume_m3"], "m3", None, None,
-                            "UNPRICED", volume["opening_volume_m3"])
+                            "PRICED ABOVE", volume["opening_volume_m3"])
         assert set(volume["wall_ids"]) == {identity for identity, wall in source_walls.items()
                                            if wall["floor_id"] == row[10]}
         assert volume["net_volume_m3"] == pytest.approx(

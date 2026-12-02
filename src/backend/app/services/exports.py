@@ -7,8 +7,7 @@ records to the `bim.exports` table, and provides download capabilities.
 Phase 7B-lite changes:
   - Removed ExportStorage (in-memory dict) in favour of BYTEA column on
     bim.exports.content.
-  - generate_all() now loads data once and runs all 16 generators in
-    parallel via asyncio.gather(return_exceptions=True).
+  - generate_all() loads data once and renders off the API event loop.
   - generate_one() saves content directly to the Export.content BYTEA column.
 
 Usage:
@@ -28,15 +27,18 @@ import logging
 import math
 import uuid
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.drawing_export import Export
+from app.models.drawing_export import Export, ExportBatch
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.generators import (
     GeneratorInput,
@@ -561,6 +563,12 @@ def _map_dxf_composition(
                 r["boundary_vertices"] = []
 
     # Map wall segments
+    from app.services.calculators.wall_datum_source import read_wall_head_assemblies
+
+    architecture = (spec_json or {}).get("architecture_geometry")
+    head_assemblies = {
+        head["wall_id"]: head for head in read_wall_head_assemblies(architecture)
+    } if isinstance(architecture, dict) else {}
     for wall in geom_data.get("wall_segments", []):
         if wall.floor_id in floor_map:
             floor_map[wall.floor_id]["wall_segments"].append(
@@ -587,6 +595,10 @@ def _map_dxf_composition(
                     "design_run_id": getattr(wall, "design_run_id", None),
                     "status": getattr(wall, "status", "needs_data"),
                     "source": getattr(wall, "source", "unknown"),
+                    **(
+                        {"wall_head_assembly": head_assemblies[str(wall.id)]}
+                        if str(wall.id) in head_assemblies else {}
+                    ),
                 }
             )
 
@@ -1886,8 +1898,104 @@ def _phase27_quality_metadata(
     }
 
 
+# CAD/PDF generators use process-wide fonts and replay caches. A single lane also
+# prevents a burst of individual requests from running alongside a full batch.
+_RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="export-render")
+_EXPORT_LEASE = timedelta(minutes=15)
+
+
+def _render_export(
+    source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
+) -> tuple[Any, bytes, dict[str, Any]]:
+    generator = DOCUMENT_GENERATORS[doc_code]()
+    document = replace(
+        source,
+        export_id=export_id,
+        document_contract=contract_payload_for_document(doc_code),
+        house_manifest=bind_export_to_house_manifest(
+            source.house_manifest, doc_code=doc_code, export_id=export_id,
+        ),
+    )
+    result = asyncio.run(generator.generate(document))
+    content = _export_content_bytes(getattr(result, "content", None))
+    error = _export_content_integrity_error(
+        content=content,
+        generator_metadata=result.metadata,
+        doc_code=doc_code,
+        file_size_bytes=getattr(result, "file_size_bytes", None),
+    )
+    if error:
+        raise ValueError(error)
+    assert content is not None
+    metadata = {
+        "document_code": doc_code,
+        "document_name": result.document_name,
+        **result.metadata,
+        **_phase27_quality_metadata(
+            generator_input=document,
+            doc_code=doc_code,
+            export_id=export_id,
+            file_format=result.file_format,
+            content=content,
+            generator_metadata=result.metadata,
+        ),
+    }
+    return result, content, metadata
+
+
 class ExportService:
     """Service for generating and managing document exports."""
+
+    async def claim_batch(self, db: AsyncSession, run_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
+        new_batch = uuid.uuid4()
+        claim = insert(ExportBatch).values(
+            design_run_id=run_id, batch_id=new_batch, expires_at=func.now() + _EXPORT_LEASE,
+            status="processing", failed_codes=[],
+        )
+        claimed = await db.scalar(claim.on_conflict_do_update(
+            index_elements=[ExportBatch.design_run_id],
+            set_={
+                "batch_id": new_batch, "expires_at": func.now() + _EXPORT_LEASE,
+                "status": "processing", "failed_codes": [],
+            },
+            where=or_(ExportBatch.status != "processing", ExportBatch.expires_at <= func.now()),
+        ).returning(ExportBatch.batch_id))
+        current = claimed if claimed is not None else await db.scalar(
+            select(ExportBatch.batch_id).where(ExportBatch.design_run_id == run_id)
+        )
+        if current is None:
+            raise RuntimeError("Export batch claim returned no attempt")
+        await db.commit()
+        return current, claimed is not None
+
+    async def _finish_batch(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
+        *, status: str, failed_codes: list[str],
+    ) -> bool:
+        finished = await db.scalar(update(ExportBatch).where(
+            ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
+            ExportBatch.status == "processing",
+        ).values(status=status, failed_codes=failed_codes).returning(ExportBatch.batch_id))
+        return finished is not None
+
+    async def fail_batch(self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID) -> None:
+        await self._finish_batch(db, run_id, batch_id, status="failed", failed_codes=[])
+        await db.commit()
+
+    async def batch_status(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
+    ) -> dict[str, Any] | None:
+        row = (await db.execute(select(
+            ExportBatch.status, ExportBatch.failed_codes,
+            (ExportBatch.expires_at <= func.now()).label("expired"),
+        ).where(ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id))).one_or_none()
+        if row is None:
+            return None
+        return {
+            "batch_id": str(batch_id),
+            "status": "expired" if row.status == "processing" and row.expired else row.status,
+            "failed_codes": row.failed_codes,
+        }
 
     async def _load_generation_data(
         self,
@@ -2057,183 +2165,74 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
+        *,
+        batch_id: uuid.UUID | None = None,
+        release_read_transaction: bool = False,
     ) -> list[dict[str, Any]]:
-        """Generate ALL document types for a design run in parallel.
+        """Render a run off the API event loop and persist one coherent batch."""
+        mark = asyncio.get_running_loop().time()
+        loaded = await self._load_generation_data(db, design_run_id)
+        load_seconds = asyncio.get_running_loop().time() - mark
+        project_id = loaded[0].project_id
+        source = _build_generator_input(*loaded)
+        if release_read_transaction:
+            # The background entrypoint owns this read-only transaction.
+            await db.rollback()
 
-        Loads data once, runs all generators concurrently via asyncio.gather.
-        Each generator task wraps both factory construction and generation
-        in a _DocGenResult so that failures at either stage are isolated
-        per-document (one failure does not stop others) and the originating
-        doc_code is always preserved. Saves each result to the bim.exports
-        table with content in the BYTEA column.
-
-        Returns list of export metadata dicts.
-        """
-        # 1. Load data once
-        (
-            design_run,
-            project,
-            rooms,
-            calc_results,
-            boq_items,
-            geom_data,
-        ) = await self._load_generation_data(
-            db,
-            design_run_id,
-        )
-        generator_input = _build_generator_input(
-            design_run,
-            project,
-            rooms,
-            calc_results,
-            boq_items,
-            geom_data,
-        )
-
-        # 2. Run all generators in parallel — each task wraps BOTH factory
-        #    construction AND generation so that failures at either stage
-        #    are isolated per-document. The inner _safe_generate never
-        #    raises; it returns a _DocGenResult with either a result or
-        #    an error, preserving doc_code in both cases.
-
-        class _DocGenResult:
-            """Structured result preserving doc_code for both success and failure."""
-
-            __slots__ = ("doc_code", "export_id", "result", "error")
-
-            def __init__(
-                self,
-                doc_code: str,
-                export_id: uuid.UUID,
-                result: Any = None,
-                error: Exception | None = None,
-            ) -> None:
-                self.doc_code = doc_code
-                self.export_id = export_id
-                self.result = result
-                self.error = error
-
-        async def _safe_generate(doc_code: str, factory: Any) -> _DocGenResult:
+        batch_id = batch_id or uuid.uuid4()
+        loop = asyncio.get_running_loop()
+        errors: list[dict[str, Any]] = []
+        exports: list[Export] = []
+        for doc_code in DOCUMENT_GENERATORS:
             export_id = uuid.uuid4()
+            started = loop.time()
             try:
-                gen = factory()
-                doc_input = replace(
-                    generator_input,
-                    export_id=export_id,
-                    document_contract=contract_payload_for_document(doc_code),
-                    house_manifest=bind_export_to_house_manifest(
-                        generator_input.house_manifest,
-                        doc_code=doc_code,
-                        export_id=export_id,
-                    ),
-                )
-                gen_result = await gen.generate(doc_input)
-                return _DocGenResult(
-                    doc_code=doc_code, export_id=export_id, result=gen_result
+                result, content, metadata = await loop.run_in_executor(
+                    _RENDER_EXECUTOR, _render_export, source, doc_code, export_id,
                 )
             except Exception as exc:
-                return _DocGenResult(doc_code=doc_code, export_id=export_id, error=exc)
-
-        gather_tasks = [
-            _safe_generate(code, factory)
-            for code, factory in DOCUMENT_GENERATORS.items()
-        ]
-        raw_results: list[_DocGenResult] = await asyncio.gather(*gather_tasks)
-
-        # 3. Create Export records and add to session
-        error_records: list[dict[str, Any]] = []
-        success_exports: list[
-            tuple[str, Any, Any]
-        ] = []  # (doc_code, gen_result, export_orm)
-
-        for gr in raw_results:
-            if gr.error is not None:
-                logger.error("Failed to generate %s: %s", gr.doc_code, gr.error)
-                error_records.append(
-                    {
-                        "document_code": gr.doc_code,
-                        "status": "error",
-                        "error": str(gr.error),
-                    }
-                )
+                logger.error("Failed to generate %s for batch %s: %s", doc_code, batch_id, exc)
+                errors.append({"document_code": doc_code, "status": "error", "error": str(exc)})
                 continue
-
-            doc_code = gr.doc_code
-            result = gr.result
-            content_bytes = _export_content_bytes(getattr(result, "content", None))
-            integrity_error = _export_content_integrity_error(
-                content=content_bytes,
-                generator_metadata=result.metadata,
-                doc_code=doc_code,
-                file_size_bytes=getattr(result, "file_size_bytes", None),
-            )
-            if integrity_error:
-                logger.error("Failed to generate %s: %s", doc_code, integrity_error)
-                error_records.append(
-                    {
-                        "document_code": doc_code,
-                        "status": "error",
-                        "error": integrity_error,
-                    }
-                )
-                continue
-            assert content_bytes is not None
-            quality_metadata = _phase27_quality_metadata(
-                generator_input=generator_input,
-                doc_code=doc_code,
-                export_id=gr.export_id,
-                file_format=result.file_format,
-                content=content_bytes,
-                generator_metadata=result.metadata,
-            )
-
-            export = Export(
-                id=gr.export_id,
-                project_id=design_run.project_id,
-                design_run_id=design_run.id,
+            logger.info("Render %s batch=%s elapsed=%.3fs", doc_code, batch_id, loop.time() - started)
+            exports.append(Export(
+                id=export_id,
+                project_id=project_id,
+                design_run_id=design_run_id,
                 format=result.file_format,
-                file_path=(f"exports/{design_run_id}/{doc_code}.{result.file_format}"),
-                file_size_bytes=len(content_bytes),
-                content=content_bytes,
-                export_metadata={
-                    "document_code": doc_code,
-                    "document_name": result.document_name,
-                    **result.metadata,
-                    **quality_metadata,
-                },
-            )
-            db.add(export)
-            success_exports.append((doc_code, result, export))
+                file_path=f"exports/{design_run_id}/{doc_code}.{result.file_format}",
+                file_size_bytes=len(content),
+                content=content,
+                export_metadata={**metadata, "batch_id": str(batch_id)},
+            ))
 
-        # 4. Flush to trigger server-side UUID generation (gen_random_uuid)
+        # Keep the database connection free while queued or rendering.
+        started = loop.time()
+        if release_read_transaction and not await self._finish_batch(
+            db, design_run_id, batch_id, status="failed" if errors else "completed",
+            failed_codes=[row["document_code"] for row in errors],
+        ):
+            raise RuntimeError("Export batch was superseded during rendering")
+        db.add_all(exports)
         await db.flush()
-
-        # 5. Build export records — now export.id is populated by DB
-        export_records: list[dict[str, Any]] = []
-        export_records.extend(error_records)
-        for doc_code, gen_result, export in success_exports:
-            export_records.append(
-                {
-                    "id": str(export.id),
-                    "document_code": doc_code,
-                    "document_name": gen_result.document_name,
-                    "file_format": gen_result.file_format,
-                    "file_size_bytes": export.file_size_bytes,
-                    "metadata": export.export_metadata,
-                    "status": "ok",
-                }
-            )
-
         await db.commit()
-
         logger.info(
-            "Generated %d/%d documents for run %s (parallel)",
-            sum(1 for r in export_records if r["status"] == "ok"),
-            len(DOCUMENT_GENERATORS),
-            design_run_id,
+            "Generated %d/%d documents for run %s batch=%s load=%.3fs write=%.3fs",
+            len(exports), len(DOCUMENT_GENERATORS), design_run_id, batch_id, load_seconds,
+            loop.time() - started,
         )
-
-        return export_records
+        return errors + [
+            {
+                "id": str(export.id),
+                "document_code": export.export_metadata["document_code"],
+                "document_name": export.export_metadata["document_name"],
+                "file_format": export.format,
+                "file_size_bytes": export.file_size_bytes,
+                "metadata": export.export_metadata,
+                "status": "ok",
+            }
+            for export in exports
+        ]
 
     async def generate_one(
         self,
@@ -2280,57 +2279,19 @@ class ExportService:
             geom_data,
         )
 
-        # Get generator instance
-        gen_factory = DOCUMENT_GENERATORS[doc_code]
-        gen = gen_factory()
-
-        # Generate
         export_id = uuid.uuid4()
-        generator_input = replace(
-            generator_input,
-            export_id=export_id,
-            document_contract=contract_payload_for_document(doc_code),
-            house_manifest=bind_export_to_house_manifest(
-                generator_input.house_manifest,
-                doc_code=doc_code,
-                export_id=export_id,
-            ),
+        gen_result, content_bytes, metadata = await asyncio.get_running_loop().run_in_executor(
+            _RENDER_EXECUTOR, _render_export, generator_input, doc_code, export_id,
         )
-        gen_result = await gen.generate(generator_input)
-        content_bytes = _export_content_bytes(getattr(gen_result, "content", None))
-        integrity_error = _export_content_integrity_error(
-            content=content_bytes,
-            generator_metadata=gen_result.metadata,
-            doc_code=doc_code,
-            file_size_bytes=getattr(gen_result, "file_size_bytes", None),
-        )
-        if integrity_error:
-            raise ValueError(integrity_error)
-        assert content_bytes is not None
-        quality_metadata = _phase27_quality_metadata(
-            generator_input=generator_input,
-            doc_code=doc_code,
-            export_id=export_id,
-            file_format=gen_result.file_format,
-            content=content_bytes,
-            generator_metadata=gen_result.metadata,
-        )
-
-        # Create export record with content in BYTEA
         export = Export(
             id=export_id,
             project_id=design_run.project_id,
             design_run_id=design_run.id,
             format=gen_result.file_format,
-            file_path=(f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}"),
+            file_path=f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}",
             file_size_bytes=len(content_bytes),
             content=content_bytes,
-            export_metadata={
-                "document_code": doc_code,
-                "document_name": gen_result.document_name,
-                **gen_result.metadata,
-                **quality_metadata,
-            },
+            export_metadata=metadata,
         )
         db.add(export)
         await db.commit()
@@ -2358,6 +2319,8 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
+        *,
+        batch_id: uuid.UUID | None = None,
     ) -> list[dict[str, Any]]:
         """List all exports for a design run."""
         stmt = (
@@ -2365,6 +2328,8 @@ class ExportService:
             .where(Export.design_run_id == design_run_id)
             .order_by(Export.exported_at)
         )
+        if batch_id is not None:
+            stmt = stmt.where(Export.export_metadata["batch_id"].astext == str(batch_id))
         result = await db.execute(stmt)
         exports = result.scalars().all()
 
@@ -2381,6 +2346,7 @@ class ExportService:
                     "document_name": e.export_metadata.get("document_name", ""),
                     "file_format": e.format,
                     "file_size_bytes": len(content_bytes),
+                    "batch_id": e.export_metadata.get("batch_id"),
                     "exported_at": e.exported_at.isoformat() if e.exported_at else "",
                 }
             )

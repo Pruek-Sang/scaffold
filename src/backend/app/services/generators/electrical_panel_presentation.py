@@ -7,6 +7,8 @@ from math import ceil
 import re
 from typing import Any, Literal, Mapping, Sequence, SupportsFloat, SupportsIndex
 
+from ezdxf.fonts.fonts import TrueTypeFont
+
 from app.services.generators.cad_font_profile import canonical_cad_font
 from app.services.generators.electrical_models import branch_breaker_display_type
 
@@ -59,8 +61,9 @@ def _number(value: object, unit: str = "") -> str:
     return f"{float(value):.2f}".rstrip("0").rstrip(".") + unit
 
 
-def _wrap(text: str, width: float, height: float = TEXT_HEIGHT) -> tuple[str, ...]:
-    font = canonical_cad_font(height)
+def _wrap(text: str, width: float, font: TrueTypeFont | None = None) -> tuple[str, ...]:
+    if font is None:
+        font = canonical_cad_font(TEXT_HEIGHT)
     result: list[str] = []
     for paragraph in text.splitlines() or [""]:
         line = ""
@@ -85,6 +88,7 @@ def _row(cells: list[PanelCell], y: float, values: Sequence[object], widths: Seq
     numeric_flags = []
     alignments: list[Literal["left", "center"]] = []
     lines: list[tuple[str, ...]] = []
+    font = canonical_cad_font(text_height)
     for value, width, field in zip(values, widths, fields, strict=True):
         centred = field.removeprefix("main_") in numeric_fields or field in {
             "connected_load_va", "demand_load_va", "main_current_a", "main_breaker_a",
@@ -95,11 +99,11 @@ def _row(cells: list[PanelCell], y: float, values: Sequence[object], widths: Seq
         text = str(value)
         numeric = centred and re.fullmatch(r"[-+]?[0-9]+(?:\.[0-9]+)?(?:\s+(?:VA|A|kA|mm)|%)?", text) is not None
         if numeric:
-            if canonical_cad_font(text_height).text_width(text) > width - 2:
+            if font.text_width(text) > width - 2:
                 raise ValueError(f"Panel numeric value cannot fit without wrapping: {field}={text}")
             lines.append((text,))
         else:
-            lines.append(_wrap(text, width, text_height))
+            lines.append(_wrap(text, width, font))
         numeric_flags.append(numeric)
         alignments.append("center" if centred or field in {"group_header", "column_header", "main_circuit_id"}
                           or field.startswith("header_label_") else "left")

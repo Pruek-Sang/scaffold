@@ -133,6 +133,34 @@ def _text(content: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+def test_rcp_layout_follows_drawing_positions_when_device_ids_change() -> None:
+    source = _input(light_count=2)
+    composition = source.dxf_composition
+    assert composition is not None
+    devices = composition.devices
+
+    def render(ids: list[uuid.UUID]) -> bytes:
+        replacements = {str(device.id): str(identity) for device, identity in zip(devices, ids, strict=True)}
+        updated = []
+        for device, identity in zip(devices, ids, strict=True):
+            properties = dict(device.properties)
+            if "controlled_device_ids" in properties:
+                properties["controlled_device_ids"] = [
+                    replacements[str(controlled)] for controlled in properties["controlled_device_ids"]
+                ]
+            updated.append(replace(device, id=identity, properties=properties,
+                                   source_ref={**device.source_ref, "source_id": str(identity)}))
+        reissued = replace(source, dxf_composition=replace(composition, devices=updated))
+        return asyncio.run(LightingRCPGenerator().generate(reissued)).content
+
+    ids = [uuid.UUID(int=number) for number in range(1, len(devices) + 1)]
+    first = render(ids)
+    second = render(list(reversed(ids)))
+    with pymupdf.open(stream=first, filetype="pdf") as a, pymupdf.open(stream=second, filetype="pdf") as b:
+        assert a[0].get_text("blocks") == b[0].get_text("blocks")
+        assert a[0].get_drawings() == b[0].get_drawings()
+
+
 def test_lighting_rcp_uses_exact_source_device_inventory() -> None:
     result = asyncio.run(LightingRCPGenerator().generate(_input(light_count=2)))
     text = _text(result.content)

@@ -123,6 +123,7 @@ class StructuralCalcGenerator(BaseGenerator):
             title=f"Structural Calculation - {input_data.project_code}",
             author="SCAFFOLD",
             creator="SCAFFOLD",
+            subject=f"Design run {input_data.design_run_id}",
         )
         styles = self._build_styles()
         story: list[Any] = []
@@ -133,7 +134,7 @@ class StructuralCalcGenerator(BaseGenerator):
         story.append(PageBreak())
         self._append_room_loads(story, styles, resolved)
         story.append(PageBreak())
-        self._append_foundation_basis(story, styles, resolved)
+        self._append_foundation_basis(story, styles, resolved, input_data)
         story.append(PageBreak())
         self._append_materials_and_seismic(story, styles, resolved)
         if roof_review is not None or roof_register is not None:
@@ -216,7 +217,6 @@ class StructuralCalcGenerator(BaseGenerator):
                     styles["subtitle"],
                 ),
                 Paragraph(
-                    f"Design run: {input_data.design_run_id} | "
                     f"Evidence: {str(manifest['manifest_hash'])[:16]} | "
                     f"Profile: {civil['calculation_profile']['profile_id']}",
                     styles["audit"],
@@ -338,6 +338,7 @@ class StructuralCalcGenerator(BaseGenerator):
         story: list[Any],
         styles: dict[str, ParagraphStyle],
         civil: dict[str, Any],
+        input_data: GeneratorInput,
     ) -> None:
         story.append(Paragraph("4. Preliminary Column and Footing Basis", styles["h1"]))
         columns = civil["column_basis"]
@@ -361,6 +362,30 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["notice"],
             )
         )
+        bearing = civil.get("grade_beam_bearing_screen")
+        if bearing:
+            story.append(Spacer(1, 5 * mm))
+            story.append(Paragraph("Service bearing with preliminary grade beams", styles["h1"]))
+            story.append(Paragraph(
+                f"Assumed allowable pressure: {bearing['assumed_allowable_bearing_kpa']:.3f} kPa. "
+                f"{bearing['method']}. {bearing['limitations']}", styles["notice"],
+            ))
+            geometry = input_data.spec_json.get("architecture_geometry") or {}
+            ancillary = geometry.get("ancillary_geometry") or {}
+            column_names = {row["id"]: row["column_label"] for row in ancillary.get("columns", [])}
+            footing_names = {
+                row["id"]: " · ".join(filter(None, (
+                    row.get("footing_type_code"), column_names.get(row.get("column_id")),
+                )))
+                for row in ancillary.get("footings", [])
+            }
+            pressure_rows = [["Footing / column", "Beam reaction (kN)", "Pressure (kPa)", "Screen result"]]
+            pressure_rows.extend([
+                footing_names.get(row["footing_id"]) or "Drawing tag unavailable", f"{row['grade_beam_reaction_kn']:.3f}",
+                f"{row['average_service_pressure_kpa']:.3f}",
+                "EXCEEDS ASSUMPTION" if row["exceeds_assumed_bearing"] else "Within assumption",
+            ] for row in bearing["rows"])
+            self._append_table(story, pressure_rows, [40 * mm, 43 * mm, 38 * mm, 41 * mm])
 
     def _append_materials_and_seismic(
         self,

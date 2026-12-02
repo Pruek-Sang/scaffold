@@ -18,6 +18,7 @@ Design:
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from collections.abc import Sequence
 from copy import deepcopy
@@ -31,7 +32,9 @@ from sqlalchemy.orm import selectinload
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
-from app.services.calculators.foundation_source import FOUNDATION_RULE, align_preliminary_foundations
+from app.services.calculators.foundation_source import (
+    FOUNDATION_RULE, align_preliminary_foundations, realign_preliminary_footings_for_grade_beams,
+)
 from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
 from app.models.run_results import (
@@ -120,7 +123,7 @@ async def _resolve_active_price_book_id(db: AsyncSession) -> uuid.UUID:
 
 
 def _normalized_boq_unit(value: str) -> str:
-    aliases = {"ea": "each", "pcs": "each", "pc": "each"}
+    aliases = {"ea": "each", "pcs": "each", "pc": "each", "m²": "m2", "sqm": "m2", "m³": "m3"}
     normalized = value.strip().lower()
     return aliases.get(normalized, normalized)
 
@@ -135,7 +138,7 @@ def _validated_price_snapshot(
     unit_price = float(price_lookup.get("unit_price") or 0.0)
     currency = str(price_lookup.get("currency") or "").upper()
     snapshot = price_lookup.get("snapshot")
-    if unit_price <= 0:
+    if not math.isfinite(unit_price) or unit_price <= 0:
         raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no positive unit price.")
     if currency != "THB":
         raise ValueError(
@@ -182,13 +185,15 @@ async def _resolve_boq_catalog_price(
     discipline = str(boq_entry.get("discipline") or "").strip().lower()
     kind = str(boq_entry.get("kind") or "").strip().lower()
     catalog_code = str(boq_entry.get("catalog_code") or "").strip()
+    catalog_discipline = ("architectural" if discipline == "architecture"
+                          and kind in {"wall_type", "ceiling_finish", "wall_head_joint"} else discipline)
     if not discipline or not kind or not catalog_code:
         raise ValueError(
             f"NEEDS_CATALOG_SOURCE: {item_name} requires discipline, kind, and code."
         )
     catalog_entry = await _find_catalog_entry(
         db,
-        discipline=discipline,
+        discipline=catalog_discipline,
         kind=kind,
         code_hint=catalog_code,
     )
@@ -213,6 +218,16 @@ async def _resolve_boq_catalog_price(
         price_lookup=price_lookup,
         item_name=item_name,
     )
+    source_unit = price_snapshot["source_meta"].get("unit")
+    if source_unit is not None and _normalized_boq_unit(str(source_unit)) != expected_unit:
+        raise ValueError(f"CATALOG_UNIT_MISMATCH: {catalog_code} price source uses {source_unit!r}.")
+    price_snapshot["catalog_presentation"] = {
+        "name": catalog_entry.name,
+        "code": catalog_entry.code,
+        "manufacturer": catalog_entry.manufacturer,
+        "model": catalog_entry.model,
+        "data": deepcopy(catalog_entry.data or {}),
+    }
     return catalog_entry, unit_price, price_snapshot
 
 
@@ -598,6 +613,14 @@ async def execute_design_run(
             from app.services.calculators.roof_framing_search import with_project_wind
 
             framing_declaration = with_project_wind(framing_declaration, roof_spec["project_wind"])
+        preliminary_wall_catalog = None
+        if (wall_datum_policy is not None and runtime_spec.floors.value == 2
+                and runtime_spec.structure_type.value == "concrete_frame"
+                and runtime_spec.wall_type.value == "brick_plaster"):
+            preliminary_wall_catalog = list((await db.scalars(
+                select(CatalogEntry).where(CatalogEntry.kind == "wall_type", CatalogEntry.is_active.is_(True))
+                .order_by(CatalogEntry.code)
+            )).all())
         architecture_snapshot = build_architecture_geometry_snapshot(
                 project_id=run.project_id,
                 spec_id=run.spec_id,
@@ -613,6 +636,7 @@ async def execute_design_run(
                 roof_storey_surfaces=roof_spec.get("storey_surfaces"),
                 roof_framing_draft=framing_declaration,
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
+                preliminary_wall_catalog=preliminary_wall_catalog,
             )
         if (
             framing_declaration is None
@@ -633,10 +657,29 @@ async def execute_design_run(
                 # Never reuse a mismatched 3D FEM receipt on different roof geometry.
                 pass
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        if preliminary_wall_catalog is not None:
+            runtime_snapshot["preliminary_wall_parameter_register"] = deepcopy(
+                architecture_snapshot["preliminary_wall_catalog"]
+            )
         # Freeze the declared drawing source outside the typed calculation payload.
         declared_architecture = spec.spec_json.get("architecture")
-        if isinstance(declared_architecture, dict) and "ceiling_finishes" in declared_architecture:
+        if not isinstance(declared_architecture, dict):
+            declared_architecture = {}
+        if "ceiling_finishes" in declared_architecture:
             runtime_snapshot["architecture"] = {"ceiling_finishes": declared_architecture["ceiling_finishes"]}
+        has_level2_wall_catalog = any(row.code == "wall_brick_150_nonbearing" for row in preliminary_wall_catalog or [])
+        if (preliminary_wall_catalog is not None and "ceiling_height_m" in declared_architecture
+                or has_level2_wall_catalog and "ceiling_finishes" not in declared_architecture):
+            from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_ceiling_finishes
+
+            systems = list((await db.scalars(
+                select(CatalogEntry).where(CatalogEntry.kind == "ceiling_finish", CatalogEntry.is_active.is_(True))
+            )).all())
+            finishes, parameters = resolve_preliminary_ceiling_finishes(
+                architecture_snapshot, declared_architecture, systems,
+            )
+            runtime_snapshot["architecture"] = {"ceiling_finishes": finishes}
+            runtime_snapshot["preliminary_ceiling_parameter_register"] = parameters
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 
         residential_inputs=resolve_residential_inputs(
@@ -653,8 +696,31 @@ async def execute_design_run(
             house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
         wall_assumptions = []
         if wall_datum_policy is not None:
+            from app.services.calculators.wall_datum_source import (
+                derive_wall_head_assemblies,
+                measure_wall_head_contact,
+                propose_preliminary_wall_heads,
+                unresolved_wall_head_contacts,
+            )
+
             runtime_snapshot["wall_datum_policy"] = wall_datum_policy
             runtime_snapshot["derived_wall_datum"] = deepcopy(architecture_snapshot["wall_datum_basis"])
+            unresolved_heads = unresolved_wall_head_contacts(architecture_snapshot)
+            has_explicit_heads = "wall_head_assemblies" in declared_architecture
+            declarations = (declared_architecture["wall_head_assemblies"] if has_explicit_heads else
+                propose_preliminary_wall_heads(architecture_snapshot) if preliminary_wall_catalog is not None else [])
+            if declarations or has_explicit_heads:
+                architecture_snapshot["wall_head_assemblies"] = derive_wall_head_assemblies(architecture_snapshot, declarations)
+            heads_by_id = {row["wall_id"]: row for row in architecture_snapshot.get("wall_head_assemblies", {}).get("assemblies", [])}
+            runtime_snapshot["unresolved_wall_head_contacts"] = [row for row in unresolved_heads if row["wall_id"] not in heads_by_id]
+            if any("movement_joint_design" in row for row in heads_by_id.values()):
+                walls_by_id = {wall["id"]: wall for wall in architecture_snapshot["walls"]}
+                runtime_snapshot["preliminary_wall_head_parameter_register"] = [
+                    {"wall_id": row["wall_id"], "assembly_code": row["assembly_code"],
+                     "source_ref": row["product_detail_ref"], **row["movement_joint_design"],
+                     "contact_takeoff": measure_wall_head_contact(walls_by_id[row["wall_id"]], row)}
+                    for row in heads_by_id.values() if "movement_joint_design" in row
+                ]
             house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
             wall_assumptions.append(architecture_snapshot["wall_datum_basis"]["statement"])
         if foundation_policy is not None:
@@ -707,6 +773,46 @@ async def execute_design_run(
         if foundation_policy is not None:
             aligned_geometry, foundation_assumption = align_preliminary_foundations(
                 architecture_snapshot, calc_dict["civil"], foundation_policy)
+            if has_level2_wall_catalog and not aligned_geometry["ancillary_geometry"]["grade_beams"]:
+                from app.services.calculators.grade_beam_source import (
+                    grade_beam_bearing_screen, grade_beam_service_reactions, propose_grade_beams,
+                )
+
+                civil = calc_dict["civil"]
+                profile = civil["calculation_profile"]
+                beam_design = propose_grade_beams(aligned_geometry, profile)
+                aligned_geometry["grade_beam_design"] = beam_design
+                aligned_geometry["ancillary_geometry"]["grade_beams"] = beam_design["beams"]
+                runtime_snapshot["preliminary_grade_beam_parameter_register"] = [
+                    {"source_id": beam["id"], **beam["properties"]} for beam in beam_design["beams"]
+                ]
+                calc_dict["civil"]["warnings"].extend(beam_design["findings"])
+                if beam_design["beams"]:
+                    realign_preliminary_footings_for_grade_beams(
+                        aligned_geometry, foundation_assumption,
+                        building_service_kn=civil["total_dead_load_kn"] + civil["total_live_load_kn"],
+                        reactions_by_pad=grade_beam_service_reactions(beam_design["beams"]),
+                        concrete_weight_kn_m3=profile["reinforced_concrete_unit_weight_kn_m3"],
+                    )
+                    bearing = grade_beam_bearing_screen(
+                        aligned_geometry, beam_design["beams"], profile, civil["total_dead_load_kn"],
+                        civil["total_live_load_kn"], civil["footing"]["soil_bearing_kpa"],
+                    )
+                    aligned_geometry["grade_beam_bearing_screen"] = bearing
+                    calc_dict["civil"]["grade_beam_bearing_screen"] = bearing
+                    runtime_snapshot["preliminary_grade_beam_bearing_parameter_register"] = bearing
+                    exceeded = [row for row in bearing["rows"] if row["exceeds_assumed_bearing"]]
+                    if exceeded:
+                        peak = max(row["average_service_pressure_kpa"] for row in exceeded)
+                        civil["warnings"].append(
+                            f"Draft grade-beam bearing screen: {len(exceeded)}/{len(bearing['rows'])} pads "
+                            f"above the assumed {bearing['assumed_allowable_bearing_kpa']:g} kPa; "
+                            f"peak {peak:g} kPa. Engineer review required."
+                        )
+                    calc_dict["civil"]["warnings"].append(
+                        "Preliminary grade-beam gravity screen. Confirm load allocation, foundation reactions, joint levels, "
+                        "reinforcement anchorage and settlement before construction."
+                    )
             runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = aligned_geometry
             runtime_snapshot["derived_foundation_assumption"] = foundation_assumption
             house_spec["architecture_geometry"] = deepcopy(aligned_geometry)
@@ -824,6 +930,8 @@ async def execute_design_run(
         if price_book_id is None:
             raise ValueError("NO_PRICE_BOOK_SELECTED: design run has no price book.")
 
+        preliminary_boq_register: list[dict[str, Any]] = []
+        price_cache: dict[tuple[str, str, str, str], tuple[CatalogEntry, float, dict[str, Any]] | ValueError] = {}
         for idx, boq_entry in enumerate(boq_items_list):
             item_name = boq_entry.get("item", f"item_{idx}")
             qty = float(boq_entry.get("quantity", 0))
@@ -833,13 +941,37 @@ async def execute_design_run(
             kind = boq_entry.get("kind", "general")
             description = boq_entry.get("description", item_name)
 
-            catalog_entry, unit_price, price_snapshot = (
-                await _resolve_boq_catalog_price(
-                    db,
-                    boq_entry=boq_entry,
-                    price_book_id=price_book_id,
-                )
-            )
+            source_ids = boq_entry.get("quantity_source_ids")
+            parameter = {
+                "catalog_code": boq_entry.get("catalog_code"), "quantity": qty, "unit": unit_str,
+                "quantity_evidence_id": boq_entry.get("quantity_evidence_id"), "source_ids": source_ids,
+                "section": section,
+                **({"solid_takeoff": boq_entry["solid_takeoff"]} if "solid_takeoff" in boq_entry else {}),
+                "basis": boq_entry.get("quantity_basis"), "status": "PRELIMINARY",
+                "review_status": "ENGINEER REVIEW REQUIRED",
+            } if source_ids else None
+            cache_key = (discipline_name, kind, str(boq_entry.get("catalog_code")), unit_str)
+            if cache_key not in price_cache:
+                try:
+                    price_cache[cache_key] = await _resolve_boq_catalog_price(db, boq_entry=boq_entry, price_book_id=price_book_id)
+                except ValueError as error:
+                    price_cache[cache_key] = error
+            resolved_price = price_cache[cache_key]
+            if isinstance(resolved_price, ValueError):
+                if parameter is None or not str(resolved_price).startswith((
+                    "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
+                )):
+                    raise resolved_price
+                preliminary_boq_register.append({**parameter, "price_status": "UNPRICED", "finding": str(resolved_price)})
+                boq_warnings.append(str(resolved_price))
+                continue
+            catalog_entry, unit_price, cached_snapshot = resolved_price
+            price_snapshot = deepcopy(cached_snapshot)
+            if parameter is not None:
+                price_snapshot["quantity_source_ids"] = source_ids
+                preliminary_boq_register.append({**parameter, "unit_price_thb": unit_price,
+                    "price_status": price_snapshot["price_source_status"], "price_snapshot": deepcopy(price_snapshot),
+                })
             price_snapshot.update(
                 {
                 "catalog_resolution": {
@@ -915,6 +1047,10 @@ async def execute_design_run(
                         unit=unit_str,
                     )
                 )
+
+        if preliminary_boq_register:
+            runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
+            run.input_snapshot = deepcopy(runtime_snapshot)
 
         # Merge BOQ warnings into all_warnings
         for bw in boq_warnings:

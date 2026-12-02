@@ -1841,6 +1841,637 @@ changes. No release, live retest or 22/22 claim on this checkpoint.
   `scaffold-gateway-00263-sw2` at 512 MiB. Evidence, script and status
   updates only. No new remote build, Actions job or deployment.
 
+### 2026-12-02 [ANTIGRAVITY UPDATE] Unified Live CI/CD + 27/27 Cloud Build Pipeline & Full Real RED Ledger (commit `53ccec9`)
+
+- **Trigger & pipeline added (0 GitHub Actions minutes):**
+  - Committed Codex's pending Full Audit updates (`scratch/ci/cad_shards.py`,
+    `scratch/ci/test_cad_shards.py`, `src/deploy/cloudbuild/ci-full-audit.yaml`,
+    `src/deploy/cloudbuild/run_full_audit.sh`, `.github/workflows/cloud-build-result.yml`)
+    together with the unified all-in-one live pipeline
+    `src/deploy/cloudbuild/ci-live-pipeline.yaml` and
+    `src/deploy/cloudbuild/run_live_27_audit.py` on `codex/phase28-engineer-ready-cad`
+    (HEAD `53ccec92beb7eefc3786fbb95f5fabaf6d789765`).
+  - Created manual GCP Cloud Build trigger `scaffold-full-live-pipeline`
+    (`5fdec17b-bcf9-49f4-ae68-39bd6e44521e`, `asia-southeast1`, `E2_STANDARD_2`).
+  - Cached the SHA-verified `veraPDF 1.30.4` installer (`32,971,924` bytes,
+    SHA-256 `04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23`)
+    in regional GCS `gs://scaffold-cd-evidence-gen-lang-client-0658701327/ci-cache/verapdf-greenfield-1.30.4-installer.zip`
+    to eliminate `software.verapdf.org` download timeouts from Singapore.
+- **Live end-to-end run (`Build 28fba989-c965-445b-978c-f1fee7b179bb`, `commit 53ccec9`, `0` Actions minutes):**
+  - Fast Push Gate (`5093bf39`): GitHub Check `scaffold-ci-fast-push` = **`success`**.
+  - Unified Live Pipeline (`28fba989`): GitHub Check `Trigger: 5fdec17b-...` = **`failure`** (fail-closed red collector as intended).
+  - **What PASSED in `28fba989`:**
+    1. `verify-source` (`53ccec9`), `fetch-verapdf-cache` (SHA-256 verified): **PASS**.
+    2. `backend-lint-and-fast-tests` (Ruff + Mypy + CI tooling + fast tests): **`257/257 passed`**, `0` failed, `0` errors, `0` skipped (`314.33s`).
+    3. `frontend-verify-and-build` (ESLint + Prettier + `tsc --noEmit` + `Docker/Dockerfile.frontend-cloudrun` build): **PASS**.
+    4. `build-gateway-production` (`Docker/Dockerfile.backend --target production` + `1 GiB` `pip check` + ASGI `27` exports): **PASS**.
+    5. `live-27-end-to-end-audit` against the **actual built `1 GiB` / `1 CPU` Production Gateway + PG16 + `veraPDF 1.30.4`**:
+       - **`north_50sqw` (50 sq.w. 2F house): `34/36 PASS`** — Register/Login, Create Project, Brief, New Run, Generate All 27/27, Download & Deep Audit **ALL 27/27 files PASS** (`15/15` veraPDF PDF/A-2b + no tofu, `10/10` XLSX including `BOQ-ELEC` unique headers, `1/1` AutoLISP balanced, `1/1` `FLR-PLAN-DXF` ezdxf + CAD Truth Gate), `0` HTTP 5xx, `OOMKilled=false`, Cleanup (`DELETE 204` -> `GET 404`).
+       - **`east_60sqw` (60 sq.w. 2F house):** Gateway DB log confirmed all `27/27` exports generated and committed (`13:32:49Z`, `OOMKilled=false ExitCode=0`), but hit a **real live concurrency/blocking red** below during polling.
+  - **REAL SYSTEM REDS CAPTURED FOR CODEX TO FIX (3 concrete items):**
+    1. **[RED #1 — NEW LIVE CONCURRENCY BUG] Asyncio Event-Loop Starvation on `1 CPU` during `generate_all` (`east_60sqw`):**
+       - During `POST /api/v1/design-runs/{id}/exports` (`202` background task) on the larger 60 sq.w. East house under `1 CPU` / `1 GiB`, `_generate_all_background` blocked the single `uvicorn` asyncio event loop for **> 180 seconds**, causing live client polling `GET /api/v1/design-runs/{id}/exports` to fail with `TimeoutError: timed out` (at `run_live_27_audit.py:382`) right before the 27/27 DB `COMMIT` completed at `13:32:49Z` (`OOMKilled=false`).
+       - Fix target for Codex: offload CPU-heavy synchronous CAD/PDF generation inside `ExportService.generate_all()` / `_generate_all_background` to a worker thread (`asyncio.to_thread` / threadpool) or yield between documents so `GET /exports` and `/health` stay responsive during 27-file bursts on `1 CPU` Cloud Run! (Also wrap `run_live_27_audit.py` scenario loop in `try/except` so an unexpected socket timeout still records a JUnit failure case & writes `live_27_audit.xml`.)
+    2. **[RED #2 — A2 Cross-Artifact Source Readiness]:**
+       - `live27.north_50sqw::cross_artifact_A2_vs_CAD`: `verdict=FAIL, errors=['storey_source_readiness']` (50 mm wall-to-slab gap on partially covered L1-L2 wall heads; exact spans already measured by Codex at lines `1821-1830`).
+    3. **[RED #3 — BOQ Item #10 Source Completeness]:**
+       - `live27.north_50sqw::boq_item10_source_completeness`: `grade_beams=0, wall_type_assignments=0/44, ceiling_finishes=0` (same gaps remain on real-house snapshots; matching catalog/price-book rows still needed).
+- **Standing by for Codex:** Production remains untouched at `scaffold-gateway-00263-sw2` (`512Mi`, `bd08f64`). Preview remains at `scaffold-cd-preview-111d6cb-00001-zgs` (`minScale=0`). No further builds or deploys started.
+
+### 2026-12-02 Codex Level 2 implementation checkpoint after build 28fba989
+
+- Starting SHA `53ccec9`. Generate All now moves rendering, byte validation
+  and content metadata off the gateway event loop, using a single renderer
+  lane. The isolated background read transaction is released before rendering.
+  Migration `031_export_batches` gives each Run a reclaimable PostgreSQL batch
+  lease. The API and Documents page poll the same batch ID, keep older files
+  accessible and distinguish partial failures. Migration applied on isolated
+  PG16 and 7 export-service tests passed. DocumentsPage passed its existing
+  coverage and the new failed-batch regression. Ruff, Mypy and frontend tsc
+  passed. A connection-refused audit exited 1 with both red scenarios saved.
+- Real local HTTP at one pinned logical CPU completed both 27-document batches.
+  North Run `d2c6a44e-a258-4a5b-8e93-675251ac0851` had /health p95/max
+  0.094/0.188 s and list p95/max 0.344/0.516 s. East Run
+  `f23b9751-1a38-4f13-b361-04d3c21dcff9` had /health 0.094/0.187 s and list
+  0.297/2.828 s. Both returned 27/27 file-level passes with pinned veraPDF.
+  Four genuine reds remain, A2 and BOQ for each Run. Observed Windows
+  gateway peak working set was 477736960 bytes. The local gateway used
+  CPU affinity and had no Docker memory cap. Hosted 1 CPU / 1 GiB
+  verification remains open. The two-run gateway preceded the later
+  wall-head diagnostic, ceiling resolver and final auditor updates.
+- A2 now records exact covered and exposed footprint polygons, floor and wall
+  IDs and existing opening ownership in the New Run input. Immutable local
+  north/east snapshot controls verified three and two 50 mm contacts,
+  respectively. These are design inputs. The physical wall-head assembly
+  and its CAD/A2/A6 production geometry are still open. The existing
+  storey source-readiness check remained red.
+- The new BOQ-ARCH parameter register binds exact catalog choices and
+  reports unmatched wall types. The existing 150 mm brick catalog entry
+  is structural and was not assigned to the modeled non-structural walls.
+  Added two source-backed Knauf concealed ceiling references for dry/humid
+  interiors. The resolver accepts a declared datum, actual covering slab
+  and available geometry, preserves explicit room finishes and leaves
+  prices unfilled. Archived north/east controls each found one eligible
+  source-bound ceiling at the controlled declared datum. Three actual API
+  regressions verified explicit ceiling and grade-beam preservation.
+  No grade-beam design defaults, matching 150 mm non-structural wall
+  assembly or price-book prices were added. Row 10 remains open.
+- Live audit now saves raw outputs and scenario JSON/JUnit, requires actual
+  veraPDF evidence, checks responsive endpoints during generation, detects
+  missing priced source IDs and checks A6/E4/C3/SLD against their paired
+  artifacts and source. The four newly paired traces passed on both archived
+  Preview Run downloads. Hosted pipeline validates a cgroup peak and has a
+  capped optional evidence archive in the existing short-retention prefix.
+- Receipts in `scratch/acceptance-runs/phase28i-level2-repair-20261202/`.
+  No new Cloud Build, Actions run, push or deploy. Full Audit and production
+  release remain pending. No 22/22 closure.
+
+### 2026-12-02 Declared nonbearing wall-head source and BOQ readback
+
+- New Run now accepts explicit `architecture.wall_head_assemblies` for
+  eligible unresolved wall-to-slab contacts. The frozen versioned record
+  keeps the wall and opening IDs, upper floor and slab-profile hash,
+  covered footprint, elevations, movement limits and declared product,
+  movement and lateral-restraint references. Replay re-derives geometry
+  and rejects edited footprints or lost opening ownership. It records
+  preliminary status, review pending and no gravity-support designation.
+- BOQ-ARCH exports the nominal joint-envelope volume separately as unpriced,
+  with its wall and source references in workbook metadata. A declared
+  encoding control on an archived North generator input produced
+  0.0095625 m³ and preserved the 42,318.00 THB priced subtotal, item count
+  and price truth hash. These control dimensions prove transport and
+  guard behavior. They do not establish an engineered project assembly.
+  Workbook and SHA-256 receipt are under
+  `scratch/acceptance-runs/phase28i-level2-repair-20261202/`.
+- Local wall-datum, wall catalog and ceiling source regression selection
+  passed 72/72. Ruff and Mypy across 319 application source files passed.
+  Negative controls covered missing opening IDs, altered footprint,
+  incorrect slab hash, missing lateral basis and insufficient movement
+  allowance.
+- A2/A6/CAD drawing and independent readback of the assembly remain open.
+  The affected houses have no verified selected assemblies yet. Keep the
+  design source-readiness red, the original gate, and BOQ #10 open. No
+  Cloud Build, push or deployment was started.
+
+### 2026-12-02 Same-Run wall-head sections in CAD and A6
+
+- The export mapper now carries the replay-verified wall-head assembly with
+  its original wall ID. The canonical section emitter slices the actual
+  covered polygon on the finite cut and draws distinct editable joint
+  contours in A-ARCH. A6 plots those same contours with a nonbearing
+  preliminary legend. Existing wall solids, openings and hatches are
+  unchanged. The section CAD oracle independently reconstructs the
+  expected footprint from the wall and slab and validates its ownership,
+  vertical extent and cut ink.
+- A declared-assembly encoding control on the archived North Run produced
+  a real DXF ZIP and A6 PDF. The saved A-A cut has two joint segments on
+  either side of the uncovered span. B-B has one. The public CAD truth
+  audit passed. Independent registered PDF readback matched all three
+  outlines at 1:75. Pinned veraPDF confirmed PDF/A-2b. The section oracle
+  rejected a 15 mm shift and deletion of one editable joint contour.
+  Reopening the archived source also verified the production export mapper
+  supplies the same assembly as the saved drawing model.
+- 69 section and wall-source tests passed with isolated PostgreSQL after
+  correcting an initial missing-database setup. Ruff and Mypy passed.
+  The owned database was stopped. Artifacts, receipts and tests are in
+  `scratch/acceptance-runs/phase28i-level2-repair-20261202/`.
+- This control verifies section projection and readback. A2 elevation
+  implementation, selection of actual project assemblies, BOQ item 10,
+  hosted Full Audit and production 27/27 remain open. No Cloud Build,
+  push or deployment occurred in this checkpoint.
+
+### 2026-12-02 A2 wall-head projection and outstanding source gates
+
+- A2 and A-ARCH now project preliminary nonbearing head assemblies from
+  the replay-verified wall/slab contact. The projection preserves separated
+  contact spans and hides portions behind nearer exterior wall faces. A2
+  shows a separate movement-joint outline and legend. CAD readback rebuilds
+  the net slab/wall intersection, verifies the wall and opening owners and
+  measures visible editable head outlines. The PDF oracle also checks the
+  registered outline and legend from the saved A2. A missing declaration
+  still leaves the original junction warning open where the contact requires it.
+- Local regression selection passed 87/87 and the additional foreground
+  and disconnected-span control passed 1/1. Ruff, Mypy, PDF/A-2b validation
+  of the generated control and the diff check passed. The isolated
+  PostgreSQL instance was stopped.
+- The captured North generator input with three explicit software-control
+  assemblies produced a fresh CAD ZIP and A2 PDF. CAD truth and the full
+  A2-to-CAD oracle passed, including 11 visible contours over four facades.
+  Moving one outline by 15 mm, deleting it or changing the PDF joint ink
+  caused the corresponding readback failure. With one of three declarations
+  present the exported A2 still reports `STOREY_JUNCTION_UNRESOLVED:L1-L2`.
+  The JSON, actual files, PDF/A receipt and JUnit are in
+  `scratch/acceptance-runs/phase28i-level2-repair-20261202/` under
+  `wall-head-elevation-control.*` and `wall-head-a2-*.xml`.
+- Actual North/East snapshots still have no source-bound selected
+  50 mm assemblies for the three and two eligible contacts respectively.
+  The public Leviat Ancon IHR table lists tested 50 mm systems for internal
+  masonry and cavity-wall inner leaves. That table does not establish
+  suitability for the modeled exterior walls, concrete slab edge or
+  movement and lateral demands of these Runs.
+- BOQ item 10 remains open. The price seed parsed 4,462 unique rows with
+  nonblank Thai names and positive prices. Exact duplicate, replacement
+  character and mojibake checks passed. The masonry/block group still has
+  46 of 75 rows with unresolved raw units (`กอ้ น`, `ทอ่ น`, `100 กอ้ น/`),
+  which cannot be used as price matches without checking the source and
+  pack size. The 10 concrete material rows use m³. A material rate alone
+  cannot price the complete installed grade-beam assembly.
+- Read-only Cloud Build check confirms `28fba989` is still the latest Live
+  result and is `FAILURE`. Billing is enabled. Available free usage for the
+  exact remaining build and artifact work has not been verified. The Full
+  Audit trigger still defaults to `refs/heads/main`. No new build, push,
+  deploy or production acceptance occurred in this checkpoint.
+
+### 2026-12-02 Automatic Level 2 wall heads and BOQ benchmark sources
+
+- The latest owner scope authorizes draft wall heads and grade beams,
+  a 150 mm nonbearing clay-brick catalog type, and source-bound provisional
+  unit prices. Both house scenarios must close all three local gates before
+  commit, push and the 1 CPU / 1 GiB hosted verification.
+- New Run selects the exact unassigned nonbearing 150 mm brick type from
+  the catalog. The clay-unit source is TIS 77-2565. A source-specific Level 2
+  slip-joint concept projects eligible nominal 50 mm wall heads from the
+  covered slab contact, with 40–60 mm target envelope and assumed 5 mm
+  movement each way. The Run records those dimensions and review items for
+  slab motion, lateral restraint, anchors, top masonry course and finish.
+  Its design envelope is preliminary and engineer review remains pending.
+  Explicit wall and wall-head selections retain priority.
+- Unit tests passed 31/31. The first actual API test invocation exposed an
+  incorrect CatalogEntry import in the test setup. The test now imports
+  the production model. Archived evidence for that invocation is
+  `autojoint-live-api.xml` in the existing repair receipt directory.
+- Four public direct-cost benchmarks were seeded and read back from the
+  isolated baseline Price Book. Full-width clay masonry is 848.00 THB/m2
+  (653 material + 195 labor, Revenue Department Pr.4 section 2.2).
+  The standard and moisture-resistant 9 mm concealed ceilings use 341.11
+  and 365.04 THB/m2 (Department of Lands Pr.4 section 2.2, rows ฝ1/ฝ2).
+  Grade 240 ksc cylinder concrete and placement is 3,029.00 THB/m3
+  (2,507 material + 522 labor, Department of Lands Pr.4 structure).
+  Reinforcement and formwork are separate from that concrete rate.
+  The rows retain source location, date, unit, scope and PROVISIONAL status.
+  A repeat seed inserted zero duplicates. The actual readback is
+  `preliminary-boq-price-book-readback.json`. Applying these rates to New Run
+  quantity rows, the automatic grade beams, and a price for the head detail
+  are still open.
+- The Ministry price parser now takes Thai name and unit text from the matching
+  raw block for the 85 concrete and masonry rows. Exact source code and price
+  agreement is required. The regenerated seed retains every one of the 4,462
+  material codes and rates. One truncated package unit remains unresolved at
+  `0205010101300000`. Re-import preserves existing metadata and updates the
+  source text provenance. Receipts are `boq-price-material-text.json` and
+  `boq-v2-import-readback.json` in the same repair directory.
+- The first paired actual API round found a real West elevation visibility
+  bug in the East house. Its two new assemblies were frozen correctly, but
+  one foreground joint and a background wall slice projected to the same
+  5,000 × 50 mm outline. That made the unambiguous PDF registration fail.
+  CAD/PDF projection now subtracts the foreground joint region from
+  background faces. The independent CAD ray readback also resolves walls and
+  heads in one depth sweep. Archived red bytes are under `autojoint-real-docs/`.
+- The corrected local Brief → New Run → export proof is 2/2. North Run
+  `d4d96267-0df1-4b2b-adc0-edf842aec35e` selected three assemblies. East Run
+  `67560b6f-5d4f-4a28-b5cd-757db42e708d` selected two. Both same-Run CAD/A2
+  comparisons passed all facades and both actual A2 files passed PDF/A-2b.
+  The targeted regression selection passed 58/58. Ruff, Mypy and diff
+  checks passed. Evidence is under `autojoint-occlusion-docs/` with its JUnit
+  and the `autojoint-final-a2-*-verapdf.xml` receipts. The owned PostgreSQL
+  was stopped. RED #2 is locally verified for both house briefs. The full
+  27-file local three-gate proof, commit, push and hosted tests are pending.
+
+### 2026-12-02 Source-bound wall and ceiling BOQ prices
+
+- New Run now measures masonry from the net union of the frozen 150 mm wall
+  solids after openings, then divides by nominal thickness to match the m2
+  rate. Ceilings use the same ordered room boundary and voids as the drawings.
+  The quantity manifest recomputes the lines to three decimal places and
+  binds actual wall or finish IDs. Room allocations remain separate from
+  physical component IDs. The selected Price Book entry, unit, rate, source,
+  review status and amount basis are frozen with the Run. An incompatible
+  source unit leaves that optional priced line out and shows its quantity as
+  UNPRICED. Legacy mandatory price validation still applies.
+- Both unamended house briefs select 11 ceiling finishes automatically.
+  The Level 2 datum is 2.60 m, with 100 mm preliminary service space and
+  source-bound slab/roof overhead. At the two open stair portals per house
+  the planner checks the real landing and tread surfaces. A control overlap
+  with a high tread was rejected. The exterior parking finish uses 4 mm
+  ventilated fiber cement at 344 THB/m2 (267 material + 77 labor), sourced
+  from Sub Perb Pr.4 dated 2026-02-17. Suspension and services remain for
+  engineer coordination. The explicit finish and its recorded level retain
+  precedence.
+- Actual local Brief → New Run → BOQ-ARCH downloads verified 44 wall IDs
+  and 11 ceiling IDs on each house across 13 priced lines per workbook.
+  North Run `5e591343-77b3-49c2-8e1c-d7a8ce89f05b`; East Run
+  `97ed020b-6c8e-4dd9-9a2f-cfec4b748402`. The reader checked frozen IDs,
+  units, rates and independently calculated visible amounts. It rejected
+  unit, rate, ID, quantity and cached workbook amount mutations. Masonry
+  lines cannot satisfy the separate wall-head price check. The actual price
+  override test preserved the frozen export rate after a database rate edit.
+- Proof in the existing repair evidence directory includes
+  `boq-final-file-audit.json`, `boq-ceiling-final-api/`, the 5/5 API JUnit,
+  1/1 third-decimal control and 60/60 previous quantity/BOQ regressions.
+  Ruff, Mypy and diff checks passed. The first regression invocation found
+  a cold-import cycle among the quantity module and drawing registry; the
+  ceiling reader is now loaded at the measurement callsite.
+- BOQ #10 remains open for the automatic supported grade beams, net
+  foundation quantities and full prices for those assemblies and wall-head
+  joints. Fresh full 27-file local, hosted and production verification is
+  still pending. The existing 1 CPU responsive local runs and A2 proofs
+  remain scoped to the revisions and files recorded in their receipts.
+
+### 2026-12-02 Preliminary grade beams and concrete price readback
+
+- New Run now drafts grade beams only when the Level 2 catalog is active
+  and the Brief or imported source has no grade beams. The design connects
+  the real first-floor RC columns and isolated footings. It uses actual
+  column faces, first-floor masonry solids with shared geometry counted
+  once, and the frozen C240/SD40 calculation profile. The Run records the
+  section and its preliminary gravity, immediate deflection and bearing
+  screens. Existing explicit grade beams retain their source geometry.
+- Both unamended house briefs generated four grade beams in a clean local
+  PostgreSQL database. North Run `0ddb8cc3-7d2c-4627-aadb-52844205c387`
+  has clear lengths 5.600 m and 14.300 m, two beams of each length. East Run
+  `bb7f77c6-72e0-4c6d-a832-1efe2c2ea590` has clear lengths 7.500 m and
+  14.300 m, two each. C4 vector measurements recover both faces at 0.200 m
+  separation. The BOQ-CONC reader reconciles beam IDs, clear concrete
+  volumes, and decimal-half-up amounts. The priced scope is concrete and
+  placement at 3,029 THB/m3 from Department of Lands Form Pr.4, before
+  Factor F. Draft grade beam subtotals are 20,039.86 THB north and
+  22,323.74 THB east. Rebar, formwork and connection works are outside
+  these amounts.
+- STR-CALC and the frozen register report a separate concentric service
+  bearing screen using equal-share building gravity, beam end reactions
+  and pad self-weight. Against the assumed 80 kPa, all four existing pads
+  in each brief are above the assumption. North is 86.711–105.830 kPa and
+  east is 84.516–98.551 kPa. Check the actual distribution, eccentricity,
+  soil, settlement, depth and pad strength before relying on this design.
+  Footing geometry stays at its previously aligned source dimensions. The
+  preliminary geometry and documents can still be produced with review
+  pending. This finding does not establish a construction-ready foundation.
+- Evidence in `scratch/acceptance-runs/phase28i-level2-repair-20261202/`:
+  `grade-beam-current-api.xml` (4/4, including two explicit-source replays),
+  exact downloaded files and Run proof JSON in `grade-beam-current-api/`,
+  `grade-beam-current-verapdf.xml` (4/4 C4 and STR-CALC at PDF/A-2b),
+  `grade-beam-wall-quantity-current.xml` (39/39) and
+  `grade-beam-foundation-regression.xml` (39/39). Scoped Ruff and mypy pass.
+  The retained first receipt `grade-beam-local-api.xml` shows the original
+  half-satang test comparison error. It is replaced by an exact money
+  comparison using the BOQ rounding rule.
+- BOQ #10 stays RED. Required evidence still includes net priced footing and
+  column concrete, a sourced grade-beam reinforcement/formwork takeoff,
+  and a dimensioned, priced wall-head system. The ACS adjustable-head
+  concept admits a 75 mm joint under its direct-fixing conditions, while
+  the cataloged offset Soffit Restraint stops at 50 mm. Some modeled
+  contacts are only 75 mm wide. Neither a generic 50 mm restraint nor a
+  price for the filler alone establishes the full 50 ± 5 mm joint and its
+  installation. No current-sha full live 27/27 has closed all 3 REDs.
+  Commit, push and Cloud Build remain pending under the owner sequence.
+
+### 2026-12-02 BOQ form-facing benchmark and regression diagnosis
+
+- The retained broader local suite `grade-beam-final-api.xml` recorded
+  51/53. The two affected acceptance fixtures assumed empty ceiling
+  assignments and unpriced masonry. The downloaded snapshot contains 11
+  automatic ceilings and the workbook discloses the wall volumes in m3
+  separately from its priced masonry lines in m2. The updated assertions
+  verify finish and wall ID coverage, quantities, units, and the frozen
+  provisional rates. The existing electrical, roof and geometry assertions
+  remain in those cases. Both passed on rerun in
+  `automatic-default-contract-api.xml`.
+- BOQ-CONC now measures two exposed sides and the soffit between each
+  pair of column faces. It has independent entries for the concrete and
+  for form facing plus labor. Price Book code
+  `CIV-GRADE-BEAM-FORM-FACE-AND-LABOR` carries a 385 THB/m2 material rate
+  and a 144 THB/m2 labor rate from [Department of Lands Pr.4, sheet 2/69](https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=4).
+  The estimate assumes new facing over the measured contact area and zero
+  reuse credit. Framing, fasteners, bracing, shoring and reinforcement
+  remain outside that rate. The Run carries the versioned area method and
+  source in its frozen evidence. A missing or incompatible rate keeps a
+  visible UNPRICED quantity outside the subtotal.
+- Exact local workbook readback proves 4 grade-beam formwork rows per
+  house. North Run `91d1713c-2af3-44e5-a88f-0d72e8dc6854` measured
+  74.120 m2 and 39,209.48 THB. East Run
+  `372c711b-5fb1-41ca-a0cc-651ea54b83f6` measured 82.420 m2 and
+  43,600.18 THB. The live oracle now requires independent concrete and
+  formwork price coverage from the native workbook and the frozen register.
+  The negative control removes one formwork record with both the priced
+  concrete and printed line still present, then identifies the missing
+  beam ID. Receipts and downloads are under `grade-beam-formwork-oracle/`
+  in the same evidence directory. The exact-scope rerun passed 4/4 in
+  `grade-beam-formwork-oracle.xml`. The wider grade-beam, slab and quantity
+  selection passed 14/14 in `grade-beam-formwork-api.xml`. Quantity and
+  reporter regressions were 16/16 in `boq-and-cloud-reporter-regression.xml`.
+  Scoped Ruff, mypy and diff checks passed.
+- Supplier scope correction for the earlier head note. The linked [ACS
+  AHR technical sheet](https://acsstainless.co.uk/wp-content/uploads/2018/10/ACS_Data_Sheet_AHR_V1-1-1.pdf#page=2)
+  states 25 mm maximum for the standard 215 mm block detail. The overview
+  advertises a 75 mm offset without matching project detail or resistance.
+  The [offset soffit product sheet](https://acsstainless.co.uk/wp-content/uploads/2018/10/ACS_Data_Sheet_Soffit_Restraint_V1-0.pdf#page=2)
+  limits gaps to 50 mm on its listed unit sizes. Neither sheet proves
+  the 45–55 mm service envelope and local anchorage of the modeled clay
+  infill. The preliminary CAD envelope and the price of the installed
+  joint remain distinct checks.
+- BOQ #10 remains RED for the full wall-head assembly, rebar and other
+  formwork components, and priced net footing and column concrete. The
+  existing assumed bearing findings remain open. No commit, push, Cloud
+  Build submission, or production traffic change was made.
+
+### 2026-12-03 Active Goal revision for Phase 28I final closure
+
+The owner approved both 2026-12-03 attachments, **Codex Master Handoff —
+Phase 28I Final Closure** and **Finalized Plan**. They extend the existing
+three-RED closure. The owner reactivated the original Goal. The app keeps
+its original objective text while this entry records the approved
+expanded scope in the worktree.
+
+1. Price the modeled 50 mm wall-head joint by verified covered length.
+   Use actual traceable rates for a provisional filler and two-face
+   sealing allowance and record material and labor separately. Keep
+   lateral restraint design and price explicitly outside this allowance,
+   pending the engineer's selection, as specified in the handoff.
+2. Deliver `แบบ ปร.4` (default active) and `แบบ ปร.5` within all five
+   existing BOQ workbooks. Add `ปร.5 รวมทั้งบ้าน` to BOQ-ARCH. Use
+   Thai generic catalog-backed names with room/drawing references,
+   source notes, editable measured rows awaiting rates, and live formulas
+   with checked cached values. Reconcile direct costs to the satang.
+   Factor F and the separate VAT input must permit avoiding double tax.
+3. Coordinate only mutable preliminary foundation pads in New Run using
+   building service gravity, grade-beam end reactions and pad self-weight.
+   Check all four pads per house against the assumed 80 kPa and keep
+   the soil investigation and engineering review disclosures.
+4. Correct visible IDs, labels and formula totals in A3, A4,
+   FIXTURE-SCHEDULE, REBAR-SCHEDULE, STR-CALC, OWNER-SUMMARY, PUMP-CALC
+   and X2 as specified. Preserve the 27-code inventory and validate the
+   existing CAD/PDF and building systems checks.
+5. Implement before extending tests. Verify both original houses in
+   the full local 27-document workflow with no RED before commit and
+   push. Verify that same SHA in the 1 CPU / 1 GiB Cloud Build pipeline
+   and GitHub Checks within the owner's free-quota constraint. Deploy
+   the verified gateway and web revisions after hosted verification,
+   then verify Production and clean up owned test data. Keep gateway
+   minScale=0 and the existing Redis configuration.
+
+### 2026-12-03 Market BOQ and coordinated preliminary foundations
+
+- New Run binds the wall-head joint to its actual covered length and
+  freezes the catalog provenance in the quantity manifest and estimate
+  register. The draft two-face allowance is 596.80 THB/m, split into
+  486.80 material and 110.00 labor from [DEDE Pr.4 rows 3.3–3.4](https://www.dede.go.th/uploads/img014_d31ae7a9ca.pdf#page=2).
+  It applies two comparable sealant and backing-rod rates and two labor
+  rates. The source is exterior resealing and supplies no verified
+  50 mm system detail. The allowance excludes structural restraints,
+  anchor fixings and any fire rating.
+- Local API and downloaded BOQ-CONC readback after the pad sizing change
+  are in `market-boq-forms/` and `market-boq-forms.xml` (6/6).
+  North Run `4fbe524d-ca4b-4926-8c8b-b5364550409a` ranges from
+  77.377 to 78.460 kPa. East Run `eee2b49d-45ae-4d0e-9934-5f112167fc4a`
+  ranges from 77.111 to 79.594 kPa. Four pads per house are within the
+  assumed 80 kPa on the draft concentric bearing model. Reactions use the
+  frozen clear beam spans and the exact values before display rounding.
+  A later clearance guard records overlaps or nonpositive net allowable
+  pressure for review. The screen requires soil investigation and
+  engineer review for actual load distribution, strength and settlement.
+- The five BOQ exports now open on editable ปร.4 with ปร.5 tabs and a
+  whole-house summary in BOQ-ARCH. The hidden ledger retains the same
+  worksheet part and readback columns. The existing price book may
+  quote combined rates without a labor split. The forms disclose that
+  basis and show any satang differences from component rounding as an
+  explicit adjustment. Split rates come from the frozen source. VAT
+  defaults to 7% as a separate editable input and can be set to zero
+  when the selected Factor F already includes VAT. Roof covering rows
+  distinguish disjoint frozen surfaces from areas requiring overlap deductions.
+- A3 and A4 carry their internal IDs on the hidden sheet. The fixture
+  schedule uses the sanitary drawing tags. The fixture and rebar
+  schedules count data rows and cache displayed sums. STR-CALC uses the
+  drawing's footing and column labels. OWNER-SUMMARY and PUMP-CALC render
+  readable type/status labels. The web preview opens ปร.4 when available.
+- Local receipts are under
+  `scratch/acceptance-runs/phase28i-level2-repair-20261202/`.
+  `market-boq-foundation.xml` records 4/4 on the earlier A2 and pad
+  candidate. The first cross-artifact regression run found two reader
+  failures after the active-sheet change. The consumer now targets the
+  named ledger. `market-boq-regression.xml` passed 68/68.
+  DocumentsPage passed 61/61 and frontend build passed. The same web
+  spreadsheet reader opened the Thai estimate from a downloaded file
+  and read its cached values.
+- The first full local HTTP check, `market-live-27/live_27_audit.xml`,
+  closed at 16/80 with 64 RED. North's batch reported failed code E3
+  because full ceiling material references crowded the lighting tags.
+  East's first batch did not publish before the deadline. Peak observed
+  gateway working set was 512,090,112 bytes with pinned CPU affinity.
+  List p95/max remained 0.531/0.890 s north and 0.625/1.234 s east.
+- E3 now maps compact CF tags to the full material codes in the same
+  PDF. Actual Brief-to-export checks for both houses passed 2/2 in
+  `market-rcp-recheck.xml`. The associated PDFs and BOQ downloads are
+  in `market-rcp-recheck/`. STR-CALC, PUMP-CALC and X2 keep the Run ID
+  in the PDF subject. The combined HTTP run `market-live-combined/`
+  closed at 16/80 with 64 RED. Both batch lists missed the 360 s deadline.
+  North list p95/max was 0.62/1.08 s. The next round separates generation
+  timing from API responsiveness and allows two minutes of additional
+  evidence collection while retaining the 360 s acceptance threshold.
+- The original frontend full run hit nine preview timeouts while backend
+  checks were running. The full suite passed 176/176 with a single test
+  worker and the same assertions and timeouts, recorded in
+  `market-frontend-serial.log`. The combined RCP/ledger suite had 81
+  passing tests and one producer-stamp failure while source files were
+  being edited. The affected absent-finish source test passed on the
+  unchanged tree in `market-rcp-cold-replay.xml`. Coordinated pads,
+  drawing tags and BOQ readback passed 2/2 on the updated report code
+  in `market-final-footings.xml`. Scoped mypy and Ruff passed.
+- Profile samples located repeated version metadata reads during CAD
+  font validation. The run still checks the font bytes, license, glyphs
+  and render binding. The controlled 150-measurement comparison preserved
+  its result hash and took 0.499 s with metadata reuse versus 1.993 s
+  before. The font/RCP receipt passed 45/45. Actual 1P/3P schedule and CAD
+  downloads passed 2/2 after filtering zero-area slab intersections out
+  of wall-head contact. Wall contact regressions passed 31/31.
+- The next full HTTP round, `market-live-timed/`, published 27/27 files
+  for North Run `2ae82db9-f22d-490e-9caa-c0f0c2456478`. Its CAD ZIP
+  render took 281.422 s on one logical CPU. North passed all 40 checks,
+  including publication in 303.51 s, all 27 file opens, PDF/A-2b, A2/CAD,
+  BOQ #10 and workbook totals. Listing p95/max stayed at 0.86/1.12 s.
+  East published all 27 files, but the CAD ZIP took 422.015 s. Its
+  file-open, CAD and BOQ readbacks passed, with only publication timing
+  RED. Full result 79/80 with one RED. East listing p95/max stayed at
+  0.922/1.797 s and health p95/max at 0.157/0.453 s. The profile also
+  located repeated modelspace scans
+  during native DXF projection. The next candidate verifies the one
+  appended entity directly, including its liveness. Two real CAD
+  projection regressions passed. A controlled comparison of 3,600
+  entities from separate source DXFs, with a destroyed slot in the
+  destination, preserved the exact handle, XDATA, layer and geometry
+  digest. The measured time was 9.026 s before and 0.920 s after.
+- The locally executed Cloud Build fast test selection passed 258/258
+  in `market-cloud-live-fast.xml`. Frontend lint and formatting passed.
+  Backend mypy passed on 323 source files. Scoped Ruff passed for the
+  changed seeds, migration and audit scripts.
+  The North X2 file shows PASS 11, FAIL 0, WARNING 0. Its BOQ-ARCH opens
+  on ปร.4 and contains both ปร.5 tabs with cached calculations.
+- The live pipeline can retain its exact validated gateway and web
+  images only after the master gate completes. Registry publication is
+  disabled by default and requires the real gateway URL when enabled.
+  Evidence upload is independently opt-in and regional cache fetch can
+  be disabled. The Cloud Build YAML and bash stages parsed locally.
+  Registry storage already reports 3,363 MB versus the billing
+  account's 0.5 GiB-month free tier. The job will not publish images or
+  deploy until the owner's cost limit and hosted gates are satisfied.
+- The release-candidate round at `market-live-release-candidate/` uses
+  the updated projection and parses each sanitary schedule entity's XDATA
+  once per verification. Export list and batch-status lookups load the
+  run and project identities without loading the calculation snapshot.
+  They continue through the existing project/role checks. The gateway and
+  the hosted live job use the production SQL logging setting `DEBUG=false`.
+  The local gateway is pinned to one logical CPU, with no local memory
+  cgroup. The 360 s publication rule and CAD checks are unchanged.
+  Source hashes and per-house receipts are kept together in that folder.
+- Release-candidate North CAD rendered in 245.531 s. The same batch
+  exposed an E3 room/switch label-capacity regression on fresh Run
+  `292b470f-88fd-42c7-98f6-7b0e5040e21b` and published 26/27. North
+  gathered 38/40 checks, with the precise two REDs at E3 and inventory.
+  E3 now places room text before device leaders and orders rooms and
+  devices by measured geometry and printed labels. The drawing keeps
+  repeatable priority when internal IDs change. Replaying the saved
+  failed North Run, the preceding North Run and the late East Run
+  passed 3/3 with two A1 plan pages and a separate material register
+  each. The PDFs and render inspection are in `market-rcp-stable-replay/`.
+- The new export access and batch-state regressions passed 12/12 after
+  applying migrations to a dedicated test database. The first fixture
+  startup was RED on missing schema, before the export checks ran.
+  The final receipt is `market-export-security-migrated.xml`.
+- The pre-E3-order candidate closed 46/80. East ran past the 480 s
+  observation window before publishing 27/27, with its CAD ZIP taking
+  505.890 s. It gathered no files in that receipt. The current
+  `market-live-stable-rcp/` run uses the new E3 ordering and a separately
+  pinned logical CPU. North passed 40/40, publishing in 270.28 s.
+  Health p95/max was 0.062/0.329 s and export listing 0.266/0.515 s.
+  Its batch included all 27 files and same-Run checks. East is running.
+  The RCP checks recorded 68 passes and eight database setup errors.
+  The affected eight then passed with a migrated isolated database.
+  A separate test changed device UUID ordering and kept the same
+  plotted text positions and vectors. All current source hashes match
+  the recorded candidate. The terminal result follows below.
+
+### 2026-12-03 Local two-house acceptance complete
+
+- `market-live-stable-rcp/live_27_audit.xml` records **80/80 PASS,
+  0 RED and 0 skipped** with the same candidate for both houses. The
+  actual Brief → New Run → Generate All → Download flow produced 27/27
+  files per house. This covers 15 PDF/A-2b reports, ten XLSX workbooks,
+  native DXF ZIP truth, AutoLISP, A2/CAD, paired document readback, BOQ #10,
+  preliminary footing bearing, and owned-project cleanup (204/404).
+- North `cd5347af-588b-493d-8ef0-bbdd5efdc3be` published in 270.28 s.
+  East `5fae2d56-bb91-41d2-925b-9fd955f4feaf` published in 310.30 s.
+  Export listing p95 was 0.266 s for each. Max listing was 0.515 s north
+  and 0.875 s east. Health max was 0.329 s north and 0.735 s east.
+  Peak gateway working set was 506,564,608 bytes. Windows used one
+  logical CPU per gateway and has no Linux 1 GiB cgroup proof.
+- The five BOQ workbooks, whole-house ปร.5 and Owner Summary reconcile
+  to direct costs of 635,997.27 THB north and 718,236.01 THB east.
+  X2 prints 11 PASS, 0 FAIL and 0 WARNING for both. Each house has four
+  pads within the assumed 80 kPa. The price and bearing bases retain
+  the recorded preliminary and engineer-review status.
+- Actual artifacts, JUnit, veraPDF receipts, 49 source file hashes and
+  serialized readbacks are under `market-live-stable-rcp/`. Source
+  hashes were verified after the live run. The two-house release gate
+  is locally green. The earlier 360 s failures remain in their own
+  receipts. The prototype CAD truth indexing was measured separately
+  on retained bytes and was excluded from this candidate.
+  The owned gateway and isolated PostgreSQL listener were stopped.
+- Hosted Cloud Build and its GitHub Check still need exact-commit proof.
+  The visible Singapore/global build history cannot establish remaining
+  billing-account free minutes. The existing regional Artifact Registry
+  reports 3,363 MB against a 0.5 GiB-month free tier. A push can trigger
+  a metered Cloud Build and a release image push adds registry usage.
+  No push, hosted build, image publication or production deployment
+  was started for this candidate under the owner's no-charge limit.
+- Read-only cloud checks confirm the live trigger uses the worktree's
+  branch for its source and configuration. The full audit trigger
+  still points at main. The existing SHA `53ccec9` has a failed live
+  check and a successful Fast Gate from Google Cloud Build in GitHub
+  Checks. These are historical results. Production still serves
+  `scaffold-gateway-00263-sw2` at 512 MiB.
+- The combined North run reached the 360-second batch deadline before
+  publication, with list p95/max 0.62/1.08 s and no E3 renderer error.
+  Independent stack capture showed the CAD worker active while the API
+  loop was idle. The East sampling receipt is `market-gateway-samples.txt`.
+  It found repeated package version discovery while measuring the same
+  panel font. The measurement dependency versions are now resolved once
+  per process and the verified font is reused within one panel row.
+  Actual font and license bytes, glyphs, and renderer binding still
+  pass the same checks. A 150-width sample went from 1.993 to 0.499 s
+  with the exact same output hash
+  `fde679b48720cc10261e2899e71da2df2f53e87734f9d33447a72c455551e995`.
+  The auditor now retains issued files for late and failed batches.
+  Publication beyond 360 seconds remains a failed gate.
+
+### 2026-12-02 Net footing and column concrete in BOQ-CONC
+
+- The new-run RC takeoff uses the existing section datums. It allocates
+  overlapping modeled volume to slabs, clear grade beams, footings and
+  columns in that order. It uses the net slab profiles including voids
+  and the union of intersecting footprints over each elevation interval.
+  Each row records the element ID, gross volume, deductions, elevations
+  and net volume. The frozen evidence version replays that calculation.
+  The price book supplies C240 concrete and placement at 3,029 THB/m3
+  under the previously recorded provisional source.
+- Local Brief → New Run → BOQ-CONC readback verified four pads and four
+  columns per house. North Run `2799954b-b103-464f-bdea-01ba7307af64`
+  prices 3.484 m3 of net footing concrete at 10,553.03 THB. East Run
+  `dd3c8a59-aebc-42b4-a3ec-fd01a2508860` prices 4.734 m3 at 14,339.28 THB.
+  Each house prices 0.448 m3 of column concrete at 1,357.00 THB. The live
+  auditor requires source coverage for each concrete type and reconciles
+  the visible workbook to the Run register. The controls reject a moved
+  pad in the frozen geometry and a changed gross volume in the workbook.
+- Retained local evidence is in
+  `scratch/acceptance-runs/phase28i-level2-repair-20261202/`.
+  `net-support-api.xml` records 5/5, `net-support-workbook.xml` 4/4,
+  and `net-support-regression.xml` 55/55. The final auditor and workbook
+  tamper control passed 2/2 in `net-support-final.xml`; both workbooks
+  and Run-specific readbacks are in `net-support-final/`. Scoped
+  Ruff, mypy and diff checks passed.
+- BOQ #10 stays RED for full wall-head assemblies, reinforcement and
+  unpriced formwork components. The footing bearing screen findings
+  remain active. Full two-house acceptance, commit, push and Cloud
+  Build are pending.
+
 ## ACTIVE CODEX HANDOFF - Phase 28I / Original Batch B closure (2026-11-27)
 
 **Release 1 OPEN. Task is NOT complete.** This handoff supersedes older

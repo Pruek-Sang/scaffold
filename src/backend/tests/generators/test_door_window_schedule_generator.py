@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+import json
 import uuid
 
 import openpyxl
@@ -117,7 +118,11 @@ async def test_schedule_uses_only_matching_opening_geometry(
     worksheet = workbook[sheet_name]
     assert worksheet.cell(row=6, column=1).value == expected_tag
     assert worksheet.cell(row=6, column=6).value == expected_width
-    assert worksheet.cell(row=6, column=12).value == ids[expected_id]
+    assert worksheet.cell(row=6, column=12).value is None
+    metadata = dict(workbook["metadata"].values)
+    assert workbook["metadata"].sheet_state == "hidden"
+    assert json.loads(metadata["opening_ids"]) == [ids[expected_id]]
+    assert openpyxl.load_workbook(BytesIO(result.content), data_only=True)[sheet_name]["F7"].value == 1
     assert worksheet.cell(row=7, column=1).value == "TOTAL OPENINGS"
     assert result.metadata["opening_ids"] == [ids[expected_id]]
     assert result.metadata["source_model"] == "dxf_composition.openings"

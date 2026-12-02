@@ -290,7 +290,8 @@ class TestXLSXCellTypeIntegrity:
             headers=auth_headers,
         )
         wb = _load_xlsx(content)
-        ws = wb.active
+        ws = wb["BOQ-ARCH"]
+        assert wb.active.title == "แบบ ปร.4"
 
         # Find the header row to locate numeric columns
         header_row_idx = None

@@ -6,6 +6,123 @@
     "seed_date": "2026-05-23",
     "notes": "New 'kind' values for geometry runtime type references. These extend the existing catalog_entries table. All entries are global reference data (no project_id)."
   },
+  "ceiling_types": [
+    {
+      "kind": "ceiling_finish",
+      "code": "CLG-KNAUF-CONCEALED-STD-9",
+      "name": "ฝ้ายิปซัมฉาบเรียบ Knauf Standard Concealed Ceiling",
+      "unit": "m2",
+      "discipline": "architectural",
+      "manufacturer": "Knauf",
+      "data": {
+        "board": "StandardShield",
+        "board_thickness_mm": 9,
+        "profiles": ["KC40", "KC50"],
+        "environment": "interior_dry",
+        "source_url": "https://knauf.com/en-TH/systems/system-detail",
+        "source_section": "Concealed Ceiling System / Product Variants",
+        "source_status": "PROVISIONAL"
+      },
+      "preliminary_rate": {
+        "material_thb": 264.11,
+        "labor_thb": 77.00,
+        "unit": "m2",
+        "supplier": "Department of Lands public construction estimate",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=124",
+        "source_row": "Form Pr.4, section 2.2, ฝ1, 9 mm flush gypsum on galvanized metal framing",
+        "captured_date": "2025-12-02",
+        "region": "TH-BANGKOK",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
+      }
+    },
+    {
+      "kind": "ceiling_finish",
+      "code": "CLG-FIBRECEMENT-VENTED-4",
+      "name": "ฝ้าโรงรถไฟเบอร์ซีเมนต์ระบายอากาศ 4 มม.",
+      "unit": "m2",
+      "discipline": "architectural",
+      "data": {
+        "board": "Exterior ventilated fiber cement",
+        "board_thickness_mm": 4,
+        "profiles": ["galvanized metal framework"],
+        "environment": "exterior_sheltered",
+        "source_url": "https://www.scghome.com/products/8852404053364",
+        "source_section": "Ventilated 4 mm SCG Smartboard exterior soffit system",
+        "source_status": "PROVISIONAL"
+      },
+      "preliminary_rate": {
+        "material_thb": 267.00,
+        "labor_thb": 77.00,
+        "unit": "m2",
+        "supplier": "Sub Perb Subdistrict public construction estimate",
+        "source_url": "https://www.subperb.go.th/contents/post/000001055-da844dbcb178073f0f392b33027a4e72.pdf#page=7",
+        "source_row": "Form Pr.4 architectural page 3, 4 mm ventilated fiber cement with galvanized framing",
+        "captured_date": "2026-02-17",
+        "region": "TH-PHETCHABUN",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
+      }
+    },
+    {
+      "kind": "ceiling_finish",
+      "code": "CLG-KNAUF-CONCEALED-MOIST-9",
+      "name": "ฝ้ายิปซัมฉาบเรียบทนชื้น Knauf Moisture Resistant Concealed Ceiling",
+      "unit": "m2",
+      "discipline": "architectural",
+      "manufacturer": "Knauf",
+      "data": {
+        "board": "MoistShield",
+        "board_thickness_mm": 9,
+        "profiles": ["KC40", "KC50"],
+        "environment": "interior_humid",
+        "source_url": "https://knauf.com/en-TH/systems/system-detail",
+        "source_section": "Concealed Ceiling System / Product Variants",
+        "source_status": "PROVISIONAL"
+      },
+      "preliminary_rate": {
+        "material_thb": 288.04,
+        "labor_thb": 77.00,
+        "unit": "m2",
+        "supplier": "Department of Lands public construction estimate",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=124",
+        "source_row": "Form Pr.4, section 2.2, ฝ2, 9 mm moisture-resistant flush gypsum on galvanized metal framing",
+        "captured_date": "2025-12-02",
+        "region": "TH-BANGKOK",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
+      }
+    }
+  ],
+  "wall_head_joints": [
+    {
+      "kind": "wall_head_joint",
+      "code": "ARCH-WALL-HEAD-SLIP-JOINT-50MM",
+      "name": "ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน",
+      "unit": "m",
+      "discipline": "architectural",
+      "data": {
+        "nominal_gap_mm": 50,
+        "faces": 2,
+        "scope_th": "ประมาณราคาสำหรับวัสดุอุดและยาแนวสองด้าน อ้างอิงงานเทียบเคียง ขนาดยาแนว วัสดุ และเหล็กยึดด้านข้างให้วิศวกรกำหนด"
+      },
+      "preliminary_rate": {
+        "material_thb": 486.80,
+        "labor_thb": 110.00,
+        "unit": "m",
+        "supplier": "Department of Alternative Energy Development and Efficiency public construction estimate",
+        "source_name_th": "ปร.4 กรมพัฒนาพลังงานทดแทนและอนุรักษ์พลังงาน ข้อ 3.3–3.4",
+        "source_url": "https://www.dede.go.th/uploads/img014_d31ae7a9ca.pdf#page=2",
+        "source_row": "Form Pr.4 page 2, rows 3.3–3.4, exterior glazing and cladding resealing, neutral silicone and backing rod at least 20 mm",
+        "captured_date": "2024-09-19",
+        "region": "TH-PATHUM-THANI",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "rate_components": {"faces": 2, "sealant_per_face_thb_m": 233.37, "backing_per_face_thb_m": 10.03, "labor_per_face_thb_m": 55.00},
+        "scope": "Two-face budgeting allowance using comparable sealant and backing rates. Source joint width is not specified. No lateral restraint, anchor, fire rating or 50 mm product selection included.",
+        "status": "PROVISIONAL"
+      }
+    }
+  ],
   "wall_types": [
     {
       "kind": "wall_type",
@@ -45,6 +162,37 @@
         "u_value_w_per_sqm_k": 2.5,
         "finish_default": "plaster_paint",
         "standard_ref": "มยผ. 1301-54"
+      }
+    },
+    {
+      "kind": "wall_type",
+      "code": "wall_brick_150_nonbearing",
+      "name": "ผนังก่ออิฐมอญเต็มแผ่น 150 มม. แบบไม่รับน้ำหนัก",
+      "description": "Preliminary nominal clay masonry infill between concrete frame members",
+      "unit": "m2",
+      "discipline": "architectural",
+      "data": {
+        "thickness_mm": 150,
+        "material": "brick",
+        "structural": false,
+        "finish_default": "plaster_paint",
+        "standard_ref": "มอก. 77-2565 (clay masonry units)",
+        "source_url": "https://a.tisi.go.th/t/?n=6870",
+        "source_scope": "Clay unit standard only; nominal wall thickness from the model and nonbearing use from the design brief",
+        "source_status": "PROVISIONAL",
+        "review_status": "ENGINEER REVIEW REQUIRED"
+      },
+      "preliminary_rate": {
+        "material_thb": 653.00,
+        "labor_thb": 195.00,
+        "unit": "m2",
+        "supplier": "Revenue Department public residential construction estimate",
+        "source_url": "https://www.rd.go.th/region/06/fileadmin/067/004_pdf/pdf_2569/priceHome.pdf#page=7",
+        "source_row": "Form Pr.4, section 2.2, full-width clay-brick masonry; plaster priced separately",
+        "captured_date": "2026-03-23",
+        "region": "TH-CENTRAL",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
       }
     },
     {
@@ -601,6 +749,59 @@
         "default_overhang_m": 0.80,
         "insulation": "foil_bubble",
         "gutter_type": "pvc_half_round"
+      }
+    }
+  ],
+  "concrete_types": [
+    {
+      "kind": "concrete",
+      "code": "CIV-STRUCTURAL-CONCRETE-240-CYLINDER",
+      "name": "คอนกรีตโครงสร้าง 240 ksc ทรงกระบอก รวมค่าเท",
+      "unit": "m3",
+      "discipline": "civil",
+      "data": {
+        "material": "concrete",
+        "strength_ksc": 240,
+        "test_specimen": "cylinder",
+        "price_scope": "Concrete and placement only; reinforcement and formwork measured separately"
+      },
+      "preliminary_rate": {
+        "material_thb": 2507.00,
+        "labor_thb": 522.00,
+        "unit": "m3",
+        "supplier": "Department of Lands public construction estimate",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf",
+        "source_row": "Form Pr.4, two-storey multipurpose building, structural concrete 240 ksc cylinder, without waterproofing additive",
+        "captured_date": "2025-12-02",
+        "region": "TH-BANGKOK",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
+      }
+    }
+  ],
+  "formwork_types": [
+    {
+      "kind": "formwork",
+      "code": "CIV-GRADE-BEAM-FORM-FACE-AND-LABOR",
+      "name": "วัสดุผิวแบบและค่าแรงทำแบบหล่อคานคอดิน",
+      "unit": "m2",
+      "discipline": "civil",
+      "data": {
+        "price_scope": "Form facing material and formwork labor per square metre of concrete contact",
+        "estimation_assumption": "New form facing over the full measured contact area; no reuse credit",
+        "exclusions": ["formwork framing timber", "bracing and shoring", "fasteners"]
+      },
+      "preliminary_rate": {
+        "material_thb": 385.00,
+        "labor_thb": 144.00,
+        "unit": "m2",
+        "supplier": "Department of Lands public construction estimate",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=4",
+        "source_row": "Form Pr.4, sheet 2/69; แบบหล่อคอนกรีต (material) and ค่าแรงแบบหล่อคอนกรีต (labor), each per m2",
+        "captured_date": "2025-12-02",
+        "region": "TH-BANGKOK",
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "status": "PROVISIONAL"
       }
     }
   ],

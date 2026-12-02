@@ -9,6 +9,7 @@ from typing import Any
 FOUNDATION_RULE = "SCAFFOLD-NEW-RUN-PRELIMINARY-FOUNDATION/1"
 SUPPORT_METHOD = "unique_foundation_support_columns"
 STORAGE_STEP_M = 0.001
+GRADE_BEAM_PAD_STEP_M = 0.05
 
 
 def _require(condition: bool, detail: str) -> None:
@@ -110,5 +111,59 @@ def align_preliminary_foundations(
         "statement": (f"Preliminary foundation source alignment: {support['column_count']} actual isolated supports; "
                       f"{soil:g} kPa unverified profile/explicit bearing basis; equal gravity-load allocation only; "
                       "footing depth retained, reinforcement/settlement/shear/geotechnical design unresolved; "
-                      "soil investigation and engineer review required. Concrete quantity is unpriced, not a priced BOQ item.")}
+                      "soil investigation and engineer review required. See BOQ-CONC for net concrete and price coverage.")}
     return result, disclosure
+
+
+def realign_preliminary_footings_for_grade_beams(
+    geometry: dict[str, Any], disclosure: dict[str, Any],
+    *, building_service_kn: float, reactions_by_pad: dict[str, float], concrete_weight_kn_m3: float,
+) -> None:
+    """Coordinate mutable run copies with the gross concentric service-bearing screen."""
+    ancillary = geometry["ancillary_geometry"]
+    columns = {row["id"]: row for row in ancillary["columns"]}
+    pads = {row["id"]: row for row in ancillary["footings"]}
+    base_share_kn = building_service_kn / len(pads)
+    soil = disclosure["soil_bearing_kpa"]
+    findings = []
+    for row in disclosure["rows"]:
+        pad = pads[row["footing_id"]]
+        column = columns[row["column_id"]]
+        if row["mutable"]:
+            net_pressure_kpa = soil - concrete_weight_kn_m3 * pad["depth_m"]
+            if net_pressure_kpa > 0:
+                required_area = (base_share_kn + reactions_by_pad.get(pad["id"], 0.0)) / net_pressure_kpa
+                existing_size = max(pad["width_m"], pad["length_m"])
+                increments = max(math.sqrt(required_area), existing_size) / GRADE_BEAM_PAD_STEP_M
+                width = GRADE_BEAM_PAD_STEP_M * math.ceil(math.nextafter(increments, -math.inf))
+                width = round(width, 3)
+                x = round(column["x_m"] - width / 2, 4)
+                y = round(column["y_m"] - width / 2, 4)
+                clashes = [other["id"] for other in pads.values() if other["id"] != pad["id"]
+                           and min(x + width, other["x_m"] + other["width_m"]) > max(x, other["x_m"]) + 1e-6
+                           and min(y + width, other["y_m"] + other["length_m"]) > max(y, other["y_m"]) + 1e-6]
+                if clashes:
+                    findings.append({"footing_id": pad["id"], "overlapping_footing_ids": sorted(clashes),
+                                     "reason": "RESIZED_ISOLATED_PAD_OVERLAP", "proposed_width_m": width})
+                else:
+                    pad.update(width_m=width, length_m=width, x_m=x, y_m=y)
+                    pad["properties"]["grade_beam_bearing_basis"] = {
+                        "required_area_m2": required_area,
+                        "service_building_share_kn": base_share_kn,
+                        "service_grade_beam_reaction_kn": reactions_by_pad.get(pad["id"], 0.0),
+                        "net_allowable_bearing_kpa": net_pressure_kpa,
+                        "resize_increment_m": GRADE_BEAM_PAD_STEP_M,
+                    }
+            else:
+                findings.append({"footing_id": pad["id"], "reason": "NO_ALLOWANCE_AFTER_PAD_SELF_WEIGHT"})
+        row["after"] = {key: pad.get(key) for key in row["before"]}
+        row["concrete_volume_m3"] = pad["width_m"] * pad["length_m"] * pad["depth_m"]
+    disclosure["concrete_volume_m3"] = round(sum(row["concrete_volume_m3"] for row in disclosure["rows"]), 6)
+    disclosure["grade_beam_coordination_findings"] = findings
+    disclosure["statement"] = (
+        f"Preliminary foundation bearing at {soil:g} kPa assumed gross allowable pressure. "
+        "Equal-share building gravity plus draft grade-beam reactions and pad self-weight. "
+        "See BOQ-CONC for net concrete and price coverage. "
+        "Soil investigation and engineer review required for actual load distribution, "
+        "foundation strength, reinforcement and settlement."
+    )

@@ -3,7 +3,8 @@
 Reads geometry_type_catalog_seed_v1.json and upserts curated BIM geometry
 reference rows into bim.catalog_entries. These rows are reference/type data
 only; project-specific wall/opening/device positions must live in runtime
-geometry tables, not in the catalog.
+geometry tables, not in the catalog. Reviewed source benchmarks can also
+seed the baseline Price Book without replacing a price already in it.
 
 Usage:
     python src/database/seeds/seed_geometry_type_catalog.py
@@ -16,6 +17,7 @@ import json
 import os
 import uuid
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 SEED_JSON_PATH = Path(__file__).resolve().parent / "geometry_type_catalog_seed_v1.json"
 NAMESPACE_GEOMETRY_TYPE_CATALOG = uuid.UUID("8f5b868a-24a6-4ed5-bbaa-1d7adfb6036f")
+PRELIMINARY_PRICE_BOOK = {"name": "SCAFFOLD Phase 28H Engineer Baseline", "version": "2026-08-provisional-v1"}
 
 
 def _load_dotenv_if_present() -> None:
@@ -68,7 +71,11 @@ async def seed_geometry_type_catalog(session: AsyncSession) -> dict[str, Any]:
     entries = _load_seed_entries()
     inserted = 0
     updated = 0
+    prices_inserted = 0
     kind_counts: Counter[str] = Counter()
+    price_book_id = (await session.execute(text("""
+        SELECT id FROM bim.price_books WHERE name = :name AND version = :version
+    """), PRELIMINARY_PRICE_BOOK)).scalar_one_or_none()
 
     for entry in entries:
         kind_counts[str(entry["kind"])] += 1
@@ -92,7 +99,7 @@ async def seed_geometry_type_catalog(session: AsyncSession) -> dict[str, Any]:
                     data = EXCLUDED.data,
                     is_active = true,
                     updated_at = now()
-                RETURNING CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END
+                RETURNING id, CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END
             """),
             {
                 "id": catalog_id,
@@ -107,17 +114,39 @@ async def seed_geometry_type_catalog(session: AsyncSession) -> dict[str, Any]:
                 "data": json.dumps(entry.get("data", {}), ensure_ascii=False),
             },
         )
-        action = result.scalar_one()
+        saved_catalog_id, action = result.one()
         if action == "inserted":
             inserted += 1
         else:
             updated += 1
+        rate = entry.get("preliminary_rate")
+        if rate is not None and price_book_id is not None:
+            if rate["unit"] != entry["unit"] or rate["status"] != "PROVISIONAL":
+                raise ValueError(f"Invalid preliminary price unit or status for {entry['code']}")
+            material = Decimal(str(rate["material_thb"]))
+            labor = Decimal(str(rate["labor_thb"]))
+            if (not material.is_finite() or not labor.is_finite()
+                    or material <= 0 or labor <= 0):
+                raise ValueError(f"Invalid material or labor rate for {entry['code']}")
+            price_result = await session.execute(text("""
+                INSERT INTO bim.price_book_items
+                    (id, price_book_id, catalog_entry_id, unit_price, currency, source_meta, created_at)
+                VALUES (:id, :book, :catalog, :price, 'THB', CAST(:metadata AS jsonb), now())
+                ON CONFLICT (price_book_id, catalog_entry_id) DO NOTHING
+                RETURNING id
+            """), {
+                "id": uuid.uuid5(NAMESPACE_GEOMETRY_TYPE_CATALOG, f"{price_book_id}:{saved_catalog_id}"),
+                "book": price_book_id, "catalog": saved_catalog_id, "price": material + labor,
+                "metadata": json.dumps(rate, ensure_ascii=False),
+            })
+            prices_inserted += int(price_result.scalar_one_or_none() is not None)
 
     await session.commit()
     return {
         "inserted": inserted,
         "updated": updated,
         "total": len(entries),
+        "preliminary_prices_inserted": prices_inserted,
         "kinds": dict(sorted(kind_counts.items())),
     }
 
@@ -140,7 +169,7 @@ async def main() -> None:
             print(
                 "[OK] Seeded geometry type catalog: "
                 f"{counts['inserted']} inserted, {counts['updated']} updated, "
-                f"{counts['total']} total"
+                f"{counts['total']} total, {counts['preliminary_prices_inserted']} provisional rates inserted"
             )
             print("Kinds:")
             for kind, count in counts["kinds"].items():

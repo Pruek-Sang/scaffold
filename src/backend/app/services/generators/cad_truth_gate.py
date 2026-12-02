@@ -24,7 +24,7 @@ from ezdxf.lldxf.const import STD_SCALES, VSF_NON_RECTANGULAR_CLIPPING, VSF_PERS
 from ezdxf.math import Matrix44
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
-from shapely.geometry import LineString as ShapeLine, Point as ShapePoint, Polygon as ShapePolygon, box as shape_box
+from shapely.geometry import LineString as ShapeLine, Point as ShapePoint, Polygon as ShapePolygon, box as shape_box, shape
 from shapely.ops import unary_union
 
 from app.services.generators.drawing_conventions import (
@@ -3112,10 +3112,62 @@ def _verify_elevation_roof(
                   "expected_fascia_faces": len(expected_fascia), "actual_fascia_faces": len(fascia)})
 
 
+@dataclass(frozen=True)
+class _WallHeadSource:
+    floor_id: str
+    upper_floor_id: str
+    slab_hash: str
+    footprint: Any
+    bottom: float
+    top: float
+
+
+def _read_wall_head_source(
+    floor: Mapping[str, Any], wall: Mapping[str, Any], floors_by_id: Mapping[str, Any], tolerance_mm: float,
+) -> _WallHeadSource:
+    """Reconstruct the physical slab contact from the packaged source geometry."""
+    head = wall["wall_head_assembly"]
+    floor_id, wall_id = str(floor["floor_id"]), str(wall["id"])
+    upper_id = str(head["upper_floor_id"])
+    upper = floors_by_id[upper_id]
+    slab = upper["floor_plate_source"]
+    slab_hash = slab["profile_sha256"]
+    slab_region = read_floor_plate_region_mm(slab, floor_id=upper_id, floor_number=int(upper["floor_number"]))
+    bottom = float(floor["level_z_mm"]) + float(wall["height_mm"])
+    top = float(upper["level_z_mm"]) - float(upper["slab_thickness_mm"])
+    ax, ay, bx, by, thickness = (float(wall[key]) for key in
+        ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "thickness_mm"))
+    length = math.hypot(bx-ax, by-ay)
+    if length <= .01 or thickness <= 0 or not all(math.isfinite(v) for v in (length, thickness, bottom, top)):
+        raise ValueError("invalid frozen wall-head contact dimensions")
+    nx, ny = (ay-by)*thickness/(2*length), (bx-ax)*thickness/(2*length)
+    strip = ShapePolygon([(ax+nx, ay+ny), (bx+nx, by+ny), (bx-nx, by-ny), (ax-nx, ay-ny)])
+    physical = slab_region.intersection(strip)
+    published = shape(head["footprint_mm"])
+    opening_ids = sorted(str(row["id"]) for row in _rows(floor.get("openings"))
+                         if str(row.get("host_wall_segment_id")) == wall_id)
+    if (head.get("wall_id") != wall_id or head.get("floor_id") != floor_id
+            or str(head.get("room_id")) != str(wall.get("room_id"))
+            or wall.get("is_structural") is not False or head.get("supports_gravity") is not False
+            or head.get("status") != "PRELIMINARY" or head.get("engineer_review") != "PENDING"
+            or int(upper["floor_number"]) != int(floor["floor_number"]) + 1
+            or head.get("slab_profile_sha256") != slab_hash or head.get("opening_ids") != opening_ids
+            or top <= bottom or not math.isfinite(float(head["top_z_mm"]))
+            or not math.isfinite(float(head["bottom_z_mm"]))
+            or abs(float(head["top_z_mm"]) - top) > tolerance_mm
+            or abs(float(head["bottom_z_mm"]) - bottom) > tolerance_mm
+            or not published.is_valid or physical.area <= 1e-6
+            or strip.difference(slab_region).area <= 1e-6
+            or published.symmetric_difference(physical).area > 1e-5):
+        raise ValueError("wall-head source differs from slab contact, wall or opening inventory")
+    return _WallHeadSource(floor_id, upper_id, slab_hash, physical, bottom, top)
+
+
 def _verify_elevation_storeys(
     *, entities: list[Any], floors: list[Mapping[str, Any]], direction: str,
     axis: int, reverse: bool, view_min: float, view_max: float, ground: Any,
-    expected_walls: Mapping[str, Any], file_name: str, tolerance_mm: float,
+    expected_walls: Mapping[str, Any], wall_heads: Mapping[str, _WallHeadSource],
+    file_name: str, tolerance_mm: float,
     checks: list[dict[str, Any]], errors: list[str],
 ) -> None:
     """Measure slab edges and declared source gaps without calling a renderer."""
@@ -3212,9 +3264,12 @@ def _verify_elevation_storeys(
                     has_contact = True
                     break
             projected = sorted(view_max-v if reverse else v-view_min for v in (lo, hi))
+            head = wall_heads.get(str(wall["id"]))
+            resolved = head is not None and head.upper_floor_id == str(upper["floor_id"])
             if (has_contact and any(min(projected[1], slab[1][1][0])-max(projected[0], slab[1][0][0]) > .01
                                 for slab in upper_slabs)
-                    and abs(float(lower["level_z_mm"])+float(wall["height_mm"])-upper_slabs[0][1][0][1]) > 1):
+                    and abs(float(lower["level_z_mm"])+float(wall["height_mm"])-upper_slabs[0][1][0][1]) > 1
+                    and not resolved):
                 source_gaps.add(f"STOREY_JUNCTION_UNRESOLVED:L{lower['floor_number']}-L{upper['floor_number']}")
     actual = [entity for entity in entities if "ELEVATION_SLAB" in _xdata_markers(entity)
               and _xdata_mapping(entity).get("direction") == direction]
@@ -3645,8 +3700,10 @@ def _verify_section_host_projection(
 ) -> None:
     """Measure source-prism cuts using analytic host-axis intervals, not CAD clipping."""
     entities = list(document.modelspace())
-    markers = {"SECTION_WALL", "SECTION_OPENING"}
+    markers = {"SECTION_WALL", "SECTION_OPENING", "SECTION_WALL_HEAD"}
     sections = _rows(composition.get("section_lines"))
+    floors = _rows(composition.get("floors"))
+    floors_by_id = {str(floor["floor_id"]): floor for floor in floors}
     identities = {str(section["section_id"]) for section in sections}
     actual = [entity for entity in entities if markers & _xdata_markers(entity)]
     _record_check(checks, errors, name=f"{file_name}:section_host_inventory",
@@ -3670,8 +3727,9 @@ def _verify_section_host_projection(
             raise ValueError("zero section host cut")
         dx, dy = (ex-sx)/length, (ey-sy)/length
         expected_walls, expected_openings, candidates = {}, {}, []
+        expected_heads = {}
         voids: dict[tuple[str, str], list[tuple[float, float, float, float]]] = {}
-        for floor in _rows(composition.get("floors")):
+        for floor in floors:
             floor_id, level = str(floor["floor_id"]), finite([floor["level_z_mm"]])[0]
             for wall in _rows(floor.get("wall_segments")):
                 wall_id = str(wall["id"])
@@ -3704,6 +3762,19 @@ def _verify_section_host_projection(
                 if span:
                     expected_walls[key] = (span[0], level, span[1], level+height)
                     voids[key] = []
+                head = wall.get("wall_head_assembly")
+                if head is not None:
+                    assembly = _read_wall_head_source(floor, wall, floors_by_id, tolerance_mm)
+                    cut = ShapeLine([(sx, sy), (ex, ey)])
+                    sliced = cut.intersection(assembly.footprint)
+                    intervals = []
+                    for part in getattr(sliced, "geoms", (sliced,)):
+                        if part.geom_type == "LineString" and part.length > .01:
+                            ends = sorted([cut.project(ShapePoint(point)) for point in part.coords])
+                            intervals.append((ends[0], ends[-1]))
+                    for index, (left, right) in enumerate(sorted(intervals)):
+                        expected_heads[(floor_id, wall_id, str(index))] = (assembly.upper_floor_id,
+                            assembly.slab_hash, (left, assembly.bottom, right, assembly.top))
                 for opening in _rows(floor.get("openings")):
                     if str(opening.get("host_wall_segment_id")) != wall_id:
                         continue
@@ -3733,6 +3804,8 @@ def _verify_section_host_projection(
             expected_openings[opening_id] = profile
         issues = []
         actual_walls: dict[tuple[str | None, str | None], list[tuple[float, float, float, float]]] = {}
+        actual_heads: dict[tuple[str | None, str | None, str | None],
+                           list[tuple[dict[str, str], tuple[float, float, float, float]]]] = {}
         actual_openings: dict[str | None, list[tuple[dict[str, str], tuple[float, float, float, float]]]] = {}
         grounds = [row for row in entities if "SECTION_GROUND" in _xdata_markers(row)
                    and _xdata_mapping(row).get("section_id") == identity]
@@ -3766,6 +3839,9 @@ def _verify_section_host_projection(
             bounds = left, bottom, right, top
             if "SECTION_WALL" in _xdata_markers(row):
                 actual_walls.setdefault((tags.get("floor_id"), tags.get("wall_id")), []).append(bounds)
+            elif "SECTION_WALL_HEAD" in _xdata_markers(row):
+                head_key = (tags.get("floor_id"), tags.get("wall_id"), tags.get("joint_span_index"))
+                actual_heads.setdefault(head_key, []).append((tags, bounds))
             else:
                 actual_openings.setdefault(tags.get("opening_id"), []).append((tags, bounds))
         if set(actual_walls)-set(expected_walls):
@@ -3791,6 +3867,19 @@ def _verify_section_host_projection(
                     break
         if set(actual_openings) != set(expected_openings):
             issues.append("opening cut/projection inventory differs")
+        if set(actual_heads) != set(expected_heads):
+            issues.append("wall-head cut inventory differs")
+        for head_key, (upper_id, slab_hash, bounds) in expected_heads.items():
+            heads = actual_heads.get(head_key, [])
+            if len(heads) != 1:
+                issues.append("wall-head cut is missing or duplicated")
+                continue
+            tags, measured = heads[0]
+            if (tags.get("upper_floor_id") != upper_id or tags.get("slab_profile_sha256") != slab_hash
+                    or tags.get("supports_gravity") != "false"
+                    or tags.get("source_status") != "derived_preliminary"
+                    or any(abs(a-b) > tolerance_mm for a, b in zip(bounds, measured, strict=True))):
+                issues.append("wall-head cut geometry or source metadata differs")
         for opening_id, (floor_id, wall_id, status, bounds) in expected_openings.items():
             rows = actual_openings.get(opening_id, [])
             if len(rows) != 1:
@@ -3804,7 +3893,8 @@ def _verify_section_host_projection(
         _record_check(checks, errors, name=f"{file_name}:section_host_projection:{identity}",
             passed=not issues, error=f"{file_name} {identity} section host: {'; '.join(issues)}",
             evidence={"policy": "scaffold.section_host_truth/1", "expected_walls": len(expected_walls),
-                "expected_openings": len(expected_openings), "issues": issues, "tolerance_mm": tolerance_mm})
+                "expected_openings": len(expected_openings), "expected_wall_heads": len(expected_heads),
+                "issues": issues, "tolerance_mm": tolerance_mm})
 
 
 def _verify_section_joinery(
@@ -4073,26 +4163,34 @@ def _verify_site_frontage_compass(
 
 def _reader_elevation_regions(
     floors: list[Any], *, axis: int, reverse: bool, view_min: float, view_max: float,
-    nearest_max: bool,
+    nearest_max: bool, wall_heads: Mapping[str, _WallHeadSource] | None = None,
 ) -> dict[str, Any]:
     """Independent source arrangement: cast a depth ray through each invariant cell."""
-    faces = []
+    faces: list[tuple[str, float, float, float, float, float, float]] = []
+
+    def add_face(identity: str, a: Sequence[float], b: Sequence[float], bottom: float, top: float) -> None:
+        u, v = [(view_max-p[axis] if reverse else p[axis]-view_min) for p in (a, b)]
+        if abs(v-u) > 1.:
+            m = (b[1-axis]-a[1-axis])/(v-u)
+            faces.append((identity, min(u, v), max(u, v), bottom, top, m, a[1-axis]-m*u))
+
     for floor in floors:
         for wall in _rows(floor.get("wall_segments")):
             if not wall.get("is_exterior"):
                 continue
             a = (float(wall["start_x_mm"]), float(wall["start_y_mm"]))
             b = (float(wall["end_x_mm"]), float(wall["end_y_mm"]))
-            u, v = [(view_max-p[axis] if reverse else p[axis]-view_min) for p in (a, b)]
-            if abs(v-u) <= 1.:
-                continue
             bottom, height = float(floor["level_z_mm"]), float(wall["height_mm"])
             if (isinstance(floor["level_z_mm"], bool) or isinstance(wall["height_mm"], bool)
                     or not all(math.isfinite(n) for n in (*a, *b, bottom, height)) or height <= 0):
                 raise ValueError("Invalid source elevation visibility dimensions")
-            m = (b[1-axis]-a[1-axis])/(v-u)
-            faces.append((str(wall["id"]), min(u, v), max(u, v), bottom, bottom+height,
-                          m, a[1-axis]-m*u))
+            add_face(str(wall["id"]), a, b, bottom, bottom+height)
+    if wall_heads is not None:
+        for identity, head in wall_heads.items():
+            for ring, hole in _reader_region_rings(head.footprint):
+                if not hole:
+                    for a, b in pairwise([*ring, ring[0]]):
+                        add_face(f"head:{identity}", a, b, head.bottom, head.top)
     horizontal = {v for face in faces for v in face[1:3]}
     vertical = sorted({v for face in faces for v in face[3:5]})
     for index, first in enumerate(faces):
@@ -4135,6 +4233,54 @@ def _reader_region_rings(region: Any) -> list[tuple[list[tuple[float, float]], b
     raise CadProofError(f"Unsupported source area geometry: {region.geom_type}")
 
 
+def _verify_elevation_wall_heads(
+    *, document: Any, entities: list[Any], ground: Any, direction: str,
+    sources: Mapping[str, _WallHeadSource], regions: Mapping[str, Any], tolerance_mm: float,
+    file_name: str, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    actual = [row for row in entities if _xdata_mapping(row).get("direction") == direction]
+    remaining = {key: _reader_region_rings(region) for key, region in regions.items()}
+    expected_count = sum(len(rings) for rings in remaining.values())
+    issues = []
+    for row in actual:
+        tags = _xdata_mapping(row)
+        wall_id = tags.get("wall_id", "")
+        source = sources.get(wall_id)
+        if (source is None or wall_id not in remaining or ground is None
+                or tags.get("floor_id") != source.floor_id or tags.get("upper_floor_id") != source.upper_floor_id
+                or tags.get("slab_profile_sha256") != source.slab_hash
+                or tags.get("supports_gravity") != "false" or tags.get("source_status") != "derived_preliminary"
+                or tags.get("sheet_layout") != f"ELEV-{direction}"):
+            issues.append(f"{wall_id}: wall-head assembly lineage differs")
+            continue
+        if (not isinstance(row, LWPolyline) or not row.closed
+                or abs(row.dxf.elevation) > tolerance_mm or tuple(row.dxf.extrusion) != (0, 0, 1)
+                or any(abs(bulge) > 1e-9 for _, _, bulge in row.get_points("xyb"))
+                or not _section_entity_is_plotted(document, row) or _annotation_ink_hidden(document, row)):
+            issues.append(f"{wall_id}: wall-head contour is not visible editable planar ink")
+            continue
+        points = [(x-ground.dxf.start.x, y-ground.dxf.start.y) for x, y in row.get_points("xy")]
+        if len(points) < 4 or not ShapePolygon(points).is_valid:
+            issues.append(f"{wall_id}: invalid wall-head contour")
+            continue
+        actual_line = ShapeLine([*points, points[0]])
+        rings = remaining[wall_id]
+        for index, (points, hole) in enumerate(rings):
+            target = ShapeLine([*points, points[0]])
+            if (tags.get("visibility_ring") == ("hole" if hole else "outer")
+                    and actual_line.hausdorff_distance(target) <= tolerance_mm
+                    and abs(actual_line.length-target.length) <= tolerance_mm):
+                rings.pop(index)
+                break
+        else:
+            issues.append(f"{wall_id}: wall-head visible geometry differs")
+    if any(remaining.values()):
+        issues.append("missing wall-head visible contours")
+    _record_check(checks, errors, name=f"{file_name}:elevation_wall_head_projection:{direction}",
+        passed=not issues, error=f"{file_name} {direction} wall heads: {'; '.join(issues)}",
+        evidence={"expected_contours": expected_count, "actual_contours": len(actual), "issues": issues})
+
+
 def _verify_elevation_opening_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -4173,14 +4319,22 @@ def _verify_elevation_opening_projection(
     definitions = (("SOUTH", 1, "min_y", 0, False), ("NORTH", 1, "max_y", 0, True),
                    ("WEST", 0, "min_x", 1, True), ("EAST", 0, "max_x", 1, False))
     entities = list(document.modelspace())
+    head_entities = [row for row in entities if "ELEVATION_WALL_HEAD" in _xdata_markers(row)]
+    floors_by_id = {str(floor["floor_id"]): floor for floor in floors}
+    wall_heads = {str(wall["id"]): _read_wall_head_source(floor, wall, floors_by_id, tolerance_mm)
+        for floor in floors for wall in _rows(floor.get("wall_segments"))
+        if wall.get("is_exterior") and wall.get("wall_head_assembly") is not None}
+    if any(_xdata_mapping(row).get("direction") not in {view[0] for view in definitions} for row in head_entities):
+        errors.append(f"{file_name} wall-head contour has no canonical facade direction")
     for direction, face_axis, bound_key, axis, reverse in definitions:
         low_key, high_key = ("min_x", "max_x") if axis == 0 else ("min_y", "max_y")
         view_min = min(envelope[low_key] for envelope in nonempty)
         view_max = max(envelope[high_key] for envelope in nonempty)
         expected: dict[str, tuple[str, str, list[tuple[float, float]]]] = {}
         expected_walls: dict[str, tuple[str, str, list[tuple[float, float]]]] = {}
-        wall_regions = _reader_elevation_regions(floors, axis=axis, reverse=reverse,
-            view_min=view_min, view_max=view_max, nearest_max=direction in {"NORTH", "EAST"})
+        projected_regions = _reader_elevation_regions(floors, axis=axis, reverse=reverse,
+            view_min=view_min, view_max=view_max, nearest_max=direction in {"NORTH", "EAST"}, wall_heads=wall_heads)
+        wall_regions = {identity: region for identity, region in projected_regions.items() if not identity.startswith("head:")}
         opening_regions = {}
         selected_wall_count = 0
         for floor, envelope in envelopes:
@@ -4233,7 +4387,8 @@ def _verify_elevation_opening_projection(
                   and _xdata_mapping(entity).get("direction") == direction]
         actual_walls = [entity for entity in entities if "ELEVATION_WALL" in _xdata_markers(entity)
                         and _xdata_mapping(entity).get("direction") == direction]
-        if selected_wall_count == 0 and not grounds and not actual:
+        if selected_wall_count == 0 and not grounds and not actual and not any(
+                _xdata_mapping(row).get("direction") == direction for row in head_entities):
             continue
         issues = []
         ground = grounds[0] if len(grounds) == 1 and grounds[0].dxftype() == "LINE" else None
@@ -4313,8 +4468,14 @@ def _verify_elevation_opening_projection(
             file_name=file_name, tolerance_mm=tolerance_mm, checks=checks, errors=errors)
         _verify_elevation_storeys(entities=entities, floors=floors, direction=direction,
             axis=axis, reverse=reverse, view_min=view_min, view_max=view_max, ground=ground,
-            expected_walls=expected_walls, file_name=file_name, tolerance_mm=tolerance_mm,
+            expected_walls=expected_walls, wall_heads=wall_heads, file_name=file_name, tolerance_mm=tolerance_mm,
             checks=checks, errors=errors)
+        if wall_heads or head_entities:
+            head_regions = {identity.removeprefix("head:"): region for identity, region in projected_regions.items()
+                            if identity.startswith("head:")}
+            _verify_elevation_wall_heads(document=document, entities=head_entities, ground=ground,
+                direction=direction, sources=wall_heads, regions=head_regions, tolerance_mm=tolerance_mm,
+                file_name=file_name, checks=checks, errors=errors)
         _verify_elevation_roof(entities=entities, direction=direction, ground=ground, document=document,
             composition=composition, axis=axis, reverse=reverse, view_min=view_min, view_max=view_max,
             file_name=file_name, tolerance_mm=tolerance_mm, checks=checks, errors=errors)
@@ -4696,7 +4857,7 @@ def _verify_sanitary_schedule_content(
         "pipe_route_schedule": "Endpoint identities, plan / vertical / installed takeoff lengths and BOQ basis need source verification. "
             "Do not measure pipe quantities from this NTS schedule or riser diagram.",
     }
-    entities = list(document.modelspace())
+    entities = [(entity, _xdata_mapping(entity)) for entity in document.modelspace()]
     for kind, id_key, expected in (
         ("fixture_schedule", "fixture_id", expected_fixtures),
         ("pipe_route_schedule", "route_id", expected_routes),
@@ -4707,15 +4868,13 @@ def _verify_sanitary_schedule_content(
         observed: dict[tuple[str, str], int] = {}
         observed_headers: dict[tuple[str, str], int] = {}
         grids: dict[tuple[str, str, str], list[DXFGraphic]] = {}
-        for entity in entities:
-            data = _xdata_mapping(entity)
+        for entity, data in entities:
             sheet_id = data.get("cad_sheet_id", "")
             if sheet_id not in sheet_ids or "SCHEDULE_GRID" not in _xdata_markers(entity):
                 continue
             grid_key = (sheet_id, data.get(id_key, ""), data.get("schedule_field", ""))
             grids.setdefault(grid_key, []).append(entity)
-        for entity in entities:
-            data = _xdata_mapping(entity)
+        for entity, data in entities:
             sheet_id, identity, field = data.get("cad_sheet_id", ""), data.get(id_key, ""), data.get("schedule_field", "")
             if sheet_id not in sheet_ids or "SCHEDULE_CELL" not in _xdata_markers(entity):
                 continue
@@ -4779,7 +4938,7 @@ def _verify_sanitary_schedule_content(
         for sheet_id in sorted(sheet_ids):
             for field, wanted in (("SCHEDULE_TITLE", "FIXTURE SCHEDULE" if kind == "fixture_schedule" else "PIPE ROUTE SCHEDULE"),
                                   ("SCHEDULE_NOTE", notes[kind])):
-                matching = [entity for entity in entities if (data := _xdata_mapping(entity)).get("cad_sheet_id") == sheet_id
+                matching = [entity for entity, data in entities if data.get("cad_sheet_id") == sheet_id
                             and data.get("schedule_field") == field]
                 label = f"{sheet_id}/{field}"
                 if len(matching) != 1 or matching[0].dxftype() not in {"MTEXT", "TEXT"}:
@@ -6333,6 +6492,9 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
     completeness. It never calls the projection or PDF rendering algorithm.
     """
     import pymupdf
+    from app.services.generators.architectural_plan_geometry import (
+        ELEVATION_WALL_HEAD_GRAY, ELEVATION_WALL_HEAD_LEGEND,
+    )
     from app.services.generators.elevation_pdf_contour_proof import (
         MODEL_TOLERANCE_MM, Ring, read_closed_pdf_contours, register_facade_contours,
     )
@@ -6402,6 +6564,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
             roof_coverings: list[Hatch] = []
             fascia_expected: list[tuple[tuple[float, float], tuple[float, float]]] = []
             slab_ids = set()
+            wall_head_expected: list[Ring] = []
             for entity in entities:
                 markers = _xdata_markers(entity)
                 if "ELEVATION_ROOF_PROFILE" in markers and isinstance(entity, LWPolyline):
@@ -6420,7 +6583,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                           min(p[1] for p in points) - ground_y,
                                           max(p[0] for p in points) - ground_x,
                                           max(p[1] for p in points) - ground_y))
-                if not markers & {"ELEVATION_WALL", "ELEVATION_SLAB", "ELEVATION_OPENING", "ELEVATION_FRAME_INNER",
+                if not markers & {"ELEVATION_WALL", "ELEVATION_WALL_HEAD", "ELEVATION_SLAB", "ELEVATION_OPENING", "ELEVATION_FRAME_INNER",
                                   "ELEVATION_PANE", "ELEVATION_LEAF"}:
                     continue
                 if not isinstance(entity, LWPolyline):
@@ -6433,7 +6596,10 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 if "ELEVATION_SLAB" in markers:
                     identity = f"slab:{data.get('floor_id', 'missing-id')}"
                     slab_ids.add(identity)
-                expected.append((identity, tuple((x - ground_x, y - ground_y) for x, y in contour_points)))
+                ring = tuple((x-ground_x, y-ground_y) for x, y in contour_points)
+                if "ELEVATION_WALL_HEAD" in markers:
+                    wall_head_expected.append(ring)
+                expected.append((identity, ring))
             factor = 72 / 25.4 / scale
             drawings = page.get_drawings()
             contours = read_closed_pdf_contours(drawings)
@@ -6460,6 +6626,23 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
             # All source wall/aperture/frame/pane/leaf contours plus one page border.
             check(f"{prefix}:contour_inventory", len(contours) == len(expected) + 1,
                   {"actual": len(contours), "expected_source": len(expected)})
+            wall_head_ink = read_closed_pdf_contours([path for path in drawings if path.get("color") is not None
+                and all(abs(channel-ELEVATION_WALL_HEAD_GRAY) < .003 for channel in path["color"])])
+            if wall_head_expected or wall_head_ink or ELEVATION_WALL_HEAD_LEGEND in normalized_text:
+                unmatched = [ShapeLine([*ring, ring[0]]) for ring in wall_head_ink]
+                if origin is not None:
+                    for ring in wall_head_expected:
+                        projected = [(origin[0]+x*factor, origin[1]-y*factor) for x, y in ring]
+                        line = ShapeLine([*projected, projected[0]])
+                        match = next((i for i, row in enumerate(unmatched)
+                                      if line.hausdorff_distance(row) <= MODEL_TOLERANCE_MM*factor
+                                      and abs(line.length-row.length) <= MODEL_TOLERANCE_MM*factor), None)
+                        if match is not None:
+                            unmatched.pop(match)
+                check(f"{prefix}:wall_head_ink", not unmatched and bool(wall_head_expected)
+                      and len(wall_head_ink) == len(wall_head_expected)
+                      and ELEVATION_WALL_HEAD_LEGEND in normalized_text,
+                      {"expected": len(wall_head_expected), "actual": len(wall_head_ink)})
             spans = [span for block in page.get_text("dict")["blocks"] if "lines" in block
                      for line in block["lines"] for span in line["spans"]]
             check(f"{prefix}:text_size", bool(spans) and all(span["size"] >= 2.5 * 72 / 25.4 - .01 for span in spans),

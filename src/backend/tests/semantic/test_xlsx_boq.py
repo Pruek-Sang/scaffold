@@ -262,7 +262,7 @@ class TestA5ArchitectureBOQ:
         for row_idx in range(1, 16):
             for col_idx in range(1, ws.max_column + 1):
                 cell_val = str(ws.cell(row=row_idx, column=col_idx).value or "").lower()
-                if cell_val in ("quantity", "qty", "ปริมาณ"):
+                if "quantity" in cell_val or cell_val in ("qty", "ปริมาณ"):
                     quantity_col_idx = col_idx
                     header_row_idx = row_idx
                     break

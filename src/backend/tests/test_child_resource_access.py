@@ -439,6 +439,30 @@ class TestExportAccess:
         )
         assert resp.status_code == 404, f"Expected 404, got {resp.status_code}: {resp.text[:200]}"
 
+    async def test_export_batch_status_is_scoped_to_the_project(
+        self,
+        db_session: AsyncSession,
+        async_client: AsyncClient,
+        test_engine: AsyncEngine,
+        user_a: dict[str, Any],
+        user_b: dict[str, Any],
+        owned_resources: dict[str, Any],
+    ) -> None:
+        from app.services.exports import ExportService
+
+        run_id = owned_resources["design_run_id"]
+        factory = _make_session_factory(test_engine)
+        async with factory() as session:
+            batch_id, claimed = await ExportService().claim_batch(session, run_id)
+            assert claimed
+
+        path = f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}"
+        owner = await async_client.get(path, headers=await _headers_for(db_session, user_a))
+        assert owner.status_code == 200
+        assert owner.json()["batch_id"] == str(batch_id)
+        outsider = await async_client.get(path, headers=await _headers_for(db_session, user_b))
+        assert outsider.status_code == 404
+
     async def test_other_user_cannot_download_export(
         self,
         db_session: AsyncSession,

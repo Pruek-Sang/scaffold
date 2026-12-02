@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
@@ -66,6 +67,15 @@ class FoundationPlanGenerator(BaseGenerator):
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
+        draft_grade_beams = []
+        architecture = input_data.spec_json.get("architecture_geometry") or {}
+        if "grade_beam_design" in architecture:
+            from app.services.calculators.grade_beam_source import read_grade_beam_design
+
+            profile = input_data.calc_results["civil"]["calculation_profile"]
+            draft = read_grade_beam_design(architecture, profile)
+            if draft is not None:
+                draft_grade_beams = draft["beams"]
         is_prelim = self.is_preliminary(input_data.spec_json)
         source_checks = {
             "has_grids_or_columns": len(geo.structural_grids) > 0 or len(geo.columns) > 0,
@@ -111,6 +121,7 @@ class FoundationPlanGenerator(BaseGenerator):
             is_prelim=is_prelim,
             source_status=source_status,
             geo=geo,
+            draft_grade_beams=draft_grade_beams,
         )
 
         c.save()
@@ -130,6 +141,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 "sheet_size": "A3",
                 "source_status": source_status,
                 "source_data_contract": source_data_contract,
+                **({"grade_beam_design": draft_grade_beams} if draft_grade_beams else {}),
             },
         )
 
@@ -159,6 +171,7 @@ class FoundationPlanGenerator(BaseGenerator):
         is_prelim: bool,
         source_status: str,
         geo: GeometryData,
+        draft_grade_beams: list[dict[str, Any]],
     ) -> None:
         page_w, page_h = page_size
         self._draw_sheet_background(c, page_size)
@@ -262,7 +275,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.drawCentredString(gx2 + 5.0 * mm, gy - 2.0 * mm, grid.axis_label)
 
         # ── Draw grade beams ──────────────────────────────────────────────
-        for gb in geo.grade_beams:
+        for gb in (() if draft_grade_beams else geo.grade_beams):
             px1, py1 = _to_pdf(gb.start_x_m, gb.start_y_m)
             px2, py2 = _to_pdf(gb.end_x_m, gb.end_y_m)
             c.setStrokeColorRGB(0.3, 0.3, 0.5)
@@ -320,6 +333,27 @@ class FoundationPlanGenerator(BaseGenerator):
             c.setLineWidth(0.5)
             c.rect(cx_pdf, cy_pdf, max(col_w_mm, 2.0 * mm), max(col_h_mm, 2.0 * mm), fill=1, stroke=1)
 
+        for index, beam in enumerate(draft_grade_beams, start=1):
+            start = (beam["start_x_m"], beam["start_y_m"])
+            end = (beam["end_x_m"], beam["end_y_m"])
+            length = math.dist(start, end)
+            half_width = beam["width_m"] / 2
+            nx, ny = -(end[1] - start[1]) * half_width / length, (end[0] - start[0]) * half_width / length
+            c.setStrokeColorRGB(0.3, 0.3, 0.5)
+            c.setLineWidth(0.8)
+            for side in (-1, 1):
+                c.line(*_to_pdf(start[0] + side * nx, start[1] + side * ny),
+                       *_to_pdf(end[0] + side * nx, end[1] + side * ny))
+            center = _to_pdf((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+            c.saveState()
+            c.translate(*center)
+            c.rotate(90 if nx else 0)
+            c.setFillColorRGB(0.15, 0.13, 0.31)
+            c.setFont(_font(bold=True), 7)
+            c.drawCentredString(0, 3 * mm,
+                f"GB{index} {beam['width_m'] * 1000:.0f}x{beam['depth_m'] * 1000:.0f} mm")
+            c.restoreState()
+
         # ── Foundation schedule / fallback labels ─────────────────────────
         # Always draw the foundation schedule table (even if footings list is
         # empty) so that required semantic terms ("footing", "F1", "grid",
@@ -329,6 +363,11 @@ class FoundationPlanGenerator(BaseGenerator):
         schedule_x = draw_left + 5.0 * mm
         schedule_y = draw_bottom + 5.0 * mm
         c.drawString(schedule_x, schedule_y + 35.0 * mm, "Foundation Schedule (ตารางฐานราก)")
+        if draft_grade_beams:
+            elevation = draft_grade_beams[0]["properties"]["design_basis"]["top_z_m"]
+            c.setFont(_font(), 7)
+            c.drawString(schedule_x, schedule_y - 3 * mm,
+                f"GB top {elevation:+.3f} m / preliminary gravity screen / engineer review required")
 
         if has_foundation_data:
             c.setFont(_font(bold=True), 7)

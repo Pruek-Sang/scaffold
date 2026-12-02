@@ -27,6 +27,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     BigInteger,
+    DateTime,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -171,6 +172,21 @@ class ProjectFile(UUIDMixin, SQLAlchemyBase):
             f"file_name={self.file_name} "
             f"project_id={self.project_id}>"
         )
+
+
+class ExportBatch(SQLAlchemyBase):
+    """The current Generate All attempt for a run, with a reclaimable lease."""
+
+    __tablename__ = "export_batches"
+    __table_args__: tuple[Any, ...] = ({"schema": "bim"},)
+
+    design_run_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("bim.design_runs.id", ondelete="CASCADE"), primary_key=True,
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    failed_codes: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
 
 
 class Export(UUIDMixin, SQLAlchemyBase):

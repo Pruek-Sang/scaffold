@@ -10,6 +10,7 @@ on:
           - scaffold-ci-fast-push
           - scaffold-ci-fast-pr
           - scaffold-ci-full-audit
+          - scaffold-full-live-pipeline
         required: true
       build_id:
         description: Cloud Build ID shown in the Google Cloud console
@@ -38,7 +39,9 @@ jobs:
             exit 1
           fi
           case "$GATE" in
-            scaffold-ci-fast-push|scaffold-ci-fast-pr|scaffold-ci-full-audit) ;;
+            scaffold-ci-fast-push|scaffold-ci-fast-pr) check_name="$GATE (gen-lang-client-0658701327)" ;;
+            scaffold-ci-full-audit) check_name="Trigger: befaa36b-7964-4a15-9d2d-e17d22dedc9a" ;;
+            scaffold-full-live-pipeline) check_name="Trigger: 5fdec17b-bcf9-49f4-ae68-39bd6e44521e" ;;
             *) exit 1 ;;
           esac
           [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
@@ -49,7 +52,7 @@ jobs:
           matches=$(gh api --paginate \
             "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" \
             --jq '.check_runs[] |
-              select(.head_sha == "'"$GITHUB_SHA"'" and .name == "'"$GATE (gen-lang-client-0658701327)"'" and
+              select(.head_sha == "'"$GITHUB_SHA"'" and .name == "'"$check_name"'" and
                      .app.id == 10529 and .app.slug == "google-cloud-build" and .details_url == "'"$url"'") |
               [.status, (.conclusion // "pending")] | @tsv')
           if [[ -z "$matches" || "$matches" == *$'\n'* ]]; then

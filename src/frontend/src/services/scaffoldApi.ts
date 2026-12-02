@@ -177,6 +177,7 @@ export type ProjectScheduleResponse = {
 
 export type ExportRead = {
   id: string;
+  batch_id?: string | null;
   document_code: string;
   document_name: string;
   file_format: string;
@@ -476,10 +477,24 @@ export async function createDesignRun(
 export async function fetchDesignRunExports(
   designRunId: string,
   signal?: AbortSignal,
+  batchId?: string,
 ): Promise<ExportRead[]> {
-  return apiRequest<ExportRead[]>(`/design-runs/${designRunId}/exports`, {
-    signal,
-  });
+  const query = batchId ? `?batch_id=${encodeURIComponent(batchId)}` : "";
+  return apiRequest<ExportRead[]>(
+    `/design-runs/${designRunId}/exports${query}`,
+    {
+      signal,
+    },
+  );
+}
+
+export async function fetchExportBatchStatus(
+  designRunId: string,
+  batchId: string,
+): Promise<{ status: string; failed_codes: string[] }> {
+  return apiRequest(
+    `/design-runs/${designRunId}/exports/batches/${encodeURIComponent(batchId)}`,
+  );
 }
 
 export async function generateDesignRunExport(
@@ -498,6 +513,7 @@ export async function generateAllDesignRunExports(
   designRunId: string,
 ): Promise<{
   design_run_id: string;
+  batch_id?: string;
   document_count: number;
   message: string;
   status: string;
