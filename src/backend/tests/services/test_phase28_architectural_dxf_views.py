@@ -2206,7 +2206,8 @@ async def test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details(tm
         stream = doc.xref_stream(xref)
         if mutation == "erase_tone":
             fill_pattern = pattern.replace(b"re S", b"re f\\*")
-            hit = next(re.finditer(fill_pattern, stream))
+            hit = re.compile(fill_pattern).search(stream, stream.index(b".75 g"))
+            assert hit is not None
             stream = stream[:hit.start()] + stream[hit.end():]
         elif mutation == "black_tone":
             assert b".75 g" in stream
@@ -2230,6 +2231,27 @@ async def test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details(tm
     corrupt = verify_elevation_pdf_against_cad(doc.tobytes(), result.content)
     assert "A2:SOUTH:roof_covering" in corrupt["errors"]
     doc.close()
+
+
+def test_elevation_visibility_coalesces_numerically_identical_grid_cuts() -> None:
+    from shapely.geometry import box
+    from app.services.generators.cad_truth_gate import _reader_elevation_regions
+
+    walls = [
+        {"id": identity, "is_exterior": True, "height_mm": 2800.0,
+         "start_x_mm": depth, "end_x_mm": depth, "start_y_mm": start, "end_y_mm": end}
+        for identity, depth, start, end in (
+            ("front", 0.0, 0.0, 1000.0),
+            ("back-left", 100.0, 0.0, 500.0),
+            ("back-right", 100.0, 500.000000000001, 1000.0),
+        )
+    ]
+    regions = _reader_elevation_regions(
+        [{"level_z_mm": 0.0, "wall_segments": walls}], axis=1, reverse=True,
+        view_min=0.0, view_max=1000.0, nearest_max=False,
+    )
+    assert set(regions) == {"front"}
+    assert regions["front"].equals(box(0.0, 0.0, 1000.0, 2800.0))
 
 
 @pytest.mark.asyncio
@@ -2270,7 +2292,7 @@ async def test_delivered_elevation_truth_rejects_geometric_tampering_without_new
                 "project_id": str(source.project_id), "spec_id": str(source.spec_id)}
     consumer(pipeline, "A2", "A3", shared_artifact_registry={"artifacts": registry})
     gate = runpy.run_path(str(root / "scratch/governance/assert_live_acceptance_evidence.py"))
-    evidence = json.loads((tmp_path / "consumer-evidence/elevation-pdf-cad-truth-oracle.json").read_text())
+    evidence = json.loads((tmp_path / "consumer-evidence/elevation-pdf-cad-truth-oracle.json").read_bytes())
     index = {"artifacts": [{"doc_code": code, "sha256": value["sha256"], "byte_size": len(value["body"]),
                             "lineage": {"project_id": pipeline["project_id"], "design_run_id": pipeline["dr_id"],
                                         "export_id": value["export_id"]}} for code, value in registry.items()]}
@@ -2540,10 +2562,11 @@ async def test_packaged_elevation_headings_follow_frontage_not_fixed_south(orien
     titles = {next(value.split("=", 1)[1] for value in _xdata(entity)
                    if value.startswith("direction=")): entity.dxf.text
               for entity in _entities_with_xdata(doc, "ELEVATION_TITLE")}
-    assert titles["NORTH"] == f"FRONT ELEVATION - {front}"
-    assert titles["SOUTH"] == f"REAR ELEVATION - {rear}"
-    assert titles["EAST"] == f"LEFT ELEVATION - {left}"
-    assert titles["WEST"] == f"RIGHT ELEVATION - {right}"
+    # The fixture's access edge is y=0. XDATA carries the local face name.
+    assert titles["SOUTH"] == f"FRONT ELEVATION - {front}"
+    assert titles["NORTH"] == f"REAR ELEVATION - {rear}"
+    assert titles["WEST"] == f"LEFT ELEVATION - {left}"
+    assert titles["EAST"] == f"RIGHT ELEVATION - {right}"
 
 
 def test_elevation_floor_levels_have_readable_source_values_not_unlabelled_lines():
@@ -2871,9 +2894,9 @@ async def test_floor_pdf_room_caption_clears_swing_and_wall_faces() -> None:
         caption = caption_bounds(page, room_bounds)
         assert all(room_bounds.contains(fitz.Rect(bounds)) for bounds in caption)
         wall_lines = [
-            LineString([tuple(first), tuple(second)])
+            LineString([tuple(item[1]), tuple(item[2])])
             for drawing in draws if drawing.get("width") == pytest.approx(0.9)
-            for kind, first, second in drawing["items"] if kind == "l"
+            for item in drawing["items"] if item[0] == "l"
         ]
         curves = [
             item[1:] for drawing in draws if drawing.get("width") == pytest.approx(0.6)
@@ -2923,10 +2946,11 @@ async def test_floor_pdf_marks_source_room_partition_without_crossing_exterior_o
         item[1:]
         for drawing in document[0].get_drawings()
         if drawing["type"] == "s" and drawing["width"] == pytest.approx(0.35)
+        and drawing["color"] == pytest.approx((0.48, 0.48, 0.48))
         for item in drawing["items"]
         if item[0] == "l"
     ]
-    assert "source room boundaries (not walls)" in document[0].get_text()
+    assert "ขอบเขตพื้นที่ใช้งานเปิดโล่งไม่มีผนังกั้น" in document[0].get_text()
     assert len(room_boundary_lines) == 2
     assert all(abs(start.x - end.x) < 0.1 for start, end in room_boundary_lines)
     assert all(

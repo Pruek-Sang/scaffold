@@ -126,12 +126,14 @@ def test_actual_pdf_preserves_voids_and_disconnected_regions(rectangles, area, c
     result = asyncio.run(SitePlanGenerator().generate(source))
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         filled = [r for r in pdf[0].get_drawings() if r.get("fill") is not None
-            and all(abs(a-b) < 1e-5 for a, b in zip(r["fill"], (.85, .85, .88), strict=True))]
+            and all(abs(a-b/255) < 1e-5 for a, b in zip(r["fill"], (226, 232, 240), strict=True))]
         shapes = [fill_geometry(row) for row in filled]
         assert len(shapes) == components
         assert sum(len(shape.interiors) for shape in shapes) == holes
         assert all(row["even_odd"] for row in filled), "FP_PDF_HOLE_FILL_RULE"
-        factor = 1000./50.*72./25.4
+        scale = result.metadata["drawing_scale"]
+        assert pdf[0].search_for(f"SCALE 1:{scale}")
+        factor = 1000./scale*72./25.4
         assert math.isclose(sum(shape.area for shape in shapes)/factor**2, area, abs_tol=1e-4)
 
 

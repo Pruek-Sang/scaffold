@@ -499,6 +499,57 @@ def test_explicit_fixture_coordinate_outside_referenced_room_fails_closed() -> N
         build_sanitary_route_model(input_data)
 
 
+def test_room_route_label_checks_alternate_lanes_when_its_anchor_is_congested() -> None:
+    from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+
+    bounds = (20.0, 20.0, 320.0, 250.0)
+    obstacles = [(35.0, 92.0, 287.0, 152.0)]
+    placement = PipeLayoutGenerator._place_route_label(
+        "L01-VT-05 DN50 vent", 140.0, 115.0, obstacles, bounds=bounds,
+    )
+    assert placement is not None
+    _, _, (left, bottom, right, top) = placement
+    assert bounds[0] <= left <= right <= bounds[2]
+    assert bounds[1] <= bottom <= top <= bounds[3]
+    assert top < 92.0 or bottom > 152.0
+    assert PipeLayoutGenerator._place_route_label(
+        "L01-VT-05 DN50 vent", 140.0, 115.0, [bounds], bounds=bounds,
+    ) is None
+
+
+def test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale() -> None:
+    import pymupdf
+
+    from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+
+    input_data = _generator_input(bathrooms=2, include_kitchen=True)
+    model = build_sanitary_route_model(input_data)
+    result = asyncio.run(PipeLayoutGenerator().generate(input_data))
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        overview = pdf[0]
+        scale, = result.metadata["drawing_scales"][0]
+        assert overview.search_for(f"SCALE 1:{scale}")
+        assert f"SCALE 1:{scale} @ A3" in overview.get_text()
+        assert result.metadata["overview_sheet_count"] == 1
+        shapes = overview.get_drawings()
+        bars = [shape["rect"].width * 25.4 / 72 for shape in shapes
+                if shape["color"] == pytest.approx((0.05, 0.05, 0.05))
+                and shape["rect"].height == pytest.approx(6, abs=.001)
+                and len(shape["items"]) == 1 and shape["items"][0][0] == "re"]
+        assert bars == pytest.approx([1000 / scale, 1000 / scale], abs=.001)
+        printed_room_sizes = sorted(
+            (shape["rect"].width * 25.4 / 72, shape["rect"].height * 25.4 / 72)
+            for shape in shapes if shape["color"] == pytest.approx((0.12, 0.12, 0.12))
+            and shape["width"] == pytest.approx(1.2) and len(shape["items"]) == 1
+            and shape["items"][0][0] == "re"
+        )
+        source_rooms = {fixture.room_id for fixture in model.fixtures if fixture.floor_number == 1}
+        expected_sizes = sorted((room.width_m * 1000 / scale, room.length_m * 1000 / scale)
+                                for room in model.rooms if room.room_id in source_rooms)
+        for actual, expected in zip(printed_room_sizes, expected_sizes, strict=True):
+            assert actual == pytest.approx(expected, abs=.001)
+
+
 def test_human_references_keep_source_identity_through_reordering_and_room_crop() -> None:
     from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 

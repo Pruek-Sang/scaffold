@@ -449,6 +449,7 @@ def _normalise_road_frontages(
                     "source_ref": {
                         "source_path": source_path,
                         "source_id": str(row.get("id") or name),
+                        **({"input_path": row["source_path"]} if row.get("source_path") else {}),
                     },
                 }
             )

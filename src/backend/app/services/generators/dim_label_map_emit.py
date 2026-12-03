@@ -20,6 +20,7 @@ _PDF_RUN_TAG = re.compile(
     r"([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?=:exp-|\s|$)",
     re.IGNORECASE | re.ASCII,
 )
+_PDF_SHORT_RUN_REF = re.compile(r"\bREF:\s*([\da-f]{8})\b", re.IGNORECASE | re.ASCII)
 
 
 def verify_pdf_overall_dimensions(
@@ -40,6 +41,7 @@ def verify_pdf_overall_dimensions(
         return [f"Floor-plan PDF cannot be opened: {exc}"]
     with document:
         expected_run = {expected_design_run_id.lower()} if expected_design_run_id is not None else None
+        expected_short_ref = {expected_design_run_id[:8].lower()} if expected_design_run_id is not None else None
         if expected_run is not None:
             subject = (document.metadata or {}).get("subject") or ""
             if {match.lower() for match in _PDF_RUN_TAG.findall(subject)} != expected_run:
@@ -49,8 +51,15 @@ def verify_pdf_overall_dimensions(
         for page_index, floor_number in enumerate(floor_numbers):
             page = document[page_index]
             page_text = page.get_text()
-            if expected_run is not None and {match.lower() for match in _PDF_RUN_TAG.findall(page_text)} != expected_run:
-                errors.append(f"Floor {floor_number}: PDF design run differs from CAD or is absent on the sheet")
+            if expected_run is not None:
+                legacy_refs = {match.lower() for match in _PDF_RUN_TAG.findall(page_text)}
+                short_refs = {match.lower() for match in _PDF_SHORT_RUN_REF.findall(page_text)}
+                # The full UUID is checked in the subject. On paper, newer
+                # exports carry its short reference and older ones carry the full tag.
+                if ((legacy_refs and legacy_refs != expected_run)
+                        or (short_refs and short_refs != expected_short_ref)
+                        or not (legacy_refs or short_refs)):
+                    errors.append(f"Floor {floor_number}: PDF design run differs from CAD or is absent on the sheet")
             if not re.search(
                 rf"\bFLOOR PLAN\s*-\s*LEVEL\s+{re.escape(floor_number)}\b",
                 page_text,

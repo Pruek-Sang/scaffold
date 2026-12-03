@@ -1,6 +1,315 @@
 # Phase 28I - Engineer-Takeover CAD Truth Audit And Accuracy Closure
 
+## Goal checkpoint — 2026-11-26
+
+The new horizontal eave seat profile independently replays cut-adjusted
+gross footprint from the downloaded CAD. On original Batch B geometry
+with the profile explicitly selected, two coplanar beams contribute a
+combined 20,000 mm² at each of four heads. The local API calibration CAD
+and A7 report that same area. Unit 140 PASS. Actual API and A6 3 PASS,
+original Batch B 2 FAIL on missing roof source, all on one source freeze.
+Release 1 still requires fitted member and connection source evidence,
+the original paired checks, required CI, deployment and the live journey.
+
+Section envelope interference is now recomputed from frozen sections and
+cuts. Original Batch B shows 252 untrimmed overlaps, with 82 away from
+shared analytical endpoints. A separate seat screen found physical
+horizontal eave candidates on all four heads and a legacy pitched-seat
+datum mismatch on two. Assembly/seat design still needs closure. Latest
+unit 139 PASS, local API/A6 3 PASS and original Batch B 2 FAIL.
+
+Declared release rotation checks report signed demand relative to the
+joint. The original Batch B purlin-release sensitivity reaches 7.44 mrad.
+Local CAD and A7 agree on the calibration shortfall, with 3 mm CAD
+notes at 1:150. Actual API and A6 all pass, and both original Batch B
+quality checks still fail on structural source completeness. Required
+CI, deployment and live URL verification remain pending.
+
+Explicit physical-end bending releases are supported in new Run analyses
+and recompute from downloaded CAD. Unit 137 PASS and real API/A6 3 PASS
+with both original Batch B failures. Original-geometry sensitivity
+confirms restraint changes materially alter calculated demands and can
+introduce instability. Actual joint and restraint evidence remains open.
+See the latest handoff before resuming the first release.
+
+Bearing contact follow-up checks six signed simultaneous actions at the
+physical column head. 136 unit PASS and 3 API/A6 PASS with both original
+Batch B failures. Actual ZIP reread recomputes four intentionally
+undersized contact checks and all five DXFs audit clean. Original Batch B
+replay identifies seven node role patterns with 154 ends still lacking
+connection details. [Bearing evidence](../../../src/docs/outputs/PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md).
+
+Independent delivered member-search replay now passes on the actual CAD
+ZIP, including support/roof/frame binding and old Run preservation. Unit
+134 PASS; actual API/A6/incomplete input 4 PASS and original Batch B 2 FAIL.
+All 1357 source/dependency inputs verified unchanged. The release gates
+remain open on roof structural source completeness. [Delivery evidence](../../../src/docs/outputs/PHASE28I_MEMBER_SEARCH_DELIVERY_REVIEW_PACKET_20261126.md).
+
+Latest AR3 member search rebuilds actual geometry/self-weight/frame results,
+selects minimum weight within declared member bounds and freezes/replays
+the complete search. Three final receipts total120PASS/originalBatchB2FAIL,
+including bothA6 and actual new-run CAD/A7. Seven changed inputs verified
+unchanged;local selector117PASS. Four-support API source genuinely exhausts
+the family. Positive retry uses eight explicit calibration columns, with
+171members and342missing end details. Complete joint/restraint/default
+source and independent delivered-search rationale remainOPEN. No firstCI/
+deploy/live/item3;Redis unchanged. Read [current search packet](../../../src/docs/outputs/PHASE28I_MEMBER_SEARCH_REVIEW_PACKET_20261126.md).
+
+Preceding weld checkpoint follows.
+
+Release 1 OPEN. Latest same-source run 69 PASS / original Batch B 2 FAIL, no errors/skips, including 66 frame controls, real two-new-run CAD/A7 downloads and A6 both variants. Declared flat-face fillet welds now calculate source-bound end-action utilization and display matching CAD/A7 warnings. The deliberately undersized API calibration reports SHORTFALL and 269 missing end details. The original 77-member Batch B source still has no connection details. AutoCAD opened/saved/reopened A-ARCH with zero audit errors/fixes and plotted eight architecture layouts. A-301 scale 1:200 was physically checked within 0.01 mm on paper. Complete joint/restraint/candidate/assembly evidence and both original gates remain open. Required CI, deployment, URL acceptance and item 3 remain pending. [Evidence and next steps](../../../src/docs/outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md) and [scoped weld review packet](../../../src/docs/outputs/PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md).
+
+## Release Priority Update - 2026-11-24
+
+Stop cosmetic CAD iterations once the output is presentable and readable.
+Prioritize document legibility: large enough text at actual print scale,
+clear grouping, sensible wrapping/alignment, and visible missing-source notices.
+Treat 80-90% as a presentation target, not permission to publish wrong source
+values or omit mandatory data. The suggested +/-0.5 is not a blanket tolerance:
+retain existing checks unless a specific quantity, unit, and basis are agreed.
+Close the remaining release-critical source failures, run focused checks and
+required CI, then deploy promptly and use the live Generate/Open/Download flow
+on the exact deployed revision to surface failures. Do not wait on cosmetic polish.
+
+## Approved Two-Release Order - 2026-11-23
+
+Latest BB02:automatic candidate framing GEOMETRY now survives actual NEW-run
+snapshot/calculation/export;135members/4real bearings in one-floor calibration.
+Raw note/paper units/WCS recovery156PASS/2originalBatchBFAIL271.82s,1349inputs
+unchanged then freeze ENDED. Cold11DXFs0audit/fix,PDF-A2b,owned6projects0 and
+CI selector116LOCALPASS,not hosted. This is not automatic default two-floor
+support/profile/section/load/drainage/assembly design. Continue AR1/AR2actual
+upper supports (current source first_floor only),then AR3-AR7. Original2gates
+remain OPEN;no first deploy/item3/full/native/Ref80/Cloud. See integrity RCA
+"BB02 Automatic Framing Geometry RCA";no reviewer calls/new gallery.
+
+Prior BB02: OPTIONAL product frame-demand adapter now connects actual
+member/bearing source to canonical model and independent delivered readback.
+Final74PASS/2original BatchBFAIL153.09s,including corrected real API/A6/A7/CAD.
+Cold inspection exposed and repaired sampled deflection extrema after2RED;
+sixDXFs0audit/fix,PDF-A2b,local CI selector115PASS. Not automatic member/section
+generation,not hosted/full/native/Cloud acceptance. Original source2gates
+still OPEN;no deploy/item3. See RCA "BB02 Product Frame Demands And Actual
+Extrema" before continuing AR1-AR7. Freeze ENDED; no reviewer calls.
+
+2026-11-24 authorization: implement automatic preliminary roof design from
+actual NEW-run geometry with an explicit standards/profile basis and visible
+assumptions. Not a waiver or engineer approval. Follow AR1-AR7 in integrity
+RCA "BB02 Authorized Automatic Preliminary Roof Design": standards/qualified
+engine -> actual supports -> load paths/member selection -> full drainage
+and assemblies -> frozen shared evidence -> original positive/negative and
+real API tests -> first CI/Cloud/local parity. Do not feed C/Z sections into
+the solid-rectangular calculator or change locked/old geometry. Both original
+Batch B gates and A6 must close on the same source before item 3/deploy.
+Prior AR1 first prerequisite had real isolated proof:PyNiteFEA3.2.1 passes12
+analytic orientation/load cases and repeat/instability/unit-scale controls.
+Not product adoption,an actual project design,or completion of AR1. See
+single qualification receipt/RCA;do not substitute this for original gates.
+
+Current item 2: limited source-bound member mechanics and saved readback
+are implemented locally; frozen 40 PASS / 2 original Batch B FAIL, including
+both real A6/A7/CAD API cases. No whole-roof approval or source-gap waiver.
+CI inventory now includes whole member/storey/visibility/parking modules:
+114 selector PASS and 50 selected actual PASS (overlap), not hosted CI.
+Actual assembly/load/drainage/junction sources and both original gates
+remain OPEN. No first deploy or item 3. Read integrity RCA
+"BB02 Member Calculation Source Boundary" for exact RED/recovery evidence.
+
+First make A6 and the two original Batch B/source gates genuinely usable.
+Prove affected outputs locally, then send that exact commit/package to
+required CI and first deploy; do not run the separate whole local audit as
+a prerequisite, bypass CI, or mistake the first release for Goal closure.
+Verify Cloud Documents generate/open/download and CAD parity with the local
+package. Keep bathroom B1-B10 and previous references/requirements intact.
+Show available section PDF with its existing document group. Then audit
+all sheets/Ref80, cross-file values and PDF/A, fix findings, and deploy and
+verify a second time before closing the Goal.
+
+Release-1 progress: A6 source parity and real local Generate/Download
+verified; grouped Documents exposes A6 under CAD Set. Batch B original
+two cases remain RED; see integrity RCA "BB02 A6 Canonical Section PDF"
+for the current blockers. No first deployment yet.
+
+Do not begin item 3 until both prerequisites are verified on the same current
+state, including A6 regression alongside Batch B. See "Batch B: Physical
+Storey Junction" for the targeted contact fix and its remaining source gaps.
+
+Supplied gutter and downstream ratings now checked across the entire
+declared linked chain; see integrity RCA "BB02 Roof Conveyance Rating
+Evidence". Missing real data and both original Batch B gates remain open.
+
+Declared member-seat to column-head alignment now validated in the model
+handoff, source map and saved-model reader. Latest combined local run:
+91 PASS including A6, 2 original Batch B FAIL. Actual support, roof-edge
+assembly and drainage inputs plus physical junctions remain open.
+See integrity RCA "BB02 Declared Roof Bearing Geometry". No deploy or item 3.
+
+Latest: exact frozen roof warning readback on ELEV and ROOF-PLAN; 97 local
+PASS including A6, 2 original Batch B FAIL. Continue source work in item 2:
+implicit whole-spec rectangular roof and count-derived eave, and preserve
+actual wall/slab and missing engineer inputs. See "BB02 Frozen Roof Gap Readback".
+
+Draft roof eave now uses the selected floor and actual exterior wall tops.
+Real API A6/A7/CAD parity at +5.800 m verified; 12 scoped PASS, 2 original
+Batch B FAIL. Proposed roof coverage by level and real engineer inputs
+remain open. See "BB02 Source-Owned Roof Eave". No deploy or item 3.
+
+Frozen storey coverage is now plotted in A-301 and paired A7. Real local
+download proof: five exact zones, 1:75 A7 coverage, 1:100 A7 drainage,
+A6 at 1:75. Latest 12 scoped PASS, 2 original Batch B FAIL. Native A-301
+also exposed existing dimension ink crossing its two labels. Keep item
+2 open for that, actual pitched zones and engineering source gaps; see
+integrity RCA "BB02 Storey Roof Coverage Basis". No deploy or item 3.
+
+A-301 final numeric fit repaired without moving its measure endpoints.
+Exact local API ZIP AutoCAD print at 1:150: both numeric labels clear,
+1.89 paper mm to their main lines. Latest 12 scoped PASS including A6/A7,
+2 original Batch B FAIL. Continue actual pitched roof and source gaps in
+item 2. See "BB02 A-301 Final Dimension Ink". No first deploy or item 3.
+
+Declared irregular mono-pitch outlines now survive DB/API/CAD and A6/A7
+at physical scale without bridging the recess. Declared irregular gables
+now do too: same-source exact ridge measured in CAD and A7, A6/A7 1:75.
+15 scoped PASS, both original Batch B FAIL. The default roof, multi-level
+assembly and engineering input gaps are still open. See "BB02 Declared
+Gable With a Recess". No first CI/deploy or item 3.
+
+Version 2 declared drainage checks split catchments without counting area
+twice. Exact A6/A7 1:75 and saved CAD/PDF readback, 53 scoped PASS and
+both original Batch B FAIL. Multi-level roof surfaces, physical junctions
+and actual engineered source data remain required; see "BB02 Declared
+Split Catchments". No first CI/deploy or item 3.
+
 ## Authorized PDF/A Addition - 2026-11-14
+
+Latest item 2: optional explicit per-storey roof declarations now generate
+five actual source-bound surfaces in real DB/API/CAD/A6/A7, preserving the
+editable parent. Coordination CAD A0/1:100; standalone PDFs retain measured
+scale per cut. 17 scoped PASS (both API cases), 2 original Batch B FAIL;
+1340 source inputs unchanged. Default Brief conversion, multi-level visible
+linework and actual support/drainage/junction closure remain open. See
+"BB02 Declared Storey Roof Surfaces". No first CI/deploy or item 3.
+
+Latest material visibility: actual face-height ordering clips roof hatch
+under higher faces without changing quantities or source contours.
+5 scoped PASS including both actual API cases; original Batch B 2 FAIL.
+Full hidden-edge/elevation coordination and structural/drainage source
+closure remain open; see "BB02 Roof Plan Material Occlusion".
+
+BB01: declared facade source and roof drainage PLAN geometry now exercised in
+Batch B. A2/CAD architecture-only pairing 64 checks PASS, missing-source
+notices preserved. Latest 6 scoped PASS / 2 original full quality FAIL.
+BB02 structural/hydraulic evidence remains open; do not promote plan ink
+to that evidence. Full suite, native, Ref80 and exact-SHA Cloud still open.
+
+BB02 now validates supplied ratings and independently reads them back from
+A-301, ROOF-PLAN and A7 at physical scale. See the integrity RCA,
+"BB02 Hydraulic Drawing Readback". Real project ratings and roof structure
+remain open. Run only affected checks while closing roots, then one full
+release verification sequence.
+
+BB02 member source: explicitly supplied member axes are checked and drawn in
+A-301 and ROOF-PLAN at actual scale. See integrity RCA, "BB02 Roof Member
+Source". Do not interpret axes as verified support or approval. Member
+axes now project in finite CAD sections and as hidden references in paired
+A-401/A2. See "BB02 Member Section And Elevation Projection". A6 PDF section
+parity, project bearing evidence and Batch B remain open.
+
+
+HU18-HU19:21/21 original CI03 Integration failures have scoped local repairs;
+not a single rerun of the whole current suite. Parking original API target
+now passes real CAD/A2 Generate and Download;2 API PASS127.21s,790 CAD truth
+checks,6 DXFs 0 audit errors/fixes,4 elevation PDF pages. Open bay has source
+owner/width/front host and no invented frame/swing. BatchB2 remains RED on
+four elevations and roof plan (16.41s). Full current/Ref80/native/exact-SHA
+CI/Cloud/live/PDF-A closure remains OPEN; no deploy. See HU19 integrity RCA.
+
+
+USER EXECUTION POLICY2026-11-17:prioritize OPEN failures and focused change-
+specific regression controls. Do not repeatedly rerun already stable unrelated
+modules for every repair. Batch the remaining root fixes,then perform ONE full
+current regression/CI/deploy/native/live closure sequence. This changes cadence,
+NOT acceptance,scale/source/value/Ref80/PDF-A requirements or RED-first rules.
+Do not label an old full run as proof for newly changed sources.
+
+CURRENT HU14-HU17:20of original21CI03integration failures SCOPED repaired,
+1OPEN(actual parking vehicle access). Initial source hallway+atomic revision
+carry31affectedPASS;power crop complete source landing/paper32focusedPASS.
+Original solar full API1PASS165.93s,4actual downloads/770CAD truth/parity/source
+unchanged;6DXFs0audit-fix. Wet-core2API/setback2API pass with independently
+proven original impossible sites retained as real negatives,not product lot
+growth. Ruff9/Mypy5PASS,1333source/deps/HEAD unchanged then freeze ENDED;14owned
+IDs0. Original parking/BatchB/source/Ref80/hosted E201/full/native/exact-SHA
+Cloud/live/PDF-A OPEN. No new full/hosted/push/deploy/native/gallery;ONE full
+closure after roots. Read integrity RCA HU14-HU17 for acceptance/exact logs.
+
+PRIOR HU13:17of original21CI03integration failures SCOPED repaired,4then OPEN.
+Original A-to-G1PASS314.33s now proves BOTH actual downloaded CADs and all5
+semantic repeat pairs. Raw hashes remain different/validated;explicit snapshot
+binding preserves physical semantics and exact legacy hash interpretation.
+Current27focusedPASS includes source-map column/drainage negative controls;
+11readerRED/7source-mapRED/selector1RED before fixes. Actual5DXFs0audit/fix,
+891truth+17proof checks PASS.1332files/deps/HEAD verified then freeze ENDED,
+Ruff7/Mypy2PASS. No new full/hosted/push/deploy/native/gallery. Remaining4
+wet-core/solar,setback,parking and original BatchB/source/Ref80/hosted E201/
+full/native/exact-SHA Cloud/live/PDF-A remain OPEN. ONE full closure after roots.
+Read integrity RCA HU13;do not count overlapping scoped receipts as full green.
+
+PRIOR HU09-HU12:16of original21CI03integration failures SCOPED repaired,
+5OPEN. E101 paper capacity2RED->15focusedPASS;actual full CAD replay and891
+truth checks PASS. A-to-G realAPI1FAIL322.83s reaches BOTH CAD generation and
+fails semantic hash at devices.properties.lineage.design_basis_hash. HU13 MUST
+map/validate exact source-run proof vs complete physical model BEFORE changing
+semantic canonicalization;corrupt/foreign proofs and real geometry/value changes
+must still reject/change hash. Do not rerun stable suites after each repair.
+Remaining wet-core/solar,A-to-G,setback,parking plus BatchB/source/Ref80/hosted
+E201/full/native/exact-SHA Cloud/live/PDF-A remain OPEN. Original price mutation
+PASS retained;basic delivered4file/all5sanitary corruption controls PASS offline,
+NOT last whole API PASS.1329files/deps/HEAD verified then freeze ENDED;
+Ruff6/Mypy4PASS. No new full/hosted/push/deploy/native/gallery.
+
+PRIOR HU06-HU08:15of original21CI03integration failures SCOPED repaired;
+6remain OPEN. HU06 approved-profile/room polygon/Decimal oracle8PASS plus
+original2API/selector3PASS128.99s through real Generate/Download. HU07 positive
+Brief area repaired only in test input;original2API still physical-layout FAIL.
+HU08 actual migration/refusal2PASS14.61s retains ALL electrical fields;owned
+temporary DB removed,old roomless facts untouched.1324files/deps/HEAD verified
+then freeze ENDED,Ruff9PASS. No new full/CI/push/deploy/native/gallery.
+Next acceptance:independent infeasibility proof before any fixture/outcome
+changes;retain positive workflow coverage and user geometry. Close remaining
+6original cases/BatchB/source/Ref80 and replace existing core-generator
+observational monkeypatch with real artifact/lineage readback preserving all
+assertions. Then ONE full current/raw/native/exact-SHA CI/Cloud/live/PDF-A
+closure. Read integrity RCA HU06-HU08 for exact receipts;Goal ACTIVE.
+
+HU04 frontage subtask SCOPED repaired:actual access-containing road normal
+drives CAD/PDF north,facade role/bearing and package WCS. Original4API PASS
+32.43s after6genuine source/WCS/ambiguity/CI RED;34focused controls and actual
+full6DXFs/model/frontage truth/0audit-fix pass. No source coordinate/value/scale
+change. A1/A2/X3 orientation/PDF-A2b proof only,not full document correctness.
+HU05 discovered A1 scale-bar defect(100mm fixed at all scales):7RED/1control
+PASS,then8controls PASS;final actual A1 both floor rulers/PDF-A1PASS5.42s.
+Read integrity RCA for precise receipts and own invalid setup classification.
+Together with prior8scoped closures,this is12of old21;9old cases remain OPEN.
+Final1321files/deps/HEAD unchanged then freeze ENDED,all executions terminal.
+New work LOCAL/HEAD c26b508,no new full/CI/push/deploy/native/gallery. Next keep
+closing9old cases/BatchB/source/Ref80;adapt raw regression comparisons to the
+independently correct shared frame,never whitelist arbitrary geometry changes.
+ONE full current/native/exact-SHA Cloud/live/PDF-A closure after remaining roots;
+all original source/scale/value/Ref80 scope unchanged,Goal ACTIVE.
+
+CI03 execution2026-11-17:c26b508 normal branch push;actual Required43957604301
+FAIL/PR merge0214d1b0;CAD43957610907 exact branch CANCELLED after25m job limits.
+COMPLETEsemantic1754PASS2originalBatchBFAIL;COMPLETEintegration117PASS21FAIL,
+correct JSON/JUnit uploads. Unit7/8:2103PASS32setupERROR/missing304nodes;CAD4/8
+2122PASS/API1/4:18PASS incomplete. No full acceptance. Current E20164s A*
+path_expansion remains;do not infer closure from RT01 local or old joint
+microprofile. All28receipts source/deps agree;1317local files/HEAD unchanged,
+freeze ENDED before checkpoints. RCA/profile exact failing stage before more
+engine edits;repair stale integration helpers without excluding actual stair/
+dynamic sanitary sheets. Physical counter/vehicle failures remain separate.
+No budget/scale/clearance/value/assertion relaxation,CD/main/native/gallery.
+Original source/Ref80/full/exact-SHA Cloud/live/PDF-A remain,Goal ACTIVE.
 
 RT01 execution2026-11-17:retain original64s/3800000state/source/scale/clearance
 contracts. Actual hint predicate/duplicate interval work2RED before pure exact

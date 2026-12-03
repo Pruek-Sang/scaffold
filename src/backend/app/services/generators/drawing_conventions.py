@@ -38,7 +38,53 @@ A3_LANDSCAPE_MM = (420.0, 297.0)
 A1_LANDSCAPE_MM = (841.0, 594.0)
 DEFAULT_SHEET_SIZE = "A3"
 DEFAULT_SHEET_SIZE_MM = A3_LANDSCAPE_MM
+A3_PORTRAIT_MM = (297.0, 420.0)
+A2_PORTRAIT_MM = (420.0, 594.0)
+A2_LANDSCAPE_MM = (594.0, 420.0)
+A1_PORTRAIT_MM = (594.0, 841.0)
+A0_PORTRAIT_MM = (841.0, 1189.0)
+A0_LANDSCAPE_MM = (1189.0, 841.0)
+ISO_PAPER_SHORT_LONG_MM: dict[str, tuple[float, float]] = {
+    "A4": (210.0, 297.0),
+    "A3": (297.0, 420.0),
+    "A2": (420.0, 594.0),
+    "A1": (594.0, 841.0),
+    "A0": (841.0, 1189.0),
+}
 SHEET_MARGIN_MM = 10.0
+
+
+def paper_size_mm(sheet_size: str, orientation: str = "landscape") -> tuple[float, float]:
+    """Return `(width_mm, height_mm)` for a standard ISO sheet size and orientation."""
+    key = sheet_size.strip().upper()
+    if key not in ISO_PAPER_SHORT_LONG_MM:
+        raise ValueError(f"Unsupported ISO sheet size: {sheet_size!r}")
+    short_mm, long_mm = ISO_PAPER_SHORT_LONG_MM[key]
+    orient = orientation.strip().lower()
+    if orient == "portrait":
+        return (short_mm, long_mm)
+    if orient == "landscape":
+        return (long_mm, short_mm)
+    raise ValueError(f"Unsupported sheet orientation: {orientation!r}")
+
+
+def paper_size_pt(sheet_size: str, orientation: str = "landscape") -> tuple[float, float]:
+    """Return `(width_pt, height_pt)` for ReportLab Canvas."""
+    w_mm, h_mm = paper_size_mm(sheet_size, orientation)
+    pt_per_mm = 72.0 / 25.4
+    return (w_mm * pt_per_mm, h_mm * pt_per_mm)
+
+
+def choose_sheet_orientation(
+    width_mm: float,
+    height_mm: float,
+    *,
+    portrait_ratio_threshold: float = 1.15,
+) -> str:
+    """Choose `'portrait'` for narrow/deep footprints and `'landscape'` otherwise."""
+    w = max(float(width_mm), 1.0)
+    h = max(float(height_mm), 1.0)
+    return "portrait" if h > w * portrait_ratio_threshold else "landscape"
 
 TITLE_BLOCK_WIDTH_MM = 180.0
 TITLE_BLOCK_HEIGHT_MM = 55.0

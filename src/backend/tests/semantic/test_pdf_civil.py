@@ -281,5 +281,6 @@ class TestC3LoadCombinationsPDF:
             assert combo_id in text_upper, (
                 f"C3 missing required load combination {combo_id}. Text:\n{text[:1200]}"
             )
-        for term in ["DEAD", "LIVE", "WIND", "SEISMIC", "ASCE", "TIS"]:
+        for term in ["DEAD", "LIVE", "WIND", "SEISMIC", "กฎกระทรวง พ.ศ. 2566"]:
             assert term in text_upper, f"C3 missing required term {term!r}:\n{text[:1200]}"
+        assert re.search(r"0\.9D\s*\+\s*1\.6W\s*\(UPLIFT\)", text_upper), "C3 Thai uplift combination missing"

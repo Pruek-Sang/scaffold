@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
-from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import getAscentDescent
 from reportlab.pdfgen import canvas as pdf_canvas
@@ -38,9 +37,6 @@ from app.services.generators.cad_package_contract import (
     source_door_swing,
 )
 from app.services.generators.drawing_conventions import (
-    A3_DRAWING_VIEWPORT_HEIGHT_MM,
-    A3_DRAWING_VIEWPORT_WIDTH_MM,
-    A3_LANDSCAPE_MM,
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
     SCALE_BAR_MODEL_LENGTH_M,
@@ -50,30 +46,33 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_TITLE,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    choose_sheet_orientation,
     coerce_uuid,
     extract_orientation,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
+    paper_size_mm,
+    paper_size_pt,
     safe_float,
     safe_int,
-    select_floor_plan_drawing_scale,
+    select_plan_drawing_scale,
     visible_audit_tag,
 )
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     BORDER_SUBTLE,
-    INK_MUTED,
     INK_PRIMARY,
     SLATE_HEADER,
-    STATUS_PRELIM_FG,
-    SURFACE_CARD,
     SURFACE_ZEBRA,
-    draw_ingetrazo_view_title,
-    draw_right_panel_notes,
-    draw_right_panel_table,
-    humanize_room_type,
+    adaptive_sheet_viewport_mm,
+    draw_door_window_elevation_cards,
+    draw_go_eng_hybrid_sheet_chrome,
+    draw_go_eng_panel_notes,
+    draw_go_eng_panel_table,
+    draw_go_eng_view_title,
     humanize_status_label,
+    opening_schedule_groups,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -101,13 +100,13 @@ ROOM_COLORS: dict[str, tuple[float, float, float]] = {
     "hallway": (0.90, 0.90, 0.93),
 }
 DEFAULT_ROOM_COLOR = (0.90, 0.90, 0.93)
-ROOM_NAME_FONT_SIZE_PT = 9
-ROOM_AREA_FONT_SIZE_PT = 7.5
+ROOM_NAME_FONT_SIZE_PT = 13.0
+ROOM_AREA_FONT_SIZE_PT = 10.5
 ROOM_CAPTION_CLEARANCE_PT = 1.0
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
-SCALE_BAR_FONT_SIZE_PT = 8.0
+SCALE_BAR_FONT_SIZE_PT = 10.5
 TITLE_BLOCK_ROW_COUNT = 6
-TITLE_BLOCK_FONT_SIZES_PT = (11, 9, 8.5, 8.5, 8.5, 7.5)
+TITLE_BLOCK_FONT_SIZES_PT = (12.0, 11.0, 11.0, 11.0, 11.0, 10.5)
 
 
 @dataclass(frozen=True)
@@ -184,10 +183,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
-        """Generate a light A3 landscape drawing sheet per floor."""
+        """Generate an adaptive A3 Portrait/Landscape GO-Engineering floor plan sheet per floor."""
 
         buf = io.BytesIO()
-        page_size = landscape(A3)
+        floor_layouts = self._build_floor_layouts(input_data)
+        if floor_layouts:
+            max_w_mm = max(float(fl.total_width) * 1000.0 for fl in floor_layouts)
+            max_h_mm = max(float(fl.total_length) * 1000.0 for fl in floor_layouts)
+            sheet_orientation = choose_sheet_orientation(max_w_mm, max_h_mm)
+        else:
+            sheet_orientation = "landscape"
+        page_size = paper_size_pt("A3", sheet_orientation)
         c = pdf_canvas.Canvas(buf, pagesize=page_size)
 
         audit_tag = build_audit_tag(
@@ -203,7 +209,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
-        floor_layouts = self._build_floor_layouts(input_data)
         drawing_scales: list[int] = []
         if not floor_layouts:
             self._draw_empty_sheet(c, page_size, input_data, audit_tag, orientation)
@@ -223,6 +228,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                         is_prelim=self.is_preliminary(input_data.spec_json),
                         sheet_index=index + 1,
                         sheet_count=len(floor_layouts),
+                        sheet_orientation=sheet_orientation,
                     )
                 )
 
@@ -241,7 +247,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
-                "sheet_size_mm": A3_LANDSCAPE_MM,
+                "sheet_orientation": sheet_orientation,
+                "sheet_size_mm": paper_size_mm("A3", sheet_orientation),
                 "scale": "per_floor",
                 "drawing_scales": drawing_scales,
                 "orientation": orientation,
@@ -445,18 +452,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         is_prelim: bool,
         sheet_index: int,
         sheet_count: int,
+        sheet_orientation: str = "landscape",
     ) -> int:
         page_w, page_h = page_size
-        self._draw_sheet_background(c, page_size)
-
-        drawing_left = SHEET_MARGIN_MM * mm
-        drawing_bottom = (
-            SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + SHEET_MARGIN_MM
-        ) * mm
-        drawing_right = drawing_left + (A3_DRAWING_VIEWPORT_WIDTH_MM * mm)
-        drawing_top = drawing_bottom + (A3_DRAWING_VIEWPORT_HEIGHT_MM * mm)
-        drawing_w = drawing_right - drawing_left
-        drawing_h = drawing_top - drawing_bottom
+        is_portrait = sheet_orientation == "portrait" or page_h > page_w
+        orient_key = "portrait" if is_portrait else "landscape"
 
         min_x_m = safe_float(getattr(floor_layout, "min_x", 0.0), 0.0)
         min_y_m = safe_float(getattr(floor_layout, "min_y", 0.0), 0.0)
@@ -468,24 +468,62 @@ class FloorPlanPDFGenerator(BaseGenerator):
             floor_number=floor_layout.floor_number,
             stair_sources=input_data.dxf_composition.stair_sources if input_data.dxf_composition else (),
         )
+
+        plan_ratio = 0.56 if is_portrait else 0.70
+        plan_w_mm, plan_h_mm, _, _ = adaptive_sheet_viewport_mm(
+            "A3", orient_key, plan_width_ratio=plan_ratio
+        )
+        # Reserve clean band for overall dims (left/top) + view title + 5m graphic scale bar
         scale = int(
-            select_floor_plan_drawing_scale(
+            select_plan_drawing_scale(
                 visual_bounds,
-                viewport_width_mm=drawing_w / mm,
-                viewport_height_mm=drawing_h / mm,
+                viewport_width_mm=max(plan_w_mm - 8.0, 50.0),
+                viewport_height_mm=max(plan_h_mm - 26.0, 50.0),
             )
         )
+
+        status_text, _, _ = humanize_status_label("preliminary" if is_prelim else "pass")
+        sheet_tag = "A3P" if is_portrait else "A3L"
+        plan_rect, panel_rect, typo = draw_go_eng_hybrid_sheet_chrome(
+            c,
+            page_w,
+            page_h,
+            project_name=input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT",
+            project_code=input_data.project_code or "-",
+            drawing_title_th=f"ผังพื้นชั้น {floor_layout.floor_number}",
+            drawing_title_en=floor_plan_drawing_title(sheet_index, sheet_count),
+            scale_text=f"1:{scale}",
+            sheet_no=f"{floor_plan_sheet_number(sheet_index)} ({sheet_index}/{sheet_count})",
+            sheet_tag=sheet_tag,
+            status_text=status_text,
+            short_ref=short_audit_ref(audit_tag),
+            plan_width_ratio=plan_ratio,
+            show_side_panel=True,
+        )
+        drawing_left, drawing_bottom, drawing_w, ph = plan_rect
+        rp_x, rp_bot, rp_w, rp_h = panel_rect
+
+        # GO Engineering View Title at top of Plan Zone
+        drawing_top = draw_go_eng_view_title(
+            c,
+            drawing_left,
+            drawing_bottom + ph,
+            f"แปลนพื้นชั้น {floor_layout.floor_number}",
+            floor_plan_drawing_title(sheet_index, sheet_count),
+            f"1:{scale}",
+            typo,
+            max_width=drawing_w - 2.0 * mm,
+        )
+        # Reserve 15 mm at bottom of Plan Zone for Graphic Scale Bar
+        scale_bar_band = 15.0 * mm
+        plan_bottom = drawing_bottom + scale_bar_band
+        drawing_h = drawing_top - plan_bottom
+
         paper_w = total_w_mm / scale * mm
         paper_h = total_h_mm / scale * mm
-        rp_w = 122.0 * mm
-        rp_x = page_w - SHEET_MARGIN_MM * mm - rp_w - 2.0 * mm
-        left_zone_avail_w = (rp_x - 10.0 * mm) - (drawing_left + 14.0 * mm)
-        show_right_panel = paper_w <= left_zone_avail_w
-        if show_right_panel:
-            origin_x = drawing_left + 14.0 * mm + max(0.0, (left_zone_avail_w - paper_w) / 2.0)
-        else:
-            origin_x = drawing_left + max(0.0, (drawing_w - paper_w) / 2.0)
-        origin_y = drawing_bottom + max(8.0 * mm, (drawing_h - paper_h) / 2.0)
+        # Leave 14 mm left for vertical overall dimension and 12 mm top for horizontal overall dimension
+        origin_x = drawing_left + 14.0 * mm + max(0.0, (drawing_w - 16.0 * mm - paper_w) / 2.0)
+        origin_y = plan_bottom + max(3.0 * mm, (drawing_h - 14.0 * mm - paper_h) / 2.0)
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
         source_walls = list(getattr(floor_layout, "wall_segments", []))
@@ -505,6 +543,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         door_swings = self._paper_door_swings(source_walls, source_openings, paper, scale)
         door_clearances = tuple(swing.clearance() for swing in door_swings.values())
         wall_ink = tuple(LineString(segment) for segment in wall_faces) if door_clearances else ()
+        dimensioned_rooms = []
         for room in floor_layout.rooms:
             room_matches_overall = source_walls and all(
                 math.isclose(value, expected, abs_tol=0.001)
@@ -515,6 +554,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     (room.length, floor_layout.total_length),
                 )
             )
+            if not room_matches_overall:
+                dimensioned_rooms.append(room)
             self._draw_room(
                 c,
                 origin_x,
@@ -524,7 +565,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 min_x_m,
                 min_y_m,
                 draw_outline=not source_walls,
-                show_dimensions=not room_matches_overall,
                 source_walls=source_walls,
                 door_clearances=door_clearances,
                 wall_ink=wall_ink,
@@ -538,6 +578,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 wall_faces,
                 door_swings,
             )
+        for room in dimensioned_rooms:
+            self._draw_room_dimensions(c, room, origin_x, origin_y, min_x_m, min_y_m, scale)
         self._draw_overall_dimensions(
             c,
             origin_x,
@@ -548,112 +590,90 @@ class FloorPlanPDFGenerator(BaseGenerator):
             total_h_mm,
         )
 
-        # IngeTrazo top header ribbon (replaces floating red PRELIMINARY & debug strings)
-        inset = SHEET_MARGIN_MM * mm
-        bar_h = 6.5 * mm
-        bar_y = page_h - inset - bar_h
-        status_text, _, _ = humanize_status_label("preliminary" if is_prelim else "pass")
-        c.saveState()
-        c.setFillColor(SURFACE_CARD)
-        c.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
-        c.setStrokeColor(BORDER_SUBTLE)
-        c.setLineWidth(0.5)
-        c.line(inset, bar_y, page_w - inset, bar_y)
-        c.setFont(_pdf_font_name(bold=True), 9.0)
-        c.setFillColor(INK_PRIMARY)
-        c.drawString(
-            inset + 4 * mm,
-            bar_y + 2.0 * mm,
-            f"ผังพื้นชั้น {floor_layout.floor_number}  |  {floor_plan_drawing_title(sheet_index, sheet_count)}",
-        )
-        c.setFont(_pdf_font_name(), 8.0)
-        c.setFillColor(STATUS_PRELIM_FG)
-        c.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_text}")
-        c.restoreState()
-
-        # North arrow inside Left Zone top-right (clear of Right Panel)
-        north_x = (rp_x - 32.0 * mm) if show_right_panel else (drawing_right - 40.0 * mm)
+        # Compact North Arrow placed cleanly in open bottom-right corner of Right Panel (never touches walls or border)
         self._draw_north_arrow(
             c,
-            north_x,
-            bar_y - 22.0 * mm,
+            rp_x + rp_w - 18.0 * mm,
+            rp_bot + 18.0 * mm,
             orientation,
             site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
         )
 
-        # IngeTrazo View Title centered under the Left Zone floor plan
-        plan_cx = origin_x + paper_w / 2.0
-        draw_ingetrazo_view_title(
+        # Right Detail & Schedule Panel (GO-Engineering Extra-Large >= 10.5 pt!)
+        rp_top = rp_bot + rp_h
+        next_y = rp_top
+
+        opening_groups = opening_schedule_groups(source_openings)
+
+        # 2. Room Area Schedule
+        room_rows: list[list[str]] = []
+        floor_total_area = 0.0
+        for rm in floor_layout.rooms:
+            area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
+            floor_total_area += area_v
+            room_rows.append([str(rm.name), f"{area_v:.2f}"])
+        room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", f"{floor_total_area:.2f}"])
+        next_y = draw_go_eng_panel_table(
             c,
-            plan_cx,
-            SHEET_MARGIN_MM * mm + 16.0 * mm,
-            f"ผังพื้นชั้น {floor_layout.floor_number}",
-            floor_plan_drawing_title(sheet_index, sheet_count),
-            f"1:{scale}",
+            rp_x,
+            next_y,
+            rp_w,
+            section_title=f"ตารางพื้นที่ห้อง (ROOM AREA · ชั้น {floor_layout.floor_number})",
+            headers=["ห้อง (ROOM)", "ตร.ม. (m²)"],
+            rows=room_rows,
+            typo=typo,
+            col_ratios=[0.70, 0.30],
+            right_align_cols={1},
+            font_size=typo.min_label,
+            min_y=rp_bot + 34.0 * mm,
+            require_complete=True,
         )
 
-        # Right Info Panel: Bilingual Room Area Schedule + Drawing Legend (above Scale Bar & Title Block)
-        if show_right_panel:
-            rp_top = bar_y - 5.0 * mm
-            rp_min_y = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 19.0) * mm
-            room_rows: list[list[str]] = []
-            floor_total_area = 0.0
-            for rm in floor_layout.rooms:
-                area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
-                floor_total_area += area_v
-                rtype_lbl = humanize_room_type(getattr(rm, "room_type", "default")).split(" (")[0]
-                room_rows.append([str(rm.name), rtype_lbl, f"{area_v:.2f}"])
-            room_rows.append(["รวมพื้นที่ชั้นนี้ (Total)", f"{len(floor_layout.rooms)} ห้อง", f"{floor_total_area:.2f}"])
-            next_y = draw_right_panel_table(
+        # 3. Opening Schedule (from REAL persisted openings when available)
+        if opening_groups:
+            op_rows = [
+                [mark, subtype.replace("_", " ") or "—",
+                 f"{width/1000:.3f} × {height/1000:.3f}" if width and height else "NEEDS DATA", str(qty)]
+                for mark, _, subtype, width, height, qty in opening_groups
+            ]
+            next_y = draw_go_eng_panel_table(
+                c, rp_x, next_y, rp_w, section_title="ตารางประตู-หน้าต่าง (OPENING SCHEDULE)",
+                headers=["รหัส", "ชนิด", "ก×ส (ม.)", "จำนวน"], rows=op_rows, typo=typo,
+                col_ratios=[0.14, 0.27, 0.40, 0.19], right_align_cols={3},
+                font_size=typo.min_label, min_y=rp_bot + 34.0 * mm, require_complete=True,
+            )
+
+            next_y = draw_door_window_elevation_cards(
+                c, rp_x, next_y, rp_w, groups=opening_groups, typo=typo, min_y=rp_bot + 65 * mm,
+            )
+
+        # 4. Wall Legend & Design Checks
+        if next_y > rp_bot + 26.0 * mm:
+            design_notes = [
+                "เส้นทึบหนา: แนวผนังก่ออิฐ/ผนังโครงสร้างตามแบบจำลองจริง",
+                "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น",
+                "ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง",
+                "หน่วยความยาวเป็นมิลลิเมตร (mm) และพื้นที่เป็น ตร.ม. (m²)",
+            ]
+            draw_go_eng_panel_notes(
                 c,
                 rp_x,
-                rp_top,
+                next_y,
                 rp_w,
-                section_title=f"ตารางพื้นที่ห้องชั้น {floor_layout.floor_number} (Room Schedule)",
-                headers=["ชื่อห้อง (Room)", "ประเภท", "ตร.ม."],
-                rows=room_rows[:12],
-                col_ratios=[0.46, 0.34, 0.20],
-                right_align_cols={2},
-                font_size=7.8,
-                row_height=13.0,
+                section_title="ข้อกำหนดและสัญลักษณ์ (LEGEND & CHECKS)",
+                notes=design_notes,
+                typo=typo,
+                font_size=typo.min_label,
+                min_y=rp_bot + 2.0 * mm,
             )
-            legend_notes = [
-                "เส้นทึบหนา: แนวผนังก่ออิฐ/ผนังโครงสร้าง (Source walls)",
-                "เส้นประสีเทา: ขอบเขตพื้นที่ใช้งานเปิดโล่งไม่มีผนังกั้น",
-                "เส้นโค้งประตู: ทิศทางการเปิดบานประตูจริงจากแบบจำลอง",
-                "ขนาดความยาวแสดงเป็นมิลลิเมตร (mm) ยกเว้นพื้นที่เป็น ตร.ม. (m²)",
-            ]
-            if next_y > rp_min_y + 24.0:
-                draw_right_panel_notes(
-                    c,
-                    rp_x,
-                    next_y,
-                    rp_w,
-                    section_title="สัญลักษณ์และหมายเหตุแบบ (Legend & Notes)",
-                    notes=legend_notes,
-                    font_size=7.6,
-                    line_height=10.8,
-                    min_y=rp_min_y,
-                )
 
-        self._draw_title_block(
+        # Exact Physical 5m Graphic Scale Bar at bottom-left of Plan Zone
+        self._draw_scale_bar(
             c,
             page_size,
-            input_data,
-            audit_tag,
-            floor_layout.floor_name,
-            sheet_index,
-            sheet_count,
             scale,
-        )
-        self._draw_scale_bar(c, page_size, scale)
-
-        c.setFont(_pdf_font_name(), 7.5)
-        c.setFillColor(INK_MUTED)
-        c.drawString(
-            SHEET_MARGIN_MM * mm,
-            5.2 * mm,
-            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
+            x=drawing_left + 2.0 * mm,
+            y=drawing_bottom + 7.5 * mm,
         )
         return scale
 
@@ -704,7 +724,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
         min_y_m: float = 0.0,
         *,
         draw_outline: bool = True,
-        show_dimensions: bool = True,
         source_walls: list[dict[str, Any]] | None = None,
         door_clearances: tuple[Polygon, ...] = (),
         wall_ink: tuple[LineString, ...] = (),
@@ -771,11 +790,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
             if len(words) >= 2:
                 mid = max(1, len(words) // 2)
                 name_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
-            while name_size > 5.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
+            while name_size > 10.0 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
                 name_size -= 0.5
         area_text = f"{room.area_m2:.1f} m\u00b2"
         area_size = float(ROOM_AREA_FONT_SIZE_PT)
-        while area_size > 5.0 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
+        while area_size > 10.0 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
             area_size -= 0.5
         center = (rx + rw / 2.0, ry + rh / 2.0)
         name_offsets: tuple[float, ...]
@@ -810,17 +829,39 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.drawCentredString(cx_room, cy_room + offset, line)
         c.setFont(area_font, area_size)
         c.drawCentredString(cx_room, cy_room + area_offset, area_text)
-        if show_dimensions:
-            c.setFont(_pdf_font_name(), 7.5)
-            c.drawCentredString(
-                rx + rw / 2.0,
-                ry + rh + 2.5,
-                f"{rw_mm:.0f} mm",
-            )
+
+    @staticmethod
+    def _draw_room_dimensions(
+        c: pdf_canvas.Canvas, room: Any, origin_x: float, origin_y: float,
+        min_x_m: float, min_y_m: float, scale: int,
+    ) -> None:
+        width_mm, length_mm = float(room.width) * 1000, float(room.length) * 1000
+        left = origin_x + (float(room.x) - min_x_m) * 1000 / scale * mm
+        bottom = origin_y + (float(room.y) - min_y_m) * 1000 / scale * mm
+        width, height = width_mm / scale * mm, length_mm / scale * mm
+        font = _pdf_font_name()
+        font_size = 10.0
+        ascent, descent = getAscentDescent(font, font_size)
+        padding = 1.0
+        for x, y, rotation, value in (
+            (left + width / 2, bottom + height + 2.5, 0, width_mm),
+            (left - 2.5, bottom + height / 2, 90, length_mm),
+        ):
+            label = f"{value:.0f} mm"
             c.saveState()
-            c.translate(rx - 2.5, ry + rh / 2.0)
-            c.rotate(90)
-            c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
+            c.translate(x, y)
+            c.rotate(rotation)
+            label_width = c.stringWidth(label, font, font_size)
+            # Back the caption so a wall behind it cannot obscure the thin glyphs.
+            c.setFillColorRGB(1, 1, 1)
+            c.rect(
+                -label_width / 2 - padding, descent - padding,
+                label_width + 2 * padding, ascent - descent + 2 * padding,
+                fill=1, stroke=0,
+            )
+            c.setFillColor(INK_PRIMARY)
+            c.setFont(font, font_size)
+            c.drawCentredString(0, 0, label)
             c.restoreState()
 
     @staticmethod
@@ -973,14 +1014,14 @@ class FloorPlanPDFGenerator(BaseGenerator):
             origin_x - offset,
             origin_y + paper_h,
         )
-        c.setFont(_pdf_font_name(bold=True), 8.0)
+        c.setFont(_pdf_font_name(bold=True), 11.0)
         c.drawCentredString(
             origin_x + paper_w / 2.0,
-            origin_y + paper_h + offset + 2.5,
+            origin_y + paper_h + offset + 3.0,
             f"{width_mm:.0f} mm",
         )
         c.saveState()
-        c.translate(origin_x - offset - 2.5, origin_y + paper_h / 2.0)
+        c.translate(origin_x - offset - 3.5, origin_y + paper_h / 2.0)
         c.rotate(90)
         c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
         c.restoreState()
@@ -990,13 +1031,13 @@ class FloorPlanPDFGenerator(BaseGenerator):
         from app.services.generators.drawing_orientation import resolve_drawing_orientation
         rotation = resolve_drawing_orientation(orientation, site_boundary).north_arrow_deg
         angle = math.radians(rotation)
-        size = 20.0 * mm
+        size = 11.0 * mm
         tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
 
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(1.2)
-        c.circle(x, y, 12.5 * mm, fill=0, stroke=1)
+        c.circle(x, y, 7.5 * mm, fill=0, stroke=1)
         c.line(x, y, tip[0], tip[1])
         for head_angle in (angle + math.radians(150), angle - math.radians(150)):
             head = (
@@ -1004,9 +1045,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 tip[1] + math.sin(head_angle) * size * 0.35,
             )
             c.line(tip[0], tip[1], head[0], head[1])
-        c.setFont(_pdf_font_name(bold=True), 8)
-        c.drawCentredString(x + math.cos(angle) * (size + 5.0 * mm),
-                            y + math.sin(angle) * (size + 5.0 * mm) - 1.5 * mm, "N")
+        c.setFont(_pdf_font_name(bold=True), 11.0)
+        c.drawCentredString(x + math.cos(angle) * (size + 4.0 * mm),
+                            y + math.sin(angle) * (size + 4.0 * mm) - 1.5 * mm, "N")
 
     def _draw_title_block(
         self,
@@ -1088,14 +1129,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c: pdf_canvas.Canvas,
         page_size: tuple[float, float],
         drawing_scale: int = DEFAULT_DRAWING_SCALE,
+        *,
+        x: float | None = None,
+        y: float | None = None,
     ) -> None:
         page_w, _page_h = page_size
         if type(drawing_scale) is not int or drawing_scale <= 0:
             raise ValueError("Scale bar requires a positive integer drawing scale")
         bar_w = SCALE_BAR_MODEL_LENGTH_M * 1000.0 / drawing_scale * mm
-        bar_h = 5.0 * mm
-        x = page_w - (SHEET_MARGIN_MM + TITLE_BLOCK_WIDTH_MM) * mm
-        y = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 8.0) * mm
+        bar_h = 4.5 * mm
+        bar_x = x if x is not None else page_w - (SHEET_MARGIN_MM + TITLE_BLOCK_WIDTH_MM) * mm
+        bar_y = y if y is not None else (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 8.0) * mm
         segment_w = bar_w / SCALE_BAR_SEGMENTS
 
         c.setLineWidth(0.4)
@@ -1105,14 +1149,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
             else:
                 c.setFillColorRGB(1.0, 1.0, 1.0)
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
-            # Match source-path precision instead of six-significant-digit
-            # rectangle coordinates at the small end of supported scales.
-            path = PDFPathObject(code=[f"n {x + index * segment_w:.10f} {y:.10f} {segment_w:.10f} {bar_h:.10f} re"])
+            path = PDFPathObject(code=[f"n {bar_x + index * segment_w:.10f} {bar_y:.10f} {segment_w:.10f} {bar_h:.10f} re"])
             c.drawPath(path, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(_pdf_font_name(), SCALE_BAR_FONT_SIZE_PT)
+        c.setFont(_pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT)
         c.drawString(
-            x,
-            y - 4.0 * mm,
+            bar_x,
+            bar_y - 5.2 * mm,
             f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{drawing_scale}",
         )

@@ -10,6 +10,7 @@ from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import (
@@ -20,8 +21,9 @@ from app.services.generators.base import (
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
-    SHEET_MARGIN_MM,
     build_audit_tag,
+    choose_sheet_orientation,
+    paper_size_pt,
 )
 from app.services.generators.geometry_loader import (
     Footing,
@@ -39,12 +41,12 @@ from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
     INK_SECONDARY,
     SLATE_HEADER,
-    SURFACE_CARD,
     SURFACE_ZEBRA,
-    draw_ingetrazo_sheet_frame,
-    draw_ingetrazo_view_title,
-    draw_right_panel_notes,
-    draw_right_panel_table,
+    adaptive_sheet_viewport_mm,
+    draw_go_eng_hybrid_sheet_chrome,
+    draw_go_eng_panel_notes,
+    draw_go_eng_panel_table,
+    draw_go_eng_view_title,
     draw_typical_footing_section,
     humanize_status_label,
     short_audit_ref,
@@ -55,6 +57,7 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
 
 MM_PER_M = 1000.0
+FOUNDATION_SCHEDULE_ROWS_PER_PAGE = 20
 
 
 def _font(bold: bool = False) -> str:
@@ -165,9 +168,24 @@ class FoundationPlanGenerator(BaseGenerator):
             "db_row_statuses": getattr(geo, "db_row_statuses", {}),
         }
 
-        has_schedule_page = isinstance(civil_v2, dict) and bool(civil_v2.get("foundations"))
-        total_sheets = 2 if has_schedule_page else 1
-        self._draw_foundation_sheet(
+        schedule_rows = civil_v2.get("foundations", []) if isinstance(civil_v2, dict) else []
+        has_schedule_page = bool(schedule_rows)
+        total_sheets = 1 + math.ceil(len(schedule_rows) / FOUNDATION_SCHEDULE_ROWS_PER_PAGE)
+
+        # Choose adaptive A3 Portrait/Landscape from actual structural foundation footprint
+        all_fx = [v for f in geo.footings for v in (f.x_m, f.x_m + f.width_m)] + [col.x_m for col in geo.columns]
+        all_fy = [v for f in geo.footings for v in (f.y_m, f.y_m + f.length_m)] + [col.y_m for col in geo.columns]
+        if all_fx and all_fy:
+            sheet_orientation = choose_sheet_orientation(
+                (max(all_fx) - min(all_fx)) * MM_PER_M,
+                (max(all_fy) - min(all_fy)) * MM_PER_M,
+            )
+        else:
+            sheet_orientation = "landscape"
+        page_size = paper_size_pt("A3", sheet_orientation)
+        c.setPageSize(page_size)
+
+        drawing_scale = self._draw_foundation_sheet(
             c=c,
             page_size=page_size,
             input_data=input_data,
@@ -177,10 +195,12 @@ class FoundationPlanGenerator(BaseGenerator):
             geo=geo,
             draft_grade_beams=draft_grade_beams,
             total_sheets=total_sheets,
+            sheet_orientation=sheet_orientation,
         )
         if has_schedule_page and isinstance(civil_v2, dict):
+            # Wide 9-column Civil V2 Foundation Schedule always uses A3 Landscape for Extra-Large readability
             self._draw_civil_v2_footing_schedule(
-                c, page_size, civil_v2, audit_tag, input_data, source_status, total_sheets
+                c, landscape(A3), civil_v2, audit_tag, input_data, source_status, total_sheets
             )
 
         c.save()
@@ -198,6 +218,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
+                "sheet_orientation": sheet_orientation,
+                "drawing_scale": drawing_scale,
                 "source_status": source_status,
                 "source_data_contract": source_data_contract,
                 **({"grade_beam_design": draft_grade_beams} if draft_grade_beams else {}),
@@ -217,49 +239,48 @@ class FoundationPlanGenerator(BaseGenerator):
         rows = civil["foundations"]
         page_width, page_height = page_size
         status_text, _, _ = humanize_status_label(source_status)
-        left = (SHEET_MARGIN_MM + 4.0) * mm
-        table_w = page_width - 2 * left
-        fields = (0, 20, 52, 92, 138, 162, 190, 218, 258)
+        columns_mm = (14, 24, 35, 41, 22, 26, 26, 31)
+        fields = (0, *[sum(columns_mm[:index]) for index in range(1, len(columns_mm) + 1)])
         soil = (civil.get("profile") or {}).get("soil") or {}
+        materials = (civil.get("profile") or {}).get("materials") or {}
         takeoff = (civil.get("rebar_takeoff") or {}).get("summary") or {}
-        for page_offset, first in enumerate(range(0, len(rows), 24)):
+        for page_offset, first in enumerate(range(0, len(rows), FOUNDATION_SCHEDULE_ROWS_PER_PAGE)):
             c.showPage()
-            draw_ingetrazo_sheet_frame(
+            c.setPageSize(page_size)
+            body, _, typo = draw_go_eng_hybrid_sheet_chrome(
                 c,
                 page_width,
                 page_height,
                 project_name=input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT",
                 project_code=input_data.project_code or "-",
                 drawing_title_th="ตารางรายละเอียดฐานรากโครงสร้าง",
-                drawing_title_en="CIVIL V2 FOUNDATION SCHEDULE",
+                drawing_title_en="Civil V2 Foundation Schedule",
                 scale_text="NTS",
                 sheet_no=f"C-0{2 + page_offset} ({2 + page_offset}/{total_sheets})",
                 status_text=status_text,
                 short_ref=short_audit_ref(audit_tag),
+                sheet_tag="A3L", show_side_panel=False,
             )
+            left, body_y, table_w, body_h = body
             c.saveState()
-            y = page_height - 25.0 * mm
-            c.setFillColor(ACCENT_NAVY)
-            c.setFont(_font(bold=True), 13.0)
-            c.drawString(left, y, "ตารางรายละเอียดฐานรากโครงสร้าง · Civil V2 Foundation Schedule")
-            y -= 5.5 * mm
-            c.setFont(_font(), 8.5)
+            y = body_y + body_h - typo.body
+            c.setFont(_font(), typo.body)
             c.setFillColor(INK_SECONDARY)
-            qa_kpa = float(soil.get("allowable_bearing_kpa") or 80.0)
+            qa_kpa = soil.get("allowable_bearing_kpa")
+            soil_note = f"{float(qa_kpa):g} kPa" if qa_kpa is not None else "NEEDS DATA"
             c.drawString(
                 left,
                 y,
-                f"จำนวนฐานรากทั้งหมด {len(rows)} ฐาน · กำลังรับน้ำหนักดินปลอดภัยเบื้องต้น {qa_kpa:g} kPa · "
+                f"จำนวนฐานรากทั้งหมด {len(rows)} ฐาน · กำลังรับน้ำหนักดินปลอดภัยเบื้องต้น {soil_note} · "
                 f"มาตรฐาน {civil.get('method_version', 'TH_RESIDENTIAL_RC_LEVEL2')} · ต้องเจาะสำรวจดินยืนยันก่อนก่อสร้าง",
             )
             y -= 8.0 * mm
 
-            # Dark-slate header bar with crisp white 9.0 pt text
             hdr_h = 8.0 * mm
             c.setFillColor(SLATE_HEADER)
             c.rect(left, y - hdr_h, table_w, hdr_h, fill=1, stroke=0)
             c.setFillColorRGB(1.0, 1.0, 1.0)
-            c.setFont(_font(bold=True), 9.0)
+            c.setFont(_font(bold=True), typo.table_header)
             headings = (
                 "ID", "Type", "Grid", "X x Y x H (m)", "Long axis",
                 "P_svc (kN)", "P_u (kN)", "Soil / piles", "Reinforcement",
@@ -268,9 +289,9 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.drawString(left + 2.5 * mm + x * mm, y - hdr_h + 2.5 * mm, label)
             cur_y = y - hdr_h
 
-            row_h = 6.8 * mm
-            c.setFont(_font(), 8.8)
-            chunk = rows[first : first + 24]
+            row_h = 8.6 * mm
+            c.setFont(_font(), typo.min_label)
+            chunk = rows[first : first + FOUNDATION_SCHEDULE_ROWS_PER_PAGE]
             for row_idx, row in enumerate(chunk):
                 cur_y -= row_h
                 if row_idx % 2 == 1:
@@ -283,7 +304,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 reinforcement = row.get("rebar") or {}
                 bearing = row.get("bearing") or {}
                 bearing_value = bearing.get("q_max_kpa", bearing.get("q_gross_kpa"))
-                demand = f"{bearing_value:.1f} kPa" if bearing_value is not None else f"{row['pile_count']} piles"
+                demand = (f"{bearing_value:.1f} kPa" if bearing_value is not None else
+                          f"{row['pile_count']} piles" if row.get("pile_count") else "NEEDS DATA")
                 loads = tuple(
                     f"{row[key]:.3f}" if row.get(key) is not None else "—"
                     for key in ("service_p_kn", "factored_pu_kn")
@@ -298,44 +320,33 @@ class FoundationPlanGenerator(BaseGenerator):
                     demand,
                     reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC",
                 )
-                for x, value in zip(fields, values, strict=True):
-                    c.drawString(left + 2.5 * mm + x * mm, cur_y + 2.0 * mm, str(value))
+                column_widths = (*[width * mm for width in columns_mm], table_w - fields[-1] * mm)
+                for x, width, value in zip(fields, column_widths, values, strict=True):
+                    body_lines = simpleSplit(str(value), _font(), typo.min_label, width - 4 * mm) or [""]
+                    if len(body_lines) > 2 or any(c.stringWidth(line) > width - 4 * mm for line in body_lines):
+                        raise ValueError(f"C4 footing {row['footing_code']} schedule cell exceeds readable width")
+                    for line_index, line in enumerate(body_lines):
+                        c.drawString(left + (2.5 + x) * mm, cur_y + (5.0 - line_index * 4.0) * mm, line)
 
             # Crisp table frame
             c.setStrokeColor(BORDER_SUBTLE)
             c.setLineWidth(0.6)
             c.rect(left, cur_y, table_w, y - cur_y, fill=0, stroke=1)
 
-            # Bottom-left Structural Takeoff Summary box (in open area left of Title Block)
-            box_w = 246.0 * mm
-            box_h = 34.0 * mm
-            box_y = (SHEET_MARGIN_MM + 4.0) * mm
-            c.setFillColor(SURFACE_CARD)
-            c.setStrokeColor(BORDER_SUBTLE)
-            c.setLineWidth(0.6)
-            c.roundRect(left, box_y, box_w, box_h, 2.0 * mm, fill=1, stroke=1)
-            c.setFont(_font(bold=True), 9.2)
-            c.setFillColor(ACCENT_NAVY)
-            c.drawString(left + 4.0 * mm, box_y + box_h - 6.5 * mm, "สรุปปริมาณงานโครงสร้างและข้อกำหนดก่อสร้าง (Structural Takeoff & Notes)")
-            c.setFont(_font(), 8.4)
-            c.setFillColor(INK_PRIMARY)
+            notes = []
             if takeoff:
-                c.drawString(
-                    left + 4.0 * mm,
-                    box_y + box_h - 13.5 * mm,
+                notes.append(
                     f"คอนกรีตสุทธิ (Net Concrete): {takeoff.get('total_net_concrete_m3', 0):.3f} ลบ.ม.  |  "
                     f"เหล็กเสริมรวม (Total Rebar): {takeoff.get('total_rebar_kg', 0):.2f} กก.  |  "
                     f"ไม้แบบ (Formwork): {takeoff.get('total_formwork_m2', 0):.2f} ตร.ม.",
                 )
-            c.drawString(
-                left + 4.0 * mm,
-                box_y + box_h - 20.5 * mm,
-                "1. คอนกรีตโครงสร้าง fc' >= 240 ksc (Cylinder), เหล็กข้ออ้อย SD40 (fy = 4,000 ksc), เหล็กปลอก SR24, ระยะหุ้มคอนกรีตฐานราก >= 75 มม.",
-            )
-            c.drawString(
-                left + 4.0 * mm,
-                box_y + box_h - 27.5 * mm,
-                "2. ค่ากำลังรับน้ำหนักดินเป็นค่าเบื้องต้น ต้องตรวจสอบด้วยผลเจาะสำรวจดิน (Soil Boring Test) และวิศวกรโยธาผู้มีใบอนุญาตลงนามก่อนก่อสร้าง",
+            if materials.get("concrete_grade_ksc") is not None:
+                notes.append(f"คอนกรีต {materials['concrete_grade_ksc']:g} ksc · เหล็กหลัก "
+                             f"{materials['main_rebar_grade']} · เหล็กปลอก {materials['tie_rebar_grade']}")
+            notes.append("ยืนยันกำลังรับน้ำหนักดินจากผลสำรวจดินและให้วิศวกรตรวจสอบก่อนก่อสร้าง")
+            draw_go_eng_panel_notes(
+                c, left, cur_y - 5 * mm, table_w, section_title="สรุปปริมาณงาน (Structural Takeoff)",
+                notes=notes, typo=typo, min_y=body_y,
             )
             c.restoreState()
 
@@ -357,19 +368,19 @@ class FoundationPlanGenerator(BaseGenerator):
         geo: GeometryData,
         draft_grade_beams: list[dict[str, Any]],
         total_sheets: int = 1,
-    ) -> None:
+        sheet_orientation: str = "landscape",
+    ) -> int:
         page_w, page_h = page_size
+        is_portrait = sheet_orientation == "portrait" or page_h > page_w
+        orient_key = "portrait" if is_portrait else "landscape"
         status_text, _, _ = humanize_status_label("preliminary" if is_prelim else source_status)
 
-        # Determine bounding box from footings and columns
         all_x: list[float] = []
         all_y: list[float] = []
         has_foundation_data = len(geo.footings) > 0
         for f in geo.footings:
-            half_w = f.width_m / 2.0
-            half_l = f.length_m / 2.0
-            all_x.extend([f.x_m - half_w, f.x_m + half_w])
-            all_y.extend([f.y_m - half_l, f.y_m + half_l])
+            all_x.extend([f.x_m, f.x_m + f.width_m])
+            all_y.extend([f.y_m, f.y_m + f.length_m])
         for col in geo.columns:
             all_x.append(col.x_m)
             all_y.append(col.y_m)
@@ -384,9 +395,12 @@ class FoundationPlanGenerator(BaseGenerator):
         total_w_m = max(max_x - min_x, 1.0)
         total_h_m = max(max_y - min_y, 1.0)
 
-        # Compute Left Zone dimensions first to pick best standard metric scale
-        left_zone_est_w_mm = 224.0
-        left_zone_est_h_mm = 216.0
+        plan_ratio = 0.56 if is_portrait else 0.58
+        plan_w_mm, plan_h_mm, _, _ = adaptive_sheet_viewport_mm(
+            "A3", orient_key, plan_width_ratio=plan_ratio
+        )
+        left_zone_est_w_mm = max(plan_w_mm - 16.0, 60.0)
+        left_zone_est_h_mm = max(plan_h_mm - 24.0, 60.0)
         scale = DEFAULT_DRAWING_SCALE
         for candidate in (50, 75, 100, 150, 200, 250):
             if (total_w_m * MM_PER_M / candidate) <= left_zone_est_w_mm and (
@@ -400,7 +414,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 int(math.ceil(total_h_m * MM_PER_M / left_zone_est_h_mm)),
             )
 
-        left_zone, right_panel = draw_ingetrazo_sheet_frame(
+        sheet_tag = "A3P" if is_portrait else "A3L"
+        left_zone, right_panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c,
             page_w,
             page_h,
@@ -410,16 +425,20 @@ class FoundationPlanGenerator(BaseGenerator):
             drawing_title_en="FOUNDATION PLAN",
             scale_text=f"1:{scale}",
             sheet_no=f"C-01 (1/{total_sheets})",
+            sheet_tag=sheet_tag,
             status_text=status_text,
             short_ref=short_audit_ref(audit_tag),
+            plan_width_ratio=plan_ratio,
+            show_side_panel=True,
         )
         draw_left, draw_bottom, draw_w, draw_h = left_zone
         rp_x, rp_y, rp_w, rp_h = right_panel
 
-        # Reserve 22 mm at bottom of Left Zone for IngeTrazo View Title
-        view_title_band = 22.0 * mm
-        plan_bottom = draw_bottom + view_title_band
-        plan_h = draw_h - view_title_band
+        plan_top = draw_go_eng_view_title(
+            c, draw_left, draw_bottom + draw_h, "ผังฐานรากและคานคอดิน", "FOUNDATION PLAN", f"1:{scale}", typo
+        )
+        plan_bottom = draw_bottom + 4.0 * mm
+        plan_h = plan_top - plan_bottom
 
         paper_w_mm = total_w_m * MM_PER_M / scale
         paper_h_mm = total_h_m * MM_PER_M / scale
@@ -445,8 +464,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setFillColorRGB(1.0, 1.0, 1.0)
                 c.setLineWidth(0.6)
-                c.circle(gx, gy2 + 5.5 * mm, 4.2 * mm, fill=1, stroke=1)
-                c.setFont(_font(bold=True), 8.2)
+                c.circle(gx, gy2 + 5.5 * mm, 4.8 * mm, fill=1, stroke=1)
+                c.setFont(_font(bold=True), 10.5)
                 c.setFillColor(INK_PRIMARY)
                 c.drawCentredString(gx, gy2 + 3.2 * mm, grid.axis_label)
             elif grid.axis_direction.upper() == "Y":
@@ -461,10 +480,10 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setFillColorRGB(1.0, 1.0, 1.0)
                 c.setLineWidth(0.6)
-                c.circle(gx2 + 5.5 * mm, gy, 4.2 * mm, fill=1, stroke=1)
-                c.setFont(_font(bold=True), 8.2)
+                c.circle(gx2 + 5.5 * mm, gy, 4.8 * mm, fill=1, stroke=1)
+                c.setFont(_font(bold=True), 10.5)
                 c.setFillColor(INK_PRIMARY)
-                c.drawCentredString(gx2 + 5.5 * mm, gy - 2.4 * mm, grid.axis_label)
+                c.drawCentredString(gx2 + 5.5 * mm, gy - 2.6 * mm, grid.axis_label)
 
         # ── Draw grade beams ──────────────────────────────────────────────
         for gb in (() if draft_grade_beams else geo.grade_beams):
@@ -485,9 +504,9 @@ class FoundationPlanGenerator(BaseGenerator):
             else:
                 c.line(px1, py1, px2, py2)
 
-        # ── Draw footings (centered accurately on column/footing center) ──
+        # Footing coordinates store the lower-left plan corner, including V2 shared pads.
         for ft in geo.footings:
-            fx, fy = _to_pdf(ft.x_m - ft.width_m / 2.0, ft.y_m - ft.length_m / 2.0)
+            fx, fy = _to_pdf(ft.x_m, ft.y_m)
             fw_pt = ft.width_m / total_w_m * paper_w_mm * mm
             fl_pt = ft.length_m / total_h_m * paper_h_mm * mm
 
@@ -502,14 +521,14 @@ class FoundationPlanGenerator(BaseGenerator):
             c.line(fx, fy, fx + fw_pt, fy + fl_pt)
             c.line(fx, fy + fl_pt, fx + fw_pt, fy)
 
-            # Clean non-overlapping label above/below footing (>= 7.5 pt)
+            # Extra-Large crisp non-overlapping label above/below footing (>= 10.0 pt)
             cx = fx + fw_pt / 2.0
-            c.setFont(_font(bold=True), 8.2)
+            c.setFont(_font(bold=True), 10.5)
             c.setFillColor(ACCENT_NAVY)
-            c.drawCentredString(cx, fy + fl_pt + 2.2 * mm, ft.footing_type_code)
-            c.setFont(_font(), 7.5)
+            c.drawCentredString(cx, fy + fl_pt + 2.5 * mm, ft.footing_type_code)
+            c.setFont(_font(), 10.0)
             c.setFillColor(INK_SECONDARY)
-            c.drawCentredString(cx, fy - 3.6 * mm, f"{ft.width_m:.2f}×{ft.length_m:.2f}m")
+            c.drawCentredString(cx, fy - 4.5 * mm, f"{ft.width_m:.2f}×{ft.length_m:.2f}m")
 
         # ── Draw columns ──────────────────────────────────────────────────
         for col in geo.columns:
@@ -542,25 +561,15 @@ class FoundationPlanGenerator(BaseGenerator):
             c.translate(*center)
             c.rotate(90 if nx else 0)
             c.setFillColor(INK_PRIMARY)
-            c.setFont(_font(bold=True), 7.8)
+            c.setFont(_font(bold=True), 10.0)
             c.drawCentredString(
                 0,
-                3 * mm,
+                3.5 * mm,
                 f"GB{index} {beam['width_m'] * 1000:.0f}x{beam['depth_m'] * 1000:.0f} mm",
             )
             c.restoreState()
 
-        # IngeTrazo View Title centered under Left Zone plan
-        draw_ingetrazo_view_title(
-            c,
-            draw_left + draw_w / 2.0,
-            draw_bottom + 11.0 * mm,
-            "ผังฐานรากและคานคอดิน",
-            "FOUNDATION PLAN",
-            f"1:{scale}",
-        )
-
-        # ── Right Info Panel (Above Compact Title Block) ──────────────────
+        # ── Right Info Panel (GO-Engineering Extra-Large >= 10.5 pt) ──────
         civil_calc = input_data.calc_results.get("civil")
         civil_v2 = (
             civil_calc.get("civil_v2")
@@ -572,33 +581,22 @@ class FoundationPlanGenerator(BaseGenerator):
         # 1) Typical Footing Section diagram at top of Right Panel
         sec_h = 84.0 * mm
         sec_y = rp_y + rp_h - sec_h
-        rep_code = "F1"
-        rep_b = 1.30
-        rep_h = 0.30
-        rep_rebar = "DB12@190mm B.W."
-        if v2_foundations:
-            f0 = v2_foundations[0]
-            rep_code = str(f0.get("footing_code") or "F1")
-            rep_b = float(f0.get("width_m") or 1.30)
-            rep_h = float(f0.get("depth_m") or 0.30)
-            rb0 = f0.get("rebar") or {}
-            rep_rebar = str(rb0.get("callout") or rb0.get("long_bot") or rep_rebar)
-        elif geo.footings:
-            f0 = geo.footings[0]
-            rep_code = str(f0.footing_type_code or "F1")
-            rep_b = float(f0.width_m)
-            rep_h = float(f0.depth_m)
-        draw_typical_footing_section(
-            c,
-            rp_x,
-            sec_y,
-            rp_w,
-            sec_h,
-            footing_code=rep_code,
-            b_m=rep_b,
-            h_m=rep_h,
-            rebar_text=rep_rebar,
-        )
+        typical = next((row for row in v2_foundations if row.get("foundation_type") == "isolated"), None)
+        if typical is not None and isinstance(civil_v2, dict):
+            draw_typical_footing_section(
+                c,
+                rp_x,
+                sec_y,
+                rp_w,
+                sec_h,
+                footing_code=str(typical["footing_code"]),
+                b_m=float(typical["width_m"]),
+                h_m=float(typical["depth_m"]),
+                rebar_text=str((typical.get("rebar") or {}).get("callout") or "รอรายละเอียดเหล็กเสริม"),
+                concrete_grade_ksc=float(civil_v2["profile"]["materials"]["concrete_grade_ksc"]),
+            )
+        else:
+            sec_y = rp_y + rp_h
 
         # 2) Compact Foundation Schedule Table below Typical Section
         next_y = sec_y - 4.0 * mm
@@ -651,29 +649,31 @@ class FoundationPlanGenerator(BaseGenerator):
             elevation = draft_grade_beams[0]["properties"]["design_basis"]["top_z_m"]
             notes_list.append(f"ระดับหลังคานคอดิน (GB top): {elevation:+.3f} ม. (แบบเบื้องต้น)")
 
-        next_y = draw_right_panel_table(
+        next_y = draw_go_eng_panel_table(
             c,
             rp_x,
             next_y,
             rp_w,
-            section_title="ตารางสรุปฐานราก (Foundation Schedule)",
-            headers=["รหัส (ID)", "ขนาด ก×ย×ส (ม.)", "เหล็กเสริม (Rebar)"],
+            section_title="ตารางสรุปฐานราก (FOUNDATION SCHEDULE)",
+            headers=["รหัส", "ขนาด (ม.)", "เหล็กเสริม"],
             rows=sched_rows,
-            col_ratios=[0.26, 0.34, 0.40],
-            font_size=7.8,
-            row_height=13.5,
+            typo=typo,
+            col_ratios=[0.24, 0.36, 0.40],
+            font_size=typo.min_label,
+            min_y=rp_y + 34.0 * mm,
         )
-        draw_right_panel_notes(
+        draw_go_eng_panel_notes(
             c,
             rp_x,
             next_y,
             rp_w,
-            section_title="ข้อกำหนดโครงสร้างฐานราก (Structural Notes)",
+            section_title="ข้อกำหนดโครงสร้าง (STRUCTURAL NOTES)",
             notes=notes_list,
-            font_size=7.8,
-            line_height=11.0,
+            typo=typo,
+            font_size=typo.min_label,
             min_y=rp_y + 4.0,
         )
+        return scale
 
     def _draw_source_status_watermark(
         self,

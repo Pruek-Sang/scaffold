@@ -3593,7 +3593,7 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
 
 
 @pytest.mark.asyncio
-async def test_discipline_package_projects_one_source_model_without_cross_discipline_leakage() -> (
+async def test_discipline_package_projects_one_source_model_without_cross_discipline_leakage(tmp_path: Path) -> (
     None
 ):
     input_data = await _input_from_spec(_three_phase_spec())
@@ -3660,6 +3660,14 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
     assert gap_pdf.startswith(b"%PDF")
     assert dws.startswith(b"AC10")
     assert ctb.startswith(b"PIAFILEVERSION_2.0,CTBVER1")
+    from ezdxf.addons import acadctb
+
+    plot_style_file = tmp_path / "SCAFFOLD-MONO.ctb"
+    plot_style_file.write_bytes(ctb)
+    plot_style = acadctb.load(plot_style_file)
+    assert {style.color for style in plot_style} == {(30, 36, 44)}
+    assert len(list(plot_style)) == 255
+    assert all(style.get_lineweight() == 0 and style.screen == 100 for style in plot_style)
     assert {
         row["file_name"] for row in package["discipline_files"]
     } == {

@@ -241,7 +241,7 @@ class TestSetbackCalculation:
             "site": {"plot_width_m": 15.0, "plot_depth_m": 20.0},
             "program": {},
         }
-        result = _calculate_setbacks("บ้าน", mapping)
+        result = _calculate_setbacks(mapping)
         assert result["setback_front_m"]["value"] == 3.0
         assert result["setback_front_m"]["status"] == "code_calculated"
         assert result["setback_side_m"]["value"] == 2.0
@@ -250,32 +250,29 @@ class TestSetbackCalculation:
 
     def test_setback_with_road_width(self) -> None:
         """ถนนกว้าง 10m → front setback 3.0m"""
-        mapping = {"site": {}, "program": {}}
-        result = _calculate_setbacks("ถนนกว้าง 10 เมตร", mapping)
+        result = map_brief_text("ถนนกว้าง 10 เมตร").mapping["site"]
         assert result["setback_front_m"]["value"] == 3.0
 
     def test_setback_small_road(self) -> None:
         """ถนนกว้าง 6m → front setback 2.0m"""
-        mapping = {"site": {}, "program": {}}
-        result = _calculate_setbacks("ถนนกว้าง 6 เมตร", mapping)
+        result = map_brief_text("ถนนกว้าง 6 เมตร").mapping["site"]
         assert result["setback_front_m"]["value"] == 2.0
 
     def test_setback_large_road(self) -> None:
         """ถนนกว้าง 20m → front setback 5.0m"""
-        mapping = {"site": {}, "program": {}}
-        result = _calculate_setbacks("ถนนกว้าง 20 เมตร", mapping)
+        result = map_brief_text("ถนนกว้าง 20 เมตร").mapping["site"]
         assert result["setback_front_m"]["value"] == 5.0
 
     def test_setback_with_building_height(self) -> None:
         """2-storey building → side setback = max(2, 2*3*0.1) = 2.0"""
         mapping = {"site": {}, "program": {"floor_count": 2}}
-        result = _calculate_setbacks("บ้าน", mapping)
+        result = _calculate_setbacks(mapping)
         assert result["setback_side_m"]["value"] == 2.0
 
     def test_setback_tall_building_increases_side(self) -> None:
         """10-storey building → side setback = max(2, 30*0.1) = 3.0"""
         mapping = {"site": {}, "program": {"floor_count": 10}}
-        result = _calculate_setbacks("บ้าน", mapping)
+        result = _calculate_setbacks(mapping)
         assert result["setback_side_m"]["value"] == 3.0
 
 

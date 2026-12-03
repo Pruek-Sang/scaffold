@@ -277,12 +277,12 @@ class PumpCalcGenerator(BaseGenerator):
             build_fullwidth_table(
                 ["รายการ (Parameter)", "ค่า (Value)", "หน่วย (Unit)", "สูตร / เกณฑ์อ้างอิง (Formula / Basis)"],
                 [
-                    ["อัตราการไหลคำนวณ (Flow Q)", f"{model.pump_flow_m3_s:.8f}", "ม.³/วินาที", "Q = (L/min) / 60,000"],
+                    ["อัตราการไหลคำนวณ (Flow Q)", f"{model.pump_flow_m3_s:.8f}", "m³/s", "Q = (L/min) / 60,000"],
                     ["เฮดรวมออกแบบ (Total head H)", self._number(model.pump_head_m), "เมตร (m)", "ความสูงอาคาร + แรงดันปลายทาง + สูญเสียในท่อ"],
-                    ["ประสิทธิภาพปั๊ม (Efficiency η)", self._number(model.pump_efficiency), "สัดส่วน", "เกณฑ์ออกแบบปั๊มน้ำบ้านพักอาศัย"],
-                    ["ความหนาแน่นน้ำ (Density ρ)", self._number(model.fluid_density_kg_m3), "กก./ม.³", "ค่าน้ำสะอาดมาตรฐานที่อุณหภูมิห้อง"],
+                    ["ประสิทธิภาพปั๊ม (Efficiency eta)", self._number(model.pump_efficiency), "สัดส่วน", "เกณฑ์ออกแบบปั๊มน้ำบ้านพักอาศัย"],
+                    ["ความหนาแน่นน้ำ (Density rho)", self._number(model.fluid_density_kg_m3), "กก./ม.³", "ค่าน้ำสะอาดมาตรฐานที่อุณหภูมิห้อง"],
                     ["ความเร่งโน้มถ่วง (Gravity g)", self._number(model.gravity_m_s2), "ม./วินาที²", "ค่ามาตรฐานสากล"],
-                    ["กำลังไฟฟ้าปั๊มคำนวณ (Input power)", self._number(model.pump_power_w), "วัตต์ (W)", "P = (ρ · g · Q · H) / η"],
+                    ["กำลังไฟฟ้าปั๊มคำนวณ (Input power)", self._number(model.pump_power_w), "วัตต์ (W)", "P = (rho · g · Q · H) / eta"],
                 ],
                 col_ratios=[30, 18, 16, 36],
                 alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
@@ -299,7 +299,7 @@ class PumpCalcGenerator(BaseGenerator):
     ) -> None:
         def nominal(role: str) -> str:
             value = model.pipe_sizes_mm[role]
-            return self._number(value) if value is not None else "รอข้อมูล"
+            return self._number(value) if value is not None else "NEEDS INPUT"
 
         story.append(Spacer(1, 5 * mm))
         story.append(Paragraph("5. ขนาดท่อและเกณฑ์ความลาดเอียง (Pipe & Route Design Basis)", styles["h1"]))

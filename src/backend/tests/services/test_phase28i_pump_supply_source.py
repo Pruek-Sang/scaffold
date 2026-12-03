@@ -106,19 +106,20 @@ async def test_legacy_frozen_pump_does_not_backfill_main_from_unbound_spec(tmp_p
     path.write_bytes(result.content)
     validate_pdfa_file(path)
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
-        rows = [page for page in document if "Pipe and Route Design Basis" in page.get_text()]
+        rows = [page for page in document if "Pipe & Route Design Basis" in page.get_text()]
         assert len(rows) == 1
         text = " ".join(rows[0].get_text().split())
-        assert "Main supply NEEDS INPUT" in text
+        assert "(Main supply) NEEDS INPUT" in text
         assert pump_numeric_cell(rows[0], "Supply branch")["value"] == "20"
         assert pump_numeric_cell(rows[0], "Supply riser")["value"] == "25"
         verify_pump_arithmetic(document, model, source)
         # Preserve the disclosure but remove only its distinct table-row label.
-        heading, = rows[0].search_for("System")
-        label, = [rect for rect in rows[0].search_for("Main supply") if abs(rect.x0 - heading.x0) < .1]
+        label, = [rect for rect in rows[0].search_for("Main supply") if rect.x1 < rows[0].rect.width * .42]
         rows[0].add_redact_annot(label, fill=(1, 1, 1))
         rows[0].apply_redactions()
-        assert "MAIN SUPPLY NOMINAL SIZE NEEDS INPUT" in " ".join(rows[0].get_text().split())
+        assert "MAIN SUPPLY NOMINAL SIZE NEEDS INPUT" in " ".join(
+            " ".join(page.get_text().split()) for page in document
+        )
         with pytest.raises(AssertionError, match="PUMP_LEGACY_MAIN_ROW_INVENTORY"):
             verify_pump_arithmetic(document, model, source)
     assert asdict(source) == before

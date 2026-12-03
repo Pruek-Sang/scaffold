@@ -19,7 +19,9 @@ Design guarantees:
 
 from __future__ import annotations
 
+import math
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
@@ -28,6 +30,7 @@ from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A3, A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
@@ -43,6 +46,7 @@ REPORT_PRINTABLE_W = (210.0 - 2.0 * REPORT_MARGIN_MM) * mm  # 174 mm
 SHEET_A3_SIZE = landscape(A3)  # 420 x 297 mm (1190.55 x 841.89 pt)
 SHEET_BORDER_INSET_MM = 10.0
 SHEET_CORNER_RADIUS_MM = 3.0
+GO_ENG_SIDEBAR_WIDTH_MM = 68.0
 
 # 2-Zone A3 Landscape Grid (origin bottom-left, mm)
 A3_LEFT_ZONE_MM = (14.0, 16.0, 248.0, 263.0)  # x, y_bot, w, h
@@ -54,6 +58,9 @@ A3_TITLE_BLOCK_MM = (266.0, 14.0, 140.0, 48.0)  # x, y_bot, w, h (compact bottom
 INK_PRIMARY = colors.HexColor("#0F172A")
 INK_SECONDARY = colors.HexColor("#334155")
 INK_MUTED = colors.HexColor("#64748B")
+# Print ink and secondary linework sampled from the pinned IngeTrazo sheets.
+DRAFTING_INK = colors.HexColor("#1E242C")
+DRAFTING_SECONDARY = colors.HexColor("#2D374B")
 ACCENT_NAVY = colors.HexColor("#0F4C81")
 SLATE_HEADER = colors.HexColor("#1E293B")
 SURFACE_ZEBRA = colors.HexColor("#F8FAFC")
@@ -75,7 +82,7 @@ ARCH_GLASS_FILL = colors.HexColor("#DBEAFE")
 ARCH_WALL_CUT_FILL = colors.HexColor("#E2E8F0")
 ARCH_CONCRETE_FILL = colors.HexColor("#D1D5DB")
 ARCH_GROUND_FILL = colors.HexColor("#E5E7EB")
-ARCH_LOT_FILL = colors.HexColor("#F7FEE7")
+ARCH_LOT_FILL = colors.HexColor("#FAFAF9")
 ARCH_FOOTING_FILL = colors.HexColor("#E2E8F0")
 
 # ── Shared Bilingual Human Vocabulary ─────────────────────────────────────
@@ -879,10 +886,11 @@ def draw_typical_footing_section(
     width: float,
     height: float,
     *,
-    footing_code: str = "F1",
-    b_m: float = 1.30,
-    h_m: float = 0.30,
-    rebar_text: str = "DB12@190mm B.W.",
+    footing_code: str,
+    b_m: float,
+    h_m: float,
+    rebar_text: str,
+    concrete_grade_ksc: float,
 ) -> None:
     """Draw a crisp IngeTrazo-inspired vector Typical Footing Section diagram on C4 Sheet 1."""
     reg = get_pdf_font_name(bold=False)
@@ -895,9 +903,10 @@ def draw_typical_footing_section(
     c.setLineWidth(0.6)
     c.roundRect(x, y_bot, width, height, 2.0 * mm, fill=1, stroke=1)
 
-    c.setFont(bold, 9.2)
+    c.setFont(bold, 11.0)
     c.setFillColor(ACCENT_NAVY)
-    c.drawString(x + 4.0 * mm, y_bot + height - 13.0, f"แบบขยายรูปตัดฐานรากมาตรฐาน (Typical Section {footing_code})")
+    c.drawString(x + 4.0 * mm, y_bot + height - 15.0,
+                 f"รูปตัดฐานราก {footing_code} (Footing Section / NTS)")
 
     # Diagram center geometry
     cx = x + width * 0.44
@@ -908,12 +917,6 @@ def draw_typical_footing_section(
     ped_h = height * 0.36
     ped_y = pad_y + pad_h
     ngl_y = ped_y + ped_h * 0.72
-
-    # Lean concrete blinding (5 cm)
-    c.setFillColor(ARCH_GROUND_FILL)
-    c.setStrokeColor(INK_MUTED)
-    c.setLineWidth(0.4)
-    c.rect(cx - pad_w / 2.0 - 4.0, pad_y - 5.0, pad_w + 8.0, 5.0, fill=1, stroke=1)
 
     # Footing concrete pad
     c.setFillColor(ARCH_CONCRETE_FILL)
@@ -941,13 +944,773 @@ def draw_typical_footing_section(
     c.line(cx - ped_w / 2.0 + 4.0, rb_y + 2.0, cx - ped_w / 2.0 + 4.0, ped_y + ped_h - 3.0)
     c.line(cx + ped_w / 2.0 - 4.0, rb_y + 2.0, cx + ped_w / 2.0 - 4.0, ped_y + ped_h - 3.0)
 
-    # Clean right-side callouts (>= 7.8pt)
-    c.setFont(reg, 7.8)
+    # Clean right-side callouts (>= 10.0 pt Extra-Large)
+    c.setFont(reg, 10.0)
     c.setFillColor(INK_PRIMARY)
-    call_x = cx + pad_w / 2.0 + 8.0
-    c.drawString(call_x, ngl_y + 3.0, "ระดับดินเดิม (N.G.L.)")
-    c.drawString(call_x, ped_y + ped_h * 0.30, "ตอม่อ ค.ส.ล. 0.25×0.25 ม.")
-    c.drawString(call_x, pad_y + pad_h * 0.52, f"ฐานราก B={b_m:.2f} ม. หนา {h_m:.2f} ม.")
-    c.drawString(call_x, pad_y + 3.0, f"เหล็กเสริม {rebar_text}")
-    c.drawString(x + 6 * mm, y_bot + 7.0, "ระยะหุ้มคอนกรีต (Cover) = 75 มม. · คอนกรีตหยาบ 50 มม. · fc' >= 240 ksc")
+    call_x = cx + pad_w / 2.0 + 6.0
+    c.drawString(call_x, ngl_y + 3.0, "ระดับดิน (N.G.L.)")
+    c.drawString(call_x, ped_y + ped_h * 0.30, "ตอม่อรับเสา")
+    c.drawString(call_x, pad_y + pad_h * 0.52, f"B={b_m:.2f} หนา {h_m:.2f} ม.")
+    c.drawString(x + 4 * mm, y_bot + 22.0, f"เหล็กเสริม: {rebar_text}")
+    c.drawString(x + 4 * mm, y_bot + 8.0,
+                 f"คอนกรีต fc' {concrete_grade_ksc:g} ksc")
     c.restoreState()
+
+
+# ── GO-Engineering Extra-Large Hybrid Chrome & Adaptive Sheet System ──────
+
+
+@dataclass(frozen=True)
+class SheetTypography:
+    """Extra-Large screen-readable typography scaled proportionally to ISO sheet size.
+
+    Base values are calibrated on A3 (297 mm short edge) with a hard >= 10.0 pt
+    floor and scaled by `short_edge_mm / 297.0` on larger sheets (e.g. x1.41 on A2)
+    so full-page screen legibility stays identically bold across sheet sizes.
+    """
+
+    scale_factor: float
+    sheet_title: float
+    section_heading: float
+    room_name: float
+    body: float
+    table_header: float
+    min_label: float
+    tb_label: float
+    tb_value: float
+
+    @classmethod
+    def for_page(cls, page_size: tuple[float, float]) -> "SheetTypography":
+        short_mm = min(page_size[0], page_size[1]) / mm
+        k = max(1.0, short_mm / 297.0)
+        return cls(
+            scale_factor=k,
+            sheet_title=round(18.0 * k, 1),
+            section_heading=round(14.0 * k, 1),
+            room_name=round(13.5 * k, 1),
+            body=round(11.5 * k, 1),
+            table_header=round(11.0 * k, 1),
+            min_label=round(10.5 * k, 1),
+            tb_label=round(10.5 * k, 1),
+            tb_value=round(11.5 * k, 1),
+        )
+
+
+def adaptive_sheet_viewport_mm(
+    sheet_size: str,
+    orientation: str,
+    *,
+    plan_width_ratio: float = 0.56,
+) -> tuple[float, float, float, float]:
+    """Return `(plan_w_mm, plan_h_mm, panel_w_mm, panel_h_mm)` for Hybrid Chrome.
+
+    Used BEFORE rendering to select exact standard metric drawing scales so the
+    chosen scale matches the real drawable plan zone 1:1.
+    """
+    from app.services.generators.drawing_conventions import paper_size_mm
+
+    w_mm, h_mm = paper_size_mm(sheet_size, orientation)
+    short_mm = min(w_mm, h_mm)
+    k = max(1.0, short_mm / 297.0)
+    inset = SHEET_BORDER_INSET_MM
+    inner_w = w_mm - 2.0 * inset
+    inner_h = h_mm - 2.0 * inset
+    header_h = 14.0 * k
+    gap = 4.0 * k
+
+    if h_mm > w_mm:
+        # Portrait: Top header + Full-width bottom title strip
+        tb_h = 44.0 * k
+        body_h = inner_h - header_h - tb_h - 2.0 * gap
+        body_w = inner_w - 2.0 * gap
+        plan_w = (body_w - gap) * plan_width_ratio
+        panel_w = (body_w - gap) - plan_w
+        return (plan_w, body_h, panel_w, body_h)
+
+    # Landscape: Full-height Right Vertical Sidebar (GO Engineering style)
+    sidebar_w = GO_ENG_SIDEBAR_WIDTH_MM * k
+    body_w = inner_w - sidebar_w - 3.0 * gap
+    body_h = inner_h - header_h - 2.0 * gap
+    plan_w = (body_w - gap) * plan_width_ratio
+    panel_w = (body_w - gap) - plan_w
+    return (plan_w, body_h, panel_w, body_h)
+
+
+def _draw_fitted_lines(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    max_w: float,
+    text: str,
+    *,
+    font_name: str,
+    font_size: float,
+    max_lines: int = 2,
+    leading: float | None = None,
+    color: colors.Color = INK_PRIMARY,
+) -> float:
+    """Draw wrapped text within `max_w` up to `max_lines`, never dropping below `font_size`."""
+    lead = leading if leading is not None else font_size * 1.38
+    lines = simpleSplit(str(text or "-"), font_name, font_size, max(max_w, 10.0))
+    if not lines:
+        lines = ["-"]
+    if len(lines) > max_lines:
+        kept = lines[:max_lines]
+        last = kept[-1]
+        while len(last) > 2 and c.stringWidth(last + "…", font_name, font_size) > max_w:
+            last = last[:-1]
+        kept[-1] = last.rstrip() + "…"
+        lines = kept
+    c.setFont(font_name, font_size)
+    c.setFillColor(color)
+    cur_y = y_top - font_size * 1.05
+    for ln in lines:
+        c.drawString(x, cur_y, ln)
+        cur_y -= lead
+    return cur_y
+
+
+def draw_go_eng_hybrid_sheet_chrome(
+    c: Canvas,
+    page_w: float,
+    page_h: float,
+    *,
+    project_name: str,
+    project_code: str,
+    drawing_title_th: str,
+    drawing_title_en: str,
+    scale_text: str,
+    sheet_no: str,
+    sheet_tag: str = "A3P",
+    status_text: str = "แบบเบื้องต้น · รอวิศวกรรับรอง",
+    short_ref: str = "REF: SCAFFOLD",
+    date_str: str | None = None,
+    plan_width_ratio: float = 0.56,
+    show_side_panel: bool = True,
+) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float], SheetTypography]:
+    """Draw GO-Engineering Hybrid Sheet Chrome (Zero diagonal watermarks, Extra-Large >=10pt).
+
+    - Landscape (`page_w >= page_h`): Full-Height Right Vertical Sidebar Title Block (68*k mm)
+      + Clean Top Header Bar -> 3-column GO Engineering composition (Plan | Schedule | Sidebar).
+    - Portrait (`page_h > page_w`): Full-Width Bottom Title Strip (42*k mm) + Clean Top Header
+      Bar -> maximizes full width for Left Plan Zone + Right Schedule/Detail Column.
+
+    Returns `(plan_rect_pt, side_panel_rect_pt, typo)` where rects are `(x, y_bot, w, h)`.
+    """
+    typo = SheetTypography.for_page((page_w, page_h))
+    k = typo.scale_factor
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    inset = SHEET_BORDER_INSET_MM * mm
+    gap = 4.0 * k * mm
+    today = date_str or datetime.now(timezone.utc).strftime("%d %b %Y").upper()
+    is_portrait = page_h > page_w
+
+    c.saveState()
+    # Solid white background (PDF/A-2b safe)
+    c.setFillColor(colors.white)
+    c.rect(0.0, 0.0, page_w, page_h, fill=1, stroke=0)
+
+    # Outer crisp border
+    c.setStrokeColor(SLATE_HEADER)
+    c.setLineWidth(1.1)
+    c.rect(inset, inset, page_w - 2.0 * inset, page_h - 2.0 * inset, fill=0, stroke=1)
+
+    header_h = 14.0 * k * mm
+
+    if is_portrait:
+        tb_h = 44.0 * k * mm
+        header_y = page_h - inset - header_h
+        tb_y = inset
+
+        # Top Header Strip (uses SURFACE_ZEBRA so RCP_LIGHT_FILL/SURFACE_CARD stays unique to symbols)
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(inset + 0.6, header_y, page_w - 2.0 * inset - 1.2, header_h - 0.6, fill=1, stroke=0)
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(1.4)
+        c.line(inset, header_y, page_w - inset, header_y)
+
+        # Left GO-Eng accent slash bar
+        c.setFillColor(ACCENT_NAVY)
+        c.rect(inset + 3.0 * k * mm, header_y + 2.8 * k * mm, 2.4 * k * mm, header_h - 5.6 * k * mm, fill=1, stroke=0)
+
+        # Top title text
+        c.setFont(bold, typo.sheet_title)
+        c.setFillColor(INK_PRIMARY)
+        title_line = f"{drawing_title_th}  |  {drawing_title_en}"
+        max_title_w = (page_w - 2.0 * inset) * 0.66 - 9 * k * mm
+        if c.stringWidth(title_line, bold, typo.sheet_title) > max_title_w:
+            title_line = drawing_title_en
+        while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_title_w:
+            title_line = title_line[:-2] + "…"
+        c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
+
+        # Top-right clean status pill (solid tint, zero alpha)
+        pill_txt = f"{status_text}"
+        pill_font = typo.min_label
+        pill_w = min(c.stringWidth(pill_txt, bold, pill_font) + 8.0 * k * mm, (page_w - 2.0 * inset) * 0.31)
+        pill_h = header_h - 4.4 * k * mm
+        pill_x = page_w - inset - pill_w - 2.5 * k * mm
+        pill_y = header_y + 2.2 * k * mm
+        c.setFillColor(SURFACE_TINT_AMBER)
+        c.setStrokeColor(STATUS_PRELIM_FG)
+        c.setLineWidth(0.7)
+        c.roundRect(pill_x, pill_y, pill_w, pill_h, 1.8 * mm, fill=1, stroke=1)
+        while len(pill_txt) > 6 and c.stringWidth(pill_txt, bold, pill_font) > pill_w - 4.0 * k * mm:
+            pill_txt = pill_txt[:-2] + "…"
+        c.setFont(bold, pill_font)
+        c.setFillColor(STATUS_PRELIM_FG)
+        c.drawCentredString(pill_x + pill_w / 2.0, pill_y + pill_h * 0.28, pill_txt)
+
+        # Full-Width Bottom Title Strip (42*k mm tall across full inner width)
+        inner_w = page_w - 2.0 * inset
+        c.setFillColor(colors.white)
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(1.0)
+        c.rect(inset, tb_y, inner_w, tb_h, fill=1, stroke=1)
+
+        col_ratios = (0.19, 0.39, 0.21, 0.21)
+        col_xs = [inset]
+        for r in col_ratios:
+            col_xs.append(col_xs[-1] + inner_w * r)
+
+        # Block 0: Dark Brand Panel
+        b0_w = col_xs[1] - col_xs[0]
+        c.setFillColor(SLATE_HEADER)
+        c.rect(col_xs[0], tb_y, b0_w, tb_h, fill=1, stroke=0)
+        c.setFillColor(ACCENT_NAVY)
+        c.rect(col_xs[0], tb_y, 3.0 * k * mm, tb_h, fill=1, stroke=0)
+        c.setFont(bold, typo.section_heading)
+        c.setFillColor(colors.white)
+        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + tb_h - 13.0 * k * mm, "SCAFFOLD")
+        c.setFont(reg, typo.min_label)
+        c.setFillColor(BORDER_LIGHT)
+        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + tb_h - 21.0 * k * mm, "ARCH · ENG")
+        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + 6.0 * k * mm, short_ref[:16])
+
+        # Vertical dividers for blocks 1..3
+        c.setStrokeColor(BORDER_STRONG)
+        c.setLineWidth(0.7)
+        for cx in col_xs[1:-1]:
+            c.line(cx, tb_y, cx, tb_y + tb_h)
+        # Mid horizontal divider across blocks 1..3
+        mid_y = tb_y + tb_h * 0.5
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.6)
+        c.line(col_xs[1], mid_y, col_xs[-1], mid_y)
+
+        # Block 1 top: PROJECT, bottom: DRAWING
+        pad_x = 3.0 * k * mm
+        b1_w = col_xs[2] - col_xs[1] - 2.0 * pad_x
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[1] + pad_x, tb_y + tb_h - 4.8 * k * mm, "PROJECT / โครงการ")
+        _draw_fitted_lines(
+            c, col_xs[1] + pad_x, tb_y + tb_h - 7.6 * k * mm, b1_w,
+            f"{project_name} ({project_code})" if project_code and project_code != "-" else project_name,
+            font_name=bold, font_size=typo.min_label, max_lines=2, color=INK_PRIMARY,
+        )
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[1] + pad_x, mid_y - 4.8 * k * mm, "DRAWING / แบบ")
+        _draw_fitted_lines(
+            c, col_xs[1] + pad_x, mid_y - 7.6 * k * mm, b1_w,
+            f"{drawing_title_th} ({drawing_title_en})",
+            font_name=bold, font_size=typo.min_label, max_lines=2, color=INK_PRIMARY,
+        )
+
+        # Block 2 top: SHEET, bottom: SCALE
+        b2_w = col_xs[3] - col_xs[2] - 2.0 * pad_x
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[2] + pad_x, tb_y + tb_h - 4.8 * k * mm, "SHEET / แผ่นที่")
+        _draw_fitted_lines(
+            c, col_xs[2] + pad_x, tb_y + tb_h - 8.2 * k * mm, b2_w,
+            sheet_no, font_name=bold, font_size=typo.section_heading, max_lines=1, color=ACCENT_NAVY,
+        )
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[2] + pad_x, mid_y - 4.8 * k * mm, "SCALE / มาตราส่วน")
+        _draw_fitted_lines(
+            c, col_xs[2] + pad_x, mid_y - 8.2 * k * mm, b2_w,
+            f"SCALE {scale_text} @ {sheet_tag}" if not scale_text.upper().startswith("SCALE") else f"{scale_text} @ {sheet_tag}",
+            font_name=bold, font_size=typo.tb_value, max_lines=1, color=INK_PRIMARY,
+        )
+
+        # Block 3 top: DATE, bottom: STATUS
+        b3_w = col_xs[4] - col_xs[3] - 2.0 * pad_x
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[3] + pad_x, tb_y + tb_h - 4.8 * k * mm, "DATE / วันที่")
+        _draw_fitted_lines(
+            c, col_xs[3] + pad_x, tb_y + tb_h - 8.2 * k * mm, b3_w,
+            today, font_name=bold, font_size=typo.tb_value, max_lines=1, color=INK_PRIMARY,
+        )
+        c.setFont(bold, typo.tb_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(col_xs[3] + pad_x, mid_y - 4.8 * k * mm, "STATUS / สถานะ")
+        _draw_fitted_lines(
+            c, col_xs[3] + pad_x, mid_y - 7.6 * k * mm, b3_w,
+            status_text, font_name=bold, font_size=typo.min_label, max_lines=2, color=STATUS_PRELIM_FG,
+        )
+
+        # Body zones above bottom title strip
+        body_x = inset + gap
+        body_y = tb_y + tb_h + gap
+        body_w = inner_w - 2.0 * gap
+        body_h = (header_y - gap) - body_y
+        if show_side_panel:
+            plan_w = (body_w - gap) * plan_width_ratio
+            panel_w = (body_w - gap) - plan_w
+            plan_rect = (body_x, body_y, plan_w, body_h)
+            panel_rect = (body_x + plan_w + gap, body_y, panel_w, body_h)
+            # Subtle vertical separator between plan and right schedule column
+            sep_x = body_x + plan_w + gap * 0.5
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.6)
+            c.line(sep_x, body_y, sep_x, body_y + body_h)
+        else:
+            plan_rect = (body_x, body_y, body_w, body_h)
+            panel_rect = (body_x + body_w, body_y, 0.0, body_h)
+
+    else:
+        # Landscape: full-height right-hand title block.
+        sidebar_w = GO_ENG_SIDEBAR_WIDTH_MM * k * mm
+        sb_x = page_w - inset - sidebar_w
+        sb_y = inset
+        sb_h = page_h - 2.0 * inset
+        main_right = sb_x
+        header_y = page_h - inset - header_h
+
+        # Top Header Strip (left of sidebar; uses SURFACE_ZEBRA)
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(inset + 0.6, header_y, main_right - inset - 0.6, header_h - 0.6, fill=1, stroke=0)
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(1.4)
+        c.line(inset, header_y, main_right, header_y)
+        c.setFillColor(ACCENT_NAVY)
+        c.rect(inset + 3.0 * k * mm, header_y + 2.8 * k * mm, 2.4 * k * mm, header_h - 5.6 * k * mm, fill=1, stroke=0)
+        c.setFont(bold, typo.sheet_title)
+        c.setFillColor(INK_PRIMARY)
+        title_line = f"{drawing_title_th}  |  {drawing_title_en}"
+        max_tw = (main_right - inset) - 12.0 * k * mm
+        if c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
+            title_line = drawing_title_en
+        while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
+            title_line = title_line[:-2] + "…"
+        c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
+
+        # Right Vertical Sidebar container
+        c.setFillColor(colors.white)
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(1.1)
+        c.rect(sb_x, sb_y, sidebar_w, sb_h, fill=1, stroke=1)
+
+        # Top Brand Box inside Sidebar (GO Engineering style)
+        brand_h = 34.0 * k * mm
+        brand_y = sb_y + sb_h - brand_h
+        c.setFillColor(SLATE_HEADER)
+        c.rect(sb_x, brand_y, sidebar_w, brand_h, fill=1, stroke=0)
+        c.setFillColor(ACCENT_NAVY)
+        c.rect(sb_x, brand_y, 3.5 * k * mm, brand_h, fill=1, stroke=0)
+        c.setFont(bold, typo.sheet_title)
+        c.setFillColor(colors.white)
+        c.drawString(sb_x + 6.5 * k * mm, brand_y + brand_h - 14.5 * k * mm, "SCAFFOLD")
+        c.setFont(reg, typo.min_label)
+        c.setFillColor(BORDER_LIGHT)
+        c.drawString(sb_x + 6.5 * k * mm, brand_y + 11.5 * k * mm, "ARCHITECTURE &")
+        c.drawString(sb_x + 6.5 * k * mm, brand_y + 5.0 * k * mm, "ENGINEERING")
+
+        # Bottom mini brand strip
+        foot_h = 16.0 * k * mm
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(sb_x + 0.5, sb_y + 0.5, sidebar_w - 1.0, foot_h - 0.5, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_STRONG)
+        c.setLineWidth(0.7)
+        c.line(sb_x, sb_y + foot_h, sb_x + sidebar_w, sb_y + foot_h)
+        c.setFont(bold, typo.min_label)
+        c.setFillColor(INK_SECONDARY)
+        c.drawString(sb_x + 4.0 * k * mm, sb_y + 9.0 * k * mm, "SCAFFOLD ENGINE")
+        c.setFont(reg, typo.min_label)
+        c.setFillColor(INK_MUTED)
+        c.drawString(sb_x + 4.0 * k * mm, sb_y + 3.2 * k * mm, short_ref[:18])
+
+        # Stacked Sidebar Metadata Rows
+        scale_disp = (
+            f"SCALE {scale_text} @ {sheet_tag}"
+            if not scale_text.upper().startswith("SCALE")
+            else f"{scale_text} @ {sheet_tag}"
+        )
+        sb_fields = [
+            ("PROJECT / โครงการ", f"{project_name}\n({project_code})" if project_code and project_code != "-" else project_name, typo.tb_value, INK_PRIMARY, 1.35),
+            ("DRAWING / แบบ", f"{drawing_title_th}\n{drawing_title_en}", typo.tb_value, INK_PRIMARY, 1.35),
+            ("SHEET / แผ่นที่", sheet_no, typo.section_heading, ACCENT_NAVY, 0.90),
+            ("SCALE / มาตราส่วน", scale_disp, typo.tb_value, INK_PRIMARY, 0.90),
+            ("DATE / วันที่", today, typo.tb_value, INK_PRIMARY, 0.85),
+            ("STATUS / สถานะ", status_text, typo.min_label, STATUS_PRELIM_FG, 1.15),
+        ]
+        avail_sb_h = brand_y - (sb_y + foot_h)
+        total_weight = sum(f[4] for f in sb_fields)
+        cur_top = brand_y
+        pad_x = 3.5 * k * mm
+        inner_sb_w = sidebar_w - 2.0 * pad_x
+        for idx, (lbl, val, fsize, col, weight) in enumerate(sb_fields):
+            rh = avail_sb_h * (weight / total_weight)
+            r_bot = cur_top - rh
+            if idx > 0:
+                c.setStrokeColor(BORDER_SUBTLE)
+                c.setLineWidth(0.6)
+                c.line(sb_x, cur_top, sb_x + sidebar_w, cur_top)
+            c.setFont(bold, typo.tb_label)
+            c.setFillColor(INK_MUTED)
+            c.drawString(sb_x + pad_x, cur_top - 5.2 * k * mm, lbl)
+            _draw_fitted_lines(
+                c, sb_x + pad_x, cur_top - 8.2 * k * mm, inner_sb_w,
+                val.replace("\n", " "), font_name=bold, font_size=fsize,
+                max_lines=3 if weight >= 1.3 else 2, color=col,
+            )
+            cur_top = r_bot
+
+        # Main canvas left of Sidebar
+        body_x = inset + gap
+        body_y = inset + gap
+        body_w = (main_right - gap) - body_x
+        body_h = (header_y - gap) - body_y
+        if show_side_panel:
+            plan_w = (body_w - gap) * plan_width_ratio
+            panel_w = (body_w - gap) - plan_w
+            plan_rect = (body_x, body_y, plan_w, body_h)
+            panel_rect = (body_x + plan_w + gap, body_y, panel_w, body_h)
+            sep_x = body_x + plan_w + gap * 0.5
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.6)
+            c.line(sep_x, body_y, sep_x, body_y + body_h)
+        else:
+            plan_rect = (body_x, body_y, body_w, body_h)
+            panel_rect = (body_x + body_w, body_y, 0.0, body_h)
+
+    # Discreet bottom-left footer outside border (>= min_label = 10*k pt, strictly inside page!)
+    c.setFont(reg, typo.min_label)
+    c.setFillColor(INK_MUTED)
+    c.drawString(
+        inset,
+        3.2 * mm,
+        f"SCAFFOLD PRELIMINARY · NOT FOR CONSTRUCTION — ENGINEER REVIEW REQUIRED · {short_ref}",
+    )
+
+    c.restoreState()
+    return plan_rect, panel_rect, typo
+
+
+def draw_go_eng_view_title(
+    c: Canvas,
+    left_x: float,
+    y_top: float,
+    title_th: str,
+    title_en: str,
+    scale_text: str,
+    typo: SheetTypography,
+    *,
+    max_width: float | None = None,
+) -> float:
+    """Draw a GO-Engineering bold section title line (`FLOOR PLAN / แปลนพื้น | SCALE 1:50`)."""
+    bold = get_pdf_font_name(bold=True)
+    c.saveState()
+    fs = typo.section_heading
+    c.setFont(bold, fs)
+    c.setFillColor(INK_PRIMARY)
+    scale_clean = scale_text if scale_text.upper().startswith("SCALE") else f"SCALE {scale_text}"
+    line = f"{title_en} / {title_th}  |  {scale_clean}" if title_en else f"{title_th}  |  {scale_clean}"
+    if max_width is not None and c.stringWidth(line, bold, fs) > max_width:
+        # Keep English title + scale intact on one crisp line without colliding with side column
+        short_en = f"{title_en}  |  {scale_clean}" if title_en else f"{title_th}  |  {scale_clean}"
+        if c.stringWidth(short_en, bold, fs) <= max_width:
+            line = short_en
+        else:
+            # Step down to body size (>= min_label) only if still wider than column
+            fs = max(typo.body, typo.min_label)
+            c.setFont(bold, fs)
+            line = short_en
+    c.drawString(left_x, y_top - fs, line)
+    c.restoreState()
+    return y_top - fs * 1.45
+
+
+def draw_go_eng_panel_table(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    width: float,
+    *,
+    section_title: str,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    typo: SheetTypography,
+    col_ratios: Sequence[float] | None = None,
+    right_align_cols: set[int] | None = None,
+    font_size: float | None = None,
+    min_y: float = 20.0,
+    require_complete: bool = False,
+) -> float:
+    """Draw an Extra-Large (>=10*k pt) GO-Engineering table inside the side panel.
+
+    Automatically enforces `font_size >= typo.min_label` and returns the next `y_top`.
+    """
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    fs = max(float(font_size) if font_size is not None else typo.body, typo.min_label)
+    sec_fs = typo.section_heading
+    row_h = fs * 1.55
+    hdr_h = fs * 1.70
+
+    n_cols = len(headers)
+    if col_ratios and len(col_ratios) == n_cols:
+        s_rat = sum(col_ratios)
+        col_ws = [width * (r / s_rat) for r in col_ratios]
+    else:
+        col_ws = [width / max(1, n_cols)] * n_cols
+    r_align = right_align_cols or set()
+    lines_by_row: list[list[list[str]]] = []
+    leading = fs * 1.20
+    if require_complete:
+        for row in rows:
+            cells = [simpleSplit(str(value if value is not None else "—"), reg, fs, col_w - 6)
+                     or [""] for value, col_w in zip(row, col_ws, strict=True)]
+            if any(c.stringWidth(line, reg, fs) > col_w - 6
+                   for cell, col_w in zip(cells, col_ws, strict=True) for line in cell):
+                raise ValueError(f"{section_title}: source cell exceeds readable column width")
+            lines_by_row.append(cells)
+        table_height = sum(row_h + (max(map(len, row)) - 1) * leading for row in lines_by_row)
+        if y_top - sec_fs * 1.32 - 2.5 * typo.scale_factor - hdr_h - table_height < min_y:
+            raise ValueError(f"{section_title}: complete schedule cannot fit at its print size")
+
+    c.saveState()
+    cur_y = y_top
+    # Section header with GO-Eng underline accent
+    c.setFont(bold, sec_fs)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, cur_y - sec_fs, section_title)
+    cur_y -= sec_fs * 1.32
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(1.0)
+    c.line(x, cur_y, x + width, cur_y)
+    cur_y -= 2.5 * typo.scale_factor
+
+    if cur_y - hdr_h < min_y:
+        c.restoreState()
+        return cur_y
+
+    # Table header bar
+    table_top_y = cur_y
+    c.setFillColor(SLATE_HEADER)
+    c.rect(x, cur_y - hdr_h, width, hdr_h, fill=1, stroke=0)
+    c.setFont(bold, fs)
+    c.setFillColor(colors.white)
+    cx = x
+    for idx, (h_txt, cw) in enumerate(zip(headers, col_ws, strict=True)):
+        ht = str(h_txt)
+        while len(ht) > 2 and c.stringWidth(ht, bold, fs) > cw - 5.0:
+            ht = ht[:-2] + "…"
+        ty = cur_y - hdr_h + (hdr_h - fs * 0.72) / 2.0
+        if idx in r_align:
+            c.drawRightString(cx + cw - 3.0, ty, ht)
+        else:
+            c.drawString(cx + 3.0, ty, ht)
+        cx += cw
+    cur_y -= hdr_h
+
+    # Table body rows (multi-line safe if a cell wraps, or clean fit without dropping font below min_label)
+    c.setFont(reg, fs)
+    for r_i, row in enumerate(rows):
+        cells = lines_by_row[r_i] if require_complete else []
+        actual_h = row_h + (max(map(len, cells)) - 1) * leading if cells else row_h
+        if cur_y - actual_h < min_y:
+            break
+        if r_i % 2 == 1:
+            c.setFillColor(SURFACE_ZEBRA)
+            c.rect(x, cur_y - actual_h, width, actual_h, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_LIGHT)
+        c.setLineWidth(0.4)
+        c.line(x, cur_y - actual_h, x + width, cur_y - actual_h)
+        c.setFillColor(INK_PRIMARY)
+        cx = x
+        ty = cur_y - row_h + (row_h - fs * 0.72) / 2.0
+        for idx, (val, cw) in enumerate(zip(row, col_ws, strict=True)):
+            if cells:
+                lines = cells[idx]
+            else:
+                txt = str(val if val is not None else "-")
+                while len(txt) > 2 and c.stringWidth(txt, reg, fs) > cw - 5.0:
+                    txt = txt[:-2] + "…"
+                lines = [txt]
+            for line_index, line in enumerate(lines):
+                baseline = ty - line_index * leading
+                if idx in r_align:
+                    c.drawRightString(cx + cw - 3.0, baseline, line)
+                else:
+                    c.drawString(cx + 3.0, baseline, line)
+            cx += cw
+        cur_y -= actual_h
+
+    # Outer table frame
+    c.setStrokeColor(BORDER_SUBTLE)
+    c.setLineWidth(0.6)
+    c.rect(x, cur_y, width, table_top_y - cur_y, fill=0, stroke=1)
+    c.restoreState()
+    return cur_y - 6.0 * typo.scale_factor
+
+
+def draw_go_eng_panel_notes(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    width: float,
+    *,
+    section_title: str,
+    notes: Sequence[str],
+    typo: SheetTypography,
+    font_size: float | None = None,
+    min_y: float = 20.0,
+) -> float:
+    """Draw Extra-Large (>=10*k pt) numbered/bulleted notes in the side panel."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    fs = max(float(font_size) if font_size is not None else typo.min_label, typo.min_label)
+    sec_fs = typo.section_heading
+    line_h = fs * 1.42
+
+    c.saveState()
+    cur_y = y_top
+    if cur_y - sec_fs * 2.0 < min_y:
+        c.restoreState()
+        return cur_y
+
+    c.setFont(bold, sec_fs)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, cur_y - sec_fs, section_title)
+    cur_y -= sec_fs * 1.30
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(1.0)
+    c.line(x, cur_y, x + width, cur_y)
+    cur_y -= fs * 1.25
+
+    c.setFont(reg, fs)
+    c.setFillColor(INK_PRIMARY)
+    max_w = width - 4.0
+    for note in notes:
+        clean = humanize_warning(note)
+        if not clean:
+            continue
+        lines = simpleSplit(f"• {clean}", reg, fs, max(max_w, 20.0))
+        for ln in lines:
+            if cur_y < min_y:
+                break
+            c.drawString(x + 2.0, cur_y, ln)
+            cur_y -= line_h
+        cur_y -= 1.5 * typo.scale_factor
+    c.restoreState()
+    return cur_y - 4.0 * typo.scale_factor
+
+
+def opening_schedule_groups(
+    openings: Sequence[dict[str, Any]],
+) -> list[tuple[str, str, str, float | None, float | None, int]]:
+    """Assign one mark to each source-bound opening type and dimension pair."""
+    grouped: dict[tuple[str, str, float | None, float | None], int] = {}
+    for opening in openings:
+        kind = str(opening.get("opening_type") or "").strip().lower()
+        if kind not in {"door", "window"}:
+            continue
+        subtype = str(opening.get("opening_subtype") or "").strip()
+        dims: list[float | None] = []
+        for field in ("width_mm", "height_mm"):
+            value = opening.get(field)
+            dims.append(float(value) if isinstance(value, (int, float)) and not isinstance(value, bool)
+                        and math.isfinite(value) and value > 0 else None)
+        key = (kind, subtype, dims[0], dims[1])
+        grouped[key] = grouped.get(key, 0) + 1
+    counts = {"door": 0, "window": 0}
+    groups = []
+    for (kind, subtype, width, height), qty in sorted(
+        grouped.items(), key=lambda row: (row[0][0], -(row[0][2] or 0), -(row[0][3] or 0), row[0][1]),
+    ):
+        counts[kind] += 1
+        groups.append((f"{kind[0].upper()}{counts[kind]:02d}", kind, subtype, width, height, qty))
+    return groups
+
+
+def draw_door_window_elevation_cards(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    width: float,
+    *,
+    groups: Sequence[tuple[str, str, str, float | None, float | None, int]],
+    typo: SheetTypography,
+    min_y: float = 20.0,
+) -> float:
+    """Draw GO-Engineering vector Door & Window Elevation cards from REAL persisted openings.
+
+    Never invents dimensions — summarizes unique `(opening_type, width_mm, height_mm)`
+    types from the actual persisted floor openings.
+    """
+    items = [(code, kind, width_mm, height_mm, qty)
+             for code, kind, _, width_mm, height_mm, qty in groups if width_mm and height_mm]
+    if not items:
+        return y_top
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    k = typo.scale_factor
+    sec_fs = typo.section_heading
+    card_h = 46.0 * k * mm
+    if y_top - (sec_fs * 1.6 + card_h) < min_y:
+        return y_top
+    shown = items[:3]
+
+    c.saveState()
+    cur_y = y_top
+    c.setFont(bold, sec_fs)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, cur_y - sec_fs, "รูปขยายช่องเปิด (OPENING DETAILS · NTS)")
+    cur_y -= sec_fs * 1.32
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(1.0)
+    c.line(x, cur_y, x + width, cur_y)
+    cur_y -= 3.0 * k * mm
+
+    gap = 3.0 * k * mm
+    cw = (width - gap * (len(shown) - 1)) / len(shown)
+    card_bot = cur_y - card_h
+
+    for i, (code, otype, w_mm, h_mm, qty) in enumerate(shown):
+        cx = x + i * (cw + gap)
+        c.setFillColor(colors.white)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.6)
+        c.roundRect(cx, card_bot, cw, card_h, 1.5 * mm, fill=1, stroke=1)
+
+        # Code & qty header
+        c.setFont(bold, typo.min_label)
+        c.setFillColor(ACCENT_NAVY)
+        c.drawCentredString(cx + cw / 2.0, cur_y - typo.min_label - 1.5 * mm, f"{code} ({qty})")
+
+        # Schematic elevation box scaled proportionally to real w_mm x h_mm
+        draw_area_h = card_h - 19.0 * k * mm
+        draw_area_w = cw - 10.0 * k * mm
+        scale_fit = min(draw_area_w / w_mm, draw_area_h / h_mm)
+        ew = w_mm * scale_fit
+        eh = h_mm * scale_fit
+        ex = cx + (cw - ew) / 2.0
+        ey = card_bot + 10.5 * k * mm + (draw_area_h - eh) / 2.0
+
+        c.setFillColor(ARCH_GLASS_FILL if otype == "window" else SURFACE_ZEBRA)
+        c.setStrokeColor(DRAFTING_INK)
+        c.setLineWidth(1.0)
+        c.rect(ex, ey, ew, eh, fill=1, stroke=1)
+        # Size caption at bottom (>= min_label)
+        c.setFont(reg, typo.min_label)
+        c.setFillColor(INK_PRIMARY)
+        c.drawCentredString(cx + cw / 2.0, card_bot + 3.0 * k * mm, f"{w_mm / 1000:.2f}×{h_mm / 1000:.2f}m")
+
+    c.restoreState()
+    return float(card_bot - 5.0 * k * mm)

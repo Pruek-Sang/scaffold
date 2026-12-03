@@ -241,8 +241,8 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
                 assert titles[row["direction"]] in page.get_text()
         else:
             unit = 72. / 25.4
-            diameter = (25. if code == "A1" else 20.) * unit
-            stem_length = (20. if code == "A1" else 15.) * unit
+            diameter = (25. if code == "A1" else 15.) * unit
+            stem_length = (20. if code == "A1" else 11.) * unit
             for page in pdf:
                 paths = page.get_drawings()
                 circles = [row["rect"] for row in paths if len(row["items"]) == 4

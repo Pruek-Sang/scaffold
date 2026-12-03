@@ -159,9 +159,7 @@ class TestOwnerSummaryPDF:
         assert "scaffold" in text_lower, (
             "Expected 'SCAFFOLD' branding in owner summary PDF"
         )
-        assert "owner summary report" in text_lower, (
-            "Expected 'Owner Summary Report' title in owner summary PDF"
-        )
+        assert "owner-summary" in text_lower and "รายงานสรุปโครงการสำหรับเจ้าของบ้าน (owner summary)" in text_lower
 
         # ── PRELIMINARY watermark ─────────────────────────────────────────
         assert "preliminary" in text_lower, (
@@ -210,11 +208,6 @@ class TestOwnerSummaryPDF:
             f"Expected room names in floor plan PDF, got:\n{text[:500]}"
         )
 
-        # ── PRELIMINARY watermark ─────────────────────────────────────────
-        assert "preliminary" in text_lower, (
-            "Expected 'PRELIMINARY' watermark in floor plan PDF"
-        )
-
         # ── North arrow ───────────────────────────────────────────────────
         # The PDF draws 'N' for north arrow via canvas — check for north
         # The floor plan PDF generator draws an 'N' for north arrow
@@ -226,6 +219,8 @@ class TestOwnerSummaryPDF:
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, "Expected at least one floor-plan PDF page"
         for page in reader.pages:
+            page_text = page.extract_text() or ""
+            assert "แบบเบื้องต้น" in page_text and "รอวิศวกรรับรอง (Prelim)" in page_text
             assert float(page.mediabox.width) == pytest.approx(1190.55, abs=1.0), (
                 f"Expected A3 landscape width ~1190.55, got {page.mediabox.width}"
             )

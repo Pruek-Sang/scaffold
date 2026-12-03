@@ -18,6 +18,15 @@ from tests.helpers.report_sld_pdf import embedded_cap_ratios, spans
 POINTS_PER_MM = 72.0 / 25.4
 PAPERS_MM = {"A3": (420., 297.), "A2": (594., 420.),
              "A1": (841., 594.), "A0": (1189., 841.)}
+RCP_SYMBOL_INK = (30 / 255, 36 / 255, 44 / 255)
+RCP_LIGHT_FILL = (241 / 255, 245 / 255, 249 / 255)
+
+
+def _paper_dimensions_mm(sheet_size: str, orientation: str | None = None) -> tuple[float, float]:
+    long_mm, short_mm = PAPERS_MM[sheet_size]
+    if str(orientation or "landscape").strip().lower() == "portrait":
+        return (short_mm, long_mm)
+    return (long_mm, short_mm)
 
 
 def _color(actual, expected) -> bool:
@@ -87,11 +96,28 @@ def assert_rcp_pdf_source(content: bytes, source: GeneratorInput, metadata: dict
     assert metadata["switch_count"] == sum(lighting_plan_device_kind(d.device_type) == "switch" for d in devices)
     page_records = metadata["pages"]
     assert Counter(row["floor_number"] for row in page_records) == Counter(floors.keys())
-    paper = PAPERS_MM[metadata["sheet_size"]]
+    paper = _paper_dimensions_mm(metadata["sheet_size"], metadata.get("sheet_orientation"))
     results = []
     with pymupdf.open(stream=content, filetype="pdf") as document:
-        assert len(document) == len(floors), "RCP_PDF_PAGE_INVENTORY"
-        for page, record in zip(document, page_records, strict=True):
+        register_pages = list(document)[len(floors):]
+        finish_tags = metadata["ceiling_finish_tags"]
+        assert len(document) >= len(floors) and bool(register_pages) == bool(finish_tags), "RCP_PDF_PAGE_INVENTORY"
+        printed_tags = Counter()
+        register_text = []
+        for page in register_pages:
+            text = page.get_text()
+            assert "CEILING MATERIAL REGISTER" in text and "NOT FOR CONSTRUCTION" in text
+            assert page.rotation == 0 and page.mediabox == page.cropbox
+            assert all(abs(actual / POINTS_PER_MM - expected) <= .1
+                       for actual, expected in zip((page.rect.width, page.rect.height), paper, strict=True))
+            assert all(page.rect.contains(pymupdf.Rect(word[:4])) for word in page.get_text("words"))
+            tags = re.findall(r"(?m)^CF\d+\s*$", text)
+            assert tags, "RCP_PDF_REGISTER_EMPTY"
+            printed_tags.update(tag.strip() for tag in tags)
+            register_text.append(" ".join(text.split()))
+        assert printed_tags == Counter(finish_tags.values()), "RCP_PDF_REGISTER_TAG_INVENTORY"
+        assert all(" ".join(material.split()) in " ".join(register_text) for material in finish_tags)
+        for page, record in zip(list(document)[:len(floors)], page_records, strict=True):
             floor = floors[record["floor_number"]]
             assert page.rotation == 0 and page.mediabox == page.cropbox, "RCP_PDF_PAGE_FRAME"
             assert all(abs(actual / POINTS_PER_MM - expected) <= .1
@@ -122,12 +148,12 @@ def assert_rcp_pdf_source(content: bytes, source: GeneratorInput, metadata: dict
             expected_rooms = {identity: Polygon([project(x, y) for x, y in polygon.exterior.coords])
                               for identity, polygon in source_polygons.items()}
             _match(expected_rooms, actual_rooms, factor, "RCP_PHYSICAL_ROOM_SCALE")
-            for kind, fill in (("lighting_fixture", (.95, .85, .2)), ("switch", (.3, .3, .3))):
+            for kind, fill in (("lighting_fixture", RCP_LIGHT_FILL), ("switch", RCP_SYMBOL_INK)):
                 expected = {str(device.id): project(device.x_mm, device.y_mm)
                             for device in page_devices if lighting_plan_device_kind(device.device_type) == kind}
                 observed = []
                 for path in drawings:
-                    if not _color(path["fill"], fill):
+                    if not _color(path["fill"], fill) or not _color(path["color"], RCP_SYMBOL_INK):
                         continue
                     rect = path["rect"]
                     width, height = ((6., 6.) if kind == "lighting_fixture" else (4., 3.))

@@ -56,10 +56,17 @@ async def recompute_pump_input(main_mm: int | None, branch_mm: int | None) -> Ge
 def pump_numeric_cell(page, label: str) -> dict:
     lefts = [rect.x0 for heading in ("Input / Result", "Parameter", "System") for rect in page.search_for(heading)]
     labels = [rect for rect in page.search_for(label) if any(abs(rect.x0-x) < .1 for x in lefts)]
+    if page.rect.width < 600:
+        label_parts = [rect for rect in page.search_for(label) if rect.x1 < page.rect.width * .42]
+        assert label_parts and len(label_parts) <= 2, ("R16-PUMP_CELL_LABEL", label, label_parts)
+        labels = [pymupdf.Rect(label_parts[0])]
+        for part in label_parts[1:]:
+            labels[0].include_rect(part)
+        assert labels[0].height < 30, ("R16-PUMP_CELL_AMBIGUOUS", label, labels[0])
     assert len(labels) == 1, ("R16-PUMP_CELL_LABEL", label, [tuple(rect) for rect in labels])
     anchor = labels[0]
     numbers = sorted((word for word in page.get_text("words")
-        if word[0] > anchor.x1 and anchor.y0 <= (word[1]+word[3])/2 <= anchor.y1
+        if word[0] > anchor.x1 and anchor.y0 - (7 if page.rect.width < 600 else 0) <= (word[1]+word[3])/2 <= anchor.y1
         and re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", word[4])), key=lambda word: word[0])
     assert numbers, ("R16-PUMP_CELL_NUMBER", label)
     word = numbers[0]
@@ -88,17 +95,24 @@ def verify_pump_arithmetic(document, model, source) -> dict:
     assert demand == model.daily_demand_l
     assert abs(model.tank_required_l-demand*model.tank_reserve_days*model.tank_safety_factor) < .005
     assert sum(model.tank_unit_sizes_l) == model.tank_installed_l >= model.tank_required_l
-    assert len(document) == 2
+    a4 = document[0].rect.width < 600
+    assert len(document) >= 2 if a4 else len(document) == 2
     for page in document:
-        assert abs(page.rect.width*25.4/72-420) < .01 and abs(page.rect.height*25.4/72-297) < .01
-        assert str(source.design_run_id) in page.get_text()
+        assert abs(page.rect.width*25.4/72-(210 if a4 else 420)) < .01
+        assert abs(page.rect.height*25.4/72-297) < .01
+        if a4:
+            assert "REF: " in page.get_text() and "(Prelim)" in page.get_text()
+        else:
+            assert str(source.design_run_id) in page.get_text()
+    if a4:
+        assert str(source.design_run_id) in (document.metadata.get("subject") or "")
     quantities = [(0, "Occupants", model.occupants, .00005),
                   (0, "Total daily demand", demand, .00005),
-                  (1, "Peak flow (display)", model.peak_flow_lpm, .00005),
-                  (1, "Peak flow (calculation)", float(exact_lpm), 5e-9),
-                  (1, "Calculation flow", float(q), 5e-11),
+                  (1, "(Peak flow)" if a4 else "Peak flow (display)", model.peak_flow_lpm, .00005),
+                  (1, "Calculation flow" if a4 else "Peak flow (calculation)", float(exact_lpm), 5e-7 if a4 else 5e-9),
+                  (1, "Flow Q" if a4 else "Calculation flow", float(q), 5e-9 if a4 else 5e-11),
                   (1, "Total head", model.pump_head_m, .00005),
-                  (1, "Calculated input power", model.pump_power_w, .00005),
+                  (1, "Input power" if a4 else "Calculated input power", model.pump_power_w, .00005),
                   (1, "Supply branch", sanitary["route_constraints"]["supply_diameter_mm"], .00005)]
     main = sanitary["route_constraints"].get("main_supply_diameter_mm")
     assert model.pipe_sizes_mm["supply"] == main
@@ -109,7 +123,8 @@ def verify_pump_arithmetic(document, model, source) -> dict:
         page = document[1]
         headings = page.search_for("System")
         labels = [rect for rect in page.search_for("Main supply")
-                  if any(abs(rect.x0 - heading.x0) < .1 for heading in headings)]
+                  if (rect.x1 < page.rect.width * .42 if a4 else
+                      any(abs(rect.x0 - heading.x0) < .1 for heading in headings))]
         assert len(labels) == 1, "PUMP_LEGACY_MAIN_ROW_INVENTORY"
         label = labels[0]
         pending = [rect for rect in page.search_for("NEEDS INPUT") if rect.x0 > label.x1

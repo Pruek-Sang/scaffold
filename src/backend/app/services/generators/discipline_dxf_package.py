@@ -2224,6 +2224,7 @@ def _normalize_text_for_scale(
     viewport_bounds: tuple[float, float, float, float] | None = None,
     sheet_context: str | None = None,
     model_kind: str | None = None,
+    preserve_frozen_roof_dimensions: bool = False,
     power_callouts: list[_PowerDevicePaperCallout] | None = None,
     power_annotation_mode: str = "full",
     power_detail_targets: Mapping[str, str] | None = None,
@@ -2308,7 +2309,10 @@ def _normalize_text_for_scale(
         for layout_name in section_layouts:
             fit_section_gap_notes([entity for entity in entities
                 if _xdata_value(entity, "sheet_layout") == layout_name], float(scale))
-        _fit_frozen_roof_dimensions(entities, float(scale), solution.twist_deg)
+        _fit_frozen_roof_dimensions(
+            entities, float(scale), solution.twist_deg,
+            preserve_frozen_dimensions=preserve_frozen_roof_dimensions,
+        )
         _fit_frozen_roof_notes(entities, float(scale), usable_cad_viewport_size_mm(viewport_policy))
         for entity in entities:
             if entity.dxftype() == "HATCH" and "ROOF_MATERIAL" in _xdata_values(entity):
@@ -5469,7 +5473,7 @@ def _fit_site_dimension_text(entities: Sequence[Any], parcel_center: Vec2) -> No
         label.set_placement(center + outward*offset, align=TextEntityAlignment.CENTER)
 
 
-def _reflow_site_annotations(entities: Sequence[Any]) -> None:
+def _reflow_site_annotations(entities: Sequence[Any], *, preserve_frozen_dimensions: bool = False) -> None:
     boundaries = [
         _entity_bounds((entity,))
         for entity in entities
@@ -5500,7 +5504,19 @@ def _reflow_site_annotations(entities: Sequence[Any]) -> None:
         sum(frontage_y_samples) / len(frontage_y_samples) > mid_y
     )
 
-    _fit_site_dimension_text(entities, Vec2((left+right)/2., mid_y))
+    if preserve_frozen_dimensions:
+        # Replay the pre-V2 frontage dimension lane recorded with frozen Runs.
+        if access_circles:
+            for entity in entities:
+                if "SITE_DIMENSION" not in _xdata_values(entity):
+                    continue
+                bounds = _entity_bounds((entity,))
+                if road_at_top and bounds[1] > mid_y and bounds[3] < top + 900.0:
+                    entity.translate(0.0, 480.0, 0.0)
+                elif not road_at_top and bounds[3] < mid_y and bounds[1] > bottom - 900.0:
+                    entity.translate(0.0, -480.0, 0.0)
+    else:
+        _fit_site_dimension_text(entities, Vec2((left+right)/2., mid_y))
 
     top_note_base = top + (1_500.0 if road_at_top else 1_000.0)
     marker_positions = {
@@ -5608,7 +5624,9 @@ _FROZEN_ROOF_NOTE_MARKERS = (
 )
 
 
-def _fit_frozen_roof_dimensions(entities: Sequence[Any], scale: float, twist_deg: int) -> None:
+def _fit_frozen_roof_dimensions(
+    entities: Sequence[Any], scale: float, twist_deg: int, *, preserve_frozen_dimensions: bool = False,
+) -> None:
     """Reposition text after font/rotation changes without modifying dimension strokes."""
     planes: dict[tuple[str, str], Any] = {}
     dimensions: dict[tuple[str, str, str, str], list[Any]] = {}
@@ -5650,7 +5668,12 @@ def _fit_frozen_roof_dimensions(entities: Sequence[Any], scale: float, twist_deg
         inside = Vec2((left+right)/2, (bottom+top)/2)
         outward = -normal if normal.dot(inside-center) > 0. else normal
         label = labels[0]
-        label.dxf.rotation = _upright_measurement_rotation(math.degrees(direction.angle), twist_deg)
+        angle = math.degrees(direction.angle)
+        if preserve_frozen_dimensions:
+            paper_angle = (angle + twist_deg) % 360.
+            label.dxf.rotation = (angle + (180. if 90. < paper_angle < 270. else 0.)) % 360.
+        else:
+            label.dxf.rotation = _upright_measurement_rotation(angle, twist_deg)
         label.set_placement(center, align=TextEntityAlignment.CENTER)
         extent = bbox.extents((label,), fast=False)
         if not extent.has_data:
@@ -6047,6 +6070,7 @@ def _reflow_sheet_annotations(
     model_kind: str,
     *,
     clearance_mm: float,
+    preserve_frozen_site_dimensions: bool = False,
     rcp_room_callouts: list[_RcpRoomPaperCallout] | None = None,
     rcp_device_callouts: list[_RcpDevicePaperCallout] | None = None,
     power_device_callouts: list[_PowerDevicePaperCallout] | None = None,
@@ -6090,7 +6114,7 @@ def _reflow_sheet_annotations(
             allow_external_band=True,
         )
     if model_kind == "site_plan":
-        _reflow_site_annotations(entities)
+        _reflow_site_annotations(entities, preserve_frozen_dimensions=preserve_frozen_site_dimensions)
     if model_kind == "roof_plan":
         _reflow_roof_annotations(entities)
     if model_kind == "building_elevations":
@@ -6570,6 +6594,13 @@ def _render_discipline(
     modelspace = assembler.msp
     sheet_layers: dict[str, set[str]] = {}
     sheet_summaries: list[dict[str, Any]] = []
+    frozen_spec = _mapping(input_data.spec_json)
+    described_structure = _mapping(drawing_set_payload.get("composition")).get("structural_v2")
+    frozen_v1 = bool(
+        _mapping(frozen_spec.get("architecture_geometry"))
+        and not frozen_spec.get("civil_method_version")
+        and not _mapping(described_structure)
+    )
 
     if (
         discipline_contract.sheets
@@ -6803,6 +6834,7 @@ def _render_discipline(
                 rcp_annotation_mode=sheet.rcp_annotation_mode,
                 rcp_detail_targets=rcp_detail_targets,
                 clearance_mm=200.0,
+                preserve_frozen_site_dimensions=frozen_v1,
                 rcp_room_callouts=rcp_room_callouts if sheet.model_kind == "lighting_rcp" else None,
                 rcp_device_callouts=rcp_device_callouts if sheet.model_kind == "lighting_rcp" else None,
                 power_device_callouts=power_device_callouts if sheet.model_kind == "power_plan" else None,
@@ -6823,6 +6855,7 @@ def _render_discipline(
                 viewport_bounds=viewport_bounds,
                 sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
                 model_kind=sheet.model_kind,
+                preserve_frozen_roof_dimensions=frozen_v1,
                 power_callouts=power_device_callouts if sheet.model_kind == "power_plan" else None,
                 power_annotation_mode=sheet.power_annotation_mode,
                 power_detail_targets=power_detail_targets,
@@ -6834,6 +6867,7 @@ def _render_discipline(
                 rcp_annotation_mode=sheet.rcp_annotation_mode,
                 rcp_detail_targets=rcp_detail_targets,
                 clearance_mm=float(viewport_solution.scale),
+                preserve_frozen_site_dimensions=frozen_v1,
                 rcp_room_callouts=rcp_room_callouts if sheet.model_kind == "lighting_rcp" else None,
                 rcp_device_callouts=rcp_device_callouts if sheet.model_kind == "lighting_rcp" else None,
                 power_device_callouts=power_device_callouts if sheet.model_kind == "power_plan" else None,
@@ -6849,6 +6883,7 @@ def _render_discipline(
                 viewport_bounds=viewport_bounds,
                 sheet_context=f"{sheet.sheet_id} ({sheet.model_kind})",
                 model_kind=sheet.model_kind,
+                preserve_frozen_roof_dimensions=frozen_v1,
                 power_callouts=power_device_callouts if sheet.model_kind == "power_plan" else None,
                 power_annotation_mode=sheet.power_annotation_mode,
                 power_detail_targets=power_detail_targets,

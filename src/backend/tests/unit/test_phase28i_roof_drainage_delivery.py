@@ -624,6 +624,34 @@ def test_two_roof_reports_reflow_as_a_group_without_overlap(paper_height, side_f
     assert boxes[0].extmin.y - boxes[1].extmax.y >= scale
 
 
+def _assert_pdf_note(document, expected):
+    """Find one record even when it wraps at the edge of the notes column."""
+    matches = []
+    for page in document:
+        spans = [span for block in page.get_text("dict")["blocks"]
+                 for line in block.get("lines", []) for span in line["spans"]]
+        for index, start in enumerate(spans):
+            text = start["text"].strip()
+            record = [start]
+            for following in spans[index + 1:]:
+                if not text or not expected.startswith(text + " "):
+                    break
+                x, y = following["origin"]
+                if abs(x - start["origin"][0]) > .1 or not 0 < y - record[-1]["origin"][1] <= 20:
+                    break
+                text += " " + following["text"].strip()
+                record.append(following)
+            if text == expected:
+                matches.append((page, spans, record))
+    assert len(matches) == 1, ("PDF_HYDRAULIC_NUMBERS_MISSING_OR_CHANGED", expected)
+    page, spans, record = matches[0]
+    for span in record:
+        bounds = fitz.Rect(span["bbox"])
+        assert page.rect.contains(bounds) and span["size"] >= 10.0
+        assert span["color"] <= 0x222222
+        assert all((bounds & fitz.Rect(other["bbox"])).get_area() <= .1 for other in spans if other is not span)
+
+
 def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
     plane, manifest, bundle, pdf, _ = _write_hydraulic_pair(
         tmp_path_factory, conveyance=True, rated_receiver=True, physical=True,
@@ -643,7 +671,7 @@ def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
         }
         for row in raw if row["id"].startswith("OUT-")
     }
-    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 50
+    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 75
     with fitz.open(pdf) as document:
         for row in raw:
             if not row["id"].startswith("OUT-"):
@@ -651,7 +679,7 @@ def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
             length = math.dist(*row["points_mm"])
             expected = f"PATH {row['id']} | LENGTH {length:.9g} mm | Z 200 TO 0 mm"
             assert note.plain_text(split=True).count(expected) == 1
-            assert sum(page.get_text().splitlines().count(expected) for page in document) == 1
+            _assert_pdf_note(document, expected)
 
 
 @pytest.mark.parametrize("rated_receiver", [False, True])
@@ -701,20 +729,11 @@ def test_shared_run_shortfall_is_readable_in_saved_conveyance_cad_and_pdf(tmp_pa
         assert "gutter_grades" not in checks
         assert "vertical_drops" not in checks
     assert scorecard["marker_counts"]["ROOF_DRAINAGE_NEEDS_DATA"] == 1
-    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 50
+    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 75
     with fitz.open(pdf) as document:
-        assert len(document) == (2 if rated_receiver else 1)
+        assert len(document) == 1, "A7 hydraulic notes fit the adaptive overview at the required text size"
         for text in (expected, receiver, *grade_lines, *drop_lines) if rated_receiver else (expected,):
-            lines = [(page, span) for page in document for block in page.get_text("dict")["blocks"]
-                     for line in block.get("lines", []) for span in line["spans"] if span["text"] == text]
-            assert len(lines) == 1
-            page, span = lines[0]
-            bounds = fitz.Rect(span["bbox"])
-            assert span["size"] >= 2.499*72/25.4 and span["color"] <= 0x222222
-            assert page.rect.contains(bounds)
-            assert all((bounds & fitz.Rect(other["bbox"])).get_area() <= .1
-                       for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
-                       for other in line["spans"] if other["text"] != text)
+            _assert_pdf_note(document, text)
         assert any("ROOF DRAINAGE NEEDS ENGINEER INPUT" in page.get_text() for page in document)
     if rated_receiver:
         altered = receiver.replace("RATED 55 L/min | SHORTFALL", "RATED 999 L/min | SUFFICIENT")
@@ -802,23 +821,8 @@ def test_hydraulic_notes_are_readable_in_saved_pdf(hydraulic_drawing_pair):
     assert verify_pdf_drainage(pdf.read_bytes(), plane)["outlets"] == 2
     with fitz.open(pdf) as document:
         assert document.page_count == 1, "HYDRAULIC_REPORT_FITS_ON_THE_OVERVIEW"
-        spans_by_page = [
-            [span for block in page.get_text("dict")["blocks"] if "lines" in block
-             for line in block["lines"] for span in line["spans"]]
-            for page in document
-        ]
-        lines = [span["text"] for spans in spans_by_page for span in spans]
-        assert all(lines.count(text) == 1 for text in expected), "PDF_HYDRAULIC_NUMBERS_MISSING_OR_CHANGED"
-        assert "ROOF DRAINAGE NEEDS ENGINEER INPUT" in lines
-        assert "ROOF STRUCTURE NEEDS ENGINEER INPUT" in lines
-        for page, spans in zip(document, spans_by_page, strict=True):
-            for span in spans:
-                if span["text"] in expected:
-                    bounds = fitz.Rect(span["bbox"])
-                    assert page.rect.contains(bounds) and span["size"] >= 2.499 * 72 / 25.4
-                    assert span["color"] <= 0x222222
-                    assert all(not bounds.intersects(fitz.Rect(other["bbox"]))
-                               for other in spans if span is not other)
+        for text in (*expected, "ROOF DRAINAGE NEEDS ENGINEER INPUT", "ROOF STRUCTURE NEEDS ENGINEER INPUT"):
+            _assert_pdf_note(document, text)
 
 
 def test_hydraulic_source_is_bound_to_pdf_geometry_adapter(plane, hydraulic_source):
@@ -988,13 +992,21 @@ async def test_saved_pdf_reader_rejects_one_physically_removed_outlet(plane,tmp_
     begin=None
     curves=0
     removed=False
-    for index,(_operands,operator) in enumerate(stream.operations):
-        if operator==b"n":
+    width = 1.0
+    saved_widths = []
+    for index,(operands,operator) in enumerate(stream.operations):
+        if operator == b"q":
+            saved_widths.append(width)
+        elif operator == b"Q":
+            width = saved_widths.pop()
+        elif operator == b"w":
+            width = float(operands[0])
+        elif operator==b"n":
             begin=index
             curves=0
         elif operator==b"c":
             curves+=1
-        elif operator==b"S" and begin is not None and curves==4:
+        elif operator==b"S" and begin is not None and curves==4 and abs(width - .25 * 72 / 25.4) < .002:
             if corruption=="removed":
                 del stream.operations[begin:index+1]
             else:

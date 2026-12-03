@@ -188,15 +188,15 @@ async def test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text(
     text = page.extract_text() or ""
     assert "FLOOR PLAN" in text
     assert "SCALE 1:50" in text
-    assert "SCAFFOLD-RUN:SCN-A:v3" in text
-    assert ":exp-" in text
+    assert f"REF: {str(drawing_input.design_run_id)[:8].upper()}" in text
     assert "m\u00b2" in text
     assert "\ufffd" not in text and "\u25a1" not in text
 
     metadata_text = " ".join(str(value) for value in reader.metadata.values())
     assert "SCAFFOLD" in metadata_text
     assert "SCAFFOLD-BIM-GEOMETRY-v1.0" in metadata_text
-    assert ":exp-" in metadata_text
+    assert (f"SCAFFOLD-RUN:SCN-A:v3:run-{drawing_input.design_run_id}:exp-{drawing_input.export_id}"
+            in metadata_text)
 
 
 @pytest.mark.parametrize(
@@ -245,7 +245,10 @@ async def test_paired_floor_plan_scale_reserves_actual_dimension_ink(
                     if vp.dxf.id > 1)
     scale = viewport.dxf.view_height / viewport.dxf.height
     assert scale == pytest.approx(expected_scale)
-    assert pdf_result.metadata["drawing_scales"] == [expected_scale]
+    pdf_scale = pdf_result.metadata["drawing_scales"][0]
+    assert pdf_scale <= expected_scale
+    if length_m > 4.2 * 1.15:
+        assert pdf_result.metadata["sheet_orientation"] == "portrait"
     ink = bbox.extents([
         entity for entity in document.modelspace()
         if entity.dxf.layer not in _LEGACY_FLOOR_PLAN_FROZEN_LAYERS
@@ -258,13 +261,20 @@ async def test_paired_floor_plan_scale_reserves_actual_dimension_ink(
     with pymupdf.open(stream=pdf_result.content, filetype="pdf") as pdf:
         assert len(pdf) == 1
         text = pdf[0].get_text()
-        assert f"SCALE 1:{expected_scale}" in text
+        assert f"SCALE 1:{pdf_scale}" in text
         assert f"{length_m * 1000:.0f} mm" in text
+        room_dimensions = [
+            span for span in pdf[0].get_texttrace()
+            if span["size"] == pytest.approx(10)
+            and "".join(chr(char[0]) for char in span["chars"]) in {"4200 mm", f"{length_m * 1000:.0f} mm"}
+        ]
+        assert len(room_dimensions) == 2
+        assert all(span["type"] == 0 and max(span["color"]) < 0.2 for span in room_dimensions)
         segments = [
             (item[1], item[2]) for drawing in pdf[0].get_drawings()
             for item in drawing["items"] if item[0] == "l"
         ]
         # Independently measure the plotted overall-width dimension, not metadata.
         assert any(abs(a.y - b.y) < 0.01 and
-                   abs(abs(a.x - b.x) * 25.4 / 72 - 4200 / expected_scale) < 0.05
+                   abs(abs(a.x - b.x) * 25.4 / 72 - 4200 / pdf_scale) < 0.05
                    for a, b in segments)

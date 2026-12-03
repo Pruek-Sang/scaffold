@@ -402,23 +402,33 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         y_lo, y_hi = min(ys_pos) - 1.2, max(ys_pos) + 1.2
         u_axes: list[int] = []
         v_axes: list[int] = []
+        axis_curves: list[int] = []
         for gx in x_grids:
             xp = float(gx["position_m"])
             p0 = b.pt2(xp, y_lo)
             p1 = b.pt2(xp, y_hi)
             crv = b.add(f"IFCPOLYLINE((#{p0},#{p1}))")
+            axis_curves.append(crv)
             u_axes.append(b.add(f"IFCGRIDAXIS({_step_str(gx['axis_label'])},#{crv},.T.)"))
         for gy in y_grids:
             yp = float(gy["position_m"])
             p0 = b.pt2(x_lo, yp)
             p1 = b.pt2(x_hi, yp)
             crv = b.add(f"IFCPOLYLINE((#{p0},#{p1}))")
+            axis_curves.append(crv)
             v_axes.append(b.add(f"IFCGRIDAXIS({_step_str(gy['axis_label'])},#{crv},.T.)"))
         grid_pl = b.placement((0.0, 0.0, 0.0), rel_to=storey_pl_by_id[ground_sid])
         u_str = "(" + ",".join(f"#{i}" for i in u_axes) + ")"
         v_str = "(" + ",".join(f"#{i}" for i in v_axes) + ")"
+        # The plan representation references the original axis curves so IFC viewers can draw the grid.
+        curves = ",".join(f"#{curve}" for curve in axis_curves)
+        curve_set = b.add(f"IFCGEOMETRICCURVESET(({curves}))")
+        plan_context = b.add(f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('FootPrint','Model',*,*,*,*,#{geom_ctx},$,.PLAN_VIEW.,$)")
+        footprint = b.add(f"IFCSHAPEREPRESENTATION(#{plan_context},'FootPrint','GeometricCurveSet',(#{curve_set}))")
+        grid_shape = b.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{footprint}))")
         grid_ent = b.add(
-            f"IFCGRID('{b.guid('structural-grid')}',#{owner},'Structural Grid',$,$,#{grid_pl},$,{u_str},{v_str},$,.RECTANGULAR.)"
+            f"IFCGRID('{b.guid('structural-grid')}',#{owner},'Structural Grid',$,$,#{grid_pl},#{grid_shape},"
+            f"{u_str},{v_str},$,.RECTANGULAR.)"
         )
         storey_elements[ground_sid].append(grid_ent)
 

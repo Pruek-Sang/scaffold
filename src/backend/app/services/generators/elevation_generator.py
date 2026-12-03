@@ -268,7 +268,7 @@ class ElevationGenerator(BaseGenerator):
 
         left = [
             "NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม (Preliminary)",
-            "หน่วยมิติผนังและช่องเปิด: มิลลิเมตร (mm) · ค่าระดับพื้น (FFL): เมตร (m) · TRACE: source-linked",
+            "มิติผนังและช่องเปิด (Wall and opening dimensions): mm · ค่าระดับพื้น (FFL): m · TRACE: source-linked",
         ]
         gap_labels = {
             "ROOF_GEOMETRY_MISSING": "หลังคา: รอข้อมูลเรขาคณิตหลังคา (Roof geometry missing)",

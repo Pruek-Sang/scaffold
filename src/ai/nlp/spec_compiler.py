@@ -241,7 +241,7 @@ class SpecCompiler:
         # frontage constraint and its provenance from the previous spec.
         prior_site = (previous_spec or {}).get("site")
         if isinstance(prior_site, dict):
-            for key in ("vehicle_access_requested", "vehicle_access_side"):
+            for key in ("vehicle_access_requested", "vehicle_access_side", "road_width_m"):
                 if key not in mapping.get("site", {}) and key in prior_site:
                     spec["site"][key] = deepcopy(prior_site[key])
 

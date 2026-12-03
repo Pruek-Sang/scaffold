@@ -1,8 +1,9 @@
 {
   "dxf_files": [
     {
-      "dimension_count": 26,
+      "dimension_count": 38,
       "dimension_styles_used": [
+        "SCAFFOLD-DIM-ELEV-1-150",
         "SCAFFOLD-DIM-PLAN-1-50",
         "SCAFFOLD-DIM-PLAN-1-75"
       ],
@@ -500,6 +501,452 @@
             "wcs_rotation_applied=true",
             "floor_scope=F2"
           ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 10000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-wall-span",
+            "direction=SOUTH",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+            "source_id=00a67c21-6586-5d45-af7f-2be0add16569",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=32f67710-ded1-5951-b332-25005a7c99be",
+            "source_id=54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+            "source_id=e168e491-add2-5006-abb4-369966272522",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 5799.999999999999,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-wall-height",
+            "direction=SOUTH",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=SOUTH",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 10000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-wall-span",
+            "direction=NORTH",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+            "source_id=00a67c21-6586-5d45-af7f-2be0add16569",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=32f67710-ded1-5951-b332-25005a7c99be",
+            "source_id=54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+            "source_id=e168e491-add2-5006-abb4-369966272522",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-wall-height",
+            "direction=NORTH",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=NORTH",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 9000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-wall-span",
+            "direction=WEST",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-WEST",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+            "source_id=4431cf9b-8e23-548b-94dc-141d4940844b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=6b806d22-72ef-5f01-88b9-7bafbce48282",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=7c28c8a2-b36f-5a54-acee-846f12e772e8",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+            "source_id=c50c708a-bdf4-5879-b76d-33b560c8ffee",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-wall-height",
+            "direction=WEST",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-WEST",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=WEST",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-WEST",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 9000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-wall-span",
+            "direction=EAST",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-EAST",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+            "source_id=4431cf9b-8e23-548b-94dc-141d4940844b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=6b806d22-72ef-5f01-88b9-7bafbce48282",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=7c28c8a2-b36f-5a54-acee-846f12e772e8",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+            "source_id=c50c708a-bdf4-5879-b76d-33b560c8ffee",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 5800.000000000001,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-wall-height",
+            "direction=EAST",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-EAST",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-150",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=EAST",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-EAST",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
+            "cad_sheet_id=A-401",
+            "discipline=architecture",
+            "source_layer=A-DIMS",
+            "target_base_layer=A-DIMS",
+            "sheet_source_status=needs_engineer_input",
+            "coordinate_frame=DRAWING_VIEW",
+            "wcs_rotation_deg=0",
+            "wcs_rotation_applied=false"
+          ]
         }
       ],
       "dimensions_missing_dim_id_xdata": [],
@@ -522,6 +969,33 @@
           "dimscale": 100.0,
           "dimtxt": 2.5
         },
+        "SCAFFOLD-DIM-ELEV-1-150": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 150.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-200": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 200.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-250": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 250.0,
+          "dimtxt": 2.5
+        },
         "SCAFFOLD-DIM-ELEV-1-50": {
           "dimasz": 3.0,
           "dimblk": "",
@@ -529,6 +1003,24 @@
           "dimexe": 1.25,
           "dimexo": 0.625,
           "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-500": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-75": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 75.0,
           "dimtxt": 2.5
         },
         "SCAFFOLD-DIM-PLAN-1-100": {
@@ -888,7 +1380,7 @@
           "lineweight": 25
         },
         "E-PANEL": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 25
         },
@@ -898,7 +1390,7 @@
           "lineweight": 25
         },
         "E-TEXT": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 13
         },
@@ -1018,7 +1510,7 @@
           "lineweight": 25
         },
         "X-TBLK": {
-          "color": 6,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 35
         },
@@ -1064,11 +1556,11 @@
         "Model": {
           "ARC": 10,
           "CIRCLE": 30,
-          "DIMENSION": 26,
+          "DIMENSION": 38,
           "LINE": 365,
-          "LWPOLYLINE": 63,
+          "LWPOLYLINE": 77,
           "MTEXT": 4,
-          "TEXT": 193
+          "TEXT": 194
         }
       },
       "lwd_display": 0,
@@ -1077,16 +1569,16 @@
       "modelspace_entity_counts": {
         "ARC": 10,
         "CIRCLE": 30,
-        "DIMENSION": 26,
+        "DIMENSION": 38,
         "LINE": 365,
-        "LWPOLYLINE": 63,
+        "LWPOLYLINE": 77,
         "MTEXT": 4,
-        "TEXT": 193
+        "TEXT": 194
       },
       "paperspace_viewport_count": 10,
-      "scale_bar_related_entity_count": 727,
+      "scale_bar_related_entity_count": 742,
       "scale_label_text": [],
-      "sha256": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7",
+      "sha256": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -1116,7 +1608,7 @@
         {
           "layer": "X-TBLK",
           "layout": "A-000",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -1226,7 +1718,7 @@
         {
           "layer": "X-TBLK",
           "layout": "A-201",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -1336,7 +1828,7 @@
         {
           "layer": "X-TBLK",
           "layout": "A-202",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -1441,12 +1933,12 @@
         {
           "layer": "X-TBLK",
           "layout": "A-401",
-          "text": "1:100"
+          "text": "1:150"
         },
         {
           "layer": "X-TBLK",
           "layout": "A-401",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -1481,7 +1973,7 @@
         {
           "layer": "X-TBLK",
           "layout": "A-401",
-          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:100"
+          "text": "SCAFFOLD-BIM-GEOMETRY-v1.0 / SCALE 1:150"
         },
         {
           "layer": "X-TBLK",
@@ -1556,7 +2048,7 @@
         {
           "layer": "X-TBLK",
           "layout": "A-601",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -1642,31 +2134,31 @@
       "title_block_text_count": 110,
       "title_scales": [
         {
-          "handle": "171",
+          "handle": "17A",
           "layout": "A-000",
           "plottable": true,
           "value": "NTS"
         },
         {
-          "handle": "8AD",
+          "handle": "8B6",
           "layout": "A-201",
           "plottable": true,
           "value": "1:75"
         },
         {
-          "handle": "E0B",
+          "handle": "E14",
           "layout": "A-202",
           "plottable": true,
           "value": "1:50"
         },
         {
-          "handle": "E84",
+          "handle": "11F0",
           "layout": "A-401",
           "plottable": true,
-          "value": "1:100"
+          "value": "1:150"
         },
         {
-          "handle": "F4B",
+          "handle": "12B7",
           "layout": "A-601",
           "plottable": true,
           "value": "NTS"
@@ -1676,7 +2168,7 @@
       "viewports": [
         {
           "flags": 557088,
-          "handle": "169",
+          "handle": "172",
           "id": 1,
           "layout": "A-000",
           "paper_height": 326.70000000000005,
@@ -1687,7 +2179,7 @@
         },
         {
           "flags": 0,
-          "handle": "16A",
+          "handle": "173",
           "id": 3,
           "layout": "A-000",
           "paper_height": 210.0,
@@ -1706,7 +2198,7 @@
         },
         {
           "flags": 557088,
-          "handle": "8A5",
+          "handle": "8AE",
           "id": 1,
           "layout": "A-201",
           "paper_height": 326.70000000000005,
@@ -1717,7 +2209,7 @@
         },
         {
           "flags": 0,
-          "handle": "8A6",
+          "handle": "8AF",
           "id": 3,
           "layout": "A-201",
           "paper_height": 210.0,
@@ -1736,7 +2228,7 @@
         },
         {
           "flags": 557088,
-          "handle": "E03",
+          "handle": "E0C",
           "id": 1,
           "layout": "A-202",
           "paper_height": 326.70000000000005,
@@ -1747,7 +2239,7 @@
         },
         {
           "flags": 0,
-          "handle": "E04",
+          "handle": "E0D",
           "id": 3,
           "layout": "A-202",
           "paper_height": 210.0,
@@ -1766,7 +2258,7 @@
         },
         {
           "flags": 557088,
-          "handle": "E7C",
+          "handle": "11E8",
           "id": 1,
           "layout": "A-401",
           "paper_height": 326.70000000000005,
@@ -1777,26 +2269,26 @@
         },
         {
           "flags": 0,
-          "handle": "E7D",
+          "handle": "11E9",
           "id": 3,
           "layout": "A-401",
           "paper_height": 212.0,
-          "scale_ratio": 100.0,
+          "scale_ratio": 150.0,
           "status": 2,
-          "view_height": 21200.0,
+          "view_height": 31800.0,
           "xdata": [
             "VIEWPORT",
-            "scale=1:100",
+            "scale=1:150",
             "twist_deg=0",
             "floor_count=1",
             "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
             "cad_sheet_id=A-401",
-            "frozen_sheet_layer_count=15"
+            "frozen_sheet_layer_count=14"
           ]
         },
         {
           "flags": 557088,
-          "handle": "F43",
+          "handle": "12AF",
           "id": 1,
           "layout": "A-601",
           "paper_height": 326.70000000000005,
@@ -1807,7 +2299,7 @@
         },
         {
           "flags": 0,
-          "handle": "F44",
+          "handle": "12B0",
           "id": 3,
           "layout": "A-601",
           "paper_height": 212.0,
@@ -1826,8 +2318,8 @@
         }
       ],
       "xdata_by_layer": {
-        "A-ANNO": 382,
-        "A-DIMS": 56,
+        "A-ANNO": 384,
+        "A-DIMS": 80,
         "A-DIMS-F1": 28,
         "A-DIMS-F2": 24,
         "A-DOOR": 2,
@@ -1840,10 +2332,10 @@
         "A-GRID-F2": 38,
         "A-ROOM-F1": 24,
         "A-ROOM-F2": 14,
-        "A-WALL": 30,
+        "A-WALL": 52,
         "A-WALL-F1": 296,
         "A-WALL-F2": 216,
-        "A-WIND": 10,
+        "A-WIND": 16,
         "A-WIND-F1": 24,
         "A-WIND-F2": 24,
         "X-NORT": 8,
@@ -1851,11 +2343,12 @@
         "X-TBLK": 60,
         "X-VPORT": 5
       },
-      "xdata_entity_count": 1501
+      "xdata_entity_count": 1555
     },
     {
-      "dimension_count": 14,
+      "dimension_count": 26,
       "dimension_styles_used": [
+        "SCAFFOLD-DIM-ELEV-1-50",
         "SCAFFOLD-DIM-PLAN-1-75"
       ],
       "dimensions": [
@@ -1998,6 +2491,356 @@
             "dim_id=floor-1-overall-length",
             "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
           ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 9999.999999999998,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-wall-span",
+            "direction=SOUTH",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+            "source_id=00a67c21-6586-5d45-af7f-2be0add16569",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=32f67710-ded1-5951-b332-25005a7c99be",
+            "source_id=54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+            "source_id=e168e491-add2-5006-abb4-369966272522",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-wall-height",
+            "direction=SOUTH",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-SOUTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=SOUTH",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-SOUTH",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 10000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-wall-span",
+            "direction=NORTH",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+            "source_id=00a67c21-6586-5d45-af7f-2be0add16569",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=32f67710-ded1-5951-b332-25005a7c99be",
+            "source_id=54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+            "source_id=e168e491-add2-5006-abb4-369966272522",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-wall-height",
+            "direction=NORTH",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-NORTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=NORTH",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-NORTH",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 9000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-wall-span",
+            "direction=WEST",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-WEST",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+            "source_id=4431cf9b-8e23-548b-94dc-141d4940844b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=6b806d22-72ef-5f01-88b9-7bafbce48282",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=7c28c8a2-b36f-5a54-acee-846f12e772e8",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+            "source_id=c50c708a-bdf4-5879-b76d-33b560c8ffee",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-wall-height",
+            "direction=WEST",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-WEST",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-WEST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=WEST",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-WEST",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 9000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-wall-span",
+            "direction=EAST",
+            "dimension_kind=wall_span",
+            "sheet_layout=ELEV-EAST",
+            "source_id=035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+            "source_id=0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+            "source_id=4431cf9b-8e23-548b-94dc-141d4940844b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=6251959f-e086-55e1-a1c4-627b2e7b1042",
+            "source_id=6b806d22-72ef-5f01-88b9-7bafbce48282",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=7c28c8a2-b36f-5a54-acee-846f12e772e8",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+            "source_id=c50c708a-bdf4-5879-b76d-33b560c8ffee",
+            "source_id=cf0b3227-3487-5c95-9cde-c10be43a4211",
+            "source_id=f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 5800.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-wall-height",
+            "direction=EAST",
+            "dimension_kind=wall_height",
+            "sheet_layout=ELEV-EAST",
+            "source_id=08659299-e527-5878-b5e5-14e403aeb4d9",
+            "source_id=13a350a1-8355-5019-97b3-bd24d60b5afa",
+            "source_id=1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "source_id=20d0c7f1-afe3-56f9-8190-c5d968674713",
+            "source_id=24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+            "source_id=2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "source_id=3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+            "source_id=4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+            "source_id=5ecae332-a21a-513f-8a56-611b8a4c0515",
+            "source_id=73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "source_id=8165521f-3c4d-5927-a633-5a524f013076",
+            "source_id=892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+            "source_id=9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+            "source_id=9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+            "source_id=a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "source_id=afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "source_id=ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+            "source_id=f879813a-699a-5202-8e68-d431767d8783",
+            "source_id=fdbf8830-64d3-531e-b911-865d4c1c8aff",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
+        },
+        {
+          "dimstyle": "SCAFFOLD-DIM-ELEV-1-50",
+          "layer": "A-DIMS",
+          "measurement": 3000.0,
+          "xdata": [
+            "DIM",
+            "ELEVATION_DIMENSION",
+            "dim_id=elevation-EAST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "direction=EAST",
+            "dimension_kind=ffl_interval",
+            "sheet_layout=ELEV-EAST",
+            "source_id=b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+            "source_id=c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+            "source_status=derived_preliminary",
+            "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354"
+          ]
         }
       ],
       "dimensions_missing_dim_id_xdata": [],
@@ -2020,6 +2863,33 @@
           "dimscale": 100.0,
           "dimtxt": 2.5
         },
+        "SCAFFOLD-DIM-ELEV-1-150": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 150.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-200": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 200.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-250": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 250.0,
+          "dimtxt": 2.5
+        },
         "SCAFFOLD-DIM-ELEV-1-50": {
           "dimasz": 3.0,
           "dimblk": "",
@@ -2027,6 +2897,24 @@
           "dimexe": 1.25,
           "dimexo": 0.625,
           "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-500": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-75": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 75.0,
           "dimtxt": 2.5
         },
         "SCAFFOLD-DIM-PLAN-1-100": {
@@ -2305,7 +3193,7 @@
           "lineweight": 25
         },
         "E-PANEL": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 25
         },
@@ -2315,7 +3203,7 @@
           "lineweight": 25
         },
         "E-TEXT": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 13
         },
@@ -2425,7 +3313,7 @@
           "lineweight": 25
         },
         "X-TBLK": {
-          "color": 6,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 35
         },
@@ -2469,10 +3357,10 @@
         "Model": {
           "ARC": 6,
           "CIRCLE": 22,
-          "DIMENSION": 14,
+          "DIMENSION": 26,
           "LINE": 195,
-          "LWPOLYLINE": 46,
-          "TEXT": 43
+          "LWPOLYLINE": 60,
+          "TEXT": 44
         }
       },
       "lwd_display": 0,
@@ -2481,15 +3369,15 @@
       "modelspace_entity_counts": {
         "ARC": 6,
         "CIRCLE": 22,
-        "DIMENSION": 14,
+        "DIMENSION": 26,
         "LINE": 195,
-        "LWPOLYLINE": 46,
-        "TEXT": 43
+        "LWPOLYLINE": 60,
+        "TEXT": 44
       },
       "paperspace_viewport_count": 10,
-      "scale_bar_related_entity_count": 329,
+      "scale_bar_related_entity_count": 344,
       "scale_label_text": [],
-      "sha256": "e246698b195817c1385df61945e819884b789c0ec568c2350d4e9e399bdcf302",
+      "sha256": "116431beea7cb42363fd11131ac1850a8f35958db5cf62e3104373a93cbf6aed",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -2519,7 +3407,7 @@
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -2589,7 +3477,7 @@
         {
           "layer": "X-TBLK",
           "layout": "ELEV-SOUTH",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -2659,7 +3547,7 @@
         {
           "layer": "X-TBLK",
           "layout": "ELEV-NORTH",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -2729,7 +3617,7 @@
         {
           "layer": "X-TBLK",
           "layout": "ELEV-WEST",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -2799,7 +3687,7 @@
         {
           "layer": "X-TBLK",
           "layout": "ELEV-EAST",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -2845,31 +3733,31 @@
       "title_block_text_count": 70,
       "title_scales": [
         {
-          "handle": "327",
+          "handle": "330",
           "layout": "Layout1",
           "plottable": true,
           "value": "1:75"
         },
         {
-          "handle": "384",
+          "handle": "47A",
           "layout": "ELEV-SOUTH",
           "plottable": true,
           "value": "1:50"
         },
         {
-          "handle": "3A1",
+          "handle": "4C1",
           "layout": "ELEV-NORTH",
           "plottable": true,
           "value": "1:50"
         },
         {
-          "handle": "3BE",
+          "handle": "508",
           "layout": "ELEV-WEST",
           "plottable": true,
           "value": "1:50"
         },
         {
-          "handle": "3DB",
+          "handle": "54F",
           "layout": "ELEV-EAST",
           "plottable": true,
           "value": "1:50"
@@ -2879,7 +3767,7 @@
       "viewports": [
         {
           "flags": 557088,
-          "handle": "31F",
+          "handle": "328",
           "id": 1,
           "layout": "Layout1",
           "paper_height": 326.70000000000005,
@@ -2890,7 +3778,7 @@
         },
         {
           "flags": 0,
-          "handle": "320",
+          "handle": "329",
           "id": 3,
           "layout": "Layout1",
           "paper_height": 212.0,
@@ -2907,7 +3795,7 @@
         },
         {
           "flags": 557088,
-          "handle": "37C",
+          "handle": "472",
           "id": 1,
           "layout": "ELEV-SOUTH",
           "paper_height": 326.70000000000005,
@@ -2918,7 +3806,7 @@
         },
         {
           "flags": 0,
-          "handle": "37D",
+          "handle": "473",
           "id": 3,
           "layout": "ELEV-SOUTH",
           "paper_height": 212.0,
@@ -2935,7 +3823,7 @@
         },
         {
           "flags": 557088,
-          "handle": "399",
+          "handle": "4B9",
           "id": 1,
           "layout": "ELEV-NORTH",
           "paper_height": 326.70000000000005,
@@ -2946,7 +3834,7 @@
         },
         {
           "flags": 0,
-          "handle": "39A",
+          "handle": "4BA",
           "id": 3,
           "layout": "ELEV-NORTH",
           "paper_height": 212.0,
@@ -2963,7 +3851,7 @@
         },
         {
           "flags": 557088,
-          "handle": "3B6",
+          "handle": "500",
           "id": 1,
           "layout": "ELEV-WEST",
           "paper_height": 326.70000000000005,
@@ -2974,7 +3862,7 @@
         },
         {
           "flags": 0,
-          "handle": "3B7",
+          "handle": "501",
           "id": 3,
           "layout": "ELEV-WEST",
           "paper_height": 212.0,
@@ -2991,7 +3879,7 @@
         },
         {
           "flags": 557088,
-          "handle": "3D3",
+          "handle": "547",
           "id": 1,
           "layout": "ELEV-EAST",
           "paper_height": 326.70000000000005,
@@ -3002,7 +3890,7 @@
         },
         {
           "flags": 0,
-          "handle": "3D4",
+          "handle": "548",
           "id": 3,
           "layout": "ELEV-EAST",
           "paper_height": 212.0,
@@ -3019,21 +3907,21 @@
         }
       ],
       "xdata_by_layer": {
-        "A-ANNO": 48,
-        "A-DIMS": 28,
+        "A-ANNO": 50,
+        "A-DIMS": 52,
         "A-DOOR": 38,
         "A-ELEV": 40,
         "A-FIXT": 58,
         "A-GRID": 36,
         "A-ROOM": 36,
-        "A-WALL": 326,
-        "A-WIND": 34,
+        "A-WALL": 348,
+        "A-WIND": 40,
         "X-NORT": 8,
         "X-SCBAR": 30,
         "X-TBLK": 20,
         "X-VPORT": 5
       },
-      "xdata_entity_count": 707
+      "xdata_entity_count": 761
     },
     {
       "dimension_count": 12,
@@ -3182,6 +4070,33 @@
           "dimscale": 100.0,
           "dimtxt": 2.5
         },
+        "SCAFFOLD-DIM-ELEV-1-150": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 150.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-200": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 200.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-250": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 250.0,
+          "dimtxt": 2.5
+        },
         "SCAFFOLD-DIM-ELEV-1-50": {
           "dimasz": 3.0,
           "dimblk": "",
@@ -3189,6 +4104,24 @@
           "dimexe": 1.25,
           "dimexo": 0.625,
           "dimscale": 50.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-500": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 500.0,
+          "dimtxt": 2.5
+        },
+        "SCAFFOLD-DIM-ELEV-1-75": {
+          "dimasz": 3.0,
+          "dimblk": "",
+          "dimdec": 0,
+          "dimexe": 1.25,
+          "dimexo": 0.625,
+          "dimscale": 75.0,
           "dimtxt": 2.5
         },
         "SCAFFOLD-DIM-PLAN-1-100": {
@@ -3466,7 +4399,7 @@
           "lineweight": 25
         },
         "E-PANEL": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 25
         },
@@ -3476,7 +4409,7 @@
           "lineweight": 25
         },
         "E-TEXT": {
-          "color": 2,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 13
         },
@@ -3586,7 +4519,7 @@
           "lineweight": 25
         },
         "X-TBLK": {
-          "color": 6,
+          "color": 7,
           "linetype": "CONTINUOUS",
           "lineweight": 35
         },
@@ -3626,7 +4559,7 @@
       "paperspace_viewport_count": 2,
       "scale_bar_related_entity_count": 186,
       "scale_label_text": [],
-      "sha256": "6ae7f152b65ccbc7f1253525617319ac91886f0637c3887312d1481d06f060e3",
+      "sha256": "79857fef6e4b02f4dc2569c481ceba0fb38ed04db2f8bed0989a6ac8b2d87328",
       "title_block_text": [
         {
           "layer": "X-TBLK",
@@ -3656,7 +4589,7 @@
         {
           "layer": "X-TBLK",
           "layout": "Layout1",
-          "text": "2026-10-29"
+          "text": "NOT PROVIDED"
         },
         {
           "layer": "X-TBLK",
@@ -3702,7 +4635,7 @@
       "title_block_text_count": 14,
       "title_scales": [
         {
-          "handle": "2CE",
+          "handle": "2D7",
           "layout": "Layout1",
           "plottable": true,
           "value": "1:50"
@@ -3712,7 +4645,7 @@
       "viewports": [
         {
           "flags": 557088,
-          "handle": "2C6",
+          "handle": "2CF",
           "id": 1,
           "layout": "Layout1",
           "paper_height": 326.70000000000005,
@@ -3723,7 +4656,7 @@
         },
         {
           "flags": 0,
-          "handle": "2C7",
+          "handle": "2D0",
           "id": 3,
           "layout": "Layout1",
           "paper_height": 212.0,
@@ -3760,7 +4693,7 @@
   "generation": {
     "document_code": "FLR-PLAN-DXF",
     "file_format": "zip",
-    "file_size_bytes": 200544,
+    "file_size_bytes": 239775,
     "metadata": {
       "architectural_detail_entity_count": 48,
       "architectural_detail_source_status": "derived_preliminary",
@@ -3768,9 +4701,100 @@
       "auxiliary_sheet_count": 4,
       "auxiliary_sheets": [
         {
+          "dimension_sources": [
+            {
+              "axis": "wall_span",
+              "derivation": "source_endpoint_projection",
+              "dim_id": "elevation-SOUTH-wall-span",
+              "discipline": "architecture",
+              "entity_name": "SOUTH",
+              "entity_type": "elevation",
+              "expected_mm": 10000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+                "00a67c21-6586-5d45-af7f-2be0add16569",
+                "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                "0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "32f67710-ded1-5951-b332-25005a7c99be",
+                "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+                "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                "dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+                "e168e491-add2-5006-abb4-369966272522",
+                "f234c3a0-5b40-5526-b349-d104ebbdd240"
+              ],
+              "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 10.0
+            },
+            {
+              "axis": "wall_height",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-SOUTH-wall-height",
+              "discipline": "architecture",
+              "entity_name": "SOUTH",
+              "entity_type": "elevation",
+              "expected_mm": 5800.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "08659299-e527-5878-b5e5-14e403aeb4d9",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "f879813a-699a-5202-8e68-d431767d8783",
+                "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 5.8
+            },
+            {
+              "axis": "ffl_interval",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-SOUTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "discipline": "architecture",
+              "entity_name": "SOUTH",
+              "entity_type": "elevation",
+              "expected_mm": 3000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 3.0
+            }
+          ],
           "drawing_scale": "1:50",
           "drawing_title": "REAR ELEVATION - SOUTH",
-          "entity_count": 21,
+          "entity_count": 24,
           "layout_name": "ELEV-SOUTH",
           "model_kind": "building_elevation",
           "sheet_number": "A4-01",
@@ -3789,24 +4813,217 @@
           "source_status": "needs_data"
         },
         {
+          "dimension_sources": [
+            {
+              "axis": "wall_span",
+              "derivation": "source_endpoint_projection",
+              "dim_id": "elevation-NORTH-wall-span",
+              "discipline": "architecture",
+              "entity_name": "NORTH",
+              "entity_type": "elevation",
+              "expected_mm": 10000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+                "00a67c21-6586-5d45-af7f-2be0add16569",
+                "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                "0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "32f67710-ded1-5951-b332-25005a7c99be",
+                "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+                "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                "dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+                "e168e491-add2-5006-abb4-369966272522",
+                "f234c3a0-5b40-5526-b349-d104ebbdd240"
+              ],
+              "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 10.0
+            },
+            {
+              "axis": "wall_height",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-NORTH-wall-height",
+              "discipline": "architecture",
+              "entity_name": "NORTH",
+              "entity_type": "elevation",
+              "expected_mm": 5800.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "08659299-e527-5878-b5e5-14e403aeb4d9",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "f879813a-699a-5202-8e68-d431767d8783",
+                "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 5.8
+            },
+            {
+              "axis": "ffl_interval",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-NORTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "discipline": "architecture",
+              "entity_name": "NORTH",
+              "entity_type": "elevation",
+              "expected_mm": 3000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 3.0
+            }
+          ],
           "drawing_scale": "1:50",
           "drawing_title": "FRONT ELEVATION - NORTH",
-          "entity_count": 15,
+          "entity_count": 26,
           "layout_name": "ELEV-NORTH",
           "model_kind": "building_elevation",
           "sheet_number": "A4-02",
           "source_refs": [
+            "f234c3a0-5b40-5526-b349-d104ebbdd240",
+            "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+            "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+            "32f67710-ded1-5951-b332-25005a7c99be",
             "6b806d22-72ef-5f01-88b9-7bafbce48282",
+            "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+            "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
             "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
             "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+            "c18c3a9a-4da3-548a-a9ae-c86a0e4a36ae",
+            "5df9919a-73f3-5cfd-8a84-c7d1bd178262",
             "a93c8041-f44a-51b9-b35f-a2f6d5256950"
           ],
           "source_status": "needs_data"
         },
         {
+          "dimension_sources": [
+            {
+              "axis": "wall_span",
+              "derivation": "source_endpoint_projection",
+              "dim_id": "elevation-WEST-wall-span",
+              "discipline": "architecture",
+              "entity_name": "WEST",
+              "entity_type": "elevation",
+              "expected_mm": 9000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                "0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+                "4431cf9b-8e23-548b-94dc-141d4940844b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                "6b806d22-72ef-5f01-88b9-7bafbce48282",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "7c28c8a2-b36f-5a54-acee-846f12e772e8",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+                "c50c708a-bdf4-5879-b76d-33b560c8ffee",
+                "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                "f234c3a0-5b40-5526-b349-d104ebbdd240"
+              ],
+              "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 9.0
+            },
+            {
+              "axis": "wall_height",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-WEST-wall-height",
+              "discipline": "architecture",
+              "entity_name": "WEST",
+              "entity_type": "elevation",
+              "expected_mm": 5800.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "08659299-e527-5878-b5e5-14e403aeb4d9",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "f879813a-699a-5202-8e68-d431767d8783",
+                "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 5.8
+            },
+            {
+              "axis": "ffl_interval",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-WEST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "discipline": "architecture",
+              "entity_name": "WEST",
+              "entity_type": "elevation",
+              "expected_mm": 3000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 3.0
+            }
+          ],
           "drawing_scale": "1:50",
           "drawing_title": "RIGHT ELEVATION - WEST",
-          "entity_count": 16,
+          "entity_count": 22,
           "layout_name": "ELEV-WEST",
           "model_kind": "building_elevation",
           "sheet_number": "A4-03",
@@ -3814,21 +5031,121 @@
             "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
             "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
             "00a67c21-6586-5d45-af7f-2be0add16569",
+            "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
             "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+            "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "fdbf8830-64d3-531e-b911-865d4c1c8aff",
             "8c38f4fd-57b5-5299-b4c8-2813a393afae"
           ],
           "source_status": "needs_data"
         },
         {
+          "dimension_sources": [
+            {
+              "axis": "wall_span",
+              "derivation": "source_endpoint_projection",
+              "dim_id": "elevation-EAST-wall-span",
+              "discipline": "architecture",
+              "entity_name": "EAST",
+              "entity_type": "elevation",
+              "expected_mm": 9000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                "0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+                "4431cf9b-8e23-548b-94dc-141d4940844b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                "6b806d22-72ef-5f01-88b9-7bafbce48282",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "7c28c8a2-b36f-5a54-acee-846f12e772e8",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+                "c50c708a-bdf4-5879-b76d-33b560c8ffee",
+                "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                "f234c3a0-5b40-5526-b349-d104ebbdd240"
+              ],
+              "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 9.0
+            },
+            {
+              "axis": "wall_height",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-EAST-wall-height",
+              "discipline": "architecture",
+              "entity_name": "EAST",
+              "entity_type": "elevation",
+              "expected_mm": 5800.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "08659299-e527-5878-b5e5-14e403aeb4d9",
+                "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                "8165521f-3c4d-5927-a633-5a524f013076",
+                "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                "f879813a-699a-5202-8e68-d431767d8783",
+                "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 5.8
+            },
+            {
+              "axis": "ffl_interval",
+              "derivation": "source_level_difference",
+              "dim_id": "elevation-EAST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "discipline": "architecture",
+              "entity_name": "EAST",
+              "entity_type": "elevation",
+              "expected_mm": 3000.0,
+              "source": "persisted_geometry",
+              "source_ids": [
+                "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+              ],
+              "source_path": "dxf_composition.floors[*].level_z_mm",
+              "source_status": "preliminary",
+              "tolerance_mm": 1.0,
+              "value_m": 3.0
+            }
+          ],
           "drawing_scale": "1:50",
           "drawing_title": "LEFT ELEVATION - EAST",
-          "entity_count": 12,
+          "entity_count": 19,
           "layout_name": "ELEV-EAST",
           "model_kind": "building_elevation",
           "sheet_number": "A4-04",
           "source_refs": [
             "cf0b3227-3487-5c95-9cde-c10be43a4211",
-            "a9ee44f9-afec-5ad3-9b4d-673beca1beb5"
+            "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+            "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+            "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+            "07cc4cdd-831f-554f-9775-266528cd2a75"
           ],
           "source_status": "needs_data"
         }
@@ -3946,6 +5263,151 @@
     }
   },
   "manifest": {
+    "archive_integrity": {
+      "algorithm": "sha256",
+      "excluded": [
+        "manifest.json"
+      ],
+      "files": [
+        {
+          "bytes": 866068,
+          "path": "A-ARCH.dxf",
+          "sha256": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac"
+        },
+        {
+          "bytes": 28277,
+          "path": "SCAFFOLD.dws",
+          "sha256": "e264e68b8a0c507890c7b5d92fcd8d4db5cd874e865362ce7125e7bf22ff8118"
+        },
+        {
+          "bytes": 23798,
+          "path": "assumptions-and-gaps.pdf",
+          "sha256": "50fab23777f8937f910358d92432ed166d351e69bc5231273e6076bc1389a204"
+        },
+        {
+          "bytes": 10652,
+          "path": "cross-artifact-trace.json",
+          "sha256": "0ae18c4c9e544fa3a5ef0c804cb36388dc91ed36901f4b1e92c27c5acdf1930f"
+        },
+        {
+          "bytes": 325823,
+          "path": "dxf/floor-1.dxf",
+          "sha256": "116431beea7cb42363fd11131ac1850a8f35958db5cf62e3104373a93cbf6aed"
+        },
+        {
+          "bytes": 171336,
+          "path": "dxf/floor-2.dxf",
+          "sha256": "79857fef6e4b02f4dc2569c481ceba0fb38ed04db2f8bed0989a6ac8b2d87328"
+        },
+        {
+          "bytes": 4387,
+          "path": "fonts/OFL-Sarabun.txt",
+          "sha256": "b26cae1321380296ba8311b632a397d5eac11b47197f9d0aa0b9310f1531ad60"
+        },
+        {
+          "bytes": 90220,
+          "path": "fonts/Sarabun-Regular.ttf",
+          "sha256": "226d4f368fbc0457990ddef2692679badfd2c1a4e89e5ac4d43c10ba7743b2f1"
+        },
+        {
+          "bytes": 658,
+          "path": "fonts/cad-font-profile.json",
+          "sha256": "e8bbc479acc0999e6015758bd6918697adf259e6a0c0133b96db502b3a435e6b"
+        },
+        {
+          "bytes": 4113,
+          "path": "plot-styles/SCAFFOLD-MONO.ctb",
+          "sha256": "39e50a1605c0ff5805065a39766271192de6e52dd4b54cfd4f031ad6e4433608"
+        },
+        {
+          "bytes": 1474,
+          "path": "proofs/cad_acceptance_verdict.json",
+          "sha256": "4676fa6b937f5fc50dfaaf5a969359c570bdbd44416cf09580156df3d4f55687"
+        },
+        {
+          "bytes": 42682,
+          "path": "proofs/cad_discipline_truth.json",
+          "sha256": "4051c0e4cb0b301090c81ed90e3ec82a90170d604abb57870759f69c6bba861a"
+        },
+        {
+          "bytes": 19824,
+          "path": "proofs/cad_package_contract.json",
+          "sha256": "ac854a347583be787f0ac533aa092db7faefad6c5db0fc3489feb312023c47f5"
+        },
+        {
+          "bytes": 2099,
+          "path": "proofs/cad_truth_manifest.json",
+          "sha256": "971e969278d0d0658d980ac80765c9abe33ad32ae2d00f673f65d77abd0a1ce0"
+        },
+        {
+          "bytes": 2120,
+          "path": "proofs/calculation_truth_audit.json",
+          "sha256": "5a25ddb4801b1e8a71714cb57a115c9215a49da54b8256d8b403267f681a30aa"
+        },
+        {
+          "bytes": 3779,
+          "path": "proofs/cross_artifact_verdict.json",
+          "sha256": "19eef03660f757d58f09f71f7e4c2d625740e782b62133d372a44d5b7de497b7"
+        },
+        {
+          "bytes": 2932,
+          "path": "proofs/dim_label_map_floor-1.json",
+          "sha256": "a1802f44a1baa08cf5fa41259a50005a74c7395f097c29cd827e99a4566f50e5"
+        },
+        {
+          "bytes": 1215,
+          "path": "proofs/dim_label_map_floor-2.json",
+          "sha256": "fcfe2e865b8a7531e2c23ac678012fd7f91a3dcee77c67b697058e25716c5981"
+        },
+        {
+          "bytes": 19979,
+          "path": "proofs/dim_source_map_floor-1.json",
+          "sha256": "ec657de7b41cbf20fd4a902369a19e7d19019e11a5cb2ccbc3662bd88ad03ffe"
+        },
+        {
+          "bytes": 4882,
+          "path": "proofs/dim_source_map_floor-2.json",
+          "sha256": "d19fdb84d4e84e4bc9b986e14833f37ccff37ac12855e08693107da42ca7b607"
+        },
+        {
+          "bytes": 68020,
+          "path": "proofs/drawing_set_model.json",
+          "sha256": "cb09ff340b05c12846bd221fbc81c2579b357720633f4b79c1150742991f0607"
+        },
+        {
+          "bytes": 17384,
+          "path": "proofs/drawing_set_source_map.json",
+          "sha256": "dac3e40fe545215a0c9e06903e441409b7c9ed12aedd42304bc37a7d9c093334"
+        },
+        {
+          "bytes": 336,
+          "path": "proofs/drawing_set_validation.json",
+          "sha256": "638cf0ab8bead026ed75060d3080c2a43bfe1914daf3905a0916da0f08eff01d"
+        },
+        {
+          "bytes": 33159,
+          "path": "proofs/drawing_sheet_scorecards.json",
+          "sha256": "fd9c780f7831971c0a57c00e3d10d32d7cdcfe9d2e1ad86eb8a07b8291cf3ab8"
+        },
+        {
+          "bytes": 2431,
+          "path": "proofs/engineering_gaps.json",
+          "sha256": "1dfda99b5a9d0cb4dcf23b77b4704868e24690381ad20f5a8cab5a61ab52d15d"
+        },
+        {
+          "bytes": 3571,
+          "path": "proofs/standards_report.json",
+          "sha256": "6fcbc8309b254926d8430c348080f98bcecd9cca2b0f5df0b11dc019d8f1ff89"
+        },
+        {
+          "bytes": 3571,
+          "path": "standards-report.json",
+          "sha256": "6fcbc8309b254926d8430c348080f98bcecd9cca2b0f5df0b11dc019d8f1ff89"
+        }
+      ],
+      "manifest_exclusion": "Manifest self-hash is impossible; the outer export SHA-256 binds manifest bytes.",
+      "schema": "scaffold.archive_integrity/1"
+    },
     "audit_tag": "SCAFFOLD-RUN:CAD-PROBE:v1:run-4a9df7d9-731d-5ef2-a3e2-70d42fcc5033:exp-114d5cd2-6864-5e75-9450-078b338d9354",
     "auxiliary_sheet_count": 4,
     "building_id": "f8a7999a-e7b6-5d1d-8f9b-4637a8859b0b",
@@ -3957,14 +5419,14 @@
       ],
       "proof": "proofs/cad_acceptance_verdict.json",
       "schema": "scaffold.cad_acceptance_verdict/1",
-      "sha256": "77f89151a54725e8cabd02ff971be83bd434ad53d6868a828574925b455c334d",
+      "sha256": "4676fa6b937f5fc50dfaaf5a969359c570bdbd44416cf09580156df3d4f55687",
       "verdict": "NEEDS_EVIDENCE"
     },
     "cad_package_contract": {
       "delivery_status": "DISCIPLINE_PACKAGE_TRUTH_VERIFIED_NEEDS_DRAFTING_NATIVE_HUMAN_LIVE",
       "discipline_files": [
         {
-          "bytes": 727836,
+          "bytes": 866068,
           "discipline": "architecture",
           "file_name": "A-ARCH.dxf",
           "final_status": "NEEDS_ENGINEER_INPUT",
@@ -3974,7 +5436,7 @@
             "version": "SCAFFOLD-LAYER-V2"
           },
           "schema": "scaffold.cad_discipline_package/1",
-          "sha256": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7",
+          "sha256": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac",
           "sheet_count": 5,
           "sheets": [
             {
@@ -4166,26 +5628,27 @@
             {
               "active_layers": [
                 "A-ANNO",
+                "A-DIMS",
                 "A-DOOR",
                 "A-ELEV",
                 "A-WALL",
                 "A-WIND"
               ],
-              "display_scale": "1:100",
+              "display_scale": "1:150",
               "drawing_title": "BUILDING ELEVATIONS",
-              "entity_count": 64,
+              "entity_count": 91,
               "floor_number": null,
               "gap_codes": [
                 "FLOOR_SLAB_SOURCE_MISSING:L1",
                 "FLOOR_SLAB_SOURCE_MISSING:L2"
               ],
-              "geometry_fill_ratio": 0.614796,
+              "geometry_fill_ratio": 0.466628,
               "model_kind": "building_elevations",
               "power_annotation_mode": "full",
               "power_detail_sheet_ids": [],
               "presentation_bay_translation_mm": [
-                392885.03571428574,
-                -4927.785714285714
+                392586.73214285716,
+                -5109.035714285714
               ],
               "rcp_annotation_mode": "full",
               "rcp_detail_sheet_ids": [],
@@ -4198,7 +5661,7 @@
               "viewport_crop_mode": null,
               "viewport_crop_source_id": null,
               "viewport_policy": null,
-              "viewport_scale": "1:100",
+              "viewport_scale": "1:150",
               "viewport_twist_deg": 0
             },
             {
@@ -4313,7 +5776,7 @@
     "cad_truth_gate": {
       "proof": "proofs/cad_discipline_truth.json",
       "schema": "scaffold.cad_discipline_truth/1",
-      "sha256": "da8b91b8218da12be820b239f34b60a9f65c713fbe5a9fee684bfa5c1b28e475",
+      "sha256": "4051c0e4cb0b301090c81ed90e3ec82a90170d604abb57870759f69c6bba861a",
       "truth_score": 100.0,
       "verdict": "PASS"
     },
@@ -4351,9 +5814,100 @@
         "architectural_detail_source_status": "derived_preliminary",
         "auxiliary_sheets": [
           {
+            "dimension_sources": [
+              {
+                "axis": "wall_span",
+                "derivation": "source_endpoint_projection",
+                "dim_id": "elevation-SOUTH-wall-span",
+                "discipline": "architecture",
+                "entity_name": "SOUTH",
+                "entity_type": "elevation",
+                "expected_mm": 10000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+                  "00a67c21-6586-5d45-af7f-2be0add16569",
+                  "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                  "0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "32f67710-ded1-5951-b332-25005a7c99be",
+                  "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+                  "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                  "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                  "dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+                  "e168e491-add2-5006-abb4-369966272522",
+                  "f234c3a0-5b40-5526-b349-d104ebbdd240"
+                ],
+                "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 10.0
+              },
+              {
+                "axis": "wall_height",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-SOUTH-wall-height",
+                "discipline": "architecture",
+                "entity_name": "SOUTH",
+                "entity_type": "elevation",
+                "expected_mm": 5800.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "08659299-e527-5878-b5e5-14e403aeb4d9",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                  "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                  "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "f879813a-699a-5202-8e68-d431767d8783",
+                  "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 5.8
+              },
+              {
+                "axis": "ffl_interval",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-SOUTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+                "discipline": "architecture",
+                "entity_name": "SOUTH",
+                "entity_type": "elevation",
+                "expected_mm": 3000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 3.0
+              }
+            ],
             "drawing_scale": "1:50",
             "drawing_title": "REAR ELEVATION - SOUTH",
-            "entity_count": 21,
+            "entity_count": 24,
             "layout_name": "ELEV-SOUTH",
             "model_kind": "building_elevation",
             "sheet_number": "A4-01",
@@ -4372,24 +5926,217 @@
             "source_status": "needs_data"
           },
           {
+            "dimension_sources": [
+              {
+                "axis": "wall_span",
+                "derivation": "source_endpoint_projection",
+                "dim_id": "elevation-NORTH-wall-span",
+                "discipline": "architecture",
+                "entity_name": "NORTH",
+                "entity_type": "elevation",
+                "expected_mm": 10000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "001313d0-9d9e-5dc7-9aa6-1c68c9ce09c2",
+                  "00a67c21-6586-5d45-af7f-2be0add16569",
+                  "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                  "0897379b-7b25-55a5-b2e6-9c4626fb09c5",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "32f67710-ded1-5951-b332-25005a7c99be",
+                  "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
+                  "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                  "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                  "dc96715d-68a3-5f68-a9d0-70d3ec3c7a03",
+                  "e168e491-add2-5006-abb4-369966272522",
+                  "f234c3a0-5b40-5526-b349-d104ebbdd240"
+                ],
+                "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 10.0
+              },
+              {
+                "axis": "wall_height",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-NORTH-wall-height",
+                "discipline": "architecture",
+                "entity_name": "NORTH",
+                "entity_type": "elevation",
+                "expected_mm": 5800.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "08659299-e527-5878-b5e5-14e403aeb4d9",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                  "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                  "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "f879813a-699a-5202-8e68-d431767d8783",
+                  "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 5.8
+              },
+              {
+                "axis": "ffl_interval",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-NORTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+                "discipline": "architecture",
+                "entity_name": "NORTH",
+                "entity_type": "elevation",
+                "expected_mm": 3000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 3.0
+              }
+            ],
             "drawing_scale": "1:50",
             "drawing_title": "FRONT ELEVATION - NORTH",
-            "entity_count": 15,
+            "entity_count": 26,
             "layout_name": "ELEV-NORTH",
             "model_kind": "building_elevation",
             "sheet_number": "A4-02",
             "source_refs": [
+              "f234c3a0-5b40-5526-b349-d104ebbdd240",
+              "66a58a55-75fe-5ea9-a30d-3f540e3d8180",
+              "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+              "32f67710-ded1-5951-b332-25005a7c99be",
               "6b806d22-72ef-5f01-88b9-7bafbce48282",
+              "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+              "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
               "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
               "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+              "c18c3a9a-4da3-548a-a9ae-c86a0e4a36ae",
+              "5df9919a-73f3-5cfd-8a84-c7d1bd178262",
               "a93c8041-f44a-51b9-b35f-a2f6d5256950"
             ],
             "source_status": "needs_data"
           },
           {
+            "dimension_sources": [
+              {
+                "axis": "wall_span",
+                "derivation": "source_endpoint_projection",
+                "dim_id": "elevation-WEST-wall-span",
+                "discipline": "architecture",
+                "entity_name": "WEST",
+                "entity_type": "elevation",
+                "expected_mm": 9000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                  "0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+                  "4431cf9b-8e23-548b-94dc-141d4940844b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                  "6b806d22-72ef-5f01-88b9-7bafbce48282",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "7c28c8a2-b36f-5a54-acee-846f12e772e8",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+                  "c50c708a-bdf4-5879-b76d-33b560c8ffee",
+                  "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                  "f234c3a0-5b40-5526-b349-d104ebbdd240"
+                ],
+                "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 9.0
+              },
+              {
+                "axis": "wall_height",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-WEST-wall-height",
+                "discipline": "architecture",
+                "entity_name": "WEST",
+                "entity_type": "elevation",
+                "expected_mm": 5800.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "08659299-e527-5878-b5e5-14e403aeb4d9",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                  "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                  "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "f879813a-699a-5202-8e68-d431767d8783",
+                  "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 5.8
+              },
+              {
+                "axis": "ffl_interval",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-WEST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+                "discipline": "architecture",
+                "entity_name": "WEST",
+                "entity_type": "elevation",
+                "expected_mm": 3000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 3.0
+              }
+            ],
             "drawing_scale": "1:50",
             "drawing_title": "RIGHT ELEVATION - WEST",
-            "entity_count": 16,
+            "entity_count": 22,
             "layout_name": "ELEV-WEST",
             "model_kind": "building_elevation",
             "sheet_number": "A4-03",
@@ -4397,26 +6144,126 @@
               "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
               "54f5e848-4412-5e1a-89f9-3e5f4c1887f2",
               "00a67c21-6586-5d45-af7f-2be0add16569",
+              "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
               "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+              "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+              "fdbf8830-64d3-531e-b911-865d4c1c8aff",
               "8c38f4fd-57b5-5299-b4c8-2813a393afae"
             ],
             "source_status": "needs_data"
           },
           {
+            "dimension_sources": [
+              {
+                "axis": "wall_span",
+                "derivation": "source_endpoint_projection",
+                "dim_id": "elevation-EAST-wall-span",
+                "discipline": "architecture",
+                "entity_name": "EAST",
+                "entity_type": "elevation",
+                "expected_mm": 9000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "035fdf7b-bce1-5eae-835d-9713d6b7ac97",
+                  "0b7ef680-c379-5cf1-900d-7b09d56a1d59",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+                  "4431cf9b-8e23-548b-94dc-141d4940844b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "6251959f-e086-55e1-a1c4-627b2e7b1042",
+                  "6b806d22-72ef-5f01-88b9-7bafbce48282",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "7c28c8a2-b36f-5a54-acee-846f12e772e8",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "aeb61898-22f6-5513-ba2f-0c1093fcfd25",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b267bbc4-18a7-544b-9640-b2b81c3d23d0",
+                  "c50c708a-bdf4-5879-b76d-33b560c8ffee",
+                  "cf0b3227-3487-5c95-9cde-c10be43a4211",
+                  "f234c3a0-5b40-5526-b349-d104ebbdd240"
+                ],
+                "source_path": "dxf_composition.floors[*].wall_segments[*].endpoints_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 9.0
+              },
+              {
+                "axis": "wall_height",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-EAST-wall-height",
+                "discipline": "architecture",
+                "entity_name": "EAST",
+                "entity_type": "elevation",
+                "expected_mm": 5800.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "08659299-e527-5878-b5e5-14e403aeb4d9",
+                  "13a350a1-8355-5019-97b3-bd24d60b5afa",
+                  "1c0874c2-f5b0-5781-9934-7e6fbe50b891",
+                  "20d0c7f1-afe3-56f9-8190-c5d968674713",
+                  "24af5ea9-4149-5f2a-a72d-1843589fe7bb",
+                  "2a9f585d-8d1b-50ac-ad9e-d1aa5fac6768",
+                  "3489f0d7-cfa2-58de-b7d3-19dff5f1f10c",
+                  "4d0cb3ee-0fe9-590c-8307-77879e062f7b",
+                  "5ecae332-a21a-513f-8a56-611b8a4c0515",
+                  "73e3e4ff-c44e-55a0-a23b-690a923983ba",
+                  "8165521f-3c4d-5927-a633-5a524f013076",
+                  "892a571f-34ec-5f73-a3bd-e0f6989cff8a",
+                  "9a82dfc9-ea4d-51ac-9bb5-25e496823b3c",
+                  "9ab3bee1-c4b9-5cfa-9470-4b0af5759630",
+                  "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+                  "afcc29e0-d8d0-5a12-a33d-08e9372ec8f1",
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+                  "ca1b8a9a-8cf2-5a3e-96fa-bf204b2935b7",
+                  "f879813a-699a-5202-8e68-d431767d8783",
+                  "fdbf8830-64d3-531e-b911-865d4c1c8aff"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm|wall_segments[*].height_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 5.8
+              },
+              {
+                "axis": "ffl_interval",
+                "derivation": "source_level_difference",
+                "dim_id": "elevation-EAST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+                "discipline": "architecture",
+                "entity_name": "EAST",
+                "entity_type": "elevation",
+                "expected_mm": 3000.0,
+                "source": "persisted_geometry",
+                "source_ids": [
+                  "b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba",
+                  "c5df96e4-119c-5a5d-98c9-c4017bab45c5"
+                ],
+                "source_path": "dxf_composition.floors[*].level_z_mm",
+                "source_status": "preliminary",
+                "tolerance_mm": 1.0,
+                "value_m": 3.0
+              }
+            ],
             "drawing_scale": "1:50",
             "drawing_title": "LEFT ELEVATION - EAST",
-            "entity_count": 12,
+            "entity_count": 19,
             "layout_name": "ELEV-EAST",
             "model_kind": "building_elevation",
             "sheet_number": "A4-04",
             "source_refs": [
               "cf0b3227-3487-5c95-9cde-c10be43a4211",
-              "a9ee44f9-afec-5ad3-9b4d-673beca1beb5"
+              "3d77c1df-ad23-54f6-9c52-5c1d20de3e93",
+              "a9ee44f9-afec-5ad3-9b4d-673beca1beb5",
+              "bbf1fa4b-ee9d-5494-b08a-21f24ead1df9",
+              "07cc4cdd-831f-554f-9775-266528cd2a75"
             ],
             "source_status": "needs_data"
           }
         ],
-        "bytes": 258824,
+        "bytes": 325823,
         "circulation": {
           "blocked_room_ids": [
             "297d9517-5faf-57c2-b8c0-e21db8d10258"
@@ -4432,14 +6279,14 @@
         "dxf_file": "dxf/floor-1.dxf",
         "floor_number": 1,
         "proof_hashes": {
-          "dim_label_map": "20021bd8e31075180cd37da54ec7620694617c9f5ae5bc89a8f617db819035c0",
-          "dim_source_map": "b42abacd1d4e2134bcb25a5ccb45f03e366dc2478eafe1fd2c78830b2b0e1116"
+          "dim_label_map": "a1802f44a1baa08cf5fa41259a50005a74c7395f097c29cd827e99a4566f50e5",
+          "dim_source_map": "ec657de7b41cbf20fd4a902369a19e7d19019e11a5cb2ccbc3662bd88ad03ffe"
         },
         "proofs": {
           "dim_label_map": "proofs/dim_label_map_floor-1.json",
           "dim_source_map": "proofs/dim_source_map_floor-1.json"
         },
-        "sha256": "e246698b195817c1385df61945e819884b789c0ec568c2350d4e9e399bdcf302",
+        "sha256": "116431beea7cb42363fd11131ac1850a8f35958db5cf62e3104373a93cbf6aed",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -4452,7 +6299,7 @@
         "architectural_detail_entity_count": 19,
         "architectural_detail_source_status": "derived_preliminary",
         "auxiliary_sheets": [],
-        "bytes": 168178,
+        "bytes": 171336,
         "circulation": {
           "blocked_room_ids": [
             "054b6ed1-b562-510a-9968-67ae0a25047d",
@@ -4476,7 +6323,7 @@
           "dim_label_map": "proofs/dim_label_map_floor-2.json",
           "dim_source_map": "proofs/dim_source_map_floor-2.json"
         },
-        "sha256": "6ae7f152b65ccbc7f1253525617319ac91886f0637c3887312d1481d06f060e3",
+        "sha256": "79857fef6e4b02f4dc2569c481ceba0fb38ed04db2f8bed0989a6ac8b2d87328",
         "source_status": "preliminary",
         "source_status_by_discipline": {
           "architecture": "preliminary",
@@ -4486,16 +6333,16 @@
         }
       }
     ],
-    "generated_at": "2026-10-29T18:43:38.854502+00:00",
+    "generated_at": "2026-11-16T20:58:56.165111+00:00",
     "panel_schedule": null,
     "project_id": "7fb37a07-3acc-5d28-bb21-73f698af832f",
-    "schema": "scaffold.dxf.manifest/2",
+    "schema": "scaffold.dxf.manifest/3",
     "sheet_scorecards": {
       "final_verdict": "FAIL",
       "local_verdict": "FAIL",
       "proof": "proofs/drawing_sheet_scorecards.json",
       "schema": "scaffold.drawing_sheet_scorecards/2",
-      "sha256": "dd0b5e5ac7cdd1dd594fcc1fdc95e26dae02afea7508f37278eb553928cddb14",
+      "sha256": "fd9c780f7831971c0a57c00e3d10d32d7cdcfe9d2e1ad86eb8a07b8291cf3ab8",
       "sheet_count": 4
     },
     "spec_id": "fed67ab7-e30a-538b-8665-c125859fc23c",
@@ -4503,9 +6350,9 @@
   },
   "readback": {
     "dxf_sha256": {
-      "A-ARCH.dxf": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7",
-      "dxf/floor-1.dxf": "e246698b195817c1385df61945e819884b789c0ec568c2350d4e9e399bdcf302",
-      "dxf/floor-2.dxf": "6ae7f152b65ccbc7f1253525617319ac91886f0637c3887312d1481d06f060e3"
+      "A-ARCH.dxf": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac",
+      "dxf/floor-1.dxf": "116431beea7cb42363fd11131ac1850a8f35958db5cf62e3104373a93cbf6aed",
+      "dxf/floor-2.dxf": "79857fef6e4b02f4dc2569c481ceba0fb38ed04db2f8bed0989a6ac8b2d87328"
     },
     "font": {
       "files": [
@@ -4516,14 +6363,14 @@
             "SCAFFOLD-ROOM-REGULAR",
             "Standard"
           ],
-          "text_count": 407
+          "text_count": 468
         },
         {
           "file_name": "dxf/floor-1.dxf",
           "styles": [
             "Standard"
           ],
-          "text_count": 143
+          "text_count": 168
         },
         {
           "file_name": "dxf/floor-2.dxf",
@@ -4538,14 +6385,27 @@
       "profile_id": "sarabun-regular-1.000",
       "schema": "scaffold.cad_font_readback/1"
     },
-    "manifest_sha256": "d27b9d433cae38e62616787ceb9d80c4b776a46fe9009ee1d6a4361d7b07b9f5",
-    "package_sha256": "6789a05a2b2a06c9c33c2fde997640e92248d8e39b165bc64d3b16167744251c",
+    "manifest_sha256": "cfee68a2a70954c0c06a3a0f9659b48537596048f2219f70cf3ccb01885b645b",
+    "package_sha256": "f1654a91b378e77ee2ed42208baedc9aec59a2940a90c8369457eb71da00e2f0",
     "quality": {
+      "archive_integrity_status": "COMPLETE_PAYLOAD_HASHES",
       "checks": [
+        {
+          "check": "archive_integrity",
+          "errors": [],
+          "pass": true,
+          "payload_count": 27
+        },
+        {
+          "check": "cad_font_package",
+          "font_sha256": "226d4f368fbc0457990ddef2692679badfd2c1a4e89e5ac4d43c10ba7743b2f1",
+          "pass": true,
+          "profile_id": "sarabun-regular-1.000"
+        },
         {
           "check": "manifest_schema",
           "pass": true,
-          "value": "scaffold.dxf.manifest/2"
+          "value": "scaffold.dxf.manifest/3"
         },
         {
           "building_id": "f8a7999a-e7b6-5d1d-8f9b-4637a8859b0b",
@@ -4783,6 +6643,7 @@
                   "earned": 0,
                   "evidence": {
                     "missing_data_markers": [
+                      "ELEVATION_DETAIL_GAP",
                       "ELEVATION_ROOF_GAP",
                       "ELEVATION_STOREY_GAP"
                     ],
@@ -4790,19 +6651,6 @@
                     "unresolved_entities": []
                   },
                   "name": "no_unresolved_source_markers",
-                  "pass": false,
-                  "weight": 5
-                },
-                {
-                  "category": "engineering_completeness",
-                  "earned": 0,
-                  "evidence": {
-                    "present_markers": [],
-                    "required_markers": [
-                      "ELEVATION_OPENING"
-                    ]
-                  },
-                  "name": "source_openings",
                   "pass": false,
                   "weight": 5
                 },
@@ -4855,7 +6703,7 @@
         },
         {
           "check": "dxf_dim_id_xdata",
-          "dim_count": 14,
+          "dim_count": 26,
           "floor": 1,
           "pass": true
         },
@@ -5432,9 +7280,9 @@
           ]
         },
         {
-          "actual_entity_count": 21,
+          "actual_entity_count": 24,
           "check": "auxiliary_sheet_entity_lineage",
-          "expected_entity_count": 21,
+          "expected_entity_count": 24,
           "floor": 1,
           "layout": "ELEV-SOUTH",
           "pass": true
@@ -5467,9 +7315,9 @@
           "viewport_fit": true
         },
         {
-          "actual_entity_count": 15,
+          "actual_entity_count": 26,
           "check": "auxiliary_sheet_entity_lineage",
-          "expected_entity_count": 15,
+          "expected_entity_count": 26,
           "floor": 1,
           "layout": "ELEV-NORTH",
           "pass": true
@@ -5502,9 +7350,9 @@
           "viewport_fit": true
         },
         {
-          "actual_entity_count": 16,
+          "actual_entity_count": 22,
           "check": "auxiliary_sheet_entity_lineage",
-          "expected_entity_count": 16,
+          "expected_entity_count": 22,
           "floor": 1,
           "layout": "ELEV-WEST",
           "pass": true
@@ -5537,9 +7385,9 @@
           "viewport_fit": true
         },
         {
-          "actual_entity_count": 12,
+          "actual_entity_count": 19,
           "check": "auxiliary_sheet_entity_lineage",
-          "expected_entity_count": 12,
+          "expected_entity_count": 19,
           "floor": 1,
           "layout": "ELEV-EAST",
           "pass": true
@@ -5606,7 +7454,7 @@
         },
         {
           "check": "dim_source_map_entries",
-          "dim_count": 14,
+          "dim_count": 26,
           "floor": 1,
           "pass": true
         },
@@ -6257,26 +8105,61 @@
         "checks": [
           {
             "check": "dim_source_map_schema",
-            "entry_count": 14,
+            "entry_count": 26,
             "floor": "1",
             "pass": true
           },
           {
             "check": "dxf_dim_agreement",
-            "dxf_dim_count": 14,
+            "dxf_dim_count": 26,
             "floor": "1",
             "pass": true
           },
           {
+            "auxiliary_dim_ids": [],
+            "auxiliary_pdf_verified": false,
+            "check": "dimension_pdf_view_scope",
+            "floor": "1",
+            "pass": true,
+            "plan_dim_ids": [
+              "elevation-EAST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "elevation-EAST-wall-height",
+              "elevation-EAST-wall-span",
+              "elevation-NORTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "elevation-NORTH-wall-height",
+              "elevation-NORTH-wall-span",
+              "elevation-SOUTH-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "elevation-SOUTH-wall-height",
+              "elevation-SOUTH-wall-span",
+              "elevation-WEST-ffl-b5af6b80-cde9-5bb0-b7d6-65bc1e7947ba-c5df96e4-119c-5a5d-98c9-c4017bab45c5",
+              "elevation-WEST-wall-height",
+              "elevation-WEST-wall-span",
+              "floor-1-overall-length",
+              "floor-1-overall-width",
+              "room-1-length",
+              "room-1-width",
+              "room-2-length",
+              "room-2-width",
+              "room-3-length",
+              "room-3-width",
+              "room-4-length",
+              "room-4-width",
+              "room-5-length",
+              "room-5-width",
+              "room-6-length",
+              "room-6-width"
+            ]
+          },
+          {
             "check": "dim_label_map_present",
-            "entry_count": 14,
+            "entry_count": 26,
             "floor": "1",
             "pass": true
           },
           {
             "check": "dim_label_vs_source_map",
             "floor": "1",
-            "label_count": 14,
+            "label_count": 26,
             "pass": true
           },
           {
@@ -6290,6 +8173,27 @@
             "dxf_dim_count": 12,
             "floor": "2",
             "pass": true
+          },
+          {
+            "auxiliary_dim_ids": [],
+            "auxiliary_pdf_verified": false,
+            "check": "dimension_pdf_view_scope",
+            "floor": "2",
+            "pass": true,
+            "plan_dim_ids": [
+              "floor-2-overall-length",
+              "floor-2-overall-width",
+              "room-10-length",
+              "room-10-width",
+              "room-11-length",
+              "room-11-width",
+              "room-7-length",
+              "room-7-width",
+              "room-8-length",
+              "room-8-width",
+              "room-9-length",
+              "room-9-width"
+            ]
           },
           {
             "check": "dim_label_map_present",
@@ -6310,7 +8214,7 @@
           },
           {
             "check": "four_way_drift",
-            "checked_entries": 14,
+            "checked_entries": 26,
             "drift_count": 0,
             "floor": "1",
             "pass": true
@@ -6331,7 +8235,7 @@
         ],
         "errors": [],
         "floor_count": 2,
-        "timestamp": "2026-10-29T18:43:41.922434+00:00",
+        "timestamp": "2026-11-16T20:59:00.343309+00:00",
         "verdict": "NEEDS_EVIDENCE",
         "warnings": [
           "Floor 1: dim_label_map found but no floor-plan PDF in bundle \u2014 dimension label check is NOT VERIFIED (no real PDF labels to verify against)",
@@ -6400,14 +8304,14 @@
                     "SCAFFOLD-ROOM-REGULAR",
                     "Standard"
                   ],
-                  "text_count": 407
+                  "text_count": 468
                 },
                 {
                   "file_name": "dxf/floor-1.dxf",
                   "styles": [
                     "Standard"
                   ],
-                  "text_count": 143
+                  "text_count": 168
                 },
                 {
                   "file_name": "dxf/floor-2.dxf",
@@ -6510,8 +8414,8 @@
         {
           "check": "A-ARCH.dxf:sha256",
           "evidence": {
-            "actual": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7",
-            "declared": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7"
+            "actual": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac",
+            "declared": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac"
           },
           "pass": true
         },
@@ -6527,7 +8431,7 @@
         {
           "check": "A-ARCH.dxf:model_entity_lineage",
           "evidence": {
-            "entity_count": 691,
+            "entity_count": 718,
             "missing_handles": []
           },
           "pass": true
@@ -6800,7 +8704,18 @@
               "c18c3a9a-4da3-548a-a9ae-c86a0e4a36ae",
               "5df9919a-73f3-5cfd-8a84-c7d1bd178262",
               "c06a09f9-09ac-5d27-aebf-77bb3f732f43"
-            ]
+            ],
+            "source_unframed_openings": []
+          },
+          "pass": true
+        },
+        {
+          "check": "A-ARCH.dxf:elevation_dimensions:SOUTH",
+          "evidence": {
+            "actual": 3,
+            "expected": 3,
+            "issues": [],
+            "policy": "scaffold.elevation_dimension_truth/1"
           },
           "pass": true
         },
@@ -6837,10 +8752,10 @@
         {
           "check": "A-ARCH.dxf:elevation_opening_projection:NORTH",
           "evidence": {
-            "actual_openings": 1,
-            "actual_walls": 3,
-            "expected_openings": 1,
-            "expected_walls": 3,
+            "actual_openings": 3,
+            "actual_walls": 9,
+            "expected_openings": 3,
+            "expected_walls": 9,
             "issues": [],
             "policy": "scaffold.elevation_opening_projection/1",
             "tolerance_mm": 1.0
@@ -6856,8 +8771,21 @@
             "issues": [],
             "policy": "scaffold.elevation_joinery_truth/1",
             "source_profile_gaps": [
+              "c18c3a9a-4da3-548a-a9ae-c86a0e4a36ae",
+              "5df9919a-73f3-5cfd-8a84-c7d1bd178262",
               "a93c8041-f44a-51b9-b35f-a2f6d5256950"
-            ]
+            ],
+            "source_unframed_openings": []
+          },
+          "pass": true
+        },
+        {
+          "check": "A-ARCH.dxf:elevation_dimensions:NORTH",
+          "evidence": {
+            "actual": 3,
+            "expected": 3,
+            "issues": [],
+            "policy": "scaffold.elevation_dimension_truth/1"
           },
           "pass": true
         },
@@ -6895,9 +8823,9 @@
           "check": "A-ARCH.dxf:elevation_opening_projection:WEST",
           "evidence": {
             "actual_openings": 1,
-            "actual_walls": 4,
+            "actual_walls": 7,
             "expected_openings": 1,
-            "expected_walls": 4,
+            "expected_walls": 7,
             "issues": [],
             "policy": "scaffold.elevation_opening_projection/1",
             "tolerance_mm": 1.0
@@ -6914,7 +8842,18 @@
             "policy": "scaffold.elevation_joinery_truth/1",
             "source_profile_gaps": [
               "8c38f4fd-57b5-5299-b4c8-2813a393afae"
-            ]
+            ],
+            "source_unframed_openings": []
+          },
+          "pass": true
+        },
+        {
+          "check": "A-ARCH.dxf:elevation_dimensions:WEST",
+          "evidence": {
+            "actual": 3,
+            "expected": 3,
+            "issues": [],
+            "policy": "scaffold.elevation_dimension_truth/1"
           },
           "pass": true
         },
@@ -6951,10 +8890,10 @@
         {
           "check": "A-ARCH.dxf:elevation_opening_projection:EAST",
           "evidence": {
-            "actual_openings": 0,
-            "actual_walls": 2,
-            "expected_openings": 0,
-            "expected_walls": 2,
+            "actual_openings": 1,
+            "actual_walls": 4,
+            "expected_openings": 1,
+            "expected_walls": 4,
             "issues": [],
             "policy": "scaffold.elevation_opening_projection/1",
             "tolerance_mm": 1.0
@@ -6965,11 +8904,24 @@
           "check": "A-ARCH.dxf:elevation_joinery:EAST",
           "evidence": {
             "actual_primitives": 0,
-            "detail_completeness": "SOURCE_DETAIL_CHECKED",
+            "detail_completeness": "NEEDS_EVIDENCE",
             "expected_primitives": 0,
             "issues": [],
             "policy": "scaffold.elevation_joinery_truth/1",
-            "source_profile_gaps": []
+            "source_profile_gaps": [
+              "07cc4cdd-831f-554f-9775-266528cd2a75"
+            ],
+            "source_unframed_openings": []
+          },
+          "pass": true
+        },
+        {
+          "check": "A-ARCH.dxf:elevation_dimensions:EAST",
+          "evidence": {
+            "actual": 3,
+            "expected": 3,
+            "issues": [],
+            "policy": "scaffold.elevation_dimension_truth/1"
           },
           "pass": true
         },
@@ -7660,8 +9612,8 @@
         {
           "check": "A-ARCH.dxf:A-401:viewport_layer_isolation",
           "evidence": {
-            "actual_frozen_count": 15,
-            "required_frozen_count": 15,
+            "actual_frozen_count": 14,
+            "required_frozen_count": 14,
             "visible_coordination_context_layers": []
           },
           "pass": true
@@ -7673,24 +9625,24 @@
               "contract_mode": null
             },
             "entity_bounds": [
-              386770.0714285715,
-              -9609.285714285712,
-              414036.5,
-              8609.285714285716
+              384180.25,
+              -11751.42857142857,
+              421059.5357142857,
+              11251.42857142857
             ],
             "projected_entity_bounds": [
-              -13633.21428571426,
-              -9109.285714285714,
-              13633.21428571426,
-              9109.285714285714
+              -18439.64285714284,
+              -11501.42857142857,
+              18439.64285714284,
+              11501.42857142857
             ],
             "tolerance_mm": 1.0,
             "view_twist_deg": 0.0,
             "viewport_bounds": [
-              -20000.0,
-              -10600.0,
-              20000.0,
-              10600.0
+              -30000.0,
+              -15900.0,
+              30000.0,
+              15900.0
             ]
           },
           "pass": true
@@ -7698,12 +9650,12 @@
         {
           "check": "A-ARCH.dxf:A-401:viewport_physical_scale",
           "evidence": {
-            "declared_scale": "1:100",
-            "measured_denominator": 100.0,
+            "declared_scale": "1:150",
+            "measured_denominator": 150.0,
             "orthographic": true,
             "source_allowed_scales": [],
             "source_scale": "AUTO_STANDARD",
-            "title_scale": "1:100"
+            "title_scale": "1:150"
           },
           "pass": true
         },
@@ -7722,29 +9674,29 @@
         {
           "check": "A-ARCH.dxf:A-401:scale_bar_metrology",
           "evidence": {
-            "expected_width_mm": 50.0,
-            "labels": "0 1 2 3 4 5 m  SCALE 1:100",
+            "expected_width_mm": 33.333333333333336,
+            "labels": "0 1 2 3 4 5 m  SCALE 1:150",
             "nts": false,
             "segment_intervals_mm": [
               [
                 10.0,
-                20.0
+                16.666666666666668
               ],
               [
-                20.0,
+                16.666666666666668,
+                23.333333333333336
+              ],
+              [
+                23.333333333333336,
                 30.0
               ],
               [
                 30.0,
-                40.0
+                36.66666666666667
               ],
               [
-                40.0,
-                50.0
-              ],
-              [
-                50.0,
-                60.0
+                36.66666666666667,
+                43.333333333333336
               ]
             ]
           },
@@ -7983,15 +9935,15 @@
       "export_id": "114d5cd2-6864-5e75-9450-078b338d9354",
       "files": [
         {
-          "check_count": 108,
+          "check_count": 112,
           "discipline": "architecture",
           "error_count": 0,
           "file_name": "A-ARCH.dxf",
-          "sha256": "b47a28b2469d34b5a9f9b57713055832793883a57a0ee7d5a7efa4f7394fb9a7",
+          "sha256": "4c646301dc333541ee708e5fd6607d889bd44ba49d9299629047c111774a97ac",
           "verdict": "PASS"
         }
       ],
-      "package_sha256": "6789a05a2b2a06c9c33c2fde997640e92248d8e39b165bc64d3b16167744251c",
+      "package_sha256": "f1654a91b378e77ee2ed42208baedc9aec59a2940a90c8369457eb71da00e2f0",
       "schema": "scaffold.cad_discipline_truth/1",
       "truth_score": 100.0,
       "verdict": "PASS"

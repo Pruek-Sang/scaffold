@@ -20,6 +20,7 @@ from app.services.generators.base import (
     GeneratorInput,
 )
 from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+from tests.helpers.report_rcp_pdf import RCP_LIGHT_FILL, RCP_SYMBOL_INK
 
 
 def _id(label: str) -> uuid.UUID:
@@ -208,11 +209,17 @@ def test_rcp_pdf_scale_is_physical_and_title_fields_stay_in_the_frame(width_m, l
         text = page.get_text()
         assert f"SCALE 1:{scale}" in text
         assert "TRACE: SEE PDF METADATA" in text
-        title_bounds = pymupdf.Rect((420 - 10 - 180) * 72 / 25.4, (297 - 10 - 55) * 72 / 25.4,
-                                   (420 - 10) * 72 / 25.4, (297 - 10) * 72 / 25.4)
+        points_per_mm = 72 / 25.4
+        inset = 10 * points_per_mm
+        title_bounds, = [path["rect"] for path in page.get_drawings()
+                         if path["fill"] == (1, 1, 1)
+                         and path["rect"].height == pytest.approx(page.rect.height - 2 * inset, abs=.01)
+                         and path["rect"].x1 == pytest.approx(page.rect.width - inset, abs=.01)]
+        assert title_bounds.width / points_per_mm == pytest.approx(68, abs=.01)
         title_spans = [span for block in page.get_text("dict")["blocks"] if "lines" in block
                        for line in block["lines"] for span in line["spans"]
-                       if span["bbox"][0] >= title_bounds.x0 and span["bbox"][1] >= title_bounds.y0]
+                       if span["bbox"][0] >= title_bounds.x0 and span["bbox"][1] >= title_bounds.y0
+                       and span["bbox"][3] <= title_bounds.y1]
         assert len(title_spans) >= 7
         assert all(title_bounds.contains(pymupdf.Rect(span["bbox"])) for span in title_spans)
 
@@ -243,8 +250,8 @@ def _assert_readable_page(page, source_page) -> None:
         assert actual_height_mm >= minimum - .001, (span["text"], actual_height_mm)
     symbol_bounds = [path["rect"] for path in page.get_drawings()
                      if path["fill"] is not None
-                     and (path["fill"] == pytest.approx((.95, .85, .2), abs=.001)
-                          or path["fill"] == pytest.approx((.3, .3, .3), abs=.001))]
+                     and (path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001)
+                          or path["fill"] == pytest.approx(RCP_SYMBOL_INK, abs=.001))]
     for span in spans:
         assert not any(pymupdf.Rect(span["bbox"]).intersects(bounds) for bounds in symbol_bounds), span["text"]
     text_bounds = [pymupdf.Rect(span["bbox"]) for span in spans]
@@ -265,8 +272,8 @@ def test_rcp_actual_pdf_text_is_readable_horizontal_and_clear_of_symbols(width_m
                    and path["type"] == "s" and path["fill"] is None
                    for item in path["items"] if item[0] == "l"]
         symbols = [path["rect"] for path in page.get_drawings()
-                   if path["fill"] == pytest.approx((.95, .85, .2), abs=.001)
-                   or path["fill"] == pytest.approx((.3, .3, .3), abs=.001)]
+                   if path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001)
+                   or path["fill"] == pytest.approx(RCP_SYMBOL_INK, abs=.001)]
         assert len(symbols) == 3
         for symbol in symbols:
             assert any(symbol.contains(segment[1]) or symbol.contains(segment[2])
@@ -290,7 +297,7 @@ def test_rcp_readability_oracle_rejects_tampered_pdf(mutation) -> None:
         page = document[0]
         if mutation == "overlap":
             symbol = next(path["rect"] for path in page.get_drawings()
-                          if path["fill"] == pytest.approx((.95, .85, .2), abs=.001))
+                          if path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001))
             point, rotation, size = symbol.tl + (0, 6), 0, 12
         else:
             point, rotation, size = pymupdf.Point(40, 140), (90 if mutation == "rotation" else 0), 5
@@ -315,8 +322,8 @@ def test_rcp_light_switch_is_not_counted_or_drawn_as_a_second_light() -> None:
     result = asyncio.run(LightingRCPGenerator().generate(source))
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         shapes = [path for page in document for path in page.get_drawings()]
-        assert sum(path["fill"] == pytest.approx((.95, .85, .2), abs=.001) for path in shapes) == 1
-        assert sum(path["fill"] == pytest.approx((.3, .3, .3), abs=.001) for path in shapes) == 1
+        assert sum(path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001) for path in shapes) == 1
+        assert sum(path["fill"] == pytest.approx(RCP_SYMBOL_INK, abs=.001) for path in shapes) == 1
     assert result.metadata["fixture_count"] == 1
     assert result.metadata["switch_count"] == 1
 
@@ -378,9 +385,9 @@ def _assert_floor_pages(content: bytes, source: GeneratorInput, expected_scales:
                             (max(y for _, y in vertices) - min(y for _, y in vertices)) / scale)
                 assert (bounds.width * 25.4 / 72, bounds.height * 25.4 / 72) == pytest.approx(expected, abs=.0001)
             lights = [path for path in page.get_drawings()
-                      if path["fill"] == pytest.approx((.95, .85, .2), abs=.001)]
+                      if path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001)]
             switches = [path for path in page.get_drawings()
-                        if path["fill"] == pytest.approx((.3, .3, .3), abs=.001)]
+                        if path["fill"] == pytest.approx(RCP_SYMBOL_INK, abs=.001)]
             assert len(lights) == sum(item.device_type == "light" for item in devices)
             assert len(switches) == sum(item.device_type == "switch" for item in devices)
 
@@ -468,7 +475,7 @@ def test_rcp_readability_oracle_checks_upper_page_not_only_the_first() -> None:
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         upper = document[1]
         symbol = next(path["rect"] for path in upper.get_drawings()
-                      if path["fill"] == pytest.approx((.95, .85, .2), abs=.001))
+                      if path["fill"] == pytest.approx(RCP_LIGHT_FILL, abs=.001))
         font_path = Path(__file__).resolve().parents[2] / "app/assets/fonts/Sarabun-Regular.ttf"
         upper.insert_font(fontname="tamper", fontfile=str(font_path))
         upper.insert_text(symbol.tl + (0, 6), "TAMPER", fontname="tamper", fontsize=12)

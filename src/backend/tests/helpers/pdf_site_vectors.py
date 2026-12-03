@@ -10,7 +10,7 @@ from pypdf import PdfReader
 from pypdf.generic import ContentStream
 
 
-def precise_site_vectors(content):
+def precise_site_vectors(content, *, coverage_rgb, coverage_width, boundary_rgb, boundary_width):
     reader = PdfReader(io.BytesIO(content))
     assert len(reader.pages) == 1
     page = reader.pages[0]
@@ -66,7 +66,10 @@ def precise_site_vectors(content):
             elif operation in (b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"n"):
                 paints_fill = operation in (b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*")
                 paints_stroke = operation in (b"S", b"s", b"B", b"B*", b"b", b"b*")
-                if paints_fill and all(abs(a-b) < 1e-8 for a, b in zip(state["fill"], (.85, .85, .88), strict=True)):
+                scale = float(np.linalg.norm(state["matrix"][:2, 0]))
+                width = state["width"] * scale
+                if (paints_fill and paints_stroke and math.isclose(width, coverage_width, abs_tol=1e-7)
+                        and all(abs(a-b) < 1e-6 for a, b in zip(state["fill"], coverage_rgb, strict=True))):
                     assert paths and not curved, "FP_SERIALIZED_COVERAGE_CURVE_UNSUPPORTED"
                     assert operation.endswith(b"*") or len(paths) == 1, "FP_UNSUPPORTED_NONZERO_HOLE_FILL"
                     items = []
@@ -75,10 +78,9 @@ def precise_site_vectors(content):
                             ring = [*ring, ring[0]]
                         items.extend(("l", first, second) for first, second in zip(ring, ring[1:]))
                     filled.append({"items": items, "even_odd": operation.endswith(b"*")})
-                scale = float(np.linalg.norm(state["matrix"][:2, 0]))
-                if (paints_stroke and not curved and math.isclose(state["width"]*scale, 1., abs_tol=1e-7)
-                        and all(abs(value-.05) < 1e-8 for value in state["stroke"])):
-                    boundary.extend(path for path in paths if len(path) == 2 and math.dist(*path) > 100.)
+                if (paints_stroke and not curved and math.isclose(width, boundary_width, abs_tol=1e-7)
+                        and all(abs(a-b) < 1e-6 for a, b in zip(state["stroke"], boundary_rgb, strict=True))):
+                    boundary.extend(path for path in paths if len(path) == 2)
                 paths, curved = [], False
         assert not stack, "FP_UNBALANCED_PDF_GRAPHICS_STATE"
 

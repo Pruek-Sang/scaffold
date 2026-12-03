@@ -22,7 +22,7 @@
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:884",
     "Fix owner": "Promote full required entity/export XDATA coverage, not only dimension-ID presence.",
     "Live/post-deploy proof exists": "NOT_EXECUTED: current-source Cloud/native/UI evidence is not supplied by this local audit.",
-    "Parser test exists": "Actual per-floor inventory={'dxf/floor-1.dxf': {'entities': 707, 'missing_dim_ids': []}, 'dxf/floor-2.dxf': {'entities': 413, 'missing_dim_ids': []}}; complete per-entity/export lineage is not checked by this summary.",
+    "Parser test exists": "Actual per-floor inventory={'dxf/floor-1.dxf': {'entities': 761, 'missing_dim_ids': []}, 'dxf/floor-2.dxf': {'entities': 413, 'missing_dim_ids': []}}; complete per-entity/export lineage is not checked by this summary.",
     "Requirement": "Audit XDATA per floor",
     "Status": "NEEDS_TEST_PROMOTION"
   },
@@ -76,7 +76,7 @@
     "Doc row": "src/docs/testing/SCAFFOLD_CAD_QUALITY_GATE.md:890",
     "Fix owner": "Verify the same checks on exact-revision deployed downloads.",
     "Live/post-deploy proof exists": "NOT_EXECUTED: current-source Cloud/native/UI evidence is not supplied by this local audit.",
-    "Parser test exists": "Actual primary floor dimension counts={'dxf/floor-1.dxf': 14, 'dxf/floor-2.dxf': 12}",
+    "Parser test exists": "Actual primary floor dimension counts={'dxf/floor-1.dxf': 26, 'dxf/floor-2.dxf': 12}",
     "Requirement": "Dim count >= 4 (A1)",
     "Status": "LOCAL_ONLY"
   },

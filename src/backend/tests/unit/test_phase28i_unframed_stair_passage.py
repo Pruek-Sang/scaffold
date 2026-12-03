@@ -12,6 +12,7 @@ import pytest
 
 from app.services.calculators import stair_access
 from app.services.generators.base import GeneratorInput
+from app.services.generators.cad_package_contract import _architecture_contract
 from app.services.generators.cad_truth_gate import build_discipline_cad_truth_report, verify_cad_package_truth
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.elevation_generator import ElevationGenerator
@@ -69,6 +70,36 @@ def test_actual_open_passages_require_complete_source_and_preserve_pending_revie
             metadata = opening["properties"]["stair_access"]
             assert metadata["review_status"] == "needs_engineer_review"
             assert metadata["structural_approval"] == "not_provided"
+
+
+def test_package_section_does_not_require_joinery_on_validated_unframed_passages():
+    from math import hypot
+
+    from app.services.generators.architectural_plan_geometry import opening_endpoints, section_wall_projection
+    from app.services.generators.base import DXFFloorInput
+    from app.services.generators.opening_assembly_geometry import SECTION_ASSEMBLY_GAP
+
+    composition = actual()["dxf_composition"]
+    floors = composition["floors"]
+    for floor in floors:
+        floor["openings"] = [opening for opening in floor["openings"] if opening["id"] in PASSAGES]
+    floor = floors[0]
+    passage, = floor["openings"]
+    host = next(wall for wall in floor["wall_segments"] if wall["id"] == passage["host_wall_segment_id"])
+    a, b = opening_endpoints(host, passage)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = hypot(dx, dy)
+    mid = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    offset = -dy * 500 / length, dx * 500 / length
+    start, end = (mid[0] - offset[0], mid[1] - offset[1]), (mid[0] + offset[0], mid[1] + offset[1])
+    composition["section_lines"] = [{"section_id": "A-A", "start_x_mm": start[0], "start_y_mm": start[1],
+                                      "end_x_mm": end[0], "end_y_mm": end[1], "view_direction": "looking_east"}]
+    projected = section_wall_projection(DXFFloorInput.from_dict(floor), start, end)[1]
+    assert any(item.opening_id == passage["id"] and item.cut_bounds is not None for item in projected)
+    contract = _architecture_contract(composition, (1, 2))
+    section = next(sheet for sheet in contract.sheets if sheet.sheet_id == "A-501")
+    assert SECTION_ASSEMBLY_GAP not in section.gap_codes
+    assert "ARCH_STAIR_DETAIL_SOURCE_GAP" in section.gap_codes
 
 
 @pytest.mark.parametrize("identity", sorted(PASSAGES))

@@ -40,7 +40,7 @@ def _attach_v2_boq() -> GeneratorInput:
                 "finding": "Matching reinforcement rate is missing from the frozen price book.",
             })
             continue
-        rate = 3029.00 if item["discipline"] == "civil" else 450.00
+        rate = {"m3": 3029.00, "m2": 529.00}[item["unit"]] if item["discipline"] == "civil" else 450.00
         amount = line_total_thb(item["quantity"], rate)
         source.boq_items.append({
             **item, "unit_price_thb": rate, "total_price_thb": amount,
@@ -64,6 +64,9 @@ async def test_civil_v2_boq_readback_matches_canonical_and_preserves_unpriced_re
         rows = [row for row in workbook["BOQ-CONC"].values if type(row[0]) is int]
         assert round(sum(row[4] for row in rows if row[5] == "m3"), 4) == summary["total_net_concrete_m3"]
         assert round(sum(row[4] for row in rows if row[5] == "kg"), 2) == summary["total_rebar_kg"]
+        formwork, = [row for row in rows if row[3] == "grade_beam_formwork"]
+        assert formwork[4:7] == (summary["formwork_by_category_m2"]["grade_beam"], "m2", 529.00)
+        assert formwork[7] == line_total_thb(formwork[4], 529.00)
         assert sum(row[3] == "concrete" for row in rows) <= 2
         assert {row[3] for row in rows if row[5] == "kg"} == {"rebar_deformed", "rebar_round"}
         assert all(row[6] is None and row[7] == 0 and row[8] == "UNPRICED" for row in rows if row[5] == "kg")

@@ -556,6 +556,8 @@ class TestD6LiveGateCompatibility:
 
     def test_all_existing_gates_still_pass(self) -> None:
         """verify_dxf_zip_quality still passes on valid output."""
+        import pymupdf
+
         inp = _make_input()
 
         # Use default source_status="preliminary" to avoid verified reject
@@ -573,3 +575,14 @@ class TestD6LiveGateCompatibility:
             f"verify_dxf_zip_quality FAIL on valid output: "
             f"{report.get('errors', [])[:5]}"
         )
+        with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+            page = document[0]
+            references = page.search_for(f"REF: {str(inp.design_run_id)[:8].upper()}")
+            assert references
+            for reference in references:
+                page.add_redact_annot(reference)
+            page.apply_redactions(images=0, graphics=0, text=0)
+            missing_reference = document.tobytes()
+        rejected = verify_dxf_zip_quality(result.content, floor_plan_pdf_bytes=missing_reference)
+        assert rejected["verdict"] == "FAIL"
+        assert "Cross-artifact: Floor 1: PDF design run differs from CAD or is absent on the sheet" in rejected["errors"]

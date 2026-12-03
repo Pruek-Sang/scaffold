@@ -217,7 +217,8 @@ def verify_pdf_drainage(raw, plane):
                 assert len(matches) == 1 and matches[0] not in used, ("ROOF_PDF_DRAINAGE_PATH", key, source["id"], matches)
                 assert visible(paths[matches[0]]), ("ROOF_PDF_DRAINAGE_VISIBLE", key, source["id"])
                 used.add(matches[0])
-        circles = [path for path in paths if sum(item[0] == "c" for item in path["items"]) == 4]
+        circles = [path for path in paths if sum(item[0] == "c" for item in path["items"]) == 4
+                   and abs((path["width"] or 0) - .25 * mm) < .002]
         assert len(circles) == len(layout["outlets"]), ("ROOF_PDF_DRAINAGE_OUTLETS", len(circles), len(layout["outlets"]))
         for source in layout["outlets"]:
             point = project(source["position_mm"])

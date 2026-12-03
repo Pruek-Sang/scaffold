@@ -2384,6 +2384,27 @@ def test_architecture_contract_fails_closed_when_sheet_sources_are_missing() -> 
     ]
 
 
+@pytest.mark.parametrize("width", [None, 12.5])
+@pytest.mark.parametrize("civil_v2", [False, True])
+def test_site_sheet_discloses_missing_road_width(width: float | None, civil_v2: bool) -> None:
+    from app.services.generators.cad_package_contract import _architecture_contract
+
+    payload = _drawing_payload(structural=False)
+    composition = payload["composition"]
+    assert isinstance(composition, dict)
+    site = composition["site_boundary"]
+    assert isinstance(site, dict)
+    site["road_frontage_edges"] = [[0, 1]]
+    site["road_frontages"] = [{"start_vertex_index": 0, "end_vertex_index": 1, "road_width_m": width}]
+    if civil_v2:
+        composition["structural_v2"] = {"ground_floor": 1}
+    architecture = _architecture_contract(composition, (1, 2))
+    sheet = next(sheet for sheet in architecture.sheets if sheet.sheet_id == "A-101")
+    code = "ARCH_ROAD_WIDTH_SOURCE_GAP"
+    assert (code in sheet.gap_codes) is (civil_v2 and width is None)
+    assert any(gap.code == code and gap.blocks_final for gap in architecture.gaps) is (civil_v2 and width is None)
+
+
 def test_architecture_contract_reports_missing_opening_type_without_fabricating() -> None:
     for supplied_type, expected_gap in (
         ("door", "ARCH_WINDOW_SOURCE_GAP"),

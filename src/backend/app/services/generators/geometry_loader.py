@@ -618,6 +618,7 @@ def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
     if not isinstance(raw, list):
         return []
     if not raw:
+        raw = []
         vertices = data.get("site_boundary_vertices", [])
         if not isinstance(vertices, list):
             return []
@@ -625,11 +626,22 @@ def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
                          key=lambda row: int(row.get("vertex_order", 0)))
         if len(ordered) < 2:
             return []
-        # Match the CAD mapper: flags describe outgoing edges, not endpoints.
-        raw = [{"start_vertex_index": index, "end_vertex_index": (index+1) % len(ordered),
-                "road_name": "ROAD FRONTAGE", "road_width_m": None}
-               for index, row in enumerate(ordered)
-               if isinstance(row.get("properties"), dict) and row["properties"].get("is_road_frontage") is True]
+        for vertex in ordered:
+            properties = vertex.get("properties")
+            declared = properties.get("road_frontage") if isinstance(properties, dict) else None
+            if isinstance(declared, list):
+                raw.extend(row for row in declared if isinstance(row, dict)
+                           and all(type(row.get(key)) is int and 0 <= row[key] < len(ordered)
+                                   for key in ("start_vertex_index", "end_vertex_index")))
+        declared_edges = {(row.get("start_vertex_index"), row.get("end_vertex_index")) for row in raw}
+        # Flags describe outgoing edges. Keep unknown widths for edges with no declaration.
+        for index, vertex in enumerate(ordered):
+            properties = vertex.get("properties")
+            edge = (index, (index + 1) % len(ordered))
+            if (isinstance(properties, dict) and properties.get("is_road_frontage") is True
+                    and edge not in declared_edges):
+                raw.append({"start_vertex_index": edge[0], "end_vertex_index": edge[1],
+                            "road_name": "ROAD FRONTAGE", "road_width_m": None})
     return [
         RoadFrontage(
             start_vertex_index=int(item.get("start_vertex_index", 0)),

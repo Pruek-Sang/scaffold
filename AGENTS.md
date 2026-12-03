@@ -8,6 +8,156 @@ links and canonical CodeGraph/docs-graph/RAG routes. Artesia self-review only;
 no Claude/GLM/GPT reviewer/subagent calls for this work.
 PDF/A is in-scope:read PHASE28I_SLD_PDF_RED_20261018.md current execution.
 Current integrity RCA:PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md.
+
+Latest AR3 2026-11-26:optional bounded member candidate search now uses real
+geometry/net-area self-weight/frame results and frozen independent replay.
+Three final local receipts120PASS/2originalBatchBFAIL,including bothA6 and
+real new-run CAD/A7;seven changed input hashes unchanged,selector117PASS.
+Actual4supportsource exhausts family;positive8explicitcolumn calibration
+has171members/342missing connection ends. No automatic support/default safe
+profile or whole-roof approval. Full search record in Run/calculation,not
+CAD proof yet. Read PHASE28I_MEMBER_SEARCH_REVIEW_PACKET_20261126.md and
+current handoff. Joint/restraint/AR1-AR5/originalgates/release remainOPEN.
+No hostedCI/deploy/live/item3;Redis unchanged;self-review only.
+
+Current 2026-11-26 checkpoint:declared geometric fillet-weld component checks,
+shared CAD/A7 shortfall notes and real two-new-run downloads verified.
+Final69PASS/2originalBatchBFAIL213.240s includes66frame controls/API/A6 twice.
+AutoCAD2026 A-ARCH open/save/reopen0audit-fix and8architecture plots;A301
+1:200 physical paper error<0.01mm. This is component/subset proof only.
+Original77memberBatchB has0connection details;fulljoint/restraint/candidate/
+AR1-AR5 evidence remainsOPEN. Read PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md
+and PHASE28I_HANDOFF_20261125_BATCH_B_A6.md. No hostedCI/deploy/URL/item3;
+Redis unchanged,Goal active,self-review only. Later receipts supersede older
+scope counts below without deleting historical evidence.
+
+Latest BB02:auto framing GEOMETRY now runs from explicit unapproved candidate
+profile on NEW snapshot/calculation/export,135members/4real column heads in
+actual one-floor API. Raw/paper-note/WCS recovery156PASS/2originalBatchBFAIL
+271.82s;1349source/deps/HEAD unchanged,freeze ENDED before docs/graphs.
+Cold11DXFs0audit/fix,frame report repeat/PDF-A2b/owned6projects absent;
+CI selector116LOCALPASS,not hosted. Default two-floor support/profile/load/
+section/drainage/assembly design OPEN;first_floor-only source is next root.
+No capacity/Ref80/native/Cloud closure,no deploy/item3/no new gallery.
+Read integrity RCA "BB02 Automatic Framing Geometry RCA". Self-review only.
+
+Prior BB02:optional PRODUCT frame-demand adapter/source/model/saved reader,
+PyNiteFEA3.2.1 pinned. Cold actual API caught sampled displacement extrema;
+2RED then engine-field stationary-point repair. Final74PASS/2originalBatchB
+FAIL153.09s,1345source/deps/HEAD unchanged then freeze ENDED before docs.
+Actual corrected CAD/A6/A7/cold6DXFs0audit/fix/PDF-A2b/owned3projects0;
+CI selector115LOCALPASS,NOT hosted/full/native/Cloud. No capacity approval,
+auto member/section/profile/drainage/assembly pipeline still OPEN. Original
+2gates block deploy/item3. Read RCA "BB02 Product Frame Demands And Actual
+Extrema";no reviewer calls/no new gallery. Do not repeat stable suites.
+
+2026-11-24:user authorizes automatic preliminary roof design,standards basis
+and explicit assumptions,NEW drafts only. Read RCA "BB02 Authorized Automatic
+Preliminary Roof Design",AR1-AR7 before engine/source edits. Original UNIT
+has0columns/no member/bearing/hydraulics,not an actual project inventory.
+Do NOT infer C/Z capacity from solid-rectangle checks or old OCR/legal data.
+Authorization/research is NOT acceptance;original2gates/A6 still required.
+Prior AR1 isolated candidate PyNiteFEA3.2.1/MIT:12actual analytic cases/repeat and
+instability/unit-scale negatives verified. NOT product dependency adoption,
+real-project design/CAD/API/CI/Cloud proof. Read qualification receipt/RCA;
+standards/profile/adapter and AR2-AR7 OPEN,do not bypass original two gates.
+
+Prior BB02:limited source-bound member calculations/model saved readback;
+frozen recovery40PASS/2original BatchBFAIL292.33s,1343inputs unchanged.
+Interrupted predecessor NOT complete. Both real A6/A7/CAD API cases pass;
+four PDFs PDF-A2b/owned2projects absent. Analytic5.8m bending/deflection
+FAIL correctly,NOT engineering approval. No gaps waived/whole-roof PASS.
+CI inventory114PASS/selected actual50PASS(overlap),not hosted/full/live.
+Original2BatchB/source/assembly/drainage/native/Ref80/Cloud remain OPEN.
+No deploy/item3. Read RCA "BB02 Member Calculation Source Boundary".
+
+BB01: declared facade source and roof drainage PLAN geometry now exercised in
+Batch B. A2/CAD architecture-only pairing 64 checks PASS, missing-source
+notices preserved. Latest 6 scoped PASS / 2 original full quality FAIL.
+BB02 structural/hydraulic evidence remains open; do not promote plan ink
+to that evidence. Full suite, native, Ref80 and exact-SHA Cloud still open.
+
+
+HU18-HU19:21/21 original CI03 Integration failures have scoped local repairs;
+not a single rerun of the whole current suite. Parking original API target
+now passes real CAD/A2 Generate and Download;2 API PASS127.21s,790 CAD truth
+checks,6 DXFs 0 audit errors/fixes,4 elevation PDF pages. Open bay has source
+owner/width/front host and no invented frame/swing. BatchB2 remains RED on
+four elevations and roof plan (16.41s). Full current/Ref80/native/exact-SHA
+CI/Cloud/live/PDF-A closure remains OPEN; no deploy. See HU19 integrity RCA.
+
+LATEST HU14-HU17:20of original21integration failures SCOPED repaired,1OPEN
+(actual parking vehicle access). Wet-core2API PASS192.29s and setback2API
+PASS12.16s correct ONLY contradictory positive test sites;original impossible
+sites remain actual independent-certificate/rollback negatives. Initial draft
+hall/source revision root repaired;31affectedPASS including BOTH real API
+revision modes. Actual stair crop preserves complete source landing/context,
+standard paper/unchanged1:50;32focusedPASS. Original solar full actual API
+1PASS165.93s/all4downloaded files/770CAD truth checks/parity/source unchanged;
+6actualDXFs0audit-fix. Ruff9/Mypy5PASS,1333files/deps/HEAD unchanged then freeze
+ENDED;14exact owned projects absent. No full/new hosted/push/deploy/native/
+gallery. Original parking/BatchB/source/Ref80/hosted E201/full/Cloud/PDF-A OPEN.
+Focus OPEN roots/changed controls,ONE final full closure per user cadence.
+Read newest integrity RCA HU14-HU17 for setup failures and exact evidence.
+PRIOR HU13:17of original21integration failures SCOPED repaired,4then OPEN.
+Original A-to-G1PASS314.33s through BOTH actual CAD Generate/Download and all5
+document semantic repeats. Raw own basis hashes remain different/auditable;
+explicit validated snapshot binding fixes physical hash,not global exclusion.
+Legacy marker-free hashes unchanged. 11readerRED/7source-mapRED/selector1RED
+before repairs;current27focusedPASS. Actual downloaded5DXFs0audit/fix,
+891truth+17proof checks PASS. Ruff7/Mypy2PASS,1332files/deps/HEAD unchanged
+then freeze ENDED. No full/new hosted/push/deploy/native/gallery. Remaining
+wet-core/solar,setback,parking plus original source/Ref80/BatchB/hosted E201/
+full/native/exact-SHA Cloud/live/PDF-A OPEN;ONE full closure after roots.
+Read newest integrity RCA HU13. No core mocks/suppression/reviewer calls.
+PRIOR LOCAL HU09-HU12:16of original21integration failures SCOPED repaired,
+5OPEN. Original price mutation now PASS with all original assertions. E101
+actual40label capacity fixed with shared canonical metrics/declared A2;2genuine
+RED before repair,15focusedPASS;actual full source replay+891CAD truth checks
+PASS. Original A-to-G1FAIL322.83s now generates both CAD packages but fails
+DrawingSet semantic repeat at devices.properties.lineage.design_basis_hash.
+Do NOT ignore this hash or claim full API closure. Basic saved4files/all5hash/
+inventory/coordinate mutations PASS offline;last whole API own z-mutator setup
+FAIL is retained,not relabeled PASS. Core call spies replaced with real delivery
+lineage readback.1329source/deps/HEAD verified then freeze ENDED;Ruff6/Mypy4PASS.
+No new full/hosted/push/deploy/native/gallery. Close OPEN roots/changed controls,
+then ONE full closure per user cadence. Read newest integrity RCA HU12/HU13.
+PRIOR LOCAL RT02/HU01-HU08:15old21integration failures had SCOPED repairs;
+6old cases remain OPEN,NOT full current green. HU06 independent approved-profile/
+polygon/Decimal reader8PASS;original2API+selector3PASS128.99s reaches actual
+Generate/Download. HU07 corrected contradictory positive Brief fixture only;
+original2API still physical-layout FAIL,NOT closed. HU08 actual migration+
+lossy-refusal2PASS14.61s,ALL electrical fields retained,owned temporary DB
+removed,old19/19/10roomless facts untouched.1324files/deps/HEAD unchanged
+then freeze ENDED;Ruff9PASS. No new full/hosted/push/deploy/native/gallery.
+Existing core-generator observational monkeypatch must be replaced with real
+artifact lineage before final acceptance. Read newest integrity RCA first.
+Prior HU04 derives source access/road
+frontage frame once for CAD/PDF arrows,facade roles and package WCS. Genuine
+6RED before repair;34focused PASS/original4API PASS32.43s. Actual full6DXFs
+source/model/physical-frontage truth PASS/0audit-fix;A1/A2/X3 orientation/PDF-A2b
+proof scoped only. Reader rejects rotated/missing/contradictory actual geometry.
+HU05 fixes A1 fixed100mm scale bar:7RED1PASS then8controls PASS;final actual A1
+1PASS5.42s/both floor rulers correct/PDF-A. No source values/scale changed.
+Read newest integrity RCA for own setup failures and exact stage boundaries.
+Final1321files/deps/HEAD unchanged then freeze ENDED;Ruff16/Mypy11PASS/owned4=0.
+Prior8closures remain RT02/RCP4/locked2/P2. Focus OPEN failures/changed controls,
+NOT repeated stable suites;ONE full current regression/CI/native/deploy/live
+after remaining roots. New code LOCAL/uncommitted;HEAD c26b508,last hosted CI03
+FAIL/timeouts below. No new full/push/deploy/native/gallery. BatchB/source/Ref80/
+all-current/raw migration/exact-SHA Cloud/PDF-A closure remain OPEN,Goal ACTIVE.
+CURRENT CI03:PR115 c26b50852e6f41766448054a224895ed4240208b pushed. Actual
+CI43957604301FAIL,PR merge0214d1b0;exact-branch CAD43957610907CANCELLED at
+25m job ceilings,unit4 at30m. Semantic COMPLETE1754PASS2BatchBFAIL;integration
+COMPLETE117PASS21FAIL,correct receipts now hosted. Unit7/8:2103PASS32setupERROR,
+missing304nodes;CAD4/8:2122PASS/API1/4:18PASS,INCOMPLETE not full green. E201
+still64s path_expansion on hosted;RT01 local pass not stable closure. All28
+receipts source/deps agree;no skip suppression/CD/native/gallery/Cloud. Final
+1317local files+HEAD unchanged then freeze ENDED before docs. Read CI03 RCA/
+scratch/phase28i-ci03-hosted-audit.json. Old capture joint profile12s/220058
+states exhausts2plan attempts,NOT reproduction of current64s exporter search;
+do not derive another engine patch from that microprofile alone. Goal ACTIVE;
+source/Ref80/full/native/exact-SHA Cloud/live/PDF-A original scope remains.
 CURRENT RT01:read actual-hint/interval RCA. Real2RED before exact fixed-ink-first
 pruning/bounded2048entry pure immutable union cache. Same319hint geometry hash;
 whole10modules588PASS715.49s,fresh cold original replay1PASS257.61s(overlap),

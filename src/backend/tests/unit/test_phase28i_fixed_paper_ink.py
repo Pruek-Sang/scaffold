@@ -58,8 +58,8 @@ def test_receptacle_pdf_keeps_close_circuit_labels_distinct():
     result = asyncio.run(ReceptaclePlanGenerator().generate(source))
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         page = document[0]
-        first = page.search_for("R-C-01-KITCHEN / RCD")
-        second = page.search_for("R-C-02-KITCHEN / RCD")
+        first = page.search_for("R-C-01-KITCHEN / RCBO")
+        second = page.search_for("R-C-02-KITCHEN / RCBO")
     assert len(first) == len(second) == 1
     assert not first[0].intersects(second[0])
 

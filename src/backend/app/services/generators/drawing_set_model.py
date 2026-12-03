@@ -46,6 +46,11 @@ from shapely.geometry import Polygon as ShapePolygon
 SCHEMA = "scaffold.drawing_set_model/1"
 VALIDATION_SCHEMA = "scaffold.drawing_set_validation/1"
 SOURCE_MAP_SCHEMA = "scaffold.drawing_set_source_map/1"
+STRUCTURAL_V2_SOURCE_COLLECTIONS = (
+    ("footings", "civil_v2_footing", "id"),
+    ("columns", "civil_v2_ground_column", "column_id"),
+    ("beams", "civil_v2_beam", "beam_id"),
+)
 
 
 class DrawingSetModelError(ValueError):
@@ -1795,11 +1800,7 @@ def _build_source_map(
             )
     civil_v2 = composition.get("structural_v2")
     if isinstance(civil_v2, dict):
-        for collection_name, entity_type, id_key in (
-            ("footings", "civil_v2_footing", "id"),
-            ("columns", "civil_v2_ground_column", "column_id"),
-            ("beams", "civil_v2_beam", "beam_id"),
-        ):
+        for collection_name, entity_type, id_key in STRUCTURAL_V2_SOURCE_COLLECTIONS:
             for index, entity in enumerate(civil_v2[collection_name]):
                 path = f"dxf_composition.structural_v2.{collection_name}[{index}]"
                 entries.append(_source_entry(
@@ -2087,6 +2088,7 @@ def _jsonable(value: Any) -> Any:
 
 
 __all__ = [
+    "STRUCTURAL_V2_SOURCE_COLLECTIONS",
     "DrawingSetIssue",
     "DrawingSetModel",
     "DrawingSetModelError",

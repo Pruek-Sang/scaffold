@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,7 @@ async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() ->
         with pymupdf.open(stream=c4.content, filetype="pdf") as document:
             assert all(str(source.design_run_id) not in page.get_text() for page in document)
             assert str(source.design_run_id) in (document.metadata or {}).get("subject", "")
+            _assert_c4_footings_at_frozen_corners(document[0], result)
         buffer = io.BytesIO()
         report = StructuralCalcGenerator()
         story: list[Any] = []
@@ -104,6 +106,32 @@ async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() ->
                     assert any(set(demanded).issubset(row) for row in rows), footing["footing_code"]
                     if footing["foundation_type"] == "combined":
                         assert any(axis in row and set(demanded).issubset(row) for row in rows)
+
+
+def _assert_c4_footings_at_frozen_corners(page: pymupdf.Page, result: dict[str, Any]) -> None:
+    scale_text = re.search(r"(?:SCALE|มาตราส่วน)\s+1:(\d+)", page.get_text())
+    assert scale_text is not None
+    paper_pt_per_m = 1000.0 * 72.0 / (25.4 * int(scale_text[1]))
+    drawings = page.get_drawings()
+    grid_lines = [item for draw in drawings if draw.get("color") == pytest.approx((.25, .48, .35), abs=1e-5)
+                  for item in draw["items"] if item[0] == "l"]
+    x_axes = [a.x for _, a, b in grid_lines if a.x == b.x]
+    y_axes = [a.y for _, a, b in grid_lines if a.y == b.y]
+    framing = result["civil_v2"]["framing"]
+    assert len(x_axes) == len(framing["x_axes_m"]) and len(y_axes) == len(framing["y_axes_m"])
+    origin_x = min(x_axes) - min(framing["x_axes_m"]) * paper_pt_per_m
+    origin_y = max(y_axes) + min(framing["y_axes_m"]) * paper_pt_per_m
+    pads = [tuple(draw["rect"]) for draw in drawings if draw.get("width") == pytest.approx(.75)
+            and draw.get("fill") == pytest.approx((226 / 255, 232 / 255, 240 / 255), abs=1e-5)
+            and len(draw["items"]) == 1 and draw["items"][0][0] == "re"]
+    foundations = result["civil_v2"]["foundations"]
+    assert len(pads) == len(foundations)
+    for footing in foundations:
+        xmin = origin_x + footing["x_m"] * paper_pt_per_m
+        ymax = origin_y - footing["y_m"] * paper_pt_per_m
+        expected = (xmin, ymax - footing["length_m"] * paper_pt_per_m,
+                    xmin + footing["width_m"] * paper_pt_per_m, ymax)
+        assert any(rect == pytest.approx(expected, abs=0.1 * paper_pt_per_m / 1000.0) for rect in pads), footing["footing_code"]
 
 
 @pytest.mark.asyncio

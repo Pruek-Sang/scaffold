@@ -4253,7 +4253,7 @@ def _reader_elevation_regions(
                     for a, b in pairwise([*ring, ring[0]]):
                         add_face(f"head:{identity}", a, b, head.bottom, head.top)
     horizontal = {v for face in faces for v in face[1:3]}
-    vertical = sorted({v for face in faces for v in face[3:5]})
+    vertical = {v for face in faces for v in face[3:5]}
     for index, first in enumerate(faces):
         for second in faces[index+1:]:
             if abs(first[5]-second[5]) > 1e-12:
@@ -4261,12 +4261,22 @@ def _reader_elevation_regions(
                     crossing = (second[6]-first[6]+tie)/(first[5]-second[5])
                     if max(first[1], second[1]) < crossing < min(first[2], second[2]):
                         horizontal.add(crossing)
+    def partition_axis(values: set[float]) -> list[float]:
+        # Skipping a narrow cell after partitioning leaves a slit in every
+        # enclosing polygon. Merge numerically coincident cuts before casting.
+        cuts: list[float] = []
+        for value in sorted(values):
+            if not cuts or value - cuts[-1] > 1e-6:
+                cuts.append(value)
+        return cuts
+
     cells: dict[str, list[Any]] = {}
-    for left, right in pairwise(sorted(horizontal)):
+    height_cuts = partition_axis(vertical)
+    for left, right in pairwise(partition_axis(horizontal)):
         if right-left <= 1e-6:
             continue
         u = (left+right)/2
-        for bottom, top in pairwise(vertical):
+        for bottom, top in pairwise(height_cuts):
             if top-bottom <= 1e-6:
                 continue
             z = (bottom+top)/2
@@ -6663,7 +6673,29 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 expected.append((identity, ring))
             factor = 72 / 25.4 / scale
             drawings = page.get_drawings()
-            contours = read_closed_pdf_contours(drawings)
+            # A2 paper furniture is confined to the bands outside the elevation
+            # viewport. The full-page background must precede any model ink.
+            paper_pt_per_mm = 72 / 25.4
+            legacy_frame = page.rect + (
+                10 * paper_pt_per_mm, 10 * paper_pt_per_mm,
+                -10 * paper_pt_per_mm, -10 * paper_pt_per_mm,
+            )
+            model_drawings = [
+                path for path in drawings
+                if path["rect"].y1 > 16.5 * paper_pt_per_mm + .01
+                and path["rect"].y0 < page.rect.height - 82 * paper_pt_per_mm - .01
+                and not (
+                    len(path["items"]) == 1 and path["items"][0][0] == "re"
+                    and (
+                        (path["type"] == "s" and max(abs(a-b) for a, b in zip(
+                            path["rect"], legacy_frame, strict=True)) < .01)
+                        or (path.get("seqno") == 0 and path["type"] == "f"
+                            and path.get("fill") == (1.0, 1.0, 1.0)
+                            and max(abs(a-b) for a, b in zip(path["rect"], page.rect, strict=True)) < .01)
+                    )
+                )
+            ]
+            contours = read_closed_pdf_contours(model_drawings)
             bars = [item for path in drawings for item in path["items"] if item[0] == "l"
                     and abs(item[1].y - item[2].y) < .01
                     and 82 < (page.rect.height - item[1].y) * 25.4 / 72 < 95]
@@ -6684,8 +6716,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
             check(f"{prefix}:storey_geometry", bool(slab_ids) and len(matched_slabs) == len(slab_ids),
                   {"expected_slabs": len(slab_ids), "matched_actual_pdf_contours": len(matched_slabs),
                    "model_tolerance_mm": MODEL_TOLERANCE_MM})
-            # All source wall/aperture/frame/pane/leaf contours plus one page border.
-            check(f"{prefix}:contour_inventory", len(contours) == len(expected) + 1,
+            check(f"{prefix}:contour_inventory", len(contours) == len(expected),
                   {"actual": len(contours), "expected_source": len(expected)})
             wall_head_ink = read_closed_pdf_contours([path for path in drawings if path.get("color") is not None
                 and all(abs(channel-ELEVATION_WALL_HEAD_GRAY) < .003 for channel in path["color"])])
@@ -6726,7 +6757,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     check(f"{prefix}:dimension_ink", not dimension_ink["issues"], dimension_ink)
                 else:
                     check(f"{prefix}:dimension_ink", False, {"issues": ["Independent CAD dimension source truth failed"]})
-                fills = [(item[1], path.get("fill")) for path in drawings for item in path["items"]
+                fills = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
                          if item[0] == "re" and path["type"] in {"f", "fs"}]
                 expected_fills = [pymupdf.Rect(origin[0] + x0 * factor, origin[1] - y1 * factor,
                                                origin[0] + x1 * factor, origin[1] - y0 * factor)

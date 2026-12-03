@@ -191,6 +191,14 @@ class TestSpecCompilerEmptyMapping:
         }
         assert engineering == {} or engineering == {"floor_to_floor_m": None}
 
+    @pytest.mark.parametrize("new_width", [None, 9.25])
+    def test_road_width_is_retained_until_the_owner_changes_it(self, compiler: SpecCompiler, new_width: float | None) -> None:
+        prior = compiler.compile({"site": {"road_width_m": 6.5}}, {"overall": 1.0})
+        site = {"road_width_m": new_width} if new_width is not None else {}
+        updated = compiler.compile({"site": site}, {"overall": 1.0}, previous_spec=prior)
+        assert updated["site"]["road_width_m"]["value"] == (new_width if new_width is not None else 6.5)
+        assert updated["site"]["road_width_m"]["source"] == "user"
+
     @pytest.mark.parametrize("wrapped", [False, True])
     def test_unrelated_revision_keeps_selected_storey_height(self, wrapped):
         prior = {"engineering": {"floor_to_floor_m": {

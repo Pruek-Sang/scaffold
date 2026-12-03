@@ -32,6 +32,13 @@ CRITICAL_FIELDS = [
 ]
 
 
+_ROAD_WIDTH = re.compile(
+    r"(?:ถนน(?:\s*กว้าง)?|\broad(?:\s+width)?\b)\s*(?:is\s+|[=:]\s*)?"
+    r"(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class BriefMappingResult:
     """Structured mapping result saved to bim.brief_mapping_runs."""
@@ -94,7 +101,7 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     _merge_engineering_defaults(mapping)
     mapping["structure"] = _derive_structure(mapping)
     # Calculate setbacks from site/program data and add to the mapping
-    mapping["site"].update(_calculate_setbacks(text, mapping))
+    mapping["site"].update(_calculate_setbacks(mapping))
     mapping["site"].update(_derive_site_aliases(mapping["site"]))
     # Resolve north_direction (Bug #2) and engineer acknowledgement (Bug #3) so
     # these fields can leave `unresolved` when the user actually answers them.
@@ -220,12 +227,18 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
 def _parse_site_wide(text: str) -> dict[str, Any]:
     """Parse site data and expose aliases used by live artifact evidence."""
 
-    site = _parse_site(text)
+    road_widths = {float(value) for value in _ROAD_WIDTH.findall(text)}
+    lot_text = _ROAD_WIDTH.sub(" ", text)
+    site = _parse_site(lot_text)
+    if len(road_widths) == 1:
+        road_width, = road_widths
+        if 0 < road_width < float("inf"):
+            site["road_width_m"] = road_width
     site["land_area_sqw"] = site.get("land_area_sqw") or _first_float(text, [
         r"(?:lot|land|site)\s*(?:area)?\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
         r"(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
     ])
-    site["plot_width_m"] = site.get("plot_width_m") or _first_float(text, [
+    site["plot_width_m"] = site.get("plot_width_m") or _first_float(lot_text, [
         r"(?:lot|plot|site)?\s*(?:width|frontage)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*m\b",
         r"(\d+(?:\.\d+)?)\s*m\s*(?:wide|frontage)\b",
     ])
@@ -537,7 +550,7 @@ def _merge_engineering_defaults(mapping: dict[str, Any]) -> None:
             defaults[default_key] = {"value": value, "status": "user_provided"}
 
 
-def _calculate_setbacks(text: str, mapping: dict[str, Any]) -> dict[str, Any]:
+def _calculate_setbacks(mapping: dict[str, Any]) -> dict[str, Any]:
     """Calculate legal setbacks based on Thai building regulations.
 
     Simplified rules:
@@ -548,10 +561,7 @@ def _calculate_setbacks(text: str, mapping: dict[str, Any]) -> dict[str, Any]:
     """
     program = mapping.get("program", {})
 
-    # Try to detect road width from text
-    road_width = _first_float(text, [
-        r"(?:ถนน|road)\s*(?:กว้าง|width)?\s*(\d+(?:\.\d+)?)\s*(?:m|เมตร|ม\.)?",
-    ])
+    road_width = mapping["site"].get("road_width_m")
 
     building_height_m: float | None = None
     if program.get("floor_count"):
@@ -679,7 +689,7 @@ def _compute_source_status(
     # ── Site fields ──────────────────────────────────────────────────
     site = mapping.get("site", {})
     for key in ("land_area_sqw", "front_orientation", "plot_width_m",
-                 "plot_depth_m"):
+                 "plot_depth_m", "road_width_m"):
         path = f"site.{key}"
         if site.get(key) is not None:
             source_status[path] = "verified"

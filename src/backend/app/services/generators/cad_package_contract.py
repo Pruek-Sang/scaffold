@@ -429,7 +429,23 @@ def _architecture_contract(
             scale="NTS",
         )
     ]
-    if _mapping(composition.get("site_boundary")):
+    site = _mapping(composition.get("site_boundary"))
+    if site:
+        roads = _rows(site.get("road_frontages"))
+        unknown_width = any(
+            (width := _optional_number(road.get("road_width_m"))) is None or width <= 0
+            for road in roads
+        ) or (not roads and bool(site.get("road_frontage_edges")))
+        road_gap = None
+        # V1 replays already label unknown widths at the frontage in model space.
+        # The current V2 package also exposes the gap in the title and basis ledger.
+        if unknown_width and _mapping(composition.get("structural_v2")):
+            road_gap = EngineeringGap(
+                code="ARCH_ROAD_WIDTH_SOURCE_GAP", discipline="architecture", severity="blocking",
+                message="At least one plotted road frontage has no declared width. Confirm the roadway width.",
+                source_path="drawing_set.composition.site_boundary.road_frontages",
+            )
+            gaps.append(road_gap)
         sheets.append(
             _sheet(
                 "A-101",
@@ -438,6 +454,8 @@ def _architecture_contract(
                 "site_plan",
                 ("lot", "north", "building_footprint", "setbacks", "access", "utilities", "dimensions"),
                 scale="1:100",
+                status="needs_engineer_input" if road_gap else "derived_preliminary",
+                gaps=(road_gap.code,) if road_gap else (),
             )
         )
     else:
@@ -704,6 +722,7 @@ def _architecture_contract(
                   if junction_codes and sheet.model_kind in {"building_elevations", "building_section"}
                   else sheet for sheet in sheets]
     if section_lines and openings:
+        from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
         from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
         from app.services.generators.base import DXFFloorInput
         from app.services.generators.architectural_plan_geometry import section_wall_projection
@@ -712,7 +731,10 @@ def _architecture_contract(
         affected_sheets = set()
         detail_gap_code = SECTION_ASSEMBLY_GAP
         try:
-            vehicle_openings = validate_vehicle_opening_sources(floor_rows)
+            unframed_openings = (
+                validate_stair_passage_drawing_sources(floor_rows, _rows(composition.get("stair_shafts")))
+                | validate_vehicle_opening_sources(floor_rows)
+            )
             source_floors = [DXFFloorInput.from_dict(dict(row)) for row in floor_rows]
             for index, section in enumerate(section_lines, start=1):
                 start = (section["start_x_mm"], section["start_y_mm"])
@@ -721,7 +743,7 @@ def _architecture_contract(
                     hosts = {str(row["id"]): row for row in source_floor.wall_segments}
                     by_id = {str(row["id"]): row for row in source_floor.openings}
                     for opening in section_wall_projection(source_floor, start, end)[1]:
-                        if (opening.cut_bounds is not None and opening.opening_id not in vehicle_openings
+                        if (opening.cut_bounds is not None and opening.opening_id not in unframed_openings
                                 and opening_section_detail(
                                 by_id[opening.opening_id], hosts[opening.wall_id], source_floor.level_z_mm,
                                 start, end) is None):

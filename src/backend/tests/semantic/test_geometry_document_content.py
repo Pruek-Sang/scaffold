@@ -387,10 +387,7 @@ class TestC4FoundationPlanPDF:
             "Expected 'FOUNDATION PLAN' title in C4 PDF"
         )
 
-        # PRELIMINARY watermark
-        assert "preliminary" in text_lower, (
-            "Expected 'PRELIMINARY' watermark in C4 PDF"
-        )
+        assert "แบบเบื้องต้น" in text and "(prelim)" in text_lower
 
         # PDF metadata
         reader = PdfReader(BytesIO(content))
@@ -480,10 +477,8 @@ class TestX3SitePlanPDF:
         text = _extract_pdf_text(content)
         text_lower = text.lower()
 
-        # Site boundary / building footprint
-        assert "building footprint" in text_lower, (
-            f"Expected 'BUILDING FOOTPRINT' label in X3 PDF, got:\n{text[:1000]}"
-        )
+        assert "site boundary" in text_lower
+        assert "ground room coverage" in " ".join(text_lower.split())
 
         # Setback labels
         assert "setback" in text_lower, (
@@ -500,10 +495,7 @@ class TestX3SitePlanPDF:
             f"Expected lot dimension labels in X3 PDF, got:\n{text[:1000]}"
         )
 
-        # PRELIMINARY watermark
-        assert "preliminary" in text_lower, (
-            "Expected 'PRELIMINARY' watermark in X3 PDF"
-        )
+        assert "แบบเบื้องต้น" in text and "(prelim)" in text_lower
 
         # North arrow — now draws "North" label, not just "N"
         assert "north" in text_lower, (
@@ -516,10 +508,10 @@ class TestX3SitePlanPDF:
         meta_text = " ".join(str(v) for v in meta.values())
         assert "SCAFFOLD" in meta_text
 
-        # Preserve1:50 and fit the canonical16x20m site on standard A1.
+        # The 16 × 20 m lot uses A3 portrait and fits the plan column at 1:150.
         for page in reader.pages:
             w = float(page.mediabox.width)
             h = float(page.mediabox.height)
-            assert abs(w - 841.0*72/25.4) < 1.0
-            assert abs(h - 594.0*72/25.4) < 1.0
-            assert "SCALE 1:50" in page.extract_text()
+            assert abs(w - 297.0*72/25.4) < 1.0
+            assert abs(h - 420.0*72/25.4) < 1.0
+            assert "1:150" in page.extract_text()

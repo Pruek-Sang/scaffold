@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import uuid
 
 import pymupdf
@@ -82,36 +83,54 @@ def verify_pdf_coverage(content, architecture, *, require_notes=True):
         assert len(document) == 1
         page = document[0]
         drawings = page.get_drawings()
+        coverage_rgb = (226 / 255, 232 / 255, 240 / 255)
+        coverage_width = .8
+        boundary_rgb = (30 / 255, 36 / 255, 44 / 255)
+        boundary_width = 1.1
         filled = [r for r in drawings if r.get("fill") is not None
-                  and all(abs(a-b) < 1e-5 for a, b in zip(r["fill"], (.85, .85, .88), strict=True))]
+                  and all(abs(a-b) < 1e-5 for a, b in zip(r["fill"], coverage_rgb, strict=True))
+                  and math.isclose(r.get("width") or 0, coverage_width, abs_tol=1e-5)]
         assert len(filled) > 0, "FP_ACTUAL_PDF_COVERAGE_MISSING"
         shapes = [fill_geometry(r) for r in filled]
         observed_float32 = unary_union(shapes)
-        precise, precise_boundary = precise_site_vectors(content)
+        precise, precise_boundary = precise_site_vectors(
+            content, coverage_rgb=coverage_rgb, coverage_width=coverage_width,
+            boundary_rgb=boundary_rgb, boundary_width=boundary_width,
+        )
         assert len(precise) == len(filled), "FP_SERIALIZED_AND_RENDERED_PATH_COUNT"
         observed = unary_union([fill_geometry(row) for row in precise])
         assert observed.boundary.hausdorff_distance(observed_float32.boundary)*25.4/72. < .01, "FP_PDF_READERS_DISAGREE"
         # Anchor to actual site-boundary ink; infer no building origin or fit scale.
         site = sorted(architecture["ancillary_geometry"]["site_boundary_vertices"], key=lambda v: v["vertex_order"])
         boundary = [r for r in drawings if r.get("color") is not None
-                    and all(abs(a-.05) < 1e-5 for a in r["color"])
-                    and math.isclose(r["width"], 1., abs_tol=1e-5)
-                    and len(r["items"]) == 1 and r["items"][0][0] == "l"
-                    and abs(r["items"][0][1]-r["items"][0][2]) > 100.]
+                    and all(abs(a-b) < 1e-5 for a, b in zip(r["color"], boundary_rgb, strict=True))
+                    and math.isclose(r["width"], boundary_width, abs_tol=1e-5)
+                    and len(r["items"]) == 1 and r["items"][0][0] == "l"]
         assert len(boundary) == len(site) == 4, "FP_ACTUAL_SITE_ANCHOR"
         assert len(precise_boundary) == len(site), "FP_SERIALIZED_SITE_ANCHOR"
+        text = page.get_text()
+        left_labels = page.search_for("Left Setback")
+        right_labels = page.search_for("Right Setback")
+        assert len(left_labels) == len(right_labels) == 1, "FP_SIDE_SETBACK_LABEL_INVENTORY"
+        assert not left_labels[0].intersects(right_labels[0]), "FP_SIDE_SETBACK_LABEL_OVERLAP"
+        printed_scales = {int(scale) for scale in re.findall(r"(?m)^\s*1:(\d+)\s*$", text)}
+        assert len(printed_scales) == 1 and min(printed_scales) > 0, "FP_ACTUAL_PDF_SCALE_LABEL"
+        factor = 1000. / printed_scales.pop() * 72. / 25.4
         anchor_x, anchor_y = precise_boundary[0][0]
-        factor = 1000./50.*72./25.4
+        for index, (first, last) in enumerate(precise_boundary):
+            for point, vertex in ((first, site[index]), (last, site[(index + 1) % len(site)])):
+                source_point = (anchor_x + (vertex["x_m"] - site[0]["x_m"]) * factor,
+                                anchor_y - (vertex["y_m"] - site[0]["y_m"]) * factor)
+                assert math.dist(point, source_point) * 25.4 / 72. < .01, "FP_ACTUAL_SITE_EDGE_SCALE"
         expected_paper = affine_transform(expected, [factor, 0., 0., -factor,
             anchor_x-site[0]["x_m"]*factor, anchor_y+site[0]["y_m"]*factor])
         area_error_m2 = observed.symmetric_difference(expected_paper).area/factor**2
         distance_mm = observed.boundary.hausdorff_distance(expected_paper.boundary)*25.4/72.
         assert area_error_m2 < 1e-4 and distance_mm < .01, ("FP_ACTUAL_PDF_SOURCE_COVERAGE", area_error_m2, distance_mm)
         assert all(page.rect.contains(r["rect"]) for r in filled), "FP_ACTUAL_PDF_CLIPPED"
-        text = page.get_text()
-        assert "SCALE 1:50" in text
         if require_notes:
-            assert "PARTIAL SOURCE" in text and "wall enclosure" in text, "FP_MISSING_SOURCE_NOTES"
+            visible_text = " ".join(text.split())
+            assert "Partial Source" in visible_text and "wall enclosure" in visible_text, "FP_MISSING_SOURCE_NOTES"
     return {"floor_id": floor["id"], "source_room_ids": owners, "projected_room_area_m2": expected.area,
         "pdf_source_area_error_m2": area_error_m2, "paper_hausdorff_mm": distance_mm,
         "pdf_components": len(shapes), "scope": "SOURCE_GROUND_ROOM_COVERAGE_NOT_COMPLETE_BUILDING_OR_NATIVE_ACCEPTANCE"}

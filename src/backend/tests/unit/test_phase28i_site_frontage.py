@@ -62,7 +62,9 @@ def test_each_explicit_corner_road_is_drawn_once_independent_of_flag_count(recor
     result = asyncio.run(SitePlanGenerator().generate(source))
     (tmp_path / "actual-site.pdf").write_bytes(result.content)
     actual = pdf_road_readback(result.content, geo)
-    assert actual["road_paths"] == 2 and sorted(actual["paper_lengths_mm"]) == pytest.approx([200., 400.], abs=.001)
+    # The 20 m lot plus the context margins cannot fit the drawing zone at 1:100.
+    assert actual["road_paths"] == 2 and sorted(actual["paper_lengths_mm"]) == pytest.approx([10000 / 150, 20000 / 150], abs=.001)
+    assert actual["scale"] == "1:150"
     assert [r.road_width_m for r in geo.road_frontages] == [6., 8.]
     assert payload == before
 
@@ -98,4 +100,6 @@ def test_actual_source_boundary_is_not_clipped_to_a_fixed_a3_sheet(recorded_site
     result = asyncio.run(SitePlanGenerator().generate(source))
     (tmp_path / "actual-site-fit.pdf").write_bytes(result.content)
     record = boundary_page_readback(result.content)
-    assert record["page_mm"][0] >= 420. and record["boundary_paths"] == 4
+    assert record["page_mm"] == pytest.approx([420., 297.], abs=.001)
+    assert record["boundary_paths"] == 4 and record["scale"] == "1:150"
+    assert sorted(record["boundary_lengths_mm"]) == pytest.approx([10000 / 150] * 2 + [20000 / 150] * 2, abs=.001)

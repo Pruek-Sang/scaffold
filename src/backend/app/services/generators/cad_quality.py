@@ -36,7 +36,11 @@ from app.services.generators.electrical_model_proof import (
     check_panel_schedule_proof,
     check_rendered_panel_source,
 )
-from app.services.generators.drawing_set_model import DrawingSetModelError, drawing_set_semantic_hash
+from app.services.generators.drawing_set_model import (
+    STRUCTURAL_V2_SOURCE_COLLECTIONS,
+    DrawingSetModelError,
+    drawing_set_semantic_hash,
+)
 from app.services.generators.stair_plan_proof import check_stair_plan_ink
 from app.services.generators.drawing_conventions import (
     CANONICAL_LAYER_BY_NAME,
@@ -1927,7 +1931,10 @@ def _drawing_source_target_errors(model: dict | None, entries: object) -> list[s
         return ["Drawing set source map targets require a model and entry list"]
     expected: dict[str, tuple[str, str]] = {}
 
-    def add_rows(prefix: str, rows: object, kind: str, id_keys: tuple[str, ...], fallback: str = "") -> None:
+    def add_rows(
+        prefix: str, rows: object, kind: str, id_keys: tuple[str, ...],
+        fallback: str = "", *, require_identity: bool = False,
+    ) -> None:
         if not isinstance(rows, list):
             raise ValueError(f"{prefix} must be a list")
         for index, row in enumerate(rows):
@@ -1935,6 +1942,8 @@ def _drawing_source_target_errors(model: dict | None, entries: object) -> list[s
                 raise ValueError(f"{prefix}[{index}] must be a mapping")
             identity = next((str(row[key]) for key in id_keys if row.get(key)), "")
             if not identity:
+                if require_identity:
+                    raise ValueError(f"{prefix}[{index}] must carry its source identity")
                 identity = f"{fallback or kind}-{index + 1}"
             expected[f"{prefix}[{index}]"] = (kind, identity)
 
@@ -1959,6 +1968,15 @@ def _drawing_source_target_errors(model: dict | None, entries: object) -> list[s
             ("section_lines", "section_line", ("section_id",)),
         ):
             add_rows(f"dxf_composition.{collection}", composition.get(collection, []), kind, keys)
+        if "structural_v2" in composition:
+            civil_v2 = composition["structural_v2"]
+            if not isinstance(civil_v2, dict):
+                raise ValueError("structural_v2 must be a mapping")
+            for collection, kind, key in STRUCTURAL_V2_SOURCE_COLLECTIONS:
+                add_rows(
+                    f"dxf_composition.structural_v2.{collection}", civil_v2.get(collection),
+                    kind, (key,), require_identity=True,
+                )
         from app.services.generators.roof_drainage_model import validate_roof_drainage_layout
 
         roof = composition.get("roof") or {}

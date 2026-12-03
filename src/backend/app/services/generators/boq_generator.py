@@ -678,7 +678,9 @@ class BOQGenerator(BaseGenerator):
         scope_notes = {
             "BOQ-CONC": (
                 "Frozen Civil V2 net concrete and scheduled reinforcement. UNPRICED rows show measured quantities "
-                "and are excluded from the direct cost. Formwork, excavation and temporary works are separate."
+                "and are excluded from the direct cost. "
+                + ("Grade-beam form facing and labor cover the two formed sides. " if priced_grade_formwork else "")
+                + "Other formwork, excavation and temporary works are separate."
                 if v2_takeoff is not None else
                 "Priced preliminary scope covers calculated floor slabs"
                 + (", net modeled support concrete and placement" if net_support_ids else "")

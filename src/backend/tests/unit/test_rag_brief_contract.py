@@ -1,6 +1,24 @@
+import pytest
+
 from src.ai.rag.brief_contract import detect_input_mode, map_brief_text
 from src.ai.rag.corpus import build_knowledge_chunks
 from src.ai.rag.golden_eval import load_golden_cases
+
+
+@pytest.mark.parametrize("brief", ["ถนนกว้าง 6.5 เมตร ที่ดินกว้าง 10 เมตร",
+                                    "road width: 6.5 m, plot width 10 m"])
+def test_road_width_is_stored_separately_from_lot_width(brief: str) -> None:
+    result = map_brief_text(brief)
+    assert result.mapping["site"]["road_width_m"] == 6.5
+    assert result.mapping["site"]["plot_width_m"] == 10
+    assert result.source_status["site.road_width_m"] == "verified"
+
+
+def test_route_number_and_ambiguous_width_are_not_frontage_measurements() -> None:
+    for brief in ("road 304, plot width 10 m", "road width 6 m or road width 10 m"):
+        result = map_brief_text(brief)
+        assert "road_width_m" not in result.mapping["site"]
+        assert result.source_status["site.road_width_m"] == "needs_data"
 
 
 def test_brief_contract_maps_known_house_request() -> None:

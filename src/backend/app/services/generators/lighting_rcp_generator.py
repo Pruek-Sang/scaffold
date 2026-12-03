@@ -8,7 +8,6 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
-from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
@@ -22,10 +21,13 @@ from app.services.generators.base import (
 )
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
+    PLAN_DRAWING_SCALES,
     SHEET_MARGIN_MM,
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    choose_sheet_orientation,
+    paper_size_pt,
     select_plan_drawing_scale,
 )
 from app.services.generators.geometry_loader import (
@@ -37,6 +39,23 @@ from app.services.generators.electrical_symbol_registry import lighting_plan_dev
 from app.services.generators.ceiling_finish_model import read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.pdf_design_system import (
+    GO_ENG_SIDEBAR_WIDTH_MM,
+    ACCENT_NAVY,
+    BORDER_LIGHT,
+    BORDER_SUBTLE,
+    DRAFTING_INK,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    SLATE_HEADER,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    SheetTypography,
+    adaptive_sheet_viewport_mm,
+    draw_go_eng_hybrid_sheet_chrome,
+    draw_go_eng_view_title,
+    short_audit_ref,
+)
 
 logger = logging.getLogger("scaffold.generators.lighting_rcp_pdf")
 
@@ -330,6 +349,63 @@ def _device_source_status(devices: list[DXFDeviceInput]) -> str:
     return "needs_data"
 
 
+def _rcp_sheet_candidates(input_data: GeneratorInput) -> tuple[tuple[str, str], ...]:
+    """Choose portrait-first candidates for narrow/deep plans and landscape-first otherwise."""
+    xs: list[float] = []
+    ys: list[float] = []
+    if input_data.dxf_composition and input_data.dxf_composition.floors:
+        for floor in input_data.dxf_composition.floors:
+            for room in floor.rooms:
+                for pt in room.get("boundary_vertices") or []:
+                    if isinstance(pt, dict):
+                        if "x_mm" in pt and "y_mm" in pt:
+                            xs.append(float(pt["x_mm"]))
+                            ys.append(float(pt["y_mm"]))
+                        elif "x_m" in pt and "y_m" in pt:
+                            xs.append(float(pt["x_m"]) * MM_PER_M)
+                            ys.append(float(pt["y_m"]) * MM_PER_M)
+                    elif isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                        vx, vy = float(pt[0]), float(pt[1])
+                        if abs(vx) <= 200.0 and abs(vy) <= 200.0:
+                            vx, vy = vx * MM_PER_M, vy * MM_PER_M
+                        xs.append(vx)
+                        ys.append(vy)
+    if not xs:
+        geo = input_data.geometry_data or load_geometry(input_data.spec_json)
+        xs = [v.x_m * MM_PER_M for v in geo.room_boundary_vertices]
+        ys = [v.y_m * MM_PER_M for v in geo.room_boundary_vertices]
+    orient = choose_sheet_orientation(max(xs) - min(xs), max(ys) - min(ys)) if xs and ys else "landscape"
+    if orient == "portrait":
+        return (
+            ("A3", "portrait"),
+            ("A2", "portrait"),
+            ("A2", "landscape"),
+            ("A1", "portrait"),
+            ("A1", "landscape"),
+            ("A0", "landscape"),
+        )
+    return (
+        ("A3", "landscape"),
+        ("A3", "portrait"),
+        ("A2", "landscape"),
+        ("A2", "portrait"),
+        ("A1", "landscape"),
+        ("A0", "landscape"),
+    )
+
+
+def _sheet_name_from_page_size(page_size: tuple[float, float]) -> tuple[str, str]:
+    short_mm = min(page_size[0], page_size[1]) / mm
+    orient = "portrait" if page_size[1] > page_size[0] else "landscape"
+    if short_mm <= 310.0:
+        return "A3", orient
+    if short_mm <= 435.0:
+        return "A2", orient
+    if short_mm <= 610.0:
+        return "A1", orient
+    return "A0", orient
+
+
 class LightingRCPGenerator(BaseGenerator):
     """Generate A3 landscape PDF showing reflected ceiling plan with lighting fixtures."""
 
@@ -344,16 +420,33 @@ class LightingRCPGenerator(BaseGenerator):
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         failures = []
-        for sheet_size, paper in (("A3", A3), ("A2", A2), ("A1", A1), ("A0", A0)):
+        portrait_a3: GeneratorResult | None = None
+        for sheet_size, orientation in _rcp_sheet_candidates(input_data):
             try:
-                return await self._generate_on_sheet(input_data, sheet_size, landscape(paper))
+                result = await self._generate_on_sheet(
+                    input_data, sheet_size, paper_size_pt(sheet_size, orientation)
+                )
             except RCPLayoutCapacityError as error:
-                failures.append(f"{sheet_size}: {error}")
+                failures.append(f"{sheet_size}-{orientation}: {error}")
+                if portrait_a3 is not None:
+                    return portrait_a3
+                continue
+            scales = [row["drawing_scale"] for row in result.metadata["pages"] if row["drawing_scale"] is not None]
+            if (sheet_size, orientation) == ("A3", "portrait") and max(scales, default=50) > 50:
+                portrait_a3 = result
+                continue
+            if portrait_a3 is not None and max(scales, default=50) > 50:
+                return portrait_a3
+            return result
         raise RCPLayoutCapacityError("RCP needs partitioned detail sheets; " + " | ".join(failures))
 
     async def _generate_on_sheet(
         self, input_data: GeneratorInput, sheet_size: str, page_size: tuple[float, float],
     ) -> GeneratorResult:
+        # Fail closed immediately if the active PDF font lacks measurable cap height.
+        _paper_font_size(_font(bold=True), ROOM_TEXT_MM)
+        _paper_font_size(_font(), BODY_TEXT_MM)
+        sheet_orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
         buf = io.BytesIO()
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         c = pdf_canvas.Canvas(buf, pagesize=page_size)
@@ -453,6 +546,7 @@ class LightingRCPGenerator(BaseGenerator):
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": sheet_size,
+                "sheet_orientation": sheet_orientation,
                 "drawing_scale": next(iter(scales)) if len(scales) == 1 else None,
                 "pages": pages,
                 "ceiling_finish_ids": sorted(finish.finish_id for finish in finishes.values()),
@@ -632,7 +726,7 @@ class LightingRCPGenerator(BaseGenerator):
         if fallback_allowed is not None and fallback_allowed != allowed:
             return self._draw_plan_label(
                 c, lines=lines, anchor=anchor, allowed=fallback_allowed, height_mm=height_mm,
-                occupied=occupied, segments=segments, wall_segments=wall_segments,
+                occupied=occupied, segments=segments, room_label=room_label, wall_segments=wall_segments,
             )
         raise RCPLayoutCapacityError(
             "RCP labels cannot fit readably; source needs a detail/continuation view: "
@@ -644,31 +738,165 @@ class LightingRCPGenerator(BaseGenerator):
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str],
     ) -> None:
         width, height = page_size
-        left = SHEET_MARGIN_MM * mm
+        typo = SheetTypography.for_page(page_size)
+        k = typo.scale_factor
+        left = (SHEET_MARGIN_MM + 4.0) * mm
         font = _font()
-        size = _paper_font_size(font, BODY_TEXT_MM)
-        code_col = left + 32 * mm
-        row_pitch = 8 * mm
-        y = 0.
+        bold = _font(bold=True)
+        size = max(_paper_font_size(font, BODY_TEXT_MM * k), typo.min_label)
+        head_size = max(_paper_font_size(bold, ROOM_TEXT_MM * k), typo.section_heading)
+        code_col = left + 36.0 * k * mm
+        row_pitch = size * 1.55
+        y = 0.0
         for material, tag in finish_tags.items():
-            lines = simpleSplit(material, font, size, width - left - code_col)
-            if y - len(lines) * row_pitch < left:
+            lines = simpleSplit(material, font, size, max(width - left - code_col, 40.0))
+            if y - len(lines) * row_pitch < left + 10.0 * mm:
                 c.showPage()
-                y = height - left - 10 * mm
-                bold = _font(bold=True)
-                c.setFont(bold, _paper_font_size(bold, ROOM_TEXT_MM))
+                self._draw_sheet_background(c, page_size)
+                y = height - left - 10.0 * k * mm
+                c.setFillColor(INK_PRIMARY)
+                c.setFont(bold, head_size)
                 c.drawString(left, y, "E3 · CEILING MATERIAL REGISTER")
-                y -= 12 * mm
-                c.setFont(font, size)
+                y -= head_size * 1.55
+                c.setFont(bold, size)
+                c.setFillColor(INK_SECONDARY)
                 c.drawString(left, y, "PRELIMINARY · NOT FOR CONSTRUCTION")
-                y -= row_pitch
+                y -= row_pitch * 1.2
+                c.setFillColor(INK_PRIMARY)
                 c.drawString(left, y, "Plan tag")
                 c.drawString(code_col, y, "Specified material reference")
                 y -= row_pitch
+                c.setFont(font, size)
+            c.setFont(bold, size)
+            c.setFillColor(ACCENT_NAVY)
             c.drawString(left, y, tag)
+            c.setFont(font, size)
+            c.setFillColor(INK_PRIMARY)
             for line in lines:
                 c.drawString(code_col, y, line)
                 y -= row_pitch
+
+    def _draw_rcp_schedule_and_notes(
+        self,
+        c: pdf_canvas.Canvas,
+        panel_rect: tuple[float, float, float, float],
+        *,
+        device_rows: list[tuple[str, str, str]],
+        room_notes: list[str],
+        finishes: dict[str, Any],
+        room_by_id: dict[str, dict[str, Any]],
+        typo: SheetTypography,
+    ) -> None:
+        px, py_bot, pw, ph = panel_rect
+        if pw < 35.0 * mm or ph < 40.0 * mm:
+            raise RCPLayoutCapacityError("RCP schedule panel area too narrow for readable table")
+        k = typo.scale_factor
+        reg = _font()
+        bold = _font(bold=True)
+        fs = max(typo.min_label, _paper_font_size(reg, BODY_TEXT_MM * k))
+        sec_fs = typo.section_heading
+        line_h = fs * 1.44
+        cur_y = py_bot + ph
+
+        c.saveState()
+        c.setFont(bold, sec_fs)
+        c.setFillColor(ACCENT_NAVY)
+        title_txt = "LIGHTING FIXTURE & SWITCH SCHEDULE"
+        while len(title_txt) > 10 and c.stringWidth(title_txt, bold, sec_fs) > pw - 2.0:
+            title_txt = title_txt[:-2] + "…"
+        c.drawString(px, cur_y - sec_fs, title_txt)
+        cur_y -= sec_fs * 1.40
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(1.0)
+        c.line(px, cur_y, px + pw, cur_y)
+        cur_y -= 2.5 * k * mm
+
+        hdr_h = fs * 1.72
+        if cur_y - hdr_h < py_bot:
+            c.restoreState()
+            raise RCPLayoutCapacityError("RCP schedule header cannot fit in panel")
+        col_tag_w = max(14.0 * k * mm, pw * 0.14)
+        col_id_w = pw * 0.50
+        col_meta_w = pw - col_tag_w - col_id_w
+        table_top = cur_y
+        c.setFillColor(SLATE_HEADER)
+        c.rect(px, cur_y - hdr_h, pw, hdr_h, fill=1, stroke=0)
+        c.setFont(bold, fs)
+        c.setFillColorRGB(1.0, 1.0, 1.0)
+        ty = cur_y - hdr_h + (hdr_h - fs * 0.72) / 2.0
+        c.drawString(px + 2.5, ty, "TAG")
+        c.drawString(px + col_tag_w + 2.5, ty, "DEVICE ID")
+        c.drawString(px + col_tag_w + col_id_w + 2.5, ty, "ROOM / CKT")
+        cur_y -= hdr_h
+
+        ceiling_note = (
+            "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED"
+            if set(room_by_id) - set(finishes)
+            else "CEILING FINISHES - SEE CF TAGS AND MATERIAL REGISTER"
+        )
+        notes = [
+            "L# = Lighting fixture · S# = Switch",
+            ceiling_note,
+            *room_notes,
+            "Host wall, mounting, lumen & ceiling spec require engineer review",
+            "TRACE: SEE PDF METADATA",
+        ]
+        wrapped_notes = [ln for note in notes for ln in simpleSplit(note, reg, fs, max(pw - 4.0, 20.0))]
+        notes_reserve = sec_fs * 1.45 + 6.0 * k * mm + len(wrapped_notes) * line_h + 2.0 * mm
+        min_table_y = py_bot + notes_reserve
+
+        for r_idx, (tag, full_label, room_ckt) in enumerate(device_rows):
+            id_lines = simpleSplit(full_label, reg, fs, max(col_id_w - 5.0, 20.0)) or [full_label]
+            meta_lines = simpleSplit(room_ckt, reg, fs, max(col_meta_w - 5.0, 20.0)) or [room_ckt]
+            if any(c.stringWidth(ln, reg, fs) > col_id_w - 3.0 for ln in id_lines):
+                c.restoreState()
+                raise RCPLayoutCapacityError(f"RCP device ID {full_label!r} wider than column at >=10pt")
+            n_lines = max(len(id_lines), len(meta_lines), 1)
+            row_h = n_lines * line_h + 2.5 * k
+            if cur_y - row_h < min_table_y:
+                c.restoreState()
+                raise RCPLayoutCapacityError(f"RCP schedule needs larger sheet ({len(device_rows)} devices)")
+            if r_idx % 2 == 1:
+                c.setFillColor(SURFACE_ZEBRA)
+                c.rect(px, cur_y - row_h, pw, row_h, fill=1, stroke=0)
+            c.setStrokeColor(BORDER_LIGHT)
+            c.setLineWidth(0.4)
+            c.line(px, cur_y - row_h, px + pw, cur_y - row_h)
+            base_y = cur_y - fs * 1.12
+            c.setFont(bold, fs)
+            c.setFillColor(ACCENT_NAVY)
+            c.drawString(px + 2.5, base_y, tag)
+            c.setFont(reg, fs)
+            c.setFillColor(INK_PRIMARY)
+            for li, ln in enumerate(id_lines):
+                c.drawString(px + col_tag_w + 2.5, base_y - li * line_h, ln)
+            for li, ln in enumerate(meta_lines):
+                c.drawString(px + col_tag_w + col_id_w + 2.5, base_y - li * line_h, ln)
+            cur_y -= row_h
+
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.6)
+        c.rect(px, cur_y, pw, table_top - cur_y, fill=0, stroke=1)
+        cur_y -= 4.5 * k * mm
+
+        c.setFont(bold, sec_fs)
+        c.setFillColor(ACCENT_NAVY)
+        c.drawString(px, cur_y - sec_fs, "LEGEND & NOTES (สัญลักษณ์และหมายเหตุ)")
+        cur_y -= sec_fs * 1.40
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(1.0)
+        c.line(px, cur_y, px + pw, cur_y)
+        cur_y -= line_h
+
+        c.setFont(reg, fs)
+        c.setFillColor(INK_PRIMARY)
+        for ln in wrapped_notes:
+            if cur_y < py_bot + 0.5 * mm:
+                c.restoreState()
+                raise RCPLayoutCapacityError("RCP notes exceed panel height at readable size")
+            c.drawString(px + 2.0, cur_y, ln)
+            cur_y -= line_h
+        c.restoreState()
 
     def _draw_rcp_sheet(
         self,
@@ -686,18 +914,11 @@ class LightingRCPGenerator(BaseGenerator):
         sheet_count: int = 1,
     ) -> int | None:
         page_w, page_h = page_size
-        self._draw_sheet_background(c, page_size)
+        sheet_size_name, sheet_orient = _sheet_name_from_page_size(page_size)
+        is_portrait = sheet_orient == "portrait"
+        typo = SheetTypography.for_page(page_size)
+        k = typo.scale_factor
 
-        margin = SHEET_MARGIN_MM * mm
-        tb_h = TITLE_BLOCK_HEIGHT_MM * mm
-        draw_left = margin
-        draw_right = page_w - margin
-        draw_bottom = margin + tb_h + 25.0 * mm
-        draw_top = page_h - margin - 40.0 * mm
-        draw_w = draw_right - draw_left
-        draw_h = draw_top - draw_bottom
-
-        # Determine plan extents from room boundary vertices
         all_x = [v.x_m for v in geo.room_boundary_vertices]
         all_y = [v.y_m for v in geo.room_boundary_vertices]
         if not all_x:
@@ -710,51 +931,141 @@ class LightingRCPGenerator(BaseGenerator):
         max_x = max(all_x)
         min_y = min(all_y)
         max_y = max(all_y)
-        drawing_scale = select_plan_drawing_scale(
-            (min_x * MM_PER_M, min_y * MM_PER_M,
-             max_x * MM_PER_M, max_y * MM_PER_M),
-            viewport_width_mm=draw_w / mm - 40.0,
-            viewport_height_mm=draw_h / mm - 40.0,
+        model_w_m = max(max_x - min_x, 0.5)
+        model_h_m = max(max_y - min_y, 0.5)
+
+        ultra_wide_landscape = (not is_portrait) and (model_w_m > model_h_m * 2.2)
+        plan_ratio = 0.56 if is_portrait else 0.58
+        plan_w_mm, plan_h_mm, _, _ = adaptive_sheet_viewport_mm(
+            sheet_size_name, sheet_orient, plan_width_ratio=plan_ratio
         )
+        if ultra_wide_landscape:
+            inset = SHEET_MARGIN_MM
+            full_body_w = (page_w / mm) - 2.0 * inset - GO_ENG_SIDEBAR_WIDTH_MM * k - 8.0 * k
+            strip_h = plan_h_mm * 0.52
+            vp_w_mm = max(full_body_w - 4.0 * k, 40.0)
+            vp_h_mm = max(strip_h - 14.0 * k, 30.0)
+        else:
+            vp_w_mm = max(plan_w_mm - 10.0 * k, 40.0)
+            vp_h_mm = max(plan_h_mm - 18.0 * k, 40.0)
+
+        if ultra_wide_landscape:
+            drawing_scale = next((scale for scale in PLAN_DRAWING_SCALES
+                                  if model_w_m * MM_PER_M / scale <= vp_w_mm + 1e-6
+                                  and model_h_m * MM_PER_M / scale <= vp_h_mm), None)
+            if drawing_scale is None:
+                raise RCPLayoutCapacityError("RCP does not fit the wide plan viewport")
+        else:
+            try:
+                drawing_scale = select_plan_drawing_scale(
+                    (min_x * MM_PER_M, min_y * MM_PER_M,
+                     max_x * MM_PER_M, max_y * MM_PER_M),
+                    viewport_width_mm=vp_w_mm, viewport_height_mm=vp_h_mm,
+                )
+            except ValueError as exc:
+                raise RCPLayoutCapacityError(str(exc)) from exc
+
+        level_en = (
+            f"LIGHTING RCP - LEVEL {floor_number}"
+            if floor_number is not None
+            else "LIGHTING RCP - LEVEL NEEDS INPUT"
+        )
+        level_th = (
+            f"แปลนฝ้าและแสงสว่าง ชั้น {floor_number}"
+            if floor_number is not None
+            else "แปลนฝ้าและแสงสว่าง"
+        )
+        sheet_tag = f"{sheet_size_name}{'P' if is_portrait else 'L'}"
+        plan_rect, panel_rect, typo = draw_go_eng_hybrid_sheet_chrome(
+            c,
+            page_w,
+            page_h,
+            project_name=input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT",
+            project_code=input_data.project_code or "-",
+            drawing_title_th=level_th,
+            drawing_title_en=level_en,
+            scale_text=f"1:{drawing_scale}",
+            sheet_no=f"E-03 ({sheet_index}/{sheet_count})",
+            sheet_tag=sheet_tag,
+            status_text="PRELIMINARY - NOT FOR CONSTRUCTION",
+            short_ref=short_audit_ref(audit_tag),
+            plan_width_ratio=plan_ratio,
+            show_side_panel=not ultra_wide_landscape,
+        )
+
+        px, py_bot, pw, ph = plan_rect
+        if ultra_wide_landscape:
+            sched_h = ph * 0.44
+            sched_rect = (px, py_bot, pw, sched_h - 3.0 * k * mm)
+            draw_left = px
+            draw_bottom = py_bot + sched_h
+            draw_right = px + pw
+            draw_top = py_bot + ph
+        else:
+            sched_rect = panel_rect
+            draw_left = px
+            draw_bottom = py_bot
+            draw_right = px + pw
+            draw_top = py_bot + ph
+
+        draw_top = draw_go_eng_view_title(
+            c, draw_left, draw_top, level_th, level_en, f"1:{drawing_scale}", typo,
+            max_width=(draw_right - draw_left) - 2.0 * mm,
+        )
+        draw_w = draw_right - draw_left
+        draw_h = draw_top - draw_bottom
+
         plan_scale = MM_PER_M * mm / drawing_scale
         origin_x = draw_left + (draw_w - (max_x - min_x) * plan_scale) / 2.0
         origin_y = draw_bottom + (draw_h - (max_y - min_y) * plan_scale) / 2.0
 
         def _to_pdf(x_m: float, y_m: float) -> tuple[float, float]:
-            px = origin_x + (x_m - min_x) * plan_scale
-            py = origin_y + (y_m - min_y) * plan_scale
-            return px, py
+            return (
+                origin_x + (x_m - min_x) * plan_scale,
+                origin_y + (y_m - min_y) * plan_scale,
+            )
 
-        # Group room boundary vertices by room_id
         room_verts: dict[str, list[RoomBoundary]] = {}
         for v in geo.room_boundary_vertices:
             rid = getattr(v, "room_id", "default")
-            if rid not in room_verts:
-                room_verts[rid] = []
-            room_verts[rid].append(v)
-
+            room_verts.setdefault(rid, []).append(v)
         for rid in room_verts:
             room_verts[rid].sort(key=lambda x: x.vertex_order)
 
-        # Build a room lookup by id
         room_by_id: dict[str, dict[str, Any]] = {}
         for rm in input_data.rooms:
             rid_str = str(rm.get("id", ""))
             if rid_str:
                 room_by_id[rid_str] = rm
-        floor_ids = {str(room["id"]): floor.floor_id for floor in input_data.dxf_composition.floors
-                     for room in floor.rooms} if input_data.dxf_composition else {}
-        finishes = {identity: finish for identity, room in room_by_id.items()
-                    if (finish := read_ceiling_finish(room, floor_ids.get(identity), spec_id=input_data.spec_id)) is not None}
+        floor_ids = (
+            {str(room["id"]): floor.floor_id for floor in input_data.dxf_composition.floors for room in floor.rooms}
+            if input_data.dxf_composition
+            else {}
+        )
+        finishes = {
+            identity: finish
+            for identity, room in room_by_id.items()
+            if (finish := read_ceiling_finish(room, floor_ids.get(identity), spec_id=input_data.spec_id)) is not None
+        }
 
-        light_devices = [device for device in devices if _is_light(device)]
-        switch_devices = [device for device in devices if _is_switch(device)]
+        light_devices = sorted(
+            [device for device in devices if _is_light(device)],
+            key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""),
+        )
+        switch_devices = sorted(
+            [device for device in devices if _is_switch(device)],
+            key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""),
+        )
+        light_tag_by_id = {str(d.id): f"L{idx}" for idx, d in enumerate(light_devices, start=1)}
+        switch_tag_by_id = {str(d.id): f"S{idx}" for idx, d in enumerate(switch_devices, start=1)}
         light_by_id = {str(device.id): device for device in light_devices}
-        occupied = []
+
+        occupied: list[PaperBounds] = []
         for device in light_devices + switch_devices:
-            x, y = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
-            occupied.append((x - 3 * mm, y - 3 * mm, x + 3 * mm, y + 3 * mm))
-        control_segments = []
+            dx, dy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
+            occupied.append((dx - 3.2 * mm, dy - 3.2 * mm, dx + 3.2 * mm, dy + 3.2 * mm))
+
+        control_segments: list[PaperSegment] = []
         for switch in switch_devices:
             controlled_ids = switch.properties.get("controlled_device_ids", [])
             if not isinstance(controlled_ids, list):
@@ -762,11 +1073,13 @@ class LightingRCPGenerator(BaseGenerator):
             for controlled_id in controlled_ids:
                 light = light_by_id.get(str(controlled_id))
                 if light is not None:
-                    control_segments.append((_to_pdf(switch.x_mm / MM_PER_M, switch.y_mm / MM_PER_M),
-                                             _to_pdf(light.x_mm / MM_PER_M, light.y_mm / MM_PER_M)))
+                    control_segments.append(
+                        (
+                            _to_pdf(switch.x_mm / MM_PER_M, switch.y_mm / MM_PER_M),
+                            _to_pdf(light.x_mm / MM_PER_M, light.y_mm / MM_PER_M),
+                        )
+                    )
 
-        # Collect paper-space room boundary segments so fallback labels avoid
-        # straddling dividing walls.
         room_wall_segments: list[PaperSegment] = []
         for verts in room_verts.values():
             if len(verts) < 3:
@@ -778,29 +1091,26 @@ class LightingRCPGenerator(BaseGenerator):
                 if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-3:
                     room_wall_segments.append((p1, p2))
 
-        # Reserve room labels before device leaders consume the shared space.
+        room_text_mm = max(ROOM_TEXT_MM * k, 3.55 * k)
+        tag_text_mm = max(BODY_TEXT_MM * k, 2.65 * k)
+
         room_label_regions: dict[str, tuple[PaperPoint, PaperBounds]] = {}
+        room_notes: list[str] = []
         for rid, verts in room_verts.items():
             if len(verts) < 3:
                 continue
-
-            # Draw room outline
             c.setStrokeColorRGB(0.2, 0.2, 0.2)
-            c.setLineWidth(0.4)
+            c.setLineWidth(0.5)
             p = c.beginPath()
             px0, py0 = _to_pdf(verts[0].x_m, verts[0].y_m)
             p.moveTo(px0, py0)
             for v in verts[1:]:
-                px, py = _to_pdf(v.x_m, v.y_m)
-                p.lineTo(px, py)
+                p.lineTo(*_to_pdf(v.x_m, v.y_m))
             p.close()
             c.drawPath(p, fill=0, stroke=1)
 
-            # Determine room name from input_data.rooms by matching room_id
             rm_match = room_by_id.get(str(rid))
             room_name = str((rm_match or {}).get("name") or "Room name needs input")
-
-            # Label room
             cx = sum(v.x_m for v in verts) / len(verts)
             cy = sum(v.y_m for v in verts) / len(verts)
             cpx, cpy = _to_pdf(cx, cy)
@@ -810,48 +1120,66 @@ class LightingRCPGenerator(BaseGenerator):
             room_label_regions[rid] = ((cpx, cpy), label_area)
             finish = finishes.get(str(rid))
             finish_label = f"CLG {finish.height_mm / 1000:.2f}m · {finish_tags[finish.material_ref]}" if finish else ""
-            self._draw_plan_label(c, lines=[room_name, finish_label] if finish else [room_name], anchor=(cpx, cpy), allowed=label_area,
-                                  height_mm=ROOM_TEXT_MM, occupied=occupied,
-                                  segments=control_segments, room_label=True,
-                                  fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top))
-
-        for rid, ((cpx, cpy), label_area) in room_label_regions.items():
-            room_lights = [
-                device
-                for device in light_devices
-                if str(device.room_id or "") == str(rid)
-            ]
-            for device in room_lights:
-                fpx, fpy = _to_pdf(
-                    device.x_mm / MM_PER_M,
-                    device.y_mm / MM_PER_M,
+            def place_room_label(lines: list[str]) -> None:
+                self._draw_plan_label(
+                    c, lines=lines, anchor=(cpx, cpy), allowed=label_area,
+                    height_mm=room_text_mm, occupied=occupied, segments=control_segments,
+                    room_label=True,
                 )
-                c.setFillColorRGB(0.95, 0.85, 0.2)
-                c.setStrokeColorRGB(0.3, 0.3, 0.1)
-                c.setLineWidth(0.4)
+
+            try:
+                place_room_label([room_name, finish_label] if finish else [room_name])
+            except RCPLayoutCapacityError:
+                note = room_name
+                try:
+                    place_room_label([room_name])
+                except RCPLayoutCapacityError:
+                    room_tag = f"RM{len(room_label_regions)}"
+                    place_room_label([room_tag])
+                    note = f"{room_tag} / {room_name}"
+                room_notes.append(f"{note} / {finish_label}" if finish else note)
+
+        schedule_rows: list[tuple[str, str, str]] = []
+        for rid, ((cpx, cpy), label_area) in room_label_regions.items():
+            rm_name = str((room_by_id.get(str(rid)) or {}).get("name") or "Room")
+            room_lights = [d for d in light_devices if str(d.room_id or "") == str(rid)]
+            for device in room_lights:
+                fpx, fpy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
+                c.setFillColor(SURFACE_CARD)
+                c.setStrokeColor(DRAFTING_INK)
+                c.setLineWidth(0.45)
                 c.circle(fpx, fpy, 3.0 * mm, fill=1, stroke=1)
-                self._draw_plan_label(c, lines=["Lighting fixture", device.label or "UNNAMED SOURCE",
-                                               str(device.circuit_id or "CIRCUIT NEEDS INPUT")],
-                                      anchor=(fpx, fpy), allowed=label_area, height_mm=BODY_TEXT_MM,
-                                      occupied=occupied, segments=control_segments,
-                                      fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top))
+                tag = light_tag_by_id[str(device.id)]
+                ckt_str = str(device.circuit_id or "CKT")
+                schedule_rows.append((tag, device.label or "UNNAMED SOURCE", f"{rm_name} / {ckt_str}"))
+                self._draw_plan_label(
+                    c,
+                    lines=[tag],
+                    anchor=(fpx, fpy),
+                    allowed=label_area,
+                    height_mm=tag_text_mm,
+                    occupied=occupied,
+                    segments=control_segments,
+                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
+                )
 
             if not room_lights:
-                self._draw_plan_label(c, lines=["LIGHTING PLACEMENT NEEDS DATA"],
-                                      anchor=(cpx, cpy), allowed=label_area, height_mm=BODY_TEXT_MM,
-                                      occupied=occupied, segments=control_segments)
-
-            room_switches = [
-                device
-                for device in switch_devices
-                if str(device.room_id or "") == str(rid)
-            ]
-            for switch in room_switches:
-                spx, spy = _to_pdf(
-                    switch.x_mm / MM_PER_M,
-                    switch.y_mm / MM_PER_M,
+                self._draw_plan_label(
+                    c,
+                    lines=["LIGHTING NEEDS DATA"],
+                    anchor=(cpx, cpy),
+                    allowed=label_area,
+                    height_mm=tag_text_mm,
+                    occupied=occupied,
+                    segments=control_segments,
+                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                 )
-                c.setFillColorRGB(0.3, 0.3, 0.3)
+
+            room_switches = [d for d in switch_devices if str(d.room_id or "") == str(rid)]
+            for switch in room_switches:
+                spx, spy = _to_pdf(switch.x_mm / MM_PER_M, switch.y_mm / MM_PER_M)
+                c.setFillColor(DRAFTING_INK)
+                c.setStrokeColor(DRAFTING_INK)
                 c.setLineWidth(0.3)
                 p = c.beginPath()
                 p.moveTo(spx, spy)
@@ -859,15 +1187,21 @@ class LightingRCPGenerator(BaseGenerator):
                 p.lineTo(spx + 2.0 * mm, spy - 3.0 * mm)
                 p.close()
                 c.drawPath(p, fill=1, stroke=1)
-                self._draw_plan_label(c, lines=["Switch", switch.label or "UNNAMED SOURCE"],
-                                      anchor=(spx, spy), allowed=label_area, height_mm=BODY_TEXT_MM,
-                                      occupied=occupied, segments=control_segments,
-                                      fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                                      wall_segments=room_wall_segments)
-
-                properties = (
-                    switch.properties if isinstance(switch.properties, dict) else {}
+                tag = switch_tag_by_id[str(switch.id)]
+                schedule_rows.append((tag, switch.label or "UNNAMED SOURCE", f"{rm_name} / Switch"))
+                self._draw_plan_label(
+                    c,
+                    lines=[tag],
+                    anchor=(spx, spy),
+                    allowed=label_area,
+                    height_mm=tag_text_mm,
+                    occupied=occupied,
+                    segments=control_segments,
+                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
+                    wall_segments=room_wall_segments,
                 )
+
+                properties = switch.properties if isinstance(switch.properties, dict) else {}
                 controlled_ids = properties.get("controlled_device_ids", [])
                 if not isinstance(controlled_ids, list):
                     controlled_ids = []
@@ -875,108 +1209,90 @@ class LightingRCPGenerator(BaseGenerator):
                     controlled = light_by_id.get(str(controlled_id))
                     if controlled is None:
                         continue
-                    lpx, lpy = _to_pdf(
-                        controlled.x_mm / MM_PER_M,
-                        controlled.y_mm / MM_PER_M,
-                    )
+                    lpx, lpy = _to_pdf(controlled.x_mm / MM_PER_M, controlled.y_mm / MM_PER_M)
                     c.setStrokeColorRGB(0.35, 0.35, 0.35)
-                    c.setLineWidth(0.2)
+                    c.setLineWidth(0.25)
                     c.setDash(1, 2)
                     c.line(spx, spy, lpx, lpy)
                     c.setDash()
 
-        all_source_devices = {str(device.id): device for device in input_data.dxf_composition.devices} if input_data.dxf_composition else {}
+        all_source_devices = (
+            {str(device.id): device for device in input_data.dxf_composition.devices}
+            if input_data.dxf_composition
+            else {}
+        )
         for device in devices:
             if not device.properties.get("stair_shaft_id"):
                 continue
-            px, py = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
-            c.setStrokeColorRGB(.2, .2, .2)
-            c.setFillColorRGB(.95, .85, .2) if _is_light(device) else c.setFillColorRGB(.3, .3, .3)
-            c.setLineWidth(.4)
+            px_d, py_d = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
+            c.setStrokeColor(DRAFTING_INK)
+            c.setFillColor(SURFACE_CARD if _is_light(device) else DRAFTING_INK)
+            c.setLineWidth(0.45)
             if _is_light(device):
-                c.circle(px, py, 3 * mm, fill=1, stroke=1)
+                c.circle(px_d, py_d, 3.0 * mm, fill=1, stroke=1)
+                tag = light_tag_by_id[str(device.id)]
             else:
                 symbol = c.beginPath()
-                symbol.moveTo(px, py)
-                symbol.lineTo(px - 2 * mm, py - 3 * mm)
-                symbol.lineTo(px + 2 * mm, py - 3 * mm)
+                symbol.moveTo(px_d, py_d)
+                symbol.lineTo(px_d - 2.0 * mm, py_d - 3.0 * mm)
+                symbol.lineTo(px_d + 2.0 * mm, py_d - 3.0 * mm)
                 symbol.close()
                 c.drawPath(symbol, fill=1, stroke=1)
-            lines = ["Lighting fixture" if _is_light(device) else "Switch", device.label or "UNNAMED SOURCE"]
+                tag = switch_tag_by_id[str(device.id)]
+            lines = [tag]
+            extra_note = "Stairwell"
             if _is_switch(device):
-                for target_id in device.properties["controlled_device_ids"]:
+                for target_id in device.properties.get("controlled_device_ids", []):
                     target = all_source_devices[str(target_id)]
                     if target.floor_number != floor_number:
-                        lines.append(f"TO {target.label} / FLOOR {target.floor_number}")
+                        extra_note = f"TO {target.label} / FLOOR {target.floor_number}"
                     else:
                         tx, ty = _to_pdf(target.x_mm / MM_PER_M, target.y_mm / MM_PER_M)
                         c.setDash(1, 2)
-                        c.line(px, py, tx, ty)
+                        c.line(px_d, py_d, tx, ty)
                         c.setDash()
-            self._draw_plan_label(c, lines=lines, anchor=(px, py),
-                                  allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                                  height_mm=BODY_TEXT_MM, occupied=occupied, segments=control_segments)
+            schedule_rows.append((tag, device.label or "UNNAMED SOURCE", extra_note))
+            self._draw_plan_label(
+                c,
+                lines=lines,
+                anchor=(px_d, py_d),
+                allowed=(draw_left, draw_bottom, draw_right, draw_top),
+                height_mm=tag_text_mm,
+                occupied=occupied,
+                segments=control_segments,
+            )
 
-        # Legend
         if finishes:
             from shapely.geometry import LineString, box
             from shapely.ops import unary_union
 
-            # Clip decorative grid ink around actual placed text/symbol boxes.
-            masks = unary_union([box(a-mm*.5, b-mm*.5, d+mm*.5, e+mm*.5) for a, b, d, e in occupied])
-            c.setLineWidth(.13 * mm)
-            c.setStrokeColorRGB(.55, .55, .55)
+            masks = unary_union([box(a - mm * 0.5, b - mm * 0.5, d + mm * 0.5, e + mm * 0.5) for a, b, d, e in occupied])
+            c.setLineWidth(0.13 * mm)
+            c.setStrokeColorRGB(0.55, 0.55, 0.55)
             for rid, finish in finishes.items():
                 points = [(v.x_m * MM_PER_M, v.y_m * MM_PER_M) for v in room_verts.get(rid, [])]
                 if not points:
                     continue
                 for start, end in finish_grid_segments(finish, points):
-                    ink = LineString((_to_pdf(start[0]/MM_PER_M, start[1]/MM_PER_M),
-                                      _to_pdf(end[0]/MM_PER_M, end[1]/MM_PER_M))).difference(masks)
+                    ink = LineString(
+                        (
+                            _to_pdf(start[0] / MM_PER_M, start[1] / MM_PER_M),
+                            _to_pdf(end[0] / MM_PER_M, end[1] / MM_PER_M),
+                        )
+                    ).difference(masks)
                     for part in (ink.geoms if hasattr(ink, "geoms") else (ink,)):
                         if part.geom_type == "LineString" and part.length > 1e-8:
                             c.line(*part.coords[0], *part.coords[-1])
-        legend_x = draw_left + 5.0 * mm
-        legend_y = margin + tb_h + 20.0 * mm
-        c.setFont(_font(), _paper_font_size(_font(), BODY_TEXT_MM))
-        c.setFillColorRGB(0.1, 0.1, 0.1)
-        c.drawString(legend_x, legend_y, "Lighting fixture / switch - source-linked positions")
-        c.drawString(
-            legend_x,
-            legend_y - 14.0 * mm,
-            "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED" if set(room_by_id) - set(finishes) else
-            "CEILING FINISHES - SEE CF TAGS AND MATERIAL REGISTER",
-        )
-        c.drawString(
-            legend_x,
-            legend_y - 7.0 * mm,
-            "Host wall, mounting, lumen and ceiling specification require engineer review",
-        )
 
-        # Title block
-        self._draw_title_block(
+        self._draw_rcp_schedule_and_notes(
             c,
-            page_size,
-            input_data,
-            audit_tag,
-            f"LIGHTING RCP - LEVEL {floor_number}" if floor_number is not None else "LIGHTING RCP - LEVEL NEEDS INPUT",
-            sheet_index,
-            sheet_count,
-            source_status=source_status,
-            drawing_scale=drawing_scale,
+            sched_rect,
+            device_rows=schedule_rows,
+            room_notes=room_notes,
+            finishes=finishes,
+            room_by_id=room_by_id,
+            typo=typo,
         )
-
-        # Info text
-        c.setFont(_font(), _paper_font_size(_font(), BODY_TEXT_MM))
-        c.setFillColorRGB(0.35, 0.35, 0.35)
-        c.drawString(
-            SHEET_MARGIN_MM * mm,
-            20.0 * mm,
-            f"SCAFFOLD / SCALE 1:{drawing_scale} / SEE TITLE AND SOURCE GAPS",
-        )
-
-        # Watermarks
-        self._draw_source_status_watermark(c, page_size, source_status)
         return drawing_scale
 
     def _draw_title_block(

@@ -21,6 +21,7 @@ from app.services.calculators.orchestrator import calculate_house
 from app.services.calculators.structural_document import resolve_structural_document_source
 from app.services.generators.base import (
     DXFCompositionInput,
+    DXFDeviceInput,
     DXFFloorInput,
     DXFSiteBoundaryInput,
     GeneratorInput,
@@ -28,10 +29,12 @@ from app.services.generators.base import (
 from app.services.generators.elevation_generator import ElevationGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
+from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
 from app.services.generators.load_combination_generator import LoadCombinationGenerator
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pump_calc_generator import PumpCalcGenerator
+from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
 from app.services.generators.roof_plan_generator import RoofPlanGenerator
 from app.services.generators.section_generator import SectionGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
@@ -39,6 +42,7 @@ from app.services.generators.structural_calc_generator import StructuralCalcGene
 from app.services.generators.validation_report_generator import ValidationReportGenerator
 
 A4_PORTRAIT_PT = (595.28, 841.89)
+A3_PORTRAIT_PT = (841.89, 1190.55)
 A3_LANDSCAPE_PT = (1190.55, 841.89)
 
 FORBIDDEN_LEAKS = (
@@ -233,8 +237,121 @@ async def test_a3_drawing_sheets_meet_ingetrazo_layout_and_font_standards(genera
 
     assert stats["page_count"] >= 1
     for pw, ph in stats["sizes"]:
-        assert abs(pw - A3_LANDSCAPE_PT[0]) < 3.0, f"{result.document_code} width {pw} != A3 Landscape"
-        assert abs(ph - A3_LANDSCAPE_PT[1]) < 3.0, f"{result.document_code} height {ph} != A3 Landscape"
+        is_a3_l = abs(pw - A3_LANDSCAPE_PT[0]) < 3.0 and abs(ph - A3_LANDSCAPE_PT[1]) < 3.0
+        is_a3_p = abs(pw - A3_PORTRAIT_PT[0]) < 3.0 and abs(ph - A3_PORTRAIT_PT[1]) < 3.0
+        assert is_a3_l or is_a3_p, f"{result.document_code} size ({pw}x{ph}) != A3 Portrait/Landscape"
     assert stats["max_font"] < 36.0, f"{result.document_code} giant watermark detected: {stats['max_font']:.1f}pt"
     for leak in FORBIDDEN_LEAKS:
         assert leak not in stats["text"], f"{result.document_code} leaked forbidden token: {leak!r}"
+
+
+@pytest.mark.asyncio
+async def test_narrow_north_house_uses_a3_portrait_true_scale_and_extra_large_typography() -> None:
+    """North 50 sq.w. narrow-deep house (5.4 x 14.5 m) must pick A3 Portrait @ 1:50 with >= 10pt text."""
+    import re
+
+    proj_id = uuid.UUID("22222222-2222-3333-4444-555555555555")
+    run_id = uuid.UUID("93afb600-074e-4d5a-9b1f-1234567890ab")
+    spec_id = uuid.UUID("bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee")
+    f1_id = uuid.UUID("20000000-0000-0000-0000-000000000001")
+
+    specs = [
+        ("r-park", "Parking", "parking", 0.0, 0.0, 5.4, 4.5),
+        ("r-liv", "Living Room", "living_room", 0.0, 4.5, 5.4, 4.0),
+        ("r-kit", "Kitchen", "kitchen", 0.0, 8.5, 3.4, 3.0),
+        ("r-wc1", "Bathroom 1", "bathroom", 3.4, 8.5, 2.0, 3.0),
+        ("r-bed1", "Bedroom 1", "bedroom", 0.0, 11.5, 5.4, 3.0),
+    ]
+    rooms: list[dict[str, Any]] = []
+    walls: list[dict[str, Any]] = []
+    verts_spec: list[dict[str, Any]] = []
+    devices: list[DXFDeviceInput] = []
+    for rk, name, rtype, x, y, w, length_m in specs:
+        rid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"north-gate:{rk}"))
+        pts_mm = [(x * 1000, y * 1000), ((x + w) * 1000, y * 1000), ((x + w) * 1000, (y + length_m) * 1000), (x * 1000, (y + length_m) * 1000)]
+        rooms.append({
+            "id": rid, "name": name, "type": rtype, "room_type": rtype,
+            "floor_number": 1, "floor_id": str(f1_id), "x": x, "y": y,
+            "width_m": w, "length_m": length_m, "area_m2": round(w * length_m, 2),
+            "boundary_vertices": pts_mm,
+        })
+        for vi, (px, py) in enumerate(pts_mm):
+            verts_spec.append({"room_id": rid, "vertex_order": vi, "x_m": px / 1000.0, "y_m": py / 1000.0})
+        for ei in range(4):
+            p1, p2 = pts_mm[ei], pts_mm[(ei + 1) % 4]
+            walls.append({
+                "id": f"w-{rk}-{ei}", "room_id": rid,
+                "start_x_mm": p1[0], "start_y_mm": p1[1], "end_x_mm": p2[0], "end_y_mm": p2[1],
+                "thickness_mm": 150.0, "height_mm": 3000.0, "is_exterior": ei in (0, 2),
+            })
+        lid = uuid.uuid5(uuid.NAMESPACE_URL, f"north-lgt:{rk}")
+        devices.extend([
+            DXFDeviceInput(
+                id=lid, device_type="light", mounting="ceiling",
+                x_mm=(x + w * 0.5) * 1000, y_mm=(y + length_m * 0.5) * 1000,
+                label=f"L-C-01-{rk.upper()}", floor_number=1, room_id=rid,
+                circuit_id="C-L1", source_status="derived_preliminary",
+                properties={"placement_model_hash": "north-v1"},
+                source_ref={"source_model_hash": "north-topo-v1"},
+            ),
+            DXFDeviceInput(
+                id=uuid.uuid5(uuid.NAMESPACE_URL, f"north-sw:{rk}"), device_type="switch", mounting="wall",
+                x_mm=(x + 0.4) * 1000, y_mm=(y + 0.4) * 1000,
+                label=f"S-C-01-{rk.upper()}", floor_number=1, room_id=rid,
+                circuit_id="C-L1", source_status="derived_preliminary",
+                properties={"controlled_device_ids": [str(lid)], "placement_model_hash": "north-v1"},
+                source_ref={"source_model_hash": "north-topo-v1"},
+            ),
+            DXFDeviceInput(
+                id=uuid.uuid5(uuid.NAMESPACE_URL, f"north-rec:{rk}"), device_type="receptacle", mounting="wall",
+                x_mm=(x + 0.4) * 1000, y_mm=(y + length_m * 0.6) * 1000,
+                label=f"R-C-01-{rk.upper()}", floor_number=1, room_id=rid,
+                circuit_id="C-P1", requires_rcd=rtype in ("bathroom", "kitchen"),
+                rcd_type="RCBO" if rtype in ("bathroom", "kitchen") else None,
+                source_status="derived_preliminary",
+            ),
+        ])
+
+    inp = GeneratorInput(
+        project_id=proj_id, project_name="North 50 sq.w. (5.4x14.5m)", project_code="NORTH-50",
+        design_run_id=run_id, spec_id=spec_id, spec_version=1,
+        spec_json={"lod": 200, "orientation": "north", "rooms": rooms, "room_boundary_vertices": verts_spec},
+        rooms=rooms,
+        dxf_composition=DXFCompositionInput(
+            building_id=proj_id, profile="north_50", floor_count=1,
+            stair_shaft=None, riser_zones=[], source_status="derived_preliminary",
+            floors=[DXFFloorInput(
+                floor_id=f1_id, floor_number=1, level_z_mm=0.0,
+                footprint=[(0.0, 0.0), (5400.0, 0.0), (5400.0, 14500.0), (0.0, 14500.0)],
+                rooms=rooms, wall_segments=walls, openings=[],
+            )],
+            devices=devices,
+        ),
+    )
+
+    for gen_cls in (FloorPlanPDFGenerator, LightingRCPGenerator, ReceptaclePlanGenerator):
+        res = await gen_cls().generate(inp)
+        stats = _inspect_pdf(res.content)
+        pw, ph = stats["sizes"][0]
+        assert abs(pw - A3_PORTRAIT_PT[0]) < 3.0 and abs(ph - A3_PORTRAIT_PT[1]) < 3.0, (
+            f"{res.document_code} expected A3 Portrait for narrow 5.4x14.5m house, got {pw}x{ph}"
+        )
+        assert res.metadata.get("sheet_orientation") == "portrait"
+        assert "SCALE 1:50" in stats["text"], f"{res.document_code} must render North house at true 1:50"
+        assert stats["min_font"] >= 10.0, f"{res.document_code} min font {stats['min_font']:.2f}pt < 10.0pt"
+        assert stats["max_font"] < 36.0, f"{res.document_code} giant watermark detected: {stats['max_font']:.1f}pt"
+        if res.document_code == "E4":
+            # Verify E4 printed scale matches measured wall vector scale!
+            with pymupdf.open(stream=res.content, filetype="pdf") as doc:
+                wall_pts = [
+                    pt for item in doc[0].get_drawings()
+                    if item.get("color") and abs(item["color"][0] - 0.2) < 0.01 and abs(item["width"] - 0.55) < 0.01
+                    for kind, *pts in item["items"] if kind == "l" for pt in pts
+                ]
+                xs = [p.x for p in wall_pts]
+                ys = [p.y for p in wall_pts]
+                measured_w_mm = (max(xs) - min(xs)) * 25.4 / 72.0
+                measured_h_mm = (max(ys) - min(ys)) * 25.4 / 72.0
+                assert abs(measured_w_mm - 5400.0 / 50.0) < 0.05
+                assert abs(measured_h_mm - 14500.0 / 50.0) < 0.05
+                assert re.search(r"R-C-01-R-KIT\s*/\s*RCBO\s*/\s*C-P1", stats["text"])

@@ -148,8 +148,11 @@ class TestS1PipeLayoutPDF:
         )
         text = _extract_pdf_text(content)
         text_upper = text.upper()
-        for term in ["SUPPLY", "DRAIN", "VENT", "RISER", "SLOPE"]:
+        for term in ["SUPPLY", "DRAIN", "VENT", "RISER"]:
             assert term in text_upper, f"S1 missing required term {term!r}:\n{text[:1200]}"
+        assert re.search(r"\b(?:DRAIN|SOIL)\s+DN\d+\s+\[[A-Z_]+\]\s+1:[1-9]\d*\b", text_upper), (
+            "S1 must print the actual slope ratio alongside a drainage route and diameter"
+        )
         assert PIPE_DIAMETER_PATTERN.search(text), (
             f"S1 must include pipe diameter labels. Text:\n{text[:1200]}"
         )
@@ -270,7 +273,7 @@ class TestS3PumpTankPDF:
         assert content[:5] == b"%PDF-", (
             f"S3 PDF does not start with PDF header: {content[:20]!r}"
         )
-        validate_pdf_format(content, expected_paper_size="A3")
+        validate_pdf_format(content, expected_paper_size="A4")
         validate_document_semantics(content, "PUMP-CALC")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (

@@ -60,8 +60,8 @@ def load_cad_support_assets() -> tuple[dict[str, bytes], dict[str, Any]]:
                     "AutoCAD 2026 SAVEAS Standards from the canonical SCAFFOLD "
                     "layer/text/dimension-style registry."
                     if package_path.endswith(".dws")
-                    else "AutoCAD 2026 monochrome CTB baseline; DXF entities retain "
-                    "their canonical ByLayer lineweights."
+                    else "AutoCAD 2026 monochrome CTB with charcoal ink #1E242C; "
+                    "the 255 ACI entries preserve entity lineweights."
                 ),
             }
         )

@@ -238,15 +238,22 @@ def test_actual_structural_label_anchor_uses_the_true_source_footing_center():
 
 
 def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_column():
+    from app.services.generators.cad_quality import _drawing_source_target_errors
     from app.services.generators.cad_truth_gate import _verify_structural_footings
     from app.services.generators.discipline_dxf_package import _draw_structural_v2
-    from app.services.generators.drawing_set_model import _structural_v2_source
+    from app.services.generators.drawing_set_model import _build_source_map, _structural_v2_source
     from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
 
     source, civil = _make_v2_input()
     v2 = _structural_v2_source(source)
     assert v2 is not None
     composition = {"structural_v2": v2}
+    source_composition = {**composition, "floors": [], "source_status": "preliminary"}
+    entries = _build_source_map(source_composition, {})["entries"]
+    model = {"composition": source_composition}
+    assert not _drawing_source_target_errors(model, entries)
+    wrong_identity = [{**entries[0], "entity_id": "another-footing"}, *entries[1:]]
+    assert any("expected" in error for error in _drawing_source_target_errors(model, wrong_identity))
     contract = _structural_contract(composition, {"warnings": []})
     assert contract is not None
     document = ezdxf.new("R2018")

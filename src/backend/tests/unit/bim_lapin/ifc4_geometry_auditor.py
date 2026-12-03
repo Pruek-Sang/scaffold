@@ -176,6 +176,25 @@ def audit_scene_3d_invariants(scene: dict[str, Any], ifc_text: str) -> dict[str,
     entities = parse_ifc4_step(ifc_text)
     audit_ifc4_placement_and_void_chains(entities)
 
+    grids = [args for kind, args in entities.values() if kind == "IFCGRID"]
+    for args in grids:
+        grid = _split_top_level_args(args)
+        shape_type, shape = entities[int(grid[6][1:])]
+        assert shape_type == "IFCPRODUCTDEFINITIONSHAPE"
+        shape_id, = _REF_RE.findall(shape)
+        representation_type, representation = entities[int(shape_id)]
+        assert representation_type == "IFCSHAPEREPRESENTATION"
+        _, identifier, geometry_type, items = _split_top_level_args(representation)
+        assert (identifier, geometry_type) == ("'FootPrint'", "'GeometricCurveSet'")
+        curve_set_id, = _REF_RE.findall(items)
+        curve_set_type, curve_set = entities[int(curve_set_id)]
+        assert curve_set_type == "IFCGEOMETRICCURVESET"
+        axes = [entities[int(ref)] for group in grid[7:9] for ref in _REF_RE.findall(group)]
+        assert all(kind == "IFCGRIDAXIS" for kind, _ in axes)
+        axis_curves = [_split_top_level_args(axis)[1][1:] for _, axis in axes]
+        assert _REF_RE.findall(curve_set) == axis_curves
+        assert len(axis_curves) == len(scene["grids"])
+
     # 1. Zero coplanar wall overlaps on any storey (eliminates Z-fighting)
     walls = scene["walls"]
     for i in range(len(walls)):

@@ -10,7 +10,7 @@ from typing import Any
 
 from app.services.calculators.floor_plate_source import FloorSlabBasis, floor_slab_basis
 from app.services.calculators.preliminary_boq import (
-    ARCH_FORMULA, GRADE_BEAM_FORMULA, GRADE_BEAM_FORMWORK_FORMULA, GRADE_BEAM_FORMWORK_METHOD,
+    ARCH_FORMULA, GRADE_BEAM_FORMULA, GRADE_BEAM_FORMWORK_CODE, GRADE_BEAM_FORMWORK_FORMULA, GRADE_BEAM_FORMWORK_METHOD,
     SUPPORT_CONCRETE_FORMULA, measure_grade_beam_takeoff, measure_preliminary_architecture, measure_support_concrete,
 )
 
@@ -29,6 +29,7 @@ CONDUIT_WASTE_FACTOR = 1.10
 DEFAULT_SLAB_THICKNESS_M = 0.15
 CIVIL_V2_CONCRETE_FORMULA = "scaffold.boq.civil-v2-net-concrete/1"
 CIVIL_V2_REBAR_FORMULA = "scaffold.boq.civil-v2-rebar-mass/1"
+CIVIL_V2_FORMWORK_FORMULA = "scaffold.boq.civil-v2-grade-beam-formwork/1"
 CIVIL_V2_QUANTITY_PREFIX = "boq.civil_v2."
 _CIVIL_V2_CONCRETE_SECTIONS = {
     "footing": ("footing_concrete", "คอนกรีตฐานราก"),
@@ -44,7 +45,9 @@ class QuantityEvidenceError(ValueError):
     """Raised when a quantity source cannot be reconciled honestly."""
 
 
-def civil_v2_boq_takeoff_source(civil: dict[str, Any]) -> dict[str, Any] | None:
+def civil_v2_boq_takeoff_source(
+    civil: dict[str, Any], *, include_grade_beam_formwork: bool = False,
+) -> dict[str, Any] | None:
     """Select the frozen Civil V2 quantity authority when it is present."""
     bundle = _mapping(civil.get("civil_v2"))
     if "rebar_takeoff" not in bundle:
@@ -53,6 +56,7 @@ def civil_v2_boq_takeoff_source(civil: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "rebar_takeoff": bundle["rebar_takeoff"],
         "concrete_grade_ksc": material.get("concrete_grade_ksc"),
+        **({"grade_beam_formwork": CIVIL_V2_FORMWORK_FORMULA} if include_grade_beam_formwork else {}),
     }
 
 
@@ -109,6 +113,24 @@ def _civil_v2_measurements(source: dict[str, Any]) -> dict[str, dict[str, Any]]:
         expected = _positive_float(_mapping(takeoff.get("summary")).get(total_field), total_field)
         if round(math.fsum(measurements[key]["quantity"] for key in quantities), precision) != expected:
             raise QuantityEvidenceError(f"Civil V2 {collection} does not reconcile with {total_field}.")
+    if source.get("grade_beam_formwork") == CIVIL_V2_FORMWORK_FORMULA:
+        evidence_id = f"{CIVIL_V2_QUANTITY_PREFIX}formwork.grade_beam"
+        beams = [
+            (f"{row['member_id']}:{index}", _positive_float(row["formwork_m2"], "Grade beam formwork"))
+            for index, row in enumerate(takeoff["concrete_rows"], 1) if row["category"] == "grade_beam"
+        ]
+        if beams:
+            quantity = round(math.fsum(area for _, area in beams), 4)
+            if quantity != takeoff["summary"]["formwork_by_category_m2"]["grade_beam"]:
+                raise QuantityEvidenceError("Civil V2 grade beam formwork does not reconcile with the takeoff.")
+            measurements[evidence_id] = {
+                "discipline": "civil", "section": "grade_beam_formwork", "kind": "formwork",
+                "catalog_code": GRADE_BEAM_FORMWORK_CODE,
+                "description": "วัสดุผิวแบบและค่าแรงทำแบบหล่อด้านข้างคานคอดิน",
+                "unit": "m2", "quantity": quantity, "source_path": "civil.civil_v2.rebar_takeoff.concrete_rows",
+                "source_ids": [identity for identity, _ in beams], "room_ids": [],
+                "basis": "Frozen Civil V2 contact area of the two formed sides over the clear span",
+            }
     return measurements
 
 
@@ -121,7 +143,10 @@ def civil_v2_boq_export_measurements(
     manifest = _mapping(_mapping(calc_results.get("boq")).get("quantity_evidence_manifest"))
     if "civil_v2_takeoff_source" not in manifest:
         return None, []
-    current_source = civil_v2_boq_takeoff_source(_mapping(calc_results.get("civil")))
+    frozen_source = _mapping(manifest["civil_v2_takeoff_source"])
+    current_source = civil_v2_boq_takeoff_source(
+        _mapping(calc_results.get("civil")), include_grade_beam_formwork="grade_beam_formwork" in frozen_source,
+    )
     if current_source is None or manifest["civil_v2_takeoff_source"] != current_source:
         raise QuantityEvidenceError("BOQ and STR-CALC Civil V2 takeoff sources differ.")
     errors = verify_quantity_evidence_manifest(manifest)
@@ -243,7 +268,9 @@ def resolve_quantity_evidence(
         )
 
     geometry = _mapping(runtime_snapshot.get("architecture_geometry"))
-    v2_takeoff = civil_v2_boq_takeoff_source(_mapping(calc_results.get("civil")))
+    v2_takeoff = civil_v2_boq_takeoff_source(
+        _mapping(calc_results.get("civil")), include_grade_beam_formwork=True,
+    )
     v2_measurements = _civil_v2_measurements(v2_takeoff) if v2_takeoff is not None else {}
     if not v2_measurements:
         inventory_scope = str(
@@ -534,6 +561,7 @@ def resolve_quantity_evidence(
         (SUPPORT_CONCRETE_FORMULA, support_concrete),
         (CIVIL_V2_CONCRETE_FORMULA, {key: value for key, value in v2_measurements.items() if value["unit"] == "m3"}),
         (CIVIL_V2_REBAR_FORMULA, {key: value for key, value in v2_measurements.items() if value["unit"] == "kg"}),
+        (CIVIL_V2_FORMWORK_FORMULA, {key: value for key, value in v2_measurements.items() if value["unit"] == "m2"}),
     ):
         for evidence_id, row in measurements.items():
             quantity = row["quantity"]
@@ -649,6 +677,7 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         SUPPORT_CONCRETE_FORMULA: supports,
         CIVIL_V2_CONCRETE_FORMULA: {key: value for key, value in v2_measurements.items() if value["unit"] == "m3"},
         CIVIL_V2_REBAR_FORMULA: {key: value for key, value in v2_measurements.items() if value["unit"] == "kg"},
+        CIVIL_V2_FORMWORK_FORMULA: {key: value for key, value in v2_measurements.items() if value["unit"] == "m2"},
     }
     preliminary_measurements = preliminary | grade_beams | formwork | supports | v2_measurements
     for raw_entry in entries:

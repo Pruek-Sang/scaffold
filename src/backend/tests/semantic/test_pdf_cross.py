@@ -249,7 +249,7 @@ class TestX2ValidationReportPDF:
         assert content[:5] == b"%PDF-", (
             f"X2 PDF does not start with PDF header: {content[:20]!r}"
         )
-        validate_pdf_format(content, expected_paper_size="A3")
+        validate_pdf_format(content, expected_paper_size="A4")
         validate_document_semantics(content, "X2")
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, (

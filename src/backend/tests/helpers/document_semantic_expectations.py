@@ -162,9 +162,9 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "PUMP-CALC": {
         "format": "pdf",
-        "expected_paper_size": "A3",
-        "expected_orientation": "landscape",
-        "required_texts": ["pump", "tank", "flow", "head", "capacity", "water", "lpm", "gpm", "wsfu"],
+        "expected_paper_size": "A4",
+        "expected_orientation": "portrait",
+        "required_texts": ["pump", "tank", "flow", "head", "required storage", "water", "lpm", "gpm", "wsfu"],
         "required_units": ["m", "L", "m\u00b3"],
     },
     "PIPE-LAYOUT": {
@@ -173,7 +173,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "expected_orientation": "landscape",
         "required_texts": [
             "pipe", "soil", "vent", "drain", "sanitary", "waste", "water",
-            "riser", "slope",
+            "riser", "route schedule",
         ],
         "required_units": ["mm", "m"],
     },
@@ -183,7 +183,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "expected_orientation": "portrait",
         "required_texts": [
             "load combinations", "U1", "U2", "U3", "U4", "U5", "U6",
-            "dead", "live", "wind", "seismic", "ASCE", "TIS",
+            "dead", "live", "wind", "seismic", "กฎกระทรวง พ.ศ. 2566",
         ],
         "required_units": ["kN", "m"],
     },
@@ -227,9 +227,9 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
     },
     "X2": {
         "format": "pdf",
-        "expected_paper_size": "A3",
-        "expected_orientation": "landscape",
-        "required_texts": ["validation", "rule", "outcome", "pass", "fail", "warning", "tis", "aci", "asce", "iec"],
+        "expected_paper_size": "A4",
+        "expected_orientation": "portrait",
+        "required_texts": ["validation", "rule", "outcome", "pass", "fail", "warning", "tis", "aci", "iec", "กฎกระทรวง พ.ศ. 2566"],
         "required_units": [],
     },
     "OWNER-SUMMARY": {

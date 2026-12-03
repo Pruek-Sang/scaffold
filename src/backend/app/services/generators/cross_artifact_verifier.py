@@ -10,6 +10,7 @@ import io
 import json
 import math
 import os
+import re
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -223,6 +224,33 @@ def extract_boq_pdf_text(pdf_bytes: bytes) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     if boq_start < 0:
         return rows  # No BOQ section found
+
+    # The current Owner Summary prints a discipline, its share, and one cash value.
+    # PDF text extraction may place the cash cell on a separate line.
+    amount_pattern = r"[\d,]+\.\d{2}"
+    summary_pattern = re.compile(
+        rf"^(?P<label>.+\s+\(\d+(?:\.\d+)?%\))(?:\s+(?P<amount>{amount_pattern}))?$"
+    )
+    pending_label = None
+    for line in lines[boq_start + 1:]:
+        cell = line.strip()
+        if "grand total" in cell.casefold() or "room schedule" in cell.casefold():
+            break
+        if not cell:
+            continue
+        match = summary_pattern.fullmatch(cell)
+        if match:
+            pending_label = match["label"]
+            printed_amount = match["amount"]
+        else:
+            printed_amount = cell if re.fullmatch(amount_pattern, cell) else None
+        if pending_label and printed_amount is not None:
+            rows.append({"description": pending_label, "quantity": 0.0, "unit": "",
+                         "amount": float(printed_amount.replace(",", ""))})
+        if not match or printed_amount is not None:
+            pending_label = None
+    if rows:
+        return rows
 
     # Collect all candidate lines from the Cost Breakdown section onward.
     # The PDF text extraction may spread table cells across separate lines

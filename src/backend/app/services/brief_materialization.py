@@ -536,12 +536,22 @@ def _site_design_intent(
     source_rule = "brief_materialization.site_design_intent/1"
     frontage_y = 0.0
     site = spec_json.get("site")
+    road_width_input = _extract_scalar(spec_json, "site", "road_width_m", default=None)
+    road_width = None if isinstance(road_width_input, bool) else _coerce_float_value(road_width_input)
+    road_frontage = (
+        [{"id": "edge-0-1", "start_vertex_index": 0, "end_vertex_index": 1,
+          "road_name": "ROAD FRONTAGE", "road_width_m": road_width,
+          "source_status": "user_provided", "source_path": "spec_json.site.road_width_m"}]
+        if road_width is not None and 0 < road_width < math.inf
+        and not _extract_scalar(spec_json, "site", "road_frontage", default=None) else []
+    )
     access_value = site.get("vehicle_access_side") if isinstance(site, dict) else None
     access_side = access_value.get("value") if isinstance(access_value, dict) else access_value
     # The label is a user constraint. The marker within that half of the
     # frontage is still preliminary until the actual vehicle path is checked.
     access_fraction = {"left": 0.25, "right": 0.75}.get(access_side, 0.5) if isinstance(access_side, str) else 0.5
     return {
+        **({"road_frontage": road_frontage} if road_frontage else {}),
         "setback_rules": {
             "front_m": round(front_m, 3),
             "rear_m": round(rear_m, 3),

@@ -16,7 +16,7 @@
     "cipher_implementation_checklist.md",
     "local-declared-probe.zip"
   ],
-  "package_sha256": "6789a05a2b2a06c9c33c2fde997640e92248d8e39b165bc64d3b16167744251c",
+  "package_sha256": "f1654a91b378e77ee2ed42208baedc9aec59a2940a90c8369457eb71da00e2f0",
   "quality_verdict": "FAIL",
   "scope": "LOCAL_DECLARED_PROBE_NOT_API_OR_CLOUD",
   "truth_verdict": "PASS"

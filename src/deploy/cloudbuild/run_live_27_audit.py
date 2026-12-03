@@ -325,11 +325,23 @@ def check_dxf_zip_bytes(data: bytes) -> tuple[bool, str, dict[str, Any]]:
 
 
 def _e4_outlet_centers(page: Any) -> list[Any]:
-    return [
-        (item["rect"].tl + item["rect"].br) / 2
-        for item in page.get_drawings()
-        if item["fill"] and math.dist(item["fill"], (1.0, 0.9, 0.4)) < 0.01
-    ]
+    surface_card = (241 / 255, 245 / 255, 249 / 255)
+    drafting_ink = (30 / 255, 36 / 255, 44 / 255)
+    legacy_yellow = (1.0, 0.9, 0.4)
+    centers = []
+    for item in page.get_drawings():
+        fill = item.get("fill")
+        if not fill:
+            continue
+        is_modern = (
+            math.dist(fill, surface_card) < 0.01
+            and item.get("color") is not None
+            and math.dist(item["color"], drafting_ink) < 0.01
+        )
+        is_legacy = math.dist(fill, legacy_yellow) < 0.01
+        if is_modern or is_legacy:
+            centers.append((item["rect"].tl + item["rect"].br) / 2)
+    return centers
 
 
 def _e4_room_subtitles(page: Any, floor: Any) -> dict[str, str]:
@@ -356,6 +368,12 @@ def _verify_e4_source_coordinates(page: Any, floor: Any, devices: list[Any]) -> 
     scale_y = (max(py) - min(py)) / (max(wy) - min(wy))
     if abs(scale_x - scale_y) >= 1e-6:
         raise ValueError(f"E4 non-uniform wall transform: scale_x={scale_x}, scale_y={scale_y}")
+    printed_scales = {int(v) for v in re.findall(r"\bSCALE\s+1:(\d+)\b", page.get_text(), re.I)}
+    measured_scale = (72.0 / 25.4) / scale_x
+    if len(printed_scales) != 1 or abs(measured_scale - next(iter(printed_scales))) > 0.05:
+        raise ValueError(
+            f"E4 printed scale {printed_scales} differs from measured PDF vector scale {measured_scale:.3f}"
+        )
     remaining = _e4_outlet_centers(page)
     if len(remaining) != len(devices):
         raise ValueError(f"E4 outlet count mismatch: drawn={len(remaining)} vs expected={len(devices)}")
@@ -398,13 +416,20 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
         for page, floor in zip(document, composition.floors, strict=True):
             devices = [row for row in composition.devices
                        if row.floor_number == floor.floor_number and row.device_type == "receptacle"]
-            labels = [line.strip().partition(" / ")[0] for line in page.get_text().splitlines()
-                      if line.strip().startswith("R-C-")]
+            page_text = page.get_text()
+            labels = re.findall(r"(?m)^\s*(R-C-[^\s/]+)", page_text)
             expected = [device.label for device in devices]
             if not expected or any(label is None for label in expected) or sorted(labels) != sorted(
                 label for label in expected if label is not None
             ):
                 raise ValueError(f"E4 outlet IDs differ from CAD on floor {floor.floor_number}")
+            collapsed = " ".join(page_text.split())
+            for device in devices:
+                protection = (device.rcd_type or "RCD pending") if device.requires_rcd else ""
+                circuit = device.circuit_id if device.circuit_id != device.label else ""
+                schedule_value = " / ".join(part for part in (device.label, protection, circuit) if part)
+                if schedule_value not in collapsed:
+                    raise ValueError(f"E4 schedule differs from CAD circuit or protection for {device.label}")
             subtitles = _e4_room_subtitles(page, floor)
             for room in floor.rooms:
                 count = sum(device.room_id == room["id"] for device in devices)
@@ -439,6 +464,7 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
 
 def _unpriced_boq_source_ids(
     content: bytes, expected_ids: set[str], *, doc_code: str, snapshot: dict[str, Any], section: str | None = None,
+    v2_quantity: float | None = None,
 ) -> set[str]:
     from collections import Counter
     from decimal import Decimal, ROUND_HALF_UP
@@ -454,7 +480,7 @@ def _unpriced_boq_source_ids(
         rows = json.loads(payload)
         visible = Counter((*row[1:9], row[10]) for row in book[doc_code].values if row and type(row[0]) is int)
         support_rows = None
-        if section in {"footing_concrete", "column_concrete"}:
+        if section in {"footing_concrete", "column_concrete"} and v2_quantity is None:
             support_rows = Counter(tuple(row[1:9]) for row in book[doc_code].values if row[1] == section)
         price_traces: set[str] = set()
         for row in rows:
@@ -480,6 +506,8 @@ def _unpriced_boq_source_ids(
                    row["unit"], rate, float(amount), status, row["quantity_trace"])
             if row["total_price_thb"] != float(amount) or visible[key] != 1:
                 raise ValueError(f"{evidence_id}: BOQ priced line or amount is missing, duplicated or different")
+            if v2_quantity is not None and (set(identities) != expected_ids or row["quantity"] != v2_quantity):
+                raise ValueError(f"{evidence_id}: BOQ line differs from the Civil V2 member takeoff")
             if support_rows is not None:
                 solid = parameter["solid_takeoff"]
                 support_key = (section, solid["bottom_z_m"], solid["top_z_m"], solid["gross_m3"],
@@ -812,9 +840,34 @@ def run_scenario(
         }
         priced_sources: list[tuple[str, set[str], str | None, str]] = [
             ("BOQ-ARCH", expected_arch, None, "BOQ-ARCH"),
-            ("BOQ-CONC", expected_civil, None, "BOQ-CONC"),
         ]
-        if grade_beams and geo.get("grade_beam_design"):
+        v2_quantities: dict[str, float] = {}
+        civil: dict[str, Any] = {}
+        calc_status, calc_body, _ = client.request("GET", f"/api/v1/design-runs/{run_id}/calc-results", token=token)
+        if calc_status == 200:
+            civil = next((row["output_data"] for row in json.loads(calc_body) if row["discipline"] == "civil"), {})
+        else:
+            boq_gaps.append(f"calculation source HTTP {calc_status}")
+        v2 = (civil.get("civil_v2") or {}).get("rebar_takeoff")
+        if v2 is not None:
+            from math import fsum
+
+            for category, v2_section, field in (
+                ("footing", "footing_concrete", "net_volume_m3"),
+                ("column", "column_concrete", "net_volume_m3"),
+                ("grade_beam", "grade_beam_concrete", "net_volume_m3"),
+                ("grade_beam", "grade_beam_formwork", "formwork_m2"),
+                ("floor_beam", "beam_concrete", "net_volume_m3"),
+            ):
+                members = [
+                    (f"{row['member_id']}:{index}", row[field])
+                    for index, row in enumerate(v2["concrete_rows"], 1) if row["category"] == category
+                ]
+                priced_sources.append(("BOQ-CONC", {key for key, _ in members}, v2_section, v2_section))
+                v2_quantities[v2_section] = round(fsum(quantity for _, quantity in members), 4)
+        else:
+            priced_sources.append(("BOQ-CONC", expected_civil, None, "BOQ-CONC"))
+        if v2 is None and grade_beams and geo.get("grade_beam_design"):
             expected_beams = {str(row["id"]) for row in grade_beams}
             priced_sources.extend([
                 ("BOQ-CONC", expected_beams, "grade_beam_concrete", "grade_beam_concrete"),
@@ -832,6 +885,7 @@ def run_scenario(
             try:
                 unpriced = _unpriced_boq_source_ids(
                     downloaded_bytes[code], expected_ids, doc_code=code, snapshot=snapshot, section=section,
+                    v2_quantity=v2_quantities.get(label),
                 )
             except (KeyError, ValueError, StopIteration, TypeError) as exc:
                 boq_gaps.append(f"{label}: price trace audit failed ({type(exc).__name__})")

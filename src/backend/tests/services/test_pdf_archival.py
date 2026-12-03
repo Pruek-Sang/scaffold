@@ -137,6 +137,7 @@ async def test_actual_pump_calculation_remains_traceable_with_unapproved_geometr
     with pymupdf.open(path) as document:
         verify_pump_arithmetic(document, model, source)
         printed = " ".join(" ".join(page.get_text().split()) for page in document)
+        assert "P = (rho · g · Q · H) / eta" in printed and "\x00" not in printed
         assert model.source_status == source.calc_results["sanitary"]["source_status"]
         assert model.engineer_review_required
         assert any("GEOMETRY SOURCE STATUS: needs_data" in note for note in model.source_notes)
@@ -228,6 +229,7 @@ async def test_actual_roof_notes_continue_without_losing_source_or_scale(repeat,
             assert len(document) == 1
         else:
             assert len(document) >= 2
+        assert f"run-{source.design_run_id}" in document.metadata["subject"]
         text = " ".join(page.get_text() for page in document)
         normalized = " ".join(text.split())
         for current in source.geometry_data.roof_planes:
@@ -243,16 +245,22 @@ async def test_actual_roof_notes_continue_without_losing_source_or_scale(repeat,
         # Inspect serialized operands, not MuPDF's float32 page-coordinate boxes.
         operators = PdfReader(path).pages[0].get_contents().operations
         rectangles = [values for values, operator in operators if operator == b"re"]
-        assert sum(abs(float(rect[2]) - 1000. / scale * mm) < 1e-5
-                   and abs(float(rect[3]) - 3. * mm) < 1e-5 for rect in rectangles) == 5
+        bars = [tuple(map(float, rect)) for rect in rectangles
+                if abs(float(rect[2]) - 1000. / scale * mm) < 1e-5
+                and abs(float(rect[3]) - 3.2 * mm) < 1e-5]
+        assert len(bars) == 5
+        bars.sort()
+        assert all(abs(left[0] + left[2] - right[0]) < 1e-4 and left[1] == right[1]
+                   for left, right in zip(bars, bars[1:]))
         for index, page in enumerate(document):
             spans = [span for block in page.get_text("dict")["blocks"] if block["type"] == 0
                      for line in block["lines"] for span in line["spans"] if span["text"].strip()]
-            assert spans and all(span["size"] >= 2.5 * mm - 1e-5 for span in spans)
+            assert spans and all(span["size"] >= 10.0 for span in spans)
             assert all(page.rect.contains(pymupdf.Rect(span["bbox"])) for span in spans)
             if index:
                 assert "ROOF SOURCE NOTES" in page.get_text() and "NTS" in page.get_text()
-                assert str(source.design_run_id) in page.get_text()
+                assert f"REF: {str(source.design_run_id)[:8].upper()}" in page.get_text()
+                assert str(source.design_run_id) not in page.get_text()
                 body = sorted((pymupdf.Rect(span["bbox"]) for span in spans), key=lambda r: r.y0)
                 assert all(a.y1 < b.y0 for a, b in zip(body, body[1:])), "A7_CONTINUATION_TEXT_ROWS_OVERLAP"
     assert asdict(source) == before and fixture.read_bytes() == raw
