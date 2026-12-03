@@ -55,12 +55,14 @@ async function waitForCanonicalExports(
   designRunId: string,
   previousExportIds: ReadonlySet<string>,
   batch?: { id: string; count: number },
+  onProgress?: (done: number, total: number) => void,
 ): Promise<ExportRead[]> {
   let latestExports: ExportRead[] = [];
 
   const attempts = batch
     ? GENERATE_BATCH_POLL_ATTEMPTS
     : GENERATE_ALL_POLL_ATTEMPTS;
+  const targetTotal = batch?.count ?? DOCUMENTS.length;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     // A POST 202 means the server accepted the job, not that the Documents
     // view can already preview its output. Fetch a fresh response rather than
@@ -75,6 +77,30 @@ async function waitForCanonicalExports(
         : ["design-run-exports", designRunId],
       staleTime: 0,
     });
+
+    const readyInBatch = latestExports.filter(
+      (item) =>
+        hasDownloadableExport(item) &&
+        (batch ? item.batch_id === batch.id : !previousExportIds.has(item.id)),
+    );
+    const readyCodes = new Set(readyInBatch.map((item) => item.document_code));
+    onProgress?.(readyCodes.size, targetTotal);
+    if (readyInBatch.length > 0) {
+      // Stream completed files immediately into the live Documents grid so
+      // users can preview/download fast files while CAD/DXF finishes.
+      queryClient.setQueryData<ExportRead[]>(
+        ["design-run-exports", designRunId],
+        (current = []) => {
+          const byCode = new Map(
+            current.map((item) => [item.document_code, item]),
+          );
+          for (const fresh of readyInBatch) {
+            byCode.set(fresh.document_code, fresh);
+          }
+          return Array.from(byCode.values());
+        },
+      );
+    }
 
     if (
       hasEveryCanonicalExport(latestExports, previousExportIds) &&
@@ -123,6 +149,11 @@ export function useDocumentsQuery(projectId: string) {
   const queryClient = useQueryClient();
   const [activeFilter, setActiveFilter] = useState("All");
   const [search, setSearch] = useState("");
+  const [generateAllProgress, setGenerateAllProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [activeCategoryCodes, setActiveCategoryCodes] = useState<string[]>([]);
 
   const activeProjectId = projectId;
 
@@ -154,20 +185,30 @@ export function useDocumentsQuery(projectId: string) {
 
   const generateAllMutation = useMutation({
     mutationFn: async () => {
+      setGenerateAllProgress({ done: 0, total: DOCUMENTS.length });
       const previousExports = await queryClient.fetchQuery({
         queryFn: () => fetchDesignRunExports(designRunId!),
         queryKey: ["design-run-exports", designRunId],
         staleTime: 0,
       });
       const batch = await generateAllDesignRunExports(designRunId!);
+      const batchInfo = batch.batch_id
+        ? { id: batch.batch_id, count: batch.document_count }
+        : undefined;
+      setGenerateAllProgress({
+        done: 0,
+        total: batchInfo?.count ?? DOCUMENTS.length,
+      });
       return waitForCanonicalExports(
         queryClient,
         designRunId!,
         new Set(previousExports.map((item) => item.id)),
-        batch.batch_id
-          ? { id: batch.batch_id, count: batch.document_count }
-          : undefined,
+        batchInfo,
+        (done, total) => setGenerateAllProgress({ done, total }),
       );
+    },
+    onSettled: () => {
+      setGenerateAllProgress(null);
     },
     onSuccess: async () => {
       await Promise.all([
@@ -178,6 +219,26 @@ export function useDocumentsQuery(projectId: string) {
           queryKey: ["project-schedule", activeProjectId],
         }),
       ]);
+    },
+  });
+
+  const generateCategoryMutation = useMutation({
+    mutationFn: async (codes: string[]) => {
+      setActiveCategoryCodes(codes);
+      for (const code of codes) {
+        await generateDesignRunExport(designRunId!, code);
+        await queryClient.invalidateQueries({
+          queryKey: ["design-run-exports", designRunId],
+        });
+      }
+    },
+    onSettled: () => {
+      setActiveCategoryCodes([]);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["project-schedule", activeProjectId],
+      });
     },
   });
 
@@ -212,12 +273,15 @@ export function useDocumentsQuery(projectId: string) {
   });
 
   return {
+    activeCategoryCodes,
     activeFilter,
     designRunId,
     documents,
     exportsQuery,
     filteredDocuments,
     generateAllMutation,
+    generateAllProgress,
+    generateCategoryMutation,
     generateOneMutation,
     lapin3dMutation,
     packageMutation,

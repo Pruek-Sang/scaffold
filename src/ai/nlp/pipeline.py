@@ -80,7 +80,7 @@ _FIELD_TO_MAPPING_KEY: dict[str, tuple[str, str]] = {
     "parking_count": ("program", "parking_count"),
     "number_of_users": ("program", "occupant_count"),
     "budget_range": ("program", "budget_million_thb"),
-    "north_direction": ("site", "front_orientation"),
+    "north_direction": ("site", "north_direction"),
 }
 
 # Fields that can be extracted by Tier 3 (Gemini)

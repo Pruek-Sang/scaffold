@@ -158,8 +158,18 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
         name = re.sub(re.escape(str(brand)), "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*ตรา\s*[^\s()]+", "", name)
     trace = item.get("quantity_trace")
-    trace_rooms = [rooms[key] for key in trace if key in rooms] if isinstance(trace, dict) else []
-    location = trace_rooms[0] if len(trace_rooms) == 1 else ""
+    is_project_wide = snapshot.get("trace_scope") == "project_wide"
+    trace_rooms = (
+        []
+        if is_project_wide
+        else [rooms[key] for key in trace if key in rooms] if isinstance(trace, dict) else []
+    )
+    if len(trace_rooms) == 1:
+        location = trace_rooms[0]
+    elif 1 < len(trace_rooms) <= 4:
+        location = ", ".join(trace_rooms)
+    else:
+        location = ""
     if section in {"wiring", "conduit", "branch_protection"}:
         circuit = re.search(r"\bC-?\d+\b", description)
         if circuit:

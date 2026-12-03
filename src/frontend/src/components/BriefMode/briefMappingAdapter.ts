@@ -61,24 +61,38 @@ export function normalizeKey(key: string): string {
 
 export function labelForKey(key: string): string {
   const labels: Record<string, string> = {
-    bathroom_count: "Bathrooms",
-    bathrooms: "Bathrooms",
-    bedroom_count: "Bedrooms",
-    bedrooms: "Bedrooms",
-    budget_million_thb: "Budget",
-    floor_count: "Floors",
-    floors: "Floors",
-    front_orientation: "Front orientation",
-    land_area_sqw: "Land area",
-    north_direction: "North direction",
-    occupant_count: "Occupants",
-    parking_count: "Parking",
-    plot_depth: "Plot depth",
-    plot_width: "Plot width",
-    road_orientation: "Road orientation",
-    style_profile: "Style profile",
+    bathroom_count: "ห้องน้ำ (Bathrooms)",
+    bathrooms: "ห้องน้ำ (Bathrooms)",
+    bedroom_count: "ห้องนอน (Bedrooms)",
+    bedrooms: "ห้องนอน (Bedrooms)",
+    budget_million_thb: "งบประมาณ (Budget)",
+    floor_count: "จำนวนชั้น (Floors)",
+    floors: "จำนวนชั้น (Floors)",
+    floor_thickness: "ความหนาพื้น (Floor thickness)",
+    front_orientation: "ทิศหน้าบ้าน (Front orientation)",
+    land_area_sqw: "ขนาดที่ดิน (Land area)",
+    north_direction: "ทิศเหนือของผัง (North direction)",
+    occupant_count: "ผู้อยู่อาศัย (Occupants)",
+    parking_count: "ที่จอดรถ (Parking)",
+    plot_depth: "ความลึกที่ดิน (Plot depth)",
+    plot_depth_m: "ความลึกที่ดิน (Plot depth)",
+    plot_width: "ความกว้างที่ดิน (Plot width)",
+    plot_width_m: "ความกว้างที่ดิน (Plot width)",
+    road_orientation: "ทิศถนนหน้าบ้าน (Road orientation)",
+    roof_material: "วัสดุมุงหลังคา (Roof material)",
+    roof_slope: "ความลาดชันหลังคา (Roof slope)",
+    roof_type: "ทรงหลังคา (Roof type)",
+    site_boundary_vertices: "ขอบเขตที่ดิน (Site boundary)",
+    soil_bearing_kpa: "กำลังแบกทานดิน (Soil bearing)",
+    style_profile: "สไตล์บ้าน (Style profile)",
+    vehicle_access_side: "ด้านทางรถเข้า (Vehicle access)",
+    wall_layers: "โครงสร้างผนัง (Wall layers)",
+    wall_thickness: "ความหนาผนัง (Wall thickness)",
   };
-  return labels[normalizeKey(key)] ?? humanKey(key);
+  const tail = key.includes(".") ? key.slice(key.lastIndexOf(".") + 1) : key;
+  return (
+    labels[normalizeKey(key)] ?? labels[normalizeKey(tail)] ?? humanKey(tail)
+  );
 }
 
 export function humanKey(key: string): string {
@@ -103,13 +117,70 @@ export function unitForKey(key: string): string {
   return units[normalizeKey(key)] ?? "";
 }
 
+const DIRECTION_LABELS: Record<string, string> = {
+  north: "ทิศเหนือ (North)",
+  south: "ทิศใต้ (South)",
+  east: "ทิศตะวันออก (East)",
+  west: "ทิศตะวันตก (West)",
+  northeast: "ทิศตะวันออกเฉียงเหนือ",
+  northwest: "ทิศตะวันตกเฉียงเหนือ",
+  southeast: "ทิศตะวันออกเฉียงใต้",
+  southwest: "ทิศตะวันตกเฉียงใต้",
+};
+
+function formatObjectItem(item: unknown): string {
+  if (item === null || item === undefined) {
+    return "";
+  }
+  if (typeof item !== "object") {
+    return String(item).replace(/_/g, " ");
+  }
+  const rec = item as Record<string, unknown>;
+  if (typeof rec.x === "number" && typeof rec.y === "number") {
+    return `(${Number(rec.x.toFixed(2))}, ${Number(rec.y.toFixed(2))})`;
+  }
+  if (typeof rec.material === "string" || typeof rec.name === "string") {
+    const base = String(rec.name ?? rec.material).replace(/_/g, " ");
+    const thick =
+      typeof rec.thickness_mm === "number"
+        ? ` ${rec.thickness_mm} มม.`
+        : typeof rec.thickness_m === "number"
+          ? ` ${Math.round(rec.thickness_m * 1000)} มม.`
+          : "";
+    return `${base}${thick}`.trim();
+  }
+  if ("value" in rec) {
+    return formatObjectItem(rec.value);
+  }
+  const parts = Object.entries(rec)
+    .filter(
+      ([k, v]) =>
+        !k.startsWith("_") &&
+        v !== null &&
+        v !== undefined &&
+        typeof v !== "object",
+    )
+    .slice(0, 3)
+    .map(([k, v]) => `${humanKey(k)}: ${String(v).replace(/_/g, " ")}`);
+  return parts.join(" · ") || "กำหนดแล้ว";
+}
+
 export function formatValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") {
     return "?";
   }
   const normalized = normalizeKey(key);
-  if (normalized.includes("orientation") && typeof value === "string") {
-    return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  if (
+    (normalized.includes("orientation") ||
+      normalized.includes("direction") ||
+      normalized.includes("access_side")) &&
+    typeof value === "string"
+  ) {
+    const lower = value.trim().toLowerCase();
+    return (
+      DIRECTION_LABELS[lower] ??
+      value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    );
   }
   if (typeof value === "number") {
     return Number.isInteger(value)
@@ -117,7 +188,29 @@ export function formatValue(key: string, value: unknown): string {
       : String(Number(value.toFixed(2)));
   }
   if (Array.isArray(value)) {
-    return value.map((item) => String(item)).join(", ");
+    if (value.length === 0) {
+      return "-";
+    }
+    const points = value.filter(
+      (item): item is { x: number; y: number } =>
+        isRecord(item) &&
+        typeof item.x === "number" &&
+        typeof item.y === "number",
+    );
+    if (points.length === value.length && points.length >= 3) {
+      const xs = points.map((p) => p.x);
+      const ys = points.map((p) => p.y);
+      const w = Math.max(...xs) - Math.min(...xs);
+      const d = Math.max(...ys) - Math.min(...ys);
+      return `รูปหลายเหลี่ยม ${points.length} มุม (${w.toFixed(1)} × ${d.toFixed(1)} ม.)`;
+    }
+    return value
+      .map((item) => formatObjectItem(item))
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (isRecord(value)) {
+    return formatObjectItem(value);
   }
   return String(value).replace(/_/g, " ");
 }

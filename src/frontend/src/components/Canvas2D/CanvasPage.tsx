@@ -92,14 +92,31 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
       data-layout-source-status={activeFloor?.layout_source_status}
     >
       <section className="panel tool-panel" aria-label="Canvas tools">
-        <h2>Type Catalog</h2>
-        {["Room", "Wall", "Door", "Window", "Sanitary", "Electrical"].map(
-          (item) => (
-            <button className="catalog-item" type="button" key={item}>
-              <span>{item}</span>
-            </button>
-          ),
-        )}
+        <h2>หมวดงานบนผัง</h2>
+        {(
+          [
+            { label: "ห้องและพื้นที่ (Room)", filter: "architecture" },
+            { label: "ผนังและช่องเปิด (Wall/Door)", filter: "architecture" },
+            { label: "สุขาภิบาล (Sanitary)", filter: "sanitary" },
+            { label: "ไฟฟ้าและแสงสว่าง (Electrical)", filter: "electrical" },
+            { label: "โครงสร้าง (Civil)", filter: "civil" },
+            { label: "แสดงทั้งหมด (All)", filter: "all" },
+          ] as const
+        ).map((item) => (
+          <button
+            className={
+              disciplineFilter === item.filter
+                ? "catalog-item active"
+                : "catalog-item"
+            }
+            type="button"
+            key={item.label}
+            aria-pressed={disciplineFilter === item.filter}
+            onClick={() => setDisciplineFilter(item.filter)}
+          >
+            <span>{item.label}</span>
+          </button>
+        ))}
 
         <div className="canvas-tool-section">
           <h2>Discipline Layers</h2>

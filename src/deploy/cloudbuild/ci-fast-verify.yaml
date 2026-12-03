@@ -36,6 +36,10 @@ steps:
           ../deploy/test/test_cloudbuild_reporter.py \
           ../deploy/test/test_gcs_evidence_fallback.py \
           tests/calculators/test_wall_surface_takeoff.py \
+          tests/unit/test_list_exports_metadata_query.py \
+          tests/unit/civil/test_civil_v2_benchmarks.py \
+          tests/unit/civil/test_civil_v2_documents_readback.py \
+          tests/unit/bim_lapin/test_bim_lapin_bridge.py \
           tests/unit/test_phase28i_ceiling_finish_source.py \
           tests/unit/test_phase28i_elevation_pdf_contours.py \
           tests/unit/test_phase28i_measurement_ink.py \
@@ -55,6 +59,7 @@ steps:
         npm run lint
         npm run format:check
         npx tsc --noEmit
+        npx vitest run
 
   # ── 3. Gateway Production Docker Build + 1 GiB Isolated Smoke Check ───────
   - name: gcr.io/cloud-builders/docker

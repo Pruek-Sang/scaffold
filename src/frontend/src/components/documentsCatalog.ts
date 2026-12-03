@@ -42,7 +42,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Cross-discipline engineering validation checks and open findings report.",
     format: "PDF",
-    generateAll: false,
     title: "Validation Report PDF",
   },
   {
@@ -59,7 +58,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     code: "A6",
     description: "Building sections from the current design run.",
     format: "PDF",
-    generateAll: false,
     title: "Building Sections PDF",
   },
   {
@@ -69,7 +67,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Roof plan, overhang geometry, drainage layout, and preliminary roof framing.",
     format: "PDF",
-    generateAll: false,
     title: "Roof Plan PDF",
   },
   {
@@ -78,7 +75,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     code: "A2",
     description: "Four-side exterior building elevations from the design run.",
     format: "PDF",
-    generateAll: false,
     title: "Building Elevations PDF",
   },
   {
@@ -88,7 +84,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Door types, dimensions, locations, and count schedule workbook.",
     format: "XLSX",
-    generateAll: false,
     title: "Door Schedule",
   },
   {
@@ -98,7 +93,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Window types, dimensions, sill heights, and count schedule workbook.",
     format: "XLSX",
-    generateAll: false,
     title: "Window Schedule",
   },
   {
@@ -133,7 +127,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     code: "E3",
     description: "Reflected ceiling plan and lighting fixture layout PDF.",
     format: "PDF",
-    generateAll: false,
     title: "Lighting & RCP Plan PDF",
   },
   {
@@ -142,7 +135,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     code: "E4",
     description: "Power outlet and receptacle circuit layout plan PDF.",
     format: "PDF",
-    generateAll: false,
     title: "Power & Receptacle Plan PDF",
   },
   {
@@ -195,7 +187,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Footing layout, column grid positions, and preliminary sizing notes.",
     format: "PDF",
-    generateAll: false,
     title: "Foundation Plan PDF",
   },
   {
@@ -205,7 +196,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     description:
       "Gravity and wind structural load combinations table (EIT / DPT / EN 1991-1-4).",
     format: "PDF",
-    generateAll: false,
     title: "Load Combinations PDF",
   },
   {

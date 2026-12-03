@@ -1064,6 +1064,7 @@ async def execute_design_run(
                 if not rooms:
                     raise ValueError("BOQ quantity trace requires a persisted room.")
                 trace_rows = [(rooms[0], qty)]
+                boq_item.price_snapshot = {**price_snapshot, "trace_scope": "project_wide"}
                 boq_warnings.append(
                     f"Quantity trace for {item_name} has project-level lineage only."
                 )

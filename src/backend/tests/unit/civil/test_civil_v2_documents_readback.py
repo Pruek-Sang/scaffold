@@ -114,6 +114,23 @@ async def test_c3_c4_and_rebar_schedule_read_civil_v2_without_hardcoded_contradi
     for footing in civil_v2["foundations"]:
         assert footing["footing_code"] in schedule_text.split()
 
+    # Visual ink anti-cheat: C4 page 2 body text MUST be dark ink (never #ffffff white-on-white).
+    import pymupdf
+
+    pdf_doc = pymupdf.open(stream=c4_res.content, filetype="pdf")
+    assert len(pdf_doc) >= 2
+    p2_spans = [
+        span
+        for block in pdf_doc[1].get_text("dict").get("blocks", [])
+        for line in block.get("lines", [])
+        for span in line.get("spans", [])
+    ]
+    f1_spans = [s for s in p2_spans if s.get("text", "").strip() == "F1"]
+    assert f1_spans, "Expected F1 row on C4 page 2"
+    assert all(int(s["color"]) < 0x404040 for s in f1_spans), f"C4 page 2 F1 ink too light: {f1_spans}"
+    title_spans = [s for s in p2_spans if "Civil V2 Foundation Schedule" in s.get("text", "")]
+    assert title_spans and all(int(s["color"]) < 0x404040 for s in title_spans)
+
     # 3. REBAR-SCHEDULE.xlsx: Reads canonical V2 rebar rows (NOT hardcoded RB9 1.20m!)
     rebar_res = await ScheduleGenerator(schedule_type="REBAR-SCHEDULE").generate(gen_in)
     wb = openpyxl.load_workbook(io.BytesIO(rebar_res.content), data_only=True)
@@ -127,3 +144,58 @@ async def test_c3_c4_and_rebar_schedule_read_civil_v2_without_hardcoded_contradi
     expected_row_count = len(civil_v2["rebar_takeoff"]["rebar_rows"])
     data_rows = [r for r in range(1, ws.max_row + 1) if isinstance(ws.cell(r, 1).value, int)]
     assert len(data_rows) == expected_row_count
+
+
+def test_thai_boq_forms_room_locations_and_project_wide_guard() -> None:
+    from app.services.generators.thai_boq_forms import _detail_name
+
+    rooms = {
+        "r-living": "ห้องนั่งเล่น (ชั้น 1)",
+        "r-bath1": "ห้องน้ำ 1 (ชั้น 1)",
+        "r-bath2": "ห้องน้ำ 2 (ชั้น 2)",
+    }
+    # Project-wide item must NOT attach rooms[0] (Living Room)
+    name_pw, _ = _detail_name(
+        {
+            "section": "connected_equipment",
+            "description": "Water pump",
+            "quantity_trace": {"r-living": 1.0},
+            "price_snapshot": {
+                "trace_scope": "project_wide",
+                "catalog_presentation": {"code": "ELEC-WATER-PUMP"},
+            },
+        },
+        rooms,
+    )
+    assert "ห้องนั่งเล่น" not in name_pw
+
+    # Multi-bathroom sanitary fixture must list actual bathrooms, never Living Room
+    name_wc, _ = _detail_name(
+        {
+            "section": "fixtures",
+            "description": "Sanitary fixture: water_closet",
+            "quantity_trace": {"r-bath1": 1.0, "r-bath2": 1.0},
+            "price_snapshot": {
+                "catalog_presentation": {"code": "SAN-FIXTURE-WATER_CLOSET"},
+            },
+        },
+        rooms,
+    )
+    assert "ห้องน้ำ 1 (ชั้น 1)" in name_wc
+    assert "ห้องน้ำ 2 (ชั้น 2)" in name_wc
+    assert "ห้องนั่งเล่น" not in name_wc
+
+
+def test_brief_north_direction_reply_does_not_trigger_front_orientation_correction() -> None:
+    from src.ai.nlp.conversation_state import create_initial_state
+
+    state = create_initial_state(project_id=uuid.uuid4())
+    state.merged_mapping["site"]["front_orientation"] = "east"
+    state.unresolved = ["north_direction"]
+    prompt = state.propose_correction(
+        {"site": {"front_orientation": "north"}},
+        "ทิศเหนือ",
+    )
+    assert prompt is None
+    assert state.merged_mapping["site"]["front_orientation"] == "east"
+    assert state.merged_mapping["site"]["north_direction"] == "north"

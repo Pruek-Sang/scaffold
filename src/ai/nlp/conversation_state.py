@@ -190,6 +190,21 @@ class ConversationState:
                     continue
                 old_value = merged_section.get(key)
                 if old_value is not None and new_value is not None and new_value != old_value:
+                    # Answering an unresolved true-north question with a bare direction
+                    # (e.g. "ทิศเหนือ") must not trigger a false front_orientation override.
+                    if (
+                        section == "site"
+                        and key == "front_orientation"
+                        and "north_direction" in self.unresolved
+                    ):
+                        lowered = source_text.lower()
+                        explicit_front = any(
+                            token in lowered
+                            for token in ("หน้าบ้าน", "ถนน", "front", "road", "เปลี่ยน", "แก้")
+                        )
+                        if not explicit_front:
+                            merged_section["north_direction"] = new_value
+                            continue
                     self.pending_correction = {
                         "field": f"{section}.{key}",
                         "old_value": old_value,

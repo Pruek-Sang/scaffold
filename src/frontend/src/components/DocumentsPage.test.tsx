@@ -398,29 +398,13 @@ describe("DocumentsPage", () => {
   });
 
   it("keeps Generate all aligned with the backend canonical document set", () => {
-    expect(
-      DOCUMENTS.filter((document) => document.generateAll !== false).map(
-        (document) => document.code,
-      ),
-    ).toEqual([
-      "OWNER-SUMMARY",
-      "FLR-PLAN-PDF",
-      "X3",
-      "FLR-PLAN-DXF",
-      "SLD",
-      "LOAD-SCHEDULE",
-      "PIPE-LAYOUT",
-      "FIXTURE-SCHEDULE",
-      "REBAR-SCHEDULE",
-      "STR-CALC",
-      "PUMP-CALC",
-      "AUTOLISP",
-      "BOQ-ARCH",
-      "BOQ-ELEC",
-      "BOQ-SAN",
-      "BOQ-CONC",
-      "BOQ-DW",
-    ]);
+    const generateAllCodes = DOCUMENTS.filter(
+      (document) => document.generateAll !== false,
+    ).map((document) => document.code);
+    expect(generateAllCodes).toHaveLength(27);
+    expect(generateAllCodes).toEqual(
+      DOCUMENTS.map((document) => document.code),
+    );
   });
 
   it("downloads the Lapin package for the active run before document exports exist", async () => {
@@ -569,12 +553,11 @@ describe("DocumentsPage", () => {
       wrapper: createWrapper(),
     });
 
-    expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
+    expect(await screen.findByText(/พร้อมดาวน์โหลดแล้ว/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Design run run-001/i)).not.toBeInTheDocument();
     expect(screen.getByText("Engineer CAD Package")).toBeInTheDocument();
     expect(await screen.findByText("live")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Export export-001 · Generated/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Export export-001/)).not.toBeInTheDocument();
     expect(screen.getByText("2026-05-18")).toHaveAttribute(
       "datetime",
       "2026-05-18T00:00:00Z",
@@ -1158,7 +1141,7 @@ describe("DocumentsPage", () => {
       wrapper: createWrapper(),
     });
 
-    expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
+    expect(await screen.findByText(/พร้อมดาวน์โหลดแล้ว/i)).toBeInTheDocument();
     const title = await screen.findByText("Owner Summary");
     const card = title.closest("[data-testid='document-card']");
     expect(card).not.toBeNull();
@@ -1235,7 +1218,7 @@ describe("DocumentsPage", () => {
     });
 
     expect(await screen.findByText("Owner Summary")).toBeInTheDocument();
-    expect(await screen.findByText(/Design run run-001/i)).toBeInTheDocument();
+    expect(await screen.findByText(/พร้อมดาวน์โหลดแล้ว/i)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Preview" }),
     ).not.toBeInTheDocument();
@@ -1308,7 +1291,7 @@ describe("DocumentsPage", () => {
     });
     expect(
       within(sectionHeading.closest("article")!).getByRole("button", {
-        name: "Generate",
+        name: "Preview",
       }),
     ).toBeEnabled();
     expect(api.generateAllDesignRunExports).toHaveBeenCalledWith("run-001");
@@ -1316,6 +1299,31 @@ describe("DocumentsPage", () => {
     expect(
       screen.queryByTestId("documents-generation-status"),
     ).not.toBeInTheDocument();
+  });
+
+  it("supports generating a single category pack directly", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    const genOne = vi
+      .spyOn(api, "generateDesignRunExport")
+      .mockImplementation(async (_runId, code) => ({
+        document_code: code,
+        document_name: code,
+        exported_at: "2026-09-09T00:00:00Z",
+        file_format: "pdf",
+        file_size_bytes: 512,
+        id: `exp-${code}`,
+      }));
+
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    const btn = await screen.findByTestId("generate-category-Owner Pack");
+    await userEvent.click(btn);
+    await waitFor(() => expect(genOne).toHaveBeenCalledTimes(2));
+    expect(genOne).toHaveBeenCalledWith("run-001", "OWNER-SUMMARY");
+    expect(genOne).toHaveBeenCalledWith("run-001", "X2");
   });
 
   it("reports the current batch failure while keeping older exports available", async () => {

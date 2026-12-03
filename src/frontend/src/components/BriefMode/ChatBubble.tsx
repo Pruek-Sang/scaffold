@@ -1,6 +1,7 @@
 import { Check, FileSearch, X } from "lucide-react";
 import type { FC } from "react";
 
+import { formatValue, labelForKey } from "./briefMappingAdapter";
 import { PropertyBadge } from "./PropertyBadge";
 import { ACCESS_QUESTION, BriefSiteAccessPlan } from "./BriefSiteAccessPlan";
 import type {
@@ -118,12 +119,19 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         {message.citations && message.citations.length > 0 ? (
           <div className="brief-citation-list" aria-label="RAG citations">
             <FileSearch aria-hidden="true" size={14} />
-            {message.citations.slice(0, 3).map((citation) => (
-              <span key={`${citation.chunkId}-${citation.sourcePath}`}>
-                {citation.title || citation.sourcePath} (
-                {Math.round(citation.score * 100)}%)
-              </span>
-            ))}
+            {message.citations.slice(0, 3).map((citation) => {
+              const title = citation.title || citation.sourcePath;
+              const pct =
+                citation.score >= 0 && citation.score <= 1
+                  ? ` (${Math.round(citation.score * 100)}%)`
+                  : "";
+              return (
+                <span key={`${citation.chunkId}-${citation.sourcePath}`}>
+                  {title}
+                  {pct}
+                </span>
+              );
+            })}
           </div>
         ) : null}
 
@@ -135,9 +143,15 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
                 key={`${correction.field}-${correction.newValue}`}
               >
                 <p>
-                  Change <strong>{correction.field}</strong> from{" "}
-                  <span>{correction.previousValue}</span> to{" "}
-                  <strong>{correction.newValue}</strong>?
+                  เปลี่ยน <strong>{labelForKey(correction.field)}</strong> จาก{" "}
+                  <span>
+                    {formatValue(correction.field, correction.previousValue)}
+                  </span>{" "}
+                  เป็น{" "}
+                  <strong>
+                    {formatValue(correction.field, correction.newValue)}
+                  </strong>
+                  ?
                 </p>
                 <div>
                   <button
@@ -165,8 +179,8 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         ) : null}
 
         {message.specGenerated && message.specId ? (
-          <div className="brief-spec-pill">
-            LOD 100 Draft / {message.specId}
+          <div className="brief-spec-pill" data-spec-id={message.specId}>
+            สร้างร่างสเปก BIM สำเร็จ (LOD 200 Draft)
           </div>
         ) : null}
 

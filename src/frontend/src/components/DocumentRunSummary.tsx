@@ -20,13 +20,13 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
 
   return (
     <header className="documents-summary">
-      <div>
+      <div data-design-run-id={designRunId ?? ""}>
         <p className="eyebrow">Document Center</p>
-        <h2>{schedule?.project_name ?? "Current project"}</h2>
+        <h2>{schedule?.project_name ?? "โครงการปัจจุบัน"}</h2>
         <p>
           {designRunId
-            ? `Design run ${designRunId}. ${liveCount}/${documents.length} files are available.`
-            : "No design run is ready yet. Return to Brief Mode, finish the brief, then click Run design model before generating documents."}
+            ? `พร้อมสร้างเอกสารจากแบบจำลองล่าสุด · พร้อมดาวน์โหลดแล้ว ${liveCount}/${documents.length} รายการ`
+            : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร"}
         </p>
       </div>
       <span className="status-badge tone-info">

@@ -22,19 +22,34 @@ substitutions:
   _PUBLISH_VERIFIED_IMAGES: "false"
 
 steps:
-  # ── 0. Bind exact Git source SHA ──────────────────────────────────────────
+  # ── 0. Bind exact Git source SHA + Fail-Fast Publish URL Guard ────────────
   - name: gcr.io/cloud-builders/git
     id: verify-source
     entrypoint: bash
     env:
       - SCAFFOLD_COMMIT=${COMMIT_SHA}
+      - PUBLISH_VERIFIED_IMAGES=${_PUBLISH_VERIFIED_IMAGES}
+      - WEB_API_BASE_URL=${_WEB_API_BASE_URL}
     args:
       - -ceu
       - |
         mkdir -p /workspace/_cb_live_report
         test -n "$$SCAFFOLD_COMMIT"
         test "$$(git rev-parse HEAD)" = "$$SCAFFOLD_COMMIT"
-        echo "[OK] Verified exact commit $$SCAFFOLD_COMMIT"
+        if [ "$$PUBLISH_VERIFIED_IMAGES" = "true" ]; then
+          case "$$WEB_API_BASE_URL" in
+            https://scaffold-gateway-ci.run.app)
+              echo "[FAIL] _PUBLISH_VERIFIED_IMAGES=true cannot use CI-only _WEB_API_BASE_URL=$$WEB_API_BASE_URL"
+              exit 1
+              ;;
+            https://scaffold-gateway-*.run.app) ;;
+            *)
+              echo "[FAIL] Invalid production _WEB_API_BASE_URL=$$WEB_API_BASE_URL"
+              exit 1
+              ;;
+          esac
+        fi
+        echo "[OK] Verified exact commit $$SCAFFOLD_COMMIT (publish=$$PUBLISH_VERIFIED_IMAGES)"
 
   # ── 1. Backend Lint + Fast & CI Tooling Tests (non-aborting red collector) ─
   - name: python:3.12-slim
@@ -58,6 +73,10 @@ steps:
           ../deploy/test/test_cloudbuild_reporter.py \
           ../deploy/test/test_gcs_evidence_fallback.py \
           tests/calculators/test_wall_surface_takeoff.py \
+          tests/unit/test_list_exports_metadata_query.py \
+          tests/unit/civil/test_civil_v2_benchmarks.py \
+          tests/unit/civil/test_civil_v2_documents_readback.py \
+          tests/unit/bim_lapin/test_bim_lapin_bridge.py \
           tests/unit/test_phase28i_ceiling_finish_source.py \
           tests/unit/test_phase28i_elevation_pdf_contours.py \
           tests/unit/test_phase28i_measurement_ink.py \

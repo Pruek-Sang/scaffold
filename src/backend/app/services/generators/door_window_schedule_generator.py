@@ -355,9 +355,21 @@ class DoorWindowScheduleGenerator(BaseGenerator):
 
     @staticmethod
     def _wall_label(floor_number: int, wall: dict[str, Any], index: int) -> str:
-        wall_type = str(wall.get("wall_type_code") or "WALL")
+        raw_type = str(wall.get("wall_type_code") or "WALL").strip().lower()
         segment_order = int(wall.get("segment_order") or index)
-        return f"F{floor_number}-{wall_type}-{segment_order:02d}"
+        if "brick" in raw_type and "150" in raw_type:
+            wall_desc = "ผนังก่ออิฐ 150 มม."
+        elif "brick" in raw_type and "100" in raw_type:
+            wall_desc = "ผนังก่ออิฐ 100 มม."
+        elif "aac" in raw_type or "lightweight" in raw_type:
+            wall_desc = "ผนังอิฐมวลเบา"
+        elif "rc" in raw_type or "concrete" in raw_type:
+            wall_desc = "ผนัง ค.ส.ล."
+        elif "partition" in raw_type or "drywall" in raw_type:
+            wall_desc = "ผนังเบา"
+        else:
+            wall_desc = "ผนัง"
+        return f"ชั้น {floor_number} · {wall_desc} (W{segment_order:02d})"
 
     @staticmethod
     def _swing_label(opening: dict[str, Any]) -> str:

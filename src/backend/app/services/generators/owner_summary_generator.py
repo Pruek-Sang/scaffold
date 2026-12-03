@@ -596,32 +596,34 @@ class OwnerSummaryGenerator(BaseGenerator):
         )
 
         story.append(Paragraph("EXECUTIVE SUMMARY", styles["executive_title"]))
-        story.append(Paragraph("Owner Summary Report", styles["subtitle"]))
+        story.append(
+            Paragraph("Owner Summary Report · รายงานสรุปโครงการสำหรับเจ้าของบ้าน", styles["subtitle"])
+        )
         story.append(Spacer(1, 4 * mm))
         story.append(self._summary_table(
             [
-                ["PROJECT NAME", input_data.project_name or "-", "DATE", generated_date],
-                ["PREPARED BY", "SCAFFOLD", "PROJECT LEAD", "Engineer Review Pending"],
-                ["COMPANY CONTACT INFO", "SCAFFOLD", "ON-SITE CONTACT INFO", "Owner confirmation required"],
+                ["PROJECT NAME (ชื่อโครงการ)", input_data.project_name or "-", "DATE (วันที่)", generated_date],
+                ["PREPARED BY (ผู้จัดทำ)", "SCAFFOLD", "PROJECT LEAD (ผู้รับรอง)", "รอวิศวกรตรวจสอบ (Engineer Review Pending)"],
+                ["COMPANY CONTACT INFO", "SCAFFOLD", "ON-SITE CONTACT INFO", "รอเจ้าของบ้านยืนยัน (Owner confirmation required)"],
             ],
-            [38 * mm, 62 * mm, 36 * mm, 34 * mm],
+            [42 * mm, 58 * mm, 36 * mm, 34 * mm],
             styles,
         ))
 
         self._append_section_table(
             story,
             styles,
-            "PROJECT STATUS OVERVIEW",
-            [["MILESTONE", "STATUS", "START DATE", "COMPLETION DATE"],
-             ["LOD 200-300 Draft", "Preliminary", generated_date, "Engineer sign-off pending"]],
+            "PROJECT STATUS OVERVIEW · ภาพรวมสถานะโครงการ",
+            [["MILESTONE (ระยะงาน)", "STATUS (สถานะ)", "START DATE", "COMPLETION DATE"],
+             ["LOD 200-300 Draft (แบบร่างเบื้องต้น)", "Preliminary (เบื้องต้น)", generated_date, "รอวิศวกรลงนามรับรอง"]],
             [56 * mm, 46 * mm, 34 * mm, 34 * mm],
         )
         self._append_section_table(
             story,
             styles,
-            "BUDGET UPDATES",
-            [["ENHANCEMENTS", "ESTIMATES", "VARIANCE", "TIME AND MATERIALS UPDATE"],
-             ["Model-derived scope", estimate_text, variance_text, budget_text]],
+            "BUDGET UPDATES · สรุปงบประมาณเบื้องต้น",
+            [["ENHANCEMENTS (ขอบเขต)", "ESTIMATES (ประมาณการ)", "VARIANCE (ส่วนต่าง)", "TIME AND MATERIALS UPDATE (งบตั้งไว้)"],
+             ["ประมาณการจากแบบจำลอง (Model-derived scope)", estimate_text, variance_text, budget_text]],
             [43 * mm, 43 * mm, 42 * mm, 42 * mm],
         )
         self._append_section_table(

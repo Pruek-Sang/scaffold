@@ -19,11 +19,14 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const {
+    activeCategoryCodes,
     activeFilter,
     designRunId,
     documents,
     filteredDocuments,
     generateAllMutation,
+    generateAllProgress,
+    generateCategoryMutation,
     generateOneMutation,
     lapin3dMutation,
     packageMutation,
@@ -81,7 +84,9 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
               data-testid="documents-generation-status"
               role="status"
             >
-              Generating documents from the current design run.
+              {generateAllProgress
+                ? `กำลังสร้างเอกสาร ${generateAllProgress.done}/${generateAllProgress.total} รายการ — เปิดดูไฟล์ที่เสร็จแล้วได้ทันที`
+                : "กำลังสร้างเอกสารจากแบบจำลองล่าสุด..."}
             </p>
           ) : null}
           {generateAllMutation.isError ? (
@@ -140,23 +145,70 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
         ) : null}
         {[
           ...new Set(filteredDocuments.map((document) => document.category)),
-        ].map((category) => (
-          <section
-            className="document-category"
-            aria-label={category}
-            key={category}
-          >
-            <h2>{category}</h2>
-            <div className="artifact-grid">
-              {filteredDocuments
-                .filter((document) => document.category === category)
-                .map((document) => (
+        ].map((category) => {
+          const categoryDocs = filteredDocuments.filter(
+            (document) => document.category === category,
+          );
+          const pendingCodes = categoryDocs
+            .filter((document) => document.status !== "live")
+            .map((document) => document.code);
+          const categoryCodes =
+            pendingCodes.length > 0
+              ? pendingCodes
+              : categoryDocs.map((document) => document.code);
+          const isCategoryRunning =
+            generateCategoryMutation.isPending &&
+            categoryDocs.some((doc) => activeCategoryCodes.includes(doc.code));
+          return (
+            <section
+              className="document-category"
+              aria-label={category}
+              key={category}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  marginBottom: 8,
+                }}
+              >
+                <h2>{category}</h2>
+                {designRunId ? (
+                  <button
+                    type="button"
+                    className="rail-filter"
+                    data-testid={`generate-category-${category}`}
+                    disabled={
+                      generateAllMutation.isPending ||
+                      generateCategoryMutation.isPending ||
+                      generateOneMutation.isPending
+                    }
+                    onClick={() =>
+                      generateCategoryMutation.mutate(categoryCodes)
+                    }
+                  >
+                    {isCategoryRunning
+                      ? `กำลังสร้างหมวด ${category}...`
+                      : pendingCodes.length > 0
+                        ? `สร้างหมวดนี้ (${pendingCodes.length})`
+                        : `สร้างซ้ำทั้งหมวด (${categoryDocs.length})`}
+                  </button>
+                ) : null}
+              </div>
+              <div className="artifact-grid">
+                {categoryDocs.map((document) => (
                   <DocumentCard
                     key={document.code}
                     document={document}
                     isGenerating={
                       (generateAllMutation.isPending &&
+                        document.status !== "live" &&
                         document.generateAll !== false) ||
+                      (generateCategoryMutation.isPending &&
+                        activeCategoryCodes.includes(document.code) &&
+                        document.status !== "live") ||
                       (generateOneMutation.isPending &&
                         generateOneMutation.variables === document.code)
                     }
@@ -169,9 +221,10 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
                     onPreview={() => setPreview({ document, state: "loading" })}
                   />
                 ))}
-            </div>
-          </section>
-        ))}
+              </div>
+            </section>
+          );
+        })}
       </section>
 
       {preview ? (

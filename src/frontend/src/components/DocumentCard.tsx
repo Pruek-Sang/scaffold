@@ -43,9 +43,13 @@ export const DocumentCard: FC<DocumentCardProps> = ({
         <p>{document.description}</p>
         <small className="document-code">{document.code}</small>
         {document.export && exportedAt ? (
-          <small className="document-lineage">
-            Export {document.export.id} · Generated{" "}
-            <time dateTime={exportedAt}>{exportedAt.slice(0, 10)}</time>
+          <small
+            className="document-lineage"
+            data-export-id={document.export.id}
+          >
+            สร้างเมื่อ{" "}
+            <time dateTime={exportedAt}>{exportedAt.slice(0, 10)}</time> ·{" "}
+            {Math.max(1, Math.round(document.export.file_size_bytes / 1024))} KB
           </small>
         ) : null}
       </div>

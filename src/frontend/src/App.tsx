@@ -1,7 +1,5 @@
 import {
-  AlertTriangle,
   Archive,
-  Bell,
   BookOpen,
   Boxes,
   Braces,
@@ -16,10 +14,8 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
-  History,
   Home,
   KeyRound,
-  Layers3,
   LayoutDashboard,
   LogOut,
   MessageSquareText,
@@ -49,6 +45,10 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  formatValue as formatBriefValue,
+  labelForKey as labelBriefKey,
+} from "./components/BriefMode/briefMappingAdapter";
 import { CreateProjectPanel } from "./components/CreateProjectPanel";
 import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
 import {
@@ -192,7 +192,6 @@ const navigation: NavItem[] = [
   },
   { id: "brief", label: "Brief Mode", path: "/brief", Icon: MessageSquareText },
   { id: "canvas", label: "Canvas 2D", path: "/canvas", Icon: PenTool },
-  { id: "handoff", label: "Handoff", path: "/handoff", Icon: BookOpen },
   {
     id: "validation",
     label: "Validation",
@@ -200,108 +199,6 @@ const navigation: NavItem[] = [
     Icon: ClipboardCheck,
   },
   { id: "documents", label: "Documents", path: "/documents", Icon: FileText },
-  { id: "audit", label: "Audit", path: "/audit", Icon: History },
-];
-
-const commandMetrics: Metric[] = [
-  {
-    label: "Model maturity",
-    value: "LOD 240",
-    detail: "Target LOD 300 before engineer sign-off",
-    tone: "info",
-  },
-  {
-    label: "Phase",
-    value: "Initial BIM",
-    detail: "Brief locked, parser output under review",
-    tone: "review",
-  },
-  {
-    label: "Open issues",
-    value: "7",
-    detail: "2 critical, 5 advisory",
-    tone: "warn",
-  },
-  {
-    label: "Artifacts",
-    value: "12",
-    detail: "8 fresh, 4 need regeneration",
-    tone: "pass",
-  },
-];
-
-const qualityGates: Gate[] = [
-  {
-    label: "Type catalog mapping",
-    status: "Pass",
-    detail: "48 objects mapped to approved residential archetypes.",
-    tone: "pass",
-    Icon: CheckCircle2,
-  },
-  {
-    label: "Setback rule",
-    status: "Review",
-    detail: "South boundary needs engineer confirmation at 1.95 m.",
-    tone: "review",
-    Icon: ShieldCheck,
-  },
-  {
-    label: "Egress path",
-    status: "Blocked",
-    detail: "Second floor bedroom path conflicts with stair headroom.",
-    tone: "block",
-    Icon: TriangleAlert,
-  },
-  {
-    label: "Document bundle",
-    status: "Queued",
-    detail: "Owner pack waits for validation rerun and signature status.",
-    tone: "info",
-    Icon: FileCheck2,
-  },
-];
-
-const recentChanges = [
-  "Brief answer normalized into 2-floor residential program.",
-  "Kitchen type upgraded to heavy-use catalog entry.",
-  "Solar-ready roof zone reserved at 5 kWp future capacity.",
-  "Validation flagged stair clearance and south setback.",
-];
-
-const blockers = [
-  {
-    title: "Stair headroom conflict",
-    owner: "Engineer",
-    severity: "Critical",
-  },
-  {
-    title: "South setback source missing",
-    owner: "Owner",
-    severity: "Major",
-  },
-  {
-    title: "Bathroom vent path unresolved",
-    owner: "AI assist",
-    severity: "Minor",
-  },
-];
-
-const suggestions = [
-  {
-    title: "Run constraint explain",
-    body: "Generate a focused note on why the south setback is uncertain.",
-    Icon: Sparkles,
-  },
-  {
-    title: "Open Canvas with issue overlay",
-    body: "Jump to second floor stair conflict and show affected rooms.",
-    Icon: Layers3,
-  },
-  {
-    title: "Prepare handoff brief",
-    body: "Freeze current assumptions for engineer review.",
-    Icon: BookOpen,
-  },
 ];
 
 const pipelineNodes: PipelineNode[] = [
@@ -618,9 +515,12 @@ function RequireAuth() {
   return <WorkspaceShell />;
 }
 
+const LAST_PROJECT_STORAGE_KEY = "scaffold.activeProjectId.v1";
+
 function WorkspaceShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { projectId: routeProjectId } = useParams();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const clearAuth = useAuthStore((state) => state.clearAuth);
@@ -630,7 +530,32 @@ function WorkspaceShell() {
   );
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState("");
   const sidebarHideTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (routeProjectId && typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(LAST_PROJECT_STORAGE_KEY, routeProjectId);
+      } catch {
+        // Ignore storage quota errors in restricted browsers.
+      }
+    }
+  }, [routeProjectId]);
+
+  const rememberedProjectId = useMemo(() => {
+    if (routeProjectId) {
+      return routeProjectId;
+    }
+    if (typeof window === "undefined") {
+      return null;
+    }
+    try {
+      return window.sessionStorage.getItem(LAST_PROJECT_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  }, [routeProjectId]);
 
   const activeNav = useMemo(
     () => navigation.find((item) => item.id === activePage) ?? navigation[0]!,
@@ -680,11 +605,23 @@ function WorkspaceShell() {
     },
   });
 
+  const handleGlobalSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = globalSearch.trim();
+    if (!trimmed) {
+      return;
+    }
+    navigate(`/catalog?q=${encodeURIComponent(trimmed)}`);
+  };
+
   return (
     <div className="app-shell" data-theme={theme}>
       <TopBar
         activeLabel={activeNav.label}
         theme={theme}
+        searchValue={globalSearch}
+        onSearchChange={setGlobalSearch}
+        onSearchSubmit={handleGlobalSearchSubmit}
         onThemeChange={handleThemeChange}
         onLogout={() => logoutMutation.mutate()}
         user={user}
@@ -704,11 +641,12 @@ function WorkspaceShell() {
         />
         <Sidebar
           activePage={activePage}
+          activeProjectId={rememberedProjectId}
           onMouseEnter={openSidebar}
           onMouseLeave={scheduleSidebarClose}
         />
         <main className="main-surface" aria-labelledby="page-title">
-          <PageHeader activePage={activePage} />
+          <PageHeader activePage={activePage} projectId={routeProjectId} />
           <PageContent activePage={activePage} />
         </main>
       </div>
@@ -732,12 +670,18 @@ function TopBar({
   activeLabel,
   user,
   theme,
+  searchValue,
+  onSearchChange,
+  onSearchSubmit,
   onLogout,
   onThemeChange,
 }: {
   activeLabel: string;
   user: CurrentUser | null;
   theme: ThemeMode;
+  searchValue: string;
+  onSearchChange: (value: string) => void;
+  onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onLogout: () => void;
   onThemeChange: (theme: ThemeMode) => void;
 }) {
@@ -747,17 +691,22 @@ function TopBar({
         <div className="brand-mark">SC</div>
         <div className="brand-copy">
           <span className="brand-name">SCAFFOLD</span>
-          <span className="brand-context">Aether BIM console</span>
+          <span className="brand-context">Residential BIM Workspace</span>
         </div>
         <span className="topbar-tab" aria-current="page">
           {activeLabel}
         </span>
       </div>
-      <label className="global-search">
+      <form className="global-search" onSubmit={onSearchSubmit}>
         <Search aria-hidden="true" size={15} />
-        <span className="sr-only">Search project</span>
-        <input type="search" placeholder="Search model, docs, issues" />
-      </label>
+        <span className="sr-only">ค้นหาวัสดุและแค็ตตาล็อก</span>
+        <input
+          type="search"
+          placeholder="ค้นหาวัสดุ, ผนัง, สุขภัณฑ์ในแค็ตตาล็อก..."
+          value={searchValue}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </form>
       <div className="topbar-actions">
         <div className="theme-switcher" aria-label="Theme mode">
           <button
@@ -781,13 +730,6 @@ function TopBar({
             <span>Day Review</span>
           </button>
         </div>
-        <button
-          className="icon-button"
-          type="button"
-          aria-label="Notifications"
-        >
-          <Bell aria-hidden="true" size={16} />
-        </button>
         <div className="user-chip" aria-label="Current user">
           <UserCircle aria-hidden="true" size={16} />
           <span>{user?.display_name ?? "กำลังโหลด"}</span>
@@ -811,13 +753,25 @@ function TopBar({
 
 function Sidebar({
   activePage,
+  activeProjectId,
   onMouseEnter,
   onMouseLeave,
 }: {
   activePage: ShellPage;
+  activeProjectId: string | null;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 }) {
+  const resolvePath = (item: NavItem): string => {
+    if (
+      activeProjectId &&
+      (item.id === "brief" || item.id === "canvas" || item.id === "documents")
+    ) {
+      return `/projects/${activeProjectId}/${item.id}`;
+    }
+    return item.path;
+  };
+
   return (
     <aside
       className="sidebar-shell"
@@ -828,7 +782,7 @@ function Sidebar({
     >
       <div className="rail-title">
         <PanelLeft aria-hidden="true" size={15} />
-        <span>System</span>
+        <span>เมนูหลัก</span>
       </div>
       <nav className="sidebar-nav">
         {navigation.map((item) => {
@@ -840,7 +794,7 @@ function Sidebar({
           return (
             <NavLink
               key={item.id}
-              to={item.path}
+              to={resolvePath(item)}
               className={isActive ? "nav-item active" : "nav-item"}
               aria-current={isActive ? "page" : undefined}
             >
@@ -854,7 +808,26 @@ function Sidebar({
   );
 }
 
-function PageHeader({ activePage }: { activePage: ShellPage }) {
+function PageHeader({
+  activePage,
+  projectId,
+}: {
+  activePage: ShellPage;
+  projectId?: string;
+}) {
+  const projectQuery = useQuery({
+    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => fetchProject(projectId!, signal),
+    queryKey: ["project", projectId],
+  });
+  const projectsQuery = useQuery({
+    enabled: !projectId,
+    queryFn: ({ signal }) => fetchProjects(signal),
+    queryKey: ["projects"],
+  });
+  const activeProject = projectQuery.data ?? null;
+  const projectCount = projectsQuery.data?.items.length ?? 0;
+
   const copy: Record<
     ShellPage,
     { eyebrow: string; title: string; body: string }
@@ -872,57 +845,57 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
     project: {
       eyebrow: "Project detail",
       title: "รายละเอียดโปรเจกต์และพื้นผิวงาน",
-      body: "รวมสถานะโปรเจกต์ validation, documents, review queue และทางลัดไปหน้าม็อกเดิมที่เกี่ยวข้อง",
+      body: "รวมสถานะโปรเจกต์ เอกสาร ตารางห้อง การตรวจวิศวกร และทางลัดเข้าสู่ Brief Mode / Canvas 2D",
     },
     schedule: {
       eyebrow: "Schedule",
-      title: "Room schedule and export readiness",
-      body: "ตาราง room/floor/discipline/status จาก backend พร้อม action สำหรับ export และ package flow",
+      title: "ตารางห้องและความพร้อมเอกสาร",
+      body: "ตารางห้อง ชั้น สาขางาน และสถานะความพร้อมในการออกเอกสารจากแบบจำลองจริง",
     },
     engineerReview: {
       eyebrow: "Engineer review",
-      title: "Discipline sign-off and lock status",
-      body: "วิศวกรตรวจ blocker, export readiness, license number และล็อกงานแยกตาม discipline",
+      title: "การตรวจรับรองโดยวิศวกร",
+      body: "ตรวจประเด็นค้าง เอกสารที่ต้องออก เลขใบอนุญาต และสถานะการลงนามแยกตามสาขางาน",
     },
     audit: {
       eyebrow: "Audit trail",
-      title: "Versioned project history",
-      body: "Every assumption, validation run, document generation, and review action is visible as an immutable project record.",
+      title: "ประวัติการเปลี่ยนแปลงโครงการ",
+      body: "บันทึกสถานะโครงการ การตรวจสอบ และการสร้างเอกสาร",
     },
     brief: {
       eyebrow: "Brief Mode",
-      title: "Chat intake to initial BIM",
-      body: "Owner intent is sent to the backend brief API, mapped into structured BIM parameters, and shown with live preview.",
+      title: "คุยความต้องการบ้านเพื่อสร้างแบบจำลอง BIM",
+      body: "พิมพ์ความต้องการเป็นภาษาไทย ระบบจะแปลงเป็นพารามิเตอร์ BIM และแสดงตัวอย่างผังให้ตรวจทันที",
     },
     canvas: {
       eyebrow: "Canvas 2D",
-      title: "Model-first drawing surface",
-      body: "A rendered view of the current project model, scoped to the same project used by Brief Mode.",
+      title: "ผังอาคาร 2 มิติจากแบบจำลอง",
+      body: "ดูแปลนพื้นแต่ละชั้น แยกหมวดงานสถาปัตย์ ไฟฟ้า สุขาภิบาล โครงสร้าง และคุณสมบัติรายห้อง",
     },
     command: {
       eyebrow: "Command Center",
       title: "ศูนย์ควบคุมสถานะงาน",
-      body: "Operational control room สำหรับ phase state, quality gates, blockers, recent changes และ next actions",
+      body: "ติดตามสถานะโปรเจกต์ล่าสุด ความพร้อมเอกสาร ประเด็นตรวจสอบ และทางลัดไปทำงานต่อ",
     },
     documents: {
       eyebrow: "Documents",
-      title: "Generated artifacts and bundles",
-      body: "Real export rows, preview, and package downloads generated from the current design run.",
+      title: "ศูนย์รวมเอกสารและไฟล์ 3D",
+      body: "สร้างเอกสารครบ 27 รายการ ดาวน์โหลดชุดเอกสาร และส่งออกโมเดล 3D (IFC4) สำหรับ Lapin",
     },
     handoff: {
       eyebrow: "Handoff",
       title: "Continuation source of truth",
-      body: "A compact continuation console showing available docs, locked UI decisions, known gaps, and current verification status.",
+      body: "Developer documentation and verification summary.",
     },
     validation: {
       eyebrow: "Validation",
-      title: "Rule checks and review actions",
-      body: "Static report surface for critical issues, discipline filters, and engineer-ready next actions.",
+      title: "สถานะการตรวจสอบวิศวกรรม",
+      body: "ตรวจประเด็นค้างของแต่ละสาขางานและความพร้อมของเอกสารก่อนลงนามรับรอง",
     },
     workflow: {
       eyebrow: "Workflow",
       title: "BIM and AI pipeline",
-      body: "n8n-inspired static pipeline from brief intake through documents, with tool and context links.",
+      body: "ลำดับการทำงานตั้งแต่ Brief Mode จนถึงการออกเอกสารก่อสร้างและโมเดล 3D",
     },
   };
 
@@ -934,8 +907,16 @@ function PageHeader({ activePage }: { activePage: ShellPage }) {
         <p>{copy[activePage].body}</p>
       </div>
       <div className="project-pill" aria-label="Project summary">
-        <span>Project</span>
-        <strong>House Rattanathibet v0.8</strong>
+        <span>{activeProject ? "โปรเจกต์ที่กำลังเปิด" : "พื้นที่ทำงาน"}</span>
+        <strong>
+          {activeProject
+            ? activeProject.name
+            : projectId
+              ? "กำลังโหลดโปรเจกต์..."
+              : projectCount > 0
+                ? `${projectCount} โปรเจกต์ในระบบ`
+                : "ยังไม่ได้เลือกโปรเจกต์"}
+        </strong>
       </div>
     </section>
   );
@@ -1503,9 +1484,24 @@ function ProjectDetailPage() {
       <section className="panel">
         <div className="panel-heading">
           <h2>ไปทำงานต่อ</h2>
-          <span className="panel-note">Static surfaces kept</span>
+          <span className="panel-note">ลิงก์ตรงเข้าสู่โปรเจกต์นี้</span>
         </div>
         <div className="quick-action-grid">
+          <Link className="quick-action" to={`/projects/${project.id}/brief`}>
+            <MessageSquareText aria-hidden="true" size={18} />
+            <span>Brief Mode</span>
+          </Link>
+          <Link className="quick-action" to={`/projects/${project.id}/canvas`}>
+            <PenTool aria-hidden="true" size={18} />
+            <span>Canvas 2D</span>
+          </Link>
+          <Link
+            className="quick-action"
+            to={`/projects/${project.id}/documents`}
+          >
+            <FileText aria-hidden="true" size={18} />
+            <span>Documents</span>
+          </Link>
           <Link
             className="quick-action"
             to={`/projects/${project.id}/schedule`}
@@ -1519,18 +1515,6 @@ function ProjectDetailPage() {
           >
             <ShieldCheck aria-hidden="true" size={18} />
             <span>Engineer review</span>
-          </Link>
-          <Link className="quick-action" to="/canvas">
-            <PenTool aria-hidden="true" size={18} />
-            <span>Canvas 2D</span>
-          </Link>
-          <Link className="quick-action" to="/documents">
-            <FileText aria-hidden="true" size={18} />
-            <span>Documents</span>
-          </Link>
-          <Link className="quick-action" to="/audit">
-            <History aria-hidden="true" size={18} />
-            <span>Audit</span>
           </Link>
         </div>
       </section>
@@ -1709,10 +1693,13 @@ function EngineerReviewPage() {
   const packageMutation = useMutation({
     mutationFn: () => downloadProjectPackage(projectId, "engineer"),
     onSuccess: (blob) => {
+      const safeName = (reviewQuery.data?.project_name || "scaffold-project")
+        .replace(/[^a-zA-Z0-9ก-๙_-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${projectId}_engineer_pack.zip`;
+      anchor.download = `${safeName || "scaffold"}-engineer-pack.zip`;
       anchor.click();
       URL.revokeObjectURL(url);
     },
@@ -1737,12 +1724,14 @@ function EngineerReviewPage() {
     <div className="engineer-review-grid" data-testid="engineer-review-page">
       {/* Header / summary */}
       <section className="panel engineer-review-summary">
-        <div>
+        <div data-design-run-id={reviewQuery.data.design_run_id ?? ""}>
           <p className="eyebrow">Engineer Review</p>
           <h2>{reviewQuery.data.project_name}</h2>
           <p>
-            Spec v{reviewQuery.data.spec_version} &middot; Design run:{" "}
-            {reviewQuery.data.design_run_id ?? "No design run"}
+            สเปกรุ่น v{reviewQuery.data.spec_version} &middot;{" "}
+            {reviewQuery.data.design_run_id
+              ? "รันแบบจำลองล่าสุดพร้อมตรวจรับรอง"
+              : "ยังไม่มีรันแบบจำลอง"}
           </p>
         </div>
         <div
@@ -1871,12 +1860,16 @@ function EngineerReviewPage() {
         </div>
         <div className="engineer-prop-list">
           {reviewQuery.data.engineer_only_props.length === 0 ? (
-            <DataState label="No engineer-only defaults" tone="info" />
+            <DataState
+              label="ไม่มีพารามิเตอร์เฉพาะวิศวกรที่ค้างอยู่"
+              tone="info"
+            />
           ) : (
             reviewQuery.data.engineer_only_props.map((item) => (
-              <code key={String(item.key)}>
-                {String(item.key)} = {String(item.value)}
-              </code>
+              <div className="engineer-prop-item" key={String(item.key)}>
+                <strong>{labelBriefKey(String(item.key))}</strong>:{" "}
+                <span>{formatBriefValue(String(item.key), item.value)}</span>
+              </div>
             ))
           )}
         </div>
@@ -2133,10 +2126,11 @@ function DataState({ label, tone }: { label: string; tone: GateTone }) {
 }
 
 function CommandCenterPage() {
+  const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<CommandSurfaceSnapshot | null>(null);
   const [apiState, setApiState] = useState<
-    "mock" | "loading" | "live" | "error"
-  >("mock");
+    "empty" | "loading" | "live" | "error"
+  >("loading");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2145,7 +2139,8 @@ function CommandCenterPage() {
     fetchCommandSurfaceSnapshot(controller.signal)
       .then((nextSnapshot) => {
         if (!nextSnapshot) {
-          setApiState("mock");
+          setSnapshot(null);
+          setApiState("empty");
           return;
         }
         setSnapshot(nextSnapshot);
@@ -2161,63 +2156,158 @@ function CommandCenterPage() {
     return () => controller.abort();
   }, []);
 
-  const activeMetrics = useMemo<Metric[]>(() => {
-    if (!snapshot) {
-      return commandMetrics;
-    }
+  if (apiState === "loading") {
+    return <DataState label="กำลังโหลดข้อมูลศูนย์ควบคุม..." tone="info" />;
+  }
 
-    return [
-      {
-        label: "Project status",
-        value: snapshot.projectStatus,
-        detail: "Loaded from backend project API",
-        tone: "pass",
-      },
-      {
-        label: "Conversations",
-        value: String(snapshot.conversationCount),
-        detail: "Project-scoped brief and review threads",
-        tone: "info",
-      },
-      {
-        label: "Open validation",
-        value: String(snapshot.validationIssueCount),
-        detail: "Validation rows returned for this project",
-        tone: snapshot.validationIssueCount > 0 ? "warn" : "pass",
-      },
-      {
-        label: "Review tasks",
-        value: String(snapshot.reviewTaskCount),
-        detail: `${snapshot.exportCount} exports available`,
-        tone: snapshot.reviewTaskCount > 0 ? "review" : "pass",
-      },
-    ];
-  }, [snapshot]);
+  if (apiState === "error") {
+    return (
+      <DataState
+        label="โหลดข้อมูลศูนย์ควบคุมไม่สำเร็จ กรุณาลองใหม่"
+        tone="warn"
+      />
+    );
+  }
 
-  const runtimeLabel =
-    apiState === "live"
-      ? "Live API"
-      : apiState === "error"
-        ? "API fallback"
-        : "Static mock";
-  const runtimeTone: GateTone =
-    apiState === "live" ? "pass" : apiState === "error" ? "warn" : "info";
+  if (!snapshot) {
+    return (
+      <section className="panel data-state tone-info">
+        <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
+          <StatusBadge tone="info" label="ยังไม่มีโปรเจกต์ที่เปิดใช้งาน" />
+          <p>
+            สร้างโปรเจกต์ใหม่ที่หน้าแดชบอร์ดก่อน เพื่อดูสถานะแบบจำลอง เอกสาร
+            และรายการตรวจสอบจริง
+          </p>
+          <button
+            className="primary-action"
+            type="button"
+            onClick={() => navigate("/")}
+          >
+            <LayoutDashboard aria-hidden="true" size={16} />
+            กลับไปหน้าแดชบอร์ด
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const activeMetrics: Metric[] = [
+    {
+      label: "สถานะโปรเจกต์",
+      value: snapshot.projectStatus,
+      detail: "ข้อมูลล่าสุดจากระบบ Backend",
+      tone: "pass",
+    },
+    {
+      label: "การสนทนา Brief",
+      value: String(snapshot.conversationCount),
+      detail: "ชุดบทสนทนาของโปรเจกต์นี้",
+      tone: "info",
+    },
+    {
+      label: "ประเด็นตรวจสอบค้าง",
+      value: String(snapshot.validationIssueCount),
+      detail: "รายการที่รอวิศวกรตรวจสอบ",
+      tone: snapshot.validationIssueCount > 0 ? "warn" : "pass",
+    },
+    {
+      label: "เอกสารที่สร้างแล้ว",
+      value: String(snapshot.exportCount),
+      detail: `${snapshot.reviewTaskCount} รายการค้างในคิวตรวจรับรอง`,
+      tone: snapshot.exportCount > 0 ? "pass" : "info",
+    },
+  ];
+
+  const liveGates: Gate[] = [
+    {
+      label: "Brief & พารามิเตอร์โครงการ",
+      status: snapshot.conversationCount > 0 ? "พร้อมแล้ว" : "รอเริ่ม",
+      detail: `มีบทสนทนา Brief ${snapshot.conversationCount} ชุด`,
+      tone: snapshot.conversationCount > 0 ? "pass" : "info",
+      Icon: MessageSquareText,
+    },
+    {
+      label: "การตรวจสอบข้อกำหนด (Validation)",
+      status: snapshot.validationIssueCount === 0 ? "ผ่าน" : "รอตรวจ",
+      detail:
+        snapshot.validationIssueCount === 0
+          ? "ไม่พบประเด็นค้างจากระบบตรวจสอบ"
+          : `พบ ${snapshot.validationIssueCount} ประเด็นที่ต้องตรวจเพิ่มเติม`,
+      tone: snapshot.validationIssueCount === 0 ? "pass" : "warn",
+      Icon: ShieldCheck,
+    },
+    {
+      label: "เอกสารและแบบก่อสร้าง",
+      status:
+        snapshot.exportCount > 0
+          ? `${snapshot.exportCount} ไฟล์`
+          : "ยังไม่สร้าง",
+      detail:
+        snapshot.exportCount > 0
+          ? "พร้อมเปิดดูและดาวน์โหลดในหน้า Documents"
+          : "เข้าไปที่หน้า Documents เพื่อสร้างเอกสาร 27 รายการหรือส่งออก 3D",
+      tone: snapshot.exportCount > 0 ? "pass" : "info",
+      Icon: FileCheck2,
+    },
+    {
+      label: "คิวตรวจรับรองโดยวิศวกร",
+      status:
+        snapshot.reviewTaskCount === 0
+          ? "ไม่มีค้าง"
+          : `${snapshot.reviewTaskCount} งาน`,
+      detail: "ตรวจรับรองและลงนามแยกตามสาขางาน",
+      tone: snapshot.reviewTaskCount === 0 ? "pass" : "review",
+      Icon: CheckCircle2,
+    },
+  ];
+
+  const liveActions = [
+    {
+      title: "เปิด Brief Mode เพื่อปรับข้อมูลบ้าน",
+      body: "แก้ไขจำนวนห้อง ทิศทาง หรือความต้องการเพิ่มเติม",
+      Icon: MessageSquareText,
+      to: `/projects/${snapshot.projectId}/brief`,
+    },
+    {
+      title: "เปิดผัง 2 มิติ (Canvas 2D)",
+      body: "ดูแปลนพื้นแต่ละชั้นและแยกดูหมวดงาน",
+      Icon: PenTool,
+      to: `/projects/${snapshot.projectId}/canvas`,
+    },
+    {
+      title: "เปิดศูนย์รวมเอกสาร & ส่งออก 3D Lapin",
+      body: "สร้างเอกสาร 27 รายการ ดาวน์โหลด BOQ ปร.4/ปร.5 และไฟล์ 3D",
+      Icon: FileText,
+      to: `/projects/${snapshot.projectId}/documents`,
+    },
+    {
+      title: "เปิดหน้าตรวจรับรองโดยวิศวกร",
+      body: "ตรวจสอบประเด็นค้างและสถานะการลงนามรายสาขางาน",
+      Icon: ShieldCheck,
+      to: `/projects/${snapshot.projectId}/engineer/review`,
+    },
+  ];
+
+  const doneCount =
+    1 +
+    (snapshot.conversationCount > 0 ? 1 : 0) +
+    (snapshot.exportCount > 0 ? 2 : 0);
 
   return (
     <div className="command-grid">
       <section className="panel phase-panel">
         <div className="panel-heading">
           <div>
-            <p className="eyebrow">Active phase</p>
-            <h2>{snapshot?.projectName ?? "Initial BIM review"}</h2>
+            <p className="eyebrow">โปรเจกต์ล่าสุด</p>
+            <h2>{snapshot.projectName}</h2>
           </div>
-          <StatusBadge tone={runtimeTone} label={runtimeLabel} />
+          <StatusBadge tone="pass" label="ข้อมูลจริงจาก API" />
         </div>
         <div className="phase-track" aria-label="Phase progress">
-          {["Brief", "Parser", "BIM", "Validate", "Engineer", "Docs"].map(
+          {["Brief", "แบบจำลอง", "ผัง 2D", "ตรวจสอบ", "เอกสาร", "รับรอง"].map(
             (step, index) => (
               <div
-                className={index < 3 ? "phase-step done" : "phase-step"}
+                className={index < doneCount ? "phase-step done" : "phase-step"}
                 key={step}
               >
                 <span>{index + 1}</span>
@@ -2235,66 +2325,35 @@ function CommandCenterPage() {
 
       <section className="panel">
         <div className="panel-heading">
-          <h2>Quality gates</h2>
-          <span className="panel-note">4 checks</span>
+          <h2>สถานะด่านตรวจสอบ</h2>
+          <span className="panel-note">{liveGates.length} รายการ</span>
         </div>
         <div className="gate-list">
-          {qualityGates.map((gate) => (
+          {liveGates.map((gate) => (
             <GateRow key={gate.label} gate={gate} />
           ))}
         </div>
       </section>
 
-      <section className="panel blocker-panel">
-        <div className="panel-heading">
-          <h2>Blockers</h2>
-          <StatusBadge tone="block" label="2 critical" />
-        </div>
-        <div className="blocker-list">
-          {blockers.map((blocker) => (
-            <article className="blocker-row" key={blocker.title}>
-              <AlertTriangle aria-hidden="true" size={17} />
-              <div>
-                <strong>{blocker.title}</strong>
-                <span>
-                  {blocker.owner} / {blocker.severity}
-                </span>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>Recent changes</h2>
-          <span className="panel-note">Last 24h</span>
-        </div>
-        <ol className="change-list">
-          {recentChanges.map((change) => (
-            <li key={change}>{change}</li>
-          ))}
-        </ol>
-      </section>
-
       <section className="panel suggestions-panel">
         <div className="panel-heading">
-          <h2>Next actions</h2>
+          <h2>ขั้นตอนถัดไป</h2>
           <Sparkles aria-hidden="true" size={18} />
         </div>
         <div className="suggestion-list">
-          {suggestions.map((suggestion) => {
-            const Icon = suggestion.Icon;
+          {liveActions.map((action) => {
+            const Icon = action.Icon;
             return (
               <button
                 className="suggestion-card"
                 type="button"
-                key={suggestion.title}
+                key={action.title}
+                onClick={() => navigate(action.to)}
               >
                 <Icon aria-hidden="true" size={18} />
                 <span>
-                  <strong>{suggestion.title}</strong>
-                  <small>{suggestion.body}</small>
+                  <strong>{action.title}</strong>
+                  <small>{action.body}</small>
                 </span>
                 <ChevronRight aria-hidden="true" size={16} />
               </button>
@@ -2468,61 +2527,135 @@ function HandoffPage() {
 }
 
 function ValidationPage() {
+  const projectsQuery = useQuery({
+    queryFn: ({ signal }) => fetchProjects(signal),
+    queryKey: ["projects"],
+  });
+  const latestProject = projectsQuery.data?.items[0] ?? null;
+  const reviewQuery = useQuery({
+    enabled: Boolean(latestProject?.id),
+    queryFn: ({ signal }) => fetchEngineerReview(latestProject!.id, signal),
+    queryKey: ["engineer-review", latestProject?.id],
+  });
+
+  if (projectsQuery.isLoading || reviewQuery.isLoading) {
+    return <DataState label="กำลังโหลดผลตรวจสอบโปรเจกต์..." tone="info" />;
+  }
+
+  if (!latestProject) {
+    return (
+      <section className="panel data-state tone-info">
+        <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+          <StatusBadge tone="info" label="ยังไม่มีโปรเจกต์สำหรับตรวจสอบ" />
+          <Link className="quick-action" to="/">
+            <LayoutDashboard aria-hidden="true" size={16} />
+            <span>ไปที่แดชบอร์ดเพื่อสร้างโปรเจกต์</span>
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const disciplines = reviewQuery.data?.discipline_status ?? [];
+  const totalBlockers = disciplines.reduce(
+    (sum, item) => sum + item.pending_issues.length,
+    0,
+  );
+  const totalMissingExports = disciplines.reduce(
+    (sum, item) => sum + item.missing_export_codes.length,
+    0,
+  );
+  const signedCount = disciplines.filter(
+    (item) => item.status === "signed",
+  ).length;
+
   return (
     <div className="validation-layout">
       <section className="panel validation-summary">
         <MetricCard
           metric={{
-            label: "Critical",
-            value: "2",
-            detail: "Blocks document release",
-            tone: "block",
+            label: "ประเด็นติดขัด (Blockers)",
+            value: String(totalBlockers),
+            detail: `โปรเจกต์ ${latestProject.name}`,
+            tone: totalBlockers > 0 ? "block" : "pass",
           }}
         />
         <MetricCard
           metric={{
-            label: "Major",
-            value: "3",
-            detail: "Engineer review required",
-            tone: "warn",
+            label: "เอกสารที่ยังไม่ได้สร้าง",
+            value: String(totalMissingExports),
+            detail: "สามารถกดสร้างได้ในหน้า Documents",
+            tone: totalMissingExports > 0 ? "warn" : "pass",
           }}
         />
         <MetricCard
           metric={{
-            label: "Advisory",
-            value: "12",
-            detail: "Can resolve after LOD 300",
-            tone: "info",
+            label: "สาขาที่ลงนามรับรองแล้ว",
+            value: `${signedCount}/${disciplines.length}`,
+            detail: "ตรวจสอบรายละเอียดใน Engineer Review",
+            tone:
+              signedCount === disciplines.length && disciplines.length > 0
+                ? "pass"
+                : "info",
           }}
         />
       </section>
       <section className="panel issue-list">
-        {[
-          [
-            "Stair headroom below target",
-            "Cause: stair landing and ceiling plane intersect.",
-            "Critical",
-          ],
-          [
-            "South setback has weak source",
-            "Cause: owner brief lacks survey confirmation.",
-            "Major",
-          ],
-          [
-            "Bathroom vent path incomplete",
-            "Cause: sanitary shaft not selected on floor 2.",
-            "Advisory",
-          ],
-        ].map(([title, body, severity]) => (
-          <article className="issue-card" key={title}>
-            <TriangleAlert aria-hidden="true" size={18} />
-            <div>
-              <strong>{title}</strong>
-              <p>{body}</p>
-            </div>
-            <span>{severity}</span>
-          </article>
-        ))}
+        <div className="panel-heading">
+          <h2>สถานะรายสาขางาน — {latestProject.name}</h2>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Link
+              className="quick-action"
+              to={`/projects/${latestProject.id}/documents`}
+            >
+              <FileText aria-hidden="true" size={15} />
+              <span>ไปหน้า Documents</span>
+            </Link>
+            <Link
+              className="quick-action"
+              to={`/projects/${latestProject.id}/engineer/review`}
+            >
+              <ShieldCheck aria-hidden="true" size={15} />
+              <span>ไปหน้า Engineer Review</span>
+            </Link>
+          </div>
+        </div>
+        {disciplines.length === 0 ? (
+          <DataState
+            label="ยังไม่มีผลคำนวณแบบจำลองสำหรับโปรเจกต์นี้ กรุณารัน Design Model ใน Brief Mode ก่อน"
+            tone="info"
+          />
+        ) : (
+          disciplines.map((item) => {
+            const label = DISCIPLINE_LABELS[item.discipline] ?? item.discipline;
+            return (
+              <article className="issue-card" key={item.discipline}>
+                <TriangleAlert aria-hidden="true" size={18} />
+                <div>
+                  <strong>{label}</strong>
+                  <p>
+                    {item.pending_issues.length > 0
+                      ? `พบประเด็นรอตรวจ ${item.pending_issues.length} รายการ`
+                      : "ไม่พบประเด็นติดขัด"}
+                    {item.missing_export_codes.length > 0
+                      ? ` · เอกสารที่ยังไม่สร้าง: ${item.missing_export_codes.join(", ")}`
+                      : " · เอกสารครบแล้ว"}
+                  </p>
+                </div>
+                <StatusBadge
+                  tone={
+                    item.status === "signed"
+                      ? "pass"
+                      : item.status === "blocked"
+                        ? "block"
+                        : "warn"
+                  }
+                  label={item.status}
+                />
+              </article>
+            );
+          })
+        )}
       </section>
     </div>
   );

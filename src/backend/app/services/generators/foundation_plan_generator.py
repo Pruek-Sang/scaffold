@@ -191,25 +191,40 @@ class FoundationPlanGenerator(BaseGenerator):
         audit_tag: str,
     ) -> None:
         rows = civil["foundations"]
-        page_height = page_size[1]
+        page_width, page_height = page_size
         left = SHEET_MARGIN_MM * mm + 12 * mm
+        table_w = page_width - 2 * left
         fields = (0, 25, 69, 115, 159, 220)
         for first in range(0, len(rows), 34):
             c.showPage()
             self._draw_sheet_background(c, page_size)
+            # Explicitly restore dark ink after _draw_sheet_background fills white.
+            c.setFillColorRGB(0.08, 0.11, 0.16)
             y = page_height - 27 * mm
             c.setFont(_font(bold=True), 15)
-            c.drawString(left, y, "Civil V2 Foundation Schedule")
-            y -= 8 * mm
+            c.drawString(left, y, "Civil V2 Foundation Schedule (ตารางฐานรากโครงสร้าง)")
+            y -= 7 * mm
             c.setFont(_font(), 8)
+            c.setFillColorRGB(0.32, 0.36, 0.42)
             c.drawString(left, y, f"Preliminary / Engineer Review Required    {audit_tag}")
-            y -= 10 * mm
+            y -= 11 * mm
+            # Dark header bar with crisp white header text
+            c.setFillColorRGB(0.10, 0.23, 0.29)
+            c.rect(left - 2 * mm, y - 2.5 * mm, table_w + 4 * mm, 7.5 * mm, fill=1, stroke=0)
+            c.setFillColorRGB(1.0, 1.0, 1.0)
             c.setFont(_font(bold=True), 9)
             for x, label in zip(fields, ("ID", "Type", "Grid", "B x L x H (m)", "Soil / piles", "Reinforcement"), strict=True):
                 c.drawString(left + x * mm, y, label)
             c.setFont(_font(), 9)
-            for row in rows[first : first + 34]:
-                y -= 6 * mm
+            for row_idx, row in enumerate(rows[first : first + 34]):
+                y -= 6.5 * mm
+                if row_idx % 2 == 1:
+                    c.setFillColorRGB(0.95, 0.97, 0.98)
+                    c.rect(left - 2 * mm, y - 2.0 * mm, table_w + 4 * mm, 6.5 * mm, fill=1, stroke=0)
+                c.setStrokeColorRGB(0.84, 0.87, 0.90)
+                c.setLineWidth(0.3)
+                c.line(left - 2 * mm, y - 2.0 * mm, left + table_w + 2 * mm, y - 2.0 * mm)
+                c.setFillColorRGB(0.08, 0.11, 0.16)
                 reinforcement = row.get("rebar") or {}
                 bearing = row.get("bearing") or {}
                 bearing_value = bearing.get("q_max_kpa", bearing.get("q_gross_kpa"))

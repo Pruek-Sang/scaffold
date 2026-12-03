@@ -2531,6 +2531,7 @@ def _calc_boq(
         "pump": "ELEC-WATER-PUMP",
         "ev_charger": "ELEC-EV-CHARGER",
     }
+    valid_room_ids = {str(room.get("id")) for room in rooms if room.get("id")}
     for circuit in circuits:
         if not isinstance(circuit, dict):
             continue
@@ -2554,10 +2555,23 @@ def _calc_boq(
             system="house_electrical",
         )
         if load_type in load_catalog:
+            eq_qty = float(circuit.get("quantity") or 1.0)
+            eq_room_ids = [
+                str(rid)
+                for rid in (circuit.get("room_ids") or [])
+                if str(rid) in valid_room_ids
+            ]
+            eq_trace: dict[str, float] | None = None
+            if eq_room_ids:
+                share = round(eq_qty / len(eq_room_ids), 3)
+                eq_trace = {rid: share for rid in eq_room_ids}
+                remainder = round(eq_qty - sum(eq_trace.values()), 3)
+                if abs(remainder) > 0:
+                    eq_trace[eq_room_ids[0]] = round(eq_trace[eq_room_ids[0]] + remainder, 3)
             add_item(
                 item=str(circuit.get("name") or load_type),
                 description=str(circuit.get("description") or load_type),
-                quantity=float(circuit.get("quantity") or 1.0),
+                quantity=eq_qty,
                 unit="each",
                 discipline="electrical",
                 section="connected_equipment",
@@ -2565,15 +2579,27 @@ def _calc_boq(
                 catalog_code=load_catalog[load_type],
                 source_field=f"electrical.circuits[{circuit_id}].quantity",
                 system="ev" if load_type == "ev_charger" else "house_electrical",
+                quantity_trace=eq_trace,
             )
 
     fixtures = calculation_result.sanitary.get("fixtures", [])
     fixture_counts: dict[str, int] = {}
+    fixture_room_traces: dict[str, dict[str, float]] = {}
     for fixture in fixtures if isinstance(fixtures, list) else []:
         if isinstance(fixture, dict):
             fixture_type = str(fixture.get("fixture_type") or "fixture")
             fixture_counts[fixture_type] = fixture_counts.get(fixture_type, 0) + 1
+            f_room_id = str(fixture.get("room_id") or "")
+            if f_room_id in valid_room_ids:
+                room_map = fixture_room_traces.setdefault(fixture_type, {})
+                room_map[f_room_id] = round(room_map.get(f_room_id, 0.0) + 1.0, 3)
     for fixture_type, quantity in sorted(fixture_counts.items()):
+        room_trace = fixture_room_traces.get(fixture_type)
+        valid_trace = (
+            room_trace
+            if room_trace and abs(sum(room_trace.values()) - float(quantity)) <= 0.001
+            else None
+        )
         add_item(
             item=fixture_type.replace("_", " ").title(),
             description=f"Sanitary fixture: {fixture_type}",
@@ -2586,6 +2612,7 @@ def _calc_boq(
             source_field="sanitary.fixtures",
             source_status="derived_preliminary",
             system="sanitary",
+            quantity_trace=valid_trace,
         )
 
     opening_groups: dict[tuple[str, str, float, float], dict[str, Any]] = {}

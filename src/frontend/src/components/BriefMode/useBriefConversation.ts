@@ -261,12 +261,21 @@ export function useBriefConversation(
       });
       setPropertiesById((previous) => {
         const next = new Map(previous);
+        // Drop stale unresolved placeholders from earlier turns before merging
+        // the latest turn's authoritative properties and remaining unresolved items.
+        for (const [key, prop] of next.entries()) {
+          if (prop.group === "unresolved") {
+            next.delete(key);
+          }
+        }
         for (const property of parsed.properties) {
           next.set(property.id, property);
         }
         return next;
       });
-      setLatestUnresolvedLabels(parsed.unresolvedLabels);
+      setLatestUnresolvedLabels(
+        data.spec_generated === true ? [] : parsed.unresolvedLabels,
+      );
       setLatestSpec({
         generated: data.spec_generated === true,
         specId: data.spec_id,

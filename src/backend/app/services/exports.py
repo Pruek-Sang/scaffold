@@ -2199,7 +2199,41 @@ class ExportService:
         loop = asyncio.get_running_loop()
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
-        for doc_code in DOCUMENT_GENERATORS:
+        # Render fast, owner/engineer-first documents before heavy CAD/DXF so
+        # streaming per-file commits make exports usable within seconds.
+        priority_order = (
+            "OWNER-SUMMARY",
+            "BOQ-ARCH",
+            "BOQ-CONC",
+            "BOQ-DW",
+            "BOQ-ELEC",
+            "BOQ-SAN",
+            "C3",
+            "C4",
+            "STR-CALC",
+            "REBAR-SCHEDULE",
+            "A3",
+            "A4",
+            "LOAD-SCHEDULE",
+            "FIXTURE-SCHEDULE",
+            "PUMP-CALC",
+            "X2",
+            "X3",
+            "SLD",
+            "FLR-PLAN-PDF",
+            "PIPE-LAYOUT",
+            "A6",
+            "A7",
+            "A2",
+            "E3",
+            "E4",
+            "AUTOLISP",
+            "FLR-PLAN-DXF",
+        )
+        ordered_codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
+            code for code in DOCUMENT_GENERATORS if code not in priority_order
+        ]
+        for doc_code in ordered_codes:
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2211,7 +2245,7 @@ class ExportService:
                 errors.append({"document_code": doc_code, "status": "error", "error": str(exc)})
                 continue
             logger.info("Render %s batch=%s elapsed=%.3fs", doc_code, batch_id, loop.time() - started)
-            exports.append(Export(
+            export_row = Export(
                 id=export_id,
                 project_id=project_id,
                 design_run_id=design_run_id,
@@ -2220,18 +2254,25 @@ class ExportService:
                 file_size_bytes=len(content),
                 content=content,
                 export_metadata={**metadata, "batch_id": str(batch_id)},
-            ))
+            )
+            exports.append(export_row)
+            if release_read_transaction:
+                db.add(export_row)
+                await db.commit()
 
         # Keep the database connection free while queued or rendering.
         started = loop.time()
-        if release_read_transaction and not await self._finish_batch(
-            db, design_run_id, batch_id, status="failed" if errors else "completed",
-            failed_codes=[row["document_code"] for row in errors],
-        ):
-            raise RuntimeError("Export batch was superseded during rendering")
-        db.add_all(exports)
-        await db.flush()
-        await db.commit()
+        if release_read_transaction:
+            if not await self._finish_batch(
+                db, design_run_id, batch_id, status="failed" if errors else "completed",
+                failed_codes=[row["document_code"] for row in errors],
+            ):
+                raise RuntimeError("Export batch was superseded during rendering")
+            await db.commit()
+        else:
+            db.add_all(exports)
+            await db.flush()
+            await db.commit()
         logger.info(
             "Generated %d/%d documents for run %s batch=%s load=%.3fs write=%.3fs",
             len(exports), len(DOCUMENT_GENERATORS), design_run_id, batch_id, load_seconds,

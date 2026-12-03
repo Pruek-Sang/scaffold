@@ -335,6 +335,24 @@ class StructuralCalcGenerator(BaseGenerator):
         ]
         story.append(Spacer(1, 7 * mm))
         self._append_table(story, totals, [84 * mm, 42 * mm, 36 * mm])
+        civil_v2 = civil.get("civil_v2")
+        if isinstance(civil_v2, dict) and civil_v2.get("foundations"):
+            fp = civil_v2.get("framing_load_path") or {}
+            sog_ll = fp.get("total_sog_live_kn")
+            sog_note = (
+                f" Parking slab-on-ground live load under Thai Reg. 2566 (2.942 kN/m2) = {float(sog_ll):.3f} kN."
+                if sog_ll is not None
+                else ""
+            )
+            story.append(Spacer(1, 3 * mm))
+            story.append(
+                Paragraph(
+                    f"Note (Civil Level 2 — {civil_v2.get('method_version', 'TH_RESIDENTIAL_RC_LEVEL2/2')}): "
+                    "Section 3 above preserves the V1 room-area baseline for audit continuity."
+                    f"{sog_note} Authoritative Level 2 tributary load path, 2-storey framing, and per-pad foundation checks govern in Section 6 below.",
+                    styles["notice"],
+                )
+            )
 
     def _append_foundation_basis(
         self,
