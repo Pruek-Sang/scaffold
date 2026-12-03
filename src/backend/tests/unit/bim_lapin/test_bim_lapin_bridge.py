@@ -8,8 +8,6 @@ import uuid
 import zipfile
 from pathlib import Path
 
-import pytest
-
 from app.services.bim_lapin import (
     build_lapin_intent_payload,
     build_lapin_package_zip,
@@ -97,9 +95,12 @@ def test_lapin_3d_real_east_snapshot_if_present() -> None:
     snap_path = Path(
         "scratch/acceptance-runs/phase28i-level2-repair-20261202/market-browser-a5c05c7/east_60sqw/design-run-input-snapshot.json"
     )
-    if not snap_path.exists():
-        pytest.skip("Local East acceptance snapshot not present in CI runner")
-    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    is_local_east = snap_path.exists()
+    if is_local_east:
+        snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    else:
+        fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
+        snap = json.loads(fixture.read_text(encoding="utf-8"))
     v2 = run_civil_v2_pipeline(spec=snap, architecture_geometry=snap["architecture_geometry"], water_tank_volume_l=1000.0)
     scene = compile_bim_3d_scene(
         design_run_id=snap["architecture_geometry"]["design_run_id"],
@@ -110,13 +111,14 @@ def test_lapin_3d_real_east_snapshot_if_present() -> None:
         civil_calc={"civil_v2": v2["civil_v2"]},
     )
     ifc = render_ifc4_step(scene)
-    assert len(scene["walls"]) >= 20
-    assert len(scene["openings"]) >= 5
+    assert len(scene["walls"]) >= (20 if is_local_east else 4)
+    assert len(scene["openings"]) >= (5 if is_local_east else 1)
     assert "IFCOPENINGELEMENT(" in ifc
     assert "IFCRELVOIDSELEMENT(" in ifc
     assert "IFCARBITRARYPROFILEDEFWITHVOIDS(" in ifc or "IFCARBITRARYCLOSEDPROFILEDEF(" in ifc
-    assert scene["roof_planes"] and all(face.get("vertices_wcs_m") for face in scene["roof_planes"])
-    assert len({round(point[2], 3) for face in scene["roof_planes"] for point in face["vertices_wcs_m"]}) > 1
+    if is_local_east:
+        assert scene["roof_planes"] and all(face.get("vertices_wcs_m") for face in scene["roof_planes"])
+        assert len({round(point[2], 3) for face in scene["roof_planes"] for point in face["vertices_wcs_m"]}) > 1
     alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
     project_guid = next(line.split("'")[1] for line in ifc.splitlines() if "=IFCPROJECT(" in line)
     run_uuid = uuid.UUID(snap["architecture_geometry"]["design_run_id"])
