@@ -172,6 +172,9 @@ def build_drawing_set_model(
         raise DrawingSetModelError(f"DrawingSetModel validation failed: {summary}")
 
     composition_payload = _canonical_composition_payload(composition)
+    structural_v2 = _structural_v2_source(input_data)
+    if structural_v2 is not None:
+        composition_payload["structural_v2"] = structural_v2
     if electrical_provenance is not None:
         composition_payload["electrical_snapshot_provenance"] = electrical_provenance
     source_status = _composition_source_status(composition)
@@ -192,6 +195,54 @@ def build_drawing_set_model(
     )
 
 
+def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
+    """Project frozen Civil V2 framing into the drawing model's millimetre basis."""
+    geometry = input_data.spec_json.get("architecture_geometry") or {}
+    ancillary = geometry.get("ancillary_geometry") or {}
+    if not ancillary.get("foundations_v2") or not ancillary.get("columns_v2"):
+        return None
+    columns = ancillary["columns_v2"]
+    ground = min(int(row["floor_number"]) for row in columns)
+
+    def convert(row: Mapping[str, Any], keys: Sequence[str]) -> dict[str, float]:
+        return {f"{key}_mm": 1000.0 * float(row[f"{key}_m"]) for key in keys}
+
+    return {
+        "coordinate_basis": "frozen_architecture_model",
+        "ground_floor": ground,
+        "footings": [
+            {
+                "id": str(row["footing_code"]),
+                "long_axis": row.get("long_axis"),
+                **convert(row, ("x", "y", "width", "length", "center_x", "center_y")),
+            }
+            for row in ancillary["foundations_v2"]
+        ],
+        "columns": [
+            {
+                "column_id": str(row["id"]),
+                "label": str(row.get("column_label") or ""),
+                "grid_ref": str(row.get("properties", {}).get("grid_ref") or ""),
+                **convert(row, ("x", "y", "section_width", "section_depth")),
+            }
+            for row in columns if int(row["floor_number"]) == ground
+        ],
+        "beams": [
+            {
+                "beam_id": str(row["id"]),
+                "code": str(row["beam_code"]),
+                "floor_number": int(row["floor_number"]),
+                **convert(row, ("start_x", "start_y", "end_x", "end_y", "width")),
+            }
+            for row in ancillary.get("beams_v2", ())
+        ],
+        "grids": [
+            {"axis": str(row["axis_direction"]), "label": str(row["axis_label"]), **convert(row, ("position",))}
+            for row in ancillary.get("structural_grids_v2", ())
+        ],
+    }
+
+
 def drawing_set_semantic_hash(
     *,
     schema: Any,
@@ -203,6 +254,11 @@ def drawing_set_semantic_hash(
     bound_electrical = _validate_electrical_snapshot_binding(composition)
     semantic_composition = _drawing_semantic_value(composition)
     if isinstance(semantic_composition, dict):
+        civil = semantic_composition.get("structural_v2")
+        if isinstance(civil, dict):
+            for key, identity in (("columns", "column_id"), ("beams", "beam_id")):
+                for row in civil[key]:
+                    row.pop(identity, None)
         if bound_electrical:
             # Raw model/proof bytes retain the validated snapshot binding;
             # only the physical semantic copy omits its run-bound digest.
@@ -1737,6 +1793,19 @@ def _build_source_map(
                     _source_ref(entity),
                 )
             )
+    civil_v2 = composition.get("structural_v2")
+    if isinstance(civil_v2, dict):
+        for collection_name, entity_type, id_key in (
+            ("footings", "civil_v2_footing", "id"),
+            ("columns", "civil_v2_ground_column", "column_id"),
+            ("beams", "civil_v2_beam", "beam_id"),
+        ):
+            for index, entity in enumerate(civil_v2[collection_name]):
+                path = f"dxf_composition.structural_v2.{collection_name}[{index}]"
+                entries.append(_source_entry(
+                    entity_type, str(entity[id_key]), path, "preliminary",
+                    {"coordinate_basis": civil_v2["coordinate_basis"]},
+                ))
     for index, section in enumerate(composition.get("section_lines", [])):
         entries.append(
             _source_entry(

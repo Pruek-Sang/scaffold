@@ -1,4 +1,4 @@
-"""Pure generator tests for the drawing convention contract."""
+﻿"""Pure generator tests for the drawing convention contract."""
 
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ async def test_pdf_is_a3_sheet_without_blank_page_and_has_audit_text(
     assert "SCAFFOLD-RUN:SCN-A:v3" in text
     assert ":exp-" in text
     assert "m\u00b2" in text
-    assert "\u0e22" not in text
+    assert "\ufffd" not in text and "\u25a1" not in text
 
     metadata_text = " ".join(str(value) for value in reader.metadata.values())
     assert "SCAFFOLD" in metadata_text

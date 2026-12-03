@@ -58,6 +58,23 @@ from app.services.generators.drawing_conventions import (
     safe_float,
     safe_int,
     select_floor_plan_drawing_scale,
+    visible_audit_tag,
+)
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    draw_ingetrazo_view_title,
+    draw_right_panel_notes,
+    draw_right_panel_table,
+    humanize_room_type,
+    humanize_status_label,
+    short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -88,9 +105,9 @@ ROOM_NAME_FONT_SIZE_PT = 9
 ROOM_AREA_FONT_SIZE_PT = 7.5
 ROOM_CAPTION_CLEARANCE_PT = 1.0
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
-SCALE_BAR_FONT_SIZE_PT = 7
+SCALE_BAR_FONT_SIZE_PT = 8.0
 TITLE_BLOCK_ROW_COUNT = 6
-TITLE_BLOCK_FONT_SIZES_PT = (12, 9, 8, 8, 8, 6)
+TITLE_BLOCK_FONT_SIZES_PT = (11, 9, 8.5, 8.5, 8.5, 7.5)
 
 
 @dataclass(frozen=True)
@@ -460,8 +477,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
         )
         paper_w = total_w_mm / scale * mm
         paper_h = total_h_mm / scale * mm
-        origin_x = drawing_left + max(0.0, (drawing_w - paper_w) / 2.0)
-        origin_y = drawing_bottom + max(0.0, (drawing_h - paper_h) / 2.0)
+        rp_w = 122.0 * mm
+        rp_x = page_w - SHEET_MARGIN_MM * mm - rp_w - 2.0 * mm
+        left_zone_avail_w = (rp_x - 10.0 * mm) - (drawing_left + 14.0 * mm)
+        show_right_panel = paper_w <= left_zone_avail_w
+        if show_right_panel:
+            origin_x = drawing_left + 14.0 * mm + max(0.0, (left_zone_avail_w - paper_w) / 2.0)
+        else:
+            origin_x = drawing_left + max(0.0, (drawing_w - paper_w) / 2.0)
+        origin_y = drawing_bottom + max(8.0 * mm, (drawing_h - paper_h) / 2.0)
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
         source_walls = list(getattr(floor_layout, "wall_segments", []))
@@ -524,8 +548,94 @@ class FloorPlanPDFGenerator(BaseGenerator):
             total_h_mm,
         )
 
-        self._draw_north_arrow(c, drawing_right - 40.0 * mm, drawing_top - 38.0 * mm, orientation,
-                               site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
+        # IngeTrazo top header ribbon (replaces floating red PRELIMINARY & debug strings)
+        inset = SHEET_MARGIN_MM * mm
+        bar_h = 6.5 * mm
+        bar_y = page_h - inset - bar_h
+        status_text, _, _ = humanize_status_label("preliminary" if is_prelim else "pass")
+        c.saveState()
+        c.setFillColor(SURFACE_CARD)
+        c.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.5)
+        c.line(inset, bar_y, page_w - inset, bar_y)
+        c.setFont(_pdf_font_name(bold=True), 9.0)
+        c.setFillColor(INK_PRIMARY)
+        c.drawString(
+            inset + 4 * mm,
+            bar_y + 2.0 * mm,
+            f"ผังพื้นชั้น {floor_layout.floor_number}  |  {floor_plan_drawing_title(sheet_index, sheet_count)}",
+        )
+        c.setFont(_pdf_font_name(), 8.0)
+        c.setFillColor(STATUS_PRELIM_FG)
+        c.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_text}")
+        c.restoreState()
+
+        # North arrow inside Left Zone top-right (clear of Right Panel)
+        north_x = (rp_x - 32.0 * mm) if show_right_panel else (drawing_right - 40.0 * mm)
+        self._draw_north_arrow(
+            c,
+            north_x,
+            bar_y - 22.0 * mm,
+            orientation,
+            site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
+        )
+
+        # IngeTrazo View Title centered under the Left Zone floor plan
+        plan_cx = origin_x + paper_w / 2.0
+        draw_ingetrazo_view_title(
+            c,
+            plan_cx,
+            SHEET_MARGIN_MM * mm + 16.0 * mm,
+            f"ผังพื้นชั้น {floor_layout.floor_number}",
+            floor_plan_drawing_title(sheet_index, sheet_count),
+            f"1:{scale}",
+        )
+
+        # Right Info Panel: Bilingual Room Area Schedule + Drawing Legend (above Scale Bar & Title Block)
+        if show_right_panel:
+            rp_top = bar_y - 5.0 * mm
+            rp_min_y = (SHEET_MARGIN_MM + TITLE_BLOCK_HEIGHT_MM + 19.0) * mm
+            room_rows: list[list[str]] = []
+            floor_total_area = 0.0
+            for rm in floor_layout.rooms:
+                area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
+                floor_total_area += area_v
+                rtype_lbl = humanize_room_type(getattr(rm, "room_type", "default")).split(" (")[0]
+                room_rows.append([str(rm.name), rtype_lbl, f"{area_v:.2f}"])
+            room_rows.append(["รวมพื้นที่ชั้นนี้ (Total)", f"{len(floor_layout.rooms)} ห้อง", f"{floor_total_area:.2f}"])
+            next_y = draw_right_panel_table(
+                c,
+                rp_x,
+                rp_top,
+                rp_w,
+                section_title=f"ตารางพื้นที่ห้องชั้น {floor_layout.floor_number} (Room Schedule)",
+                headers=["ชื่อห้อง (Room)", "ประเภท", "ตร.ม."],
+                rows=room_rows[:12],
+                col_ratios=[0.46, 0.34, 0.20],
+                right_align_cols={2},
+                font_size=7.8,
+                row_height=13.0,
+            )
+            legend_notes = [
+                "เส้นทึบหนา: แนวผนังก่ออิฐ/ผนังโครงสร้าง (Source walls)",
+                "เส้นประสีเทา: ขอบเขตพื้นที่ใช้งานเปิดโล่งไม่มีผนังกั้น",
+                "เส้นโค้งประตู: ทิศทางการเปิดบานประตูจริงจากแบบจำลอง",
+                "ขนาดความยาวแสดงเป็นมิลลิเมตร (mm) ยกเว้นพื้นที่เป็น ตร.ม. (m²)",
+            ]
+            if next_y > rp_min_y + 24.0:
+                draw_right_panel_notes(
+                    c,
+                    rp_x,
+                    next_y,
+                    rp_w,
+                    section_title="สัญลักษณ์และหมายเหตุแบบ (Legend & Notes)",
+                    notes=legend_notes,
+                    font_size=7.6,
+                    line_height=10.8,
+                    min_y=rp_min_y,
+                )
+
         self._draw_title_block(
             c,
             page_size,
@@ -538,43 +648,28 @@ class FloorPlanPDFGenerator(BaseGenerator):
         )
         self._draw_scale_bar(c, page_size, scale)
 
-        c.setFont(_pdf_font_name(), 7)
-        c.setFillColorRGB(0.18, 0.18, 0.18)
-        c.drawString(drawing_left, page_h - 16.0 * mm, f"{floor_layout.floor_name} / {CONVENTION_VERSION}")
-        c.drawString(drawing_left, page_h - 21.0 * mm, "Origin: bottom-left building footprint")
-        if source_walls:
-            c.drawString(
-                drawing_left,
-                page_h - 26.0 * mm,
-                "Dashed lines: source room boundaries (not walls)",
-            )
-        if is_prelim:
-            c.saveState()
-            c.setFont(_pdf_font_name(bold=True), 11)
-            c.setFillColorRGB(0.55, 0.15, 0.15)
-            c.drawCentredString(page_w / 2.0, page_h - 16.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
-            c.restoreState()
-
-        c.setFont(_pdf_font_name(), 6)
-        c.setFillColorRGB(0.35, 0.35, 0.35)
+        c.setFont(_pdf_font_name(), 7.5)
+        c.setFillColor(INK_MUTED)
         c.drawString(
             SHEET_MARGIN_MM * mm,
-            5.0 * mm,
-            "Generated by SCAFFOLD. Preliminary until engineer sign-off.",
+            5.2 * mm,
+            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
         )
         return scale
 
     def _draw_sheet_background(self, c: pdf_canvas.Canvas, page_size: tuple[float, float]) -> None:
         page_w, page_h = page_size
+        inset = SHEET_MARGIN_MM * mm
         c.setFillColorRGB(1.0, 1.0, 1.0)
         c.rect(0.0, 0.0, page_w, page_h, fill=1, stroke=0)
-        c.setStrokeColorRGB(0.7, 0.7, 0.7)
-        c.setLineWidth(0.5)
-        c.rect(
-            SHEET_MARGIN_MM * mm,
-            SHEET_MARGIN_MM * mm,
-            page_w - 2 * SHEET_MARGIN_MM * mm,
-            page_h - 2 * SHEET_MARGIN_MM * mm,
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(0.9)
+        c.roundRect(
+            inset,
+            inset,
+            page_w - 2 * inset,
+            page_h - 2 * inset,
+            3.0 * mm,
             fill=0,
             stroke=1,
         )
@@ -716,14 +811,14 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setFont(area_font, area_size)
         c.drawCentredString(cx_room, cy_room + area_offset, area_text)
         if show_dimensions:
-            c.setFont(_pdf_font_name(), 5.5)
+            c.setFont(_pdf_font_name(), 7.5)
             c.drawCentredString(
                 rx + rw / 2.0,
-                ry + rh + 2.0,
+                ry + rh + 2.5,
                 f"{rw_mm:.0f} mm",
             )
             c.saveState()
-            c.translate(rx - 2.0, ry + rh / 2.0)
+            c.translate(rx - 2.5, ry + rh / 2.0)
             c.rotate(90)
             c.drawCentredString(0.0, 0.0, f"{rh_mm:.0f} mm")
             c.restoreState()
@@ -878,14 +973,14 @@ class FloorPlanPDFGenerator(BaseGenerator):
             origin_x - offset,
             origin_y + paper_h,
         )
-        c.setFont(_pdf_font_name(), 6)
+        c.setFont(_pdf_font_name(bold=True), 8.0)
         c.drawCentredString(
             origin_x + paper_w / 2.0,
-            origin_y + paper_h + offset + 2.0,
+            origin_y + paper_h + offset + 2.5,
             f"{width_mm:.0f} mm",
         )
         c.saveState()
-        c.translate(origin_x - offset - 2.0, origin_y + paper_h / 2.0)
+        c.translate(origin_x - offset - 2.5, origin_y + paper_h / 2.0)
         c.rotate(90)
         c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
         c.restoreState()
@@ -930,40 +1025,49 @@ class FloorPlanPDFGenerator(BaseGenerator):
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w
         tb_y = SHEET_MARGIN_MM * mm
 
-        c.setStrokeColorRGB(0.05, 0.05, 0.05)
-        c.setLineWidth(0.6)
-        c.rect(tb_x, tb_y, tb_w, tb_h, fill=0, stroke=1)
+        c.saveState()
+        c.setFillColorRGB(1.0, 1.0, 1.0)
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(0.8)
+        c.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
         row_h = tb_h / TITLE_BLOCK_ROW_COUNT
         for row_index in range(1, TITLE_BLOCK_ROW_COUNT):
             y = tb_y + row_index * row_h
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.45)
             c.line(tb_x, y, tb_x + tb_w, y)
+
+        # Subtle shaded header strip on top row
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(tb_x + 0.5, tb_y + tb_h - row_h + 0.4, tb_w - 1.0, row_h - 0.8, fill=1, stroke=0)
 
         fields = [
             (
-                floor_plan_drawing_title(sheet_index, sheet_count),
+                f"ผังพื้น · {floor_plan_drawing_title(sheet_index, sheet_count)}",
                 _pdf_font_name(bold=True),
                 TITLE_BLOCK_FONT_SIZES_PT[0],
             ),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
-            (floor_name, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[2]),
+            (f"โครงการ / Project: {input_data.project_name or input_data.project_code or 'SCAFFOLD PROJECT'}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
+            (f"ชั้น / Level: {floor_name}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[2]),
             (
-                f"SHEET {floor_plan_sheet_number(sheet_index)} "
+                f"แผ่นที่ / SHEET {floor_plan_sheet_number(sheet_index)} "
                 f"({sheet_index}/{sheet_count}) / DOC {self.document_code()}",
                 _pdf_font_name(),
                 TITLE_BLOCK_FONT_SIZES_PT[3],
             ),
             (
-                f"SCALE 1:{drawing_scale}",
-                _pdf_font_name(),
+                f"มาตราส่วน / SCALE 1:{drawing_scale}",
+                _pdf_font_name(bold=True),
                 TITLE_BLOCK_FONT_SIZES_PT[4],
             ),
-            (audit_tag, _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[5]),
+            (f"อ้างอิง / {visible_audit_tag(audit_tag)}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[5]),
         ]
         baselines = self._title_block_row_baselines(tb_y, tb_h, len(fields))
         for index, (text, font, size) in enumerate(fields):
             c.setFont(font, size)
-            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.setFillColor(ACCENT_NAVY if index == 0 else INK_PRIMARY)
             c.drawString(tb_x + 4.0 * mm, baselines[index], str(text))
+        c.restoreState()
 
     @staticmethod
     def _title_block_row_baselines(tb_y: float, tb_h: float, row_count: int) -> list[float]:

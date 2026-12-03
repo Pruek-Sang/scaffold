@@ -237,6 +237,46 @@ def test_actual_structural_label_anchor_uses_the_true_source_footing_center():
             "FOUNDATION_LABEL_NOT_AT_SOURCE_CENTER", footing["id"])
 
 
+def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_column():
+    from app.services.generators.cad_truth_gate import _verify_structural_footings
+    from app.services.generators.discipline_dxf_package import _draw_structural_v2
+    from app.services.generators.drawing_set_model import _structural_v2_source
+    from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
+
+    source, civil = _make_v2_input()
+    v2 = _structural_v2_source(source)
+    assert v2 is not None
+    composition = {"structural_v2": v2}
+    contract = _structural_contract(composition, {"warnings": []})
+    assert contract is not None
+    document = ezdxf.new("R2018")
+    document.appids.new(APPID_SCAFFOLD)
+    for sheet in contract.sheets[1:]:
+        _draw_structural_v2(document, document.modelspace(), sheet=sheet, source=v2)
+    assert len(document.modelspace().query('LWPOLYLINE[layer=="S-FOOT"]')) == len(civil["foundations"])
+    columns = document.modelspace().query('LWPOLYLINE[layer=="S-COLS"]')
+    assert len(columns) == civil["framing"]["column_count_floor1"]
+    beams = [entity for entity in document.modelspace().query("LWPOLYLINE") if entity.dxf.layer.startswith("S-BEAM")]
+    assert len(beams) == civil["framing"]["beam_count"]
+    beam_rows = {row["code"]: row for row in v2["beams"] if row["floor_number"] != v2["ground_floor"]}
+    for label in document.modelspace().query('TEXT[layer=="S-ANNO-F2"]'):
+        beam = beam_rows.get(label.dxf.text)
+        if beam is not None and beam["start_x_mm"] == beam["end_x_mm"]:
+            assert label.dxf.insert.x > beam["start_x_mm"] + beam["width_mm"] / 2
+
+    def readback_errors():
+        checks, errors = [], []
+        _verify_structural_footings(document=document, file_name=contract.file_name,
+            composition=composition, building_rotation_deg=90, tolerance_mm=0.1,
+            checks=checks, errors=errors)
+        return errors
+
+    assert not document.audit().errors
+    assert not readback_errors()
+    columns[0].translate(10.0, 0.0, 0.0)
+    assert any("Civil V2 columns member" in error for error in readback_errors())
+
+
 def test_retained_actual_wrong_footing_package_is_rejected_by_structural_truth():
     from app.services.generators.cad_truth_gate import verify_cad_package_truth
     path = FIXTURE.parent / "phase28i_floor_plate_api_expanded_20261106.zip"

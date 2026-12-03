@@ -29,6 +29,44 @@ def _bar_weight_kg_m(dia_mm: int) -> float:
     return (dia_mm ** 2) / 162.0
 
 
+def _strip_actions(
+    length_m: float,
+    columns: tuple[tuple[float, float], tuple[float, float]],
+    cut_sections: tuple[float, ...],
+) -> tuple[float, float, float, float, float]:
+    """Integrate the linear net soil reaction in equilibrium with both column loads."""
+    total_kn = sum(load for _, load in columns)
+    centroid_m = sum(x * load for x, load in columns) / total_kn
+    slope = 12.0 * total_kn * (centroid_m - length_m / 2.0) / length_m**3
+    left = total_kn / length_m - slope * length_m / 2.0
+    right = left + slope * length_m
+
+    def soil_force(x: float) -> float:
+        return left * x + slope * x**2 / 2.0
+
+    def shear(x: float) -> float:
+        return soil_force(x) - sum(load for station, load in columns if station < x)
+
+    def moment(x: float) -> float:
+        return left * x**2 / 2.0 + slope * x**3 / 6.0 - sum(
+            load * max(0.0, x - station) for station, load in columns
+        )
+
+    stations = [0.0, *(station for station, _ in columns), length_m]
+    for (a, b), load in zip(zip(stations, stations[1:]), (0.0, columns[0][1], total_kn)):
+        if soil_force(a) < load < soil_force(b):
+            lo, hi = a, b
+            for _ in range(40):
+                midpoint = (lo + hi) / 2.0
+                if soil_force(midpoint) < load:
+                    lo = midpoint
+                else:
+                    hi = midpoint
+            stations.append((lo + hi) / 2.0)
+    moments = [moment(x) for x in stations]
+    return left, right, max(abs(shear(x)) for x in cut_sections), -min(moments), max(moments)
+
+
 def design_combined_footing_aci318(
     *,
     footing_code: str,
@@ -65,104 +103,98 @@ def design_combined_footing_aci318(
     # Resultant location measured from Column 1 center toward Column 2
     x_bar_from_c1 = (col2_service_p_kn * col_spacing_m) / p_tot_service
 
-    # Left overhang a1 from Column 1 center: bounded by property line if provided
-    a1_m = left_overhang_limit_m if left_overhang_limit_m is not None else max(0.5, col1_c_m / 2.0 + 0.35)
-    a1_m = max(col1_c_m / 2.0 + 0.05, a1_m)
-    # Match footing geometric center to resultant for uniform soil pressure
-    length_m = round(0.05 * math.ceil((2.0 * (a1_m + x_bar_from_c1)) / 0.05), 3)
-    length_m = max(length_m, round(col_spacing_m + col1_c_m + col2_c_m + 0.4, 3))
-    a2_m = max(col2_c_m / 2.0 + 0.05, round(length_m - a1_m - col_spacing_m, 3))
-
-    # Fixed 2-pass width sizing for uniform gross service pressure <= qa
-    h_m = 0.45
-    q_net_est = max(10.0, qa_kpa - concrete_gamma * h_m)
-    width_m = max(1.0, round(0.05 * math.ceil((p_tot_service / (length_m * q_net_est)) / 0.05), 3))
-
-    # Step depth for one-way shear & two-way punching at both columns
-    qu_line_kn_m = pu_tot / length_m
-    qu_net_kpa = pu_tot / (length_m * width_m)
-    d_mm = 0.0
-    one_way_ok = False
-    punch1: dict[str, Any] = {}
-    punch2: dict[str, Any] = {}
-    vu_max_kn = 0.0
-    phi_vc1_kn = 0.0
-
-    for h_step in range(350, 1101, 50):
-        h_m = h_step / 1000.0
-        # Ensure gross service bearing holds with actual pad self-weight
-        while (p_tot_service + width_m * length_m * h_m * concrete_gamma) / (width_m * length_m) > qa_kpa + 1e-6:
-            width_m = round(width_m + 0.05, 3)
-            qu_net_kpa = pu_tot / (length_m * width_m)
-
-        d_mm = h_step - cover_mm - 16.0
-        # Peak one-way shear just inside interior face of heavier column minus d
-        v_c1_right = abs(qu_line_kn_m * (a1_m + col1_c_m / 2.0 + d_mm / 1000.0) - col1_factored_pu_kn)
-        v_c2_left = abs(qu_line_kn_m * (a2_m + col2_c_m / 2.0 + d_mm / 1000.0) - col2_factored_pu_kn)
-        vu_max_kn = max(v_c1_right, v_c2_left)
-        phi_vc1_kn = PHI_SHEAR * 0.17 * math.sqrt(fc_mpa) * (width_m * 1000.0) * d_mm / 1000.0
-        one_way_ok = vu_max_kn <= phi_vc1_kn
-
-        # Two-way punching at Column 1 & Column 2
-        vu_p1 = max(0.0, col1_factored_pu_kn - qu_net_kpa * (col1_c_m + d_mm / 1000.0) ** 2)
-        vu_p2 = max(0.0, col2_factored_pu_kn - qu_net_kpa * (col2_c_m + d_mm / 1000.0) ** 2)
-        punch1 = check_two_way_punching_shear(
-            vu_kn=vu_p1, col_c1_mm=col1_c_m * 1000.0, col_c2_mm=col1_c_m * 1000.0,
-            d_mm=d_mm, fc_mpa=fc_mpa, column_position=col1_position,
-        )
-        punch2 = check_two_way_punching_shear(
-            vu_kn=vu_p2, col_c1_mm=col2_c_m * 1000.0, col_c2_mm=col2_c_m * 1000.0,
-            d_mm=d_mm, fc_mpa=fc_mpa, column_position=col2_position,
-        )
-        if one_way_ok and punch1["passed"] and punch2["passed"]:
-            break
-
-    # Longitudinal bending moments (rigid beam strip under uniform upward qu_line_kn_m)
-    # Zero shear point between columns from left edge: x0 = Pu1 / qu_line
-    x0_m = col1_factored_pu_kn / qu_line_kn_m
-    if a1_m < x0_m < a1_m + col_spacing_m:
-        mu_neg_top_knm = abs(col1_factored_pu_kn * (x0_m - a1_m) - 0.5 * qu_line_kn_m * (x0_m ** 2))
-    else:
-        mu_neg_top_knm = 0.0
-    mu_pos_bot_knm = max(
-        0.5 * qu_line_kn_m * (a1_m ** 2),
-        0.5 * qu_line_kn_m * (a2_m ** 2),
+    min_left = max(0.5, col1_c_m / 2.0 + 0.35)
+    min_right = max(0.5, col2_c_m / 2.0 + 0.35)
+    length_m = round(0.05 * math.ceil(2.0 * max(
+        min_left + x_bar_from_c1, col_spacing_m - x_bar_from_c1 + min_right,
+    ) / 0.05), 3)
+    a1_m = round(length_m / 2.0 - x_bar_from_c1, 4)
+    if left_overhang_limit_m is not None:
+        if left_overhang_limit_m < col1_c_m / 2.0 + 0.05:
+            raise ValueError("Combined footing cannot fit the first column within the overhang limit.")
+        a1_m = min(a1_m, left_overhang_limit_m)
+    a2_m = length_m - a1_m - col_spacing_m
+    x1, x2 = a1_m, a1_m + col_spacing_m
+    applied = ((x1, col1_factored_pu_kn), (x2, col2_factored_pu_kn))
+    svc_left, svc_right, _, _, _ = _strip_actions(
+        length_m, ((x1, col1_service_p_kn), (x2, col2_service_p_kn)), (0.0,),
     )
 
-    # Longitudinal steel (top & bottom)
-    b_mm = width_m * 1000.0
-    h_mm = h_m * 1000.0
-    as_min_long = 0.0018 * b_mm * h_mm
-
-    def _flex_steel(mu_knm: float, strip_b_mm: float, min_as: float) -> tuple[float, int, int, float]:
-        rn = (mu_knm * 1e6) / (PHI_FLEXURE * strip_b_mm * (d_mm ** 2)) if mu_knm > 0 else 0.0
+    def flex_steel(mu_knm: float, strip_b_mm: float, d_mm: float, h_mm: float) -> tuple[int, float, float]:
+        rn = (mu_knm * 1e6) / (PHI_FLEXURE * strip_b_mm * d_mm**2)
         disc = max(0.0, 1.0 - (2.0 * rn) / (0.85 * fc_mpa))
         rho = (0.85 * fc_mpa / fy_mpa) * (1.0 - math.sqrt(disc))
-        as_req = max(rho * strip_b_mm * d_mm, min_as)
-        dia = 16
-        count = max(4, math.ceil(as_req / _bar_area_mm2(dia)))
-        as_prov = count * _bar_area_mm2(dia)
+        as_req = max(rho * strip_b_mm * d_mm, 0.0018 * strip_b_mm * h_mm)
+        count = max(4, math.ceil(as_req / _bar_area_mm2(16)))
+        as_prov = count * _bar_area_mm2(16)
         a_mm = as_prov * fy_mpa / (0.85 * fc_mpa * strip_b_mm)
         phi_mn = PHI_FLEXURE * as_prov * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
-        return as_req, dia, count, phi_mn
+        return count, as_prov / (strip_b_mm * d_mm), phi_mn
 
-    as_top_req, dia_top, n_top, phi_mn_top = _flex_steel(mu_neg_top_knm, b_mm, as_min_long)
-    as_bot_req, dia_bot, n_bot, phi_mn_bot = _flex_steel(mu_pos_bot_knm, b_mm, as_min_long)
+    def shear_capacity(strip_b_m: float, d_mm: float, rho: float) -> float:
+        # Footing strip without shear reinforcement. Use the actual tension steel ratio.
+        return float(PHI_SHEAR * min(0.17, 0.66 * rho ** (1.0 / 3.0)) * math.sqrt(fc_mpa) * strip_b_m * d_mm)
 
-    # Transverse bending (cantilever width beyond column face)
-    trans_cant_m = max(0.05, (width_m - max(col1_c_m, col2_c_m)) / 2.0)
-    mu_trans_knm = (max(col1_factored_pu_kn, col2_factored_pu_kn) / width_m) * (trans_cant_m ** 2) / 2.0
-    as_min_trans = 0.0018 * (length_m * 1000.0) * h_mm
-    as_trans_req, dia_trans, n_trans, phi_mn_trans = _flex_steel(mu_trans_knm, length_m * 1000.0, as_min_trans)
+    for h_mm in range(350, 1101, 50):
+        h_m = h_mm / 1000.0
+        available_kpa = qa_kpa - concrete_gamma * h_m
+        min_width_m = max(1.0, max(col1_c_m, col2_c_m) + 0.3)
+        width_m = min_width_m
+        if available_kpa > 0.0:
+            width_m = round(0.05 * math.ceil(max(min_width_m, max(svc_left, svc_right) / available_kpa) / 0.05), 3)
+        q_gross_kpa = max(svc_left, svc_right) / width_m + concrete_gamma * h_m
+        q_min_kpa = min(svc_left, svc_right) / width_m + concrete_gamma * h_m
+        d_mm = h_mm - cover_mm - 24.0
+        d_m = d_mm / 1000.0
+        sections = tuple(max(0.0, min(length_m, x + sign * (size / 2.0 + d_m)))
+                         for x, size in ((x1, col1_c_m), (x2, col2_c_m)) for sign in (-1, 1))
+        left, right, vu_max_kn, mu_neg_top_knm, mu_pos_bot_knm = _strip_actions(length_m, applied, sections)
+        q_factored_max_kpa = max(left, right) / width_m
+        transverse_m = (width_m - min(col1_c_m, col2_c_m)) / 2.0
+        mu_trans_knm = q_factored_max_kpa * length_m * transverse_m**2 / 2.0
+        n_top, rho_top, phi_mn_top = flex_steel(mu_neg_top_knm, width_m * 1000.0, d_mm, h_mm)
+        n_bot, rho_bot, phi_mn_bot = flex_steel(mu_pos_bot_knm, width_m * 1000.0, d_mm, h_mm)
+        n_trans, rho_trans, phi_mn_trans = flex_steel(mu_trans_knm, length_m * 1000.0, d_mm, h_mm)
+        phi_vc1_kn = shear_capacity(width_m, d_mm, min(rho_top, rho_bot))
+        transverse_vu_kn = q_factored_max_kpa * length_m * max(0.0, transverse_m - d_m)
+        transverse_phi_vc_kn = shear_capacity(length_m, d_mm, rho_trans)
 
-    q_gross_kpa = (p_tot_service + width_m * length_m * h_m * concrete_gamma) / (width_m * length_m)
+        def punching(x: float, size: float, load: float, position: str) -> dict[str, Any]:
+            radius = (size + d_m) / 2.0
+            u, v = max(0.0, x - radius), min(length_m, x + radius)
+            transverse_cut_m = min(width_m, size + d_m)
+            # Use the smaller perimeter if either the stated location or slab edge reduces it.
+            edge_count = int(x < radius or length_m - x < radius) + int(width_m / 2.0 < radius)
+            actual_position = ("interior", "edge", "corner")[edge_count]
+            order = {"interior": 0, "edge": 1, "corner": 2}
+            position = max((position, actual_position), key=lambda value: order.get(value, 0))
+            soil_at_midpoint = left + (right - left) * (u + v) / (2.0 * length_m)
+            return check_two_way_punching_shear(
+                vu_kn=max(0.0, load - max(0.0, soil_at_midpoint) / width_m * (v - u) * transverse_cut_m),
+                col_c1_mm=size * 1000.0, col_c2_mm=size * 1000.0, d_mm=d_mm,
+                fc_mpa=fc_mpa, column_position=position,
+            )
+
+        punch1 = punching(x1, col1_c_m, col1_factored_pu_kn, col1_position)
+        punch2 = punching(x2, col2_c_m, col2_factored_pu_kn, col2_position)
+        one_way_ok = vu_max_kn <= phi_vc1_kn and transverse_vu_kn <= transverse_phi_vc_kn
+        flexure_ok = phi_mn_top >= mu_neg_top_knm and phi_mn_bot >= mu_pos_bot_knm and phi_mn_trans >= mu_trans_knm
+        bearing_ok = q_min_kpa >= 0.0 and q_gross_kpa <= qa_kpa + 1e-6 and min(left, right) >= 0.0
+        punching_ok = punch1["passed"] and punch2["passed"] and col_spacing_m >= (col1_c_m + col2_c_m) / 2.0 + d_m
+        if bearing_ok and one_way_ok and punching_ok and flexure_ok:
+            break
+
     long_cut_m = round(length_m - 2.0 * cover_mm / 1000.0, 3)
     trans_cut_m = round(width_m - 2.0 * cover_mm / 1000.0, 3)
-    total_rebar_kg = round(
-        (n_top + n_bot) * long_cut_m * _bar_weight_kg_m(dia_top)
-        + n_trans * trans_cut_m * _bar_weight_kg_m(dia_trans),
-        2,
-    )
+    bar_sets = [
+        {"direction": direction, "qty": count, "diameter_mm": 16, "cut_length_m": length}
+        for direction, count, length in (
+            ("long_top", n_top, long_cut_m), ("long_bot", n_bot, long_cut_m), ("transverse", n_trans, trans_cut_m)
+        )
+    ]
+    total_rebar_kg = round(sum(n * length * _bar_weight_kg_m(16) for n, length in (
+        (n_top, long_cut_m), (n_bot, long_cut_m), (n_trans, trans_cut_m),
+    )), 2)
 
     return {
         "foundation_type": "combined",
@@ -173,21 +205,35 @@ def design_combined_footing_aci318(
         "width_m": width_m,
         "length_m": length_m,
         "depth_m": h_m,
+        "service_p_kn": round(p_tot_service, 3),
+        "factored_pu_kn": round(pu_tot, 3),
         "effective_depth_mm": round(d_mm, 1),
-        "overhangs_m": {"left_a1": round(a1_m, 3), "right_a2": round(a2_m, 3)},
+        "overhangs_m": {"left_a1": a1_m, "right_a2": round(a2_m, 4)},
         "bearing": {
             "allowable_kpa": qa_kpa,
             "q_gross_kpa": round(q_gross_kpa, 3),
+            "q_max_kpa": round(q_gross_kpa, 3),
+            "q_min_kpa": round(q_min_kpa, 3),
             "utilization": round(q_gross_kpa / qa_kpa, 4),
-            "passed": q_gross_kpa <= qa_kpa + 1e-6,
+            "passed": bearing_ok,
+        },
+        "equilibrium": {
+            "service_force_residual_kn": (svc_left + svc_right) * length_m / 2.0 - p_tot_service,
+            "factored_force_residual_kn": (left + right) * length_m / 2.0 - pu_tot,
+            "factored_moment_residual_knm": (
+                (left + 2.0 * right) * length_m**2 / 6.0
+                - x1 * col1_factored_pu_kn - x2 * col2_factored_pu_kn
+            ),
         },
         "one_way_shear": {
             "vu_kn": round(vu_max_kn, 3),
             "phi_vc_kn": round(phi_vc1_kn, 3),
-            "utilization": round(vu_max_kn / phi_vc1_kn, 4) if phi_vc1_kn > 0 else 9.999,
+            "transverse_vu_kn": round(transverse_vu_kn, 3),
+            "transverse_phi_vc_kn": round(transverse_phi_vc_kn, 3),
+            "utilization": round(max(vu_max_kn / phi_vc1_kn, transverse_vu_kn / transverse_phi_vc_kn), 4),
             "passed": one_way_ok,
         },
-        "punching_shear": {"col1": punch1, "col2": punch2},
+        "punching_shear": {"col1": punch1, "col2": punch2, "passed": punching_ok},
         "flexure": {
             "mu_neg_top_knm": round(mu_neg_top_knm, 3),
             "phi_mn_top_knm": round(phi_mn_top, 3),
@@ -195,23 +241,17 @@ def design_combined_footing_aci318(
             "phi_mn_bot_knm": round(phi_mn_bot, 3),
             "mu_trans_knm": round(mu_trans_knm, 3),
             "phi_mn_trans_knm": round(phi_mn_trans, 3),
-            "passed": phi_mn_top >= mu_neg_top_knm and phi_mn_bot >= mu_pos_bot_knm and phi_mn_trans >= mu_trans_knm,
+            "passed": flexure_ok,
         },
         "rebar": {
             "grade": mat["main_rebar_grade"],
-            "long_top": f"{n_top}-DB{dia_top} (L={long_cut_m:.2f}m)",
-            "long_bot": f"{n_bot}-DB{dia_bot} (L={long_cut_m:.2f}m)",
-            "transverse": f"{n_trans}-DB{dia_trans} (L={trans_cut_m:.2f}m)",
+            "long_top": f"{n_top}-DB16 (L={long_cut_m:.2f}m)",
+            "long_bot": f"{n_bot}-DB16 (L={long_cut_m:.2f}m)",
+            "transverse": f"{n_trans}-DB16 (L={trans_cut_m:.2f}m)",
+            "bar_sets": bar_sets,
             "total_weight_kg": total_rebar_kg,
         },
         "concrete_volume_m3": round(width_m * length_m * h_m, 4),
         "formwork_area_m2": round(2.0 * (width_m + length_m) * h_m, 4),
-        "passed": (
-            q_gross_kpa <= qa_kpa + 1e-6
-            and one_way_ok
-            and punch1["passed"]
-            and punch2["passed"]
-            and phi_mn_top >= mu_neg_top_knm
-            and phi_mn_bot >= mu_pos_bot_knm
-        ),
+        "passed": bearing_ok and one_way_ok and punching_ok and flexure_ok,
     }

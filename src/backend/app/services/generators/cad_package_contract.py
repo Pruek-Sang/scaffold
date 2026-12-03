@@ -2045,7 +2045,8 @@ def _structural_contract(
     composition: Mapping[str, Any],
     validation: Mapping[str, Any],
 ) -> CadDisciplineFileContract | None:
-    footings = _rows(_mapping(composition.get("footings")).get("footings"))
+    civil_v2 = _mapping(composition.get("structural_v2"))
+    footings = _rows((civil_v2 or _mapping(composition.get("footings"))).get("footings"))
     if not footings:
         return None
     gaps = [
@@ -2066,6 +2067,8 @@ def _structural_contract(
                 source_path=str(warning.get("source_path") or "") or None,
             )
         )
+    upper_floors = sorted({int(beam["floor_number"]) for beam in _rows(civil_v2.get("beams"))
+                           if int(beam["floor_number"]) > int(civil_v2["ground_floor"])})
     return CadDisciplineFileContract(
         discipline="structural",
         file_name="S-STRUCTURAL-PRELIM.dxf",
@@ -2088,6 +2091,15 @@ def _structural_contract(
                 ("grid", "source_footings", "source_references", "dimensions", "gaps"),
                 status="needs_engineer_input",
                 gaps=tuple(gap.code for gap in gaps),
+            ),
+            *(
+                _sheet(
+                    f"S-{100 + floor:03d}", f"S-{100 + floor:03d}",
+                    f"LEVEL {floor} STRUCTURAL BEAM PLAN", "civil_v2_beam_plan",
+                    ("beam_outlines", "beam_source_ids", "engineering_gaps"),
+                    floor=floor, status="needs_engineer_input", gaps=tuple(gap.code for gap in gaps),
+                )
+                for floor in upper_floors
             ),
         ),
         standards=authority_refs_for("structural"),

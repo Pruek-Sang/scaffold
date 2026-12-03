@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+import pymupdf
 import pypdf
 import pytest
+from reportlab.platypus import SimpleDocTemplate
 
 from app.services.architecture_snapshot import load_architecture_geometry_snapshot
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
@@ -19,6 +21,7 @@ from app.services.generators.base import GeneratorInput
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
 from app.services.generators.load_combination_generator import LoadCombinationGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.structural_calc_generator import StructuralCalcGenerator
 
 
 def _make_v2_input() -> tuple[GeneratorInput, dict[str, Any]]:
@@ -66,6 +69,41 @@ def _make_v2_input() -> tuple[GeneratorInput, dict[str, Any]]:
 def _extract_pdf_text(content: bytes) -> str:
     reader = pypdf.PdfReader(io.BytesIO(content))
     return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
+@pytest.mark.asyncio
+async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
+
+    for axis in ("X", "Y"):
+        source, _ = _make_v2_input()
+        _, result = _combined_footing_scenario(axis)
+        source.spec_json["architecture_geometry"] = result["updated_geometry"]
+        source.calc_results["civil"]["civil_v2"] = result["civil_v2"]
+        c4 = await FoundationPlanGenerator().generate(source)
+        with pymupdf.open(stream=c4.content, filetype="pdf") as document:
+            assert all(str(source.design_run_id) not in page.get_text() for page in document)
+            assert str(source.design_run_id) in (document.metadata or {}).get("subject", "")
+        buffer = io.BytesIO()
+        report = StructuralCalcGenerator()
+        story: list[Any] = []
+        report._append_civil_v2_summary(story, report._build_styles(), result["civil_v2"])
+        SimpleDocTemplate(buffer).build(story)
+        for pdf in (c4.content, buffer.getvalue()):
+            with pymupdf.open(stream=pdf, filetype="pdf") as document:
+                pages = [page for page in document if "P_svc (kN)" in " ".join(page.get_text().split())]
+                assert pages
+                for footing in result["civil_v2"]["foundations"]:
+                    demanded = [f"{footing[key]:.3f}" for key in ("service_p_kn", "factored_pu_kn")]
+                    rows = []
+                    for page in pages:
+                        words = page.get_text("words")
+                        for word in words:
+                            if word[4] == footing["footing_code"]:
+                                rows.append({cell[4] for cell in words if abs(cell[1] - word[1]) < 3.0})
+                    assert any(set(demanded).issubset(row) for row in rows), footing["footing_code"]
+                    if footing["foundation_type"] == "combined":
+                        assert any(axis in row and set(demanded).issubset(row) for row in rows)
 
 
 @pytest.mark.asyncio
@@ -128,8 +166,6 @@ async def test_c3_c4_and_rebar_schedule_read_civil_v2_without_hardcoded_contradi
         assert footing["footing_code"] in schedule_text.split()
 
     # Visual ink anti-cheat: C4 page 2 body text MUST be dark ink (never #ffffff white-on-white).
-    import pymupdf
-
     pdf_doc = pymupdf.open(stream=c4_res.content, filetype="pdf")
     assert len(pdf_doc) >= 2
     p2_spans = [

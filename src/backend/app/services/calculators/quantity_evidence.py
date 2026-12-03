@@ -27,10 +27,151 @@ FLOOR_FINISH_WASTE_FACTOR = 1.05
 CABLE_WASTE_FACTOR = 1.10
 CONDUIT_WASTE_FACTOR = 1.10
 DEFAULT_SLAB_THICKNESS_M = 0.15
+CIVIL_V2_CONCRETE_FORMULA = "scaffold.boq.civil-v2-net-concrete/1"
+CIVIL_V2_REBAR_FORMULA = "scaffold.boq.civil-v2-rebar-mass/1"
+CIVIL_V2_QUANTITY_PREFIX = "boq.civil_v2."
+_CIVIL_V2_CONCRETE_SECTIONS = {
+    "footing": ("footing_concrete", "คอนกรีตฐานราก"),
+    "column": ("column_concrete", "คอนกรีตเสา"),
+    "grade_beam": ("grade_beam_concrete", "คอนกรีตคานคอดิน"),
+    "floor_beam": ("beam_concrete", "คอนกรีตคานพื้น"),
+    "slab_on_ground": ("concrete", "คอนกรีตพื้นวางบนดิน"),
+    "suspended_slab": ("concrete", "คอนกรีตพื้นยกระดับ"),
+}
 
 
 class QuantityEvidenceError(ValueError):
     """Raised when a quantity source cannot be reconciled honestly."""
+
+
+def civil_v2_boq_takeoff_source(civil: dict[str, Any]) -> dict[str, Any] | None:
+    """Select the frozen Civil V2 quantity authority when it is present."""
+    bundle = _mapping(civil.get("civil_v2"))
+    if "rebar_takeoff" not in bundle:
+        return None
+    material = _mapping(_mapping(bundle.get("profile")).get("materials"))
+    return {
+        "rebar_takeoff": bundle["rebar_takeoff"],
+        "concrete_grade_ksc": material.get("concrete_grade_ksc"),
+    }
+
+
+def _civil_v2_measurements(source: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    takeoff = _mapping(source.get("rebar_takeoff"))
+    if takeoff.get("schema") != "scaffold.civil_v2_rebar_takeoff/1":
+        raise QuantityEvidenceError("Unsupported Civil V2 BOQ takeoff schema.")
+    measurements: dict[str, dict[str, Any]] = {}
+    concrete_grade = _positive_float(source.get("concrete_grade_ksc"), "Civil V2 concrete grade")
+    for collection, field, unit, total_field, precision in (
+        ("concrete_rows", "net_volume_m3", "m3", "total_net_concrete_m3", 4),
+        ("rebar_rows", "weight_kg", "kg", "total_rebar_kg", 2),
+    ):
+        rows = takeoff.get(collection)
+        if not isinstance(rows, list) or not rows:
+            raise QuantityEvidenceError(f"Civil V2 {collection} must contain measured members.")
+        quantities: dict[str, list[float]] = {}
+        for index, raw in enumerate(rows, start=1):
+            row = _mapping(raw)
+            member_id = row.get("member_id")
+            if not isinstance(member_id, str) or not member_id.strip():
+                raise QuantityEvidenceError(f"Civil V2 {collection} row {index} has no member ID.")
+            if unit == "m3":
+                category = str(row.get("category") or "")
+                if category not in _CIVIL_V2_CONCRETE_SECTIONS:
+                    raise QuantityEvidenceError(f"Unknown Civil V2 concrete category {category!r}.")
+                section, description = _CIVIL_V2_CONCRETE_SECTIONS[category]
+                evidence_id = f"{CIVIL_V2_QUANTITY_PREFIX}concrete.{category}"
+                kind = "concrete"
+                catalog_code = f"CIV-STRUCTURAL-CONCRETE-{concrete_grade:g}-CYLINDER"
+            else:
+                grade = str(row.get("grade") or "").strip().upper()
+                if not grade.startswith(("SR", "SD")) or not grade[2:].isdigit():
+                    raise QuantityEvidenceError(f"Unsupported Civil V2 reinforcement grade {grade!r}.")
+                diameter = _positive_int(row.get("size_mm"), "Civil V2 reinforcement diameter")
+                round_bar = grade.startswith("SR")
+                section = "rebar_round" if round_bar else "rebar_deformed"
+                bar = f"{'RB' if round_bar else 'DB'}{diameter}"
+                description = f"{'เหล็กเส้นกลม' if round_bar else 'เหล็กข้ออ้อย'} {bar} {grade}"
+                evidence_id = f"{CIVIL_V2_QUANTITY_PREFIX}rebar.{grade}.{diameter}"
+                kind = "rebar"
+                catalog_code = f"CIV-REBAR-{grade}-{bar}"
+            measurement = measurements.setdefault(evidence_id, {
+                "discipline": "civil", "section": section, "kind": kind,
+                "catalog_code": catalog_code, "description": description, "unit": unit,
+                "source_path": f"civil.civil_v2.rebar_takeoff.{collection}",
+                "source_ids": [], "room_ids": [],
+                "basis": "Frozen Civil V2 canonical member takeoff",
+            })
+            measurement["source_ids"].append(f"{member_id}:{index}")
+            quantities.setdefault(evidence_id, []).append(_positive_float(row.get(field), f"{collection}.{field}"))
+        for evidence_id, values in quantities.items():
+            measurements[evidence_id]["quantity"] = round(math.fsum(values), precision)
+        expected = _positive_float(_mapping(takeoff.get("summary")).get(total_field), total_field)
+        if round(math.fsum(measurements[key]["quantity"] for key in quantities), precision) != expected:
+            raise QuantityEvidenceError(f"Civil V2 {collection} does not reconcile with {total_field}.")
+    return measurements
+
+
+def civil_v2_boq_export_measurements(
+    calc_results: dict[str, Any],
+    runtime_snapshot: dict[str, Any],
+    persisted_items: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Check frozen V2 data and return measured rows without a usable Run rate."""
+    manifest = _mapping(_mapping(calc_results.get("boq")).get("quantity_evidence_manifest"))
+    if "civil_v2_takeoff_source" not in manifest:
+        return None, []
+    current_source = civil_v2_boq_takeoff_source(_mapping(calc_results.get("civil")))
+    if current_source is None or manifest["civil_v2_takeoff_source"] != current_source:
+        raise QuantityEvidenceError("BOQ and STR-CALC Civil V2 takeoff sources differ.")
+    errors = verify_quantity_evidence_manifest(manifest)
+    if errors:
+        raise QuantityEvidenceError("Civil V2 export evidence is invalid: " + "; ".join(errors))
+    measurements = _civil_v2_measurements(current_source)
+    priced: dict[str, dict[str, Any]] = {}
+    for item in persisted_items:
+        evidence_id = str(item.get("quantity_evidence_id") or "")
+        if evidence_id in measurements:
+            if evidence_id in priced:
+                raise QuantityEvidenceError(f"Duplicate priced Civil V2 item {evidence_id}.")
+            priced[evidence_id] = item
+        elif (
+            item.get("discipline") in {"civil", "structural"}
+            and (item.get("unit") in {"m3", "kg"} or item.get("section") == "grade_beam_formwork")
+        ):
+            raise QuantityEvidenceError("Priced legacy structural items overlap Civil V2 takeoff.")
+    unpriced = {
+        entry["quantity_evidence_id"]: entry
+        for entry in runtime_snapshot.get("preliminary_boq_parameter_register", [])
+        if isinstance(entry, dict) and entry.get("quantity_evidence_id") in measurements
+        and entry.get("price_status") == "UNPRICED"
+    }
+    pending = []
+    for evidence_id, measured in measurements.items():
+        if (evidence_id in priced) == (evidence_id in unpriced):
+            raise QuantityEvidenceError(f"{evidence_id} requires a single frozen pricing decision.")
+        frozen = priced.get(evidence_id) or unpriced[evidence_id]
+        snapshot = _mapping(frozen.get("price_snapshot"))
+        source_ids = snapshot.get("quantity_source_ids") if evidence_id in priced else frozen.get("source_ids")
+        catalog_code = _mapping(snapshot.get("catalog_resolution")).get("code_hint") if evidence_id in priced else frozen.get("catalog_code")
+        if (
+            frozen.get("quantity") != measured["quantity"] or frozen.get("unit") != measured["unit"]
+            or frozen.get("section") != measured["section"] or catalog_code != measured["catalog_code"]
+            or source_ids != measured["source_ids"]
+        ):
+            raise QuantityEvidenceError(f"Frozen price decision for {evidence_id} differs from Civil V2 takeoff.")
+        if evidence_id in unpriced:
+            pending.append({
+                **measured, "unpriced": True, "quantity_evidence_id": evidence_id,
+                "price_source_status": "UNPRICED", "price_source": frozen["finding"],
+                "unit_price_thb": None, "total_price_thb": 0.0, "trace_text": evidence_id,
+            })
+    return {
+        "source_manifest_hash": manifest["manifest_hash"],
+        "quantity_summary": current_source["rebar_takeoff"]["summary"],
+        "priced_line_count": len(priced),
+        "unpriced_line_count": len(pending),
+    }, pending
 
 
 def resolve_quantity_evidence(
@@ -101,78 +242,81 @@ def resolve_quantity_evidence(
             }
         )
 
-    inventory_scope = str(
-        architecture.get("room_inventory_scope") or "per_floor_template"
-    )
-    floor_count = max(int(architecture.get("floor_count") or 1), 1)
-    slab_rows = _slab_rows(
-        room_area_inputs,
-        runtime_snapshot,
-        inventory_scope=inventory_scope,
-        floor_count=floor_count,
-    )
-    slab_quantity = round(
-        sum(row["area_m2"] * row["slab_thickness_m"] for row in slab_rows),
-        3,
-    )
     geometry = _mapping(runtime_snapshot.get("architecture_geometry"))
-    plate_basis = floor_slab_basis(geometry) if "floors" in geometry else None
-    slab_formula = "scaffold.boq.concrete-volume/1"
-    slab_inputs = {
-        "room_slabs": slab_rows,
-        "room_inventory_scope": inventory_scope,
-        "floor_count": floor_count,
-    }
-    slab_refs = [
-        {"source_field": "architecture.rooms[*].area_m2"},
-        {"source_field": "architecture_geometry.floors[*].slab_thickness_m"},
-    ]
-    slab_status = _slab_source_status(runtime_snapshot)
-    if plate_basis is not None:
-        slab_quantity = round(sum(row["net_area_m2"] * row["slab_thickness_m"] for row in plate_basis), 3)
-        slab_formula = "scaffold.boq.concrete-volume/2"
-        slab_inputs = {"architecture_geometry": deepcopy(geometry),
-            "trace_allocation_rule": "floor-volume-proportional-room-source-area/1"}
-        slab_refs = [{"source_field": "architecture_geometry.floors[*].floor_plate_source|slab_thickness_m"}]
-        slab_status = "derived_preliminary"
-    slab_evidence_id = "boq.concrete.floor_slab"
-    entries.append(
-        _entry(
-            evidence_id=slab_evidence_id,
-            formula_id=slab_formula,
-            inputs=slab_inputs,
-            outputs={"quantity": slab_quantity, "unit": "m3"},
-            source_refs=slab_refs,
-            status=slab_status,
+    v2_takeoff = civil_v2_boq_takeoff_source(_mapping(calc_results.get("civil")))
+    v2_measurements = _civil_v2_measurements(v2_takeoff) if v2_takeoff is not None else {}
+    if not v2_measurements:
+        inventory_scope = str(
+            architecture.get("room_inventory_scope") or "per_floor_template"
         )
-    )
-    slab_trace: dict[str, float] = {}
-    for row in slab_rows:
-        room_id = row["room_id"]
-        room_volume = row["area_m2"] * row["slab_thickness_m"]
-        slab_trace[room_id] = round(
-            slab_trace.get(room_id, 0.0) + room_volume,
+        floor_count = max(int(architecture.get("floor_count") or 1), 1)
+        slab_rows = _slab_rows(
+            room_area_inputs,
+            runtime_snapshot,
+            inventory_scope=inventory_scope,
+            floor_count=floor_count,
+        )
+        slab_quantity = round(
+            sum(row["area_m2"] * row["slab_thickness_m"] for row in slab_rows),
             3,
         )
-    if plate_basis is not None:
-        # Room traces are attribution only;physical volume remains floor-owned.
-        slab_trace = _plate_room_allocation(plate_basis, geometry, slab_quantity)
-    items.append(
-        {
-            "item_id": "BOQ-CONC-FLOOR-SLAB",
-            "item": "Concrete floor slab",
-            "description": "Concrete floor slab",
-            "discipline": "civil",
-            "section": "concrete",
-            "kind": "concrete",
-            "catalog_code": "CIV-CONCRETE-FLOOR-SLAB",
-            "quantity": slab_quantity,
-            "unit": "m3",
-            "quantity_evidence_id": slab_evidence_id,
-            "quantity_source_status": slab_status,
-            "quantity_trace": slab_trace,
+        plate_basis = floor_slab_basis(geometry) if "floors" in geometry else None
+        slab_formula = "scaffold.boq.concrete-volume/1"
+        slab_inputs = {
+            "room_slabs": slab_rows,
+            "room_inventory_scope": inventory_scope,
+            "floor_count": floor_count,
         }
-    )
+        slab_refs = [
+            {"source_field": "architecture.rooms[*].area_m2"},
+            {"source_field": "architecture_geometry.floors[*].slab_thickness_m"},
+        ]
+        slab_status = _slab_source_status(runtime_snapshot)
+        if plate_basis is not None:
+            slab_quantity = round(sum(row["net_area_m2"] * row["slab_thickness_m"] for row in plate_basis), 3)
+            slab_formula = "scaffold.boq.concrete-volume/2"
+            slab_inputs = {"architecture_geometry": deepcopy(geometry),
+                "trace_allocation_rule": "floor-volume-proportional-room-source-area/1"}
+            slab_refs = [{"source_field": "architecture_geometry.floors[*].floor_plate_source|slab_thickness_m"}]
+            slab_status = "derived_preliminary"
+        slab_evidence_id = "boq.concrete.floor_slab"
+        entries.append(
+            _entry(
+                evidence_id=slab_evidence_id,
+                formula_id=slab_formula,
+                inputs=slab_inputs,
+                outputs={"quantity": slab_quantity, "unit": "m3"},
+                source_refs=slab_refs,
+                status=slab_status,
+            )
+        )
+        slab_trace: dict[str, float] = {}
+        for row in slab_rows:
+            room_id = row["room_id"]
+            room_volume = row["area_m2"] * row["slab_thickness_m"]
+            slab_trace[room_id] = round(
+                slab_trace.get(room_id, 0.0) + room_volume,
+                3,
+            )
+        if plate_basis is not None:
+            # Room traces are attribution only;physical volume remains floor-owned.
+            slab_trace = _plate_room_allocation(plate_basis, geometry, slab_quantity)
+        items.append(
+            {
+                "item_id": "BOQ-CONC-FLOOR-SLAB",
+                "item": "Concrete floor slab",
+                "description": "Concrete floor slab",
+                "discipline": "civil",
+                "section": "concrete",
+                "kind": "concrete",
+                "catalog_code": "CIV-CONCRETE-FLOOR-SLAB",
+                "quantity": slab_quantity,
+                "unit": "m3",
+                "quantity_evidence_id": slab_evidence_id,
+                "quantity_source_status": slab_status,
+                "quantity_trace": slab_trace,
+            }
+        )
 
     circuits = [row for row in electrical.get("circuits", []) if isinstance(row, dict)]
     for index, circuit in enumerate(circuits, start=1):
@@ -297,6 +441,8 @@ def resolve_quantity_evidence(
             )
         if str(raw_item.get("kind") or "") in {"floor_finish", "concrete"}:
             continue
+        if v2_measurements and raw_item.get("section") in {"rebar_round", "rebar_deformed", "grade_beam_formwork"}:
+            continue
         quantity = _positive_float(
             raw_item.get("quantity"),
             f"boq.items[{index}].quantity",
@@ -368,7 +514,7 @@ def resolve_quantity_evidence(
             if "wall_head_assemblies" in geometry:
                 for key in ("wall_head_assemblies", "wall_datum_basis"):
                     architecture_source["architecture_geometry"][key] = geometry[key]
-        if "grade_beam_design" in geometry:
+        if "grade_beam_design" in geometry and not v2_measurements:
             profile = _mapping(_mapping(calc_results.get("civil")).get("calculation_profile"))
             grade_beam_measurements, grade_beam_formwork = measure_grade_beam_takeoff(
                 geometry, profile, formwork_method=GRADE_BEAM_FORMWORK_METHOD,
@@ -386,6 +532,8 @@ def resolve_quantity_evidence(
         (ARCH_FORMULA, architecture_measurements), (GRADE_BEAM_FORMULA, grade_beam_measurements),
         (GRADE_BEAM_FORMWORK_FORMULA, grade_beam_formwork),
         (SUPPORT_CONCRETE_FORMULA, support_concrete),
+        (CIVIL_V2_CONCRETE_FORMULA, {key: value for key, value in v2_measurements.items() if value["unit"] == "m3"}),
+        (CIVIL_V2_REBAR_FORMULA, {key: value for key, value in v2_measurements.items() if value["unit"] == "kg"}),
     ):
         for evidence_id, row in measurements.items():
             quantity = row["quantity"]
@@ -433,6 +581,7 @@ def resolve_quantity_evidence(
         "warnings": warnings,
         **({"preliminary_architecture_source": architecture_source} if architecture_source else {}),
         **({"preliminary_grade_beam_source": grade_beam_source} if grade_beam_source else {}),
+        **({"civil_v2_takeoff_source": deepcopy(v2_takeoff)} if v2_takeoff is not None else {}),
     }, schema=QUANTITY_EVIDENCE_SCHEMA)
     verification_errors = verify_quantity_evidence_manifest(manifest)
     if verification_errors:
@@ -489,11 +638,19 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
                 supports = measure_support_concrete(source["architecture_geometry"], source["calculation_profile"])
         except (KeyError, ValueError, TypeError) as error:
             errors.append(f"preliminary grade beam source is invalid: {error}")
+    v2_measurements = {}
+    if "civil_v2_takeoff_source" in manifest:
+        try:
+            v2_measurements = _civil_v2_measurements(_mapping(manifest["civil_v2_takeoff_source"]))
+        except (KeyError, ValueError, TypeError) as error:
+            errors.append(f"Civil V2 BOQ takeoff source is invalid: {error}")
     preliminary_by_formula = {
         ARCH_FORMULA: preliminary, GRADE_BEAM_FORMULA: grade_beams, GRADE_BEAM_FORMWORK_FORMULA: formwork,
         SUPPORT_CONCRETE_FORMULA: supports,
+        CIVIL_V2_CONCRETE_FORMULA: {key: value for key, value in v2_measurements.items() if value["unit"] == "m3"},
+        CIVIL_V2_REBAR_FORMULA: {key: value for key, value in v2_measurements.items() if value["unit"] == "kg"},
     }
-    preliminary_measurements = preliminary | grade_beams | formwork | supports
+    preliminary_measurements = preliminary | grade_beams | formwork | supports | v2_measurements
     for raw_entry in entries:
         if not isinstance(raw_entry, dict):
             errors.append("quantity entry is invalid")
@@ -522,8 +679,12 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
             expected = _oracle_quantity(formula_id, inputs, evidence_id, errors)
         actual = _oracle_float(outputs.get("quantity"), evidence_id, errors)
         unit = str(outputs.get("unit") or "")
-        quantity_mismatch = (round(actual, 3) != round(expected, 3) if formula_id in preliminary_by_formula
-                             else abs(actual - expected) > 0.011)
+        if evidence_id in v2_measurements:
+            quantity_mismatch = actual != expected
+        elif formula_id in preliminary_by_formula:
+            quantity_mismatch = round(actual, 3) != round(expected, 3)
+        else:
+            quantity_mismatch = abs(actual - expected) > 0.011
         if quantity_mismatch:
             errors.append(f"{evidence_id} quantity does not reconcile")
         if not unit:
@@ -546,8 +707,12 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         actual_quantity = _oracle_float(
             raw_item.get("quantity"), f"item.{evidence_id}", errors
         )
-        item_mismatch = (round(actual_quantity, 3) != round(expected_quantity, 3) if evidence_id in preliminary_measurements
-                         else abs(actual_quantity - expected_quantity) > 0.011)
+        if evidence_id in v2_measurements:
+            item_mismatch = actual_quantity != expected_quantity
+        elif evidence_id in preliminary_measurements:
+            item_mismatch = round(actual_quantity, 3) != round(expected_quantity, 3)
+        else:
+            item_mismatch = abs(actual_quantity - expected_quantity) > 0.011
         if item_mismatch:
             errors.append(f"item {evidence_id} quantity does not reconcile")
         if str(raw_item.get("unit") or "") != expected_unit:
@@ -563,6 +728,10 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         errors.append("quantity entries and item projections do not match")
     if not set(preliminary_measurements).issubset(projected_ids):
         errors.append("preliminary source quantities are missing from the item projection")
+    if v2_measurements and any(legacy in projected_ids for legacy in (
+        "boq.concrete.floor_slab", *grade_beams, *formwork, *supports,
+    )):
+        errors.append("Civil V2 quantities overlap legacy structural quantities")
 
     stable = deepcopy(manifest)
     recorded_hash = str(stable.pop("manifest_hash", ""))

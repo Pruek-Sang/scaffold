@@ -27,12 +27,25 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    visible_audit_tag,
 )
 from app.services.generators.geometry_loader import (
     GeometryData, load_geometry, roof_drainage_layout_source, validate_frozen_roof_geometry,
 )
 from app.services.generators.roof_bearing_model import validate_roof_bearings
 from app.services.generators.roof_drainage_model import effective_roof_gap_codes, outlet_capacity_note_lines, validate_roof_drainage_layout
+from app.services.generators.pdf_design_system import (
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    humanize_status_label,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.roof_material_presentation import (
@@ -244,25 +257,29 @@ class RoofPlanGenerator(BaseGenerator):
         c.drawString(304*mm, 35*mm, f"A7 / SCALE 1:{scale}")
         c.drawString(304*mm, 26*mm, "NOT FOR CONSTRUCTION")
         c.setFont(_font(), 8)
-        c.drawString(21*mm, 16*mm, audit_tag)
+        c.drawString(21*mm, 16*mm, visible_audit_tag(audit_tag))
         return scale
 
     def _draw_sheet_background(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float]
     ) -> None:
         page_w, page_h = page_size
+        inset = SHEET_MARGIN_MM * mm
+        c.saveState()
         c.setFillColorRGB(1.0, 1.0, 1.0)
         c.rect(0.0, 0.0, page_w, page_h, fill=1, stroke=0)
-        c.setStrokeColorRGB(0.7, 0.7, 0.7)
-        c.setLineWidth(0.5)
-        c.rect(
-            SHEET_MARGIN_MM * mm,
-            SHEET_MARGIN_MM * mm,
-            page_w - 2 * SHEET_MARGIN_MM * mm,
-            page_h - 2 * SHEET_MARGIN_MM * mm,
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(0.9)
+        c.roundRect(
+            inset,
+            inset,
+            page_w - 2 * inset,
+            page_h - 2 * inset,
+            3.0 * mm,
             fill=0,
             stroke=1,
         )
+        c.restoreState()
 
     def _draw_roof_sheet(
         self,
@@ -409,17 +426,12 @@ class RoofPlanGenerator(BaseGenerator):
             "Roof slopes shown in degrees (% gradient). All dims in m.",
         )
 
-        # ── Source status watermark ───────────────────────────────────────
-        self._draw_source_status_watermark(c, page_size, source_status)
-
-        # ── PRELIMINARY watermark ─────────────────────────────────────────
+        # ── PRELIMINARY header status badge (no giant diagonal watermark) ─
         if is_prelim:
             c.saveState()
-            c.setFont(_font(bold=True), 42)
-            c.setFillGray(0.85)
-            c.translate(page_w / 2.0, page_h / 2.0)
-            c.rotate(35)
-            c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
+            c.setFont(_font(bold=True), 9.0)
+            c.setFillColorRGB(0.57, 0.25, 0.05)
+            c.drawRightString(page_w - 14.0 * mm, page_h - 15.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
     def _draw_frozen_roof_sheet(
@@ -436,6 +448,30 @@ class RoofPlanGenerator(BaseGenerator):
         ]
         self._draw_sheet_background(c, page_size)
         page_w, page_h = page_size
+        inset = SHEET_MARGIN_MM * mm
+        bar_h = 6.5 * mm
+        bar_y = page_h - inset - bar_h
+        status_th, _, _ = humanize_status_label(source_status)
+        audit_tag = build_audit_tag(
+            input_data.project_code,
+            input_data.spec_version,
+            input_data.design_run_id,
+            input_data.export_id,
+        )
+        c.saveState()
+        c.setFillColor(SURFACE_CARD)
+        c.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.5)
+        c.line(inset, bar_y, page_w - inset, bar_y)
+        c.setFont(_font(bold=True), 9.2)
+        c.setFillColor(INK_PRIMARY)
+        c.drawString(inset + 4 * mm, bar_y + 2.0 * mm, "ผังหลังคาและแนวระบายน้ำฝน (ROOF PLAN & DRAINAGE)")
+        c.setFont(_font(), 8.0)
+        c.setFillColor(STATUS_PRELIM_FG)
+        c.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_th}")
+        c.restoreState()
+
         points = [point for _, solved in roofs for point in solved["boundary_mm"]]
         min_x, min_y = min(p[0] for p in points), min(p[1] for p in points)
         max_x, max_y = max(p[0] for p in points), max(p[1] for p in points)
@@ -534,7 +570,7 @@ class RoofPlanGenerator(BaseGenerator):
             lower_right = max(xs),min(ys)
             upper_left = min(xs),max(ys)
             c.setLineWidth(0.13*mm)
-            c.setFont(_font(), 2.5*mm)
+            c.setFont(_font(bold=True), 2.8*mm)
             c.line(lower_left[0], lower_left[1]-8*mm, lower_right[0], lower_right[1]-8*mm)
             for x in (lower_left[0], lower_right[0]):
                 c.line(x, lower_left[1]-9*mm, x, lower_left[1]-6*mm)
@@ -548,8 +584,8 @@ class RoofPlanGenerator(BaseGenerator):
             c.rotate(90)
             c.drawCentredString(0, 0, f"{solved['plan_dimensions_mm'][1]/1000:.2f} m")
             c.restoreState()
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(_font(), 2.5*mm)
+        c.setFillColor(INK_PRIMARY)
+        c.setFont(_font(), 2.75*mm)
         y = note_top_mm*mm
         note_lines: list[str] = []
         capacity_lines: list[str] = []
@@ -561,10 +597,10 @@ class RoofPlanGenerator(BaseGenerator):
             for text in texts:
                 line = ""
                 for word in text.split():
-                    if stringWidth(word, _font(), 2.5*mm) > max_width:
+                    if stringWidth(word, _font(), 2.75*mm) > max_width:
                         raise ValueError("NEEDS_ENGINEER_INPUT: roof note token exceeds readable sheet width")
                     candidate = f"{line} {word}" if line else word
-                    if line and stringWidth(candidate, _font(), 2.5*mm) > max_width:
+                    if line and stringWidth(candidate, _font(), 2.75*mm) > max_width:
                         lines.append(line)
                         line = word
                     else:
@@ -653,43 +689,69 @@ class RoofPlanGenerator(BaseGenerator):
         if overflow:
             c.drawString(12*mm, 66*mm, "SOURCE NOTES CONTINUED ON FOLLOWING SHEET(S)")
         # Paper-space trace is human-readable; full identifiers remain PDF metadata.
-        c.setFont(_font(bold=True), 3*mm)
-        c.drawString(12*mm, 59*mm, "NOT FOR CONSTRUCTION")
-        c.setFont(_font(), 2.5*mm)
-        c.drawString(12*mm, 53*mm, "SOURCE: PRELIMINARY / SEE MANIFEST")
-        c.drawString(12*mm, 47*mm, f"SPEC V{input_data.spec_version} / ENGINEER SIGN-OFF REQUIRED")
-        bar_x, bar_y, segment = 12*mm, 24*mm, 1000/scale*mm
-        c.setLineWidth(0.13*mm)
+        c.saveState()
+        c.setFont(_font(bold=True), 3.0*mm)
+        c.setFillColor(STATUS_PRELIM_FG)
+        c.drawString(14*mm, 59*mm, "NOT FOR CONSTRUCTION · แบบเบื้องต้น รอวิศวกรรับรอง")
+        c.setFont(_font(), 2.75*mm)
+        c.setFillColor(INK_SECONDARY)
+        c.drawString(14*mm, 53*mm, "SOURCE: PRELIMINARY / SEE MANIFEST · หน่วยระยะเมตร (m) ความชันองศา")
+        c.drawString(14*mm, 47*mm, f"SPEC V{input_data.spec_version} / ENGINEER SIGN-OFF REQUIRED")
+        bar_x, bar_y, segment = 14*mm, 25*mm, 1000/scale*mm
+        c.setStrokeColor(INK_PRIMARY)
+        c.setFillColor(INK_PRIMARY)
+        c.setLineWidth(0.35)
         for index in range(5):
-            c.rect(bar_x+index*segment, bar_y, segment, 3*mm)
+            c.rect(bar_x+index*segment, bar_y, segment, 3.2*mm, fill=1 if index % 2 == 0 else 0, stroke=1)
+        c.setFont(_font(bold=True), 2.75*mm)
         for index in range(6):
-            c.drawCentredString(bar_x+index*segment, bar_y-5*mm, str(index))
-        c.drawString(bar_x, bar_y-10*mm, f"m   SCALE 1:{scale}")
-        tb_x, tb_y, tb_w, tb_h = page_w-190*mm, 10*mm, 180*mm, 55*mm
-        c.setLineWidth(0.35*mm)
-        c.rect(tb_x, tb_y, tb_w, tb_h)
-        rows = ["ROOF PLAN", input_data.project_name or input_data.project_code,
-                f"A7 / SPEC V{input_data.spec_version}", f"SCALE 1:{scale}",
-                source_status.replace("_", " ").upper(), "SCAFFOLD TRACE - SEE MANIFEST"]
-        printed_rows: list[tuple[str, str, float]] = []
-        for index, text in enumerate(rows):
-            font, size = _font(bold=index == 0), (3.5 if index == 0 else 2.5)*mm
-            line = ""
-            for word in str(text).split():
-                if stringWidth(word, font, size) > tb_w-8*mm:
-                    raise ValueError("NEEDS_ENGINEER_INPUT: roof title has an unsupported long token")
-                candidate = f"{line} {word}".strip()
-                if stringWidth(candidate, font, size) > tb_w-8*mm:
-                    printed_rows.append((line, font, size))
-                    line = word
-                else:
-                    line = candidate
-            printed_rows.append((line, font, size))
-        if len(printed_rows) > 7:
-            raise ValueError("NEEDS_ENGINEER_INPUT: roof title requires a continuation sheet")
-        for index, (text, font, size) in enumerate(printed_rows):
-            c.setFont(font, size)
-            c.drawString(tb_x+4*mm, tb_y+tb_h-(8+index*6.8)*mm, text)
+            c.drawCentredString(bar_x+index*segment, bar_y-5.2*mm, str(index))
+        c.drawString(bar_x, bar_y-10.2*mm, f"m   SCALE 1:{scale}")
+
+        # Compact IngeTrazo bottom-right Title Block (180 x 55 mm)
+        tb_x, tb_y, tb_w, tb_h = page_w-192*mm, 12*mm, 180*mm, 54*mm
+        c.setFillColorRGB(1.0, 1.0, 1.0)
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(0.8)
+        c.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0*mm, fill=1, stroke=1)
+        label_col_w = 38.0*mm
+        tb_rows = [
+            ("แบบแสดง / DRAWING", "ROOF PLAN · ผังหลังคา"),
+            ("โครงการ / PROJECT", input_data.project_name or input_data.project_code or "SCAFFOLD"),
+            ("เอกสาร / SHEET", f"A7 / SPEC V{input_data.spec_version}"),
+            ("มาตราส่วน / SCALE", f"SCALE 1:{scale}"),
+            ("สถานะ / STATUS", source_status.replace("_", " ").upper()),
+            ("อ้างอิง / REF", f"SCAFFOLD TRACE · {short_audit_ref(audit_tag)}"),
+        ]
+        row_h = tb_h / len(tb_rows)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.5)
+        c.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
+        for idx_r, (lbl, val) in enumerate(tb_rows):
+            ry_top = tb_y + tb_h - idx_r * row_h
+            ry_bot = ry_top - row_h
+            if idx_r > 0:
+                c.setStrokeColor(BORDER_SUBTLE)
+                c.setLineWidth(0.45)
+                c.line(tb_x, ry_top, tb_x + tb_w, ry_top)
+            c.setFillColor(SURFACE_ZEBRA)
+            c.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
+            c.setFont(_font(bold=True), 7.8)
+            c.setFillColor(INK_SECONDARY)
+            c.drawString(tb_x + 2.5*mm, ry_bot + row_h * 0.32, lbl)
+            c.setFont(_font(bold=(idx_r in (0, 1, 3))), 8.3)
+            c.setFillColor(INK_PRIMARY if idx_r != 4 else STATUS_PRELIM_FG)
+            disp_val = val if len(val) <= 44 else val[:43] + "…"
+            c.drawString(tb_x + label_col_w + 2.5*mm, ry_bot + row_h * 0.32, disp_val)
+
+        c.setFont(_font(), 7.5)
+        c.setFillColor(INK_MUTED)
+        c.drawString(
+            SHEET_MARGIN_MM * mm,
+            5.5 * mm,
+            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
+        )
+        c.restoreState()
 
         # Continue source text only; the measured overview geometry is untouched.
         top, bottom, leading = page_h-34*mm, 34*mm, 4.5*mm
@@ -784,22 +846,8 @@ class RoofPlanGenerator(BaseGenerator):
         page_size: tuple[float, float],
         source_status: str,
     ) -> None:
-        """Draw source status watermark on sheet."""
-        if source_status == "verified":
-            return
-        page_w, page_h = page_size
-        c.saveState()
-        c.setFont(_font(bold=True), 36)
-        c.setFillColorRGB(0.85, 0.85, 0.85)
-        if source_status == "needs_data":
-            c.setFillColorRGB(1.0, 0.8, 0.8)
-            text = "NEEDS DATA"
-        else:
-            text = "PRELIMINARY"
-        c.translate(page_w / 2.0, page_h / 2.0)
-        c.rotate(35)
-        c.drawCentredString(0.0, 18.0 * mm, text)
-        c.restoreState()
+        """Retained as no-op: status is displayed cleanly in IngeTrazo header ribbon."""
+        return
 
     def _draw_title_block(
         self,
@@ -825,7 +873,7 @@ class RoofPlanGenerator(BaseGenerator):
             (f"SHEET A-01 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
             (f"STATUS: {source_status.upper()}", _font(), 6),
-            (audit_tag, _font(), 5),
+            (visible_audit_tag(audit_tag), _font(), 5),
         ]
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.6)

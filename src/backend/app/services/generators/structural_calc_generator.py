@@ -8,8 +8,6 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -34,6 +32,26 @@ from app.services.calculators.structural_document import (
 )
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.pdf_design_system import (
+    BORDER_LIGHT,
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    REPORT_MARGIN,
+    REPORT_PAGE_SIZE,
+    REPORT_PRINTABLE_W,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_ZEBRA,
+    build_kpi_card_row,
+    build_report_styles,
+    humanize_room_type,
+    humanize_status_label,
+    humanize_warning,
+    make_report_page_decorator,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 GOLD = colors.HexColor("#111827")
@@ -113,13 +131,22 @@ class StructuralCalcGenerator(BaseGenerator):
 
         buf = io.BytesIO()
         is_preliminary = self.is_preliminary(input_data.spec_json)
+        status_label, _, _ = humanize_status_label("preliminary" if is_preliminary else "pass")
+        decorator = make_report_page_decorator(
+            doc_code="STR-CALC",
+            doc_title_th="รายการคำนวณโครงสร้างเบื้องต้น (Structural Calculation)",
+            project_name=input_data.project_name or "โครงการบ้านพักอาศัย",
+            project_code=input_data.project_code or "-",
+            short_ref=short_audit_ref(str(input_data.design_run_id)),
+            status_label=status_label,
+        )
         doc = SimpleDocTemplate(
             buf,
-            pagesize=A4,
-            topMargin=18 * mm,
+            pagesize=REPORT_PAGE_SIZE,
+            topMargin=22 * mm,
             bottomMargin=18 * mm,
-            leftMargin=18 * mm,
-            rightMargin=18 * mm,
+            leftMargin=REPORT_MARGIN,
+            rightMargin=REPORT_MARGIN,
             title=f"Structural Calculation - {input_data.project_code}",
             author="SCAFFOLD",
             creator="SCAFFOLD",
@@ -146,29 +173,18 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_roof_review(story, styles, roof_review)
         if roof_register is not None:
             self._append_roof_parameters(story, styles, roof_register)
-        story.append(Spacer(1, 8 * mm))
+        story.append(Spacer(1, 6 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
         story.append(
             Paragraph(
-                "PRELIMINARY ENGINEERING BASIS: final member sizing, reinforcement, "
-                "soil capacity, lateral loads, seismic parameters, and construction "
-                "details require review by a licensed structural engineer.",
+                "PRELIMINARY ENGINEERING BASIS (ฐานข้อมูลการออกแบบเบื้องต้น): "
+                "ขนาดหน้าตัดชิ้นส่วนโครงสร้าง เหล็กเสริม กำลังรับน้ำหนักดิน แรงลมและแผ่นดินไหว "
+                "ต้องผ่านการตรวจสอบและลงนามรับรองโดยวิศวกรโยธาผู้มีใบอนุญาตก่อนนำไปก่อสร้างจริง",
                 styles["notice"],
             )
         )
 
-        def _decorate(canvas: Any, _doc: Any) -> None:
-            canvas.saveState()
-            if is_preliminary:
-                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont(get_pdf_font_name(bold=True), 68)
-                width, height = A4
-                canvas.translate(width / 2, height / 2)
-                canvas.rotate(45)
-                canvas.drawCentredString(0, 0, "PRELIMINARY")
-            canvas.restoreState()
-
-        doc.build(story, onFirstPage=_decorate, onLaterPages=_decorate)
+        doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         content = finalize_archival_pdf(buf.getvalue())
         footing = resolved["footing"]
         columns = resolved["column_basis"]
@@ -210,21 +226,33 @@ class StructuralCalcGenerator(BaseGenerator):
         manifest: dict[str, Any],
         civil: dict[str, Any],
     ) -> None:
+        materials = civil["materials"]
+        footing = civil["footing"]
         story.extend(
             [
-                Paragraph("STRUCTURAL CALCULATION REPORT", styles["title"]),
+                Paragraph("รายการคำนวณโครงสร้างเบื้องต้น · STRUCTURAL CALCULATION REPORT", styles["title"]),
                 Paragraph(
-                    f"Project: {input_data.project_name} | "
-                    f"Code: {input_data.project_code} | "
+                    f"โครงการ (Project): {escape(str(input_data.project_name))} | "
+                    f"รหัส (Code): {escape(str(input_data.project_code))} | "
                     f"Spec v{input_data.spec_version}",
                     styles["subtitle"],
                 ),
                 Paragraph(
-                    f"Evidence: {str(manifest['manifest_hash'])[:16]} | "
-                    f"Profile: {civil['calculation_profile']['profile_id']}",
+                    f"หลักฐานคำนวณ (Evidence): {str(manifest['manifest_hash'])[:16]} | "
+                    f"โปรไฟล์มาตรฐาน (Profile): {escape(str(civil['calculation_profile']['profile_id']))}",
                     styles["audit"],
                 ),
-                Spacer(1, 5 * mm),
+                Spacer(1, 2 * mm),
+                build_kpi_card_row(
+                    [
+                        ("ระบบโครงสร้าง (System)", str(materials["structural_system"]), f"{civil['floor_count']} ชั้น (Floors)"),
+                        ("คอนกรีต / เหล็ก", f"{materials['concrete_grade_ksc']:g} KSC", str(materials["steel_grade"])),
+                        ("น้ำหนักบรรทุกรวม (U2)", f"{civil['load_combinations']['strength_dead_live_kn']:.1f} kN", f"DL {civil['total_dead_load_kn']:.1f} / LL {civil['total_live_load_kn']:.1f}"),
+                        ("ฐานรากเบื้องต้น", f"{footing['width_m']:.2f} m", f"Soil {footing['soil_bearing_kpa']:g} kPa"),
+                    ],
+                    total_width=REPORT_PRINTABLE_W,
+                ),
+                Spacer(1, 4 * mm),
             ]
         )
 
@@ -237,19 +265,19 @@ class StructuralCalcGenerator(BaseGenerator):
         materials = civil["materials"]
         footing = civil["footing"]
         profile = civil["calculation_profile"]
-        story.append(Paragraph("0. Calculation Status", styles["h1"]))
+        story.append(Paragraph("0. สถานะการคำนวณและข้อกำหนดเบื้องต้น (Calculation Status)", styles["h1"]))
         data = [
-            ["Parameter", "Value", "Status"],
-            ["Structural system", materials["structural_system"], "Profile-owned"],
-            ["Concrete grade", f"{materials['concrete_grade_ksc']:g} KSC", "Profile-owned"],
-            ["Steel grade", materials["steel_grade"], "Profile-owned"],
-            ["Length input unit", "m", "Calculator unit convention"],
-            ["Optional equipment mass input unit", "kg", "Calculator unit convention"],
-            ["Inventory scope", civil["inventory_scope"], "Frozen Design Run"],
-            ["Floors", str(civil["floor_count"]), "Frozen Design Run"],
-            ["Soil bearing", f"{footing['soil_bearing_kpa']:g} kPa", "Preliminary"],
-            ["Soil test", "REQUIRED" if footing["soil_test_required"] else "Provided", "Gate"],
-            ["Profile source", profile["source_status"], str(profile.get("standard_profile_version") or "compatibility")],
+            ["รายการพารามิเตอร์ (Parameter)", "ค่าอ้างอิง (Value)", "สถานะ (Status)"],
+            ["ระบบโครงสร้าง (Structural system)", materials["structural_system"], "Profile-owned"],
+            ["กำลังอัดคอนกรีต (Concrete grade)", f"{materials['concrete_grade_ksc']:g} KSC", "Profile-owned"],
+            ["ชั้นคุณภาพเหล็กเสริม (Steel grade)", materials["steel_grade"], "Profile-owned"],
+            ["หน่วยความยาว (Length input unit)", "m", "Calculator unit convention"],
+            ["หน่วยมวลอุปกรณ์เสริม (Equipment mass unit)", "kg", "Calculator unit convention"],
+            ["ขอบเขตข้อมูล (Inventory scope)", str(civil["inventory_scope"]).replace("_", " ").title(), "Frozen Design Run"],
+            ["จำนวนชั้น (Floors)", str(civil["floor_count"]), "Frozen Design Run"],
+            ["กำลังรับน้ำหนักดินเบื้องต้น (Soil bearing)", f"{footing['soil_bearing_kpa']:g} kPa", "Preliminary"],
+            ["การเจาะสำรวจดิน (Soil test)", "REQUIRED (ต้องเจาะสำรวจ)" if footing["soil_test_required"] else "Provided", "Gate"],
+            ["แหล่งที่มาโปรไฟล์ (Profile source)", str(profile["source_status"]).replace("_", " ").title(), str(profile.get("standard_profile_version") or "compatibility")],
         ]
         self._append_table(story, data, [48 * mm, 66 * mm, 48 * mm])
 
@@ -259,20 +287,20 @@ class StructuralCalcGenerator(BaseGenerator):
         styles: dict[str, ParagraphStyle],
         civil: dict[str, Any],
     ) -> None:
-        story.append(Paragraph("1. Dead Load Basis", styles["h1"]))
-        dead_rows = [["Component", "Load (kN/m2)", "Authority"]]
+        story.append(Paragraph("1. ฐานน้ำหนักบรรทุกคงที่ (Dead Load Basis)", styles["h1"]))
+        dead_rows = [["องค์ประกอบ (Component)", "น้ำหนักบรรทุก (Load, kN/m²)", "แหล่งอ้างอิง (Authority)"]]
         for name, value in civil["dead_load_components_kn_m2"].items():
             dead_rows.append([name.replace("_", " ").title(), f"{value:.3f}", "Calculator profile"])
-        dead_rows.append(["Total", f"{civil['total_dead_load_kn_m2']:.3f}", "Calculator aggregate"])
+        dead_rows.append(["รวมทั้งหมด (Total)", f"{civil['total_dead_load_kn_m2']:.3f}", "Calculator aggregate"])
         self._append_table(story, dead_rows, [64 * mm, 42 * mm, 56 * mm])
 
         story.append(Spacer(1, 6 * mm))
-        story.append(Paragraph("2. Live Load Basis", styles["h1"]))
-        live_rows = [["Room type", "Live load (kN/m2)", "Authority"]]
+        story.append(Paragraph("2. ฐานน้ำหนักบรรทุกจร (Live Load Basis)", styles["h1"]))
+        live_rows = [["ประเภทห้อง (Room Type)", "น้ำหนักบรรทุกจร (Live Load, kN/m²)", "แหล่งอ้างอิง (Authority)"]]
         live_table = civil["calculation_profile"]["live_load_kn_m2"]
         for room_type in sorted(live_table):
             live_rows.append(
-                [room_type, f"{float(live_table[room_type]):.3f}", "Calculator profile"]
+                [humanize_room_type(room_type), f"{float(live_table[room_type]):.3f}", "Calculator profile"]
             )
         self._append_table(story, live_rows, [64 * mm, 42 * mm, 56 * mm])
 
@@ -364,14 +392,16 @@ class StructuralCalcGenerator(BaseGenerator):
         story.append(Paragraph("4. Preliminary Column and Footing Basis", styles["h1"]))
         columns = civil["column_basis"]
         footing = civil["footing"]
+        col_st = humanize_warning(columns["source_status"])
+        ft_st = humanize_warning(footing["source_status"])
         rows = [
-            ["Parameter", "Value", "Status"],
-            ["Column distribution method", columns["method"], columns["source_status"]],
-            ["Preliminary column count", str(columns["column_count"]), columns["source_status"]],
-            ["Load per column", f"{columns['load_per_column_kn']:.3f} kN", columns["source_status"]],
-            ["Allowable soil bearing", f"{footing['soil_bearing_kpa']:.3f} kPa", "Needs soil test"],
-            ["Required footing area", f"{footing['required_area_m2']:.3f} m2", footing["source_status"]],
-            ["Square footing width", f"{footing['width_m']:.3f} m", footing["source_status"]],
+            ["รายการพารามิเตอร์ (Parameter)", "ค่าอ้างอิง (Value)", "สถานะ (Status)"],
+            ["วิธีการกระจายแรงเสา (Column distribution)", str(columns["method"]).replace("_", " ").title(), col_st],
+            ["จำนวนเสาเบื้องต้น (Preliminary column count)", str(columns["column_count"]), col_st],
+            ["น้ำหนักบรรทุกต่อเสา (Load per column)", f"{columns['load_per_column_kn']:.3f} kN", col_st],
+            ["กำลังรับน้ำหนักดินปลอดภัย (Allowable soil bearing)", f"{footing['soil_bearing_kpa']:.3f} kPa", "รอเจาะสำรวจดิน (Needs soil test)"],
+            ["พื้นที่ฐานรากต้องการ (Required footing area)", f"{footing['required_area_m2']:.3f} m²", ft_st],
+            ["ความกว้างฐานรากสี่เหลี่ยมจัตุรัส (Square footing width)", f"{footing['width_m']:.3f} m", ft_st],
         ]
         self._append_table(story, rows, [70 * mm, 48 * mm, 44 * mm])
         story.append(Spacer(1, 6 * mm))
@@ -447,8 +477,23 @@ class StructuralCalcGenerator(BaseGenerator):
         rows: list[list[Any]],
         widths: list[float],
     ) -> None:
-        table = Table(rows, colWidths=widths, repeatRows=1)
-        table.setStyle(self._table_style())
+        total_w = sum(widths) or 1.0
+        scaled_widths = [REPORT_PRINTABLE_W * (w / total_w) for w in widths]
+        st = build_report_styles()
+        wrapped: list[list[Any]] = []
+        for r_idx, row in enumerate(rows):
+            if r_idx == 0:
+                wrapped.append([
+                    cell if isinstance(cell, Paragraph) else Paragraph(escape(str(cell)), st["th"])
+                    for cell in row
+                ])
+            else:
+                wrapped.append([
+                    cell if isinstance(cell, Paragraph) else Paragraph(escape(str(cell)), st["td"])
+                    for cell in row
+                ])
+        table = Table(wrapped, colWidths=scaled_widths, repeatRows=1, hAlign="LEFT")
+        table.setStyle(self._table_style(row_count=len(wrapped)))
         story.append(table)
 
     @staticmethod
@@ -640,12 +685,29 @@ class StructuralCalcGenerator(BaseGenerator):
             ))
         story.append(Spacer(1, 3 * mm))
 
-        fnd_rows: list[list[Any]] = [
-            ["Code", "Type", "Grid", "Size B x L x H (m)", "q_max / Pile Util", "Shear/Punch", "Rebar"],
-        ]
-        for fnd in foundations[:16]:
+        footing_hdr = ParagraphStyle(
+            "CivilV2FootingHdr",
+            fontName=get_pdf_font_name(bold=True),
+            fontSize=7.8,
+            leading=10,
+            textColor=colors.white,
+        )
+        footing_cell = ParagraphStyle(
+            "CivilV2FootingCell",
+            fontName=get_pdf_font_name(bold=False),
+            fontSize=7.8,
+            leading=10,
+            textColor=INK_PRIMARY,
+        )
+        fnd_rows: list[list[Any]] = [[
+            Paragraph(heading, footing_hdr) for heading in (
+                "Code", "Type", "Axis", "Grid", "X x Y x H (m)",
+                "P_svc (kN)", "P_u (kN)", "Soil / piles", "Shear / punch", "Rebar",
+            )
+        ]]
+        for fnd in foundations:
             ftype = str(fnd.get("foundation_type", "isolated"))
-            size_str = f"{float(fnd['width_m']):.2f}x{float(fnd['length_m']):.2f}x{float(fnd['depth_m']):.2f}"
+            size_str = "x".join(f"{float(fnd[key]):.3f}" for key in ("width_m", "length_m", "depth_m"))
             if ftype == "isolated":
                 b_util = f"{fnd['bearing']['q_max_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
                 sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{fnd['punching_shear']['utilization']:.2f}"
@@ -656,19 +718,29 @@ class StructuralCalcGenerator(BaseGenerator):
                 rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
             else:
                 b_util = f"{fnd['bearing']['q_gross_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
-                sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f}"
+                punch = fnd["punching_shear"]
+                sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{max(punch['col1']['utilization'], punch['col2']['utilization']):.2f}"
                 rb_str = str((fnd.get("rebar") or {}).get("long_bot", ""))
-            fnd_rows.append([
+            loads = tuple(f"{fnd[key]:.3f}" if fnd.get(key) is not None else "—"
+                          for key in ("service_p_kn", "factored_pu_kn"))
+            row = (
                 str(fnd["footing_code"]),
                 ftype,
+                str(fnd.get("long_axis", "—")),
                 str(fnd.get("grid_ref") or ",".join(fnd.get("columns", []))),
-                size_str,
+                size_str, *loads,
                 b_util,
                 sh_str,
-                Paragraph(escape(rb_str), styles["small"]),
-            ])
-        t_fnd = Table(fnd_rows, colWidths=[14 * mm, 16 * mm, 14 * mm, 29 * mm, 28 * mm, 26 * mm, 47 * mm])
-        t_fnd.setStyle(self._table_style())
+                rb_str,
+            )
+            fnd_rows.append([Paragraph(escape(value), footing_cell) for value in row])
+        t_fnd = Table(
+            fnd_rows,
+            colWidths=[width * mm for width in (11, 16, 10, 15, 28, 15, 15, 20, 18, 26)],
+            repeatRows=1,
+            hAlign="LEFT",
+        )
+        t_fnd.setStyle(self._table_style(row_count=len(fnd_rows), compact=True))
         story.append(t_fnd)
         story.append(Spacer(1, 3 * mm))
 
@@ -695,82 +767,63 @@ class StructuralCalcGenerator(BaseGenerator):
             )
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
-        return {
-            "title": ParagraphStyle(
-                "Title",
-                fontName=get_pdf_font_name(bold=True),
-                fontSize=20,
-                leading=26,
-                textColor=GOLD,
-                alignment=TA_CENTER,
-                spaceAfter=4 * mm,
-            ),
-            "subtitle": ParagraphStyle(
-                "Subtitle",
-                fontName=get_pdf_font_name(),
-                fontSize=10,
-                leading=14,
-                textColor=TEXT_SOFT,
-                alignment=TA_CENTER,
-                spaceAfter=3 * mm,
-            ),
+        base = build_report_styles()
+        base.update({
             "audit": ParagraphStyle(
                 "Audit",
                 fontName=get_pdf_font_name(),
-                fontSize=7,
-                leading=10,
-                textColor=TEXT_SOFT,
-                alignment=TA_CENTER,
-                spaceAfter=4 * mm,
-            ),
-            "h1": ParagraphStyle(
-                "H1",
-                fontName=get_pdf_font_name(bold=True),
-                fontSize=14,
-                leading=18,
-                textColor=GOLD,
-                spaceBefore=4 * mm,
+                fontSize=8.5,
+                leading=12,
+                textColor=INK_MUTED,
                 spaceAfter=3 * mm,
             ),
             "ref": ParagraphStyle(
                 "Ref",
                 fontName=get_pdf_font_name(),
-                fontSize=8,
-                textColor=TEXT_SOFT,
+                fontSize=9.0,
+                leading=13,
+                textColor=INK_SECONDARY,
                 spaceAfter=2 * mm,
             ),
             "small": ParagraphStyle(
                 "Small",
                 fontName=get_pdf_font_name(),
-                fontSize=8,
-                textColor=TEXT_SOFT,
+                fontSize=8.5,
+                textColor=INK_SECONDARY,
                 spaceAfter=2 * mm,
-                leading=11,
+                leading=12,
             ),
             "notice": ParagraphStyle(
                 "Notice",
                 fontName=get_pdf_font_name(bold=True),
-                fontSize=8,
-                textColor=colors.HexColor("#7C2D12"),
-                leading=11,
+                fontSize=9.0,
+                textColor=STATUS_PRELIM_FG,
+                leading=12.5,
                 spaceAfter=2 * mm,
             ),
-        }
+        })
+        return base
 
-    def _table_style(self) -> TableStyle:
-        return TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-                ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
-                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-                ("FONTSIZE", (0, 0), (-1, 0), 8),
-                ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-                ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-                ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
-                ("FONTSIZE", (0, 1), (-1, -1), 8),
-                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ]
-        )
+    def _table_style(self, *, row_count: int = 0, compact: bool = False) -> TableStyle:
+        pad_v = 3.5 if compact else 5
+        pad_h = 3.0 if compact else 6
+        cmds: list[Any] = [
+            ("BACKGROUND", (0, 0), (-1, 0), SLATE_HEADER),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
+            ("FONTSIZE", (0, 0), (-1, 0), 8.0 if compact else 9.5),
+            ("TEXTCOLOR", (0, 1), (-1, -1), INK_PRIMARY),
+            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name()),
+            ("FONTSIZE", (0, 1), (-1, -1), 7.8 if compact else 9.5),
+            ("LINEBELOW", (0, 0), (-1, 0), 1.0, SLATE_HEADER),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.4, BORDER_LIGHT),
+            ("BOX", (0, 0), (-1, -1), 0.6, BORDER_SUBTLE),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), pad_v),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), pad_v),
+            ("LEFTPADDING", (0, 0), (-1, -1), pad_h),
+            ("RIGHTPADDING", (0, 0), (-1, -1), pad_h),
+        ]
+        for r_i in range(2, row_count, 2):
+            cmds.append(("BACKGROUND", (0, r_i), (-1, r_i), SURFACE_ZEBRA))
+        return TableStyle(cmds)

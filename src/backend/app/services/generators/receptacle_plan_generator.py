@@ -28,6 +28,7 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_HEIGHT_MM,
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
+    visible_audit_tag,
     safe_float,
 )
 from app.services.generators.geometry_loader import (
@@ -682,7 +683,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             (f"SHEET E-04 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),
             (f"STATUS: {source_status.upper()}", _font(), 6),
-            (audit_tag, _font(), 5),
+            (visible_audit_tag(audit_tag), _font(), 5),
         ]
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.6)

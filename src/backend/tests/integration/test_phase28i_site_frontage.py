@@ -67,8 +67,8 @@ async def test_actual_single_frontage_source_and_pdf(request, tmp_path: Path, re
         (tmp_path / "pdf-readback.json").write_text(json.dumps({"export_id": artifact["export_id"], "export_metadata": artifact["metadata"],
             "sha256": artifact["sha256"], "source_sha256": hashlib.sha256((tmp_path / "source-input.json").read_bytes()).hexdigest(),
             **record}, indent=2), encoding="utf-8")
-        assert record["road_paths"] == 1 and record["paper_lengths_mm"] == pytest.approx([200.], abs=.001), record
-        assert artifact["metadata"]["sheet_size"] == "A1" and artifact["metadata"]["drawing_scale"] == 50
+        assert record["road_paths"] == 1 and record["paper_lengths_mm"] == pytest.approx([100.], abs=.001), record
+        assert artifact["metadata"]["sheet_size"] == "A3" and artifact["metadata"]["drawing_scale"] == 100
         if audit == "pdf_dimensions":
             (tmp_path / "page-fit-readback.json").write_text(json.dumps(boundary_page_readback(artifact["content"]), indent=2), encoding="utf-8")
             with pymupdf.open(stream=artifact["content"], filetype="pdf") as document:

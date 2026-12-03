@@ -12,7 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.core.money import line_total_thb, sum_thb
+from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
 
 PR4 = "แบบ ปร.4"
 PR5 = "แบบ ปร.5"
@@ -34,6 +34,8 @@ SECTION_NAMES = {
     "concrete": "งานคอนกรีตพื้น", "footing_concrete": "งานคอนกรีตฐานราก",
     "grade_beam_concrete": "งานคอนกรีตคานคอดิน", "grade_beam_formwork": "งานแบบหล่อคานคอดิน",
     "column_concrete": "งานคอนกรีตเสา", "doors": "งานประตู", "windows": "งานหน้าต่าง",
+    "beam_concrete": "งานคอนกรีตคานพื้น", "rebar_round": "งานเหล็กเส้นกลม",
+    "rebar_deformed": "งานเหล็กข้ออ้อย",
     "wiring": "งานสายไฟฟ้า", "conduit": "งานท่อร้อยสายไฟฟ้า", "panel": "งานตู้ควบคุมไฟฟ้า",
     "branch_protection": "งานอุปกรณ์ป้องกันวงจร", "connected_equipment": "งานอุปกรณ์ไฟฟ้า",
     "fixtures": "งานสุขภัณฑ์และอุปกรณ์ห้องน้ำและครัว", "solar": "งานระบบผลิตไฟฟ้าจากแสงอาทิตย์",
@@ -188,6 +190,8 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
     if section in {"footing_concrete", "column_concrete", "grade_beam_concrete", "grade_beam_formwork", "masonry"}:
         if description != name and name not in description:
             name = f"{name} · {description}"
+    if str(item.get("quantity_evidence_id") or "").startswith("boq.civil_v2."):
+        name = description
     if location and location not in name:
         name = f"{name} · {location}"
     reference = " ".join(str(value) for value in (brand, catalog.get("model"), data.get("board"), data.get("standard_ref")) if value)
@@ -241,7 +245,11 @@ def add_thai_boq_forms(
             quantity = item["quantity"]
             detail.cell(row, 1, index)
             _text(detail, row, 2, name)
-            detail.cell(row, 3, quantity).number_format = "#,##0.000"
+            detail.cell(row, 3, quantity).number_format = (
+                "#,##0.0000"
+                if str(item.get("quantity_evidence_id") or "").startswith("boq.civil_v2.")
+                and item["unit"] == "m3" else "#,##0.000"
+            )
             _text(detail, row, 4, UNITS.get(item["unit"], item["unit"]))
             for column, rate in ((5, material), (7, labor)):
                 cell = detail.cell(row, column, rate)
@@ -291,8 +299,13 @@ def add_thai_boq_forms(
         detail_cache[f"{col}{direct}"] = sum_thb(amounts[index] for _, _, amounts in section_links)
     last = detail.max_row + 2
     detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
-    _text(detail, last, 2, "ขอบเขตเพิ่มเติมที่ต้องถอดแบบและตั้งราคาแยก ได้แก่ เหล็กเสริม แบบหล่อส่วนอื่น งานดิน "
-                         "ท่อสุขาภิบาล ถังบำบัด โครงหลังคา และชุดยึดหัวผนัง")
+    followup_work = (
+        "ขอบเขตที่ต้องตรวจราคาแยก ได้แก่ รายการที่ยังไม่มีราคาต้นทาง แบบหล่อ งานดิน และงานชั่วคราว"
+        if any(key in sections for key in ("rebar_round", "rebar_deformed")) else
+        "ขอบเขตเพิ่มเติมที่ต้องถอดแบบและตั้งราคาแยก ได้แก่ เหล็กเสริม แบบหล่อส่วนอื่น งานดิน "
+        "ท่อสุขาภิบาล ถังบำบัด โครงหลังคา และชุดยึดหัวผนัง"
+    )
+    _text(detail, last, 2, followup_work)
     detail.row_dimensions[last].height = 30
     _style(detail, (8, 55, 13, 10, 14, 15, 14, 15, 17, 44), bars)
 
@@ -354,10 +367,10 @@ def _summary(
     sheet[f"E{factor}"].number_format = "0.0000"
     sheet[f"E{factor}"].fill = INPUT_FILL
     _text(sheet, vat_rate, 2, "อัตราภาษีมูลค่าเพิ่มที่คิดแยก")
-    sheet[f"E{vat_rate}"] = .07
+    sheet[f"E{vat_rate}"] = THAI_BOQ_DEFAULT_VAT_RATE
     sheet[f"E{vat_rate}"].number_format = "0%"
     sheet[f"E{vat_rate}"].fill = INPUT_FILL
-    vat_value = line_total_thb(totals[2], .07)
+    vat_value = line_total_thb(totals[2], THAI_BOQ_DEFAULT_VAT_RATE)
     for row, label, formula, value in (
         (after, "ค่าก่อสร้างหลังคูณ Factor F", f"ROUND(E{total_row}*E{factor},2)", totals[2]),
         (vat, "ภาษีมูลค่าเพิ่ม (VAT)", f"ROUND(E{after}*E{vat_rate},2)", vat_value),

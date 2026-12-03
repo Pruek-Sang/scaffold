@@ -198,14 +198,11 @@ class SectionGenerator(BaseGenerator):
         c.drawString(SHEET_MARGIN_MM * mm, 12.0 * mm,
                       "Units: dimensions in mm, elevations in m.")
         self._draw_title_block(c, page_size, input_data, audit_tag, "NO SECTION", 1, 1, source_status=source_status)
-        self._draw_source_status_watermark(c, page_size, source_status)
         if is_prelim:
             c.saveState()
-            c.setFont(_font(bold=True), 42)
-            c.setFillGray(0.85)
-            c.translate(page_w / 2.0, page_h / 2.0)
-            c.rotate(35)
-            c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
+            c.setFont(_font(bold=True), 9.0)
+            c.setFillColorRGB(0.57, 0.25, 0.05)
+            c.drawRightString(page_w - 14.0 * mm, page_h - 15.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
     def _draw_source_status_watermark(
@@ -214,22 +211,8 @@ class SectionGenerator(BaseGenerator):
         page_size: tuple[float, float],
         source_status: str,
     ) -> None:
-        """Draw source status watermark on sheet."""
-        if source_status == "verified":
-            return  # No watermark needed for verified
-        page_w, page_h = page_size
-        c.saveState()
-        c.setFont(_font(bold=True), 36)
-        c.setFillColorRGB(0.85, 0.85, 0.85)  # Light gray
-        if source_status == "needs_data":
-            c.setFillColorRGB(1.0, 0.8, 0.8)  # Pink
-            text = "NEEDS DATA"
-        else:
-            text = "PRELIMINARY"
-        c.translate(page_w / 2.0, page_h / 2.0)
-        c.rotate(35)
-        c.drawCentredString(0.0, 18.0 * mm, text)
-        c.restoreState()
+        """Retained as no-op: status is displayed in header ribbon."""
+        return
 
     def _draw_sheet_background(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float]
@@ -379,17 +362,12 @@ class SectionGenerator(BaseGenerator):
             "All dimensions in mm unless noted. Scale 1:{scale:.0f}.".format(scale=scale),
         )
 
-        # ── Source status watermark ───────────────────────────────────────
-        self._draw_source_status_watermark(c, page_size, source_status)
-
-        # ── PRELIMINARY watermark ─────────────────────────────────────────
+        # ── PRELIMINARY header status badge (no giant diagonal watermark) ─
         if is_prelim:
             c.saveState()
-            c.setFont(_font(bold=True), 42)
-            c.setFillGray(0.85)
-            c.translate(page_w / 2.0, page_h / 2.0)
-            c.rotate(35)
-            c.drawCentredString(0.0, 0.0, "PRELIMINARY — NOT FOR CONSTRUCTION")
+            c.setFont(_font(bold=True), 9.0)
+            c.setFillColorRGB(0.57, 0.25, 0.05)
+            c.drawRightString(page_w - 14.0 * mm, page_h - 15.0 * mm, "PRELIMINARY — NOT FOR CONSTRUCTION")
             c.restoreState()
 
     @staticmethod

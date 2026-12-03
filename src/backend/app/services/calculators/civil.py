@@ -6,6 +6,11 @@ Preliminary structural calculations for Thai residential buildings.
 Formulas from SCAFFOLD Formula Registry §3 + defaults from BRIEF_MODE_DEFAULTS.
 อ้างอิง: วสท. 1008-38
 """
+# NOTE (Path Isolation / Zero Regression):
+# Legacy V1 functions stay in this module (`app.services.calculators.civil`) so
+# historical V1 DesignRun replays and existing imports remain 100% intact.
+# All Civil Level 2 engines live strictly in `app.services.calculators.civil_v2/`
+# (avoiding a `civil/` directory that would shadow `civil.py` in Python).
 
 from __future__ import annotations
 

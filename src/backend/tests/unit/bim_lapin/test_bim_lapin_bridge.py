@@ -309,6 +309,33 @@ def test_scenario_06_tight_lot_combined_footing_two_columns_one_footing() -> Non
     assert len(cf1_peds) >= 2  # Both columns share combined footing CF1 cleanly
 
 
+def test_calculated_combined_footings_keep_both_pedestals_seated_in_ifc() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
+
+    for axis in ("X", "Y"):
+        geom, result = _combined_footing_scenario(axis)
+        scene = compile_bim_3d_scene(
+            design_run_id=geom["design_run_id"],
+            project_name=f"Combined Footing {axis}",
+            project_code=f"CF-{axis}",
+            spec_id=geom["spec_id"],
+            input_snapshot={"architecture_geometry": result["updated_geometry"]},
+            civil_calc={"civil_v2": result["civil_v2"]},
+        )
+        ifc = render_ifc4_step(scene)
+        audit_scene_3d_invariants(scene, ifc)
+        combined = [footing for footing in scene["foundations"] if footing["foundation_type"] == "combined"]
+        assert combined
+        for footing in combined:
+            assert footing["long_axis"] == axis
+            assert (footing["width_m"] > footing["length_m"]) == (axis == "X")
+            peds = [row for row in scene["pedestals"] if row["footing_code"] == footing["code"]]
+            assert {(row["x_m"], row["y_m"]) for row in peds} == {
+                tuple(coords) for coords in footing["column_coords_m"]
+            }
+            assert len(peds) == 2 and all(row["z_bottom_m"] == footing["top_z_m"] for row in peds)
+
+
 def test_scenario_07_three_storey_mono_pitch_and_stacked_stairs() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
 

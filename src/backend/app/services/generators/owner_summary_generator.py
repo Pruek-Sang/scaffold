@@ -22,8 +22,7 @@ import math
 from typing import Any
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -32,11 +31,26 @@ from reportlab.platypus import (
     SimpleDocTemplate,
     Spacer,
     Table,
-    TableStyle,
 )
 
-from app.core.money import sum_thb
+from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
+from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.generators.drawing_conventions import extract_orientation
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    REPORT_MARGIN,
+    REPORT_PAGE_SIZE,
+    REPORT_PRINTABLE_W,
+    build_2x2_card_grid,
+    build_fullwidth_table,
+    build_kpi_card_row,
+    build_report_styles,
+    humanize_direction,
+    humanize_room_type,
+    humanize_status_label,
+    make_report_page_decorator,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 
@@ -184,26 +198,23 @@ class OwnerSummaryGenerator(BaseGenerator):
         buf = io.BytesIO()
 
         is_prelim = self.is_preliminary(input_data.spec_json)
-
-        def _prelim_watermark(canvas: Any, _doc: Any) -> None:
-            """Draw diagonal PRELIMINARY watermark on each page when LOD < 300."""
-            if is_prelim:
-                canvas.saveState()
-                canvas.setFillColorRGB(0.55, 0.55, 0.55, alpha=0.15)
-                canvas.setFont(get_pdf_font_name(bold=True), 72)
-                pw, ph = A4
-                canvas.translate(pw / 2, ph / 2)
-                canvas.rotate(45)
-                canvas.drawCentredString(0, 0, "PRELIMINARY")
-                canvas.restoreState()
+        status_label, _, _ = humanize_status_label("preliminary" if is_prelim else "pass")
+        decorator = make_report_page_decorator(
+            doc_code="OWNER-SUMMARY",
+            doc_title_th="รายงานสรุปโครงการสำหรับเจ้าของบ้าน (Owner Summary)",
+            project_name=input_data.project_name or "โครงการบ้านพักอาศัย",
+            project_code=input_data.project_code or "-",
+            short_ref=short_audit_ref(str(input_data.design_run_id)),
+            status_label=status_label,
+        )
 
         doc = SimpleDocTemplate(
             buf,
-            pagesize=A4,
-            topMargin=20 * mm,
-            bottomMargin=20 * mm,
-            leftMargin=20 * mm,
-            rightMargin=20 * mm,
+            pagesize=REPORT_PAGE_SIZE,
+            topMargin=22 * mm,
+            bottomMargin=18 * mm,
+            leftMargin=REPORT_MARGIN,
+            rightMargin=REPORT_MARGIN,
         )
         # Embed design_run_id in PDF info dict so it appears in raw bytes
         # for lineage verification in ZIP package tests.
@@ -217,6 +228,9 @@ class OwnerSummaryGenerator(BaseGenerator):
         floor_count = arch_data.get("floor_count", 0) if isinstance(arch_data, dict) else 0
 
         boq_items = input_data.boq_items
+        v2_takeoff, unpriced_v2 = civil_v2_boq_export_measurements(
+            input_data.calc_results, input_data.spec_json, boq_items,
+        )
         total_cost = sum_thb(
             float(it.get("total_price_thb", it.get("total_price", 0)))
             for it in boq_items
@@ -259,65 +273,54 @@ class OwnerSummaryGenerator(BaseGenerator):
             orientation=orientation,
         )
 
-        # ── Key Metrics ──────────────────────────────────────────────────
+        # ── Key Metrics & 2x2 Discipline Summary Grid (Page 2) ───────────
         story.append(PageBreak())
-        story.append(Paragraph("Owner Summary Report", styles["title"]))
-        story.append(Paragraph("Key Metrics", styles["h1"]))
-        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph("สรุปข้อมูลสำคัญและงานวิศวกรรมแยกสาขา (Key Metrics & Disciplines)", styles["h1"]))
+        story.append(Spacer(1, 2 * mm))
 
-        metrics_data: list[list[str]] = [
-            ["Metric", "Value"],
-            ["Gross Floor Area (GFA)", f"{gfa:.2f} m²"],
-            ["Total Rooms", str(len(rooms_list))],
-            ["Bedrooms", str(bedroom_count) if bedroom_count else "—"],
-            ["Floors", str(floor_count)],
-            ["Site Orientation", orientation.capitalize()],
-            ["Estimated Total Cost", f"{total_cost:,.2f} THB"],
-            ["Budget", f"{budget:,.2f} THB" if budget else "—"],
-            ["BOQ Items", str(len(boq_items))],
+        metrics_rows: list[list[str]] = [
+            ["พื้นที่ใช้สอยรวม · Gross Floor Area (GFA)", f"{gfa:.2f} ตร.ม. (m²)"],
+            ["จำนวนห้องทั้งหมด · Total Rooms", f"{len(rooms_list)} ห้อง"],
+            ["จำนวนห้องนอน · Bedrooms", f"{bedroom_count} ห้อง" if bedroom_count else "—"],
+            ["จำนวนชั้น · Floors", f"{floor_count} ชั้น"],
+            ["ทิศหน้าบ้าน · Site Orientation", humanize_direction(orientation)],
+            ["ประมาณการค่าก่อสร้างรวม · Estimated Total Cost", f"{total_cost:,.2f} บาท (THB)"],
+            ["งบประมาณตั้งไว้ · Budget", f"{budget:,.2f} บาท (THB)" if budget else "ยังไม่ระบุ (—)"],
+            ["จำนวนรายการ BOQ · BOQ Items", f"{len(boq_items)} รายการ"],
         ]
+        story.append(
+            build_fullwidth_table(
+                ["รายการข้อมูลโครงการ (Metric)", "ค่าที่ได้จากการออกแบบ (Value)"],
+                metrics_rows,
+                col_ratios=[0.56, 0.44],
+                alignments=["LEFT", "RIGHT"],
+                styles=styles,
+            )
+        )
 
-        metrics_table = Table(metrics_data, colWidths=[80 * mm, 80 * mm])
-        metrics_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-            ("FONTSIZE", (0, 0), (-1, 0), 10),
-            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
-            ("FONTSIZE", (0, 1), (-1, -1), 9),
-            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        story.append(metrics_table)
+        # ── Discipline Summaries (2x2 Balanced Card Grid) ────────────────
+        story.append(Spacer(1, 6 * mm))
+        story.append(Paragraph("สรุปผลการออกแบบแยกตามสาขา (Discipline Summaries)", styles["h1"]))
+        story.append(Spacer(1, 2 * mm))
 
-        # ── Discipline Summaries ─────────────────────────────────────────
-        story.append(Spacer(1, 10 * mm))
-        story.append(Paragraph("Discipline Summaries", styles["h1"]))
-        story.append(Spacer(1, 5 * mm))
-
+        disc_cards: list[tuple[str, list[tuple[str, str]]]] = []
         for disc_name, disc_label in [
-            ("architecture", "Architecture"),
-            ("electrical", "Electrical"),
-            ("sanitary", "Sanitary"),
-            ("civil", "Civil/Structural"),
+            ("architecture", "สถาปัตยกรรม (Architecture)"),
+            ("civil", "โครงสร้างและโยธา (Civil / Structural)"),
+            ("electrical", "ระบบไฟฟ้า (Electrical)"),
+            ("sanitary", "ระบบสุขาภิบาล (Sanitary)"),
         ]:
             disc_data = input_data.calc_results.get(disc_name, {})
             if not isinstance(disc_data, dict) or not disc_data:
                 continue
+            disc_cards.append((disc_label, self._discipline_summary_rows(disc_name, disc_data)))
+        if disc_cards:
+            story.append(build_2x2_card_grid(disc_cards, total_width=REPORT_PRINTABLE_W))
 
-            story.append(Paragraph(disc_label, styles["h2"]))
-            for label, value in self._discipline_summary_rows(disc_name, disc_data):
-                story.append(Paragraph(f"<b>{label}:</b> {value}", styles["body"]))
-            story.append(Spacer(1, 3 * mm))
-
-        # ── Cost Breakdown ───────────────────────────────────────────────
+        # ── Cost Breakdown & Room Schedule (Page 3) ──────────────────────
         story.append(PageBreak())
-        story.append(Paragraph("Cost Breakdown", styles["h1"]))
-        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph("สรุปประมาณการราคาก่อสร้างแยกหมวดงาน (Cost Breakdown)", styles["h1"]))
+        story.append(Spacer(1, 2 * mm))
 
         discipline_totals: dict[str, float] = {}
         for it in boq_items:
@@ -327,62 +330,74 @@ class OwnerSummaryGenerator(BaseGenerator):
                 (discipline_totals.get(disc, 0.0), total)
             )
 
+        _disc_cost_labels = {
+            "architecture": "งานสถาปัตยกรรม (Architecture)",
+            "civil": "งานโครงสร้าง (Civil / Structural)",
+            "electrical": "งานระบบไฟฟ้า (Electrical)",
+            "sanitary": "งานระบบสุขาภิบาล (Sanitary)",
+            "door_window": "งานประตู-หน้าต่าง (Door / Window)",
+        }
         if discipline_totals:
-            cost_data: list[list[str]] = [["Discipline", "Total (THB)"]]
+            cost_rows: list[list[str]] = []
+            grand_val = sum_thb(discipline_totals.values())
             for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
-                label = "Door / Window" if disc == "door_window" else disc.replace("_", " ").capitalize()
-                cost_data.append([label, f"{total:,.2f}"])
-            cost_data.append(["Grand Total", f"{sum_thb(discipline_totals.values()):,.2f}"])
+                label = _disc_cost_labels.get(disc, disc.replace("_", " ").capitalize())
+                share = (total / grand_val * 100.0) if grand_val > 0 else 0.0
+                cost_rows.append([f"{label} ({share:.1f}%)", f"{total:,.2f}"])
+            cost_rows.append(["รวมค่างานต้นทุน · Grand Total", f"{grand_val:,.2f}"])
+            if v2_takeoff is not None:
+                quote_vat = line_total_thb(total_cost, THAI_BOQ_DEFAULT_VAT_RATE)
+                cost_rows.extend([
+                    [f"ภาษีมูลค่าเพิ่ม · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
+                    ["รวมภาษีมูลค่าเพิ่ม · Total Including VAT", f"{sum_thb((total_cost, quote_vat)):,.2f}"],
+                ])
 
-            cost_table = Table(cost_data, colWidths=[80 * mm, 80 * mm])
-            cost_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-                ("FONTSIZE", (0, 0), (-1, 0), 10),
-                ("BACKGROUND", (0, 1), (-1, -2), PANEL_BG2),
-                ("TEXTCOLOR", (0, 1), (-1, -2), TEXT_COLOR),
-                ("FONTNAME", (0, 1), (-1, -2), get_pdf_font_name(bold=False)),
-                ("BACKGROUND", (0, -1), (-1, -1), HEADER_BG),
-                ("TEXTCOLOR", (0, -1), (-1, -1), colors.HexColor("#0A0D14")),
-                ("FONTNAME", (0, -1), (-1, -1), get_pdf_font_name(bold=True)),
-                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]))
-            story.append(cost_table)
+            story.append(
+                build_fullwidth_table(
+                    ["หมวดงานและสัดส่วน (Discipline & Share)", "มูลค่ารวม (บาท / THB)"],
+                    cost_rows,
+                    col_ratios=[0.66, 0.34],
+                    alignments=["LEFT", "RIGHT"],
+                    bold_last_row=True,
+                    styles=styles,
+                )
+            )
+            if unpriced_v2:
+                story.append(Spacer(1, 2.5 * mm))
+                story.append(Paragraph(
+                    f"หมายเหตุ: Direct costs exclude {len(unpriced_v2)} measured structural BOQ lines "
+                    "pending source-backed unit rates (ไม่รวมรายการโครงสร้างที่ยังรอราคาต่อหน่วยจากฐานข้อมูล).",
+                    styles["muted"],
+                ))
 
         # ── Room Schedule ────────────────────────────────────────────────
         if rooms_list:
-            story.append(PageBreak())
-            story.append(Paragraph("Room Schedule (ตารางห้อง)", styles["h1"]))
-            story.append(Spacer(1, 5 * mm))
+            story.append(Spacer(1, 6 * mm))
+            story.append(Paragraph("ตารางพื้นที่ห้องใช้งาน (Room Schedule)", styles["h1"]))
+            story.append(Spacer(1, 2 * mm))
 
-            room_data: list[list[str]] = [["Room", "Type", "Area (m²)"]]
+            room_rows: list[list[str]] = []
             for room in rooms_list:
-                rname = room.get("name", "Unknown")
-                rtype = str(room.get("type", "unknown")).replace("_", " ").title()
-                area = room.get("area_m2", 0)
-                room_data.append([rname, rtype, f"{area:.2f}"])
-            room_data.append(["Total", "", f"{sum(r.get('area_m2', 0) for r in rooms_list):.2f}"])
+                rname = str(room.get("name") or "ไม่ระบุ")
+                rtype = humanize_room_type(room.get("type", "default"))
+                area = float(room.get("area_m2", 0) or 0)
+                room_rows.append([rname, rtype, f"{area:.2f}"])
+            room_rows.append([
+                "รวมพื้นที่ห้องทั้งหมด (Total)",
+                f"{len(rooms_list)} ห้อง",
+                f"{sum(float(r.get('area_m2', 0) or 0) for r in rooms_list):.2f}",
+            ])
 
-            room_table = Table(room_data, colWidths=[55 * mm, 55 * mm, 50 * mm])
-            room_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-                ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-                ("FONTSIZE", (0, 0), (-1, 0), 10),
-                ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-                ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-                ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
-                ("FONTSIZE", (0, 1), (-1, -1), 9),
-                ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-                ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]))
-            story.append(room_table)
+            story.append(
+                build_fullwidth_table(
+                    ["ชื่อห้อง (Room)", "ประเภทพื้นที่ (Room Type)", "พื้นที่ (ตร.ม. / m²)"],
+                    room_rows,
+                    col_ratios=[0.36, 0.44, 0.20],
+                    alignments=["LEFT", "LEFT", "RIGHT"],
+                    bold_last_row=True,
+                    styles=styles,
+                )
+            )
 
         # ── Site / Lot Info ─────────────────────────────────────────────
         spec_site = input_data.spec_json.get("site", {})
@@ -411,41 +426,40 @@ class OwnerSummaryGenerator(BaseGenerator):
                 ) / 2.0
                 if area_mm2 > 0:
                     lot_info = area_mm2 / 4_000_000.0
-        story.append(Spacer(1, 5 * mm))
-        lot_text = f"{lot_info:g} sq.w. ({lot_info * 4.0:,.2f} m²)" if lot_info is not None else "— (not specified)"
-        story.append(Paragraph(f"Lot Area: {lot_text}", styles["body"]))
+        story.append(Spacer(1, 4 * mm))
+        lot_text = f"{lot_info:g} ตร.ว. / sq.w. ({lot_info * 4.0:,.2f} m²)" if lot_info is not None else "— (ยังไม่ระบุขนาดที่ดิน / not specified)"
+        story.append(Paragraph(f"<b>ขนาดที่ดิน (Lot Area):</b> {lot_text}", styles["body"]))
 
         # ── Solar readiness / installation ───────────────────────────────
         solar_intent, solar_system_type = _solar_contract(input_data)
         if solar_intent != "none":
             story.append(PageBreak())
-            story.append(Paragraph("Solar PV System — Preliminary Basis", styles["h1"]))
-            story.append(Spacer(1, 5 * mm))
+            story.append(Paragraph("ระบบพลังงานแสงอาทิตย์เบื้องต้น (Solar PV System — Preliminary Basis)", styles["h1"]))
+            story.append(Spacer(1, 3 * mm))
 
             solar_data = input_data.calc_results.get("solar", {})
             if isinstance(solar_data, dict):
-                solar_metrics: list[list[str]] = [
-                    ["Parameter", "Value"],
-                    ["Intent", solar_intent.replace("_", " ").title()],
-                    ["System Type", solar_system_type.replace("_", " ").title()],
+                solar_rows: list[list[str]] = [
+                    ["ระดับการติดตั้ง (Intent)", solar_intent.replace("_", " ").title()],
+                    ["ประเภทระบบ (System Type)", solar_system_type.replace("_", " ").title()],
                     [
-                        "Calculation Status",
-                        str(solar_data.get("calculation_status") or "NEEDS_DATA"),
+                        "สถานะการคำนวณ (Calculation Status)",
+                        str(solar_data.get("calculation_status") or "รอข้อมูลเพิ่มเติม (Needs Data)"),
                     ],
                 ]
                 if solar_data.get("pv_kw") is not None:
-                    solar_metrics.append(
+                    solar_rows.append(
                         [
-                            "Preliminary Capacity",
+                            "กำลังผลิตติดตั้งเบื้องต้น (Preliminary Capacity)",
                             f"{float(solar_data['pv_kw']):.2f} kWp",
                         ]
                     )
                 if solar_data.get("panel_count") is not None:
-                    solar_metrics.append(["PV Modules", str(solar_data["panel_count"])])
+                    solar_rows.append(["จำนวนแผงโซลาร์ (PV Modules)", f"{solar_data['panel_count']} แผง"])
                 if solar_data.get("target_daily_kwh") is not None:
-                    solar_metrics.append(
+                    solar_rows.append(
                         [
-                            "Target Load Energy",
+                            "พลังงานเป้าหมายรายวัน (Target Load Energy)",
                             f"{float(solar_data['target_daily_kwh']):.2f} kWh/day",
                         ]
                     )
@@ -454,92 +468,81 @@ class OwnerSummaryGenerator(BaseGenerator):
                     isinstance(roof_area, dict)
                     and roof_area.get("required_m2") is not None
                 ):
-                    solar_metrics.append(
+                    solar_rows.append(
                         [
-                            "Reserved Roof Area",
+                            "พื้นที่หลังคาที่สำรองไว้ (Reserved Roof Area)",
                             f"{float(roof_area['required_m2']):.2f} m²",
                         ]
                     )
                 if solar_intent == "ready":
-                    solar_metrics.append(
-                        ["Installation", "Future tie-in only; equipment not installed"]
+                    solar_rows.append(
+                        ["รูปแบบการติดตั้ง (Installation)", "เตรียมระบบรองรับในอนาคต (Future tie-in only; equipment not installed)"]
                     )
                 elif solar_intent == "installed":
                     system_cost, price_statuses = _source_backed_solar_boq_total(
                         input_data
                     )
                     if system_cost > 0:
-                        status_label = ", ".join(sorted(price_statuses))
-                        solar_metrics.append(
+                        status_label_s = ", ".join(sorted(price_statuses))
+                        solar_rows.append(
                             [
-                                "Solar BOQ-ELEC Total",
-                                f"{system_cost:,.2f} THB ({status_label})",
+                                "งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)",
+                                f"{system_cost:,.2f} THB ({status_label_s})",
                             ]
                         )
                     else:
-                        solar_metrics.append(
-                            ["Solar BOQ-ELEC Total", "NEEDS_PRICE_SOURCE"]
+                        solar_rows.append(
+                            ["งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)", "รอราคาอ้างอิงจากผู้จำหน่าย (NEEDS_PRICE_SOURCE)"]
                         )
-                solar_metrics.append(
+                solar_rows.append(
                     [
-                        "Savings / Payback",
-                        "Not calculated without an approved tariff profile",
+                        "การประหยัดค่าไฟและจุดคุ้มทุน (Savings / Payback)",
+                        "ยังไม่คำนวณจนกว่าจะระบุอัตราค่าไฟอ้างอิง (Not calculated without an approved tariff profile)",
                     ]
                 )
-                solar_table = Table(solar_metrics, colWidths=[80 * mm, 80 * mm])
-                solar_table.setStyle(
-                    TableStyle(
-                        [
-                            ("FONTNAME", (0, 0), (-1, -1), get_pdf_font_name()),
-                            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-                            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0A0D14")),
-                            ("GRID", (0, 0), (-1, -1), 0.5, LINE_COLOR),
-                            ("BACKGROUND", (0, 1), (-1, -1), PANEL_BG2),
-                            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-                            ("FONTSIZE", (0, 1), (-1, -1), 9),
-                            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-                            ("TOPPADDING", (0, 0), (-1, -1), 6),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                        ]
+                story.append(
+                    build_fullwidth_table(
+                        ["รายการพารามิเตอร์ (Parameter)", "รายละเอียด (Value)"],
+                        solar_rows,
+                        col_ratios=[0.46, 0.54],
+                        alignments=["LEFT", "RIGHT"],
+                        styles=styles,
                     )
                 )
-                story.append(solar_table)
 
         # ── EV Charger ───────────────────────────────────────────────────
         if input_data.has_ev:
-            story.append(Spacer(1, 10 * mm))
-            story.append(Paragraph("EV Charger Information", styles["h2"]))
+            story.append(Spacer(1, 6 * mm))
+            story.append(Paragraph("ระบบชาร์จรถยนต์ไฟฟ้า (EV Charger Information)", styles["h2"]))
             ev_circuit = _ev_circuit(input_data)
             if ev_circuit is None:
                 story.append(
                     Paragraph(
-                        "NEEDS_ELECTRICAL_RESULT: no calculated EV circuit is available.",
+                        "NEEDS_ELECTRICAL_RESULT: ยังไม่มีวงจรชาร์จรถยนต์ไฟฟ้าจากการคำนวณระบบไฟฟ้า (no calculated EV circuit is available).",
                         styles["body"],
                     )
                 )
             else:
                 story.append(
                     Paragraph(
-                        "Calculated dedicated circuit: "
+                        "วงจรเฉพาะที่คำนวณได้ (Calculated dedicated circuit): "
                         f"{ev_circuit.get('circuit_id', 'unassigned')}, "
                         f"{float(ev_circuit['power_w']) / 1000.0:.2f} kW, "
-                        f"breaker {float(ev_circuit['breaker_a']):g} AT.",
+                        f"เบรกเกอร์ (breaker) {float(ev_circuit['breaker_a']):g} AT.",
                         styles["body"],
                     )
                 )
 
         # ── Disclaimer ───────────────────────────────────────────────────
-        story.append(Spacer(1, 20 * mm))
+        story.append(Spacer(1, 8 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
         story.append(Paragraph(
             "รายงานนี้สร้างโดยอัตโนมัติจากระบบ SCAFFOLD — "
-            "โปรดตรวจสอบโดยวิศวกรผู้มีใบอนุญาตก่อนใช้งาน",
+            "โปรดตรวจสอบและลงนามรับรองโดยสถาปนิกและวิศวกรผู้มีใบอนุญาตก่อนนำไปใช้ก่อสร้างจริง",
             styles["small"],
         ))
 
-        # Build PDF with PRELIMINARY watermark on every page
-        doc.build(story, onFirstPage=_prelim_watermark, onLaterPages=_prelim_watermark)
+        doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         buf.seek(0)
         content = finalize_archival_pdf(buf.getvalue())
 
@@ -585,83 +588,112 @@ class OwnerSummaryGenerator(BaseGenerator):
         total_cost: float,
         orientation: str,
     ) -> None:
-        """Append the owner-facing executive summary form page."""
+        """Append the owner-facing executive summary form page with 4 KPI cards & full-width tables."""
         generated_date = str(header.get("generated_at", "")).split("T")[0] or "-"
-        budget_text = f"{budget:,.2f} THB" if budget else "Not provided"
-        estimate_text = f"{total_cost:,.2f} THB" if total_cost else "Pending BOQ pricing"
+        budget_text = f"{budget:,.2f} THB" if budget else "ยังไม่ระบุ (Not provided)"
+        estimate_text = f"{total_cost:,.2f} THB" if total_cost else "รอราคาอ้างอิง (Pending)"
         variance_text = (
             f"{(budget - total_cost):,.2f} THB"
             if budget is not None and total_cost
-            else "Pending estimate"
+            else "รอการประมาณการ (Pending)"
         )
+        cost_m = f"{total_cost / 1_000_000:.2f} ลบ." if total_cost >= 100_000 else f"{total_cost:,.0f} บ."
 
-        story.append(Paragraph("EXECUTIVE SUMMARY", styles["executive_title"]))
+        story.append(Paragraph("EXECUTIVE SUMMARY · บทสรุปสำหรับเจ้าของบ้าน", styles["title"]))
         story.append(
-            Paragraph("Owner Summary Report · รายงานสรุปโครงการสำหรับเจ้าของบ้าน", styles["subtitle"])
+            Paragraph(
+                f"โครงการ: {input_data.project_name or '-'} ({input_data.project_code or '-'}) · "
+                f"วันที่จัดทำ: {generated_date} · แบบฉบับที่ v{input_data.spec_version}",
+                styles["subtitle"],
+            )
         )
-        story.append(Spacer(1, 4 * mm))
-        story.append(self._summary_table(
-            [
-                ["PROJECT NAME (ชื่อโครงการ)", input_data.project_name or "-", "DATE (วันที่)", generated_date],
-                ["PREPARED BY (ผู้จัดทำ)", "SCAFFOLD", "PROJECT LEAD (ผู้รับรอง)", "รอวิศวกรตรวจสอบ (Engineer Review Pending)"],
-                ["COMPANY CONTACT INFO", "SCAFFOLD", "ON-SITE CONTACT INFO", "รอเจ้าของบ้านยืนยัน (Owner confirmation required)"],
-            ],
-            [42 * mm, 58 * mm, 36 * mm, 34 * mm],
-            styles,
-        ))
+        story.append(
+            build_kpi_card_row(
+                [
+                    ("พื้นที่ใช้สอยรวม (GFA)", f"{gfa:.1f} ตร.ม.", f"{floor_count} ชั้น · {room_count} ห้อง"),
+                    ("ประมาณการก่อสร้าง", cost_m, "ยังไม่รวมค่าดำเนินการ/กำไร"),
+                    ("ทิศหน้าบ้าน (Orientation)", humanize_direction(orientation).split(" ")[0], orientation.capitalize()),
+                    ("สถานะแบบ (LOD)", "แบบเบื้องต้น", "รอวิศวกรรับรองก่อนสร้าง"),
+                ],
+                total_width=REPORT_PRINTABLE_W,
+            )
+        )
+        story.append(Spacer(1, 2 * mm))
+
+        story.append(
+            build_fullwidth_table(
+                ["ข้อมูลโครงการ (Project Info)", "รายละเอียด (Details)", "หัวข้ออ้างอิง (Reference)", "สถานะ (Status)"],
+                [
+                    ["ชื่อโครงการ (Project Name)", input_data.project_name or "-", "วันที่จัดทำ (Date)", generated_date],
+                    ["จัดทำโดย (Prepared By)", "SCAFFOLD Design Engine", "ผู้รับรองแบบ (Lead)", "รอวิศวกรตรวจสอบ (Review)"],
+                ],
+                col_ratios=[0.24, 0.28, 0.20, 0.28],
+                styles=styles,
+            )
+        )
 
         self._append_section_table(
             story,
             styles,
             "PROJECT STATUS OVERVIEW · ภาพรวมสถานะโครงการ",
-            [["MILESTONE (ระยะงาน)", "STATUS (สถานะ)", "START DATE", "COMPLETION DATE"],
-             ["LOD 200-300 Draft (แบบร่างเบื้องต้น)", "Preliminary (เบื้องต้น)", generated_date, "รอวิศวกรลงนามรับรอง"]],
-            [56 * mm, 46 * mm, 34 * mm, 34 * mm],
+            [
+                ["ระยะงาน (Milestone)", "สถานะ (Status)", "วันที่เริ่มต้น", "การรับรองขั้นสุดท้าย"],
+                ["แบบร่างเบื้องต้น (LOD 200-300 Draft)", "Preliminary (เบื้องต้น)", generated_date, "รอวิศวกรลงนามรับรอง"],
+            ],
+            [0.34, 0.24, 0.18, 0.24],
         )
         self._append_section_table(
             story,
             styles,
             "BUDGET UPDATES · สรุปงบประมาณเบื้องต้น",
-            [["ENHANCEMENTS (ขอบเขต)", "ESTIMATES (ประมาณการ)", "VARIANCE (ส่วนต่าง)", "TIME AND MATERIALS UPDATE (งบตั้งไว้)"],
-             ["ประมาณการจากแบบจำลอง (Model-derived scope)", estimate_text, variance_text, budget_text]],
-            [43 * mm, 43 * mm, 42 * mm, 42 * mm],
+            [
+                ["ขอบเขตงาน (Scope)", "ประมาณการ (Estimates)", "ส่วนต่าง (Variance)", "งบประมาณตั้งไว้ (Budget)"],
+                ["ประมาณการจากแบบจำลอง", estimate_text, variance_text, budget_text],
+            ],
+            [0.25, 0.25, 0.25, 0.25],
         )
         self._append_section_table(
             story,
             styles,
-            "PROJECT ISSUES",
-            [["ISSUE SUMMARY", "PLAN"],
-             ["Construction-grade verification pending", "Engineer review and source-ledger validation before release"]],
-            [55 * mm, 115 * mm],
+            "PROJECT ISSUES · ประเด็นที่ต้องตรวจสอบก่อนก่อสร้าง",
+            [
+                ["สรุปประเด็น (Issue Summary)", "แผนการดำเนินการ (Action Plan)"],
+                ["รอการตรวจสอบระดับแบบก่อสร้าง", "ให้สถาปนิกและวิศวกรผู้มีใบอนุญาตตรวจสอบและยืนยันแบบก่อนขออนุญาตก่อสร้าง"],
+            ],
+            [0.32, 0.68],
         )
         self._append_section_table(
             story,
             styles,
-            "PROJECT RISKS",
-            [["RISK", "PLAN", "PROBABILITY", "IMPACT"],
-             ["Preliminary data may change", "Lock dimensions, BOQ, and engineering assumptions before construction use", "Medium", "Cost / schedule"]],
-            [45 * mm, 75 * mm, 25 * mm, 25 * mm],
+            "PROJECT RISKS · ความเสี่ยงและการควบคุม",
+            [
+                ["ความเสี่ยง (Risk)", "แนวทางลดความเสี่ยง (Mitigation)", "โอกาสเกิด", "ผลกระทบ"],
+                ["ข้อมูลเบื้องต้นอาจปรับเปลี่ยน", "ยืนยันผังห้อง ผลทดสอบดิน และราคาตลาดก่อนเซ็นสัญญารับเหมา", "ปานกลาง", "งบ/เวลา"],
+            ],
+            [0.27, 0.45, 0.14, 0.14],
         )
         self._append_section_table(
             story,
             styles,
-            "PROJECT CHANGE ORDERS",
-            [["DETAILS", "STATUS"],
-             ["No owner-approved change order recorded in this design run", "No change"]],
-            [120 * mm, 50 * mm],
+            "PROJECT CHANGE ORDERS · บันทึกการขอเปลี่ยนแปลงแบบ",
+            [
+                ["รายละเอียดการเปลี่ยนแปลง (Details)", "สถานะ (Status)"],
+                ["ยังไม่มีบันทึกคำขอเปลี่ยนแปลงแบบในรอบการออกแบบนี้ (No change order recorded)", "ไม่มีการเปลี่ยนแปลง"],
+            ],
+            [0.72, 0.28],
         )
         self._append_section_table(
             story,
             styles,
-            "PROJECT SUMMARY NOTES",
-            [["NOTES"],
-             [
-                 (
-                     f"{floor_count} floor(s), {room_count} room(s), GFA {gfa:.2f} m2, "
-                     f"orientation {orientation.capitalize()}, budget {budget_text}."
-                 )
-             ]],
-            [170 * mm],
+            "PROJECT SUMMARY NOTES · หมายเหตุสรุปโครงการ",
+            [
+                ["หมายเหตุ (Notes)"],
+                [
+                    f"อาคารพักอาศัย {floor_count} ชั้น จำนวน {room_count} ห้อง พื้นที่ใช้สอยรวม {gfa:.2f} ตร.ม. "
+                    f"หันหน้าทาง{humanize_direction(orientation)} งบประมาณตั้งไว้ {budget_text}."
+                ],
+            ],
+            [1.0],
         )
 
     def _append_section_table(
@@ -672,9 +704,22 @@ class OwnerSummaryGenerator(BaseGenerator):
         rows: list[list[str]],
         widths: list[float],
     ) -> None:
-        story.append(Spacer(1, 4 * mm))
+        story.append(Spacer(1, 1.4 * mm))
         story.append(Paragraph(title, styles["section_label"]))
-        story.append(self._summary_table(rows, widths, styles))
+        headers = rows[0]
+        body_rows = rows[1:]
+        tbl = build_fullwidth_table(
+            headers,
+            body_rows,
+            col_ratios=widths,
+            total_width=REPORT_PRINTABLE_W,
+            styles=styles,
+        )
+        tbl.setStyle([
+            ("TOPPADDING", (0, 0), (-1, -1), 3.2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.2),
+        ])
+        story.append(tbl)
 
     def _summary_table(
         self,
@@ -682,56 +727,43 @@ class OwnerSummaryGenerator(BaseGenerator):
         widths: list[float],
         styles: dict[str, ParagraphStyle],
     ) -> Table:
-        table_rows = [
-            [Paragraph(str(cell), styles["table_cell"]) for cell in row]
-            for row in rows
-        ]
-        table = Table(table_rows, colWidths=widths, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-            ("TEXTCOLOR", (0, 0), (-1, 0), TEXT_COLOR),
-            ("FONTNAME", (0, 0), (-1, 0), get_pdf_font_name(bold=True)),
-            ("FONTSIZE", (0, 0), (-1, 0), 8),
-            ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F7F9FC")),
-            ("TEXTCOLOR", (0, 1), (-1, -1), TEXT_COLOR),
-            ("FONTNAME", (0, 1), (-1, -1), get_pdf_font_name(bold=False)),
-            ("FONTSIZE", (0, 1), (-1, -1), 8),
-            ("GRID", (0, 0), (-1, -1), 0.45, LINE_COLOR),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        return table
+        total_w = sum(widths) or 1.0
+        ratios = [w / total_w for w in widths]
+        return build_fullwidth_table(
+            rows[0],
+            rows[1:],
+            col_ratios=ratios,
+            total_width=REPORT_PRINTABLE_W,
+            styles=styles,
+        )
 
     def _discipline_summary_rows(self, discipline: str, data: dict[str, Any]) -> list[tuple[str, str]]:
-        """Return labelled summary rows without exposing raw internal keys."""
+        """Return labelled bilingual summary rows without exposing raw internal keys."""
         if discipline == "architecture":
             rooms = data.get("rooms", [])
             return [
-                ("Gross Floor Area", f"{self._safe_number(data.get('gfa_m2')):.2f} m2"),
-                ("Floors", str(data.get("floor_count", "-"))),
-                ("Rooms", str(len(rooms) if isinstance(rooms, list) else "-")),
+                ("พื้นที่ใช้สอยรวม (GFA)", f"{self._safe_number(data.get('gfa_m2')):.2f} ตร.ม."),
+                ("จำนวนชั้น (Floors)", f"{data.get('floor_count', '-')} ชั้น"),
+                ("จำนวนห้อง (Rooms)", f"{len(rooms) if isinstance(rooms, list) else '-'} ห้อง"),
             ]
         if discipline == "electrical":
             circuits = data.get("circuits", [])
             return [
-                ("Circuits", str(len(circuits) if isinstance(circuits, list) else "-")),
-                ("Main Breaker", f"{self._safe_number(data.get('main_breaker_a')):.0f} A"),
-                ("Total Demand", f"{self._safe_number(data.get('total_demand_w')):.0f} W"),
+                ("จำนวนวงจรย่อย (Circuits)", f"{len(circuits) if isinstance(circuits, list) else '-'} วงจร"),
+                ("เมนเบรกเกอร์ (Main Breaker)", f"{self._safe_number(data.get('main_breaker_a')):.0f} A"),
+                ("โหลดรวม (Total Demand)", f"{self._safe_number(data.get('total_demand_w')):.0f} W"),
             ]
         if discipline == "sanitary":
             return [
-                ("Fixture Count", str(data.get("fixture_count", "-"))),
-                ("Daily Demand", f"{self._safe_number(data.get('daily_demand_l')):.0f} L/day"),
-                ("Pump Power", f"{self._safe_number(data.get('pump_power_w')):.0f} W"),
+                ("จำนวนสุขภัณฑ์ (Fixtures)", f"{data.get('fixture_count', '-')} จุด"),
+                ("ปริมาณใช้น้ำ/วัน (Daily Demand)", f"{self._safe_number(data.get('daily_demand_l')):.0f} ลิตร/วัน"),
+                ("กำลังปั๊มน้ำ (Pump Power)", f"{self._safe_number(data.get('pump_power_w')):.0f} W"),
             ]
         if discipline == "civil":
             return [
-                ("Slab Dead Load", f"{self._safe_number(data.get('slab_dead_load_kn_m2')):.2f} kN/m2"),
-                ("Total Dead Load", f"{self._safe_number(data.get('total_dead_load_kn')):.2f} kN"),
-                ("Total Live Load", f"{self._safe_number(data.get('total_live_load_kn')):.2f} kN"),
+                ("น้ำหนักคงที่พื้น (Slab DL)", f"{self._safe_number(data.get('slab_dead_load_kn_m2')):.2f} kN/m²"),
+                ("น้ำหนักบรรทุกคงที่รวม (DL)", f"{self._safe_number(data.get('total_dead_load_kn')):.2f} kN"),
+                ("น้ำหนักบรรทุกจรรวม (LL)", f"{self._safe_number(data.get('total_live_load_kn')):.2f} kN"),
             ]
         return []
 
@@ -743,45 +775,24 @@ class OwnerSummaryGenerator(BaseGenerator):
             return 0.0
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
-        """Build ReportLab paragraph styles matching dark theme."""
-        return {
-            "executive_title": ParagraphStyle(
-                "ExecutiveTitle", fontName=get_pdf_font_name(bold=True), fontSize=22, leading=28,
-                textColor=TEXT_COLOR, alignment=TA_CENTER, spaceAfter=2 * mm,
-            ),
+        """Build unified IngeTrazo-grade A4 Sarabun paragraph styles."""
+        base = build_report_styles()
+        base.update({
+            "executive_title": base["title"],
             "section_label": ParagraphStyle(
-                "SectionLabel", fontName=get_pdf_font_name(bold=True), fontSize=10, leading=14,
-                textColor=TEXT_COLOR, alignment=TA_LEFT, spaceBefore=2 * mm, spaceAfter=1 * mm,
+                "SectionLabel",
+                fontName=get_pdf_font_name(bold=True),
+                fontSize=10.5,
+                leading=14,
+                textColor=ACCENT_NAVY,
+                alignment=TA_LEFT,
+                spaceBefore=1.5 * mm,
+                spaceAfter=1.5 * mm,
             ),
-            "table_cell": ParagraphStyle(
-                "TableCell", fontName=get_pdf_font_name(bold=False), fontSize=8,
-                textColor=TEXT_COLOR, leading=10,
-            ),
-            "title": ParagraphStyle(
-                "Title", fontName=get_pdf_font_name(bold=True), fontSize=28, leading=34,
-                textColor=GOLD, alignment=TA_CENTER, spaceAfter=4 * mm,
-            ),
-            "subtitle": ParagraphStyle(
-                "Subtitle", fontName=get_pdf_font_name(bold=False), fontSize=14, leading=18,
-                textColor=TEXT_SOFT, alignment=TA_CENTER, spaceAfter=8 * mm,
-            ),
-            "h1": ParagraphStyle(
-                "H1", fontName=get_pdf_font_name(bold=True), fontSize=18, leading=23,
-                textColor=GOLD, spaceBefore=6 * mm, spaceAfter=3 * mm,
-            ),
-            "h2": ParagraphStyle(
-                "H2", fontName=get_pdf_font_name(bold=True), fontSize=13, leading=17,
-                textColor=TEXT_COLOR, spaceBefore=4 * mm, spaceAfter=2 * mm,
-            ),
-            "body": ParagraphStyle(
-                "Body", fontName=get_pdf_font_name(bold=False), fontSize=10,
-                textColor=TEXT_COLOR, spaceAfter=2 * mm, leading=14,
-            ),
-            "small": ParagraphStyle(
-                "Small", fontName=get_pdf_font_name(bold=False), fontSize=8,
-                textColor=TEXT_SOFT, spaceAfter=1 * mm, leading=11,
-            ),
-        }
+            "table_cell": base["td"],
+            "small": base["muted"],
+        })
+        return base
 
     def _format_value(self, val: Any) -> str:
         """Format a metric value for display."""

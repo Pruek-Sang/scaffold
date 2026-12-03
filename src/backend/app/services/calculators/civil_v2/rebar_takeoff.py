@@ -117,6 +117,20 @@ def build_canonical_rebar_and_concrete_takeoff(
                 grade=main_grade,
                 remark=f"{fnd['pile_count']}-pile cap",
             )
+        elif rb.get("bar_sets"):
+            for bar_set in rb["bar_sets"]:
+                direction = str(bar_set["direction"])
+                diameter_mm = int(bar_set["diameter_mm"])
+                _add_rebar(
+                    member_id=code,
+                    element_label=f"{code} Combined Footing {direction.replace('_', ' ')} (DB{diameter_mm})",
+                    category="footing",
+                    diameter_mm=diameter_mm,
+                    cut_length_m=float(bar_set["cut_length_m"]),
+                    qty=int(bar_set["qty"]),
+                    grade=main_grade,
+                    remark=direction,
+                )
         else:
             # Combined footing summary bars (top + bot + transverse)
             cut_l = round(float(fnd["length_m"]) - 0.15, 3)

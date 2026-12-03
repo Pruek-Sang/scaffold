@@ -7,6 +7,7 @@ SCAFFOLD_BIM_GEOMETRY_AND_DRAWING_CONVENTION.md v1.0.
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -492,3 +493,9 @@ def xdata_strings(*values: Any) -> list[tuple[int, str]]:
     """Build simple text XDATA payload entries."""
 
     return [(1000, str(value)) for value in values if value is not None]
+
+
+def visible_audit_tag(audit_tag: str) -> str:
+    """Keep human-readable references short while preserving full metadata lineage."""
+    return re.sub(r"(?i)(:(?:run|exp)-[0-9a-f]{8})-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b",
+                  r"\1", audit_tag)

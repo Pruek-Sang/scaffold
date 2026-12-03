@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
+from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
@@ -60,6 +60,91 @@ def _roof_gravity_basis(spec: dict[str, Any], geometry: dict[str, Any]) -> dict[
         "ordinary_live_kn": plan_area * float(policy["ordinary_roof_live"]),
         "status": "profile_assumed",
     }
+
+
+def _combine_foundations(
+    pads: list[dict[str, Any]],
+    overlaps: list[dict[str, Any]],
+    *,
+    force: bool,
+    column_section_m: float,
+    profile: dict[str, Any],
+    column_evals: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Pair adjacent, collinear supports. Keep each column in exactly one foundation."""
+    by_code = {str(pad["footing_code"]): pad for pad in pads}
+    conflicting_pairs = {frozenset(row["footing_codes"]) for row in overlaps if row["type"] == "PAD_OVERLAP"}
+    candidates: list[tuple[float, str, str, str]] = []
+    for axis, coordinate, cross_coordinate in (("X", "center_x_m", "center_y_m"), ("Y", "center_y_m", "center_x_m")):
+        groups: dict[float, list[str]] = defaultdict(list)
+        for code, pad in by_code.items():
+            groups[float(pad[cross_coordinate])].append(code)
+        for group in groups.values():
+            group.sort(key=lambda code: float(by_code[code][coordinate]))
+            for first, second in zip(group, group[1:]):
+                spacing = float(by_code[second][coordinate]) - float(by_code[first][coordinate])
+                overlaps_here = frozenset((first, second)) in conflicting_pairs
+                if spacing > 0.1 and (overlaps_here or (force and not conflicting_pairs and spacing <= 4.0)):
+                    candidates.append((spacing, axis, first, second))
+
+    if force and not conflicting_pairs and candidates:
+        tighter_axis = min(candidates)[1]
+        candidates = [candidate for candidate in candidates if candidate[1] == tighter_axis]
+
+    merged: list[dict[str, Any]] = []
+    used: set[str] = set()
+    for spacing, axis, first, second in sorted(candidates):
+        if first in used or second in used:
+            continue
+        p1, p2 = by_code[first], by_code[second]
+        cases1, cases2 = (column_evals[pad["column_label"]] for pad in (p1, p2))
+        sls1, sls2 = max(zip(cases1["sls_cases"], cases2["sls_cases"], strict=True),
+                         key=lambda pair: pair[0]["p_kn"] + pair[1]["p_kn"])
+        uls1, uls2 = max(zip(cases1["uls_cases"], cases2["uls_cases"], strict=True),
+                         key=lambda pair: pair[0]["p_kn"] + pair[1]["p_kn"])
+        if min(sls1["p_kn"], sls2["p_kn"], uls1["p_kn"], uls2["p_kn"]) <= 0.0:
+            continue
+        cf = design_combined_footing_aci318(
+            footing_code=f"CF{len(merged) + 1}",
+            col1_label=p1["column_label"],
+            col2_label=p2["column_label"],
+            col_spacing_m=spacing,
+            col1_service_p_kn=sls1["p_kn"],
+            col2_service_p_kn=sls2["p_kn"],
+            col1_factored_pu_kn=uls1["p_kn"],
+            col2_factored_pu_kn=uls2["p_kn"],
+            col1_c_m=column_section_m,
+            col2_c_m=column_section_m,
+            col1_position=p1["column_position"],
+            col2_position=p2["column_position"],
+            profile=profile,
+        )
+        short_m, long_m = float(cf["width_m"]), float(cf["length_m"])
+        center_offset = long_m / 2.0 - float(cf["overhangs_m"]["left_a1"])
+        x = round(float(p1["center_x_m"]) + (center_offset if axis == "X" else 0.0), 4)
+        y = round(float(p1["center_y_m"]) + (center_offset if axis == "Y" else 0.0), 4)
+        world_width, world_length = (long_m, short_m) if axis == "X" else (short_m, long_m)
+        cf.update(
+            long_axis=axis, design_length_m=long_m, design_width_m=short_m,
+            width_m=world_width, length_m=world_length, center_x_m=x, center_y_m=y,
+            x_m=round(x - world_width / 2.0, 4), y_m=round(y - world_length / 2.0, 4),
+            grid_ref=f"{p1['grid_ref']}/{p2['grid_ref']}",
+            member_footing_codes=[first, second],
+            member_column_labels=[p1["column_label"], p2["column_label"]],
+            column_coords_m=[[pad["center_x_m"], pad["center_y_m"]] for pad in (p1, p2)],
+            governing_sls_id=sls1["combo_id"], governing_uls_id=uls1["combo_id"],
+            member_service_p_kn=[round(case["p_kn"], 3) for case in (sls1, sls2)],
+            member_factored_pu_kn=[round(case["p_kn"], 3) for case in (uls1, uls2)],
+        )
+        if not cf["passed"]:
+            continue
+        other_pads = [pad for code, pad in by_code.items() if code not in used | {first, second}]
+        conflicts = detect_overlapping_isolated_pads([cf, *merged, *other_pads])
+        if any(cf["footing_code"] in conflict["footing_codes"] for conflict in conflicts):
+            continue
+        merged.append(cf)
+        used.update((first, second))
+    return merged + [pad for code, pad in by_code.items() if code not in used]
 
 
 def run_civil_v2_pipeline(
@@ -188,47 +273,11 @@ def run_civil_v2_pipeline(
     overlap_findings: list[dict[str, Any]] = []
     if not use_pile_cap:
         overlap_findings = detect_overlapping_isolated_pads(foundations)
-        if fnd_mode == "auto" and overlap_findings:
-            merged_codes: set[str] = set()
-            pad_by_code = {f["footing_code"]: f for f in foundations}
-            new_foundations: list[dict[str, Any]] = []
-            cf_idx = 0
-            for conflict in overlap_findings:
-                if conflict["type"] != "PAD_OVERLAP":
-                    continue
-                c1_code, c2_code = conflict["footing_codes"]
-                if c1_code in merged_codes or c2_code in merged_codes:
-                    continue
-                p1, p2 = pad_by_code[c1_code], pad_by_code[c2_code]
-                spacing = math.hypot(p2["center_x_m"] - p1["center_x_m"], p2["center_y_m"] - p1["center_y_m"])
-                if spacing <= 0.1:
-                    continue
-                cf_idx += 1
-                cf = design_combined_footing_aci318(
-                    footing_code=f"CF{cf_idx}",
-                    col1_label=p1["column_label"],
-                    col2_label=p2["column_label"],
-                    col_spacing_m=spacing,
-                    col1_service_p_kn=p1["service_p_kn"],
-                    col2_service_p_kn=p2["service_p_kn"],
-                    col1_factored_pu_kn=p1["factored_pu_kn"],
-                    col2_factored_pu_kn=p2["factored_pu_kn"],
-                    col1_c_m=col_b,
-                    col2_c_m=col_b,
-                    col1_position=p1["column_position"],
-                    col2_position=p2["column_position"],
-                    profile=profile,
-                )
-                cf["center_x_m"] = round((p1["center_x_m"] + p2["center_x_m"]) / 2.0, 4)
-                cf["center_y_m"] = round((p1["center_y_m"] + p2["center_y_m"]) / 2.0, 4)
-                cf["x_m"] = round(cf["center_x_m"] - cf["width_m"] / 2.0, 4)
-                cf["y_m"] = round(cf["center_y_m"] - cf["length_m"] / 2.0, 4)
-                new_foundations.append(cf)
-                merged_codes.update({c1_code, c2_code})
-            for f in foundations:
-                if f["footing_code"] not in merged_codes:
-                    new_foundations.append(f)
-            foundations = new_foundations
+        if fnd_mode == "combined" or (fnd_mode == "auto" and overlap_findings):
+            foundations = _combine_foundations(
+                foundations, overlap_findings, force=fnd_mode == "combined",
+                column_section_m=col_b, profile=profile, column_evals=column_evals,
+            )
 
     # ── Cold-formed C/Z Roof Purlin check ─────────────────────────────────
     purlin_cfg = profile["roof_purlin_defaults"]
@@ -293,6 +342,11 @@ def run_civil_v2_pipeline(
         "beam_designs": beam_designs,
         "foundations": foundations,
         "foundation_overlap_findings": overlap_findings,
+        "foundation_layout_conflicts": detect_overlapping_isolated_pads(foundations) if not use_pile_cap else [],
+        "combined_foundation_status": (
+            "PRELIMINARY" if any(f["foundation_type"] == "combined" for f in foundations)
+            else "NEEDS_EVIDENCE" if fnd_mode == "combined" else "NOT_REQUESTED"
+        ),
         "roof_purlin_check": purlin_check,
         "rebar_takeoff": takeoff,
     }

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from decimal import Decimal, ROUND_HALF_UP
 
 THB_QUANTUM = Decimal("0.01")
+THAI_BOQ_DEFAULT_VAT_RATE = 0.07
 
 
 def _decimal(value: Decimal | int | float | str) -> Decimal:

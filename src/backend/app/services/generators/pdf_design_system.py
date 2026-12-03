@@ -1,0 +1,953 @@
+"""Unified IngeTrazo-Grade PDF Design System & Bilingual Engineering Vocabulary.
+
+Single source of truth for all non-electrical SCAFFOLD PDF reports (A4 Portrait)
+and engineering drawing sheets (A3 Landscape).
+
+Design guarantees:
+- PDF/A-2b safe: uses embedded `Sarabun` / `Sarabun-Bold` TTF fonts and solid RGB
+  tints only (zero alpha transparency channels that violate veraPDF PDF/A-2b).
+- Unified typography hierarchy:
+    * A4 Reports: Title 18pt, H1 13pt, H2 11pt, Body 10pt, Table 9.5pt, Footer 8pt.
+    * A3 Sheets:  View Title 10.5pt bold, Table/Callouts 8.5-9.5pt, Hard floor >= 7.5pt.
+- Balanced IngeTrazo 2-Zone A3 Sheet Composition:
+    * Left 62% drawing viewport + Right 35% contextual info/schedule/detail/notes panel
+      + compact bottom-right rounded Title Block (138 x 48 mm).
+    * No giant 42-72pt diagonal watermarks obstructing drawings or tables.
+- Unified Thai-primary + English-parenthetical construction language (zero raw Python
+  formulas, zero snake_case keys, zero ALL-CAPS internal error codes, zero raw UUIDs).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Any, Sequence
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A3, A4, landscape
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import Paragraph, Table, TableStyle
+
+from app.services.generators.pdf_fonts import get_pdf_font_name
+
+# ── Page Geometry Constants ───────────────────────────────────────────────
+
+REPORT_PAGE_SIZE = A4  # 210 x 297 mm (595.28 x 841.89 pt)
+REPORT_MARGIN_MM = 18.0
+REPORT_MARGIN = REPORT_MARGIN_MM * mm
+REPORT_PRINTABLE_W = (210.0 - 2.0 * REPORT_MARGIN_MM) * mm  # 174 mm
+
+SHEET_A3_SIZE = landscape(A3)  # 420 x 297 mm (1190.55 x 841.89 pt)
+SHEET_BORDER_INSET_MM = 10.0
+SHEET_CORNER_RADIUS_MM = 3.0
+
+# 2-Zone A3 Landscape Grid (origin bottom-left, mm)
+A3_LEFT_ZONE_MM = (14.0, 16.0, 248.0, 263.0)  # x, y_bot, w, h
+A3_RIGHT_PANEL_MM = (266.0, 66.0, 140.0, 213.0)  # x, y_bot, w, h (above title block)
+A3_TITLE_BLOCK_MM = (266.0, 14.0, 140.0, 48.0)  # x, y_bot, w, h (compact bottom-right)
+
+# ── PDF/A-2b Safe Solid Color Palette (Zero Alpha) ────────────────────────
+
+INK_PRIMARY = colors.HexColor("#0F172A")
+INK_SECONDARY = colors.HexColor("#334155")
+INK_MUTED = colors.HexColor("#64748B")
+ACCENT_NAVY = colors.HexColor("#0F4C81")
+SLATE_HEADER = colors.HexColor("#1E293B")
+SURFACE_ZEBRA = colors.HexColor("#F8FAFC")
+SURFACE_CARD = colors.HexColor("#F1F5F9")
+SURFACE_TINT_BLUE = colors.HexColor("#EFF6FF")
+SURFACE_TINT_AMBER = colors.HexColor("#FFFBEB")
+SURFACE_TINT_GREEN = colors.HexColor("#F0FDF4")
+BORDER_STRONG = colors.HexColor("#334155")
+BORDER_SUBTLE = colors.HexColor("#CBD5E1")
+BORDER_LIGHT = colors.HexColor("#E2E8F0")
+
+STATUS_PASS_FG = colors.HexColor("#166534")
+STATUS_PRELIM_FG = colors.HexColor("#92400E")
+STATUS_WARN_FG = colors.HexColor("#991B1B")
+
+# IngeTrazo subtle architectural fills (PDF/A-2b solid light tints)
+ARCH_ROOF_FILL = colors.HexColor("#CBD5E1")
+ARCH_GLASS_FILL = colors.HexColor("#DBEAFE")
+ARCH_WALL_CUT_FILL = colors.HexColor("#E2E8F0")
+ARCH_CONCRETE_FILL = colors.HexColor("#D1D5DB")
+ARCH_GROUND_FILL = colors.HexColor("#E5E7EB")
+ARCH_LOT_FILL = colors.HexColor("#F7FEE7")
+ARCH_FOOTING_FILL = colors.HexColor("#E2E8F0")
+
+# ── Shared Bilingual Human Vocabulary ─────────────────────────────────────
+
+_ROOM_TYPE_TH: dict[str, str] = {
+    "living_room": "ห้องนั่งเล่น (Living Room)",
+    "living": "ห้องนั่งเล่น (Living Room)",
+    "dining_room": "ห้องรับประทานอาหาร (Dining Room)",
+    "dining": "ห้องรับประทานอาหาร (Dining Room)",
+    "kitchen": "ห้องครัว (Kitchen)",
+    "bedroom": "ห้องนอน (Bedroom)",
+    "master_bedroom": "ห้องนอนใหญ่ (Master Bedroom)",
+    "bathroom": "ห้องน้ำ (Bathroom)",
+    "toilet": "ห้องสุขา (Toilet)",
+    "parking": "โรงจอดรถ (Parking)",
+    "garage": "โรงจอดรถ (Garage)",
+    "carport": "โรงจอดรถ (Carport)",
+    "utility": "ห้องซักล้าง/อเนกประสงค์ (Utility Room)",
+    "utility_room": "ห้องซักล้าง/อเนกประสงค์ (Utility Room)",
+    "laundry": "ห้องซักล้าง (Laundry)",
+    "hallway": "โถงทางเดิน (Hallway)",
+    "corridor": "โถงทางเดิน (Corridor)",
+    "foyer": "โถงทางเข้า (Foyer)",
+    "balcony": "ระเบียง (Balcony)",
+    "terrace": "เฉลียง/ระเบียง (Terrace)",
+    "stair": "โถงบันได (Stairwell)",
+    "stairwell": "โถงบันได (Stairwell)",
+    "storage": "ห้องเก็บของ (Storage)",
+    "office": "ห้องทำงาน (Home Office)",
+    "roof": "หลังคา (Roof)",
+    "default": "พื้นที่ใช้งานทั่วไป (General Residential)",
+}
+
+_DIRECTION_TH: dict[str, str] = {
+    "north": "ทิศเหนือ (North)",
+    "south": "ทิศใต้ (South)",
+    "east": "ทิศตะวันออก (East)",
+    "west": "ทิศตะวันตก (West)",
+    "looking_north": "มองทิศเหนือ (Looking North)",
+    "looking_south": "มองทิศใต้ (Looking South)",
+    "looking_east": "มองทิศตะวันออก (Looking East)",
+    "looking_west": "มองทิศตะวันตก (Looking West)",
+    "front": "ด้านหน้า (Front)",
+    "rear": "ด้านหลัง (Rear)",
+    "back": "ด้านหลัง (Rear)",
+    "left": "ด้านซ้าย (Left)",
+    "right": "ด้านขวา (Right)",
+}
+
+_WARNING_CODE_TH: dict[str, str] = {
+    "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW": "เชิงชาย: รอเลือกสเปกวัสดุและยืนยันราคาต่อหน่วยใน BOQ",
+    "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT": "เชิงชาย: รอวิศวกรยืนยันรายละเอียดวัสดุและการยึดติดตั้ง",
+    "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "ระบบระบายน้ำหลังคา: รอวิศวกรกำหนดขนาดรางน้ำและท่อระบาย",
+    "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "กรอบหลังคา: รอตรวจสอบระยะยื่นชายคาและแนวรับน้ำหนัก",
+    "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "โครงสร้างหลังคา: รอวิศวกรคำนวณและลงนามรับรองโครงถัก/แป",
+    "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ฝ้าชายคา: รอกำหนดรายละเอียดวัสดุฝ้าและโครงคร่าว",
+    "OPENING_SECTION_ASSEMBLY_MISSING": "วงกบประตู-หน้าต่าง: รอระบุรายละเอียดหน้าตัดจากผู้ผลิต",
+    "STOREY_JUNCTION_UNRESOLVED": "รอยต่อระหว่างชั้น: รอตรวจสอบรายละเอียดผนังชนท้องพื้น ค.ส.ล.",
+    "FOUNDATION_IN_PROJECTION": "ฐานรากแสดงในแนวฉายเพื่ออ้างอิงตำแหน่ง (ดูแบบขยายในแผ่น C4)",
+    "DERIVED_PRELIMINARY": "ค่าออกแบบเบื้องต้น (รอวิศวกรตรวจสอบ)",
+    "NEEDS_DATA": "รอข้อมูลสนามเพิ่มเติม",
+    "NEEDS_ENGINEER_INPUT": "รอวิศวกรตรวจสอบและรับรอง",
+    "SEPTIC_TANK_OR_PUBLIC": "ถังบำบัดน้ำเสียสำเร็จรูป / บ่อพักระบายน้ำสาธารณะ",
+}
+
+_VALIDATION_RULE_TH: dict[str, str] = {
+    "room count >= 1": "ตรวจสอบการกำหนดจำนวนห้องในโครงการ (Room Count)",
+    "gfa calculation present": "ตรวจสอบการคำนวณพื้นที่ใช้สอยรวม (Gross Floor Area)",
+    "all rooms have area_m2": "ตรวจสอบความครบถ้วนของพื้นที่รายห้องทุกห้อง (Per-Room Area)",
+    "main breaker defined": "ตรวจสอบการกำหนดขนาดเมนเบรกเกอร์ไฟฟ้า (Main Breaker Sizing)",
+    "circuits populated": "ตรวจสอบการจัดแบ่งวงจรย่อยไฟฟ้าครบถ้วน (Circuit Allocation)",
+    "total demand calculated": "ตรวจสอบการคำนวณโหลดความต้องการไฟฟ้ารวม (Total Demand Load)",
+    "dead load defined": "ตรวจสอบการกำหนดน้ำหนักบรรทุกคงที่โครงสร้าง (Dead Load Basis)",
+    "footing design present": "ตรวจสอบการออกแบบฐานรากและกำลังรับน้ำหนักดิน (Foundation Design)",
+    "fixture count > 0": "ตรวจสอบจำนวนสุขภัณฑ์และจุดจ่ายน้ำในระบบสุขาภิบาล (Fixture Count)",
+    "dfu total computed": "ตรวจสอบการคำนวณหน่วยสุขภัณฑ์น้ำทิ้งรวม (Total DFU)",
+    "daily demand estimated": "ตรวจสอบการประเมินปริมาณการใช้น้ำประจำวัน (Daily Water Demand)",
+}
+
+_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def short_audit_ref(raw_ref: str | None) -> str:
+    """Compress verbose `SCAFFOLD-RUN:P-...:run-83afb600-...` strings into a clean short ref."""
+    text = str(raw_ref or "").strip()
+    if not text:
+        return "REF: SCAFFOLD"
+    m = _UUID_RE.search(text)
+    if m:
+        return f"REF: {m.group(0)[:8].upper()}"
+    return f"REF: {text[:16]}"
+
+
+def humanize_room_type(raw: str | None) -> str:
+    """Convert snake_case room_type keys into bilingual Thai (English) labels."""
+    key = str(raw or "default").strip().lower().replace("-", "_").replace(" ", "_")
+    if key in _ROOM_TYPE_TH:
+        return _ROOM_TYPE_TH[key]
+    return key.replace("_", " ").title()
+
+
+def humanize_direction(raw: str | None) -> str:
+    """Convert cardinal or section viewing directions into bilingual Thai (English) labels."""
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if key in _DIRECTION_TH:
+        return _DIRECTION_TH[key]
+    return str(raw or "").replace("_", " ").title()
+
+
+def humanize_warning(raw: str | None) -> str:
+    """Convert internal ALL-CAPS or snake_case engineering gap strings into readable Thai notes."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    norm = re.sub(r"[^A-Z0-9]+", "_", text.upper()).strip("_")
+    if norm in _WARNING_CODE_TH:
+        return _WARNING_CODE_TH[norm]
+    for code, th_msg in _WARNING_CODE_TH.items():
+        if code in norm:
+            return th_msg
+    # Clean residual snake_case tokens while keeping numbers/units readable
+    if "_" in text and text.isupper():
+        return text.replace("_", " ").capitalize()
+    return text
+
+
+def humanize_validation_rule(rule_text: str | None) -> str:
+    """Translate validation rule identifiers into clear Thai-English compliance statements."""
+    text = str(rule_text or "").strip()
+    key = text.lower()
+    if key in _VALIDATION_RULE_TH:
+        return _VALIDATION_RULE_TH[key]
+    return text.replace("_", " ")
+
+
+def humanize_formula(raw_formula: str | None) -> str:
+    """Replace raw Python variable expressions with clean mathematical engineering formulas."""
+    text = str(raw_formula or "").strip()
+    replacements = {
+        "Q_day_L=occupants*demand_L_per_person_day+special_demand_L": "Q_day = จำนวนผู้อยู่อาศัย × อัตราใช้น้ำต่อคน + น้ำใช้พิเศษ (ลิตร/วัน)",
+        "Q_day x reserve days x safety factor": "V_tank = Q_day × วันสำรองน้ำ × ตัวคูณความปลอดภัย (ลิตร)",
+        "Runtime brief/spec": "ข้อมูลจากข้อกำหนดโครงการ (Project Brief)",
+        "Frozen sanitary profile": "เกณฑ์มาตรฐานวิศวกรรมสุขาภิบาล (วสท.)",
+        "Minimum sufficient catalog capacity, then unit count": "เลือกขนาดถังมาตรฐานที่ใกล้เคียงและเพียงพอที่สุด",
+    }
+    return replacements.get(text, text.replace("_", " "))
+
+
+def humanize_status_label(status: str | None) -> tuple[str, colors.Color, colors.Color]:
+    """Return (Thai-English status text, foreground color, light background tint)."""
+    s = str(status or "preliminary").strip().lower()
+    if s in {"pass", "passed", "ok", "approved", "verified"}:
+        return "ผ่านเกณฑ์เบื้องต้น (PASS)", STATUS_PASS_FG, SURFACE_TINT_GREEN
+    if s in {"needs_data", "needs_engineer_input", "incomplete"}:
+        return "แบบเบื้องต้น · รอวิศวกรยืนยัน (Prelim)", STATUS_PRELIM_FG, SURFACE_TINT_AMBER
+    return "แบบเบื้องต้น · รอวิศวกรรับรอง (Prelim)", STATUS_PRELIM_FG, SURFACE_TINT_AMBER
+
+
+# ── A4 Report Typography & Platypus Helpers ───────────────────────────────
+
+
+def build_report_styles() -> dict[str, ParagraphStyle]:
+    """Return unified Sarabun ParagraphStyle dictionary for all A4 Portrait reports."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    return {
+        "title": ParagraphStyle(
+            "ScaffoldTitle",
+            fontName=bold,
+            fontSize=18,
+            leading=23,
+            textColor=INK_PRIMARY,
+            spaceAfter=4,
+            alignment=TA_LEFT,
+        ),
+        "subtitle": ParagraphStyle(
+            "ScaffoldSubtitle",
+            fontName=reg,
+            fontSize=10,
+            leading=14,
+            textColor=INK_SECONDARY,
+            spaceAfter=10,
+            alignment=TA_LEFT,
+        ),
+        "h1": ParagraphStyle(
+            "ScaffoldH1",
+            fontName=bold,
+            fontSize=13,
+            leading=18,
+            textColor=ACCENT_NAVY,
+            spaceBefore=12,
+            spaceAfter=6,
+            alignment=TA_LEFT,
+        ),
+        "h2": ParagraphStyle(
+            "ScaffoldH2",
+            fontName=bold,
+            fontSize=11,
+            leading=15,
+            textColor=INK_PRIMARY,
+            spaceBefore=8,
+            spaceAfter=4,
+            alignment=TA_LEFT,
+        ),
+        "body": ParagraphStyle(
+            "ScaffoldBody",
+            fontName=reg,
+            fontSize=10,
+            leading=14.5,
+            textColor=INK_PRIMARY,
+            spaceAfter=5,
+            alignment=TA_LEFT,
+        ),
+        "muted": ParagraphStyle(
+            "ScaffoldMuted",
+            fontName=reg,
+            fontSize=8.5,
+            leading=12,
+            textColor=INK_MUTED,
+            spaceAfter=4,
+            alignment=TA_LEFT,
+        ),
+        "th": ParagraphStyle(
+            "ScaffoldTH",
+            fontName=bold,
+            fontSize=9.5,
+            leading=12.5,
+            textColor=colors.white,
+            alignment=TA_LEFT,
+        ),
+        "th_right": ParagraphStyle(
+            "ScaffoldTHRight",
+            fontName=bold,
+            fontSize=9.5,
+            leading=12.5,
+            textColor=colors.white,
+            alignment=TA_RIGHT,
+        ),
+        "th_center": ParagraphStyle(
+            "ScaffoldTHCenter",
+            fontName=bold,
+            fontSize=9.5,
+            leading=12.5,
+            textColor=colors.white,
+            alignment=TA_CENTER,
+        ),
+        "td": ParagraphStyle(
+            "ScaffoldTD",
+            fontName=reg,
+            fontSize=9.5,
+            leading=13,
+            textColor=INK_PRIMARY,
+            alignment=TA_LEFT,
+        ),
+        "td_bold": ParagraphStyle(
+            "ScaffoldTDBold",
+            fontName=bold,
+            fontSize=9.5,
+            leading=13,
+            textColor=INK_PRIMARY,
+            alignment=TA_LEFT,
+        ),
+        "td_right": ParagraphStyle(
+            "ScaffoldTDRight",
+            fontName=reg,
+            fontSize=9.5,
+            leading=13,
+            textColor=INK_PRIMARY,
+            alignment=TA_RIGHT,
+        ),
+        "td_right_bold": ParagraphStyle(
+            "ScaffoldTDRightBold",
+            fontName=bold,
+            fontSize=9.5,
+            leading=13,
+            textColor=INK_PRIMARY,
+            alignment=TA_RIGHT,
+        ),
+        "td_center": ParagraphStyle(
+            "ScaffoldTDCenter",
+            fontName=reg,
+            fontSize=9.5,
+            leading=13,
+            textColor=INK_PRIMARY,
+            alignment=TA_CENTER,
+        ),
+    }
+
+
+def _esc(val: Any) -> str:
+    return (
+        str(val if val is not None else "-")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def build_fullwidth_table(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    *,
+    col_ratios: Sequence[float] | None = None,
+    alignments: Sequence[str] | None = None,
+    total_width: float = REPORT_PRINTABLE_W,
+    bold_last_row: bool = False,
+    styles: dict[str, ParagraphStyle] | None = None,
+) -> Table:
+    """Build a full-width (174 mm on A4) ReportLab Table with dark-slate header and zebra rows."""
+    st = styles or build_report_styles()
+    n_cols = len(headers)
+    if col_ratios and len(col_ratios) == n_cols:
+        s_rat = sum(col_ratios)
+        col_widths = [total_width * (r / s_rat) for r in col_ratios]
+    else:
+        col_widths = [total_width / max(1, n_cols)] * n_cols
+
+    aligns = list(alignments) if alignments and len(alignments) == n_cols else ["LEFT"] * n_cols
+
+    def _hdr_style(a: str) -> ParagraphStyle:
+        return st["th_right"] if a == "RIGHT" else (st["th_center"] if a == "CENTER" else st["th"])
+
+    def _cell_style(a: str, is_bold: bool) -> ParagraphStyle:
+        if a == "RIGHT":
+            return st["td_right_bold"] if is_bold else st["td_right"]
+        if a == "CENTER":
+            return st["td_center"]
+        return st["td_bold"] if is_bold else st["td"]
+
+    data: list[list[Any]] = [
+        [Paragraph(_esc(h), _hdr_style(a)) for h, a in zip(headers, aligns, strict=True)]
+    ]
+    for r_idx, row in enumerate(rows):
+        is_last = bold_last_row and r_idx == len(rows) - 1
+        data.append(
+            [
+                cell if isinstance(cell, Paragraph) else Paragraph(_esc(cell), _cell_style(a, is_last))
+                for cell, a in zip(row, aligns, strict=True)
+            ]
+        )
+
+    tbl = Table(data, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
+    ts_cmds: list[Any] = [
+        ("BACKGROUND", (0, 0), (-1, 0), SLATE_HEADER),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, 0), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
+        ("TOPPADDING", (0, 1), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.0, SLATE_HEADER),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, BORDER_LIGHT),
+        ("BOX", (0, 0), (-1, -1), 0.6, BORDER_SUBTLE),
+    ]
+    for r_i in range(1, len(data)):
+        if r_i % 2 == 0:
+            ts_cmds.append(("BACKGROUND", (0, r_i), (-1, r_i), SURFACE_ZEBRA))
+    if bold_last_row and len(data) > 1:
+        ts_cmds.append(("BACKGROUND", (0, -1), (-1, -1), SURFACE_CARD))
+        ts_cmds.append(("LINEABOVE", (0, -1), (-1, -1), 0.8, BORDER_STRONG))
+    tbl.setStyle(TableStyle(ts_cmds))
+    return tbl
+
+
+def build_kpi_card_row(
+    cards: Sequence[tuple[str, str, str]],
+    *,
+    total_width: float = REPORT_PRINTABLE_W,
+) -> Table:
+    """Build a crisp horizontal row of KPI cards: [(label, value, sublabel), ...]."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    lbl_st = ParagraphStyle("KPILbl", fontName=reg, fontSize=8.5, leading=11, textColor=INK_MUTED)
+    val_st = ParagraphStyle("KPIVal", fontName=bold, fontSize=14, leading=18, textColor=ACCENT_NAVY)
+    sub_st = ParagraphStyle("KPISub", fontName=reg, fontSize=8.0, leading=10.5, textColor=INK_SECONDARY)
+
+    n = max(1, len(cards))
+    col_w = total_width / n
+    cells = [
+        [
+            Paragraph(_esc(lbl), lbl_st),
+            Paragraph(_esc(val), val_st),
+            Paragraph(_esc(sub), sub_st),
+        ]
+        for lbl, val, sub in cards
+    ]
+    tbl = Table([cells], colWidths=[col_w] * n, hAlign="LEFT")
+    tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), SURFACE_CARD),
+                ("BOX", (0, 0), (-1, -1), 0.6, BORDER_SUBTLE),
+                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.white),
+                ("LINEABOVE", (0, 0), (-1, 0), 2.2, ACCENT_NAVY),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return tbl
+
+
+def build_2x2_card_grid(
+    cards: Sequence[tuple[str, Sequence[tuple[str, str]]]],
+    *,
+    total_width: float = REPORT_PRINTABLE_W,
+) -> Table:
+    """Build a balanced 2x2 grid of discipline summary cards filling 100% of A4 width."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    hdr_st = ParagraphStyle("CardHdr", fontName=bold, fontSize=10.5, leading=14, textColor=ACCENT_NAVY, spaceAfter=4)
+    row_st = ParagraphStyle("CardRow", fontName=reg, fontSize=9.5, leading=13.5, textColor=INK_PRIMARY)
+
+    rendered_cards: list[list[Paragraph]] = []
+    for title, kv_pairs in cards:
+        flow: list[Paragraph] = [Paragraph(_esc(title), hdr_st)]
+        for k, v in kv_pairs:
+            flow.append(Paragraph(f"<b>{_esc(k)}:</b> {_esc(v)}", row_st))
+        rendered_cards.append(flow)
+
+    while len(rendered_cards) % 2 != 0:
+        rendered_cards.append([Paragraph("", row_st)])
+
+    grid_rows: list[list[Any]] = []
+    for i in range(0, len(rendered_cards), 2):
+        grid_rows.append([rendered_cards[i], rendered_cards[i + 1]])
+
+    col_w = total_width / 2.0
+    tbl = Table(grid_rows, colWidths=[col_w, col_w], hAlign="LEFT")
+    tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), SURFACE_ZEBRA),
+                ("BOX", (0, 0), (-1, -1), 0.6, BORDER_SUBTLE),
+                ("INNERGRID", (0, 0), (-1, -1), 4.0, colors.white),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return tbl
+
+
+def make_report_page_decorator(
+    *,
+    doc_code: str,
+    doc_title_th: str,
+    project_name: str,
+    project_code: str,
+    short_ref: str,
+    status_label: str = "แบบเบื้องต้น · รอวิศวกรรับรอง (PRELIMINARY)",
+):
+    """Return ReportLab `onFirstPage` / `onLaterPages` callback for clean A4 headers & footers."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+
+    def _decorate(canvas: Canvas, doc: Any) -> None:
+        canvas.saveState()
+        pw, ph = doc.pagesize
+        m = REPORT_MARGIN
+
+        # Top subtle accent bar + running header
+        canvas.setFillColor(ACCENT_NAVY)
+        canvas.rect(m, ph - 11.5 * mm, pw - 2 * m, 1.4 * mm, fill=1, stroke=0)
+
+        canvas.setFont(bold, 8.5)
+        canvas.setFillColor(INK_PRIMARY)
+        canvas.drawString(m, ph - 9.5 * mm, f"{doc_code} · {doc_title_th}")
+
+        canvas.setFont(reg, 8.0)
+        canvas.setFillColor(INK_MUTED)
+        canvas.drawRightString(pw - m, ph - 9.5 * mm, f"{project_name} ({project_code})")
+
+        # Subtle right-aligned status pill under top accent (no giant diagonal watermark!)
+        canvas.setFont(reg, 7.5)
+        canvas.setFillColor(STATUS_PRELIM_FG)
+        canvas.drawRightString(pw - m, ph - 15.0 * mm, status_label)
+
+        # Bottom running footer line + Thai engineering disclaimer + page number
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(m, 13.5 * mm, pw - m, 13.5 * mm)
+
+        canvas.setFont(reg, 7.8)
+        canvas.setFillColor(INK_MUTED)
+        canvas.drawString(
+            m,
+            9.5 * mm,
+            f"เอกสารออกแบบเบื้องต้นโดย SCAFFOLD — ต้องผ่านการตรวจสอบและลงนามจากวิศวกร/สถาปนิกผู้มีใบอนุญาตก่อนก่อสร้าง · {short_ref}",
+        )
+        canvas.setFont(bold, 8.2)
+        canvas.setFillColor(INK_SECONDARY)
+        canvas.drawRightString(pw - m, 9.5 * mm, f"หน้า {doc.page}")
+        canvas.restoreState()
+
+    return _decorate
+
+
+# ── A3 Engineering Sheet Helpers (IngeTrazo Style) ────────────────────────
+
+
+def draw_ingetrazo_sheet_frame(
+    c: Canvas,
+    page_w: float,
+    page_h: float,
+    *,
+    project_name: str,
+    project_code: str,
+    drawing_title_th: str,
+    drawing_title_en: str,
+    scale_text: str,
+    sheet_no: str,
+    status_text: str = "แบบเบื้องต้น · รอวิศวกรรับรอง",
+    short_ref: str = "REF: SCAFFOLD",
+    date_str: str | None = None,
+) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
+    """Draw IngeTrazo-style rounded A3 border, compact bottom-right Title Block & header status ribbon.
+
+    Returns `(left_drawing_rect_pt, right_info_panel_rect_pt)` as `(x, y_bot, w, h)` in PDF points.
+    """
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    inset = SHEET_BORDER_INSET_MM * mm
+    rad = SHEET_CORNER_RADIUS_MM * mm
+    today = date_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    c.saveState()
+    # White clean sheet background
+    c.setFillColor(colors.white)
+    c.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+
+    # Outer IngeTrazo rounded frame
+    c.setStrokeColor(SLATE_HEADER)
+    c.setLineWidth(0.9)
+    c.roundRect(inset, inset, page_w - 2 * inset, page_h - 2 * inset, rad, fill=0, stroke=1)
+
+    # Subtle top status bar (replaces ugly giant diagonal watermarks)
+    bar_h = 6.5 * mm
+    bar_y = page_h - inset - bar_h
+    c.setFillColor(SURFACE_CARD)
+    c.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
+    c.setStrokeColor(BORDER_SUBTLE)
+    c.setLineWidth(0.5)
+    c.line(inset, bar_y, page_w - inset, bar_y)
+
+    c.setFont(bold, 9.0)
+    c.setFillColor(INK_PRIMARY)
+    c.drawString(inset + 4 * mm, bar_y + 2.0 * mm, f"{drawing_title_th}  |  {drawing_title_en}")
+    c.setFont(reg, 8.0)
+    c.setFillColor(STATUS_PRELIM_FG)
+    c.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_text}")
+
+    # Compact IngeTrazo Title Block at bottom-right (140 x 48 mm)
+    tb_w = min(140.0 * mm, page_w * 0.36)
+    tb_h = 48.0 * mm
+    tb_x = page_w - inset - tb_w - 2.0 * mm
+    tb_y = inset + 2.0 * mm
+
+    c.setFillColor(colors.white)
+    c.setStrokeColor(SLATE_HEADER)
+    c.setLineWidth(0.8)
+    c.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
+
+    # 6 horizontal rows inside title block
+    label_col_w = 34.0 * mm
+    row_specs = [
+        ("โครงการ / PROJECT", f"{project_name} ({project_code})"),
+        ("แบบแสดง / DRAWING", f"{drawing_title_th} ({drawing_title_en})"),
+        ("มาตราส่วน / SCALE", scale_text),
+        ("วันที่ / DATE", today),
+        ("แผ่นที่ / SHEET", sheet_no),
+        ("สถานะ / STATUS", status_text),
+    ]
+    n_rows = len(row_specs)
+    row_h = tb_h / n_rows
+
+    # Vertical divider between label column and value column
+    c.setStrokeColor(BORDER_SUBTLE)
+    c.setLineWidth(0.5)
+    c.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
+
+    for idx, (lbl, val) in enumerate(row_specs):
+        ry_top = tb_y + tb_h - idx * row_h
+        ry_bot = ry_top - row_h
+        if idx > 0:
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.45)
+            c.line(tb_x, ry_top, tb_x + tb_w, ry_top)
+        # Subtle fill for label column
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
+
+        c.setFont(bold, 7.8)
+        c.setFillColor(INK_SECONDARY)
+        c.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.32, lbl)
+
+        c.setFont(bold if idx in (0, 1, 4) else reg, 8.5 if idx in (0, 1) else 8.2)
+        c.setFillColor(INK_PRIMARY if idx != 5 else STATUS_PRELIM_FG)
+        # Fit text cleanly inside value column
+        max_chars = 46 if idx in (0, 1) else 42
+        disp_val = val if len(val) <= max_chars else val[: max_chars - 1] + "…"
+        c.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.32, disp_val)
+
+    # Discreet bottom-left footer outside border
+    c.setFont(reg, 7.5)
+    c.setFillColor(INK_MUTED)
+    c.drawString(
+        inset,
+        5.5 * mm,
+        f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอวิศวกร/สถาปนิกผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_ref}",
+    )
+
+    c.restoreState()
+
+    # Compute clean Left Drawing Zone and Right Info Panel above Title Block
+    left_x = inset + 4.0 * mm
+    left_y = inset + 5.0 * mm
+    left_w = (tb_x - 4.0 * mm) - left_x
+    left_h = (bar_y - 4.0 * mm) - left_y
+
+    right_x = tb_x
+    right_y = tb_y + tb_h + 4.0 * mm
+    right_w = tb_w
+    right_h = (bar_y - 4.0 * mm) - right_y
+
+    return (left_x, left_y, left_w, left_h), (right_x, right_y, right_w, right_h)
+
+
+def draw_ingetrazo_view_title(
+    c: Canvas,
+    center_x: float,
+    y: float,
+    title_th: str,
+    title_en: str,
+    scale_text: str,
+) -> None:
+    """Draw an IngeTrazo-style bold underlined view title + scale subtitle below a drawing."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    c.saveState()
+    label = f"{title_th} ({title_en})" if title_en else title_th
+    c.setFont(bold, 10.5)
+    c.setFillColor(INK_PRIMARY)
+    c.drawCentredString(center_x, y, label)
+    tw = c.stringWidth(label, bold, 10.5)
+    c.setStrokeColor(INK_PRIMARY)
+    c.setLineWidth(0.9)
+    c.line(center_x - tw / 2.0, y - 2.2, center_x + tw / 2.0, y - 2.2)
+
+    c.setFont(reg, 8.5)
+    c.setFillColor(INK_SECONDARY)
+    c.drawCentredString(center_x, y - 12.0, f"มาตราส่วน {scale_text}")
+    c.restoreState()
+
+
+def draw_right_panel_table(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    width: float,
+    *,
+    section_title: str,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    col_ratios: Sequence[float] | None = None,
+    right_align_cols: set[int] | None = None,
+    font_size: float = 8.2,
+    row_height: float = 14.5,
+) -> float:
+    """Draw a compact crisp table inside the A3 Right Info Panel and return next available y_top."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    n_cols = len(headers)
+    if col_ratios and len(col_ratios) == n_cols:
+        s_rat = sum(col_ratios)
+        col_ws = [width * (r / s_rat) for r in col_ratios]
+    else:
+        col_ws = [width / max(1, n_cols)] * n_cols
+    r_align = right_align_cols or set()
+
+    c.saveState()
+    cur_y = y_top
+    # Section header
+    c.setFont(bold, 9.5)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, cur_y - 10.0, section_title)
+    cur_y -= 14.0
+
+    # Table header bar
+    hdr_h = row_height + 2.0
+    c.setFillColor(SLATE_HEADER)
+    c.rect(x, cur_y - hdr_h, width, hdr_h, fill=1, stroke=0)
+    c.setFont(bold, font_size)
+    c.setFillColor(colors.white)
+    cx = x
+    for idx, (h_txt, cw) in enumerate(zip(headers, col_ws, strict=True)):
+        if idx in r_align:
+            c.drawRightString(cx + cw - 4.0, cur_y - hdr_h + 4.5, str(h_txt))
+        else:
+            c.drawString(cx + 4.0, cur_y - hdr_h + 4.5, str(h_txt))
+        cx += cw
+    cur_y -= hdr_h
+
+    # Table body rows
+    c.setFont(reg, font_size)
+    for r_i, row in enumerate(rows):
+        if r_i % 2 == 1:
+            c.setFillColor(SURFACE_ZEBRA)
+            c.rect(x, cur_y - row_height, width, row_height, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_LIGHT)
+        c.setLineWidth(0.35)
+        c.line(x, cur_y - row_height, x + width, cur_y - row_height)
+        c.setFillColor(INK_PRIMARY)
+        cx = x
+        for idx, (val, cw) in enumerate(zip(row, col_ws, strict=True)):
+            txt = str(val if val is not None else "-")
+            # Truncate cleanly if text exceeds cell width
+            while len(txt) > 3 and c.stringWidth(txt, reg, font_size) > cw - 7.0:
+                txt = txt[:-2] + "…"
+            if idx in r_align:
+                c.drawRightString(cx + cw - 4.0, cur_y - row_height + 4.0, txt)
+            else:
+                c.drawString(cx + 4.0, cur_y - row_height + 4.0, txt)
+            cx += cw
+        cur_y -= row_height
+
+    # Outer table border
+    total_h = (y_top - 14.0) - cur_y
+    c.setStrokeColor(BORDER_SUBTLE)
+    c.setLineWidth(0.5)
+    c.rect(x, cur_y, width, total_h, fill=0, stroke=1)
+    c.restoreState()
+    return cur_y - 10.0
+
+
+def draw_right_panel_notes(
+    c: Canvas,
+    x: float,
+    y_top: float,
+    width: float,
+    *,
+    section_title: str,
+    notes: Sequence[str],
+    font_size: float = 8.2,
+    line_height: float = 12.0,
+    min_y: float = 190.0,
+) -> float:
+    """Draw cleanly wrapped bulleted engineering notes inside the A3 Right Info Panel."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    c.saveState()
+    cur_y = y_top
+    c.setFont(bold, 9.5)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, cur_y - 10.0, section_title)
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(0.6)
+    c.line(x, cur_y - 12.5, x + width, cur_y - 12.5)
+    cur_y -= 20.0
+
+    c.setFont(reg, font_size)
+    c.setFillColor(INK_PRIMARY)
+    max_w = width - 8.0
+    for note in notes:
+        clean = humanize_warning(note)
+        if not clean:
+            continue
+        words = clean.split()
+        lines: list[str] = []
+        buf = "•"
+        for w in words:
+            trial = f"{buf} {w}"
+            if c.stringWidth(trial, reg, font_size) <= max_w:
+                buf = trial
+            else:
+                lines.append(buf)
+                buf = f"  {w}"
+        if buf:
+            lines.append(buf)
+        for ln in lines:
+            if cur_y < min_y:
+                break
+            c.drawString(x + 2.0, cur_y, ln)
+            cur_y -= line_height
+        cur_y -= 2.0
+    c.restoreState()
+    return cur_y - 6.0
+
+
+def draw_typical_footing_section(
+    c: Canvas,
+    x: float,
+    y_bot: float,
+    width: float,
+    height: float,
+    *,
+    footing_code: str = "F1",
+    b_m: float = 1.30,
+    h_m: float = 0.30,
+    rebar_text: str = "DB12@190mm B.W.",
+) -> None:
+    """Draw a crisp IngeTrazo-inspired vector Typical Footing Section diagram on C4 Sheet 1."""
+    reg = get_pdf_font_name(bold=False)
+    bold = get_pdf_font_name(bold=True)
+    c.saveState()
+
+    # Card frame
+    c.setFillColor(colors.white)
+    c.setStrokeColor(BORDER_SUBTLE)
+    c.setLineWidth(0.6)
+    c.roundRect(x, y_bot, width, height, 2.0 * mm, fill=1, stroke=1)
+
+    c.setFont(bold, 9.2)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x + 4.0 * mm, y_bot + height - 13.0, f"แบบขยายรูปตัดฐานรากมาตรฐาน (Typical Section {footing_code})")
+
+    # Diagram center geometry
+    cx = x + width * 0.44
+    pad_w = width * 0.48
+    pad_h = height * 0.20
+    pad_y = y_bot + height * 0.22
+    ped_w = pad_w * 0.22
+    ped_h = height * 0.36
+    ped_y = pad_y + pad_h
+    ngl_y = ped_y + ped_h * 0.72
+
+    # Lean concrete blinding (5 cm)
+    c.setFillColor(ARCH_GROUND_FILL)
+    c.setStrokeColor(INK_MUTED)
+    c.setLineWidth(0.4)
+    c.rect(cx - pad_w / 2.0 - 4.0, pad_y - 5.0, pad_w + 8.0, 5.0, fill=1, stroke=1)
+
+    # Footing concrete pad
+    c.setFillColor(ARCH_CONCRETE_FILL)
+    c.setStrokeColor(INK_PRIMARY)
+    c.setLineWidth(0.9)
+    c.rect(cx - pad_w / 2.0, pad_y, pad_w, pad_h, fill=1, stroke=1)
+
+    # Pedestal & column neck
+    c.rect(cx - ped_w / 2.0, ped_y, ped_w, ped_h, fill=1, stroke=1)
+
+    # Ground line (N.G.L.)
+    c.setStrokeColor(INK_SECONDARY)
+    c.setLineWidth(0.7)
+    c.line(x + 6 * mm, ngl_y, cx - ped_w / 2.0, ngl_y)
+    c.line(cx + ped_w / 2.0, ngl_y, x + width - 6 * mm, ngl_y)
+
+    # Bottom steel reinforcement bars (dark navy) + dowel hooks
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(1.3)
+    rb_y = pad_y + 6.0
+    c.line(cx - pad_w / 2.0 + 6.0, rb_y, cx + pad_w / 2.0 - 6.0, rb_y)
+    c.line(cx - pad_w / 2.0 + 6.0, rb_y, cx - pad_w / 2.0 + 6.0, pad_y + pad_h - 5.0)
+    c.line(cx + pad_w / 2.0 - 6.0, rb_y, cx + pad_w / 2.0 - 6.0, pad_y + pad_h - 5.0)
+    # Column dowels
+    c.line(cx - ped_w / 2.0 + 4.0, rb_y + 2.0, cx - ped_w / 2.0 + 4.0, ped_y + ped_h - 3.0)
+    c.line(cx + ped_w / 2.0 - 4.0, rb_y + 2.0, cx + ped_w / 2.0 - 4.0, ped_y + ped_h - 3.0)
+
+    # Clean right-side callouts (>= 7.8pt)
+    c.setFont(reg, 7.8)
+    c.setFillColor(INK_PRIMARY)
+    call_x = cx + pad_w / 2.0 + 8.0
+    c.drawString(call_x, ngl_y + 3.0, "ระดับดินเดิม (N.G.L.)")
+    c.drawString(call_x, ped_y + ped_h * 0.30, "ตอม่อ ค.ส.ล. 0.25×0.25 ม.")
+    c.drawString(call_x, pad_y + pad_h * 0.52, f"ฐานราก B={b_m:.2f} ม. หนา {h_m:.2f} ม.")
+    c.drawString(call_x, pad_y + 3.0, f"เหล็กเสริม {rebar_text}")
+    c.drawString(x + 6 * mm, y_bot + 7.0, "ระยะหุ้มคอนกรีต (Cover) = 75 มม. · คอนกรีตหยาบ 50 มม. · fc' >= 240 ksc")
+    c.restoreState()

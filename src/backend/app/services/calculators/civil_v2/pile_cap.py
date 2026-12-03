@@ -206,6 +206,8 @@ def design_pile_cap_aci318(
         "length_m": cap_l_m,
         "depth_m": cap_h_m,
         "effective_depth_mm": round(d_mm, 1),
+        "service_p_kn": round(service_p_kn, 3),
+        "factored_pu_kn": round(factored_pu_kn, 3),
         "pile_count": selected_n,
         "pile_diameter_mm": d_pile_mm,
         "pile_spacing_m": pile_spacing_m,

@@ -219,6 +219,18 @@ FORMULA_DEFINITIONS: dict[str, FormulaDefinition] = {
             rounding_profile="boq-volume-3dp-half-even/1",
         ),
         _formula(
+            "scaffold.boq.civil-v2-net-concrete/1",
+            "quantity = sum(frozen Civil V2 net member volumes in the category)",
+            input_units={"measurement_id": "id"}, output_units={"quantity": "m3"},
+            rounding_profile="boq-volume-4dp-half-even/1",
+        ),
+        _formula(
+            "scaffold.boq.civil-v2-rebar-mass/1",
+            "quantity = sum(frozen Civil V2 bar masses of the same grade and diameter)",
+            input_units={"measurement_id": "id"}, output_units={"quantity": "kg"},
+            rounding_profile="boq-mass-2dp-half-even/1",
+        ),
+        _formula(
             "scaffold.boq.preliminary-grade-beam-formwork/1",
             "quantity = clear span between support faces times (beam width + twice beam depth)",
             input_units={"measurement_id": "id"},

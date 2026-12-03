@@ -35,6 +35,7 @@ from app.services.generators.electrical_models import (
     build_electrical_models,
 )
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.xlsx_design_system import apply_xlsx_design_system
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.electrical_panel_presentation import build_panel_presentation
 from app.services.generators.panel_workbook_registry import write_panel_registry
@@ -390,6 +391,14 @@ class ScheduleGenerator(BaseGenerator):
         # Disclaimer
         row = ws.max_row + 2
         _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
+
+        if self._type in {"FIXTURE-SCHEDULE", "REBAR-SCHEDULE"}:
+            apply_xlsx_design_system(
+                ws,
+                header_row=start_row,
+                title_rows=(1,),
+                landscape=True,
+            )
 
         buf = io.BytesIO()
         wb.save(buf)

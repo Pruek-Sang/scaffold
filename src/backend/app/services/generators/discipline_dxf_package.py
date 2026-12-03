@@ -610,9 +610,8 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
             )
         view_role = f"DTL{detail_number:02d}"
     scoped = normalized
-    if (
-        sheet.floor_number is not None
-        and sheet.model_kind in _FLOOR_SCOPED_MODEL_KINDS
+    if sheet.floor_number is not None and (
+        sheet.model_kind in _FLOOR_SCOPED_MODEL_KINDS or sheet.model_kind == "civil_v2_beam_plan"
     ):
         scoped = f"{normalized}-F{int(sheet.floor_number)}"
     return f"{scoped}-{view_role}" if view_role else scoped
@@ -6474,6 +6473,84 @@ def _draw_structural_preliminary(
     return _union_bounds(bounds), entity_count, active_layers
 
 
+def _draw_structural_v2(
+    document: Any, modelspace: Any, *, sheet: CadSheetContract, source: Mapping[str, Any],
+) -> tuple[tuple[float, float, float, float], int, set[str]]:
+    """Draw the same frozen model coordinates used by C4 and the IFC profile."""
+    layers = {name: _direct_layer(document, name, sheet)
+              for name in ("S-FOOT", "S-COLS", "S-BEAM", "S-GRID", "S-ANNO")}
+    start = len(list(modelspace))
+    ground = int(source["ground_floor"])
+    floor = sheet.floor_number if sheet.model_kind == "civil_v2_beam_plan" else ground
+
+    def outline(layer: str, marker: str, xy: Sequence[tuple[float, float]], extra: tuple[str, ...]) -> None:
+        entity = modelspace.add_lwpolyline(xy, close=True, dxfattribs={"layer": layers[layer]})
+        _tag_direct_entity(entity, marker=marker, sheet=sheet, discipline="structural",
+                           source_layer=layer, extra=("coordinate_frame=WCS", "civil_source=V2", *extra))
+
+    def rectangle(
+        layer: str, marker: str, x: float, y: float, w: float, depth: float, extra: tuple[str, ...],
+    ) -> None:
+        outline(layer, marker, [(x, y), (x + w, y), (x + w, y + depth), (x, y + depth)], extra)
+
+    for row in _rows(source.get("footings")) if floor == ground else []:
+        x, y, width, length = (float(row[key]) for key in ("x_mm", "y_mm", "width_mm", "length_mm"))
+        code = str(row["id"])
+        identity = (f"footing_id={code}", f"long_axis={row.get('long_axis') or '-'}")
+        rectangle("S-FOOT", "STRUCTURAL_FOOTING_SOURCE", x, y, width, length, identity)
+        _draw_text(document, modelspace, code, (x + width / 2.0, y + length / 2.0),
+                   height=165.0, base_layer="S-ANNO", marker="STRUCTURAL_FOOTING_LABEL",
+                   sheet=sheet, discipline="structural", extra=identity)
+
+    for row in _rows(source.get("beams")):
+        if floor != row["floor_number"]:
+            continue
+        x1, y1, x2, y2, width = (float(row[key]) for key in
+                                ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "width_mm"))
+        length = math.hypot(x2 - x1, y2 - y1)
+        normal_x, normal_y = -(y2 - y1) * width / (2.0 * length), (x2 - x1) * width / (2.0 * length)
+        corners = [(x1 + normal_x, y1 + normal_y), (x2 + normal_x, y2 + normal_y),
+                   (x2 - normal_x, y2 - normal_y), (x1 - normal_x, y1 - normal_y)]
+        beam_identity = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}", f"floor_number={floor}")
+        outline("S-BEAM", "STRUCTURAL_BEAM_SOURCE", corners, beam_identity)
+        if floor != ground:
+            # DXF TEXT begins at the insertion point. Place it on the positive
+            # side of the beam so the caption does not run across the outline.
+            label_x = (x1 + x2) / 2.0 + abs(normal_x) + 200.0
+            label_y = (y1 + y2) / 2.0 + abs(normal_y) + 150.0
+            _draw_text(document, modelspace, str(row["code"]),
+                       (label_x, label_y),
+                       height=155.0, base_layer="S-ANNO", marker="STRUCTURAL_BEAM_LABEL",
+                       sheet=sheet, discipline="structural", extra=beam_identity)
+
+    for row in _rows(source.get("columns")) if floor == ground else []:
+        x, y, w, d = (float(row[key]) for key in ("x_mm", "y_mm", "section_width_mm", "section_depth_mm"))
+        identity = (f"column_id={row['column_id']}", f"grid_ref={row['grid_ref']}")
+        rectangle("S-COLS", "STRUCTURAL_COLUMN_SOURCE", x - w / 2.0, y - d / 2.0, w, d, identity)
+
+    left, bottom, right, top = _entity_bounds(list(modelspace)[start:])
+    margin = 450.0
+    for row in _rows(source.get("grids")):
+        position = float(row["position_mm"])
+        if row["axis"] == "X":
+            a, b = (position, bottom - margin), (position, top + margin)
+        else:
+            a, b = (left - margin, position), (right + margin, position)
+        entity = modelspace.add_line(a, b, dxfattribs={"layer": layers["S-GRID"]})
+        identity = (f"grid_axis={row['axis']}", f"grid_label={row['label']}")
+        _tag_direct_entity(entity, marker="STRUCTURAL_GRID_SOURCE", sheet=sheet, discipline="structural",
+                           source_layer="S-GRID", extra=identity)
+        _draw_text(document, modelspace, str(row["label"]), a, height=180.0, base_layer="S-ANNO",
+                   marker="STRUCTURAL_GRID_LABEL", sheet=sheet, discipline="structural", extra=identity)
+
+    _draw_text(document, modelspace, "CIVIL V2 PRELIMINARY - ENGINEER REVIEW REQUIRED",
+               (left, top + 2.0 * margin), height=200.0, base_layer="S-ANNO",
+               marker="ENGINEERING_GAP", sheet=sheet, discipline="structural",
+               extra=("gap_code=STRUCTURAL_PRELIMINARY_ONLY",))
+    entities = list(modelspace)[start:]
+    return _entity_bounds(entities), len(entities), set(layers.values())
+
+
 def _render_discipline(
     *,
     discipline_contract: CadDisciplineFileContract,
@@ -6531,13 +6608,20 @@ def _render_discipline(
                 sanitary_presentation=sanitary_presentation,
             )
         if direct is None and sheet.model_kind == "foundation_preliminary":
-            direct = _draw_structural_preliminary(
-                document,
-                modelspace,
-                sheet=sheet,
-                drawing_set_payload=drawing_set_payload,
-                building_rotation_deg=package_contract.coordinate_system.building_rotation_deg,
-            )
+            structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
+            if structural_v2:
+                direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2)
+            else:
+                direct = _draw_structural_preliminary(
+                    document,
+                    modelspace,
+                    sheet=sheet,
+                    drawing_set_payload=drawing_set_payload,
+                    building_rotation_deg=package_contract.coordinate_system.building_rotation_deg,
+                )
+        if direct is None and sheet.model_kind == "civil_v2_beam_plan":
+            structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
+            direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2)
 
         projected_entities: list[Any] = []
         active_layers: set[str] = set()

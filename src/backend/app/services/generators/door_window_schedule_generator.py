@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from openpyxl import Workbook
+from app.services.generators.xlsx_design_system import apply_xlsx_design_system
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
@@ -104,6 +105,12 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         worksheet.title = self._spec.sheet_name
         worksheet.sheet_properties.tabColor = "5B9BD5"
         self._write_schedule(worksheet, rows, header)
+        apply_xlsx_design_system(
+            worksheet,
+            header_row=5,
+            title_rows=(1,),
+            landscape=True,
+        )
         self._write_metadata(workbook, rows, lineage, header)
 
         content_buffer = io.BytesIO()

@@ -34,6 +34,7 @@ from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.calculators.structural_document import concrete_component_takeoff
 from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
 from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
@@ -196,6 +197,8 @@ def _trace_text(value: Any) -> str:
 def _validated_boq_rows(
     doc_code: str,
     all_items: list[dict[str, Any]],
+    *,
+    allow_unpriced_only: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, float]:
     """Validate persisted BOQ truth before any workbook cells are written."""
     allowed = set(BOQ_TYPES[doc_code]["disciplines"])
@@ -212,7 +215,7 @@ def _validated_boq_rows(
         for item in all_items
         if str(item.get("discipline") or "").lower() in allowed
     ]
-    if not selected:
+    if not selected and not allow_unpriced_only:
         raise ValueError(
             f"{doc_code} has no persisted rows for its discipline allowlist"
         )
@@ -398,10 +401,15 @@ class BOQGenerator(BaseGenerator):
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         """Generate a BOQ XLSX workbook."""
         lineage = required_generator_lineage(input_data)
+        v2_takeoff, unpriced_v2 = (
+            civil_v2_boq_export_measurements(input_data.calc_results, input_data.spec_json, input_data.boq_items)
+            if self._doc_code == "BOQ-CONC" else (None, [])
+        )
         filtered_items, truth_payload, truth_hash, independent_total = (
             _validated_boq_rows(
                 self._doc_code,
                 input_data.boq_items,
+                allow_unpriced_only=bool(unpriced_v2),
             )
         )
         wb = Workbook()
@@ -443,6 +451,9 @@ class BOQGenerator(BaseGenerator):
         )
         _write_text_cell(ws_meta, 14, 1, "boq_truth_schema")
         _write_text_cell(ws_meta, 14, 2, "scaffold.boq.truth.v1")
+        if v2_takeoff is not None:
+            _write_text_cell(ws_meta, 15, 1, "civil_v2_takeoff")
+            _write_text_cell(ws_meta, 15, 2, json.dumps(v2_takeoff, sort_keys=True))
 
         # ── Sheet 1: Header ──────────────────────────────────────────────
 
@@ -522,7 +533,7 @@ class BOQGenerator(BaseGenerator):
         section_subtotals: dict[str, float] = {}
         current_section = ""
 
-        for idx, item in enumerate(filtered_items, 1):
+        for idx, item in enumerate((*filtered_items, *unpriced_v2), 1):
             desc = item["description"]
             section = item["section"]
             # S2: Ensure minimum quantity of 1 for items that appear in the BOQ.
@@ -568,7 +579,10 @@ class BOQGenerator(BaseGenerator):
             for col_idx, val in enumerate(values_list, 1):
                 if col_idx == 8:
                     formula_cell = ws.cell(row=row, column=8)
-                    formula_cell.value = f"=ROUND(E{row}*G{row},2)"
+                    formula_cell.value = (
+                        f"=IF(ISNUMBER(G{row}),ROUND(E{row}*G{row},2),0)"
+                        if item.get("unpriced") else f"=ROUND(E{row}*G{row},2)"
+                    )
                     formula_results_by_cell[f"H{row}"] = total_price
                     formula_cell.number_format = "#,##0.00"
                     formula_cell.font = BODY_FONT
@@ -586,7 +600,10 @@ class BOQGenerator(BaseGenerator):
                         row,
                         col_idx,
                         val,
-                        number_format="#,##0.00" if col_idx >= 5 else "#,##0",
+                        number_format=(
+                            "#,##0.0000" if v2_takeoff is not None and col_idx == 5 and unit == "m3"
+                            else "#,##0.00" if col_idx >= 5 else "#,##0"
+                        ),
                         font=BODY_FONT,
                         border=THIN_BORDER,
                         fill=row_fill,
@@ -594,7 +611,7 @@ class BOQGenerator(BaseGenerator):
                             horizontal="right" if col_idx >= 5 else "center"
                         ),
                     )
-                else:
+                elif not (col_idx == 7 and item.get("unpriced")):
                     _write_text_cell(
                         ws,
                         row,
@@ -641,7 +658,7 @@ class BOQGenerator(BaseGenerator):
         # Disclaimer & scope disclosure
         concrete_takeoff = (
             concrete_component_takeoff(input_data.calc_results.get("civil") or {}, lineage=lineage)
-            if self._doc_code == "BOQ-CONC" else None
+            if self._doc_code == "BOQ-CONC" and v2_takeoff is None else None
         )
         wall_takeoff = (
             wall_surface_takeoff(input_data.spec_json.get("architecture_geometry"), lineage=lineage)
@@ -660,6 +677,9 @@ class BOQGenerator(BaseGenerator):
         _write_text_cell(ws, row, 1, self.get_disclaimer(), font=BODY_FONT_MUTED)
         scope_notes = {
             "BOQ-CONC": (
+                "Frozen Civil V2 net concrete and scheduled reinforcement. UNPRICED rows show measured quantities "
+                "and are excluded from the direct cost. Formwork, excavation and temporary works are separate."
+                if v2_takeoff is not None else
                 "Priced preliminary scope covers calculated floor slabs"
                 + (", net modeled support concrete and placement" if net_support_ids else "")
                 + (", grade-beam concrete and placement" if priced_grade_beams else "")
@@ -677,7 +697,7 @@ class BOQGenerator(BaseGenerator):
             row += 1
             _write_text_cell(ws, row, 1, scope_notes[self._doc_code], font=BODY_FONT_MUTED)
 
-        if self._doc_code == "BOQ-CONC":
+        if self._doc_code == "BOQ-CONC" and v2_takeoff is None:
             concrete_price_status = {
                 identity: item["price_source_status"]
                 for item in truth_payload if item["unit"] == "m3" for identity in item.get("quantity_source_ids", [])
@@ -930,7 +950,7 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["J"].width = 45
         ws.column_dimensions["K"].width = 45
 
-        measured_rows = []
+        measured_rows = list(unpriced_v2)
         if wall_takeoff:
             faces: dict[tuple[int, str], list[float]] = defaultdict(list)
             for face in wall_takeoff["rows"]:
@@ -966,6 +986,26 @@ class BOQGenerator(BaseGenerator):
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
         )
         ws.sheet_state = "hidden"
+        if self._doc_code != "BOQ-ELEC":
+            from app.services.generators.xlsx_design_system import apply_xlsx_design_system
+
+            for sheet in wb.worksheets:
+                if sheet.sheet_state == "hidden" or sheet.title == "metadata":
+                    continue
+                # Preserve all values, formulas, and Thai BOQ form structure while
+                # applying unified Sarabun typography, print fitToWidth=1, and auto-fit widths.
+                header_idx = None
+                for r_probe in range(1, min(sheet.max_row or 0, 15) + 1):
+                    row_vals = [str(sheet.cell(row=r_probe, column=c_i).value or "") for c_i in range(1, min(sheet.max_column or 0, 10) + 1)]
+                    if any(tok in " ".join(row_vals) for tok in ("รายการ", "ลำดับ", "Description", "Item")):
+                        header_idx = r_probe
+                        break
+                apply_xlsx_design_system(
+                    sheet,
+                    header_row=header_idx,
+                    title_rows=(1,),
+                    landscape=True,
+                )
         # Write to bytes
         buf = io.BytesIO()
         wb.save(buf)
@@ -974,12 +1014,13 @@ class BOQGenerator(BaseGenerator):
         metadata: dict[str, Any] = {
             **lineage,
             "header": header,
-            "item_count": len(filtered_items),
+            "item_count": len(filtered_items) + len(unpriced_v2),
             "grand_total_thb": grand_total,
             "section_subtotals": section_subtotals,
             "boq_truth_status": "PASS",
             "boq_truth_hash": truth_hash,
             "boq_truth_independent_total_thb": independent_total,
+            **({"civil_v2_takeoff": v2_takeoff} if v2_takeoff is not None else {}),
             **({"concrete_geometry_takeoff": concrete_takeoff} if concrete_takeoff else {}),
             **({"wall_surface_takeoff": wall_takeoff} if wall_takeoff else {}),
             **({"architectural_finish_takeoff": finish_takeoff} if finish_takeoff else {}),

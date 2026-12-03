@@ -17,6 +17,21 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from app.services.generators.base import DXFCompositionInput, GeneratorInput
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD, PLAN_DRAWING_SCALES
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    humanize_direction,
+    humanize_status_label,
+    humanize_warning,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_structure_model import SECTION_AXIS_MARKER
 
@@ -40,15 +55,28 @@ class _Label:
     bounds: tuple[float, float, float, float]
 
 
+def _humanize_section_text(raw: str) -> str:
+    """Clean raw direction tokens (`looking_north`) and ALL-CAPS gap codes while preserving section IDs."""
+    text = str(raw or "")
+    for token in ("looking_north", "looking_south", "looking_east", "looking_west"):
+        if token in text.lower():
+            text = text.replace(token, humanize_direction(token)).replace(
+                token.upper(), humanize_direction(token)
+            )
+    if "_" in text and text.strip().replace("_", "").replace(":", "").replace(" ", "").isupper():
+        return humanize_warning(text)
+    return text
+
+
 def _label(entity: Any, scale: int) -> _Label:
     align, at, _ = entity.get_placement()
     if align not in {TextEntityAlignment.LEFT, TextEntityAlignment.CENTER, TextEntityAlignment.BOTTOM_RIGHT}:
         raise ValueError(f"A6: unsupported section label alignment {align}")
     if entity.dxf.get("rotation", 0.) != 0.:
         raise ValueError("A6: unsupported rotated section label")
-    text = str(entity.dxf.text)
+    text = _humanize_section_text(str(entity.dxf.text))
     font = get_pdf_font_name(bold="SECTION_TITLE" in _tags(entity))
-    height = max(2.5, float(entity.dxf.height)/scale)
+    height = max(2.75, float(entity.dxf.height)/scale)
     width_mm = stringWidth(text, font, height*mm)/mm
     ascent, descent = (value/mm*scale for value in getAscentDescent(font, height*mm))
     x, y = float(at.x), float(at.y)
@@ -180,31 +208,121 @@ def draw_canonical_section_pdf(
         if status == "needs_engineer_input":
             overall_status = status
         scale, origin, labels = _fit(entities)
-        canvas.setStrokeGray(.35)
-        canvas.setLineWidth(.18*mm)
-        canvas.rect(10*mm, 10*mm, 400*mm, 277*mm)
-        canvas.line(10*mm, 66*mm, 410*mm, 66*mm)
-        canvas.setFillGray(.06)
-        canvas.setFont(get_pdf_font_name(bold=True), 3.5*mm)
-        canvas.drawString(20*mm, 271*mm, "BUILDING SECTIONS")
+        page_w, page_h = landscape(A3)
+        inset = 10.0 * mm
+        bar_h = 6.5 * mm
+        bar_y = page_h - inset - bar_h
+        status_th, _, _ = humanize_status_label(status)
+        title_clean = _humanize_section_text(view.drawing_title)
+
+        canvas.saveState()
+        canvas.setFillColorRGB(1.0, 1.0, 1.0)
+        canvas.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+        canvas.setStrokeColor(SLATE_HEADER)
+        canvas.setLineWidth(0.9)
+        canvas.roundRect(inset, inset, page_w - 2 * inset, page_h - 2 * inset, 3.0 * mm, fill=0, stroke=1)
+
+        # Top IngeTrazo header ribbon
+        canvas.setFillColor(SURFACE_CARD)
+        canvas.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(inset, bar_y, page_w - inset, bar_y)
+        canvas.setFont(get_pdf_font_name(bold=True), 9.2)
+        canvas.setFillColor(INK_PRIMARY)
+        canvas.drawString(inset + 4 * mm, bar_y + 2.0 * mm, f"รูปตัดอาคาร (BUILDING SECTIONS)  |  {title_clean}")
+        canvas.setFont(get_pdf_font_name(), 8.0)
+        canvas.setFillColor(STATUS_PRELIM_FG)
+        canvas.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_th}")
+
+        # Bottom divider line
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.55)
+        canvas.line(inset, 68 * mm, page_w - inset, 68 * mm)
+        canvas.restoreState()
+
+        # Draw canonical section vector geometry untouched
         _draw(canvas, entities, labels, scale, origin)
-        canvas.setFont(get_pdf_font_name(), 2.5*mm)
-        canvas.drawString(20*mm, 52*mm, "PRELIMINARY - NOT FOR CONSTRUCTION")
-        canvas.drawString(20*mm, 45*mm, "SOURCE: CANONICAL FINITE SECTION / SEE MANIFEST")
-        canvas.drawString(20*mm, 38*mm, f"STATUS: {status.upper().replace('_', ' ')}")
+
+        # Bottom-left Section Notes card + exact 5m scale bar
+        canvas.saveState()
+        card_x, card_y, card_w, card_h = 14 * mm, 30 * mm, 246 * mm, 34 * mm
+        canvas.setFillColor(SURFACE_ZEBRA)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
+        canvas.setFont(get_pdf_font_name(bold=True), 8.6)
+        canvas.setFillColor(ACCENT_NAVY)
+        canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.2 * mm, "หมายเหตุรูปตัดอาคารและระดับอ้างอิง (Section Notes & Levels)")
+
+        note_rows = [
+            "PRELIMINARY - NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม",
+            "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m",
+            f"STATUS: {status.upper().replace('_', ' ')} ({status_th})",
+        ]
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
-            canvas.drawString(20*mm, 31*mm, "Ground line follows the section datum")
-        canvas.drawString(220*mm, 31*mm, "CAD source mm / section levels m")
+            note_rows.append("Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)")
         if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
-            canvas.drawString(220*mm, 24*mm, "Wall head joints: nonbearing / engineer review pending")
-        canvas.drawString(220*mm, 52*mm, f"A6 / {view.drawing_title} / {index} OF {len(views)}")
-        canvas.drawString(220*mm, 45*mm, f"SCALE 1:{scale} / SPEC V{source.spec_version}")
-        canvas.drawString(220*mm, 38*mm, f"RUN {source.design_run_id.hex[:8].upper()}")
-        canvas.line(20*mm, 22*mm, (20+5000/scale)*mm, 22*mm)
+            note_rows.append("Wall head joints: nonbearing / engineer review pending (รอยต่อหัวผนังรอวิศวกรตรวจสอบ)")
+        canvas.setFont(get_pdf_font_name(), 8.0)
+        canvas.setFillColor(INK_PRIMARY)
+        for r_i, line in enumerate(note_rows[:5]):
+            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + r_i * 4.7) * mm, f"• {line}")
+
+        # Exact 5 m physical scale bar below notes card
+        canvas.setStrokeColor(INK_PRIMARY)
+        canvas.setFillColor(INK_PRIMARY)
+        canvas.setLineWidth(0.6)
+        canvas.line(20 * mm, 22 * mm, (20 + 5000 / scale) * mm, 22 * mm)
         for step in range(6):
-            x = (20+step*1000/scale)*mm
-            canvas.line(x, 21*mm, x, 23*mm)
-        canvas.drawString(20*mm, 16*mm, "5 m scale bar")
+            x = (20 + step * 1000 / scale) * mm
+            canvas.line(x, 20.5 * mm, x, 23.5 * mm)
+        canvas.setFont(get_pdf_font_name(bold=True), 8.0)
+        canvas.drawString(20 * mm, 15.5 * mm, f"5 m scale bar  (มาตราส่วน 1:{scale})")
+
+        # Compact IngeTrazo bottom-right Title Block
+        tb_x, tb_y, tb_w, tb_h = 266 * mm, 14 * mm, 140 * mm, 50 * mm
+        canvas.setFillColorRGB(1.0, 1.0, 1.0)
+        canvas.setStrokeColor(SLATE_HEADER)
+        canvas.setLineWidth(0.8)
+        canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
+        label_col_w = 34.0 * mm
+        tb_rows = [
+            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
+            ("แบบแสดง / DRAWING", f"A6 · {title_clean}"),
+            ("แผ่นที่ / SHEET", f"{index} OF {len(views)}"),
+            ("มาตราส่วน / SCALE", f"SCALE 1:{scale} / SPEC V{source.spec_version}"),
+            ("อ้างอิง / RUN", f"RUN {source.design_run_id.hex[:8].upper()}"),
+        ]
+        row_h = tb_h / len(tb_rows)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
+        for idx_r, (lbl, val) in enumerate(tb_rows):
+            ry_top = tb_y + tb_h - idx_r * row_h
+            ry_bot = ry_top - row_h
+            if idx_r > 0:
+                canvas.setStrokeColor(BORDER_SUBTLE)
+                canvas.setLineWidth(0.45)
+                canvas.line(tb_x, ry_top, tb_x + tb_w, ry_top)
+            canvas.setFillColor(SURFACE_ZEBRA)
+            canvas.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
+            canvas.setFont(get_pdf_font_name(bold=True), 7.8)
+            canvas.setFillColor(INK_SECONDARY)
+            canvas.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.32, lbl)
+            canvas.setFont(get_pdf_font_name(bold=(idx_r in (0, 1))), 8.2)
+            canvas.setFillColor(INK_PRIMARY)
+            disp_val = val if len(val) <= 40 else val[:39] + "…"
+            canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.32, disp_val)
+
+        canvas.setFont(get_pdf_font_name(), 7.5)
+        canvas.setFillColor(INK_MUTED)
+        canvas.drawString(
+            inset,
+            5.5 * mm,
+            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
+        )
+        canvas.restoreState()
         sections.append({"layout_name": view.layout_name, "scale": scale, "source_status": status, "gaps": gaps})
     canvas.save()
     return finalize_archival_pdf(buffer.getvalue()), sections, overall_status

@@ -1032,6 +1032,8 @@ def compile_bim_3d_scene(
                 "length_m": l_m,
                 "depth_m": d_m,
                 "top_z_m": top_z,
+                **({"long_axis": fnd["long_axis"], "column_coords_m": fnd["column_coords_m"]}
+                   if fnd.get("long_axis") and fnd.get("column_coords_m") else {}),
             }
         )
         if ftype == "pile_cap":
@@ -1059,8 +1061,17 @@ def compile_bim_3d_scene(
         if col["floor_number"] != min_fl_num or not foundations:
             continue
         cx_c, cy_c = col["x_m"], col["y_m"]
-        matched_fnd: dict[str, Any] | None = None
+        matched_fnd: dict[str, Any] | None = next((
+            fnd for fnd in foundations if any(
+                abs(float(x) - cx_c) <= 0.0001 and abs(float(y) - cy_c) <= 0.0001
+                for x, y in fnd.get("column_coords_m", ())
+            )
+        ), None)
         for fnd in foundations:
+            if matched_fnd is not None:
+                break
+            if fnd.get("column_coords_m"):
+                continue
             fcx, fcy = fnd["center_m"]
             if (
                 abs(cx_c - fcx) <= fnd["width_m"] / 2.0 + 0.08
@@ -1068,8 +1079,9 @@ def compile_bim_3d_scene(
             ):
                 matched_fnd = fnd
                 break
-        if matched_fnd is None:
-            nearest = min(foundations, key=lambda f: math.hypot(cx_c - f["center_m"][0], cy_c - f["center_m"][1]))
+        legacy_candidates = [fnd for fnd in foundations if not fnd.get("column_coords_m")]
+        if matched_fnd is None and legacy_candidates:
+            nearest = min(legacy_candidates, key=lambda f: math.hypot(cx_c - f["center_m"][0], cy_c - f["center_m"][1]))
             if math.hypot(cx_c - nearest["center_m"][0], cy_c - nearest["center_m"][1]) <= 1.25:
                 matched_fnd = nearest
         if matched_fnd is not None and col["z_bottom_m"] - matched_fnd["top_z_m"] > 0.01:

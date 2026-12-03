@@ -25,6 +25,19 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    humanize_warning,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.sanitary_route_model import (
@@ -71,6 +84,7 @@ class PipeLayoutGenerator(BaseGenerator):
             design_run_id=input_data.design_run_id,
             spec_version=input_data.spec_version,
         )
+        c.setSubject(header["audit_tag"])
         wet_rooms = self._wet_rooms(route_model)
         self._draw_overview_sheet(c, w, h, input_data, route_model, header, is_prelim)
         detail_sheets = math.ceil(len(wet_rooms) / 2)
@@ -231,23 +245,39 @@ class PipeLayoutGenerator(BaseGenerator):
         title: str,
         sheet_code: str,
     ) -> None:
+        c.saveState()
         c.setFillColorRGB(1.0, 1.0, 1.0)
         c.rect(0, 0, w, h, fill=1, stroke=0)
-        c.setStrokeColorRGB(0.08, 0.08, 0.08)
-        c.setLineWidth(1.0)
-        c.rect(18, 18, w - 36, h - 36, fill=0, stroke=1)
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 17)
-        c.drawCentredString(w / 2, h - 31, title)
-        c.setFont(get_pdf_font_name(), 8)
-        c.drawCentredString(
-            w / 2,
-            h - 47,
-            f"Project: {input_data.project_name} | Document: PIPE-LAYOUT | Sheet: {sheet_code} | Scale: diagrammatic",
+        c.setStrokeColor(SLATE_HEADER)
+        c.setLineWidth(0.9)
+        c.roundRect(18, 18, w - 36, h - 36, 8.5, fill=0, stroke=1)
+
+        # IngeTrazo top header banner
+        bar_h = 38.0
+        bar_y = h - 18.0 - bar_h
+        c.setFillColor(SURFACE_CARD)
+        c.rect(18.5, bar_y, w - 37.0, bar_h - 0.5, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.5)
+        c.line(18, bar_y, w - 18, bar_y)
+
+        c.setFillColor(INK_PRIMARY)
+        c.setFont(get_pdf_font_name(bold=True), 13.5)
+        c.drawString(30, h - 35, f"ผังระบบท่อประปาและสุขาภิบาล · {title}")
+        c.setFont(get_pdf_font_name(), 8.5)
+        c.setFillColor(INK_SECONDARY)
+        c.drawString(
+            30,
+            h - 49,
+            f"โครงการ (Project): {input_data.project_name} | เอกสาร: PIPE-LAYOUT | แผ่น: {sheet_code} | มาตราส่วน: เชิงสัญลักษณ์ (Diagrammatic)",
         )
-        c.setFont(get_pdf_font_name(), 6)
-        c.drawRightString(w - 34, h - 47, f"Audit: {header['audit_tag']}")
-        self._draw_north_arrow(c, w - 54, h - 80, 15)
+        c.setFont(get_pdf_font_name(), 8.0)
+        c.setFillColor(STATUS_PRELIM_FG)
+        c.drawRightString(w - 30, h - 35, "สถานะ: แบบเบื้องต้น · รอวิศวกรรับรอง (PRELIMINARY)")
+        c.setFillColor(INK_MUTED)
+        c.drawRightString(w - 30, h - 49, f"อ้างอิง: {short_audit_ref(header['audit_tag'])}")
+        c.restoreState()
+        self._draw_north_arrow(c, w - 54, h - 84, 14)
 
     def _finish_sheet(
         self,
@@ -261,12 +291,12 @@ class PipeLayoutGenerator(BaseGenerator):
         self._draw_scale_bar(c, 30, 42)
         self._draw_title_block(c, w, input_data, sheet_code)
         if is_prelim:
-            c.setFillColorRGB(0.30, 0.30, 0.30)
-            c.setFont(get_pdf_font_name(bold=True), 6)
+            c.setFillColor(INK_MUTED)
+            c.setFont(get_pdf_font_name(bold=True), 7.5)
             c.drawRightString(
-                w - 30,
-                20,
-                "PRELIMINARY - ENGINEER REVIEW REQUIRED",
+                w - 28,
+                8,
+                "แบบเบื้องต้น · รอวิศวกรสุขาภิบาลผู้มีใบอนุญาตตรวจสอบและลงนาม (PRELIMINARY - ENGINEER REVIEW REQUIRED)",
             )
 
     def _draw_title_block(
@@ -276,28 +306,40 @@ class PipeLayoutGenerator(BaseGenerator):
         input_data: GeneratorInput,
         sheet_code: str,
     ) -> None:
-        x = 145.0
-        y = 26.0
+        x = 155.0
+        y = 24.0
         width = w - x - 28.0
-        height = 36.0
-        c.setStrokeColorRGB(0.10, 0.10, 0.10)
+        height = 38.0
+        c.saveState()
+        c.setStrokeColor(SLATE_HEADER)
         c.setFillColorRGB(1.0, 1.0, 1.0)
-        c.rect(x, y, width, height, fill=1, stroke=1)
-        for ratio in (0.38, 0.58, 0.76, 0.88):
+        c.setLineWidth(0.8)
+        c.roundRect(x, y, width, height, 4.0, fill=1, stroke=1)
+        # Shaded top label band
+        c.setFillColor(SURFACE_ZEBRA)
+        c.rect(x + 0.5, y + height - 16.0, width - 1.0, 15.5, fill=1, stroke=0)
+        c.setStrokeColor(BORDER_SUBTLE)
+        c.setLineWidth(0.45)
+        c.line(x, y + height - 16.0, x + width, y + height - 16.0)
+        for ratio in (0.38, 0.58, 0.74, 0.88):
             c.line(x + width * ratio, y, x + width * ratio, y + height)
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 6)
-        c.drawString(x + 5, y + 23, "PROJECT")
-        c.drawString(x + width * 0.38 + 5, y + 23, "DOC")
-        c.drawString(x + width * 0.58 + 5, y + 23, "REV")
-        c.drawString(x + width * 0.76 + 5, y + 23, "SCALE")
-        c.drawString(x + width * 0.88 + 5, y + 23, "SHEET")
-        c.setFont(get_pdf_font_name(), 6)
-        c.drawString(x + 5, y + 8, input_data.project_name[:42])
-        c.drawString(x + width * 0.38 + 5, y + 8, "PIPE-LAYOUT")
-        c.drawString(x + width * 0.58 + 5, y + 8, f"v{input_data.spec_version}")
-        c.drawString(x + width * 0.76 + 5, y + 8, "diagrammatic")
-        c.drawString(x + width * 0.88 + 5, y + 8, sheet_code)
+        c.setFillColor(INK_SECONDARY)
+        c.setFont(get_pdf_font_name(bold=True), 7.8)
+        c.drawString(x + 6, y + 25, "โครงการ / PROJECT")
+        c.drawString(x + width * 0.38 + 6, y + 25, "เอกสาร / DOC")
+        c.drawString(x + width * 0.58 + 6, y + 25, "รุ่น / REV")
+        c.drawString(x + width * 0.74 + 6, y + 25, "มาตราส่วน / SCALE")
+        c.drawString(x + width * 0.88 + 6, y + 25, "แผ่น / SHEET")
+        c.setFillColor(INK_PRIMARY)
+        c.setFont(get_pdf_font_name(bold=True), 8.2)
+        c.drawString(x + 6, y + 7, input_data.project_name[:42])
+        c.setFont(get_pdf_font_name(), 8.2)
+        c.drawString(x + width * 0.38 + 6, y + 7, "PIPE-LAYOUT")
+        c.drawString(x + width * 0.58 + 6, y + 7, f"v{input_data.spec_version}")
+        c.drawString(x + width * 0.74 + 6, y + 7, "Diagrammatic")
+        c.setFont(get_pdf_font_name(bold=True), 8.4)
+        c.drawString(x + width * 0.88 + 6, y + 7, sheet_code)
+        c.restoreState()
 
     def _draw_summary(
         self,
@@ -309,35 +351,42 @@ class PipeLayoutGenerator(BaseGenerator):
         total_dfu = sum(fixture.dfu for fixture in model.fixtures)
         total_wsfu = sum(fixture.wsfu for fixture in model.fixtures)
         classes = ", ".join(sorted({segment.system_class for segment in model.segments}))
+        status_disp = "แบบเบื้องต้น (Prelim)" if "prelim" in str(model.source_status).lower() else str(model.source_status).replace("_", " ").title()
         rows = [
-            ("Fixture Count", str(len(model.fixtures))),
-            ("Total DFU", f"{total_dfu:.1f}"),
-            ("Total WSFU", f"{total_wsfu:.1f}"),
-            ("Route Segments", str(len(model.segments))),
-            ("System Classes", classes),
-            ("Source Status", model.source_status),
+            ("จำนวนสุขภัณฑ์ (Fixtures)", str(len(model.fixtures))),
+            ("หน่วยน้ำทิ้งรวม (DFU)", f"{total_dfu:.1f}"),
+            ("หน่วยน้ำดีรวม (WSFU)", f"{total_wsfu:.1f}"),
+            ("จำนวนแนวท่อ (Segments)", str(len(model.segments))),
+            ("กลุ่มระบบ (Classes)", classes),
+            ("สถานะแบบ (Status)", status_disp),
         ]
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 11)
-        c.drawString(x, y, "System Summary")
-        c.setFont(get_pdf_font_name(), 8)
-        cursor = y - 17
+        c.saveState()
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(get_pdf_font_name(bold=True), 10.5)
+        c.drawString(x, y, "สรุประบบสุขาภิบาล (System Summary)")
+        c.setFont(get_pdf_font_name(), 8.2)
+        cursor = y - 18
         for label, value in rows:
+            c.setFillColor(INK_SECONDARY)
             c.drawString(x, cursor, label)
-            c.drawString(x + 105, cursor, value[:42])
-            cursor -= 14
+            c.setFillColor(INK_PRIMARY)
+            c.drawString(x + 112, cursor, value[:26])
+            cursor -= 15
 
-        c.setFont(get_pdf_font_name(bold=True), 10)
-        c.drawString(x, cursor - 8, "Pipe Route Contract")
-        c.setFont(get_pdf_font_name(), 7)
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(get_pdf_font_name(bold=True), 9.8)
+        c.drawString(x, cursor - 8, "ข้อกำหนดแนวท่อ (Route Notes)")
+        c.setFont(get_pdf_font_name(), 7.8)
+        c.setFillColor(INK_PRIMARY)
         cursor -= 24
         for row in (
-            "Supply / drain-soil / vent shown as separate systems",
-            "DN diameter labels and 1:100 drain slope annotations",
-            "Main stack, vent-to-roof, cleanout, fixture links",
+            "• แยกสีท่อน้ำดี / น้ำทิ้ง / โสโครก / อากาศชัดเจน",
+            "• ระบุขนาดท่อ DN และความลาดชันท่อระบาย 1:100",
+            "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ (CO)",
         ):
             c.drawString(x, cursor, row)
-            cursor -= 12
+            cursor -= 13
+        c.restoreState()
 
     def _draw_route_model(
         self,
@@ -390,11 +439,11 @@ class PipeLayoutGenerator(BaseGenerator):
             title_text = room.room_name[:26]
             dim_text = f"{room.width_m:g} x {room.length_m:g} m"
             text_w = max(
-                pdfmetrics.stringWidth(title_text, bold_font, 7),
-                pdfmetrics.stringWidth(dim_text, reg_font, 6),
+                pdfmetrics.stringWidth(title_text, bold_font, 8.0),
+                pdfmetrics.stringWidth(dim_text, reg_font, 7.5),
             )
-            box_w = text_w + 8.0
-            box_h = 21.0
+            box_w = text_w + 10.0
+            box_h = 24.0
             corners = [
                 (left + 5.0, top - box_h - 4.0),
                 (max(left + 5.0, right - box_w - 5.0), top - box_h - 4.0),
@@ -414,10 +463,10 @@ class PipeLayoutGenerator(BaseGenerator):
                 c.setLineWidth(0.35)
                 c.rect(bx - 1.5, by, box_w, box_h, fill=1, stroke=1)
                 c.setFillColorRGB(0.05, 0.05, 0.05)
-                c.setFont(bold_font, 7)
-                c.drawString(bx + 2.0, by + 12.0, title_text)
-                c.setFont(reg_font, 6)
-                c.drawString(bx + 2.0, by + 3.0, dim_text)
+                c.setFont(bold_font, 8.0)
+                c.drawString(bx + 2.5, by + 13.5, title_text)
+                c.setFont(reg_font, 7.5)
+                c.drawString(bx + 2.5, by + 3.5, dim_text)
         return label_boxes
 
     def _draw_segments(
@@ -465,7 +514,7 @@ class PipeLayoutGenerator(BaseGenerator):
                     if segment.display_id else segment.label[:42]
                 )
                 c.setFillColorRGB(0.05, 0.05, 0.05)
-                c.setFont(get_pdf_font_name(), 6)
+                c.setFont(get_pdf_font_name(), 7.5)
                 label_x, label_y, label_box = self._place_route_label(
                     label,
                     lx,
@@ -490,8 +539,8 @@ class PipeLayoutGenerator(BaseGenerator):
         for fixture in model.fixtures:
             x, y = mapper(fixture.x_m, fixture.y_m)
             text = fixture.display_id or fixture.label[:18]
-            width = pdfmetrics.stringWidth(text, font_name, 6)
-            boxes.append((x + 8, y - 5, x + 10 + width, y + 5))
+            width = pdfmetrics.stringWidth(text, font_name, 7.5)
+            boxes.append((x + 8, y - 5, x + 10 + width, y + 6))
         return boxes
 
     @staticmethod
@@ -503,8 +552,8 @@ class PipeLayoutGenerator(BaseGenerator):
     ) -> tuple[float, float, tuple[float, float, float, float]]:
         """Place one route label in a deterministic lane without collisions."""
         font_name = get_pdf_font_name()
-        width = pdfmetrics.stringWidth(text, font_name, 6)
-        height = 8.0
+        width = pdfmetrics.stringWidth(text, font_name, 7.5)
+        height = 9.5
         candidates = (
             (4.0, 5.0),
             (4.0, 16.0),
@@ -637,14 +686,13 @@ class PipeLayoutGenerator(BaseGenerator):
         y: float,
         width: float,
     ) -> None:
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 7)
-        c.drawString(x, y, "Route schedule")
-        route_col_w = min(205.0, max(120.0, width * 0.34))
-        fixture_x = x + route_col_w * 2 + 18.0
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(get_pdf_font_name(bold=True), 8.2)
+        c.drawString(x, y, "ตารางแนวท่อ (Route Schedule)")
+        route_col_w = min(195.0, max(125.0, width * 0.34))
+        fixture_x = x + route_col_w * 2 + 12.0
         route_x = x
         route_y = y - 14
-        c.setFont(get_pdf_font_name(), 6)
         seen: set[tuple[str, int, str | None]] = set()
         for segment in model.segments:
             key = (segment.system_class, segment.diameter_mm, segment.slope_label)
@@ -652,7 +700,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 continue
             seen.add(key)
             status_label = (
-                "DERIVED DRAFT"
+                "PRELIM"
                 if segment.source_status == "derived_preliminary"
                 else segment.source_status.upper()
             )
@@ -661,24 +709,26 @@ class PipeLayoutGenerator(BaseGenerator):
                 f"[{status_label}]"
             )
             if segment.slope_label:
-                label += f" slope {segment.slope_label}"
+                label += f" {segment.slope_label}"
             c.setStrokeColorRGB(*self._system_color(segment.system_class))
             c.setLineWidth(2.2)
-            c.line(route_x, route_y + 2, route_x + 18, route_y + 2)
-            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.line(route_x, route_y + 2, route_x + 16, route_y + 2)
+            c.setFillColor(INK_PRIMARY)
             self._draw_fitted_text(
-                c, route_x + 24, route_y, label, route_col_w - 28.0,
-                preferred_size=6.0, minimum_size=5.0,
+                c, route_x + 21, route_y, label, route_col_w - 24.0,
+                preferred_size=7.6, minimum_size=6.8,
             )
             route_y -= 14
             if route_y < y - 58 and route_x == x:
                 route_x = x + route_col_w
                 route_y = y - 14
-        fixture_cursor = y - 14
-        c.setFont(get_pdf_font_name(bold=True), 7)
-        c.drawString(fixture_x, fixture_cursor, "Fixtures")
+        fixture_cursor = y
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(get_pdf_font_name(bold=True), 8.2)
+        c.drawString(fixture_x, fixture_cursor, "สุขภัณฑ์ (Fixtures)")
         fixture_cursor -= 13
-        fixture_width = max(40.0, x + width - fixture_x)
+        fixture_width = max(80.0, x + width - fixture_x)
+        c.setFillColor(INK_PRIMARY)
         for fixture in model.fixtures:
             has_uuid = bool(re.search(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-", str(fixture.fixture_id)))
             primary_id = (
@@ -697,19 +747,19 @@ class PipeLayoutGenerator(BaseGenerator):
                 fixture_cursor,
                 primary_id,
                 fixture_width,
-                preferred_size=5.4,
-                minimum_size=4.2,
+                preferred_size=7.6,
+                minimum_size=6.5,
             )
             self._draw_fitted_text(
                 c,
                 fixture_x,
-                fixture_cursor - 7,
+                fixture_cursor - 9.0,
                 secondary_text,
                 fixture_width,
-                preferred_size=5.0,
-                minimum_size=4.2,
+                preferred_size=7.5,
+                minimum_size=6.5,
             )
-            fixture_cursor -= 18
+            fixture_cursor -= 20.0
 
     @staticmethod
     def _draw_fitted_text(
@@ -771,12 +821,14 @@ class PipeLayoutGenerator(BaseGenerator):
     @staticmethod
     def _display_label(label: str) -> str:
         labels = {
-            "main stack": "Main Stack",
-            "vent riser": "Vent riser",
-            "cleanout": "Cleanout",
-            "main water supply": "Main water supply",
+            "main stack": "ท่อดิ่งหลัก (Main Stack)",
+            "vent riser": "ท่ออากาศ (Vent Riser)",
+            "cleanout": "ช่องล้างท่อ (Cleanout)",
+            "main water supply": "ท่อน้ำดีหลัก (Supply)",
+            "septic_tank_or_public": "ถังบำบัด / ท่อสาธารณะ",
         }
-        return labels.get(label.strip().lower(), label)
+        key = label.strip().lower()
+        return labels.get(key, humanize_warning(label) if "_" in label else label)
 
     @staticmethod
     def _fixture_label_offset(fixture_type: str) -> float:
@@ -805,10 +857,10 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setLineWidth(0.4)
         c.line(anchor_x, anchor_y, label_x - 2, label_y + 2)
         c.setFillColorRGB(1.0, 1.0, 1.0)
-        text_width = max(26.0, c.stringWidth(text, get_pdf_font_name(bold=True), 6) + 4)
-        c.rect(label_x - 1, label_y - 4, text_width, 8, fill=1, stroke=0)
+        text_width = max(28.0, c.stringWidth(text, get_pdf_font_name(bold=True), 7.5) + 5)
+        c.rect(label_x - 1, label_y - 4.5, text_width, 10, fill=1, stroke=0)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 6)
+        c.setFont(get_pdf_font_name(bold=True), 7.5)
         c.drawString(label_x, label_y - 2, text)
 
     def _draw_annotations(
@@ -818,38 +870,40 @@ class PipeLayoutGenerator(BaseGenerator):
         mapper: Callable[[float, float], tuple[float, float]],
     ) -> None:
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(), 6)
+        c.setFont(get_pdf_font_name(), 7.5)
         for annotation in model.annotations:
             x, y = mapper(annotation.x_m, annotation.y_m)
             c.drawString(x + 3, y + 3, annotation.text[:44])
 
     def _draw_legend(self, c: pdf_canvas.Canvas, x: float, y: float) -> None:
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(bold=True), 10)
-        c.drawString(x, y, "Legend")
+        c.saveState()
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(get_pdf_font_name(bold=True), 10.0)
+        c.drawString(x, y, "สัญลักษณ์ระบบท่อ (Legend)")
         cursor = y - 16
         for system_class, label in (
-            ("supply", "Cold water supply"),
-            ("drain", "Drain / waste branch"),
-            ("soil", "Soil pipe to main stack"),
-            ("vent", "Vent to roof"),
+            ("supply", "ท่อน้ำดี (Cold water supply)"),
+            ("drain", "ท่อน้ำทิ้ง (Drain / waste)"),
+            ("soil", "ท่อโสโครก (Soil pipe)"),
+            ("vent", "ท่ออากาศ (Vent to roof)"),
         ):
             c.setStrokeColorRGB(*self._system_color(system_class))
             c.setLineWidth(2.4)
-            c.line(x, cursor + 3, x + 44, cursor + 3)
-            c.setFillColorRGB(0.05, 0.05, 0.05)
-            c.setFont(get_pdf_font_name(), 8)
-            c.drawString(x + 54, cursor, label)
+            c.line(x, cursor + 3, x + 36, cursor + 3)
+            c.setFillColor(INK_PRIMARY)
+            c.setFont(get_pdf_font_name(), 8.2)
+            c.drawString(x + 44, cursor, label)
             cursor -= 15
         c.setStrokeColorRGB(0.25, 0.25, 0.25)
         c.setLineWidth(1.5)
         c.setDash(7, 3)
-        c.line(x, cursor + 3, x + 44, cursor + 3)
+        c.line(x, cursor + 3, x + 36, cursor + 3)
         c.setDash()
-        c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(), 8)
-        c.drawString(x + 54, cursor, "Derived preliminary route")
-        c.drawString(x + 54, cursor - 11, "(engineer verify)")
+        c.setFillColor(INK_SECONDARY)
+        c.setFont(get_pdf_font_name(), 8.0)
+        c.drawString(x + 44, cursor, "แนวท่อเบื้องต้น (Preliminary)")
+        c.drawString(x + 44, cursor - 11, "(รอวิศวกรสุขาภิบาลยืนยัน)")
+        c.restoreState()
 
     def _build_mapper(
         self,
@@ -940,7 +994,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setFillColorRGB(0.05, 0.05, 0.05) if fill else c.setFillColorRGB(1.0, 1.0, 1.0)
             c.rect(x + index * segment_w, y, segment_w, 6, fill=1 if fill else 0, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
-        c.setFont(get_pdf_font_name(), 6)
-        c.drawString(x, y - 8, "0")
-        c.drawString(x + 5 * segment_w, y - 8, "5m")
+        c.setFont(get_pdf_font_name(bold=True), 7.8)
+        c.drawString(x, y - 9, "0")
+        c.drawString(x + 5 * segment_w, y - 9, "5m")
         c.restoreState()

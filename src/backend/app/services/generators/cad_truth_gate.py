@@ -1296,7 +1296,10 @@ def _verify_structural_footings(
     checks: list[dict[str, Any]], errors: list[str],
 ) -> None:
     """Compare real closed ink to source-corner geometry, independently of DXF drawing."""
-    group = composition.get("footings")
+    civil_v2 = composition.get("structural_v2")
+    group = civil_v2 if isinstance(civil_v2, Mapping) else composition.get("footings")
+    if group is civil_v2 and isinstance(civil_v2, Mapping):
+        building_rotation_deg = 0.0
     sources = _rows(group.get("footings")) if isinstance(group, Mapping) else []
     source_ids = [str(row.get("id") or row.get("footing_id") or "") for row in sources]
     contours: dict[str, list[Any]] = {}
@@ -1348,9 +1351,67 @@ def _verify_structural_footings(
         actual_center = tuple(label.dxf.insert)[:2] if label is not None and label.dxftype() == "TEXT" else None
         _record_check(checks, errors, name=f"{file_name}:structural_footing_label:{identity}",
             passed=actual_center is not None and all(abs(a-b) <= tolerance_mm for a, b in
-                                                    zip(actual_center, expected_center, strict=True)),
+                                                    zip(actual_center, expected_center, strict=True))
+            and (not isinstance(civil_v2, Mapping) or (label is not None and label.dxf.text == identity)),
             error=f"{file_name} footing {identity} label anchor differs from source center",
             evidence={"actual_anchor_mm": actual_center, "expected_anchor_mm": expected_center})
+
+    if isinstance(civil_v2, Mapping):
+        _verify_civil_v2_column_and_beam_outlines(
+            document=document, file_name=file_name, source=civil_v2,
+            tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+        )
+
+
+def _verify_civil_v2_column_and_beam_outlines(
+    *, document: Any, file_name: str, source: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    for collection, layer, marker, id_key in (
+        ("columns", "S-COLS", "STRUCTURAL_COLUMN_SOURCE", "column_id"),
+        ("beams", "S-BEAM", "STRUCTURAL_BEAM_SOURCE", "beam_id"),
+    ):
+        actual: dict[str, list[Any]] = {}
+        for entity in document.modelspace():
+            if marker in _xdata_markers(entity):
+                actual.setdefault(_xdata_mapping(entity).get(id_key, ""), []).append(entity)
+        rows = _rows(source.get(collection))
+        identities = [str(row[id_key]) for row in rows]
+        _record_check(checks, errors, name=f"{file_name}:civil_v2_{collection}_identities",
+                      passed=set(actual) == set(identities) and len(set(identities)) == len(identities),
+                      error=f"{file_name}: Civil V2 {collection} identities differ from the frozen source",
+                      evidence={"source_count": len(identities), "rendered_count": len(actual)})
+        for row, identity in zip(rows, identities, strict=True):
+            entities = actual.get(identity, [])
+            error = None
+            valid = False
+            if len(entities) == 1:
+                entity = entities[0]
+                expected_layer = (f"{layer}-F{row['floor_number']}"
+                                  if collection == "beams" and row["floor_number"] != source["ground_floor"]
+                                  else layer)
+                valid = (entity.dxftype() == "LWPOLYLINE" and entity.dxf.layer == expected_layer
+                         and entity.closed and not entity.has_arc)
+                if valid:
+                    xy = [(float(x), float(y)) for x, y in entity.get_points("xy")]
+                    if collection == "columns":
+                        cx, cy = float(row["x_mm"]), float(row["y_mm"])
+                        width, depth = float(row["section_width_mm"]), float(row["section_depth_mm"])
+                        expected = [(cx + sx * width / 2.0, cy + sy * depth / 2.0)
+                                    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                    else:
+                        x1, y1, x2, y2, width = (float(row[key]) for key in
+                                                ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "width_mm"))
+                        length = math.hypot(x2 - x1, y2 - y1)
+                        ux, uy = (y2 - y1) / length, (x1 - x2) / length
+                        expected = [(x + sign * width * ux / 2.0, y + sign * width * uy / 2.0)
+                                    for x, y in ((x1, y1), (x2, y2)) for sign in (-1, 1)]
+                    if len(xy) == 4:
+                        error = max(min(math.dist(target, point) for point in xy) for target in expected)
+            _record_check(checks, errors, name=f"{file_name}:civil_v2_{collection}:{identity}",
+                          passed=valid and error is not None and error <= tolerance_mm,
+                          error=f"{file_name}: Civil V2 {collection} member {identity} differs from its outline",
+                          evidence={"maximum_corner_error_mm": error, "entities": len(entities)})
 
 
 def _verify_device_coordinates(

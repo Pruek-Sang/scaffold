@@ -231,6 +231,53 @@ def test_aci318_punching_shear_interior_edge_corner_benchmark() -> None:
     assert res_corner["phi_vc_kn"] < res_edge["phi_vc_kn"] < res_int["phi_vc_kn"]
 
 
+def _combined_footing_scenario(axis: str, mode: str = "combined") -> tuple[dict[str, Any], dict[str, Any]]:
+    geometry = _synthetic_two_storey_house()
+    if axis == "Y":
+        for section in ("rooms", "walls", "boundaries"):
+            for row in geometry[section]:
+                for field in ("y_m", "start_y_m", "end_y_m", "width_m", "area_sqm"):
+                    if field in row:
+                        row[field] *= 0.47
+    qa_kpa, roof_dead_kn = (120.0, 0.0) if axis == "Y" else (
+        (45.0, 800.0) if mode == "combined" else (52.0, 1250.0)
+    )
+    result = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": qa_kpa, "foundation_mode": mode}},
+        architecture_geometry=geometry,
+        roof_total_dead_kn=roof_dead_kn,
+    )
+    return geometry, result
+
+
+@pytest.mark.parametrize(("axis", "mode"), [("X", "combined"), ("X", "auto"), ("Y", "combined")])
+def test_combined_footing_loads_layout_and_takeoff_are_axis_aligned(axis: str, mode: str) -> None:
+    _, result = _combined_footing_scenario(axis, mode)
+    bundle = result["civil_v2"]
+    combined = [f for f in bundle["foundations"] if f["foundation_type"] == "combined"]
+    assert combined and not bundle["foundation_layout_conflicts"]
+    if axis == "X":
+        assert any(row["footing_codes"] == ["F3", "F7"] for row in bundle["foundation_overlap_findings"])
+        assert any(f["member_footing_codes"] == ["F3", "F7"] for f in combined)
+    else:
+        assert not bundle["foundation_overlap_findings"]
+    assert bundle["framing"]["equilibrium"]["balanced"]
+    for footing in combined:
+        assert footing["long_axis"] == axis and footing["passed"]
+        assert footing["width_m" if axis == "X" else "length_m"] == footing["design_length_m"]
+        assert footing["length_m" if axis == "X" else "width_m"] == footing["design_width_m"]
+        assert footing["service_p_kn"] > 0 and footing["factored_pu_kn"] > footing["service_p_kn"]
+        assert footing["bearing"]["q_max_kpa"] <= footing["bearing"]["allowable_kpa"]
+        assert max(map(abs, footing["equilibrium"].values())) < 1e-4
+        assert footing["one_way_shear"]["passed"] and footing["punching_shear"]["passed"] and footing["flexure"]["passed"]
+        for x, y in footing["column_coords_m"]:
+            assert footing["x_m"] + 0.125 < x < footing["x_m"] + footing["width_m"] - 0.125
+            assert footing["y_m"] + 0.125 < y < footing["y_m"] + footing["length_m"] - 0.125
+        rows = [row for row in bundle["rebar_takeoff"]["rebar_rows"] if row["member_id"] == footing["footing_code"]]
+        assert len(rows) == 3
+        assert sum(row["weight_kg"] for row in rows) == pytest.approx(footing["rebar"]["total_weight_kg"], abs=0.02)
+
+
 def test_isolated_combined_and_pile_cap_benchmarks() -> None:
     prof = resolve_civil_v2_profile({"soil_bearing_kpa": 80.0})
 

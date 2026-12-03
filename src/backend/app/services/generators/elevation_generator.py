@@ -28,6 +28,21 @@ from app.services.generators.cad_package_contract import paper_source_status_lab
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag, extract_orientation
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    SLATE_HEADER,
+    STATUS_PRELIM_FG,
+    SURFACE_CARD,
+    SURFACE_ZEBRA,
+    draw_ingetrazo_view_title,
+    humanize_status_label,
+    humanize_warning,
+    short_audit_ref,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.opening_assembly_geometry import (
@@ -187,56 +202,162 @@ class ElevationGenerator(BaseGenerator):
                                          "pages": pages})
 
     @staticmethod
-    def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 2.5) -> None:
+    def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 2.85) -> None:
         canvas.setFont(get_pdf_font_name(), size_mm * mm)
-        canvas.setFillGray(0.05)
+        canvas.setFillColor(INK_PRIMARY)
         canvas.drawString(x * mm, y * mm, text)
 
     def _sheet_frame(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, title: str,
                      index: int, count: int, scale: int | None, status: str, gaps: list[str],
                      *, has_wall_heads: bool = False) -> None:
-        canvas.setStrokeGray(.35)
-        canvas.setLineWidth(.18 * mm)
-        canvas.rect(10 * mm, 10 * mm, 400 * mm, 277 * mm)
-        canvas.line(10 * mm, 82 * mm, 410 * mm, 82 * mm)
-        self._text(canvas, 20, 272, title, 3.5)
-        left = ["NOT FOR CONSTRUCTION", "Preliminary - pending engineer sign-off",
-                "Wall/opening dimensions: mm; floor levels: m", "TRACE: source-linked; see export manifest"]
-        gap_labels = {"ROOF_GEOMETRY_MISSING": "Roof geometry missing; needs design input",
-                      "ROOF_SOLVED_GEOMETRY_MISSING": "Roof faces unresolved; no inferred roof profile",
-                      "FROZEN_FACADE_SOURCE_MISSING": "Frozen wall/opening/floor source missing",
-                      "FACADE_COVERAGE_INCOMPLETE": "Facade source incomplete; see manifest"}
-        gap_labels["OPENING_ASSEMBLY_MISSING"] = "Opening assembly missing; verify frame and leaf source"
-        gap_labels["ROOF_COVERING_PROFILE_MISSING"] = "Roof covering profile missing; no guessed material pattern"
-        gap_labels["FASCIA_ASSEMBLY_MISSING"] = "Fascia assembly missing; no inferred edge depth"
-        gap_labels["ROOF_EDGE_ASSEMBLY_PRELIMINARY"] = "Fascia preliminary; soffit, fixing and priced BOQ pending"
-        gap_labels["ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT"] = "Roof structure needs engineer input"
-        gap_labels["ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"] = "Roof drainage needs engineer input"
-        gap_labels["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"] = "Roof footprint and support envelope need engineer input"
-        gap_labels["SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT"] = "Soffit assembly needs engineer input"
-        left.extend(gap_labels.get(gap, gap) for gap in sorted(set(gaps))
-                    if not gap.startswith(("OPENING_HOST_MISSING:", "FLOOR_SLAB_", "STOREY_JUNCTION_")))
+        page_w, page_h = landscape(A3)
+        inset = 10.0 * mm
+        bar_h = 6.5 * mm
+        bar_y = page_h - inset - bar_h
+        status_th, _, _ = humanize_status_label(status)
+        audit_tag = build_audit_tag(
+            source.project_code, source.spec_version, source.design_run_id, source.export_id
+        )
+
+        canvas.saveState()
+        # Clean white background + IngeTrazo rounded outer frame
+        canvas.setFillColorRGB(1.0, 1.0, 1.0)
+        canvas.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+        canvas.setStrokeColor(SLATE_HEADER)
+        canvas.setLineWidth(0.9)
+        canvas.roundRect(inset, inset, page_w - 2 * inset, page_h - 2 * inset, 3.0 * mm, fill=0, stroke=1)
+
+        # Top IngeTrazo header ribbon
+        canvas.setFillColor(SURFACE_CARD)
+        canvas.rect(inset + 0.5, bar_y, page_w - 2 * inset - 1.0, bar_h - 0.5, fill=1, stroke=0)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(inset, bar_y, page_w - inset, bar_y)
+        canvas.setFont(get_pdf_font_name(bold=True), 9.2)
+        canvas.setFillColor(INK_PRIMARY)
+        canvas.drawString(inset + 4 * mm, bar_y + 2.0 * mm, f"รูปด้านอาคาร (BUILDING ELEVATIONS)  |  {title}")
+        canvas.setFont(get_pdf_font_name(), 8.0)
+        canvas.setFillColor(STATUS_PRELIM_FG)
+        canvas.drawRightString(page_w - inset - 4 * mm, bar_y + 2.0 * mm, f"สถานะ: {status_th}")
+
+        # Bottom horizontal divider above Notes + Title Block band
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.55)
+        canvas.line(inset, 82 * mm, page_w - inset, 82 * mm)
+
+        # IngeTrazo View Title centered neatly above divider line
+        scale_str = f"1:{scale}" if scale else "N/A"
+        draw_ingetrazo_view_title(
+            canvas,
+            page_w / 2.0,
+            88.0 * mm,
+            f"รูปด้านอาคาร · {title}",
+            "BUILDING ELEVATION",
+            scale_str,
+        )
+
+        # Left Notes Card (x = 14..260 mm, y = 14..78 mm) — humanized bilingual notes, >= 7.8pt
+        card_x, card_y, card_w, card_h = 14 * mm, 14 * mm, 246 * mm, 64 * mm
+        canvas.setFillColor(SURFACE_ZEBRA)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
+        canvas.setFont(get_pdf_font_name(bold=True), 8.8)
+        canvas.setFillColor(ACCENT_NAVY)
+        canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.5 * mm, "หมายเหตุรูปด้านและรายการตรวจสอบ (Elevation Notes & Review Items)")
+
+        left = [
+            "NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม (Preliminary)",
+            "หน่วยมิติผนังและช่องเปิด: มิลลิเมตร (mm) · ค่าระดับพื้น (FFL): เมตร (m) · TRACE: source-linked",
+        ]
+        gap_labels = {
+            "ROOF_GEOMETRY_MISSING": "หลังคา: รอข้อมูลเรขาคณิตหลังคา (Roof geometry missing)",
+            "ROOF_SOLVED_GEOMETRY_MISSING": "หลังคา: รอการคำนวณระนาบหลังคา (Roof faces unresolved)",
+            "FROZEN_FACADE_SOURCE_MISSING": "รูปด้าน: ยังไม่มีข้อมูลผนัง/ช่องเปิด/ระดับพื้นต้นทาง",
+            "FACADE_COVERAGE_INCOMPLETE": "รูปด้าน: ข้อมูลรูปด้านยังไม่ครบ 4 ทิศทาง",
+            "OPENING_ASSEMBLY_MISSING": "ประตู-หน้าต่าง: รอยืนยันรายละเอียดวงกบและบานเปิด (Opening assembly)",
+            "ROOF_COVERING_PROFILE_MISSING": "วัสดุมุงหลังคา: รอระบุรูปแบบแผ่นมุงหลังคา (Roof covering profile)",
+            "FASCIA_ASSEMBLY_MISSING": "เชิงชาย: รอระบุขนาดและรายละเอียดหน้าตัดเชิงชาย (Fascia assembly)",
+            "ROOF_EDGE_ASSEMBLY_PRELIMINARY": "เชิงชายและฝ้าชายคา: ข้อมูลเบื้องต้น รอยืนยันการยึดและรายการ BOQ (Fascia preliminary)",
+            "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "โครงสร้างหลังคา: รอวิศวกรคำนวณและลงนามรับรอง (Roof structure needs engineer input)",
+            "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "ระบบระบายน้ำหลังคา: รอวิศวกรกำหนดรางน้ำและท่อระบาย (Roof drainage needs engineer input)",
+            "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "กรอบหลังคาและจุดรับน้ำหนัก: รอวิศวกรตรวจสอบ (Roof footprint/support)",
+            "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ฝ้าชายคา: รอกำหนดรายละเอียดวัสดุฝ้าและโครงคร่าว (Soffit assembly)",
+        }
+        seen_notes: set[str] = set()
+        for gap in sorted(set(gaps)):
+            if gap.startswith(("OPENING_HOST_MISSING:", "FLOOR_SLAB_", "STOREY_JUNCTION_")):
+                continue
+            note_txt = gap_labels.get(gap) or humanize_warning(gap)
+            if note_txt and note_txt not in seen_notes:
+                seen_notes.add(note_txt)
+                left.append(note_txt)
         if any(gap.startswith("FLOOR_SLAB_SOURCE_MISSING:") for gap in gaps):
-            left.append("Slab source missing; verify floor thickness")
+            left.append("พื้น ค.ส.ล.: รอข้อมูลความหนาแผ่นพื้น (Slab source missing)")
         if any(gap.startswith("FLOOR_SLAB_OUTLINE_MISSING:") for gap in gaps):
-            left.append("Slab outline missing; verify floor boundary")
+            left.append("พื้น ค.ส.ล.: รอยืนยันขอบเขตพื้น (Slab outline missing)")
         if any(gap.startswith("STOREY_JUNCTION_UNRESOLVED:") for gap in gaps):
-            left.append("Storey junction unresolved; verify wall/slab assembly")
+            left.append("รอยต่อระหว่างชั้น: รอตรวจสอบรายละเอียดผนังชนท้องพื้น (Storey junction unresolved)")
         missing_hosts = sum(gap.startswith("OPENING_HOST_MISSING:") for gap in set(gaps))
         if missing_hosts:
-            left.append(f"Openings without host: {missing_hosts}; placement omitted; see manifest")
-        right = ["BUILDING ELEVATIONS", source.project_name or source.project_code or "SCAFFOLD",
-                 f"A2 / {title} / SHEET {index} OF {count}",
-                 f"SCALE 1:{scale}" if scale else "SCALE N/A - NO PROVEN GEOMETRY",
-                 f"SPEC VERSION {source.spec_version}", f"STATUS: {paper_source_status_label(status)}"]
+            left.append(f"ช่องเปิดที่ยังไม่ผูกผนังรับน้ำหนัก: {missing_hosts} รายการ (ดูรายละเอียดใน Manifest)")
         if has_wall_heads:
-            right.append(ELEVATION_WALL_HEAD_LEGEND)
-        for x, lines in ((20, left), (220, right)):
-            wrapped = [line for text in lines for line in _wrapped(text, 178)]
-            if len(wrapped) > 14:
-                raise ValueError("Elevation notes exceed reserved band; continuation sheet required")
-            for row, line in enumerate(wrapped):
-                self._text(canvas, x, 73 - row * 4.2, line)
+            left.append(ELEVATION_WALL_HEAD_LEGEND)
+
+        note_font = get_pdf_font_name()
+        note_size_mm = 2.75  # ~7.8 pt
+        wrapped = [line for text in left for line in _wrapped(text, 236.0, note_size_mm)]
+        max_rows = 12
+        canvas.setFont(note_font, note_size_mm * mm)
+        canvas.setFillColor(INK_PRIMARY)
+        for row_idx, line in enumerate(wrapped[:max_rows]):
+            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + row_idx * 4.3) * mm, f"• {line}")
+
+        # Compact IngeTrazo 6-row Title Block at bottom-right (x = 266..406 mm, y = 14..78 mm)
+        tb_x, tb_y, tb_w, tb_h = 266 * mm, 14 * mm, 140 * mm, 64 * mm
+        canvas.setFillColorRGB(1.0, 1.0, 1.0)
+        canvas.setStrokeColor(SLATE_HEADER)
+        canvas.setLineWidth(0.8)
+        canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
+        label_col_w = 34.0 * mm
+        tb_rows = [
+            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
+            ("แบบแสดง / DRAWING", f"รูปด้าน · {title}"),
+            ("แผ่นที่ / SHEET", f"A2 ({index} / {count})"),
+            ("มาตราส่วน / SCALE", f"SCALE 1:{scale}" if scale else "SCALE N/A"),
+            ("รุ่นแบบ / SPEC", f"SPEC VERSION {source.spec_version}"),
+            ("สถานะ / STATUS", paper_source_status_label(status)),
+        ]
+        row_h = tb_h / len(tb_rows)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
+        for idx, (lbl, val) in enumerate(tb_rows):
+            ry_top = tb_y + tb_h - idx * row_h
+            ry_bot = ry_top - row_h
+            if idx > 0:
+                canvas.setStrokeColor(BORDER_SUBTLE)
+                canvas.setLineWidth(0.45)
+                canvas.line(tb_x, ry_top, tb_x + tb_w, ry_top)
+            canvas.setFillColor(SURFACE_ZEBRA)
+            canvas.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
+            canvas.setFont(get_pdf_font_name(bold=True), 7.8)
+            canvas.setFillColor(INK_SECONDARY)
+            canvas.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.34, lbl)
+            canvas.setFont(get_pdf_font_name(bold=(idx in (0, 1, 2))), 8.3)
+            canvas.setFillColor(INK_PRIMARY if idx != 5 else STATUS_PRELIM_FG)
+            disp_val = val if len(val) <= 38 else val[:37] + "…"
+            canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.34, disp_val)
+
+        # Discreet bottom-left footer outside border
+        canvas.setFont(get_pdf_font_name(), 7.5)
+        canvas.setFillColor(INK_MUTED)
+        canvas.drawString(
+            inset,
+            5.5 * mm,
+            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
+        )
+        canvas.restoreState()
 
     def _draw_facade(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
                      facade: ElevationFacade, spans: dict[str, Any],
@@ -417,7 +538,7 @@ class ElevationGenerator(BaseGenerator):
         canvas.setStrokeGray(.05)
         canvas.setFillGray(.05)
         canvas.setLineWidth(.13*mm)
-        canvas.setFont(get_pdf_font_name(), 2.5*mm)
+        canvas.setFont(get_pdf_font_name(), 2.8*mm)
         for source_dimension in dimension_sources:
             first, second = source_dimension.first, source_dimension.second
             a = (origin_x+first[0]/scale, origin_z+first[1]/scale)
