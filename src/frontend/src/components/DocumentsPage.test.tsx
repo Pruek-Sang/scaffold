@@ -426,7 +426,9 @@ describe("DocumentsPage", () => {
   it("downloads the Lapin package for the active run before document exports exist", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
-    const packageBlob = new Blob(["lapin package"], { type: "application/zip" });
+    const packageBlob = new Blob(["lapin package"], {
+      type: "application/zip",
+    });
     const download = vi
       .spyOn(api, "downloadLapin3dPackage")
       .mockResolvedValue(packageBlob);
@@ -439,7 +441,9 @@ describe("DocumentsPage", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
 
-    await waitFor(() => expect(createObjectUrlMock).toHaveBeenCalledWith(packageBlob));
+    await waitFor(() =>
+      expect(createObjectUrlMock).toHaveBeenCalledWith(packageBlob),
+    );
     expect(download).toHaveBeenCalledExactlyOnceWith("run-001");
   });
 
