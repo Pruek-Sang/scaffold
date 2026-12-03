@@ -63,8 +63,13 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
         source_url = snapshot.get("source_meta", {}).get("source_url")
         if source_url:
             assert sheet.cell(row, 10).value == source_url, ("BOQ_PRICE_SOURCE", row)
-        for identifier in item.get("quantity_trace", {}):
-            assert identifier in str(sheet.cell(row, 11).value), ("BOQ_QUANTITY_TRACE", row, identifier)
+        trace_text = str(sheet.cell(row, 11).value)
+        if snapshot.get("trace_scope") == "project_wide":
+            trace_source = item.get("quantity_evidence_id") or f"{item['source_table']}:{item['source_id']}"
+            assert trace_text == f"ระดับโครงการ | PROJECT-WIDE · {trace_source}", ("BOQ_PROJECT_TRACE", row)
+        else:
+            for identifier in item.get("quantity_trace", {}):
+                assert identifier in trace_text, ("BOQ_QUANTITY_TRACE", row, identifier)
         total += amount
         formula_cells.add(cell.coordinate)
     total_row, = [row[6].row for row in sheet.iter_rows() if row[6].value == "Grand Total (THB / Baht)"]

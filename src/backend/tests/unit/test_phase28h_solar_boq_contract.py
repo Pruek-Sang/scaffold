@@ -802,6 +802,30 @@ async def test_boq_renderer_uses_amount_column_formulas_and_truth_metadata() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("project_wide", [False, True])
+async def test_boq_renderer_reports_quantity_trace_scope_from_frozen_run(project_wide: bool) -> None:
+    item = _priced_boq_item(description="Cable C-10", quantity=1.0)
+    room_id = str(uuid.uuid4())
+    item["quantity_trace"] = {room_id: 1.0}
+    if project_wide:
+        item["price_snapshot"]["trace_scope"] = "project_wide"
+    result = await BOQGenerator("BOQ-ELEC").generate(_boq_generator_input([item]))
+
+    with io.BytesIO(result.content) as content:
+        book = load_workbook(content, data_only=True)
+        try:
+            (row,) = [r for r in book["BOQ-ELEC"].values if r[1] == "Cable C-10"]
+            trace_payload = dict(book["metadata"].values)["boq_truth_payload_json"]
+            (truth,) = json.loads(trace_payload)
+            expected = (f"ระดับโครงการ | PROJECT-WIDE · {item['quantity_evidence_id']}"
+                        if project_wide else f"{room_id}: 1.00")
+            assert row[10] == truth["quantity_trace"] == expected
+            assert row[7] == item["total_price_thb"]
+        finally:
+            book.close()
+
+
+@pytest.mark.asyncio
 async def test_boq_renderer_rounds_half_satang_consistently() -> None:
     item = _priced_boq_item(quantity=1.0, unit_price=100.005)
     generator_input = _boq_generator_input([item])

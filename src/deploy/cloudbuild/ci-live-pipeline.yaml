@@ -82,6 +82,7 @@ steps:
           tests/unit/test_phase28i_measurement_ink.py \
           tests/unit/test_pdf_ingetrazo_layout_quality.py \
           tests/unit/test_phase28i_site_frontage.py \
+          tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run \
           tests/unit/test_preliminary_wall_catalog.py \
           --junitxml=/workspace/_cb_live_report/01-backend-fast.xml \
           -v --tb=short || rc=1

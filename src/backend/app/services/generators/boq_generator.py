@@ -311,6 +311,14 @@ def _validated_boq_rows(
         if not math.isfinite(declared_amount) or abs(declared_amount - amount) > 0.01:
             raise ValueError(f"{label} Amount does not equal Quantity x Unit Price")
 
+        # Project-wide quantities use a room row for storage compatibility.
+        # The workbook must describe their actual scope and source.
+        trace_source = evidence_id or f"{source_table}:{source_id}"
+        trace_text = (
+            f"ระดับโครงการ | PROJECT-WIDE · {trace_source}"
+            if snapshot.get("trace_scope") == "project_wide"
+            else _trace_text(trace or trace_source)
+        )
         normalized.append(
             {
                 **item,
@@ -329,9 +337,7 @@ def _validated_boq_rows(
                     or snapshot.get("price_book_item_id")
                     or "verified catalog snapshot"
                 ),
-                "trace_text": _trace_text(
-                    trace or evidence_id or f"{source_table}:{source_id}"
-                ),
+                "trace_text": trace_text,
             }
         )
         independent_total = sum_thb((independent_total, amount))
