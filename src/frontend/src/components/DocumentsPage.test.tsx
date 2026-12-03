@@ -423,6 +423,26 @@ describe("DocumentsPage", () => {
     ]);
   });
 
+  it("downloads the Lapin package for the active run before document exports exist", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    const packageBlob = new Blob(["lapin package"], { type: "application/zip" });
+    const download = vi
+      .spyOn(api, "downloadLapin3dPackage")
+      .mockResolvedValue(packageBlob);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    const button = screen.getByTestId("export-lapin-3d-button");
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    await waitFor(() => expect(createObjectUrlMock).toHaveBeenCalledWith(packageBlob));
+    expect(download).toHaveBeenCalledExactlyOnceWith("run-001");
+  });
+
   it("offers A6 in CAD Set without mixing it into Electrical", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);

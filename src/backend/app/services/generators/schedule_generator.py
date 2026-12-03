@@ -1377,24 +1377,50 @@ class ScheduleGenerator(BaseGenerator):
         row += 1
 
         civil_data = input_data.calc_results.get("civil", {})
-        footing_info: dict[str, Any] = {}
-        if isinstance(civil_data, dict):
-            footing_info = civil_data.get("footing", {})
+        civil_v2 = (
+            civil_data.get("civil_v2")
+            if isinstance(civil_data, dict) and isinstance(civil_data.get("civil_v2"), dict)
+            else None
+        )
+        v2_rebar_rows = (
+            civil_v2.get("rebar_takeoff", {}).get("rebar_rows", [])
+            if isinstance(civil_v2, dict) and isinstance(civil_v2.get("rebar_takeoff"), dict)
+            else []
+        )
 
-        # Estimate rebar from footing area
-        footing_area = footing_info.get("required_area_m2", 0) if isinstance(footing_info, dict) else 0
-        footing_count = max(1, int(footing_area / 1.5)) if footing_area > 0 else 4
+        if v2_rebar_rows:
+            rebar_items: list[tuple[int, str, int, float, int, float, str, str]] = [
+                (
+                    int(item["no"]),
+                    str(item["element"]),
+                    int(item["size_mm"]),
+                    float(item["length_m"]),
+                    int(item["qty"]),
+                    float(item["weight_kg"]),
+                    str(item["grade"]),
+                    str(item["remark"]),
+                )
+                for item in v2_rebar_rows
+            ]
+        else:
+            # Legacy V1 historical Run compatibility fallback
+            footing_info: dict[str, Any] = {}
+            if isinstance(civil_data, dict):
+                footing_info = civil_data.get("footing", {})
 
-        rebar_items: list[tuple[int, str, int, float, int, float, str, str]] = [
-            (1, "F1 Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"),
-            (2, "F2 Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"),
-            (3, "C1 Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"),
-            (4, "C2 Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"),
-            (5, "B1 Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"),
-            (6, "B2 Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"),
-            (7, "S1 Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"),
-            (8, "S2 Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"),
-        ]
+            footing_area = footing_info.get("required_area_m2", 0) if isinstance(footing_info, dict) else 0
+            footing_count = max(1, int(footing_area / 1.5)) if footing_area > 0 else 4
+
+            rebar_items = [
+                (1, "F1 Footing Main (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "bottom"),
+                (2, "F2 Footing Distribution (RB9)", 9, 1.2, footing_count * 8, footing_count * 8 * 0.5, "SD40", "top"),
+                (3, "C1 Column Main (DB12)", 12, 3.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "vertical"),
+                (4, "C2 Column Tie (RB9)", 9, 1.0, footing_count * 12, footing_count * 12 * 0.5, "SD40", "stirrup"),
+                (5, "B1 Beam Main (DB12)", 12, 4.0, footing_count * 4, footing_count * 4 * 0.888, "SD40", "longitudinal"),
+                (6, "B2 Beam Stirrup (RB9)", 9, 1.5, footing_count * 15, footing_count * 15 * 0.5, "SD40", "stirrup"),
+                (7, "S1 Slab Main (RB9)", 9, 6.0, int(footing_area * 3), int(footing_area * 3 * 0.5), "SD40", "bottom"),
+                (8, "S2 Slab Distribution (RB6)", 6, 6.0, int(footing_area * 2), int(footing_area * 2 * 0.222), "SD40", "top"),
+            ]
 
         for (
             _no, _element, _size, _length,

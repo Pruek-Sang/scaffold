@@ -221,6 +221,25 @@ class CivilSpec(BaseModel):
 
     soil_bearing_kpa: float = Field(default=80.0, gt=0, description="Allowable soil bearing capacity in kPa")
     slab_thickness_m: float = Field(default=0.15, gt=0, description="Slab thickness in meters")
+    foundation_mode: str = Field(
+        default="auto",
+        pattern="^(auto|isolated|combined|pile_cap)$",
+        description="Foundation selector mode (auto switches to combined on clash or pile_cap when qa < 50 kPa)",
+    )
+    pile_capacity_kn: float | None = Field(
+        default=None, gt=0, description="Optional safe pile working load in kN"
+    )
+    seismic_province: str | None = Field(
+        default=None, max_length=100, description="Optional Thai province for DPT 1301/1302-61 seismic preset"
+    )
+    parking_slab_mode: str = Field(
+        default="slab_on_ground",
+        pattern="^(slab_on_ground|suspended)$",
+        description="Ground-floor parking slab load path (slab_on_ground vs suspended)",
+    )
+    roof_purlin_section: str | None = Field(
+        default=None, max_length=50, description="Optional cold-formed C/Z purlin profile"
+    )
 
 
 class HouseSpecRequest(BaseModel):

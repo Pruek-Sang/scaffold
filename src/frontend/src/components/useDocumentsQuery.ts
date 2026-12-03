@@ -7,6 +7,7 @@ import {
 import { useMemo, useState } from "react";
 
 import {
+  downloadLapin3dPackage,
   downloadProjectPackage,
   fetchDesignRunExports,
   fetchExportBatchStatus,
@@ -188,6 +189,13 @@ export function useDocumentsQuery(projectId: string) {
     },
   });
 
+  const lapin3dMutation = useMutation({
+    mutationFn: () => downloadLapin3dPackage(designRunId!),
+    onSuccess: (blob) => {
+      downloadBlob(blob, "lapin-3d-package.zip");
+    },
+  });
+
   const documents = useMemo(
     () => buildDocuments(exportsQuery.data ?? [], scheduleQuery.data),
     [exportsQuery.data, scheduleQuery.data],
@@ -211,6 +219,7 @@ export function useDocumentsQuery(projectId: string) {
     filteredDocuments,
     generateAllMutation,
     generateOneMutation,
+    lapin3dMutation,
     packageMutation,
     scheduleQuery,
     search,

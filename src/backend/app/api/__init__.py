@@ -14,6 +14,7 @@ def build_router() -> APIRouter:
     from app.api.ai_governance import router as ai_governance_router
     from app.api.assumptions import router as assumptions_router
     from app.api.auth import router as auth_router
+    from app.api.bim_lapin import router as bim_lapin_router
     from app.api.brief import router as brief_router
     from app.api.canvas import router as canvas_router
     from app.api.catalog import router as catalog_router
@@ -60,6 +61,7 @@ def build_router() -> APIRouter:
     router.include_router(design_runs_router)
     router.include_router(canvas_router)
     router.include_router(exports_router)
+    router.include_router(bim_lapin_router)
     router.include_router(validation_router)
     return router
 

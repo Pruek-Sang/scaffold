@@ -393,8 +393,12 @@ async def create_design_run(
         price_book_id=resolved_price_book_id,
         created_by=user_id,
         status="pending",
-        input_snapshot={"floor_plate_policy": FLOOR_PLATE_RULE, "foundation_policy": FOUNDATION_RULE,
-                        "wall_datum_policy": WALL_DATUM_RULE},
+        input_snapshot={
+            "floor_plate_policy": FLOOR_PLATE_RULE,
+            "foundation_policy": FOUNDATION_RULE,
+            "wall_datum_policy": WALL_DATUM_RULE,
+            "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
+        },
     )
     db.add(run)
     await db.commit()
@@ -446,6 +450,8 @@ async def execute_design_run(
                          if isinstance(initial_snapshot, dict) else None)
     wall_datum_policy = (initial_snapshot.get("wall_datum_policy")
                          if isinstance(initial_snapshot, dict) else None)
+    civil_method_version = (initial_snapshot.get("civil_method_version")
+                            if isinstance(initial_snapshot, dict) else None)
 
     # ── 2. Mark running ──────────────────────────────────────────────────
     if run.price_book_id is None:
@@ -819,6 +825,34 @@ async def execute_design_run(
             calc_dict["civil"]["foundation_concrete_volume_m3"] = foundation_assumption["concrete_volume_m3"]
             calc_dict["civil"]["warnings"].append(foundation_assumption["statement"])
             run.assumptions = [*run.assumptions, foundation_assumption["statement"]]
+        if civil_method_version == "TH_RESIDENTIAL_RC_LEVEL2/2":
+            from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+
+            v2_geometry_src = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY)
+            if isinstance(v2_geometry_src, dict) and v2_geometry_src.get("floors"):
+                san_tank = (calc_dict.get("sanitary") or {}).get("tank") or {}
+                tank_vol_l = float(san_tank.get("rounded_volume_l") or san_tank.get("volume_l") or 0.0)
+                sol_res = calc_dict.get("solar") or {}
+                sol_panels = int(sol_res.get("panel_count") or 0) if sol_res.get("installed") else 0
+                hvac_wt = float((calc_dict.get("hvac") or {}).get("outdoor_unit_weight_kg") or 0.0)
+                roof_inputs = runtime_snapshot.get("residential_roof_design_inputs") or {}
+                wind_ref = roof_inputs.get("wind_reference") if isinstance(roof_inputs, dict) else None
+                wind_kpa = (
+                    float(wind_ref["value_kn_m2"])
+                    if isinstance(wind_ref, dict) and wind_ref.get("value_kn_m2") is not None
+                    else 0.60
+                )
+                v2_out = run_civil_v2_pipeline(
+                    spec=house_spec,
+                    architecture_geometry=v2_geometry_src,
+                    water_tank_volume_l=tank_vol_l,
+                    solar_panel_count=sol_panels,
+                    hvac_outdoor_unit_weight_kg=hvac_wt,
+                    roof_wind_pressure_kn_m2=wind_kpa,
+                )
+                runtime_snapshot["civil_method_version"] = civil_method_version
+                runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
+                calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
         # Assign once after source coordination; nested mutations of a JSONB
         # object already attached to the ORM are not tracked automatically.
         run.input_snapshot = deepcopy(runtime_snapshot)

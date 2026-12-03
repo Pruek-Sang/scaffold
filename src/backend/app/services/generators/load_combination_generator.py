@@ -88,6 +88,37 @@ class LoadCombinationGenerator(BaseGenerator):
             live_source = "Legacy civil input" if roof_live_val is not None else "Roof live load pending"
             wind_source = "Legacy wind input" if wind_val is not None else "Wind input pending"
 
+        civil_v2 = civil.get("civil_v2") if isinstance(civil.get("civil_v2"), dict) else None
+        combos_v2 = (
+            civil_v2.get("load_combinations_v2")
+            if isinstance(civil_v2, dict) and isinstance(civil_v2.get("load_combinations_v2"), dict)
+            else None
+        )
+        seismic_v2 = (
+            civil_v2.get("profile", {}).get("seismic", {})
+            if isinstance(civil_v2, dict) and isinstance(civil_v2.get("profile"), dict)
+            else {}
+        )
+        seismic_status = str(
+            seismic_v2.get("status")
+            or (civil.get("seismic_design") or {}).get("status")
+            or "NEEDS_SITE_DATA"
+        )
+        seismic_val_display = (
+            f"Sds={seismic_v2['sds_g']:.2f}g"
+            if isinstance(seismic_v2, dict) and seismic_v2.get("sds_g") is not None
+            else (
+                self._fmt(civil.get("seismic_load_kn_m2"))
+                if civil.get("seismic_load_kn_m2") is not None
+                else "NEEDS SITE DATA"
+            )
+        )
+        seismic_source_text = (
+            f"DPT 1301/1302-61 ({seismic_status})"
+            if combos_v2 is not None
+            else "TIS 1301-2562 / ASCE 7-16"
+        )
+
         story.append(Paragraph("SCAFFOLD - C3 Load Combinations", styles["title"]))
         story.append(Paragraph(f"Project: {header['project_name']} ({header['project_code']})", styles["sub"]))
         story.append(Paragraph(f"Audit: {header['audit_tag']}", styles["small"]))
@@ -96,15 +127,17 @@ class LoadCombinationGenerator(BaseGenerator):
         load_rows = [
             ["Load Type", "Symbol", "Value", "Unit", "Source"],
             ["Dead Load", "D", self._fmt(civil.get("slab_dead_load_kn_m2"), 3.5), "kN/m2", "C1 structural calc"],
-            ["Live Load", "L", self._fmt(civil.get("live_load_kn_m2"), 2.0), "kN/m2", "Residential occupancy"],
+            ["Live Load", "L", self._fmt(civil.get("live_load_kn_m2"), 2.0), "kN/m2",
+             "Thai Reg. 2566 (Parking 2.942)" if combos_v2 is not None else "Residential occupancy"],
             ["Ordinary Roof Live", "Lr", self._fmt(roof_live_val), "kN/m2",
              Paragraph(escape(live_source), styles["source"])],
             ["Reference wind pressure", "W", self._fmt(wind_val), "kN/m2",
              Paragraph(escape(wind_source), styles["source"])],
-            ["Seismic Load", "E", self._fmt(civil.get("seismic_load_kn_m2"), 0.6), "kN/m2", "TIS 1301-2562 / ASCE 7-16"],
+            ["Seismic Load", "E", seismic_val_display, "g / status" if combos_v2 is not None else "kN/m2",
+             Paragraph(escape(seismic_source_text), styles["source"])],
         ]
         story.append(Paragraph("1. Design Load Basis", styles["h1"]))
-        story.append(self._table(load_rows, [41 * mm, 14 * mm, 22 * mm, 24 * mm, 62 * mm]))
+        story.append(self._table(load_rows, [41 * mm, 14 * mm, 24 * mm, 22 * mm, 62 * mm]))
         if isinstance(roof_inputs, dict):
             story.append(Paragraph(
                 "Reference pressure is an input for main-structure wind review. "
@@ -113,27 +146,50 @@ class LoadCombinationGenerator(BaseGenerator):
             ))
         story.append(Spacer(1, 6 * mm))
 
-        combo_rows = [
-            ["ID", "Strength Load Combination", "Required Terms"],
-            ["U1", "1.4D", "dead"],
-            ["U2", "1.2D + 1.6L + 0.5(Lr or R)", "dead, live, roof/rain"],
-            ["U3", "1.2D + 1.0W + 1.0L + 0.5(Lr or R)", "dead, wind, live"],
-            ["U4", "1.2D + 1.0E + 1.0L", "dead, seismic, live"],
-            ["U5", "0.9D + 1.0W", "dead, wind uplift"],
-            ["U6", "0.9D + 1.0E", "dead, seismic uplift"],
-        ]
-        story.append(Paragraph("2. U1-U6 Load Combinations", styles["h1"]))
-        story.append(self._table(combo_rows, [18 * mm, 90 * mm, 55 * mm]))
-        story.append(Spacer(1, 6 * mm))
+        if combos_v2 is not None:
+            combo_rows = [["ID", "Limit State / Formula", "Reference / Status"]]
+            for c_item in combos_v2.get("combinations", []):
+                combo_rows.append([
+                    str(c_item["id"]),
+                    Paragraph(escape(f"[{c_item['limit_state']}] {c_item['formula']}"), styles["source"]),
+                    Paragraph(escape(str(c_item.get("clause_ref", ""))), styles["source"]),
+                ])
+            story.append(Paragraph("2. Thai Reg. 2566 Load Combinations (SLS & ULS)", styles["h1"]))
+            story.append(self._table(combo_rows, [16 * mm, 88 * mm, 59 * mm]))
+            story.append(Spacer(1, 6 * mm))
 
-        story.append(Paragraph("3. Standards", styles["h1"]))
-        standards = [
-            ["Standard", "Use"],
-            ["ASCE 7-16", "Minimum design loads and load combination structure"],
-            ["TIS 1301-2562", "Thai seismic design reference"],
-            ["ACI 318-19", "Concrete member design downstream of C3"],
-        ]
-        story.append(self._table(standards, [45 * mm, 118 * mm]))
+            story.append(Paragraph("3. Standards", styles["h1"]))
+            standards = [["Standard", "Role"]] + [
+                [Paragraph(escape(str(st)), styles["source"]), "Frozen Run Profile"]
+                for st in combos_v2.get("standards", [])
+            ]
+            story.append(self._table(standards, [108 * mm, 55 * mm]))
+            combo_count = len(combos_v2.get("combinations", []))
+            standards_meta = list(combos_v2.get("standards", []))
+        else:
+            combo_rows = [
+                ["ID", "Strength Load Combination", "Required Terms"],
+                ["U1", "1.4D", "dead"],
+                ["U2", "1.2D + 1.6L + 0.5(Lr or R)", "dead, live, roof/rain"],
+                ["U3", "1.2D + 1.0W + 1.0L + 0.5(Lr or R)", "dead, wind, live"],
+                ["U4", "1.2D + 1.0E + 1.0L", "dead, seismic, live"],
+                ["U5", "0.9D + 1.0W", "dead, wind uplift"],
+                ["U6", "0.9D + 1.0E", "dead, seismic uplift"],
+            ]
+            story.append(Paragraph("2. U1-U6 Load Combinations", styles["h1"]))
+            story.append(self._table(combo_rows, [18 * mm, 90 * mm, 55 * mm]))
+            story.append(Spacer(1, 6 * mm))
+
+            story.append(Paragraph("3. Standards", styles["h1"]))
+            standards = [
+                ["Standard", "Use"],
+                ["ASCE 7-16", "Minimum design loads and load combination structure"],
+                ["TIS 1301-2562", "Thai seismic design reference"],
+                ["ACI 318-19", "Concrete member design downstream of C3"],
+            ]
+            story.append(self._table(standards, [45 * mm, 118 * mm]))
+            combo_count = 6
+            standards_meta = ["ASCE 7-16", "TIS 1301-2562", "ACI 318-19"]
         story.append(Spacer(1, 10 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
 
@@ -148,14 +204,15 @@ class LoadCombinationGenerator(BaseGenerator):
             file_size_bytes=len(content),
             metadata={
                 "audit_tag": header["audit_tag"],
-                "combination_count": 6,
+                "combination_count": combo_count,
+                "seismic_status": seismic_status,
                 "roof_design_load_basis": {
                     "profile_id": roof_basis_id,
                     "ordinary_roof_live_kn_m2": self._number(roof_live_val),
                     "reference_wind_pressure_kn_m2": self._number(wind_val),
                     "wind_reference_status": wind_status,
                 },
-                "standards": ["ASCE 7-16", "TIS 1301-2562", "ACI 318-19"],
+                "standards": standards_meta,
             },
         )
 

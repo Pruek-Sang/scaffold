@@ -1,5 +1,57 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## Civil V2 and one-way Lapin bridge release candidate
+
+- Frontend Documents/API contracts passed 76 tests and the production frontend build. The new button downloads the ZIP for the selected Run before the standard exports are generated.
+- The focused backend checks passed 60 cases, including the recorded East geometry and the new snapshot extension test. The broad generator selector reported 20 passed and one pre-existing MEP fixture-ID mismatch. The same mismatch was reproduced with the `4d62842` schedule generator and the unchanged MEP route. Evidence is in `scratch/acceptance-runs/civil-v2-lapin-baseline-fixture.xml`.
+- The first actual local PostgreSQL run exposed a rejected Civil V2 architecture extension and an incorrect response tuple in the Lapin audit. The reader now admits only the four versioned V2 collections and hydrates the same V1 data. The audit checks ZIP integrity, Run and Spec IDs, intent hash and V2 element counts against the saved snapshot. C4 draws the V2 foundations and includes their complete schedule. IFC now uses the saved sloping roof faces and standard 22-character GUIDs.
+- The Civil V2 PDF labels its tributary load path and purlin calculations preliminary. Whole-building lateral and foundation moments, verified purlin buckling/restraint data and native Lapin import are open evidence items. The V1 concrete BOQ and structural DXF remain the existing release boundary.
+
+## 2026-12-03 Production 2-CPU + `list_exports` Optimization (`4d62842`) — 80/80 PASS, 0 RED
+
+- **Commit / Cloud Build**: `4d62842b9577dc9336b67847218a6977c121adf0` on `codex/phase28-engineer-ready-cad`.
+  - `scaffold-ci-fast-push` (`a719ad29`): **`SUCCESS`**.
+  - `scaffold-full-live-pipeline` (`805ebe0e`, 9/9 steps): **`SUCCESS`**.
+  - Verified gateway digest: `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway@sha256:067d1f6ffe063025cc8b1e69f073aa831d002036fc6cab0bcddb8b14ae222e9c`.
+- **Production DB & Cloud Run**:
+  - Applied additive Alembic migration `031_export_batches -> 032_exports_run_batch_index` (`ix_bim_exports_run_batch_exported_at` on `bim.exports`).
+  - Deployed revision **`scaffold-gateway-00266-j5w`** (`2 CPU / 1 GiB / minScale=0 / maxScale=2 / --no-cpu-throttling`). Redis untouched.
+- **Live Production 2-House 27/27 Audit (`scratch/acceptance-runs/phase28i-production-live-20261203-2cpu/live_27_audit.json`)**:
+  - **`80/80 PASS, 0 RED`** (`north_50sqw`: `40/40 PASS`, `list_exports max 0.718s / p95 0.407s`; `east_60sqw`: `40/40 PASS`, `list_exports max 0.657s / p95 0.313s`; `0` HTTP 5xx; both owned test projects cleaned up).
+- **Active Next Work (Approved Plan — ~85% Implemented, Ready for Codex Handoff)**:
+  - Civil Level 2 Full Suite (`src/backend/app/services/calculators/civil_v2/` — 10 modules, isolated from legacy `civil.py`, electrical, and sanitary) + wired into `design_runs.py`, `schemas/calculator.py`, `C3`, `C4`, `STR-CALC`, and `REBAR-SCHEDULE.xlsx`.
+  - One-Way Lapin 3D Bridge (`src/backend/app/services/bim_lapin/` — pure-Python IFC4 STEP + `LAPIN-INTENT.json` + `lapin-package.zip` + `/api/v1/design-runs/{id}/bim/lapin*` + Web Portal **"Export 3D for Lapin (.zip)"** button + `run_live_27_audit.py` CD gate).
+  - Local Backend Fast CI verified: `20 passed in 5.99s` (`tests/unit/civil/`, `tests/unit/bim_lapin/`), Ruff `0` errors, Mypy `0` errors (22 files).
+  - Remaining handoff for Codex (Frontend build/test, targeted legacy generator regression check, single commit/push/Cloud Build CD + Production deploy): see `scratch/CODEX_HANDOFF_20261203_CIVIL_V2_AND_LAPIN_BRIDGE.md`.
+
+## 2026-12-03 Phase 28I Production Release & Live 27/27 Verification (`f86e894`)
+
+- **Branch / Pushed HEAD**: `codex/phase28-engineer-ready-cad` at `f86e894871ca567db1434815081cdc97323487c6` (builds on Codex local 80/80 Level 2 closure `a5c05c7` plus inline fix in `src/deploy/cloudbuild/run_live_27_audit.py` removing untracked `scratch.readback_phase28i_preview_e4` import).
+- **Hosted Google Cloud Build (`gen-lang-client-0658701327`, `asia-southeast1`)**:
+  - `scaffold-ci-fast-push` Build `476f2443`: **`SUCCESS`**.
+  - `scaffold-full-live-pipeline` Build `ee3b2013-d4d4-4cb9-a27e-919995cdb2e4` (`1 CPU / 1 GiB`, `_PUBLISH_VERIFIED_IMAGES=true`): **`SUCCESS` (9/9 steps green, 0 RED)**.
+  - Verified immutable digests published:
+    - Gateway: `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway@sha256:d14cda070d914fde1d8a0a87a5707e11c7ea85965d8876b3d50a8f4de7252ef6`
+    - Web Portal: `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal@sha256:6d62e4d6670aba614644f9b4b833d054b55c140136d1572b19cc637ffda5305e`
+- **Production Database & Runtime (Zero Data Loss, Redis Untouched)**:
+  - Production Neon DB migrated (`030_electrical_optional_room -> 031_export_batches`, exit 0) and seeded (`src/database/seeds/seed_geometry_type_catalog.py`: `7 inserted, 33 updated, 40 total, 7 provisional rates inserted`, exit 0).
+  - Production Cloud Run deployed at 100% traffic (`min-instances=0`):
+    - `scaffold-gateway`: revision **`scaffold-gateway-00264-275`** (`1Gi`, `1 CPU`, `max-instances=2`, `https://scaffold-gateway-rc5mtgajza-as.a.run.app/health` → `{"status":"alive"}`).
+    - `scaffold-web-portal`: revision **`scaffold-web-portal-00224-vlk`** (`https://scaffold-web-portal-rc5mtgajza-as.a.run.app/` → HTTP 200).
+- **Live Production 2-House 27/27 Audit (`scratch/acceptance-runs/phase28i-production-live-20261203/live_27_audit.json`)**:
+  - **Overall**: **`79/80 PASS, 1 RED`** against live `scaffold-gateway-00264-275` + pinned `veraPDF 1.30.4`.
+  - **Documents & Engineering Truth (`54/54 PASS`)**:
+    - `north_50sqw`: `27/27` files PASS, `15/15` PDFs `PDF/A-2b` PASS, `FLR-PLAN-DXF.zip` `6` DXFs / `814` CAD truth checks PASS, `A2 vs CAD` PASS, `BOQ #10` `0` gaps (`44/44` walls typed, `4` grade beams, `11` ceilings), `BOQ-ARCH.xlsx` active tab `แบบ ปร.4` + `แบบ ปร.5` + `ปร.5 รวมทั้งบ้าน` (`635,997.27 THB` direct / `680,517.08 THB` incl. 7% VAT), `preliminary_footing_bearing` PASS, `gateway_zero_5xx_under_1GiB` PASS, `cleanup_owned_project` PASS (`0.25s`).
+    - `east_60sqw`: **`40/40 PASS, 0 RED`**, `27/27` files PASS, `15/15` PDFs `PDF/A-2b` PASS, `FLR-PLAN-DXF.zip` `6` DXFs / `893` CAD truth checks PASS, `A2 vs CAD` PASS, `BOQ #10` `0` gaps, `BOQ-ARCH.xlsx` `ปร.5 รวมทั้งบ้าน` (`718,236.01 THB` direct / `768,512.53 THB` incl. 7% VAT), `health max 0.312s / p95 0.157s`, `list_exports max 1.109s / p95 0.391s`, `cleanup_owned_project` PASS (`0.26s`).
+  - **Single Live Production RED (Cold-Start Latency Spike Only — Zero 5xx, Zero Data/Doc Defect)**:
+    - `live27.north_50sqw::gateway_responsive_during_generate_all`: during the first cold-start house `generate_all`, `health` stayed fast (`max 0.344s`, `p95 0.156s`), `list_exports` `p95` was `0.437s`, and 2 consecutive client 5.0s read probes timed out while Cloud Run logged one HTTP 200 `GET .../exports?batch_id=...` taking `15.55s` (`2026-12-02T21:33:54Z`) under 1-vCPU + remote Neon DB contention. Cloud Run recorded `0` HTTP 5xx across the entire run.
+
+## 2026-12-03 Civil Level 2 comparison with KAOKLA
+
+Design review of `f86e894` and the saved North/East `a5c05c7` inputs identified two priorities for future New Runs. Match allowable soil bearing pressure to service reactions at each pad, and declare the Thai strength combination and its edition in the selected structural profile. Existing roof-support eccentric bearing and grade-beam reactions provide starting points. [Findings, source formulas and proposed scope](../src/docs/reference/KAOKLA_CIVIL_LEVEL2_GAP_REVIEW_20261203.md). This entry records a document review. Test execution and release verification belong to the separate delivery task.
+
+The same [civil review](../src/docs/reference/KAOKLA_CIVIL_LEVEL2_GAP_REVIEW_20261203.md) now maps all 26 public calculation tools, six demos, the nine-guide index and 24 document/planning tools. Existing North and East STR-CALC PDFs each show 41.25 kN for 16.50 m² of passenger-car parking. The cited Thai minimum converts to 48.543 kN for that area. The code review also identified tank-load factoring and room-type fallback for follow-up. These are findings on saved outputs and code, with no new engineering verdict or test run.
+
 ## 2026-12-01 Active document delivery — Phase 28I
 
 Current thread goal is the 22-defect export audit listed below and 27/27 actual

@@ -1,0 +1,370 @@
+"""Independent hand-calculation and real-house benchmarks for Civil Level 2 (`calculators/civil_v2/`)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.services.calculators.civil_v2 import (
+    CIVIL_METHOD_VERSION_V2,
+    build_load_combinations_v2,
+    check_cz_purlin_dsm_and_ec3,
+    check_two_way_punching_shear,
+    design_combined_footing_aci318,
+    design_isolated_footing_aci318,
+    design_pile_cap_aci318,
+    evaluate_member_combinations,
+    resolve_civil_v2_profile,
+    resolve_equipment_loads,
+    resolve_room_occupancy_load,
+    run_civil_v2_pipeline,
+)
+
+
+def _synthetic_two_storey_house() -> dict[str, Any]:
+    """Deterministic 2-storey house geometry matching East dimensions (7.7 m x 14.5 m)."""
+    import uuid
+
+    pid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-test-project"))
+    sid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-test-spec"))
+    rid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-test-run"))
+    f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-f1"))
+    f2_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-f2"))
+
+    def _rect_room(
+        code: str, rtype: str, fl_id: str, x1: float, y1: float, x2: float, y2: float
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        rm_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-rm:{code}"))
+        room = {
+            "id": rm_id,
+            "project_id": pid,
+            "floor_id": fl_id,
+            "room_code": code,
+            "name": code,
+            "room_type": rtype,
+            "area_sqm": round((x2 - x1) * (y2 - y1), 4),
+            "width_m": round(x2 - x1, 4),
+            "length_m": round(y2 - y1, 4),
+        }
+        pts = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+        bnds = [
+            {
+                "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-bnd:{code}:{i}")),
+                "room_id": rm_id,
+                "floor_id": fl_id,
+                "vertex_order": i,
+                "x_m": px,
+                "y_m": py,
+            }
+            for i, (px, py) in enumerate(pts)
+        ]
+        return room, bnds
+
+    room_defs = [
+        # Floor 1 (x in [2.0, 9.7], y in [3.0, 17.5])
+        ("PARK-01", "parking", f1_id, 2.0, 3.0, 5.0, 8.5),  # 3.0 x 5.5 = 16.50 m² exact!
+        ("LIV-01", "living_room", f1_id, 5.0, 3.0, 9.7, 8.5),
+        ("DIN-01", "dining_room", f1_id, 5.0, 8.5, 9.7, 13.0),
+        ("KIT-01", "kitchen", f1_id, 2.0, 13.0, 6.0, 17.5),
+        ("BATH-01", "bathroom", f1_id, 6.0, 13.0, 9.7, 17.5),
+        # Floor 2
+        ("BED-01", "bedroom", f2_id, 2.0, 3.0, 5.8, 8.5),
+        ("BED-02", "bedroom", f2_id, 5.8, 3.0, 9.7, 8.5),
+        ("HALL-02", "hallway", f2_id, 4.2, 8.5, 9.7, 13.0),
+        ("BED-03", "bedroom", f2_id, 2.0, 13.0, 6.0, 17.5),
+        ("BATH-02", "bathroom", f2_id, 6.0, 13.0, 9.7, 17.5),
+    ]
+    rooms: list[dict[str, Any]] = []
+    boundaries: list[dict[str, Any]] = []
+    walls: list[dict[str, Any]] = []
+    for code, rtype, fl_id, x1, y1, x2, y2 in room_defs:
+        rm, bnds = _rect_room(code, rtype, fl_id, x1, y1, x2, y2)
+        rooms.append(rm)
+        boundaries.extend(bnds)
+
+    # Perimeter walls on Floor 1 and Floor 2
+    for fl_idx, fl_id in enumerate((f1_id, f2_id), start=1):
+        for w_i, (ax, ay, bx, by) in enumerate(
+            [
+                (2.0, 3.0, 9.7, 3.0),
+                (9.7, 3.0, 9.7, 17.5),
+                (9.7, 17.5, 2.0, 17.5),
+                (2.0, 17.5, 2.0, 3.0),
+            ],
+            start=1,
+        ):
+            walls.append(
+                {
+                    "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-w:F{fl_idx}:{w_i}")),
+                    "floor_id": fl_id,
+                    "start_x_m": ax,
+                    "start_y_m": ay,
+                    "end_x_m": bx,
+                    "end_y_m": by,
+                    "thickness_m": 0.15,
+                    "height_m": 2.85,
+                }
+            )
+
+    return {
+        "project_id": pid,
+        "spec_id": sid,
+        "design_run_id": rid,
+        "floors": [
+            {"id": f1_id, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.0, "slab_thickness_m": 0.15},
+            {"id": f2_id, "floor_number": 2, "name": "Floor 2", "level_z_m": 3.0, "slab_thickness_m": 0.15},
+        ],
+        "rooms": rooms,
+        "boundaries": boundaries,
+        "walls": walls,
+        "ancillary_geometry": {
+            "stair_shafts": [
+                {
+                    "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-stair")),
+                    "floor_id": f1_id,
+                    "x_m": 2.0,
+                    "y_m": 8.5,
+                    "width_m": 2.2,
+                    "length_m": 4.5,
+                }
+            ]
+        },
+    }
+
+
+def test_thai_2566_parking_exact_48_543_kn_and_load_path_split() -> None:
+    """Ministerial Reg. B.E. 2566 Clause 11: 16.50 m² * 2.942 kN/m² = 48.543 kN exact."""
+    sog = resolve_room_occupancy_load(
+        room_id="r-park",
+        room_code="PARK-01",
+        room_type="parking",
+        area_m2=16.50,
+        floor_number=1,
+        parking_slab_mode="slab_on_ground",
+    )
+    assert sog["live_load_kn_m2"] == pytest.approx(2.942, rel=0, abs=1e-9)
+    assert sog["live_load_exact_kn"] == pytest.approx(48.543, rel=0, abs=1e-9)
+    assert sog["support_path"] == "slab_on_ground"
+
+    susp = resolve_room_occupancy_load(
+        room_id="r-park",
+        room_code="PARK-01",
+        room_type="parking",
+        area_m2=16.50,
+        floor_number=1,
+        parking_slab_mode="suspended",
+    )
+    assert susp["live_load_exact_kn"] == pytest.approx(48.543, rel=0, abs=1e-9)
+    assert susp["support_path"] == "suspended_slab"
+
+
+def test_water_tank_empty_full_no_double_1_3_factor() -> None:
+    eq = resolve_equipment_loads(water_tank_volume_l=1000.0, water_tank_empty_kn=0.5, water_tank_placement="ground_pad")
+    wt = eq["water_tank"]
+    assert wt["empty_service_kn"] == pytest.approx(0.5)
+    assert wt["water_fluid_kn"] == pytest.approx(9.80665, rel=1e-6)
+    assert wt["full_service_kn"] == pytest.approx(10.30665, rel=1e-6)
+    assert wt["dynamic_factor"] == 1.0
+    assert wt["effective_service_kn"] == pytest.approx(10.30665, rel=1e-6)
+    assert wt["transfers_to_building_footings"] is False
+
+    # Unjustified dynamic override must fail closed
+    with pytest.raises(ValueError, match="dynamic_factor_reason"):
+        resolve_equipment_loads(water_tank_volume_l=1000.0, dynamic_factor_override=1.3)
+
+
+def test_thai_2566_combinations_uplift_reversal_and_seismic_sync() -> None:
+    prof_default = resolve_civil_v2_profile({})
+    combos_default = build_load_combinations_v2(profile=prof_default, wind_pressure_kn_m2=0.60)
+    assert combos_default["seismic_status"] == "NEEDS_SITE_DATA"
+    u5 = next(c for c in combos_default["combinations"] if c["id"] == "U5")
+    assert u5["active"] is False
+
+    # Uplift wind exceeding 0.9D must flag reversal; downward wind U3 = 1.05*10 + 1.275*5 + 1.6*4 = 23.275 > U1 = 22.5
+    ev = evaluate_member_combinations(
+        combinations_bundle=combos_default,
+        dead_kn=10.0,
+        live_kn=5.0,
+        wind_down_kn=4.0,
+        wind_uplift_kn=8.0,  # 0.9*10 - 1.6*8 = 9.0 - 12.8 = -3.8 kN uplift!
+    )
+    assert ev["governing_uls"]["combo_id"] == "U3"
+    assert ev["governing_uls"]["p_kn"] == pytest.approx(1.05 * 10.0 + 1.275 * 5.0 + 1.6 * 4.0)
+    assert ev["has_uplift_reversal"] is True
+    assert ev["governing_uls_uplift"]["p_kn"] == pytest.approx(-3.8, abs=1e-6)
+
+    # Gravity-only case: Thai Reg. 2566 Clause 7(1) U1 = 1.4D + 1.7L governs
+    ev_grav = evaluate_member_combinations(
+        combinations_bundle=combos_default,
+        dead_kn=10.0,
+        live_kn=5.0,
+    )
+    assert ev_grav["governing_uls"]["combo_id"] == "U1"
+    assert ev_grav["governing_uls"]["p_kn"] == pytest.approx(22.5)
+
+    # Explicit seismic province activates U5/U6
+    prof_cm = resolve_civil_v2_profile({"seismic_province": "chiang_mai"})
+    combos_cm = build_load_combinations_v2(profile=prof_cm, wind_pressure_kn_m2=0.60)
+    assert combos_cm["seismic_status"] == "PRELIMINARY_PROVINCE_BASIS"
+    assert next(c for c in combos_cm["combinations"] if c["id"] == "U5")["active"] is True
+
+
+def test_aci318_punching_shear_interior_edge_corner_benchmark() -> None:
+    # Hand calculation: c1=c2=300mm, d=300mm, fc'=24 MPa
+    # Interior: b0 = 2*(600+600) = 2400mm, alpha_s=40, Vc = 0.33*sqrt(24)*2400*300/1000 = 1163.996 kN
+    res_int = check_two_way_punching_shear(vu_kn=400.0, col_c1_mm=300.0, col_c2_mm=300.0, d_mm=300.0, fc_mpa=24.0, column_position="interior")
+    expected_vc_int = 0.33 * math.sqrt(24.0) * 2400.0 * 300.0 / 1000.0
+    assert res_int["b0_mm"] == pytest.approx(2400.0)
+    assert res_int["vc_kn"] == pytest.approx(expected_vc_int, rel=1e-3)
+    assert res_int["phi_vc_kn"] == pytest.approx(0.75 * expected_vc_int, rel=1e-3)
+    assert res_int["passed"] is True
+
+    # Edge (alpha_s=30, b0=600 + 2*450 = 1500mm) & Corner (alpha_s=20, b0=450+450=900mm)
+    res_edge = check_two_way_punching_shear(vu_kn=400.0, col_c1_mm=300.0, col_c2_mm=300.0, d_mm=300.0, fc_mpa=24.0, column_position="edge")
+    res_corner = check_two_way_punching_shear(vu_kn=400.0, col_c1_mm=300.0, col_c2_mm=300.0, d_mm=300.0, fc_mpa=24.0, column_position="corner")
+    assert res_edge["b0_mm"] == pytest.approx(1500.0)
+    assert res_corner["b0_mm"] == pytest.approx(900.0)
+    assert res_corner["phi_vc_kn"] < res_edge["phi_vc_kn"] < res_int["phi_vc_kn"]
+
+
+def test_isolated_combined_and_pile_cap_benchmarks() -> None:
+    prof = resolve_civil_v2_profile({"soil_bearing_kpa": 80.0})
+
+    # 1. Isolated footing
+    f1 = design_isolated_footing_aci318(
+        footing_code="F1", column_label="C-A1", grid_ref="A-1", x_m=2.0, y_m=3.0,
+        col_c1_m=0.20, col_c2_m=0.20, column_position="corner",
+        service_p_kn=180.0, service_mx_knm=5.0, service_my_knm=5.0,
+        factored_pu_kn=265.0, factored_mux_knm=7.5, factored_muy_knm=7.5,
+        governing_sls_id="S1", governing_uls_id="U1", profile=prof,
+    )
+    assert f1["passed"] is True
+    assert f1["bearing"]["q_max_kpa"] <= 80.0 + 1e-6
+    assert f1["width_m"] >= f1["calculated_min_width_m"]
+    assert f1["rebar"]["cut_length_m"] > 1.0
+
+    # 2. Combined footing (rigid method)
+    cf = design_combined_footing_aci318(
+        footing_code="CF1", col1_label="C-A1", col2_label="C-B1", col_spacing_m=3.2,
+        col1_service_p_kn=160.0, col2_service_p_kn=240.0,
+        col1_factored_pu_kn=235.0, col2_factored_pu_kn=355.0,
+        profile=prof,
+    )
+    assert cf["passed"] is True
+    assert cf["bearing"]["q_gross_kpa"] <= 80.0 + 1e-6
+    assert cf["length_m"] > 3.6
+
+    # 3. Pile cap (1 to 4 piles under P + Mx + My)
+    prof_soft = resolve_civil_v2_profile({"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0})
+    pc = design_pile_cap_aci318(
+        cap_code="PC1", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0,
+        col_c1_m=0.25, col_c2_m=0.25,
+        service_p_kn=420.0, service_mx_knm=18.0, service_my_knm=12.0,
+        factored_pu_kn=620.0, factored_mux_knm=26.0, factored_muy_knm=18.0,
+        profile=prof_soft,
+    )
+    assert pc["pile_count"] in (3, 4)
+    assert pc["passed"] is True
+    assert max(pc["pile_reactions_service_kn"]) <= 200.0 + 1e-6
+    assert pc["pile_uplift_detected"] is False
+
+
+def test_cz_purlin_dsm_and_ec3_checks() -> None:
+    res = check_cz_purlin_dsm_and_ec3(
+        section_name="Z200x75x20x2.3",
+        span_m=4.5,
+        spacing_m=1.2,
+        roof_slope_deg=15.0,
+        continuous_spans=2,
+        sag_rod_count=1,
+        wind_uplift_kpa=1.057,  # DPT 1311-50 C&C benchmark (107.81 kgf/m²)
+        fy_mpa=450.0,
+        fu_mpa=480.0,
+    )
+    assert res["passed"] is None
+    assert res["status"] == "NEEDS_EVIDENCE"
+    assert res["capacities"]["r_factor"] == 0.70
+    assert res["demands"]["uplift_reversal"] is True
+    assert "AISI_S100_I6_2_1_R_factor_uplift" in res["utilizations"]
+    assert "EN_1993_1_3_10_1_free_flange_uplift" in res["utilizations"]
+    assert "EN_1993_1_3_5_5_EWM_gravity" in res["utilizations"]
+    assert any("AISI A3.1.3" in f for f in res["flags"])
+
+
+def test_full_two_storey_pipeline_equilibrium_and_auto_modes() -> None:
+    geom = _synthetic_two_storey_house()
+
+    # Case 1: Slab-on-ground parking vs suspended parking
+    out_sog = run_civil_v2_pipeline(
+        spec={"civil": {"parking_slab_mode": "slab_on_ground", "soil_bearing_kpa": 80.0}},
+        architecture_geometry=geom,
+        water_tank_volume_l=1000.0,
+        solar_panel_count=10,
+        roof_wind_pressure_kn_m2=0.60,
+    )
+    cv_sog = out_sog["civil_v2"]
+    assert cv_sog["method_version"] == CIVIL_METHOD_VERSION_V2
+    assert cv_sog["framing"]["equilibrium"]["balanced"] is True
+    assert cv_sog["framing"]["slab_on_ground_totals_kn"]["live_kn"] == pytest.approx(48.543, abs=1e-6)
+    # No monster 1.10m grade beam — realistic multi-bay framing keeps beams <= 0.65m!
+    max_beam_depth = max(b["depth_m"] for b in cv_sog["beam_designs"])
+    assert max_beam_depth <= 0.65
+    assert cv_sog["framing"]["column_count_floor1"] >= 6
+    assert cv_sog["framing"]["column_count_total"] == 2 * cv_sog["framing"]["column_count_floor1"]
+    assert all(f["passed"] for f in cv_sog["foundations"])
+
+    out_susp = run_civil_v2_pipeline(
+        spec={"civil": {"parking_slab_mode": "suspended", "soil_bearing_kpa": 80.0}},
+        architecture_geometry=geom,
+        water_tank_volume_l=1000.0,
+        solar_panel_count=10,
+        roof_wind_pressure_kn_m2=0.60,
+    )
+    cv_susp = out_susp["civil_v2"]
+    assert cv_susp["framing"]["slab_on_ground_totals_kn"]["live_kn"] == 0.0
+    # Moving parking from slab-on-ground to suspended increases footing live load by exactly 48.543 kN!
+    delta_footing_ll = (
+        cv_susp["framing"]["equilibrium"]["footings_live_kn"]
+        - cv_sog["framing"]["equilibrium"]["footings_live_kn"]
+    )
+    assert delta_footing_ll == pytest.approx(48.543, abs=1e-6)
+
+    # Case 2: Soft clay (qa=35 kPa < 50 kPa) auto-switches to 1-4 Pile Caps!
+    out_pile = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0}},
+        architecture_geometry=geom,
+    )
+    assert all(f["foundation_type"] == "pile_cap" for f in out_pile["civil_v2"]["foundations"])
+
+    # Case 3: Moving water tank from ground_pad to roof_frame increases footing dead load by exact full weight
+    out_roof_tank = run_civil_v2_pipeline(
+        spec={"civil": {"parking_slab_mode": "slab_on_ground", "water_tank_placement": "roof_frame"}},
+        architecture_geometry=geom,
+        water_tank_volume_l=1000.0,
+        solar_panel_count=10,
+    )
+    delta_dead = (
+        out_roof_tank["civil_v2"]["framing"]["equilibrium"]["footings_dead_kn"]
+        - cv_sog["framing"]["equilibrium"]["footings_dead_kn"]
+    )
+    assert delta_dead == pytest.approx(10.30665, abs=1e-4)
+
+
+def test_real_east_snapshot_if_present() -> None:
+    snap_path = Path(
+        "scratch/acceptance-runs/phase28i-level2-repair-20261202/market-browser-a5c05c7/east_60sqw/design-run-input-snapshot.json"
+    )
+    if not snap_path.exists():
+        pytest.skip("Local East acceptance snapshot not present in CI runner")
+    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    arch = snap["architecture_geometry"]
+    out = run_civil_v2_pipeline(spec=snap, architecture_geometry=arch, water_tank_volume_l=1000.0)
+    cv = out["civil_v2"]
+    assert cv["framing"]["equilibrium"]["balanced"] is True
+    assert max(b["depth_m"] for b in cv["beam_designs"]) <= 0.65
+    assert all(f["passed"] for f in cv["foundations"])
+    assert cv["rebar_takeoff"]["summary"]["total_rebar_kg"] > 500.0

@@ -1,0 +1,736 @@
+"""Multi-Storey Structural Grid Proposal & Tributary Load Path (Floor 2 -> Beam -> Column -> Footing).
+
+Replaces the legacy 4-corner Floor-1-only equal-gravity placeholder with:
+1. Realistic 3.0–5.5 m structural grids snapped to architectural wall axes
+   while keeping PARK-01 clear of interior columns and framing around stair_shafts.
+2. Continuous Floor 1 + Floor 2 column stacks (C-A1..C-Xn), Floor 1 grade beams,
+   and Floor 2 structural beams.
+3. Explicit Slab-on-Ground (PARK-01) vs Suspended One-Way / Two-Way tributary
+   load transfer with masonry wall deduplication and strict vertical equilibrium audit
+   (sum(R_footings) + sum(R_slab_on_ground) == sum(F_applied)).
+"""
+
+from __future__ import annotations
+
+import math
+import uuid
+from collections import defaultdict
+from itertools import pairwise
+from typing import Any
+
+from shapely.geometry import LineString, Polygon, box
+
+from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
+
+FRAMING_V2_RULE = "SCAFFOLD-CIVIL-V2-MULTI-STOREY-FRAMING/2"
+
+
+def _room_polygon(room_id: str, boundaries: list[dict[str, Any]]) -> Polygon | None:
+    verts = [b for b in boundaries if str(b.get("room_id")) == room_id]
+    if len(verts) < 3:
+        return None
+    verts.sort(key=lambda b: int(b.get("vertex_order", 0)))
+    poly = Polygon([(float(b["x_m"]), float(b["y_m"])) for b in verts])
+    return poly if poly.is_valid and poly.area > 1e-4 else None
+
+
+def _subdivide_axis_coords(
+    coords: list[float],
+    *,
+    priority_coords: list[float] | None = None,
+    min_span_m: float = 2.5,
+    max_span_m: float = 5.5,
+    snap_tol_m: float = 0.45,
+) -> list[float]:
+    """Select clean structural grid lines spanning [min_span_m, max_span_m] snapped to wall axes.
+
+    Prioritizes perimeter edges of protected zones (e.g. PARK-01, stair_shafts) so grid
+    columns sit cleanly on their boundary walls rather than cutting through clear bays.
+    """
+    if len(coords) < 2:
+        return sorted(set(round(c, 4) for c in coords))
+
+    lo, hi = min(coords), max(coords)
+    candidates = sorted({round(c, 4) for c in coords if lo + 1e-4 < c < hi - 1e-4})
+    priorities = sorted({round(c, 4) for c in (priority_coords or []) if lo + 1e-4 < c < hi - 1e-4})
+
+    selected = [round(lo, 4)]
+    cur = lo
+    while hi - cur > max_span_m + 1e-4:
+        remaining = hi - cur
+        n_bays = max(2, math.ceil(remaining / max_span_m))
+        ideal_next = cur + remaining / n_bays
+        tol = max(snap_tol_m, (max_span_m - min_span_m) * 0.65)
+        # First prefer protected-zone boundary coordinates (carport / stair walls)
+        valid_priority = [
+            c for c in priorities
+            if c >= cur + min_span_m - 1e-4
+            and c <= hi - min_span_m + 1e-4
+            and abs(c - ideal_next) <= tol
+        ]
+        if valid_priority:
+            nxt = min(valid_priority, key=lambda c: abs(c - ideal_next))
+        else:
+            valid_snaps = [
+                c for c in candidates
+                if c >= cur + min_span_m - 1e-4
+                and c <= hi - min_span_m + 1e-4
+                and abs(c - ideal_next) <= tol
+            ]
+            if valid_snaps:
+                nxt = min(valid_snaps, key=lambda c: abs(c - ideal_next))
+            else:
+                nxt = round(ideal_next, 3)
+        selected.append(round(nxt, 4))
+        cur = nxt
+
+    selected.append(round(hi, 4))
+    return sorted(set(selected))
+
+
+def _point_inside_protected_zone(
+    x: float,
+    y: float,
+    protected_boxes: list[Polygon],
+    *,
+    edge_tol: float = 0.15,
+) -> bool:
+    """True only if (x, y) falls strictly inside a protected clear bay (e.g. parking interior or stair shaft).
+
+    Perimeter columns ON the boundary of parking or stair shafts are ALLOWED and desired
+    so beams can frame cleanly around the opening without obstructing the clear zone.
+    """
+    from shapely.geometry import Point
+
+    pt = Point(x, y)
+    for zone in protected_boxes:
+        shrunk = zone.buffer(-edge_tol)
+        if not shrunk.is_empty and shrunk.contains(pt):
+            return True
+    return False
+
+
+def build_multi_storey_framing_and_load_path(
+    *,
+    architecture_geometry: dict[str, Any],
+    profile: dict[str, Any],
+    equipment_loads: dict[str, Any],
+    roof_total_dead_kn: float = 0.0,
+    roof_total_live_kn: float = 0.0,
+    roof_wind_down_kn: float = 0.0,
+    roof_wind_uplift_kn: float = 0.0,
+) -> dict[str, Any]:
+    """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
+
+    Returns a deterministic structural model dict containing:
+    - ``grids``: X and Y grid coordinates & labels
+    - ``columns``: Floor 1 & Floor 2 column segments + stack IDs + position role (interior/edge/corner)
+    - ``beams``: Floor 1 grade beams & Floor 2 floor beams with clear spans & tributary UDLs
+    - ``slab_panels``: Per-panel classification (slab_on_ground vs one_way vs two_way) & load transfers
+    - ``room_loads``: Thai Reg. 2566 occupancy loads per room with provenance
+    - ``column_reactions``: Service & unfactored components (D, L, Lr, W_down, W_uplift) per support stack
+    - ``equilibrium``: Strict vertical force balance audit
+    """
+    floors = sorted(architecture_geometry.get("floors") or [], key=lambda f: int(f["floor_number"]))
+    if not floors:
+        raise ValueError("Framing V2 requires at least one floor in architecture_geometry.")
+
+    rooms = list(architecture_geometry.get("rooms") or [])
+    boundaries = list(architecture_geometry.get("boundaries") or [])
+    walls = list(architecture_geometry.get("walls") or [])
+    ancillary = architecture_geometry.get("ancillary_geometry") or {}
+    stair_shafts = list(ancillary.get("stair_shafts") or [])
+    project_id = str(architecture_geometry.get("project_id") or uuid.uuid4())
+    spec_id = str(architecture_geometry.get("spec_id") or uuid.uuid4())
+    design_run_id = str(architecture_geometry.get("design_run_id") or uuid.uuid4())
+    run_uuid = uuid.UUID(design_run_id)
+
+    floor_by_id = {str(f["id"]): f for f in floors}
+    floor_by_num = {int(f["floor_number"]): f for f in floors}
+    first_floor = floor_by_num[min(floor_by_num)]
+
+    mat = profile["materials"]
+    framing_policy = profile["framing_policy"]
+    superimposed = profile["superimposed_dead_load_kn_m2"]
+    concrete_gamma = float(mat["concrete_unit_weight_kn_m3"])
+    masonry_gamma = float(mat["masonry_unit_weight_kn_m3"])
+    col_b = float(framing_policy["default_column_section_m"])
+    beam_b = float(framing_policy["default_beam_width_m"])
+    parking_mode = str(framing_policy["parking_slab_mode"])
+
+    # ── 1. Gather room polygons, wall axes, and protected interior zones ──
+    wall_xs: list[float] = []
+    wall_ys: list[float] = []
+    for w in walls:
+        x1, y1 = float(w["start_x_m"]), float(w["start_y_m"])
+        x2, y2 = float(w["end_x_m"]), float(w["end_y_m"])
+        wall_xs.extend([x1, x2])
+        wall_ys.extend([y1, y2])
+
+    room_polys: dict[str, Polygon] = {}
+    protected_zones: list[Polygon] = []
+    protected_xs: list[float] = []
+    protected_ys: list[float] = []
+    for r in rooms:
+        rid = str(r["id"])
+        poly = _room_polygon(rid, boundaries)
+        if poly is not None:
+            room_polys[rid] = poly
+            minx, miny, maxx, maxy = poly.bounds
+            wall_xs.extend([minx, maxx])
+            wall_ys.extend([miny, maxy])
+            if str(r.get("room_type") or "").lower() == "parking":
+                protected_zones.append(poly)
+                protected_xs.extend([minx, maxx])
+                protected_ys.extend([miny, maxy])
+
+    stair_polys: list[Polygon] = []
+    for shaft in stair_shafts:
+        sx, sy = float(shaft["x_m"]), float(shaft["y_m"])
+        sw, sl = float(shaft["width_m"]), float(shaft["length_m"])
+        sp = box(sx, sy, sx + sw, sy + sl)
+        stair_polys.append(sp)
+        protected_zones.append(sp)
+        wall_xs.extend([sx, sx + sw])
+        wall_ys.extend([sy, sy + sl])
+        protected_xs.extend([sx, sx + sw])
+        protected_ys.extend([sy, sy + sl])
+
+    if not wall_xs or not wall_ys:
+        raise ValueError("Framing V2 requires room boundary or wall coordinates.")
+
+    x_axes = _subdivide_axis_coords(
+        wall_xs,
+        priority_coords=protected_xs,
+        min_span_m=float(framing_policy["target_min_span_m"]),
+        max_span_m=float(framing_policy["target_max_span_m"]),
+    )
+    y_axes = _subdivide_axis_coords(
+        wall_ys,
+        priority_coords=protected_ys,
+        min_span_m=float(framing_policy["target_min_span_m"]),
+        max_span_m=float(framing_policy["target_max_span_m"]),
+    )
+
+    x_labels = [chr(ord("A") + i) for i in range(len(x_axes))]
+    y_labels = [str(i + 1) for i in range(len(y_axes))]
+
+    grids: list[dict[str, Any]] = []
+    for lbl, pos in zip(x_labels, x_axes, strict=True):
+        grids.append(
+            {
+                "id": str(uuid.uuid5(run_uuid, f"v2-grid:X:{lbl}")),
+                "project_id": project_id,
+                "axis_label": lbl,
+                "axis_direction": "X",
+                "position_m": pos,
+                "source_spec_id": spec_id,
+                "design_run_id": design_run_id,
+                "source": "design_rule",
+                "status": "preliminary",
+                "properties": {"source_rule": FRAMING_V2_RULE},
+            }
+        )
+    for lbl, pos in zip(y_labels, y_axes, strict=True):
+        grids.append(
+            {
+                "id": str(uuid.uuid5(run_uuid, f"v2-grid:Y:{lbl}")),
+                "project_id": project_id,
+                "axis_label": lbl,
+                "axis_direction": "Y",
+                "position_m": pos,
+                "source_spec_id": spec_id,
+                "design_run_id": design_run_id,
+                "source": "design_rule",
+                "status": "preliminary",
+                "properties": {"source_rule": FRAMING_V2_RULE},
+            }
+        )
+
+    # ── 2. Build structural column stacks on valid grid intersections ─────
+    # Respect user-locked columns if provided; otherwise synthesize grid intersections
+    # omitting any point strictly inside PARK-01 or stair_shafts.
+    stack_nodes: dict[str, dict[str, Any]] = {}
+    grid_node_lookup: dict[tuple[int, int], str] = {}
+    for ix, (xlbl, xm) in enumerate(zip(x_labels, x_axes, strict=True)):
+        for iy, (ylbl, ym) in enumerate(zip(y_labels, y_axes, strict=True)):
+            if _point_inside_protected_zone(xm, ym, protected_zones):
+                continue
+            is_x_edge = ix in (0, len(x_axes) - 1)
+            is_y_edge = iy in (0, len(y_axes) - 1)
+            if is_x_edge and is_y_edge:
+                position_role = "corner"
+            elif is_x_edge or is_y_edge:
+                position_role = "edge"
+            else:
+                position_role = "interior"
+            stack_label = f"C-{xlbl}{ylbl}"
+            stack_id = str(uuid.uuid5(run_uuid, f"v2-stack:{stack_label}"))
+            stack_nodes[stack_id] = {
+                "stack_id": stack_id,
+                "column_label": stack_label,
+                "grid_x": xlbl,
+                "grid_y": ylbl,
+                "ix": ix,
+                "iy": iy,
+                "x_m": xm,
+                "y_m": ym,
+                "position_role": position_role,
+            }
+            grid_node_lookup[(ix, iy)] = stack_id
+
+    # Create per-floor column segments for every storey
+    columns: list[dict[str, Any]] = []
+    floor1_col_by_stack: dict[str, dict[str, Any]] = {}
+    sorted_floors = sorted(floors, key=lambda f: int(f["floor_number"]))
+    for f_idx, fl in enumerate(sorted_floors):
+        fl_num = int(fl["floor_number"])
+        z_bot = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
+        if f_idx + 1 < len(sorted_floors):
+            z_top = float(sorted_floors[f_idx + 1].get("level_z_m", z_bot + 3.0))
+            col_h = max(2.4, z_top - z_bot)
+        else:
+            col_h = 2.8
+        for stack_id, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
+            col_id = str(uuid.uuid5(run_uuid, f"v2-col:{node['column_label']}:F{fl_num}"))
+            col_row = {
+                "id": col_id,
+                "stack_id": stack_id,
+                "project_id": project_id,
+                "floor_id": str(fl["id"]),
+                "floor_number": fl_num,
+                "column_label": node["column_label"] if fl_num == 1 else f"{node['column_label']}-F{fl_num}",
+                "x_m": node["x_m"],
+                "y_m": node["y_m"],
+                "z_bottom_m": round(z_bot, 4),
+                "height_m": round(col_h, 4),
+                "section_width_m": col_b,
+                "section_depth_m": col_b,
+                "section_type": "rectangular",
+                "material": "reinforced_concrete",
+                "position_role": node["position_role"],
+                "source_spec_id": spec_id,
+                "design_run_id": design_run_id,
+                "source": "design_rule",
+                "status": "preliminary",
+                "properties": {
+                    "source_rule": FRAMING_V2_RULE,
+                    "stack_id": stack_id,
+                    "grid_ref": f"{node['grid_x']}-{node['grid_y']}",
+                    "position_role": node["position_role"],
+                },
+            }
+            columns.append(col_row)
+            if fl_num == 1:
+                floor1_col_by_stack[stack_id] = col_row
+
+    # ── 3. Build structural beam lines along X and Y grid axes per floor ──
+    # Connects adjacent valid nodes along each X/Y grid line (bridging over a skipped
+    # interior parking/stair node cleanly when needed).
+    beam_segments_template: list[tuple[str, str, str, float, float, float, float]] = []
+    # Horizontal beams along X (constant iy)
+    for iy in range(len(y_axes)):
+        row_nodes = [grid_node_lookup[(ix, iy)] for ix in range(len(x_axes)) if (ix, iy) in grid_node_lookup]
+        for s_a, s_b in pairwise(row_nodes):
+            na, nb = stack_nodes[s_a], stack_nodes[s_b]
+            beam_segments_template.append(("X", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
+    # Vertical beams along Y (constant ix)
+    for ix in range(len(x_axes)):
+        col_nodes = [grid_node_lookup[(ix, iy)] for iy in range(len(y_axes)) if (ix, iy) in grid_node_lookup]
+        for s_a, s_b in pairwise(col_nodes):
+            na, nb = stack_nodes[s_a], stack_nodes[s_b]
+            beam_segments_template.append(("Y", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
+
+    # Map each beam segment per floor with exact load accumulators (D, L)
+    beams_by_floor: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for fl in sorted_floors:
+        fl_num = int(fl["floor_number"])
+        fl_id = str(fl["id"])
+        fl_z = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
+        slab_t = float(fl.get("slab_thickness_m", framing_policy["default_slab_thickness_m"]))
+        prefix = "GB" if fl_num == 1 else f"B{fl_num}"
+
+        for idx, (axis, s_a, s_b, x1, y1, x2, y2) in enumerate(beam_segments_template, start=1):
+            center_len = math.hypot(x2 - x1, y2 - y1)
+            clear_len = max(0.1, center_len - col_b)
+            beam_code = f"{prefix}-{idx:02d}"
+            beam_id = str(uuid.uuid5(run_uuid, f"v2-beam:{beam_code}:{s_a}:{s_b}"))
+            beams_by_floor[fl_num].append(
+                {
+                    "id": beam_id,
+                    "beam_code": beam_code,
+                    "project_id": project_id,
+                    "floor_id": fl_id,
+                    "floor_number": fl_num,
+                    "axis": axis,
+                    "support_stack_ids": [s_a, s_b],
+                    "support_column_ids": [floor1_col_by_stack[s_a]["id"], floor1_col_by_stack[s_b]["id"]],
+                    "start_x_m": x1,
+                    "start_y_m": y1,
+                    "end_x_m": x2,
+                    "end_y_m": y2,
+                    "top_z_m": round(fl_z - slab_t, 4) if fl_num == 1 else round(fl_z, 4),
+                    "center_length_m": round(center_len, 6),
+                    "clear_length_m": round(clear_len, 6),
+                    "width_m": beam_b,
+                    "depth_m": 0.40,  # Refined by rc_slab_and_beam.py
+                    # Exact unrounded total force accumulators (kN) from tributary slabs + walls
+                    "tributary_slab_dead_kn": 0.0,
+                    "tributary_slab_live_kn": 0.0,
+                    "wall_dead_kn": 0.0,
+                    "wall_ids": [],
+                    "slab_panel_ids": [],
+                }
+            )
+
+    # ── 4. Deduplicated masonry wall loads onto supporting beams ──────────
+    # Walls aligned with a beam strip transfer directly as beam line load; rooms
+    # whose walls are explicitly modeled avoid double-counting partition_allowance.
+    walls_on_beams_ids: set[str] = set()
+    for fl in sorted_floors:
+        fl_num = int(fl["floor_number"])
+        fl_id = str(fl["id"])
+        fl_walls = [w for w in walls if str(w.get("floor_id")) == fl_id]
+        for w in fl_walls:
+            wid = str(w["id"])
+            w_line = LineString([(float(w["start_x_m"]), float(w["start_y_m"])), (float(w["end_x_m"]), float(w["end_y_m"]))])
+            w_len = w_line.length
+            w_thk = float(w.get("thickness_m", 0.10))
+            w_h = float(w.get("height_m", 2.80))
+            if w_len <= 1e-4 or w_thk <= 0 or w_h <= 0:
+                continue
+            w_weight_kn = w_len * w_thk * w_h * masonry_gamma
+
+            # Find closest collinear / overlapping beam on the same floor
+            best_beam: dict[str, Any] | None = None
+            best_dist = 0.55  # 55 cm alignment capture
+            for b in beams_by_floor[fl_num]:
+                b_line = LineString([(b["start_x_m"], b["start_y_m"]), (b["end_x_m"], b["end_y_m"])])
+                dist = w_line.centroid.distance(b_line)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_beam = b
+            if best_beam is not None:
+                best_beam["wall_dead_kn"] += w_weight_kn
+                best_beam["wall_ids"].append(wid)
+                walls_on_beams_ids.add(wid)
+
+    # ── 5. Room occupancy loads & slab panel tributary load transfer ──────
+    room_loads: list[dict[str, Any]] = []
+    slab_panels: list[dict[str, Any]] = []
+    slab_on_ground_dead_kn = 0.0
+    slab_on_ground_live_kn = 0.0
+    total_applied_room_dead_kn = 0.0
+    total_applied_room_live_kn = 0.0
+
+    # Partition allowance is omitted on rooms whose floor already accounts for explicit wall loads on beams
+    finish_and_mep_dl_kpa = float(superimposed["floor_finish"]) + float(superimposed["ceiling_mep"])
+    partition_dl_kpa = float(superimposed["partition_allowance"])
+
+    for r in rooms:
+        rid = str(r["id"])
+        fl = floor_by_id.get(str(r.get("floor_id")), first_floor)
+        fl_num = int(fl["floor_number"])
+        slab_t = float(fl.get("slab_thickness_m", framing_policy["default_slab_thickness_m"]))
+        area_m2 = float(r.get("area_sqm", 0.0))
+        if area_m2 <= 0 and rid in room_polys:
+            area_m2 = float(room_polys[rid].area)
+
+        occ = resolve_room_occupancy_load(
+            room_id=rid,
+            room_code=str(r.get("room_code") or r.get("name") or rid[:8]),
+            room_type=str(r.get("room_type") or "living_room"),
+            area_m2=area_m2,
+            floor_number=fl_num,
+            parking_slab_mode=parking_mode,
+        )
+        # Deduct partition allowance if floor has explicit wall loads on beams (avoid double counting)
+        floor_has_explicit_beam_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])
+        sdl_kpa = finish_and_mep_dl_kpa + (0.0 if floor_has_explicit_beam_walls else partition_dl_kpa)
+        slab_self_kpa = slab_t * concrete_gamma
+        total_dl_kpa = slab_self_kpa + sdl_kpa
+
+        # Deduct upper stair void if any stair shaft intersects this Floor 2 room polygon
+        poly = room_polys.get(rid)
+        net_area_m2 = area_m2
+        if fl_num > 1 and poly is not None and stair_polys:
+            for sp in stair_polys:
+                inter = poly.intersection(sp).area
+                if inter > 1e-4:
+                    net_area_m2 = max(0.0, net_area_m2 - inter)
+
+        panel_dead_kn = net_area_m2 * total_dl_kpa
+        # Occupancy live load uses statutory room area (or net walkable area after stair void)
+        panel_live_kn = (net_area_m2 if fl_num > 1 else area_m2) * occ["live_load_kn_m2"]
+
+        occ["dead_load_kn_m2"] = round(total_dl_kpa, 3)
+        occ["dead_load_exact_kn"] = panel_dead_kn
+        occ["dead_load_display_kn"] = round(panel_dead_kn, 3)
+        occ["net_slab_area_m2"] = round(net_area_m2, 4)
+        occ["partition_deduplicated"] = floor_has_explicit_beam_walls
+        room_loads.append(occ)
+
+        total_applied_room_dead_kn += panel_dead_kn
+        total_applied_room_live_kn += panel_live_kn
+
+        # Determine panel dimensions (Lx <= Ly)
+        if poly is not None:
+            minx, miny, maxx, maxy = poly.bounds
+            dx, dy = max(0.5, maxx - minx), max(0.5, maxy - miny)
+        else:
+            dx = float(r.get("width_m") or math.sqrt(max(area_m2, 1.0)))
+            dy = float(r.get("length_m") or max(area_m2, 1.0) / max(dx, 0.5))
+        lx, ly = min(dx, dy), max(dx, dy)
+        aspect = ly / lx if lx > 0 else 1.0
+
+        panel_id = f"S{fl_num}-{occ['room_code']}"
+        if occ["support_path"] == "slab_on_ground":
+            slab_on_ground_dead_kn += panel_dead_kn
+            slab_on_ground_live_kn += panel_live_kn
+            slab_panels.append(
+                {
+                    "panel_id": panel_id,
+                    "room_id": rid,
+                    "room_code": occ["room_code"],
+                    "floor_number": fl_num,
+                    "action_type": "slab_on_ground",
+                    "lx_m": round(lx, 3),
+                    "ly_m": round(ly, 3),
+                    "thickness_m": slab_t,
+                    "dead_kn": panel_dead_kn,
+                    "live_kn": panel_live_kn,
+                    "supporting_beam_ids": [],
+                    "load_transfer_note": "Transfers directly to compacted subgrade (ACI 360R); excluded from column footings.",
+                }
+            )
+            continue
+
+        # Suspended slab: One-way (aspect > 2.0) vs Two-way (aspect <= 2.0)
+        action_type = "one_way" if aspect > 2.0 else "two_way"
+        floor_beams = beams_by_floor[fl_num]
+        # Find supporting beams bounding or closest to this room polygon
+        if poly is not None:
+            minx, miny, maxx, maxy = poly.bounds
+            cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
+        else:
+            cx, cy = (x_axes[0] + x_axes[-1]) / 2.0, (y_axes[0] + y_axes[-1]) / 2.0
+
+        # Pick nearest X-beams (north/south edges) and Y-beams (west/east edges)
+        x_beams = [b for b in floor_beams if b["axis"] == "X"]
+        y_beams = [b for b in floor_beams if b["axis"] == "Y"]
+
+        def _beam_span_overlap(b: dict[str, Any], is_x: bool) -> float:
+            if poly is None:
+                return 1.0
+            bminx, bminy, bmaxx, bmaxy = poly.bounds
+            if is_x:
+                lo = float(min(b["start_x_m"], b["end_x_m"]))
+                hi = float(max(b["start_x_m"], b["end_x_m"]))
+                return float(max(0.0, min(hi, bmaxx) - max(lo, bminx)))
+            lo = float(min(b["start_y_m"], b["end_y_m"]))
+            hi = float(max(b["start_y_m"], b["end_y_m"]))
+            return float(max(0.0, min(hi, bmaxy) - max(lo, bminy)))
+
+        # Select beams overlapping the room footprint along each edge direction
+        cand_x = [b for b in x_beams if _beam_span_overlap(b, True) > 0.1] or x_beams
+        cand_y = [b for b in y_beams if _beam_span_overlap(b, False) > 0.1] or y_beams
+
+        south_b = min(cand_x, key=lambda b: abs(b["start_y_m"] - (poly.bounds[1] if poly else cy)))
+        north_b = min(cand_x, key=lambda b: abs(b["start_y_m"] - (poly.bounds[3] if poly else cy)))
+        west_b = min(cand_y, key=lambda b: abs(b["start_x_m"] - (poly.bounds[0] if poly else cx)))
+        east_b = min(cand_y, key=lambda b: abs(b["start_x_m"] - (poly.bounds[2] if poly else cx)))
+
+        # Compute exact yield-line tributary shares summing strictly to 1.0
+        # For two-way rectangle (Lx <= Ly):
+        #   short edges (length Lx): two 45° triangles -> total share = Lx / (2 * Ly)
+        #   long edges (length Ly):  two trapezoids    -> total share = 1 - Lx / (2 * Ly)
+        if action_type == "one_way":
+            long_share = 1.0
+            short_share = 0.0
+        else:
+            short_share = 0.5 * (lx / ly)
+            long_share = 1.0 - short_share
+
+        # Identify whether X-beams or Y-beams are the long edges of this room
+        x_is_long = dx >= dy
+        x_share_each = (long_share if x_is_long else short_share) / 2.0
+        y_share_each = (short_share if x_is_long else long_share) / 2.0
+
+        transfers: list[tuple[dict[str, Any], float]] = []
+        if x_share_each > 0:
+            transfers.extend([(south_b, x_share_each), (north_b, x_share_each)])
+        if y_share_each > 0:
+            transfers.extend([(west_b, y_share_each), (east_b, y_share_each)])
+
+        # Normalize to guarantee exact 1.0 conservation
+        weight_sum = sum(w for _, w in transfers)
+        supporting_ids: list[str] = []
+        for target_beam, share in transfers:
+            frac = share / weight_sum
+            target_beam["tributary_slab_dead_kn"] += panel_dead_kn * frac
+            target_beam["tributary_slab_live_kn"] += panel_live_kn * frac
+            if panel_id not in target_beam["slab_panel_ids"]:
+                target_beam["slab_panel_ids"].append(panel_id)
+            if target_beam["id"] not in supporting_ids:
+                supporting_ids.append(target_beam["id"])
+
+        slab_panels.append(
+            {
+                "panel_id": panel_id,
+                "room_id": rid,
+                "room_code": occ["room_code"],
+                "floor_number": fl_num,
+                "action_type": action_type,
+                "lx_m": round(lx, 3),
+                "ly_m": round(ly, 3),
+                "aspect_ratio": round(aspect, 3),
+                "thickness_m": slab_t,
+                "dead_kn": panel_dead_kn,
+                "live_kn": panel_live_kn,
+                "supporting_beam_ids": supporting_ids,
+            }
+        )
+
+    # ── 6. Accumulate exact beam end reactions + column self-weights + roof/equipment ──
+    stack_loads: dict[str, dict[str, float]] = {
+        sid: {
+            "dead_slab_beam_wall_kn": 0.0,
+            "dead_column_self_kn": 0.0,
+            "dead_roof_equip_kn": 0.0,
+            "live_kn": 0.0,
+            "roof_live_kn": 0.0,
+            "wind_down_kn": 0.0,
+            "wind_uplift_kn": 0.0,
+        }
+        for sid in stack_nodes
+    }
+
+    all_beams: list[dict[str, Any]] = []
+    total_beam_self_weight_kn = 0.0
+    total_wall_on_beams_kn = 0.0
+
+    for fl_num, fl_beams in sorted(beams_by_floor.items()):
+        for b in fl_beams:
+            # Preliminary beam depth estimate from span/12 rounded up to 0.05 m (min 0.35 m)
+            prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
+            b["depth_m"] = round(prelim_depth, 3)
+            self_wt_kn = b["width_m"] * b["depth_m"] * b["clear_length_m"] * concrete_gamma
+            b["self_weight_kn"] = self_wt_kn
+            total_beam_self_weight_kn += self_wt_kn
+            total_wall_on_beams_kn += b["wall_dead_kn"]
+
+            total_b_dead = b["tributary_slab_dead_kn"] + b["wall_dead_kn"] + self_wt_kn
+            total_b_live = b["tributary_slab_live_kn"]
+            b["total_service_dead_kn"] = total_b_dead
+            b["total_service_live_kn"] = total_b_live
+            b["service_dead_kn_m"] = total_b_dead / b["clear_length_m"]
+            b["service_live_kn_m"] = total_b_live / b["clear_length_m"]
+
+            # Simply supported end reaction = 50% to each end column stack
+            for sid in b["support_stack_ids"]:
+                stack_loads[sid]["dead_slab_beam_wall_kn"] += total_b_dead / 2.0
+                stack_loads[sid]["live_kn"] += total_b_live / 2.0
+            all_beams.append(b)
+
+    # Column self-weight per stack across all floors
+    total_column_self_weight_kn = 0.0
+    for col in columns:
+        col_wt_kn = col["section_width_m"] * col["section_depth_m"] * col["height_m"] * concrete_gamma
+        col["self_weight_kn"] = col_wt_kn
+        stack_loads[col["stack_id"]]["dead_column_self_kn"] += col_wt_kn
+        total_column_self_weight_kn += col_wt_kn
+
+    # Distribute roof dead/live/wind & roof-mounted equipment (solar, optional roof tank/HVAC)
+    # proportionally by each column stack's tributary plan weight (interior=1.0, edge=0.5, corner=0.25)
+    role_weight = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
+    total_role_weight = sum(role_weight[n["position_role"]] for n in stack_nodes.values())
+
+    tank_info = equipment_loads["water_tank"]
+    tank_to_building_kn = float(tank_info["effective_service_kn"]) if tank_info["transfers_to_building_footings"] else 0.0
+    solar_kn = float(equipment_loads["solar"]["service_dead_kn"])
+    hvac_building_kn = sum(
+        float(u["service_dead_kn"])
+        for u in equipment_loads["hvac"]["units"]
+        if u["placement"] != "ground_bracket"
+    )
+    total_roof_and_equip_dead_kn = roof_total_dead_kn + solar_kn + tank_to_building_kn + hvac_building_kn
+
+    for sid, node in stack_nodes.items():
+        frac = role_weight[node["position_role"]] / total_role_weight
+        stack_loads[sid]["dead_roof_equip_kn"] += total_roof_and_equip_dead_kn * frac
+        stack_loads[sid]["roof_live_kn"] += roof_total_live_kn * frac
+        stack_loads[sid]["wind_down_kn"] += roof_wind_down_kn * frac
+        stack_loads[sid]["wind_uplift_kn"] += roof_wind_uplift_kn * frac
+
+    column_reactions: list[dict[str, Any]] = []
+    for sid, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
+        stack_acc = stack_loads[sid]
+        total_d = (
+            stack_acc["dead_slab_beam_wall_kn"]
+            + stack_acc["dead_column_self_kn"]
+            + stack_acc["dead_roof_equip_kn"]
+        )
+        column_reactions.append(
+            {
+                "stack_id": sid,
+                "floor1_column_id": floor1_col_by_stack[sid]["id"],
+                "column_label": node["column_label"],
+                "grid_ref": f"{node['grid_x']}-{node['grid_y']}",
+                "x_m": node["x_m"],
+                "y_m": node["y_m"],
+                "position_role": node["position_role"],
+                "dead_kn": total_d,
+                "live_kn": stack_acc["live_kn"],
+                "roof_live_kn": stack_acc["roof_live_kn"],
+                "wind_down_kn": stack_acc["wind_down_kn"],
+                "wind_uplift_kn": stack_acc["wind_uplift_kn"],
+                "service_gravity_kn": total_d + stack_acc["live_kn"],
+                "components": stack_acc,
+            }
+        )
+
+    # ── 7. Strict vertical force equilibrium verification ─────────────────
+    sum_footings_dead = sum(r["dead_kn"] for r in column_reactions)
+    sum_footings_live = sum(r["live_kn"] for r in column_reactions)
+    sum_applied_dead = (
+        total_applied_room_dead_kn
+        + total_wall_on_beams_kn
+        + total_beam_self_weight_kn
+        + total_column_self_weight_kn
+        + total_roof_and_equip_dead_kn
+    )
+    sum_applied_live = total_applied_room_live_kn
+    dead_balance_err = abs((sum_footings_dead + slab_on_ground_dead_kn) - sum_applied_dead)
+    live_balance_err = abs((sum_footings_live + slab_on_ground_live_kn) - sum_applied_live)
+    if dead_balance_err > 1e-6 or live_balance_err > 1e-6:
+        raise RuntimeError(
+            f"Civil V2 vertical equilibrium violation: dead_err={dead_balance_err:.9f}, live_err={live_balance_err:.9f}"
+        )
+
+    return {
+        "rule": FRAMING_V2_RULE,
+        "x_axes_m": x_axes,
+        "y_axes_m": y_axes,
+        "grids": grids,
+        "columns": columns,
+        "beams": all_beams,
+        "slab_panels": slab_panels,
+        "room_loads": room_loads,
+        "column_reactions": column_reactions,
+        "slab_on_ground_totals_kn": {
+            "dead_kn": slab_on_ground_dead_kn,
+            "live_kn": slab_on_ground_live_kn,
+            "service_kn": slab_on_ground_dead_kn + slab_on_ground_live_kn,
+        },
+        "equilibrium": {
+            "applied_dead_kn": sum_applied_dead,
+            "footings_dead_kn": sum_footings_dead,
+            "slab_on_ground_dead_kn": slab_on_ground_dead_kn,
+            "dead_error_kn": dead_balance_err,
+            "applied_live_kn": sum_applied_live,
+            "footings_live_kn": sum_footings_live,
+            "slab_on_ground_live_kn": slab_on_ground_live_kn,
+            "live_error_kn": live_balance_err,
+            "balanced": True,
+        },
+    }

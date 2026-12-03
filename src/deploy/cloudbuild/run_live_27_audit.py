@@ -208,7 +208,9 @@ def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
     if total_rows < 2:
         return False, f"{code}: workbook has only {total_rows} row(s)"
 
-    forms = ("แบบ ปร.4", "แบบ ปร.5", "ปร.5 รวมทั้งบ้าน") if code == "BOQ-ARCH" else ("แบบ ปร.4", "แบบ ปร.5")
+    forms: tuple[str, ...] = (
+        ("แบบ ปร.4", "แบบ ปร.5", "ปร.5 รวมทั้งบ้าน") if code == "BOQ-ARCH" else ("แบบ ปร.4", "แบบ ปร.5")
+    )
     if code.startswith("BOQ-"):
         if wb.active.title != forms[0] or not set(forms) <= set(wb.sheetnames):
             return False, f"{code}: missing Thai estimate sheets or incorrect active sheet"
@@ -399,7 +401,9 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
             labels = [line.strip().partition(" / ")[0] for line in page.get_text().splitlines()
                       if line.strip().startswith("R-C-")]
             expected = [device.label for device in devices]
-            if not expected or sorted(labels) != sorted(expected):
+            if not expected or any(label is None for label in expected) or sorted(labels) != sorted(
+                label for label in expected if label is not None
+            ):
                 raise ValueError(f"E4 outlet IDs differ from CAD on floor {floor.floor_number}")
             subtitles = _e4_room_subtitles(page, floor)
             for room in floor.rooms:
@@ -806,7 +810,7 @@ def run_scenario(
         expected_civil = {
             str(row["id"]) for kind in ("footings", "columns", "grade_beams") for row in ancillary.get(kind, [])
         }
-        priced_sources = [
+        priced_sources: list[tuple[str, set[str], str | None, str]] = [
             ("BOQ-ARCH", expected_arch, None, "BOQ-ARCH"),
             ("BOQ-CONC", expected_civil, None, "BOQ-CONC"),
         ]
@@ -869,6 +873,66 @@ def run_scenario(
             + ", ".join(f"{row['average_service_pressure_kpa']:.3f}" for row in pads)
             + f"; coordination findings={len(coordination)}",
         )
+
+        # 8b. Additive One-Way Lapin 3D Bridge Gate (IFC4 + Parametric Intent)
+        t0 = time.monotonic()
+        try:
+            rc_lapin, lapin_bytes, lapin_headers = client.request(
+                "GET", f"/api/v1/design-runs/{run_id}/bim/lapin-package.zip", token=token, timeout=30,
+            )
+            lapin_content_type = next(
+                (value for key, value in lapin_headers.items() if key.lower() == "content-type"), "",
+            )
+            lapin_ok = (
+                rc_lapin == 200
+                and lapin_content_type.partition(";")[0].strip() == "application/zip"
+                and len(lapin_bytes) > 500
+            )
+            lapin_detail = f"HTTP {rc_lapin}, {len(lapin_bytes)} bytes"
+            if lapin_ok:
+                (files_dir / "LAPIN-3D.zip").write_bytes(lapin_bytes)
+                with zipfile.ZipFile(io.BytesIO(lapin_bytes), "r") as zf:
+                    names = set(zf.namelist())
+                    ifc_txt = zf.read("BIM-MODEL.ifc").decode("utf-8")
+                    intent_obj = json.loads(zf.read("LAPIN-INTENT.json").decode("utf-8"))
+                    counts = intent_obj.get("counts") or {}
+                    lineage = intent_obj["lineage"]
+                    intent_hash = intent_obj.pop("intent_sha256")
+                    canonical_intent = json.dumps(
+                        intent_obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                    ).encode("utf-8")
+                    expected_elements = {
+                        "columns": ("IFCCOLUMN", "columns_v2"),
+                        "beams": ("IFCBEAM", "beams_v2"),
+                        "foundations": ("IFCFOOTING", "foundations_v2"),
+                    }
+                    lapin_ok = (
+                        names == {"BIM-MODEL.ifc", "LAPIN-INTENT.json", "README-LAPIN.md"}
+                        and len(zf.namelist()) == len(names)
+                        and zf.testzip() is None
+                        and ifc_txt.startswith("ISO-10303-21;")
+                        and ifc_txt.endswith("END-ISO-10303-21;\n")
+                        and "FILE_SCHEMA(('IFC4'));" in ifc_txt
+                        and intent_obj.get("schema") == "scaffold.lapin_intent/1"
+                        and lineage["design_run_id"] == run_id
+                        and lineage["spec_id"] == spec_id
+                        and lineage["civil_method_version"] == snapshot["civil_method_version"]
+                        and f"IFCTEXT('{run_id}')" in ifc_txt
+                        and f"IFCTEXT('{spec_id}')" in ifc_txt
+                        and intent_hash == hashlib.sha256(canonical_intent).hexdigest()
+                        and all(
+                            counts[name] == len(ancillary[snapshot_key]) > 0
+                            and len(re.findall(rf"^#\d+={ifc_type}\(", ifc_txt, re.MULTILINE)) == counts[name]
+                            for name, (ifc_type, snapshot_key) in expected_elements.items()
+                        )
+                    )
+                    lapin_detail = (
+                        f"IFC4={len(ifc_txt)} chars, cols={counts.get('columns')}, "
+                        f"beams={counts.get('beams')}, fnds={counts.get('foundations')}"
+                    )
+            record("lapin_3d_bridge_package", lapin_ok, time.monotonic() - t0, lapin_detail)
+        except Exception as exc:
+            record("lapin_3d_bridge_package", False, time.monotonic() - t0, f"{type(exc).__name__}: {exc}")
 
         # 9. Gateway HTTP 5xx / OOM Gate
         record(

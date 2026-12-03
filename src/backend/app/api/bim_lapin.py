@@ -1,0 +1,121 @@
+"""Additive One-Way Lapin 3D BIM Export API Routes (`/api/v1/design-runs/{id}/bim/...`).
+
+Completely isolated from the 27-document `exports.py` contract so users can download
+3D IFC4 + Lapin Parametric Intent immediately after a DesignRun finishes without
+waiting for or modifying the 27-document batch pipeline.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user
+from app.core.database import get_db
+from app.models.admin import User
+from app.models.bim_core import Project
+from app.models.run_results import DesignRun
+from app.security.project_access import AccessPolicy, require_design_run_access
+from app.services.bim_lapin import (
+    build_lapin_intent_payload,
+    build_lapin_package_zip,
+    compile_bim_3d_scene,
+    render_ifc4_step,
+)
+from app.services.design_runs import get_calc_results_for_run
+
+router = APIRouter(tags=["BIM Lapin 3D Bridge"])
+
+
+async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[str, Any], str]:
+    if run.status != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"DesignRun {run.id} is {run.status}; 3D Lapin export requires a completed run.",
+        )
+    proj = (await db.execute(select(Project).where(Project.id == run.project_id))).scalars().first()
+    project_name = proj.name if proj is not None else "SCAFFOLD Project"
+    project_code = proj.code if proj is not None else "SCAFFOLD"
+
+    calc_rows = await get_calc_results_for_run(db, run.id)
+    civil_calc: dict[str, Any] | None = None
+    for row in calc_rows:
+        if row.discipline == "civil" and isinstance(row.output_data, dict):
+            civil_calc = row.output_data
+            break
+
+    snapshot = run.input_snapshot if isinstance(run.input_snapshot, dict) else {}
+    try:
+        scene = compile_bim_3d_scene(
+            design_run_id=str(run.id),
+            project_name=project_name,
+            project_code=project_code,
+            spec_id=str(run.spec_id or ""),
+            input_snapshot=snapshot,
+            civil_calc=civil_calc,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return scene, project_code
+
+
+@router.get(
+    "/design-runs/{design_run_id}/bim/lapin.ifc",
+    summary="Download pure-Python IFC4 3D model for Lapin",
+)
+async def download_lapin_ifc(
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    scene, project_code = await _build_scene_for_run(db, run)
+    ifc_bytes = render_ifc4_step(scene).encode("utf-8")
+    return Response(
+        content=ifc_bytes,
+        media_type="application/x-step",
+        headers={
+            "Content-Disposition": f'attachment; filename="{project_code}-BIM-MODEL.ifc"',
+            "Content-Length": str(len(ifc_bytes)),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get(
+    "/design-runs/{design_run_id}/bim/lapin-intent.json",
+    summary="Download Lapin parametric centerline/grid intent recipe (JSON)",
+)
+async def download_lapin_intent(
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> JSONResponse:
+    scene, _ = await _build_scene_for_run(db, run)
+    payload = build_lapin_intent_payload(scene)
+    return JSONResponse(content=payload)
+
+
+@router.get(
+    "/design-runs/{design_run_id}/bim/lapin-package.zip",
+    summary="Download bundled Lapin 3D package (BIM-MODEL.ifc + LAPIN-INTENT.json + README)",
+)
+async def download_lapin_package(
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    scene, project_code = await _build_scene_for_run(db, run)
+    zip_bytes = build_lapin_package_zip(scene)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{project_code}-LAPIN-3D.zip"',
+            "Content-Length": str(len(zip_bytes)),
+            "Cache-Control": "private, no-store",
+        },
+    )

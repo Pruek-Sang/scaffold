@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from dataclasses import replace
 from typing import Any
 
 from reportlab.lib.pagesizes import A3, landscape
@@ -24,7 +25,14 @@ from app.services.generators.drawing_conventions import (
     TITLE_BLOCK_WIDTH_MM,
     build_audit_tag,
 )
-from app.services.generators.geometry_loader import GeometryData, load_geometry
+from app.services.generators.geometry_loader import (
+    Footing,
+    GeometryData,
+    GradeBeam,
+    GridColumn,
+    StructuralGrid,
+    load_geometry,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 
@@ -69,7 +77,35 @@ class FoundationPlanGenerator(BaseGenerator):
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
         draft_grade_beams = []
         architecture = input_data.spec_json.get("architecture_geometry") or {}
-        if "grade_beam_design" in architecture:
+        civil = input_data.calc_results.get("civil") or {}
+        civil_v2 = civil.get("civil_v2")
+        ancillary = architecture.get("ancillary_geometry") or {}
+        if isinstance(civil_v2, dict) and "foundations_v2" in ancillary:
+            soil = civil_v2["profile"]["soil"]
+            geo = replace(
+                geo,
+                structural_grids=[
+                    StructuralGrid(row["axis_label"], row["axis_direction"], row["position_m"])
+                    for row in ancillary["structural_grids_v2"]
+                ],
+                columns=[
+                    GridColumn(row["column_label"], row["x_m"], row["y_m"],
+                               row["section_width_m"], row["section_depth_m"])
+                    for row in ancillary["columns_v2"] if row["floor_number"] == 1
+                ],
+                grade_beams=[
+                    GradeBeam(row["start_x_m"], row["start_y_m"], row["end_x_m"], row["end_y_m"],
+                              row["width_m"], row["depth_m"])
+                    for row in ancillary["beams_v2"] if row["floor_number"] == 1
+                ],
+                footings=[
+                    Footing(row["footing_code"], row["x_m"], row["y_m"],
+                            row["width_m"], row["length_m"], row["depth_m"],
+                            soil["allowable_bearing_kpa"], soil["source_status"])
+                    for row in ancillary["foundations_v2"]
+                ],
+            )
+        elif "grade_beam_design" in architecture:
             from app.services.calculators.grade_beam_source import read_grade_beam_design
 
             profile = input_data.calc_results["civil"]["calculation_profile"]
@@ -123,6 +159,8 @@ class FoundationPlanGenerator(BaseGenerator):
             geo=geo,
             draft_grade_beams=draft_grade_beams,
         )
+        if isinstance(civil_v2, dict) and civil_v2.get("foundations"):
+            self._draw_civil_v2_footing_schedule(c, page_size, civil_v2, audit_tag)
 
         c.save()
         buf.seek(0)
@@ -144,6 +182,45 @@ class FoundationPlanGenerator(BaseGenerator):
                 **({"grade_beam_design": draft_grade_beams} if draft_grade_beams else {}),
             },
         )
+
+    def _draw_civil_v2_footing_schedule(
+        self,
+        c: pdf_canvas.Canvas,
+        page_size: tuple[float, float],
+        civil: dict[str, Any],
+        audit_tag: str,
+    ) -> None:
+        rows = civil["foundations"]
+        page_height = page_size[1]
+        left = SHEET_MARGIN_MM * mm + 12 * mm
+        fields = (0, 25, 69, 115, 159, 220)
+        for first in range(0, len(rows), 34):
+            c.showPage()
+            self._draw_sheet_background(c, page_size)
+            y = page_height - 27 * mm
+            c.setFont(_font(bold=True), 15)
+            c.drawString(left, y, "Civil V2 Foundation Schedule")
+            y -= 8 * mm
+            c.setFont(_font(), 8)
+            c.drawString(left, y, f"Preliminary / Engineer Review Required    {audit_tag}")
+            y -= 10 * mm
+            c.setFont(_font(bold=True), 9)
+            for x, label in zip(fields, ("ID", "Type", "Grid", "B x L x H (m)", "Soil / piles", "Reinforcement"), strict=True):
+                c.drawString(left + x * mm, y, label)
+            c.setFont(_font(), 9)
+            for row in rows[first : first + 34]:
+                y -= 6 * mm
+                reinforcement = row.get("rebar") or {}
+                bearing = row.get("bearing") or {}
+                bearing_value = bearing.get("q_max_kpa", bearing.get("q_gross_kpa"))
+                demand = f"{bearing_value:g} kPa" if bearing_value is not None else f"{row['pile_count']} piles"
+                values = (
+                    row["footing_code"], row["foundation_type"], row.get("grid_ref") or ",".join(row.get("columns", ())),
+                    " x ".join(f"{float(row[key]):.3f}" for key in ("width_m", "length_m", "depth_m")),
+                    demand, reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC",
+                )
+                for x, value in zip(fields, values, strict=True):
+                    c.drawString(left + x * mm, y, str(value))
 
     def _draw_sheet_background(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float]
@@ -369,12 +446,56 @@ class FoundationPlanGenerator(BaseGenerator):
             c.drawString(schedule_x, schedule_y - 3 * mm,
                 f"GB top {elevation:+.3f} m / preliminary gravity screen / engineer review required")
 
-        if has_foundation_data:
+        civil_calc = input_data.calc_results.get("civil")
+        civil_v2 = civil_calc.get("civil_v2") if isinstance(civil_calc, dict) and isinstance(civil_calc.get("civil_v2"), dict) else None
+        v2_foundations = list(civil_v2.get("foundations", [])) if isinstance(civil_v2, dict) else []
+
+        if v2_foundations:
+            c.setFont(_font(bold=True), 6.5)
+            c.setFillColorRGB(0.2, 0.2, 0.2)
+            v2_soil = (civil_v2.get("profile") or {}).get("soil") or {} if isinstance(civil_v2, dict) else {}
+            qa_kpa = float(v2_soil.get("allowable_bearing_kpa") or 80.0)
+            soil_status = str(v2_soil.get("source_status") or "profile_assumed")
+            # Group identical pad sizes while explicitly listing every footing code
+            grouped: dict[tuple[str, float, float, float, str], list[str]] = {}
+            for fnd in v2_foundations:
+                rb = fnd.get("rebar") or {}
+                callout = str(rb.get("callout") or rb.get("long_bot") or "SD40")
+                key = (
+                    str(fnd.get("foundation_type", "isolated")),
+                    float(fnd["width_m"]),
+                    float(fnd["length_m"]),
+                    float(fnd["depth_m"]),
+                    callout,
+                )
+                grouped.setdefault(key, []).append(str(fnd["footing_code"]))
+            c.drawString(
+                schedule_x, schedule_y + 28.0 * mm,
+                f"Civil V2: {len(v2_foundations)} foundations | Soil bearing {qa_kpa:g} kPa ({soil_status}) | Full schedule on following page",
+            )
+            line_y = schedule_y + 22.0 * mm
+            for (ftype, fw, fl, fd, callout), codes in list(grouped.items())[:5]:
+                code_str = ",".join(codes)
+                c.drawString(
+                    schedule_x, line_y,
+                    f"{code_str} ({ftype}): {fw:.2f}m x {fl:.2f}m x {fd:.2f}m | {callout}",
+                )
+                line_y -= 4.2 * mm
+        elif has_foundation_data:
             c.setFont(_font(bold=True), 7)
             c.setFillColorRGB(0.3, 0.3, 0.3)
             grid_labels = ", ".join(
                 grid.axis_label for grid in geo.structural_grids[:6]
             ) or "not loaded"
+            # Group all footings by size so differing pad sizes (e.g. F1/F2 vs F3/F4) are all shown
+            pad_groups: dict[tuple[float, float, float], list[str]] = {}
+            for ft in geo.footings:
+                k = (round(float(ft.width_m), 3), round(float(ft.length_m), 3), round(float(ft.depth_m), 3))
+                pad_groups.setdefault(k, []).append(str(ft.footing_type_code))
+            pad_summary = "; ".join(
+                f"{','.join(codes)}: {width_m:.2f}x{length_m:.2f}x{depth_m:.2f}m"
+                for (width_m, length_m, depth_m), codes in pad_groups.items()
+            )
             first_footing = geo.footings[0]
             footing_properties = getattr(first_footing, "properties", None) or {}
             soil = footing_properties.get("soil_type", "engineer review")
@@ -384,8 +505,7 @@ class FoundationPlanGenerator(BaseGenerator):
             )
             c.drawString(
                 schedule_x, schedule_y + 18.0 * mm,
-                f"Footing: {first_footing.footing_type_code} "
-                f"{first_footing.width_m:.2f}m x {first_footing.length_m:.2f}m",
+                f"Footings: {pad_summary}",
             )
             c.drawString(
                 schedule_x, schedule_y + 11.0 * mm,
@@ -396,17 +516,17 @@ class FoundationPlanGenerator(BaseGenerator):
                 "Grid reference: footing centers align to structural grid intersections",
             )
 
-        if not has_foundation_data:
+        if not has_foundation_data and not v2_foundations:
             c.setFont(_font(bold=True), 7)
             c.setFillColorRGB(0.3, 0.3, 0.3)
             c.drawString(schedule_x, schedule_y + 25.0 * mm,
-                         "Footing: No footing data loaded — typical values shown")
+                         "Footing: No footing geometry loaded — NEEDS ENGINEER INPUT")
             c.drawString(schedule_x, schedule_y + 18.0 * mm,
-                         "F1 Grid A-1: 1.20m x 1.20m x 0.30m — Isolated Footing")
+                         "F1 Grid pending: isolated footing dimensions require structural run")
             c.drawString(schedule_x, schedule_y + 11.0 * mm,
-                         "Soil: Bearing capacity 120 kPa — Stiff Clay soil type")
+                         "Soil: Bearing capacity pending site soil investigation")
             c.drawString(schedule_x, schedule_y + 4.0 * mm,
-                         "Grid: Refer to structural grid lines for column positions")
+                         "Grid: Refer to structural grid lines after foundation sizing")
 
         # ── Title block ───────────────────────────────────────────────────
         self._draw_title_block(

@@ -137,6 +137,9 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_foundation_basis(story, styles, resolved, input_data)
         story.append(PageBreak())
         self._append_materials_and_seismic(story, styles, resolved)
+        if isinstance(resolved.get("civil_v2"), dict):
+            story.append(PageBreak())
+            self._append_civil_v2_summary(story, styles, resolved["civil_v2"])
         if roof_review is not None or roof_register is not None:
             story.append(PageBreak())
         if roof_review is not None:
@@ -585,6 +588,93 @@ class StructuralCalcGenerator(BaseGenerator):
             widths = [54, 31, 77] if net else [38, 27, 27, 27, 43]
             self._append_table(story, rows, [width * mm for width in widths])
             story.append(Spacer(1, 3 * mm))
+
+    def _append_civil_v2_summary(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil_v2: dict[str, Any],
+    ) -> None:
+        """Render the Civil Level 2 multi-storey load path, per-pad ACI 318 checks, C/Z purlin, and rebar summary."""
+        framing = civil_v2.get("framing") or {}
+        eq = framing.get("equilibrium") or {}
+        foundations = civil_v2.get("foundations") or []
+        purlin = civil_v2.get("roof_purlin_check") or {}
+        takeoff = (civil_v2.get("rebar_takeoff") or {}).get("summary") or {}
+
+        story.append(Paragraph("6. Civil Level 2 Preliminary Design", styles["h1"]))
+        story.append(
+            Paragraph(
+                f"Method: {escape(str(civil_v2.get('method_version', '')))} | "
+                f"Columns (F1/Total): {framing.get('column_count_floor1', 0)}/{framing.get('column_count_total', 0)} | "
+                f"Beams: {framing.get('beam_count', 0)} | "
+                f"Vertical gravity balance: {'PASS' if eq.get('balanced') else 'CHECK'} "
+                f"(Dead={eq.get('applied_dead_kn', 0.0):.2f} kN, Live={eq.get('applied_live_kn', 0.0):.2f} kN, "
+                f"SOG Live={eq.get('slab_on_ground_live_kn', 0.0):.3f} kN)",
+                styles["small"],
+            )
+        )
+        if civil_v2.get("load_path_scope"):
+            story.append(Paragraph(
+                "Gravity reactions use tributary distribution. Member-specific roof reactions, "
+                "whole-building lateral reactions and foundation moments require evidence.",
+                styles["small"],
+            ))
+        story.append(Spacer(1, 3 * mm))
+
+        fnd_rows: list[list[Any]] = [
+            ["Code", "Type", "Grid", "Size B x L x H (m)", "q_max / Pile Util", "Shear/Punch", "Rebar"],
+        ]
+        for fnd in foundations[:16]:
+            ftype = str(fnd.get("foundation_type", "isolated"))
+            size_str = f"{float(fnd['width_m']):.2f}x{float(fnd['length_m']):.2f}x{float(fnd['depth_m']):.2f}"
+            if ftype == "isolated":
+                b_util = f"{fnd['bearing']['q_max_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
+                sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{fnd['punching_shear']['utilization']:.2f}"
+                rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
+            elif ftype == "pile_cap":
+                b_util = f"{fnd['pile_count']} piles (u={fnd['pile_utilization']:.2f})"
+                sh_str = f"1W:{'OK' if fnd['one_way_shear']['passed'] else 'NG'}"
+                rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
+            else:
+                b_util = f"{fnd['bearing']['q_gross_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
+                sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f}"
+                rb_str = str((fnd.get("rebar") or {}).get("long_bot", ""))
+            fnd_rows.append([
+                str(fnd["footing_code"]),
+                ftype,
+                str(fnd.get("grid_ref") or ",".join(fnd.get("columns", []))),
+                size_str,
+                b_util,
+                sh_str,
+                Paragraph(escape(rb_str), styles["small"]),
+            ])
+        t_fnd = Table(fnd_rows, colWidths=[14 * mm, 16 * mm, 14 * mm, 29 * mm, 28 * mm, 26 * mm, 47 * mm])
+        t_fnd.setStyle(self._table_style())
+        story.append(t_fnd)
+        story.append(Spacer(1, 3 * mm))
+
+        if purlin:
+            story.append(
+                Paragraph(
+                    f"Preliminary purlin screen ({escape(str(purlin.get('section_name')))} @ L={purlin.get('span_m')}m): "
+                    f"Highest screened ratio = {purlin.get('governing_utilization', 0):.3f} | "
+                    f"Deflection {purlin.get('deflection', {}).get('delta_mm', 0):.2f} / {purlin.get('deflection', {}).get('limit_mm', 0):.2f} mm "
+                    f"({escape(str(purlin.get('status', 'NEEDS_EVIDENCE'))).replace('_', ' ')}).",
+                    styles["small"],
+                )
+            )
+            for reason in purlin.get("missing_evidence", ()):
+                story.append(Paragraph(escape(str(reason)), styles["small"]))
+        if takeoff:
+            story.append(
+                Paragraph(
+                    f"Canonical Structural Takeoff: Net Concrete = {takeoff.get('total_net_concrete_m3', 0):.3f} m3 | "
+                    f"Total Rebar = {takeoff.get('total_rebar_kg', 0):.2f} kg | "
+                    f"Formwork = {takeoff.get('total_formwork_m2', 0):.2f} m2",
+                    styles["small"],
+                )
+            )
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         return {

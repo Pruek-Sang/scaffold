@@ -569,6 +569,12 @@ export async function downloadProjectPackage(
   return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`);
 }
 
+export async function downloadLapin3dPackage(
+  designRunId: string,
+): Promise<Blob> {
+  return apiBlobRequest(`/design-runs/${designRunId}/bim/lapin-package.zip`);
+}
+
 export async function downloadExportFile(
   exportId: string,
 ): Promise<ExportDownload> {

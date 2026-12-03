@@ -651,7 +651,19 @@ def load_architecture_geometry_snapshot(
         or not isinstance(ancillary_rows, dict)
     ):
         raise ValueError("Architecture snapshot collections are malformed")
-    if set(ancillary_rows) != set(ANCILLARY_GEOMETRY_FIELDS):
+    legacy_keys = set(ANCILLARY_GEOMETRY_FIELDS)
+    extension_keys = set(ancillary_rows) - legacy_keys
+    if extension_keys:
+        from app.services.calculators.civil_v2.profile_v2 import CIVIL_METHOD_VERSION_V2
+
+        civil_v2_keys = {"structural_grids_v2", "columns_v2", "beams_v2", "foundations_v2"}
+        if (
+            input_snapshot.get("civil_method_version") != CIVIL_METHOD_VERSION_V2
+            or extension_keys != civil_v2_keys
+            or any(not isinstance(ancillary_rows[key], list) for key in extension_keys)
+        ):
+            raise ValueError("Architecture snapshot Civil V2 ancillary collections are malformed")
+    if not legacy_keys.issubset(ancillary_rows):
         raise ValueError("Architecture snapshot ancillary collections are incomplete")
 
     from app.services.calculators.floor_plate_source import validate_floor_plate_sources

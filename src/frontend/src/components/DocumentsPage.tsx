@@ -1,4 +1,4 @@
-import { Archive, PackageCheck, Search } from "lucide-react";
+import { Archive, Box, PackageCheck, Search } from "lucide-react";
 import type { FC } from "react";
 import { useState } from "react";
 
@@ -25,6 +25,7 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
     filteredDocuments,
     generateAllMutation,
     generateOneMutation,
+    lapin3dMutation,
     packageMutation,
     scheduleQuery,
     search,
@@ -108,6 +109,20 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
               {audience} zip
             </button>
           ))}
+          <button
+            type="button"
+            data-testid="export-lapin-3d-button"
+            disabled={!designRunId || lapin3dMutation.isPending}
+            title={
+              designRunId
+                ? "Download IFC4 3D model + Lapin parametric intent package"
+                : "Run the design model before 3D Lapin export"
+            }
+            onClick={() => lapin3dMutation.mutate()}
+          >
+            <Box aria-hidden="true" size={14} />
+            Export 3D for Lapin (.zip)
+          </button>
         </div>
       </aside>
 
