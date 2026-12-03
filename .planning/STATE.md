@@ -1,5 +1,20 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-03 Web UX, Zero-Raw-ID Cleanup, Streaming Generate All & Document Readability Release (`fdb845f`)
+
+- **Commits**: `543244ce31b1499f5aa5ff4ced3893c898ba4ab6` + `fdb845f489b55960df01d153dc0d6ecdb790c570` on `codex/phase28-engineer-ready-cad`.
+- **Cloud Build `scaffold-full-live-pipeline` (`499fdaf5-bf64-4f9d-a0de-9f1ecb4bd469`)**: **`SUCCESS` (9/9 steps, 0 RED, 0 skipped)** — verified `82/82` live 2-house audit + Step 0 fail-fast production URL guard + committed snapshot fallback (0 skipped).
+- **Published Immutable Digests & Production Revisions (100% traffic, Redis untouched)**:
+  - `scaffold-gateway-00268-j4t`: `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-gateway@sha256:c5a75dbb0e85ddbae8b75c5f4123136cb3663ca35ccdebcebcfa2d09c94909e4` (`2 CPU / 1 GiB / minScale=0 / maxScale=2 / --no-cpu-throttling`).
+  - `scaffold-web-portal-00226-f7b`: `asia-southeast1-docker.pkg.dev/gen-lang-client-0658701327/scaffold/scaffold-web-portal@sha256:bb8ef98a305c88163bf9c302fbac0ef89dbbf974a6215f2e6524982602819015` (`minScale=0`).
+- **Live Browser E2E Verification (`https://scaffold-web-portal-rc5mtgajza-as.a.run.app`)**:
+  - **PASS across all 5 suites (`0` ConsoleErrors, `0` HTTP 4xx/5xx, test project archived cleanly to `0 รายการ`)**:
+  - Zero `House Rattanathibet v0.8`, zero raw UUIDs on Documents/Brief/Engineer Review, zero `[object Object]`, zero `400%` RAG scores, `Handoff`/`Audit` mock pages hidden from main nav, `/command` & `/validation` live-connected, Canvas 2D discipline buttons active, Sidebar preserves `:projectId`.
+  - Streaming `Generate all`: all `27/27` cards switch to `generating` immediately (`0` stuck missing), fast documents stream live **`0/27 -> 19/27 (4s) -> 23/27 (8s) -> 26/27 (12s)`**; `C4.pdf` Page 2 (`Civil V2 Foundation Schedule`) and `BOQ-SAN` previewed cleanly in browser; `Export 3D for Lapin (.zip)` HTTP 200; all 7 category pack buttons visible.
+- **Tracked Minor Follow-Ups**:
+  - Fast CI (`ci-fast-verify.yaml`) runs `vitest` concurrently with Docker build on 2 vCPUs where 5 `openDxfPackage` tests hit the 1000ms default `findByRole` timeout (increase `openDxfPackage` timeout or run vitest with `--maxWorkers=2` in next pass).
+  - Brief NLU negation phrase `"ไม่ตรงกับหน้าบ้าน"` still matched `"หน้าบ้าน"` as an explicit front-orientation hint (bare `"ทิศเหนือ"` already handled cleanly).
+
 ## 2026-12-03 Civil V2 and one-way Lapin bridge production release
 
 - Production authenticated audit passed `82/82`, zero failed, errors or skipped. North and East each produced 27 standard documents and one separate Lapin ZIP. Both project-cleanup checks passed with DELETE 204 and subsequent 404. Cloud Run request logs tie both ZIP downloads and project deletions to `scaffold-gateway-00267-jbq`. Redis and Registry cleanup had no changes.
