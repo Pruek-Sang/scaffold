@@ -233,6 +233,11 @@ def audit_scene_3d_invariants(scene: dict[str, Any], ifc_text: str) -> dict[str,
         "open passages must not receive solid door leaves!"
     )
 
+    # Exact primary structural parity: IFCCOLUMN/IFCBEAM/IFCFOOTING match scene counts 1:1
+    assert sum(1 for et, _ in entities.values() if et == "IFCCOLUMN") == len(scene["columns"])
+    assert sum(1 for et, _ in entities.values() if et == "IFCBEAM") == len(scene["beams"])
+    assert sum(1 for et, _ in entities.values() if et == "IFCFOOTING") == len(scene["foundations"])
+
     # 3. Pedestal continuity: every Floor-1 column above a footing has a flush pedestal
     foundations = scene["foundations"]
     pedestals = scene.get("pedestals") or []

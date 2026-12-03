@@ -529,8 +529,8 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         p_pl = b.placement((ped["x_m"], ped["y_m"], ped["z_bottom_m"] - st_elev), rel_to=storey_pl_by_id[sid])
         p_shape = b.extruded_rect_shape(geom_ctx, ped["width_m"], ped["depth_m"], ped["height_m"], style_key="concrete")
         p_ent = b.add(
-            f"IFCCOLUMN('{b.guid('ped:' + ped['id'])}',#{owner},{_step_str(ped['label'])},"
-            f"$,$,#{p_pl},#{p_shape},{_step_str(ped['footing_code'])},.COLUMN.)"
+            f"IFCMEMBER('{b.guid('ped:' + ped['id'])}',#{owner},{_step_str(ped['label'])},"
+            f"$,$,#{p_pl},#{p_shape},{_step_str(ped['footing_code'])},.POST.)"
         )
         storey_elements[sid].append(p_ent)
 
@@ -540,13 +540,13 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         k_pl = b.placement((kp["x_m"], kp["y_m"], kp["z_bottom_m"] - st_elev), rel_to=storey_pl_by_id[sid])
         k_shape = b.extruded_rect_shape(geom_ctx, kp["width_m"], kp["depth_m"], kp["height_m"], style_key="concrete")
         k_ent = b.add(
-            f"IFCCOLUMN('{b.guid('kp:' + kp['id'])}',#{owner},{_step_str(kp['label'])},"
-            f"$,$,#{k_pl},#{k_shape},{_step_str(kp['label'])},.COLUMN.)"
+            f"IFCMEMBER('{b.guid('kp:' + kp['id'])}',#{owner},{_step_str(kp['label'])},"
+            f"$,$,#{k_pl},#{k_shape},{_step_str(kp['label'])},.POST.)"
         )
         storey_elements[sid].append(k_ent)
 
-    # ── Beams (Grade Beams, Upper Floor Beams, and Roof Tie Beams RB-*) ───
-    for bm in list(scene["beams"]) + list(scene.get("roof_tie_beams") or []):
+    # ── Primary Beams (Civil V2 exact parity) + Roof Tie Beams (IFCMEMBER .CHORD.) ──
+    for bm in scene["beams"]:
         sid = bm["floor_id"] if bm["floor_id"] in storey_pl_by_id else ground_sid
         st_elev = storey_elev_by_id[sid]
         sx, sy = bm["start_m"]
@@ -561,6 +561,22 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"$,$,#{b_pl},#{b_shape},$,.BEAM.)"
         )
         storey_elements[sid].append(b_ent)
+
+    for rb in scene.get("roof_tie_beams") or []:
+        sid = rb["floor_id"] if rb["floor_id"] in storey_pl_by_id else top_sid
+        st_elev = storey_elev_by_id[sid]
+        sx, sy = rb["start_m"]
+        ex, ey = rb["end_m"]
+        mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
+        ux, uy = (ex - sx) / rb["length_m"], (ey - sy) / rb["length_m"]
+        local_z_bot = float(rb["top_z_m"]) - float(rb["depth_m"]) - st_elev
+        rb_pl = b.placement((mx, my, local_z_bot), rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.0))
+        rb_shape = b.extruded_rect_shape(geom_ctx, rb["length_m"], rb["width_m"], rb["depth_m"], style_key="concrete")
+        rb_ent = b.add(
+            f"IFCMEMBER('{b.guid('beam:' + rb['id'])}',#{owner},{_step_str(rb['code'])},"
+            f"$,$,#{rb_pl},#{rb_shape},$,.CHORD.)"
+        )
+        storey_elements[sid].append(rb_ent)
 
     # ── Foundations & Piles (Driven Square vs Bored Circular) ─────────────
     ground_elev = storey_elev_by_id[ground_sid]
@@ -662,8 +678,8 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             geom_ctx, rlen, float(rd["width_m"]), float(rd["depth_m"]), style_key="roof"
         )
         rd_ent = b.add(
-            f"IFCBEAM('{b.guid('ridge:' + rd['id'])}',#{owner},{_step_str(rd['name'])},"
-            f"$,$,#{rd_pl},#{rd_shape},$,.BEAM.)"
+            f"IFCMEMBER('{b.guid('ridge:' + rd['id'])}',#{owner},{_step_str(rd['name'])},"
+            f"$,$,#{rd_pl},#{rd_shape},$,.RAFTER.)"
         )
         storey_elements[top_sid].append(rd_ent)
 
