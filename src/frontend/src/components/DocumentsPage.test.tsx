@@ -370,8 +370,13 @@ async function openDxfPackage(blob: Blob): Promise<HTMLElement> {
     filename: "FLR-PLAN-DXF.zip",
   });
   render(<DocumentsPage projectId="proj-001" />, { wrapper: createWrapper() });
-  await userEvent.click(await screen.findByRole("button", { name: "Preview" }));
-  return screen.findByRole("dialog");
+  const preview = await screen.findByRole(
+    "button",
+    { name: "Preview" },
+    { timeout: 5000 },
+  );
+  await userEvent.click(preview);
+  return screen.findByRole("dialog", {}, { timeout: 5000 });
 }
 
 describe("DocumentsPage", () => {

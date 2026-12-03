@@ -1,19 +1,24 @@
 """Prospective actual-DXF label occupancy cases; no renderer/router replacement."""
 from dataclasses import asdict
+import asyncio
 import io
 import math
+from uuid import uuid4
 
 import ezdxf
 from ezdxf import bbox
 from ezdxf.math import Vec2
 import pytest
+import pymupdf
 
+from app.services.generators.base import DXFCompositionInput, DXFDeviceInput, DXFFloorInput, GeneratorInput
 from app.services.generators.cad_package_contract import CadSheetContract, CadViewportPolicy
 from app.services.generators.discipline_dxf_package import (
     _PowerDevicePaperCallout, _draw_rcp_room_paper_callouts,
 )
 from app.services.generators.cad_rendered_drafting_gate import _paper_to_model
 from app.services.generators.dxf_generator import CompositeAssembler, ElectricalContributor
+from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
 from app.services.generators.sanitary_annotation_layout import (
     AnnotationRailCapacityExceeded, SanitaryPaperCallout, layout_sanitary_paper_callouts,
 )
@@ -22,6 +27,41 @@ from app.services.generators.sanitary_annotation_layout import (
 def metadata(entity):
     return dict(tag.value.split("=", 1) for tag in entity.get_xdata("SCAFFOLD")
                 if tag.code == 1000 and "=" in tag.value)
+
+
+def test_receptacle_pdf_keeps_close_circuit_labels_distinct():
+    room_id = str(uuid4())
+    footprint = [(0., 0.), (8000., 0.), (8000., 5000.), (0., 5000.)]
+    floor = DXFFloorInput(
+        floor_id=uuid4(), floor_number=1, level_z_mm=0., footprint=footprint,
+        rooms=[{"id": room_id, "name": "Kitchen", "type": "kitchen",
+                "boundary_vertices": [{"x_mm": x, "y_mm": y} for x, y in footprint]}],
+        wall_segments=[], openings=[],
+    )
+    devices = [
+        DXFDeviceInput(
+            id=uuid4(), device_type="receptacle", mounting="wall",
+            x_mm=x_mm, y_mm=2000., label=f"R-C-0{index}-KITCHEN",
+            floor_number=1, room_id=room_id, source_status="verified", requires_rcd=True,
+            rcd_type="RCBO",
+        )
+        for index, x_mm in enumerate((2000., 2200.), start=1)
+    ]
+    composition = DXFCompositionInput(
+        building_id=uuid4(), profile="house", floor_count=1, stair_shaft=None,
+        riser_zones=[], source_status="verified", floors=[floor], devices=devices,
+    )
+    source = GeneratorInput(
+        project_id=uuid4(), design_run_id=uuid4(), project_name="Tight outlet pair",
+        project_code="E4-LAYOUT", spec_version=1, spec_json={}, dxf_composition=composition,
+    )
+    result = asyncio.run(ReceptaclePlanGenerator().generate(source))
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        page = document[0]
+        first = page.search_for("R-C-01-KITCHEN / RCD")
+        second = page.search_for("R-C-02-KITCHEN / RCD")
+    assert len(first) == len(second) == 1
+    assert not first[0].intersects(second[0])
 
 
 @pytest.mark.parametrize("side", ["left", "right", "top", "bottom"])

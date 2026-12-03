@@ -83,6 +83,10 @@ def test_actual_pdf_depth_is_not_the_opposite_width_edge(recorded_site, tmp_path
     (tmp_path / "actual-site-dimensions.pdf").write_bytes(result.content)
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         text = document[0].get_text()
+        width = document[0].search_for("Lot Width: 10.0m")
+        roads = document[0].search_for("ROAD FRONTAGE")
+        assert len(width) == 1 and roads
+        assert all(not width[0].intersects(road) for road in roads)
     assert "Lot Width: 10.0m" in text and "Lot Depth: 20.0m" in text, ("FRONTAGE_SITE_DIMENSION_VALUE", text)
 
 

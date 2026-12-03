@@ -647,7 +647,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             styles,
             "PROJECT CHANGE ORDERS",
             [["DETAILS", "STATUS"],
-             ["No owner-approved change order recorded in this design run", "None"]],
+             ["No owner-approved change order recorded in this design run", "No change"]],
             [120 * mm, 50 * mm],
         )
         self._append_section_table(

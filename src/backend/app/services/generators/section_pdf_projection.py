@@ -199,7 +199,7 @@ def draw_canonical_section_pdf(
             canvas.drawString(220*mm, 24*mm, "Wall head joints: nonbearing / engineer review pending")
         canvas.drawString(220*mm, 52*mm, f"A6 / {view.drawing_title} / {index} OF {len(views)}")
         canvas.drawString(220*mm, 45*mm, f"SCALE 1:{scale} / SPEC V{source.spec_version}")
-        canvas.drawString(220*mm, 38*mm, f"RUN {source.design_run_id}")
+        canvas.drawString(220*mm, 38*mm, f"RUN {source.design_run_id.hex[:8].upper()}")
         canvas.line(20*mm, 22*mm, (20+5000/scale)*mm, 22*mm)
         for step in range(6):
             x = (20+step*1000/scale)*mm

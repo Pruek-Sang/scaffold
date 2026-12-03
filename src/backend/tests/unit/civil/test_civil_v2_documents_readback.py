@@ -68,6 +68,19 @@ def _extract_pdf_text(content: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+@pytest.mark.asyncio
+async def test_owner_summary_describes_the_empty_change_order_state() -> None:
+    from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+
+    source, _ = _make_v2_input()
+    result = await OwnerSummaryGenerator().generate(source)
+    text = _extract_pdf_text(result.content)
+
+    assert "PROJECT CHANGE ORDERS" in text
+    assert "No change" in text
+    assert not any(line.strip() == "None" for line in text.splitlines())
+
+
 def test_versioned_civil_extension_keeps_the_legacy_geometry_reader_intact() -> None:
     fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
     snapshot = json.loads(fixture.read_bytes())
@@ -199,3 +212,43 @@ def test_brief_north_direction_reply_does_not_trigger_front_orientation_correcti
     assert prompt is None
     assert state.merged_mapping["site"]["front_orientation"] == "east"
     assert state.merged_mapping["site"]["north_direction"] == "north"
+
+
+@pytest.mark.parametrize(
+    ("text", "unresolved", "expected_north"),
+    [
+        ("ทิศเหนือไม่ตรงกับหน้าบ้าน", ["north_direction"], "north"),
+        ("ไม่ตรงกับหน้าบ้าน", ["north_direction"], None),
+        ("ทิศเหนือไม่ตรงกับหน้าบ้าน", [], None),
+    ],
+)
+def test_brief_negated_front_alignment_is_not_a_front_correction(
+    text: str, unresolved: list[str], expected_north: str | None
+) -> None:
+    from src.ai.nlp.conversation_state import create_initial_state
+
+    state = create_initial_state(project_id=uuid.uuid4())
+    state.merged_mapping["site"]["front_orientation"] = "east"
+    state.unresolved = unresolved
+
+    assert state.propose_correction({"site": {"front_orientation": "north"}}, text) is None
+    assert state.pending_correction is None
+    assert state.merged_mapping["site"]["front_orientation"] == "east"
+    assert state.merged_mapping["site"].get("north_direction") == expected_north
+
+
+def test_brief_positive_front_correction_survives_a_negated_alignment_clause() -> None:
+    from src.ai.nlp.conversation_state import create_initial_state
+
+    state = create_initial_state(project_id=uuid.uuid4())
+    state.merged_mapping["site"]["front_orientation"] = "east"
+    state.unresolved = ["north_direction"]
+
+    prompt = state.propose_correction(
+        {"site": {"front_orientation": "south"}},
+        "ทิศเหนือไม่ตรงกับหน้าบ้าน แต่หน้าบ้านหันไปทางทิศใต้",
+    )
+
+    assert prompt is not None
+    assert state.pending_correction is not None
+    assert state.pending_correction["new_value"] == "south"

@@ -346,7 +346,8 @@ class SitePlanGenerator(BaseGenerator):
             px1, py1 = _to_pdf(v1.x_m, v1.y_m)
             px2, py2 = _to_pdf(v2.x_m, v2.y_m)
             dmx = (px1 + px2) / 2.0
-            dmy = (py1 + py2) / 2.0 - 6.0 * mm
+            # Keep the dimension clear of the road name drawn below the same edge.
+            dmy = (py1 + py2) / 2.0 - 14.0 * mm
             lot_width = math.hypot(v2.x_m - v1.x_m, v2.y_m - v1.y_m)
             c.setFont(_font(), 6)
             c.setFillColorRGB(0.05, 0.05, 0.05)

@@ -720,6 +720,13 @@ def test_a6_section_pdf_uses_same_ground_roof_and_member_cut_as_delivered_cad(me
     before = deepcopy(source.dxf_composition)
     source.geometry_data = geo
     result = asyncio.run(SectionGenerator().generate(source))
+    import pymupdf
+
+    with pymupdf.open(stream=result.content, filetype="pdf") as doc:
+        visible_text = "\n".join(page.get_text() for page in doc)
+    assert str(source.design_run_id) not in visible_text
+    assert f"RUN {source.design_run_id.hex[:8].upper()}" in visible_text
+    assert str(source.design_run_id) in result.metadata["audit_tag"]
     pdf = archive_path.with_name("roof-member-sections.pdf")
     pdf.write_bytes(result.content)
     assert source.dxf_composition == before

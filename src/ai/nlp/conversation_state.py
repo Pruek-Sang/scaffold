@@ -12,6 +12,7 @@ State is persisted inside the ``mapping_run.mapping_json`` under a
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +42,8 @@ _CRITICAL_READY_FIELDS: list[tuple[str, str]] = [
 # data and must be preserved in the merged mapping so live tests (A6, A7) can read
 # wall_layers, wall_thickness, floor_thickness, roof_type, roof_slope, roof_material.
 _MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering", "roof", "structure"]
+_NEGATED_FRONT_ALIGNMENT = re.compile(r"ไม่ตรงกับ\s*หน้าบ้าน")
+_DIRECTION_IN_REPLY = re.compile(r"ทิศ(?:เหนือ|ใต้|ตะวันออก|ตะวันตก)|\b(?:north|south|east|west)\b")
 
 # ===================================================================
 # ConversationState dataclass
@@ -190,19 +193,21 @@ class ConversationState:
                     continue
                 old_value = merged_section.get(key)
                 if old_value is not None and new_value is not None and new_value != old_value:
-                    # Answering an unresolved true-north question with a bare direction
-                    # (e.g. "ทิศเหนือ") must not trigger a false front_orientation override.
-                    if (
-                        section == "site"
-                        and key == "front_orientation"
-                        and "north_direction" in self.unresolved
-                    ):
+                    if section == "site" and key == "front_orientation":
                         lowered = source_text.lower()
+                        positive_text = _NEGATED_FRONT_ALIGNMENT.sub("", lowered)
                         explicit_front = any(
-                            token in lowered
-                            for token in ("หน้าบ้าน", "ถนน", "front", "road", "เปลี่ยน", "แก้")
+                            token in positive_text for token in ("หน้าบ้าน", "ถนน", "front", "road")
                         )
-                        if not explicit_front:
+                        north_unresolved = "north_direction" in self.unresolved
+                        if positive_text != lowered and not explicit_front:
+                            if north_unresolved and _DIRECTION_IN_REPLY.search(positive_text):
+                                merged_section["north_direction"] = new_value
+                            continue
+                        # A bare answer to the true-north question preserves the confirmed frontage.
+                        if north_unresolved and not (
+                            explicit_front or "เปลี่ยน" in lowered or "แก้" in lowered
+                        ):
                             merged_section["north_direction"] = new_value
                             continue
                     self.pending_correction = {

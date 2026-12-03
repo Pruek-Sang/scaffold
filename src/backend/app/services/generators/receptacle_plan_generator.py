@@ -37,6 +37,7 @@ from app.services.generators.geometry_loader import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.power_annotation_layout import Bounds, ink_conflicts
 
 logger = logging.getLogger("scaffold.generators.receptacle_plan_pdf")
 
@@ -45,6 +46,29 @@ MM_PER_M = 1000.0
 
 def _font(bold: bool = False) -> str:
     return get_pdf_font_name(bold=bold)
+
+
+def _place_source_outlet_note(
+    canvas: pdf_canvas.Canvas,
+    x: float,
+    y: float,
+    note: str,
+    occupied: list[Bounds],
+    left: float,
+    right: float,
+) -> tuple[float, float]:
+    half_width = canvas.stringWidth(note, _font(bold=True), 4) / 2
+    for dx, dy in product((0, -6, 6, -10, 10), (-4, 5, -6, 7, -9, 10)):
+        note_x, note_y = x + dx * mm, y + dy * mm
+        bounds = (note_x - half_width, note_y - 1.5, note_x + half_width, note_y + 4)
+        if left <= bounds[0] and bounds[2] <= right and not any(
+            ink_conflicts(bounds, box, 0.25) for box in occupied
+        ):
+            occupied.append(bounds)
+            return note_x, note_y
+    # Keep the circuit and protection text available when a local reflow cannot fit.
+    occupied.append((x - half_width, y - 4 * mm - 1.5, x + half_width, y - 4 * mm + 4))
+    return x, y - 4 * mm
 
 
 def _wall_length_m(w: WallSegment) -> float:
@@ -435,8 +459,11 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.drawCentredString(ppx, ppy - 1.5 * mm, "Panel")
 
         source_room_counts = Counter(device.room_id for device in source_devices)
-        source_symbols = []
-        symbol_bounds = []
+        source_symbols: list[tuple[float, float, str]] = []
+        occupied: list[Bounds] = []
+        if panel_pdf is not None:
+            ppx, ppy = panel_pdf
+            occupied.append((ppx - 5 * mm, ppy - 4 * mm, ppx + 5 * mm, ppy + 4 * mm))
         for device in source_devices:
             opx, opy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
             note = device.label or device.circuit_id or ""
@@ -444,8 +471,13 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 protection = "RCD" if device.rcd_type else "RCD pending"
                 note = " / ".join(filter(None, (note, protection)))
             source_symbols.append((opx, opy, note))
-            half_width = max(3 * mm, c.stringWidth(note, _font(bold=True), 4) / 2)
-            symbol_bounds.append((opx - half_width, opy - 5 * mm, opx + half_width, opy + 3 * mm))
+            occupied.append((opx - 2.4 * mm, opy - 2.4 * mm, opx + 2.4 * mm, opy + 2.4 * mm))
+
+        source_note_positions = [
+            _place_source_outlet_note(c, opx, opy, note, occupied, draw_left, draw_right)
+            if note else None
+            for opx, opy, note in source_symbols
+        ]
 
         # Process each room
         fallback_room_count = max(len(rooms_list), 1)
@@ -519,16 +551,26 @@ class ReceptaclePlanGenerator(BaseGenerator):
             outlet_note = f"{placed_in_room} {outlet_noun}" if placed_in_room else "Outlets pending"
             cpx, cpy = _to_pdf(cx, cy)
             if source_symbols:
-                half_width = max(c.stringWidth(room_name, _font(bold=True), 7.5),
-                                 c.stringWidth(outlet_note, _font(), 6)) / 2
-                for offset_x, offset_y in product((0, -6, 6, -10, 10), (0, 6.5, -7.5, 11, -12)):
+                name_half_width = c.stringWidth(room_name, _font(bold=True), 7.5) / 2
+                count_half_width = c.stringWidth(outlet_note, _font(), 6) / 2
+                for offset_x, offset_y in product(
+                    (0, -6, 6, -10, 10, -16, 16), (0, 6.5, -7.5, 11, -12, 16, -16),
+                ):
                     label_x, label_y = cpx + offset_x * mm, cpy + offset_y * mm
-                    if not any(
-                        label_x - half_width < right and label_x + half_width > left
-                        and label_y - 3.5 * mm < top and label_y + 4.5 * mm > bottom
-                        for left, bottom, right, top in symbol_bounds
+                    label_bounds = (
+                        (label_x - name_half_width, label_y + mm,
+                         label_x + name_half_width, label_y + 5 * mm),
+                        (label_x - count_half_width, label_y - 4 * mm,
+                         label_x + count_half_width, label_y - 0.35 * mm),
+                    )
+                    if all(
+                        draw_left <= bound[0] and bound[2] <= draw_right
+                        and draw_bottom <= bound[1] and bound[3] <= draw_top
+                        and not any(ink_conflicts(bound, box, 0.25) for box in occupied)
+                        for bound in label_bounds
                     ):
                         cpx, cpy = label_x, label_y
+                        occupied.extend(label_bounds)
                         break
             c.setFont(_font(bold=True), 7.5)
             c.setFillColorRGB(0.1, 0.1, 0.3)
@@ -537,8 +579,18 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.setFillColorRGB(0.35, 0.35, 0.35)
             c.drawCentredString(cpx, cpy - 2.5 * mm, outlet_note)
 
-        for index, (opx, opy, note) in enumerate(source_symbols, start=1):
-            self._draw_outlet_symbol(c, opx, opy, index, note)
+        for index, ((opx, opy, note), note_position) in enumerate(
+            zip(source_symbols, source_note_positions, strict=True), start=1,
+        ):
+            if note_position is not None and note_position != (opx, opy - 4 * mm):
+                label_x, label_y = note_position
+                c.setStrokeColorRGB(0.35, 0.35, 0.35)
+                c.setLineWidth(0.3)
+                c.line(opx, opy, label_x, label_y + (0.8 * mm if label_y < opy else -mm))
+            self._draw_outlet_symbol(c, opx, opy, index, "")
+            if note_position is not None:
+                c.setFont(_font(bold=True), 4)
+                c.drawCentredString(*note_position, note)
 
         # Legend
         legend_x = draw_left + 5.0 * mm
