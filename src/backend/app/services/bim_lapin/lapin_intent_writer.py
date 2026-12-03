@@ -2,8 +2,9 @@
 
 Emits `LAPIN-INTENT.json` containing ordered centerline/grid parametric commands
 compatible with Lapin's `Lapin.Host` WebSocket JSON-RPC & `lapin-mcp.mjs`, so
-walls, openings, columns, beams, slabs, and footings instantiate as native
-editable elements in Lapin 3D (preserving undo history & non-Pset intent containers).
+walls, openings, columns, pedestals, beams, roof tie beams, king posts, slabs,
+stairs, ceilings, spaces, footings, and roofs instantiate as native editable
+elements in Lapin 3D (preserving undo history & non-Pset intent containers).
 """
 
 from __future__ import annotations
@@ -74,8 +75,11 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
                     "storey_id": op["floor_id"],
                     "host_wall_id": op["host_wall_id"],
                     "kind": op["opening_type"],
+                    "subtype": op.get("opening_subtype") or "",
+                    "swing_side": op.get("swing_side") or "",
                     "code": op["code"],
                     "center_m": op["center_m"],
+                    "position_along_wall_m": op.get("position_along_wall_m", 0.0),
                     "offset_along_wall_m": op["offset_along_wall_m"],
                     "width_m": op["width_m"],
                     "height_m": op["height_m"],
@@ -119,6 +123,25 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    for ped in scene.get("pedestals") or []:
+        commands.append(
+            {
+                "op": "create_pedestal",
+                "id": ped["id"],
+                "params": {
+                    "storey_id": ped["floor_id"],
+                    "label": ped["label"],
+                    "footing_code": ped["footing_code"],
+                    "x_m": ped["x_m"],
+                    "y_m": ped["y_m"],
+                    "z_bottom_m": ped["z_bottom_m"],
+                    "height_m": ped["height_m"],
+                    "width_m": ped["width_m"],
+                    "depth_m": ped["depth_m"],
+                },
+            }
+        )
+
     for bm in scene["beams"]:
         commands.append(
             {
@@ -132,6 +155,41 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
                     "top_z_m": bm["top_z_m"],
                     "width_m": bm["width_m"],
                     "depth_m": bm["depth_m"],
+                },
+            }
+        )
+
+    for rb in scene.get("roof_tie_beams") or []:
+        commands.append(
+            {
+                "op": "create_roof_tie_beam",
+                "id": rb["id"],
+                "params": {
+                    "storey_id": rb["floor_id"],
+                    "code": rb["code"],
+                    "start_m": rb["start_m"],
+                    "end_m": rb["end_m"],
+                    "top_z_m": rb["top_z_m"],
+                    "width_m": rb["width_m"],
+                    "depth_m": rb["depth_m"],
+                },
+            }
+        )
+
+    for kp in scene.get("king_posts") or []:
+        commands.append(
+            {
+                "op": "create_king_post",
+                "id": kp["id"],
+                "params": {
+                    "storey_id": kp["floor_id"],
+                    "label": kp["label"],
+                    "x_m": kp["x_m"],
+                    "y_m": kp["y_m"],
+                    "z_bottom_m": kp["z_bottom_m"],
+                    "height_m": kp["height_m"],
+                    "width_m": kp["width_m"],
+                    "depth_m": kp["depth_m"],
                 },
             }
         )
@@ -170,6 +228,53 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    for gw in scene.get("gable_walls") or []:
+        commands.append(
+            {
+                "op": "create_gable_wall",
+                "id": gw["id"],
+                "params": {
+                    "storey_id": gw["floor_id"],
+                    "name": gw["name"],
+                    "start_m": gw["start_m"],
+                    "end_m": gw["end_m"],
+                    "z_bottom_m": gw["z_bottom_m"],
+                    "thickness_m": gw["thickness_m"],
+                    "profile_sz_m": gw["profile_sz_m"],
+                },
+            }
+        )
+
+    for st_obj in scene.get("stairs") or []:
+        commands.append(
+            {
+                "op": "create_stair",
+                "id": st_obj["id"],
+                "params": {
+                    "storey_id": st_obj["floor_id"],
+                    "name": st_obj["name"],
+                    "flight_count": len(st_obj.get("flights") or []),
+                    "landing_count": len(st_obj.get("landings") or []),
+                },
+            }
+        )
+
+    for cl in scene.get("ceilings") or []:
+        commands.append(
+            {
+                "op": "create_ceiling",
+                "id": cl["id"],
+                "params": {
+                    "storey_id": cl["floor_id"],
+                    "name": cl["name"],
+                    "z_top_m": cl["z_top_m"],
+                    "thickness_m": cl["thickness_m"],
+                    "exterior_m": cl["exterior_m"],
+                    "holes_m": cl.get("holes_m") or [],
+                },
+            }
+        )
+
     payload: dict[str, Any] = {
         "schema": "scaffold.lapin_intent/1",
         "target_host": "Lapin (Ciuntuc-BIM-Studio/lapin — IFC4 + WebSocket JSON-RPC / lapin-mcp)",
@@ -183,10 +288,17 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
             "openings": len(scene["openings"]),
             "slabs": len(scene["slabs"]),
             "columns": len(scene["columns"]),
+            "pedestals": len(scene.get("pedestals") or []),
             "beams": len(scene["beams"]),
+            "roof_tie_beams": len(scene.get("roof_tie_beams") or []),
+            "king_posts": len(scene.get("king_posts") or []),
             "foundations": len(scene["foundations"]),
             "piles": len(scene["piles"]),
             "roof_planes": len(scene["roof_planes"]),
+            "gable_walls": len(scene.get("gable_walls") or []),
+            "stairs": len(scene.get("stairs") or []),
+            "ceilings": len(scene.get("ceilings") or []),
+            "spaces": len(scene.get("spaces") or []),
             "commands_total": len(commands),
         },
         "commands": commands,
@@ -209,9 +321,12 @@ def build_lapin_package_zip(scene: dict[str, Any]) -> bytes:
         f"- **DesignRun ID**: `{lin['design_run_id']}`\n"
         f"- **Civil Method**: `{lin['civil_method_version']}`\n"
         f"- **Elements**: {counts['storeys']} storeys, {counts['grids']} grids, "
-        f"{counts['walls']} walls, {counts['openings']} doors/windows, {counts['slabs']} slabs, "
-        f"{counts['columns']} columns, {counts['beams']} beams, {counts['foundations']} footings/caps, "
-        f"{counts['roof_planes']} roof planes.\n\n"
+        f"{counts['walls']} walls, {counts['openings']} doors/windows/openings, {counts['slabs']} slabs, "
+        f"{counts['columns']} columns, {counts['pedestals']} pedestals, {counts['beams']} beams, "
+        f"{counts['roof_tie_beams']} roof tie beams, {counts['king_posts']} king posts, "
+        f"{counts['foundations']} footings/caps, {counts['piles']} piles, "
+        f"{counts['roof_planes']} roof planes, {counts['gable_walls']} gable walls, "
+        f"{counts['stairs']} stairs, {counts['ceilings']} ceilings, {counts['spaces']} spaces.\n\n"
         "## How to Open in Lapin\n"
         "1. **Direct 3D Inspection**: Open Lapin -> `File -> Import IFC` -> select `BIM-MODEL.ifc`.\n"
         "2. **Native Parametric Editing**: Feed `LAPIN-INTENT.json` into `Lapin.Host` WebSocket JSON-RPC "

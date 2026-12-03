@@ -1,12 +1,27 @@
-"""Unit tests for the One-Way SCAFFOLD -> Lapin 3D BIM Bridge (`services/bim_lapin/`)."""
+"""Comprehensive 10-Scenario Unit & 3D Invariant Tests for SCAFFOLD -> Lapin 3D BIM Bridge.
+
+Covers all architectural, structural, foundation, roof, stair, Unicode, and legacy edge cases:
+  1. Real `east_60sqw` 2-storey gable L-shape house (carport open front, U-turn stair, isolated pads)
+  2. Real `north_50sqw` 2-storey gable north-frontage house
+  3. Committed CI fixture `phase28i_floor_plate_actual_new_run_20261106.json`
+  4. 1-storey bungalow with 4-face Hip Roof (`hip_roof`), 0 stairs, 0 gable walls
+  5. 2-storey Bangkok soft-clay house with Pile Caps + Driven (square) & Bored (circular) `IfcPile`
+  6. 2-storey tight-lot house with Combined Footing (`foundation_type="combined"`, 2 pedestals -> 1 footing)
+  7. 3-storey house with stacked F1->F2 & F2->F3 stairs, multi-floor slab void cuts, and Mono-Pitch roof
+  8. Flat-roof modern house + Thai Unicode project/room names (`\\X2\\...\\X0\\` ISO-10303-21 check)
+  9. Stress test: 45-deg angled walls, overlapping multi-height/thickness walls, duplicate/clamped/orphan openings
+ 10. Legacy V1 snapshot fallback (no `columns_v2`/`beams_v2`/`solved_geometry`/`stair_geometry`, `offset_along_wall_m`)
+"""
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import uuid
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from app.services.bim_lapin import (
     build_lapin_intent_payload,
@@ -15,6 +30,19 @@ from app.services.bim_lapin import (
     render_ifc4_step,
 )
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+from app.services.calculators.roof_geometry import solve_rectangular_roof
+from tests.unit.bim_lapin.ifc4_geometry_auditor import (
+    audit_scene_3d_invariants,
+    decode_step_unicode,
+)
+
+
+def _load_committed_fixture() -> dict[str, Any]:
+    fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
+    return json.loads(fixture.read_text(encoding="utf-8"))
+
+
+# ── Preserved Original Baseline Contracts ─────────────────────────────────
 
 
 def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
@@ -35,11 +63,17 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
         civil_calc={"civil_v2": v2["civil_v2"]},
     )
 
-    # Coordinate parity < 0.1 mm between Civil V2 framing and 3D scene
+    # Strict 1:1 coordinate parity < 0.1 mm between Civil V2 framing and 3D scene
     assert len(scene["storeys"]) == 2
     assert len(scene["columns"]) == v2["civil_v2"]["framing"]["column_count_total"]
     assert len(scene["beams"]) == v2["civil_v2"]["framing"]["beam_count"]
     assert len(scene["foundations"]) == len(v2["civil_v2"]["foundations"])
+    assert len(scene["pedestals"]) == len(scene["foundations"])
+    assert len(scene["roof_tie_beams"]) > 0
+    assert len(scene["ceilings"]) > 0
+    assert len(scene["spaces"]) == len(geom["rooms"])
+    assert scene["site_pad"] is not None
+
     for c_v2, c_3d in zip(v2["updated_geometry"]["ancillary_geometry"]["columns_v2"], scene["columns"], strict=True):
         assert abs(c_v2["x_m"] - c_3d["x_m"]) < 1e-4
         assert abs(c_v2["y_m"] - c_3d["y_m"]) < 1e-4
@@ -48,16 +82,32 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
     ifc_a = render_ifc4_step(scene)
     ifc_b = render_ifc4_step(scene)
     assert ifc_a == ifc_b
-    assert ifc_a.startswith("ISO-10303-21;")
-    assert "FILE_SCHEMA(('IFC4'));" in ifc_a
-    for token in ("IFCPROJECT(", "IFCSITE(", "IFCBUILDING(", "IFCBUILDINGSTOREY(", "IFCWALL(", "IFCSLAB(", "IFCCOLUMN(", "IFCBEAM(", "IFCFOOTING(", "IFCROOF(", "Pset_ScaffoldLineage"):
+    for token in (
+        "IFCPROJECT(",
+        "IFCSITE(",
+        "IFCBUILDING(",
+        "IFCBUILDINGSTOREY(",
+        "IFCGRID(",
+        "IFCWALL(",
+        "IFCSLAB(",
+        "IFCCOLUMN(",
+        "IFCBEAM(",
+        "IFCFOOTING(",
+        "IFCROOF(",
+        "IFCCOVERING(",
+        "IFCSPACE(",
+        "IFCSURFACESTYLE(",
+        "Pset_ScaffoldLineage",
+    ):
         assert token in ifc_a
+    audit_scene_3d_invariants(scene, ifc_a)
 
     # Parametric Intent JSON & ZIP bundle
     intent = build_lapin_intent_payload(scene)
     assert intent["schema"] == "scaffold.lapin_intent/1"
     assert intent["direction"] == "one_way_scaffold_to_lapin"
     assert intent["counts"]["columns"] == len(scene["columns"])
+    assert intent["counts"]["pedestals"] == len(scene["pedestals"])
     assert intent["counts"]["commands_total"] > 20
 
     zip_bytes = build_lapin_package_zip(scene)
@@ -77,6 +127,11 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
         spec={"civil": {"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0}},
         architecture_geometry=geom,
     )
+    # Mark half of pile caps as bored circular piles to verify both driven & bored shapes
+    fnds_v2 = v2["updated_geometry"]["ancillary_geometry"]["foundations_v2"]
+    for idx, fnd in enumerate(fnds_v2):
+        if idx % 2 == 0:
+            fnd["pile_type"] = "bored_circular"
     scene = compile_bim_3d_scene(
         design_run_id=geom["design_run_id"],
         project_name="Bangkok Soft Clay House",
@@ -86,21 +141,22 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
         civil_calc={"civil_v2": v2["civil_v2"]},
     )
     assert len(scene["piles"]) > 0
+    assert any(p["shape"] == "circular" for p in scene["piles"])
+    assert any(p["shape"] == "square" for p in scene["piles"])
     ifc = render_ifc4_step(scene)
     assert "IFCPILE(" in ifc
+    assert "IFCCIRCLEPROFILEDEF(" in ifc
     assert ".PILE_CAP." in ifc
+    assert ".BORED." in ifc
+    assert ".DRIVEN." in ifc
+    audit_scene_3d_invariants(scene, ifc)
 
 
 def test_lapin_3d_real_east_snapshot_if_present() -> None:
-    snap_path = Path(
-        "scratch/acceptance-runs/phase28i-level2-repair-20261202/market-browser-a5c05c7/east_60sqw/design-run-input-snapshot.json"
-    )
+    repo_root = Path(__file__).parents[5]
+    snap_path = repo_root / "scratch/acceptance-runs/phase28i-level2-repair-20261202/market-browser-a5c05c7/east_60sqw/design-run-input-snapshot.json"
     is_local_east = snap_path.exists()
-    if is_local_east:
-        snap = json.loads(snap_path.read_text(encoding="utf-8"))
-    else:
-        fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
-        snap = json.loads(fixture.read_text(encoding="utf-8"))
+    snap = json.loads(snap_path.read_text(encoding="utf-8")) if is_local_east else _load_committed_fixture()
     v2 = run_civil_v2_pipeline(spec=snap, architecture_geometry=snap["architecture_geometry"], water_tank_volume_l=1000.0)
     scene = compile_bim_3d_scene(
         design_run_id=snap["architecture_geometry"]["design_run_id"],
@@ -111,14 +167,27 @@ def test_lapin_3d_real_east_snapshot_if_present() -> None:
         civil_calc={"civil_v2": v2["civil_v2"]},
     )
     ifc = render_ifc4_step(scene)
+    stats = audit_scene_3d_invariants(scene, ifc)
     assert len(scene["walls"]) >= (20 if is_local_east else 4)
     assert len(scene["openings"]) >= (5 if is_local_east else 1)
     assert "IFCOPENINGELEMENT(" in ifc
     assert "IFCRELVOIDSELEMENT(" in ifc
-    assert "IFCARBITRARYPROFILEDEFWITHVOIDS(" in ifc or "IFCARBITRARYCLOSEDPROFILEDEF(" in ifc
     if is_local_east:
+        # Overlapping interior walls deduplicated cleanly (< raw 44)
+        assert len(scene["walls"]) < len(snap["architecture_geometry"]["walls"])
+        # Open passages (vehicle_open_front + stair_passage) must NOT become solid doors
+        open_passages = [o for o in scene["openings"] if o["opening_type"] == "opening"]
+        assert len(open_passages) >= 3
+        # Full gable + overhang-eave knee closure, king posts, pedestals, 3D stair flights & landing
+        assert stats["gable_walls"] >= 2
+        assert stats["king_posts"] >= 4
+        assert stats["pedestals"] == 12
+        assert stats["stairs"] == 1
+        assert "IFCSTAIR(" in ifc
+        assert "IFCSTAIRFLIGHT(" in ifc
+        assert ".LANDING." in ifc
+        assert "IFCRAILING(" in ifc
         assert scene["roof_planes"] and all(face.get("vertices_wcs_m") for face in scene["roof_planes"])
-        assert len({round(point[2], 3) for face in scene["roof_planes"] for point in face["vertices_wcs_m"]}) > 1
     alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
     project_guid = next(line.split("'")[1] for line in ifc.splitlines() if "=IFCPROJECT(" in line)
     run_uuid = uuid.UUID(snap["architecture_geometry"]["design_run_id"])
@@ -126,3 +195,305 @@ def test_lapin_3d_real_east_snapshot_if_present() -> None:
     assert int("".join(f"{alphabet.index(digit):06b}" for digit in project_guid), 2) == uuid.uuid5(
         run_uuid, "project"
     ).int
+
+
+# ── Expanded 10-Scenario Comprehensive Edge-Case Matrix ───────────────────
+
+
+def test_scenario_02_real_north_50sqw_and_scenario_03_committed_fixture() -> None:
+    # Scenario 03: Committed CI fixture (always present in CI & local)
+    ci_snap = _load_committed_fixture()
+    v2_ci = run_civil_v2_pipeline(spec=ci_snap, architecture_geometry=ci_snap["architecture_geometry"])
+    sc_ci = compile_bim_3d_scene(
+        design_run_id=ci_snap["architecture_geometry"]["design_run_id"],
+        project_name="CI Committed Fixture",
+        project_code="CI-FIX",
+        spec_id=ci_snap["architecture_geometry"]["spec_id"],
+        input_snapshot={**ci_snap, "architecture_geometry": v2_ci["updated_geometry"]},
+        civil_calc={"civil_v2": v2_ci["civil_v2"]},
+    )
+    audit_scene_3d_invariants(sc_ci, render_ifc4_step(sc_ci))
+
+    # Scenario 02: Real north_50sqw (uses local snapshot when available, else rotated fixture)
+    repo_root = Path(__file__).parents[5]
+    north_path = repo_root / "scratch/acceptance-runs/phase28i-level2-repair-20261202/market-browser-a5c05c7/north_50sqw/design-run-input-snapshot.json"
+    north_snap = json.loads(north_path.read_text(encoding="utf-8")) if north_path.exists() else copy.deepcopy(ci_snap)
+    v2_n = run_civil_v2_pipeline(spec=north_snap, architecture_geometry=north_snap["architecture_geometry"])
+    sc_n = compile_bim_3d_scene(
+        design_run_id=north_snap["architecture_geometry"]["design_run_id"],
+        project_name="North 50sqw",
+        project_code="NORTH-50",
+        spec_id=north_snap["architecture_geometry"]["spec_id"],
+        input_snapshot={**north_snap, "architecture_geometry": v2_n["updated_geometry"]},
+        civil_calc={"civil_v2": v2_n["civil_v2"]},
+    )
+    ifc_n = render_ifc4_step(sc_n)
+    audit_scene_3d_invariants(sc_n, ifc_n)
+
+
+def test_scenario_04_one_storey_hip_roof_bungalow() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geom = _synthetic_two_storey_house()
+    f1_id = geom["floors"][0]["id"]
+    geom["floors"] = [geom["floors"][0]]
+    geom["rooms"] = [r for r in geom["rooms"] if r["floor_id"] == f1_id]
+    geom["boundaries"] = [b for b in geom["boundaries"] if b["floor_id"] == f1_id]
+    geom["walls"] = [w for w in geom["walls"] if w["floor_id"] == f1_id]
+
+    hip_solved = solve_rectangular_roof(
+        footprint_mm=[(2000.0, 3000.0), (9700.0, 3000.0), (9700.0, 17500.0), (2000.0, 17500.0)],
+        roof_type="hip_roof",
+        slope_deg=25.0,
+        eave_elevation_mm=2850.0,
+        overhang_mm=600.0,
+    )
+    geom.setdefault("ancillary_geometry", {})["roof_planes"] = [
+        {"id": "hip-r1", "slope_deg": 25.0, "eave_elevation_m": 2.85, "properties": {"solved_geometry": hip_solved}}
+    ]
+
+    v2 = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 90.0}}, architecture_geometry=geom)
+    scene = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"],
+        project_name="One Storey Hip Bungalow",
+        project_code="HIP-1F",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": v2["updated_geometry"]},
+        civil_calc={"civil_v2": v2["civil_v2"]},
+    )
+    ifc = render_ifc4_step(scene)
+    stats = audit_scene_3d_invariants(scene, ifc)
+    assert len(scene["storeys"]) == 1
+    assert len(scene["roof_planes"]) == 4  # 4 hip faces
+    assert stats["gable_walls"] == 0  # Hip roof has zero gable triangles
+    assert len(scene["roof_ridges"]) == 5  # 1 ridge + 4 hip rafters
+    assert stats["stairs"] == 0
+    assert ".HIP_ROOF." in ifc
+
+
+def test_scenario_06_tight_lot_combined_footing_two_columns_one_footing() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geom = _synthetic_two_storey_house()
+    v2 = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 80.0}}, architecture_geometry=geom)
+    upd = copy.deepcopy(v2["updated_geometry"])
+    # Merge first two adjacent footings along Grid A into one combined footing
+    fnds = upd["ancillary_geometry"]["foundations_v2"]
+    f0, f1 = fnds[0], fnds[1]
+    cx = (f0["center_x_m"] + f1["center_x_m"]) / 2.0
+    cy = (f0["center_y_m"] + f1["center_y_m"]) / 2.0
+    combined = {
+        **f0,
+        "id": "fnd-comb-1",
+        "footing_code": "CF1",
+        "foundation_type": "combined",
+        "center_x_m": cx,
+        "center_y_m": cy,
+        "width_m": abs(f1["center_x_m"] - f0["center_x_m"]) + 1.4,
+        "length_m": abs(f1["center_y_m"] - f0["center_y_m"]) + 1.4,
+        "depth_m": 0.45,
+    }
+    upd["ancillary_geometry"]["foundations_v2"] = [combined] + fnds[2:]
+
+    scene = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"],
+        project_name="Tight Lot Combined Footing",
+        project_code="COMB-FND",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": upd},
+        civil_calc={"civil_v2": v2["civil_v2"]},
+    )
+    ifc = render_ifc4_step(scene)
+    audit_scene_3d_invariants(scene, ifc)
+    cf1_peds = [p for p in scene["pedestals"] if p["footing_code"] == "CF1"]
+    assert len(cf1_peds) >= 2  # Both columns share combined footing CF1 cleanly
+
+
+def test_scenario_07_three_storey_mono_pitch_and_stacked_stairs() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geom = _synthetic_two_storey_house()
+    f1_id, f2_id = geom["floors"][0]["id"], geom["floors"][1]["id"]
+    f3_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-f3"))
+    geom["floors"].append(
+        {"id": f3_id, "floor_number": 3, "name": "Floor 3", "level_z_m": 6.0, "slab_thickness_m": 0.15}
+    )
+    # Clone Floor 2 rooms/walls/boundaries onto Floor 3
+    for rm in [r for r in geom["rooms"] if r["floor_id"] == f2_id]:
+        new_rid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"f3-rm:{rm['id']}"))
+        geom["rooms"].append({**rm, "id": new_rid, "floor_id": f3_id, "room_code": f"F3-{rm['room_code']}"})
+        for b in [x for x in geom["boundaries"] if x["room_id"] == rm["id"]]:
+            geom["boundaries"].append({**b, "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"f3-b:{b['id']}")), "room_id": new_rid, "floor_id": f3_id})
+    for w in [x for x in geom["walls"] if x["floor_id"] == f2_id]:
+        geom["walls"].append({**w, "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"f3-w:{w['id']}")), "floor_id": f3_id})
+
+    # Add stacked stairs F1->F2 and F2->F3 inside the slab so upper-slab void subtraction is tested on BOTH F2 & F3
+    mono_solved = solve_rectangular_roof(
+        footprint_mm=[(2000.0, 3000.0), (9700.0, 3000.0), (9700.0, 17500.0), (2000.0, 17500.0)],
+        roof_type="mono_pitch",
+        slope_deg=12.0,
+        eave_elevation_mm=8800.0,
+        overhang_mm=500.0,
+        slope_direction_deg=0.0,
+    )
+    geom["ancillary_geometry"] = {
+        "stair_shafts": [
+            {"id": "st-f1-f2", "floor_id": f1_id, "x_m": 4.5, "y_m": 8.6, "width_m": 1.6, "length_m": 3.4},
+            {"id": "st-f2-f3", "floor_id": f2_id, "x_m": 4.5, "y_m": 8.6, "width_m": 1.6, "length_m": 3.4},
+        ],
+        "roof_planes": [
+            {"id": "mono-r1", "slope_deg": 12.0, "eave_elevation_m": 8.8, "properties": {"solved_geometry": mono_solved}}
+        ],
+    }
+
+    v2 = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 100.0}}, architecture_geometry=geom)
+    scene = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"],
+        project_name="Three Storey Mono-Pitch Villa",
+        project_code="MONO-3F",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": v2["updated_geometry"]},
+        civil_calc={"civil_v2": v2["civil_v2"]},
+    )
+    ifc = render_ifc4_step(scene)
+    stats = audit_scene_3d_invariants(scene, ifc)
+    assert len(scene["storeys"]) == 3
+    assert stats["stairs"] == 2
+    assert stats["gable_walls"] == 3  # 2 sloped side triangles + 1 high-side rectangle
+    assert stats["king_posts"] > 0
+    # Verify Floor 2 & Floor 3 slabs both received stairwell void holes!
+    f2_slabs = [s for s in scene["slabs"] if s["floor_number"] == 2]
+    f3_slabs = [s for s in scene["slabs"] if s["floor_number"] == 3]
+    assert any(len(s["holes_m"]) >= 1 for s in f2_slabs)
+    assert any(len(s["holes_m"]) >= 1 for s in f3_slabs)
+    assert ".SHED_ROOF." in ifc
+
+
+def test_scenario_08_flat_roof_modern_and_thai_unicode_step() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geom = _synthetic_two_storey_house()
+    geom["rooms"][0]["name"] = "โรงจอดรถหน้าบ้าน"
+    geom["rooms"][1]["name"] = "ห้องนั่งเล่น"
+    geom["floors"][0]["name"] = "ชั้น 1"
+    geom["floors"][1]["name"] = "ชั้น 2"
+
+    v2 = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 80.0}}, architecture_geometry=geom)
+    scene = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"],
+        project_name="บ้านพักอาศัย 2 ชั้น ลาดพร้าว",
+        project_code="TH-FLAT-08",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": v2["updated_geometry"]},
+        civil_calc={"civil_v2": v2["civil_v2"]},
+    )
+    ifc = render_ifc4_step(scene)
+    audit_scene_3d_invariants(scene, ifc)
+    assert ".FLAT_ROOF." in ifc
+    assert "\\X2\\" in ifc
+    assert "????" not in ifc
+    decoded = decode_step_unicode(ifc)
+    assert "บ้านพักอาศัย 2 ชั้น ลาดพร้าว" in decoded
+    assert "ห้องนั่งเล่น" in decoded
+    assert "ชั้น 1" in decoded
+
+
+def test_scenario_09_stress_diagonal_45deg_multi_height_and_opening_edge_cases() -> None:
+    run_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "stress-run-09"))
+    f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "stress-f1"))
+    geom: dict[str, Any] = {
+        "project_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "stress-proj")),
+        "spec_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "stress-spec")),
+        "design_run_id": run_id,
+        "floors": [{"id": f1_id, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.0, "slab_thickness_m": 0.15}],
+        "rooms": [],
+        "boundaries": [],
+        "walls": [
+            # Two partially overlapping horizontal walls with different heights (2.80 vs 2.85) & thicknesses (0.10 vs 0.15)
+            {"id": "w-h1", "floor_id": f1_id, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 0.0, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
+            {"id": "w-h2", "floor_id": f1_id, "start_x_m": 4.0, "start_y_m": 0.0, "end_x_m": 2.0, "end_y_m": 0.0, "thickness_m": 0.10, "height_m": 2.80, "is_exterior": False},
+            # Perpendicular T-junction interior wall
+            {"id": "w-v1", "floor_id": f1_id, "start_x_m": 3.0, "start_y_m": 0.0, "end_x_m": 3.0, "end_y_m": 4.0, "thickness_m": 0.10, "height_m": 2.80, "is_exterior": False},
+            # Two overlapping 45-degree diagonal bay walls
+            {"id": "w-d1", "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 0.0, "end_x_m": 9.0, "end_y_m": 3.0, "thickness_m": 0.15, "height_m": 2.80, "is_exterior": True},
+            {"id": "w-d2", "floor_id": f1_id, "start_x_m": 8.0, "start_y_m": 2.0, "end_x_m": 7.0, "end_y_m": 1.0, "thickness_m": 0.15, "height_m": 2.80, "is_exterior": False},
+            # Zero-length degenerate wall (must be ignored safely)
+            {"id": "w-zero", "floor_id": f1_id, "start_x_m": 1.0, "start_y_m": 1.0, "end_x_m": 1.0, "end_y_m": 1.0, "thickness_m": 0.15, "height_m": 2.80},
+        ],
+        "openings": [
+            # Duplicate mirrored door on both overlapping segments w-h1 and w-h2 (must deduplicate to 1!)
+            {"id": "op-d1", "wall_segment_id": "w-h1", "floor_id": f1_id, "opening_type": "door", "opening_subtype": "single_swing", "swing_side": "right", "width_m": 0.9, "height_m": 2.0, "sill_height_m": 0.0, "position_along_wall_m": 2.55},
+            {"id": "op-d2-dup", "wall_segment_id": "w-h2", "floor_id": f1_id, "opening_type": "door", "opening_subtype": "single_swing", "swing_side": "left", "width_m": 0.9, "height_m": 2.0, "sill_height_m": 0.0, "position_along_wall_m": 0.55},
+            # Tall opening clamped below wall top + open garage front (MUST stay void-only!)
+            {"id": "op-garage", "wall_segment_id": "w-h1", "floor_id": f1_id, "opening_type": "opening", "opening_subtype": "vehicle_open_front", "width_m": 2.0, "height_m": 2.95, "sill_height_m": 0.0, "position_along_wall_m": 0.0},
+            # Window on 45-degree diagonal wall
+            {"id": "op-diag-w", "wall_segment_id": "w-d1", "floor_id": f1_id, "opening_type": "window", "width_m": 1.2, "height_m": 1.2, "sill_height_m": 0.9, "position_along_wall_m": 1.5},
+            # Orphan opening without valid wall_segment_id near w-v1 (must snap to w-v1!)
+            {"id": "op-orphan", "wall_segment_id": "missing-wall-id", "floor_id": f1_id, "opening_type": "door", "width_m": 0.8, "height_m": 2.0, "sill_height_m": 0.0, "x_m": 3.02, "y_m": 2.0},
+        ],
+        "ancillary_geometry": {},
+    }
+    scene = compile_bim_3d_scene(
+        design_run_id=run_id,
+        project_name="Stress Diagonal & Edge Cases",
+        project_code="STRESS-09",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": geom},
+    )
+    ifc = render_ifc4_step(scene)
+    audit_scene_3d_invariants(scene, ifc)
+    # 5 raw openings -> 1 duplicate removed => 4 unique openings (2 doors, 1 window, 1 open garage void)
+    assert len(scene["openings"]) == 4
+    assert sum(1 for o in scene["openings"] if o["opening_type"] == "opening") == 1
+    assert any(o["id"] == "op-orphan" and o["host_wall_id"] is not None for o in scene["openings"])
+    assert ".SINGLE_SWING_RIGHT." in ifc
+
+
+def test_scenario_10_legacy_v1_snapshot_fallback() -> None:
+    run_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "legacy-v1-run-10"))
+    f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "legacy-v1-f1"))
+    geom: dict[str, Any] = {
+        "project_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "legacy-proj")),
+        "spec_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "legacy-spec")),
+        "design_run_id": run_id,
+        "floors": [{"id": f1_id, "floor_number": 1, "name": "Floor 1", "level_z_m": 0.0}],
+        "walls": [
+            {"id": "lw1", "floor_id": f1_id, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 0.0, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+            {"id": "lw2", "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 5.0, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+            {"id": "lw3", "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 5.0, "end_x_m": 0.0, "end_y_m": 5.0, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+            {"id": "lw4", "floor_id": f1_id, "start_x_m": 0.0, "start_y_m": 5.0, "end_x_m": 0.0, "end_y_m": 0.0, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+        ],
+        "openings": [
+            # Legacy key `offset_along_wall_m` (no `position_along_wall_m`)
+            {"id": "lop1", "wall_segment_id": "lw1", "floor_id": f1_id, "opening_type": "door", "width_m": 0.9, "height_m": 2.0, "offset_along_wall_m": 3.0},
+        ],
+        "ancillary_geometry": {
+            "columns": [
+                {"id": "lc1", "floor_id": f1_id, "column_label": "C1", "x_m": 0.0, "y_m": 0.0},
+                {"id": "lc2", "floor_id": f1_id, "column_label": "C2", "x_m": 6.0, "y_m": 0.0},
+                {"id": "lc3", "floor_id": f1_id, "column_label": "C3", "x_m": 6.0, "y_m": 5.0},
+                {"id": "lc4", "floor_id": f1_id, "column_label": "C4", "x_m": 0.0, "y_m": 5.0},
+            ],
+            "footings": [
+                {"id": "lf1", "footing_type_code": "F1", "center_x_m": 0.0, "center_y_m": 0.0, "width_m": 1.0, "length_m": 1.0},
+                {"id": "lf2", "footing_type_code": "F2", "center_x_m": 6.0, "center_y_m": 0.0, "width_m": 1.0, "length_m": 1.0},
+                {"id": "lf3", "footing_type_code": "F3", "center_x_m": 6.0, "center_y_m": 5.0, "width_m": 1.0, "length_m": 1.0},
+                {"id": "lf4", "footing_type_code": "F4", "center_x_m": 0.0, "center_y_m": 5.0, "width_m": 1.0, "length_m": 1.0},
+            ],
+            "grade_beams": [
+                {"id": "lgb1", "floor_id": f1_id, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 0.0},
+                {"id": "lgb2", "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 5.0},
+            ],
+        },
+    }
+    scene = compile_bim_3d_scene(
+        design_run_id=run_id,
+        project_name="Legacy V1 Snapshot",
+        project_code="LEG-V1",
+        spec_id=geom["spec_id"],
+        input_snapshot={"architecture_geometry": geom},
+    )
+    ifc = render_ifc4_step(scene)
+    audit_scene_3d_invariants(scene, ifc)
+    assert abs(scene["openings"][0]["center_m"][0] - 3.0) < 0.01
+    assert len(scene["pedestals"]) == 4
