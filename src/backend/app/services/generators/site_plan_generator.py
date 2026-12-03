@@ -442,8 +442,8 @@ class SitePlanGenerator(BaseGenerator):
         )
         self._draw_north_arrow(
             c,
-            draw_left + draw_w - 16.0 * mm,
-            plan_top - 14.0 * mm,
+            right=draw_left + draw_w,
+            top=plan_top,
             rotation=frame.north_arrow_deg,
         )
 
@@ -496,30 +496,40 @@ class SitePlanGenerator(BaseGenerator):
             min_y=rp_y + 4.0,
         )
 
-    def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, *, rotation: float = 90.) -> None:
-        """Draw a crisp GO-Eng north arrow indicator."""
+    def _draw_north_arrow(self, c: pdf_canvas.Canvas, *, right: float, top: float, rotation: float) -> None:
+        """Keep the compass and its upright caption inside the plan column."""
         size = 11.0 * mm
         angle = math.radians(rotation)
-        tip_x = x + math.cos(angle) * size
-        tip_y = y + math.sin(angle) * size
+        dx, dy = math.cos(angle), math.sin(angle)
+        circle_radius = 7.5 * mm
+        clearance = 4.0 * mm
+        line_width = 1.1
+        label = "North"
+        label_font, label_size = _font(bold=True), 11.0
+        label_radius = size + 4.5 * mm
+        label_offset_x = dx * label_radius
+        label_offset_y = dy * label_radius - 2.0 * mm
+        label_half_width = c.stringWidth(label, label_font, label_size) / 2.0
+        stroke_right = max(circle_radius, dx * size) + line_width / 2.0
+        stroke_top = max(circle_radius, dy * size) + line_width / 2.0
+        x = right - clearance - max(stroke_right, label_offset_x + label_half_width)
+        y = top - clearance - max(stroke_top, label_offset_y + label_size)
+        tip_x = x + dx * size
+        tip_y = y + dy * size
 
         c.saveState()
         c.setStrokeColor(INK_PRIMARY)
         c.setFillColor(INK_PRIMARY)
-        c.setLineWidth(1.1)
-        c.circle(x, y, 7.5 * mm, fill=0, stroke=1)
+        c.setLineWidth(line_width)
+        c.circle(x, y, circle_radius, fill=0, stroke=1)
         c.line(x, y, tip_x, tip_y)
         head_angle = math.radians(150)
         for sign in (1, -1):
             hx = tip_x + math.cos(angle + sign * head_angle) * size * 0.35
             hy = tip_y + math.sin(angle + sign * head_angle) * size * 0.35
             c.line(tip_x, tip_y, hx, hy)
-        c.setFont(_font(bold=True), 11.0)
-        c.drawCentredString(
-            x + math.cos(angle) * (size + 4.5 * mm),
-            y + math.sin(angle) * (size + 4.5 * mm) - 2.0 * mm,
-            "North",
-        )
+        c.setFont(label_font, label_size)
+        c.drawCentredString(x + label_offset_x, y + label_offset_y, label)
         c.restoreState()
 
     def _draw_source_status_watermark(

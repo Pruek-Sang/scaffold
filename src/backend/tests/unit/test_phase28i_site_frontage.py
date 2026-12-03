@@ -62,9 +62,10 @@ def test_each_explicit_corner_road_is_drawn_once_independent_of_flag_count(recor
     result = asyncio.run(SitePlanGenerator().generate(source))
     (tmp_path / "actual-site.pdf").write_bytes(result.content)
     actual = pdf_road_readback(result.content, geo)
-    # The 20 m lot plus the context margins cannot fit the drawing zone at 1:100.
-    assert actual["road_paths"] == 2 and sorted(actual["paper_lengths_mm"]) == pytest.approx([10000 / 150, 20000 / 150], abs=.001)
-    assert actual["scale"] == "1:150"
+    # The adaptive portrait sheet fits both source roads at a true 1:100.
+    assert actual["road_paths"] == 2
+    assert sorted(actual["paper_lengths_mm"]) == pytest.approx([100, 200], abs=.001)
+    assert actual["scale"] == "1:100"
     assert [r.road_width_m for r in geo.road_frontages] == [6., 8.]
     assert payload == before
 
@@ -92,14 +93,43 @@ def test_actual_pdf_depth_is_not_the_opposite_width_edge(recorded_site, tmp_path
     assert "Lot Width: 10.0m" in text and "Lot Depth: 20.0m" in text, ("FRONTAGE_SITE_DIMENSION_VALUE", text)
 
 
-def test_actual_source_boundary_is_not_clipped_to_a_fixed_a3_sheet(recorded_site, tmp_path):
+@pytest.mark.parametrize("orientation", ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"])
+def test_compass_caption_stays_clear_of_site_table_and_plan_heading(recorded_site, orientation):
+    record, vertices = recorded_site
+    source = GeneratorInput(
+        project_id=uuid.UUID(record["provenance"]["project_id"]),
+        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]),
+        project_name="Site compass",
+        project_code="SITE-COMPASS",
+        spec_version=1,
+        spec_json={"site_boundary_vertices": vertices, "front_orientation": orientation},
+    )
+    result = asyncio.run(SitePlanGenerator().generate(source))
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        page = document[0]
+        matches = [word[:4] for word in page.get_text("words") if word[4] == "North"]
+        (caption,) = map(pymupdf.Rect, matches)
+        (table,) = page.search_for("(SITE & SETBACKS)")
+        (heading,) = page.search_for("SITE PLAN & SETBACKS")
+        table_title_start = min(
+            line["bbox"][0]
+            for block in page.get_text("dict")["blocks"] if "lines" in block
+            for line in block["lines"]
+            if any("ข้อมูลที่ดินและระยะร่น" in span["text"] for span in line["spans"])
+            and abs(line["bbox"][1] - table.y0) < 1
+        )
+        assert caption.x1 + 4 * 72 / 25.4 <= table_title_start
+        assert heading.y1 <= caption.y0
+
+
+def test_actual_source_boundary_fits_the_adaptive_a3_sheet(recorded_site, tmp_path):
     record, vertices = recorded_site
     source = GeneratorInput(project_id=uuid.UUID(record["provenance"]["project_id"]),
-        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]), project_name="Recorded fixed-scale site",
+        design_run_id=uuid.UUID(record["provenance"]["design_run_id"]), project_name="Recorded adaptive site",
         project_code="SITE-PAPER-FIT", spec_version=1, spec_json={"site_boundary_vertices": vertices})
     result = asyncio.run(SitePlanGenerator().generate(source))
     (tmp_path / "actual-site-fit.pdf").write_bytes(result.content)
     record = boundary_page_readback(result.content)
-    assert record["page_mm"] == pytest.approx([420., 297.], abs=.001)
-    assert record["boundary_paths"] == 4 and record["scale"] == "1:150"
-    assert sorted(record["boundary_lengths_mm"]) == pytest.approx([10000 / 150] * 2 + [20000 / 150] * 2, abs=.001)
+    assert record["page_mm"] == pytest.approx([297., 420.], abs=.001)
+    assert record["boundary_paths"] == 4 and record["scale"] == "1:100"
+    assert sorted(record["boundary_lengths_mm"]) == pytest.approx([100, 100, 200, 200], abs=.001)

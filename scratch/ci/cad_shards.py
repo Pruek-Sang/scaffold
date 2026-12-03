@@ -197,6 +197,7 @@ SUITES = {
             "test_phase28i_sld_ci_coverage.py",
             "test_phase28i_direct_source_geometry.py", "test_lighting_rcp_source_parity.py",
             "test_pdf_ingetrazo_layout_quality.py",
+            "test_phase28i_site_frontage.py",
             "test_phase28i_rcp_c5.py",
             "test_phase28i_sanitary_crop_label_ownership.py",
             "test_phase28i_wet_room_dimension_ownership.py",
