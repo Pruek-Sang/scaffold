@@ -506,10 +506,16 @@ class SitePlanGenerator(BaseGenerator):
         line_width = 1.1
         label = "North"
         label_font, label_size = _font(bold=True), 11.0
-        label_radius = size + 4.5 * mm
-        label_offset_x = dx * label_radius
-        label_offset_y = dy * label_radius - 2.0 * mm
         label_half_width = c.stringWidth(label, label_font, label_size) / 2.0
+        label_half_height = 0.7 * label_size
+        # Keep the text box clear of the arrow tip even when it points horizontally.
+        label_clearance = 2.5 * mm
+        label_radius = (
+            size + line_width / 2.0 + label_clearance
+            + abs(dx) * label_half_width + abs(dy) * label_half_height
+        )
+        label_offset_x = dx * label_radius
+        label_offset_y = dy * label_radius - 0.4 * label_size
         stroke_right = max(circle_radius, dx * size) + line_width / 2.0
         stroke_top = max(circle_radius, dy * size) + line_width / 2.0
         x = right - clearance - max(stroke_right, label_offset_x + label_half_width)

@@ -5,6 +5,7 @@ import asyncio
 from copy import deepcopy
 import hashlib
 import json
+import math
 from pathlib import Path
 import uuid
 
@@ -120,6 +121,25 @@ def test_compass_caption_stays_clear_of_site_table_and_plan_heading(recorded_sit
         )
         assert caption.x1 + 4 * 72 / 25.4 <= table_title_start
         assert heading.y1 <= caption.y0
+        paths = page.get_drawings()
+        mm = 72 / 25.4
+        (circle,) = [
+            path["rect"] for path in paths
+            if len(path["items"]) == 4 and all(item[0] == "c" for item in path["items"])
+            and abs(path["rect"].width - 15 * mm) < .01
+        ]
+        center = (circle.tl + circle.br) / 2
+        (tip,) = [
+            end for path in paths if len(path["items"]) == 1 and path["items"][0][0] == "l"
+            for _, start, end in path["items"]
+            if abs(start - center) < .01 and abs(abs(end - start) - 11 * mm) < .01
+        ]
+        dx, dy = (tip - center) / (11 * mm)
+        separation = min(
+            (corner.x - tip.x) * dx + (corner.y - tip.y) * dy
+            for corner in (caption.tl, caption.tr, caption.bl, caption.br)
+        )
+        assert math.isfinite(separation) and separation >= 2 * mm
 
 
 def test_actual_source_boundary_fits_the_adaptive_a3_sheet(recorded_site, tmp_path):
