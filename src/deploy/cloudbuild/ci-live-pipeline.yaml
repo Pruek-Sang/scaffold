@@ -76,6 +76,7 @@ steps:
           tests/unit/test_list_exports_metadata_query.py \
           tests/unit/civil/test_civil_v2_benchmarks.py \
           tests/unit/civil/test_civil_v2_documents_readback.py \
+          tests/test_generators.py::TestStructuralCalcGenerator::test_generates_valid_pdf \
           tests/unit/bim_lapin/test_bim_lapin_bridge.py \
           tests/unit/test_phase28i_ceiling_finish_source.py \
           tests/unit/test_phase28i_elevation_pdf_contours.py \

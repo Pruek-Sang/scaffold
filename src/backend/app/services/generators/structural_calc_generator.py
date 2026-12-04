@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 from xml.sax.saxutils import escape
@@ -11,6 +12,7 @@ from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    KeepTogether,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -166,7 +168,11 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_materials_and_seismic(story, styles, resolved)
         if isinstance(resolved.get("civil_v2"), dict):
             story.append(PageBreak())
-            self._append_civil_v2_summary(story, styles, resolved["civil_v2"])
+            geometry = runtime_snapshot.get("architecture_geometry") or {}
+            self._append_civil_v2_summary(
+                story, styles, resolved["civil_v2"],
+                sections=geometry.get("ancillary_geometry"),
+            )
         if roof_review is not None or roof_register is not None:
             story.append(PageBreak())
         if roof_review is not None:
@@ -657,6 +663,8 @@ class StructuralCalcGenerator(BaseGenerator):
         story: list[Any],
         styles: dict[str, ParagraphStyle],
         civil_v2: dict[str, Any],
+        *,
+        sections: dict[str, Any] | None = None,
     ) -> None:
         """Render the Civil Level 2 multi-storey load path, per-pad ACI 318 checks, C/Z purlin, and rebar summary."""
         framing = civil_v2.get("framing") or {}
@@ -765,6 +773,46 @@ class StructuralCalcGenerator(BaseGenerator):
                     styles["small"],
                 )
             )
+
+        if sections:
+            self._append_civil_v2_member_schedule(story, styles, sections)
+        pile_caps = [fnd for fnd in foundations if fnd["foundation_type"] == "pile_cap"]
+        if pile_caps:
+            story.append(Paragraph("Pile cap schedule", styles["h2"]))
+            pile_rows: list[list[Any]] = [[
+                "Cap", "Pile count", "Section size (mm)", "Pile length (m)",
+            ]]
+            for fnd in pile_caps:
+                length = fnd.get("pile_length_m")
+                pile_rows.append([
+                    fnd["footing_code"], fnd["pile_count"], f"{fnd['pile_diameter_mm']:g}",
+                    f"{length:.3f}" if length is not None else "NEEDS EVIDENCE",
+                ])
+            self._append_table(story, pile_rows, [25, 25, 45, 55])
+
+    def _append_civil_v2_member_schedule(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        sections: dict[str, Any],
+    ) -> None:
+        grouped: dict[tuple[str, int, str], list[str]] = defaultdict(list)
+        for kind, collection, label, width, depth in (
+            ("Column", "columns_v2", "column_label", "section_width_m", "section_depth_m"),
+            ("Beam", "beams_v2", "beam_code", "width_m", "depth_m"),
+        ):
+            for row in sections.get(collection, ()):
+                size = f"{row[width] * 1000:g} x {row[depth] * 1000:g}"
+                grouped[kind, row["floor_number"], size].append(row[label])
+        if grouped:
+            schedule: list[Any] = [Paragraph("Frozen Civil V2 member sections", styles["h2"])]
+            rows: list[list[Any]] = [["Member", "Level", "Width x depth (mm)", "Member codes"]]
+            rows.extend(
+                [kind, level, size, ", ".join(sorted(codes))]
+                for (kind, level, size), codes in sorted(grouped.items())
+            )
+            self._append_table(schedule, rows, [25, 15, 41, 101])
+            story.append(KeepTogether(schedule))
 
     def _build_styles(self) -> dict[str, ParagraphStyle]:
         base = build_report_styles()

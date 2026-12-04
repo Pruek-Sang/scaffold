@@ -1328,8 +1328,7 @@ class TestStructuralCalcGenerator:
         assert "NEEDS SITE DATA" in text
         assert "TBC 2562" in text
         assert "240 KSC" in text
-        assert "Optional equipment mass input unit" in text
-        assert "kg" in text
+        assert re.search(r"\(Equipment mass unit\)\s+kg\s+Calculator unit convention", text)
         if with_roof_inputs:
             assert "Roof Parameter Register" in text
             assert "1.2 kN/m2" in text and "User input" in text and "Reference only" in text

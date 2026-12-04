@@ -72,6 +72,42 @@ def _extract_pdf_text(content: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_length() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    result = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 25.0}},
+        architecture_geometry=_synthetic_two_storey_house(),
+    )
+    sections = result["updated_geometry"]["ancillary_geometry"]
+    foundations = result["civil_v2"]["foundations"]
+    assert len(foundations) > 1 and all(
+        row["foundation_type"] == "pile_cap" for row in foundations
+    )
+    foundations[0]["pile_length_m"] = 8.125
+    buffer = io.BytesIO()
+    report = StructuralCalcGenerator()
+    story: list[Any] = []
+    report._append_civil_v2_summary(
+        story, report._build_styles(), result["civil_v2"], sections=sections
+    )
+    SimpleDocTemplate(buffer).build(story)
+    text = _extract_pdf_text(buffer.getvalue())
+    member_text = text.split("Frozen Civil V2 member sections", 1)[1]
+    framing_text, pile_text = member_text.split("Pile cap schedule", 1)
+    for collection, label, width, depth in (
+        ("columns_v2", "column_label", "section_width_m", "section_depth_m"),
+        ("beams_v2", "beam_code", "width_m", "depth_m"),
+    ):
+        for row in sections[collection]:
+            assert re.search(rf"(?<![\w-]){re.escape(row[label])}(?![\w-])", framing_text)
+            assert f"{row[width] * 1000:g} x {row[depth] * 1000:g}" in framing_text
+    assert f"{foundations[0]['pile_diameter_mm']:g}" in pile_text
+    assert "8.125" in pile_text
+    assert "NEEDS EVIDENCE" in pile_text
+    assert "6.000" not in pile_text
+
+
 @pytest.mark.asyncio
 async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
