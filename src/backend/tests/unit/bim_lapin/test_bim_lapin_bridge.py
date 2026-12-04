@@ -18,10 +18,13 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from app.services.bim_lapin import (
     build_lapin_intent_payload,
@@ -34,6 +37,7 @@ from app.services.calculators.roof_geometry import solve_rectangular_roof
 from tests.unit.bim_lapin.ifc4_geometry_auditor import (
     audit_scene_3d_invariants,
     decode_step_unicode,
+    parse_ifc4_step,
 )
 
 
@@ -102,6 +106,37 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
         assert token in ifc_a
     audit_scene_3d_invariants(scene, ifc_a)
 
+    entities = parse_ifc4_step(ifc_a)
+    takeoff = v2["civil_v2"]["rebar_takeoff"]["summary"]
+    (building,) = [ident for ident, (kind, _) in entities.items() if kind == "IFCBUILDING"]
+    (takeoff_set, takeoff_args), = [
+        (ident, args) for ident, (kind, args) in entities.items()
+        if kind == "IFCELEMENTQUANTITY" and "'SCAFFOLD_CivilV2Takeoff'" in args
+    ]
+    relations = {tuple(args.rsplit(",", 2)[-2:])
+                 for kind, args in entities.values() if kind == "IFCRELDEFINESBYPROPERTIES"}
+    assert (f"(#{building})", f"#{takeoff_set}") in relations
+    quantity_refs = re.search(r"\(#[0-9]+,#[0-9]+,#[0-9]+\)$", takeoff_args)
+    assert quantity_refs
+    volume, weight, formwork = [entities[int(ref)] for ref in re.findall(r"#(\d+)", quantity_refs[0])]
+    assert volume[0] == "IFCQUANTITYVOLUME" and f",{takeoff['total_net_concrete_m3']:.4f},$" in volume[1]
+    assert weight[0] == "IFCQUANTITYWEIGHT" and f",{takeoff['total_rebar_kg']:.2f},$" in weight[1]
+    assert formwork[0] == "IFCQUANTITYAREA" and f",{takeoff['total_formwork_m2']:.4f},$" in formwork[1]
+
+    for pad in v2["civil_v2"]["foundations"]:
+        code = pad["footing_code"]
+        (footing,) = [
+            ident for ident, (kind, args) in entities.items()
+            if kind == "IFCFOOTING" and f",'{code}'," in args
+        ]
+        (attached_set,) = [int(right[1:]) for left, right in relations if left == f"(#{footing})"]
+        kind, args = entities[attached_set]
+        assert kind == "IFCPROPERTYSET" and "'SCAFFOLD_FoundationActions'" in args
+        (service, factored) = [entities[int(ref)] for ref in re.findall(r"#(\d+)", args)[-2:]]
+        assert service[0] == factored[0] == "IFCPROPERTYSINGLEVALUE"
+        assert f"'GravityServiceForce',$,IFCFORCEMEASURE({pad['service_p_kn']:.3f})" in service[1]
+        assert f"'GravityFactoredForce',$,IFCFORCEMEASURE({pad['factored_pu_kn']:.3f})" in factored[1]
+
     # Parametric Intent JSON & ZIP bundle
     intent = build_lapin_intent_payload(scene)
     assert intent["schema"] == "scaffold.lapin_intent/1"
@@ -118,6 +153,18 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
         parsed_intent = json.loads(zf.read("LAPIN-INTENT.json").decode("utf-8"))
         assert parsed_intent["intent_sha256"] == intent["intent_sha256"]
 
+    mismatched = copy.deepcopy(v2["updated_geometry"])
+    mismatched["ancillary_geometry"]["foundations_v2"][0]["service_p_kn"] += 1
+    with pytest.raises(ValueError, match="inconsistent service_p_kn"):
+        compile_bim_3d_scene(
+            design_run_id=geom["design_run_id"],
+            project_name="East V2 Test House",
+            project_code="EAST-V2",
+            spec_id=geom["spec_id"],
+            input_snapshot={"architecture_geometry": mismatched},
+            civil_calc={"civil_v2": v2["civil_v2"]},
+        )
+
 
 def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
@@ -129,6 +176,7 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
     )
     # Mark half of pile caps as bored circular piles to verify both driven & bored shapes
     fnds_v2 = v2["updated_geometry"]["ancillary_geometry"]["foundations_v2"]
+    fnds_v2[0]["pile_length_m"] = 8.75
     for idx, fnd in enumerate(fnds_v2):
         if idx % 2 == 0:
             fnd["pile_type"] = "bored_circular"
@@ -143,12 +191,16 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
     assert len(scene["piles"]) > 0
     assert any(p["shape"] == "circular" for p in scene["piles"])
     assert any(p["shape"] == "square" for p in scene["piles"])
+    sourced = [p for p in scene["piles"] if p["cap_code"] == fnds_v2[0]["footing_code"]]
+    assert sourced and all(p["length_m"] == 8.75 and not p.get("length_requires_geotechnical_input") for p in sourced)
+    assert any(p["length_m"] == 6 and p.get("length_requires_geotechnical_input") for p in scene["piles"])
     ifc = render_ifc4_step(scene)
     assert "IFCPILE(" in ifc
     assert "IFCCIRCLEPROFILEDEF(" in ifc
     assert ".PILE_CAP." in ifc
     assert ".BORED." in ifc
     assert ".DRIVEN." in ifc
+    assert "Illustrative pile length" in ifc
     audit_scene_3d_invariants(scene, ifc)
 
 

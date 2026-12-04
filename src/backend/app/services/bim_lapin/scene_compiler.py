@@ -1006,7 +1006,12 @@ def compile_bim_3d_scene(
         )
 
     # ── 9. Foundations (Isolated / Combined / Pile Cap + Piles) ───────────
-    raw_fnds = anc.get("foundations_v2") or anc.get("footings") or []
+    civil_v2 = (civil_calc or {}).get("civil_v2") if isinstance(civil_calc, dict) else None
+    raw_fnds_v2 = anc.get("foundations_v2")
+    raw_fnds = raw_fnds_v2 or anc.get("footings") or []
+    calculated_pads = {
+        str(pad["footing_code"]): pad for pad in (civil_v2.get("foundations") or [])
+    } if raw_fnds_v2 and isinstance(civil_v2, dict) else {}
     foundations: list[dict[str, Any]] = []
     piles: list[dict[str, Any]] = []
     for f_idx, fnd in enumerate(raw_fnds, start=1):
@@ -1021,6 +1026,18 @@ def compile_bim_3d_scene(
             float(fnd.get("top_z_m", ground_storey["elevation_m"] - ground_storey["slab_thickness_m"] - 0.50)),
             4,
         )
+        actions_kn = {}
+        if raw_fnds_v2:
+            calculated = calculated_pads.get(code, fnd)
+            for key in ("service_p_kn", "factored_pu_kn"):
+                value = calculated.get(key)
+                if value is None:
+                    continue
+                if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+                    raise ValueError(f"Civil V2 footing {code} has invalid {key}.")
+                if fnd.get(key) is not None and fnd[key] != value:
+                    raise ValueError(f"Civil V2 footing {code} has inconsistent {key}.")
+                actions_kn[key] = value
 
         foundations.append(
             {
@@ -1032,6 +1049,7 @@ def compile_bim_3d_scene(
                 "length_m": l_m,
                 "depth_m": d_m,
                 "top_z_m": top_z,
+                **({"actions_kn": actions_kn} if actions_kn else {}),
                 **({"long_axis": fnd["long_axis"], "column_coords_m": fnd["column_coords_m"]}
                    if fnd.get("long_axis") and fnd.get("column_coords_m") else {}),
             }
@@ -1040,6 +1058,12 @@ def compile_bim_3d_scene(
             pile_dia_m = round(float(fnd.get("pile_diameter_mm", 220.0)) / 1000.0, 4)
             pile_shape_kind = str(fnd.get("pile_type") or fnd.get("pile_shape") or "driven").lower()
             is_bored = "bore" in pile_shape_kind or "circ" in pile_shape_kind or "round" in pile_shape_kind
+            source_length = fnd.get("pile_length_m") if raw_fnds_v2 else None
+            if source_length is not None and (
+                not isinstance(source_length, (int, float)) or isinstance(source_length, bool)
+                or not math.isfinite(source_length) or source_length <= 0
+            ):
+                raise ValueError(f"Civil V2 footing {code} has invalid pile_length_m.")
             for p_i, (px, py) in enumerate(fnd.get("pile_coordinates_local_m") or [[0.0, 0.0]], start=1):
                 piles.append(
                     {
@@ -1048,7 +1072,9 @@ def compile_bim_3d_scene(
                         "x_m": round(cx + float(px), 4),
                         "y_m": round(cy + float(py), 4),
                         "top_z_m": round(top_z - d_m + 0.10, 4),
-                        "length_m": 6.0,
+                        "length_m": float(source_length) if source_length is not None else 6.0,
+                        **({"length_requires_geotechnical_input": True}
+                           if raw_fnds_v2 and source_length is None else {}),
                         "diameter_m": pile_dia_m,
                         "shape": "circular" if is_bored else "square",
                     }
@@ -1323,7 +1349,17 @@ def compile_bim_3d_scene(
         else None
     )
 
-    civil_v2 = (civil_calc or {}).get("civil_v2") if isinstance(civil_calc, dict) else None
+    civil_takeoff = civil_v2.get("rebar_takeoff") if isinstance(civil_v2, dict) else None
+    takeoff_summary = {}
+    if isinstance(civil_takeoff, dict) and civil_takeoff.get("schema") == "scaffold.civil_v2_rebar_takeoff/1":
+        summary = civil_takeoff.get("summary")
+        if not isinstance(summary, dict):
+            raise ValueError("Civil V2 takeoff summary is missing.")
+        for field in ("total_net_concrete_m3", "total_rebar_kg", "total_formwork_m2"):
+            value = summary.get(field)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"Civil V2 takeoff has invalid {field}.")
+            takeoff_summary[field] = value
 
     return {
         "schema": "scaffold.bim_3d_scene/1",
@@ -1359,4 +1395,5 @@ def compile_bim_3d_scene(
         "ceilings": ceilings,
         "spaces": spaces,
         "site_pad": site_pad,
+        **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }

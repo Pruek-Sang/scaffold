@@ -361,6 +361,20 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
     b.add(f"IFCRELAGGREGATES('{b.guid('agg-proj-site')}',#{owner},$,$,#{proj},(#{site}))")
     b.add(f"IFCRELAGGREGATES('{b.guid('agg-site-bldg')}',#{owner},$,$,#{site},(#{bldg}))")
 
+    if summary := scene.get("civil_takeoff_summary"):
+        mass_unit = b.add("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)")
+        volume = b.add(f"IFCQUANTITYVOLUME('NetConcreteVolume',$,#{vol_unit},{summary['total_net_concrete_m3']:.4f},$)")
+        mass = b.add(f"IFCQUANTITYWEIGHT('ReinforcementMass',$,#{mass_unit},{summary['total_rebar_kg']:.2f},$)")
+        area = b.add(f"IFCQUANTITYAREA('FormworkArea',$,#{area_unit},{summary['total_formwork_m2']:.4f},$)")
+        quantity_set = b.add(
+            f"IFCELEMENTQUANTITY('{b.guid('civil-v2-building-takeoff')}',#{owner},'SCAFFOLD_CivilV2Takeoff',"
+            f"'Preliminary frozen Civil Level 2 totals','scaffold.civil_v2_rebar_takeoff/1',(#{volume},#{mass},#{area}))"
+        )
+        b.add(
+            f"IFCRELDEFINESBYPROPERTIES('{b.guid('civil-v2-building-takeoff-rel')}',"
+            f"#{owner},$,$,(#{bldg}),#{quantity_set})"
+        )
+
     storey_entity_by_id: dict[str, int] = {}
     storey_pl_by_id: dict[str, int] = {}
     storey_elev_by_id: dict[str, float] = {}
@@ -590,6 +604,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
 
     # ── Foundations & Piles (Driven Square vs Bored Circular) ─────────────
     ground_elev = storey_elev_by_id[ground_sid]
+    force_unit = b.add("IFCSIUNIT(*,.FORCEUNIT.,.KILO.,.NEWTON.)") if any(
+        pad.get("actions_kn") for pad in scene["foundations"]
+    ) else None
     for fnd in scene["foundations"]:
         cx, cy = fnd["center_m"]
         local_z_bot = float(fnd["top_z_m"]) - float(fnd["depth_m"]) - ground_elev
@@ -603,6 +620,19 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"$,$,#{f_pl},#{f_shape},$,.{f_enum}.)"
         )
         storey_elements[ground_sid].append(f_ent)
+        if actions := fnd.get("actions_kn"):
+            props = [
+                b.add(f"IFCPROPERTYSINGLEVALUE('{label}',$,IFCFORCEMEASURE({actions[key]:.3f}),#{force_unit})")
+                for key, label in (("service_p_kn", "GravityServiceForce"), ("factored_pu_kn", "GravityFactoredForce"))
+                if key in actions
+            ]
+            refs = ",".join(f"#{prop}" for prop in props)
+            action_key = f"foundation-actions:{fnd['code']}"
+            ps = b.add(
+                f"IFCPROPERTYSET('{b.guid(action_key)}',#{owner},'SCAFFOLD_FoundationActions',"
+                f"'Preliminary gravity actions from frozen Civil Level 2',({refs}))"
+            )
+            b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(action_key + ':rel')}',#{owner},$,$,(#{f_ent}),#{ps})")
 
     for pl in scene["piles"]:
         p_pl = b.placement(
@@ -617,9 +647,13 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
                 geom_ctx, float(pl["diameter_m"]), float(pl["diameter_m"]), float(pl["length_m"]), style_key="concrete"
             )
             pile_enum = "DRIVEN"
+        description = (
+            "'Illustrative pile length; verify against geotechnical design'"
+            if pl.get("length_requires_geotechnical_input") else "$"
+        )
         p_ent = b.add(
             f"IFCPILE('{b.guid('pile:' + pl['id'])}',#{owner},{_step_str(pl['id'])},"
-            f"$,$,#{p_pl},#{p_shape},$,.{pile_enum}.,$)"
+            f"{description},$,#{p_pl},#{p_shape},$,.{pile_enum}.,$)"
         )
         storey_elements[ground_sid].append(p_ent)
 
