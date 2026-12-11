@@ -5,7 +5,13 @@ import math
 from typing import Any, Mapping, Sequence, cast
 
 from app.services.calculators.opening_layout import (
-    OPENING_EDGE_CLEARANCE_M, VEHICLE_OPEN_FRONT_RULE, VEHICLE_OPEN_FRONT_SUBTYPE,
+    CARPORT_OPEN_SIDE_RULE,
+    CARPORT_OPEN_SIDE_SUBTYPE,
+    CASED_OPENING_RULE,
+    CASED_OPENING_SUBTYPE,
+    OPENING_EDGE_CLEARANCE_M,
+    VEHICLE_OPEN_FRONT_RULE,
+    VEHICLE_OPEN_FRONT_SUBTYPE,
 )
 
 
@@ -67,6 +73,78 @@ def validate_vehicle_opening_sources(floors: Sequence[Mapping[str, Any]]) -> fro
                 raise ValueError(f"{err}: aperture disagrees with frontage or host geometry")
             validated.add(identity)
             owners.add(owner)
+    return frozenset(validated)
+
+
+def validate_cased_opening_sources(floors: Sequence[Mapping[str, Any]]) -> frozenset[str]:
+    """Authenticate intentionally unframed cased_opening and carport_open_side apertures."""
+    validated: set[str] = set()
+    for floor in floors:
+        floor_id = str(floor.get("floor_id") or "")
+        rooms_by_id = {str(r.get("id") or ""): r for r in floor.get("rooms", ())}
+        walls_by_id = {str(w.get("id") or ""): w for w in floor.get("wall_segments", ())}
+        for opening in floor.get("openings", ()):
+            subtype = opening.get("opening_subtype")
+            props = opening.get("properties")
+            is_cased = (
+                subtype == CASED_OPENING_SUBTYPE
+                or (isinstance(props, Mapping) and props.get("source_rule") == CASED_OPENING_RULE)
+            )
+            is_carport_side = (
+                subtype == CARPORT_OPEN_SIDE_SUBTYPE
+                or (isinstance(props, Mapping) and props.get("source_rule") == CARPORT_OPEN_SIDE_RULE)
+            )
+            if not is_cased and not is_carport_side:
+                continue
+            identity = str(opening.get("id") or "")
+            err = f"UNFRAMED_OPENING_SOURCE: {identity}"
+            expected_rule = CASED_OPENING_RULE if is_cased else CARPORT_OPEN_SIDE_RULE
+            expected_subtype = CASED_OPENING_SUBTYPE if is_cased else CARPORT_OPEN_SIDE_SUBTYPE
+            if (
+                not identity
+                or identity in validated
+                or not isinstance(props, Mapping)
+                or props.get("source_rule") != expected_rule
+                or props.get("source_status") != "derived_preliminary"
+                or opening.get("opening_type") != "opening"
+                or opening.get("opening_subtype") != expected_subtype
+                or not floor_id
+                or str(opening.get("floor_id") or "") != floor_id
+                or any(opening.get(k) is not None for k in ("swing_side", "swing_direction", "catalog_ref"))
+                or any(
+                    props.get(k) is not None
+                    for k in ("assembly_profile", "section_assembly_profile", "assembly_catalog_ref", "assembly_input_ref")
+                )
+            ):
+                raise ValueError(f"{err}: contradictory unframed aperture provenance")
+
+            owner = str(opening.get("room_id") or "")
+            host_id = str(opening.get("host_wall_segment_id") or "")
+            host = walls_by_id.get(host_id)
+            if owner not in rooms_by_id or host is None or str(host.get("room_id") or "") != owner:
+                raise ValueError(f"{err}: missing host room or wall segment")
+            if is_cased:
+                target_id = str(opening.get("connects_to_room_id") or "")
+                if not target_id or target_id not in rooms_by_id or target_id == owner:
+                    raise ValueError(f"{err}: cased_opening requires valid adjacent room on same floor")
+
+            def _num(v: object) -> float:
+                if type(v) not in (int, float) or not math.isfinite(float(cast(int | float, v))):
+                    raise ValueError(f"{err}: invalid source dimension")
+                return float(cast(int | float, v))
+
+            w_mm = _num(opening.get("width_mm"))
+            h_mm = _num(opening.get("height_mm"))
+            sill_mm = _num(opening.get("sill_height_mm"))
+            pos_mm = _num(opening.get("position_along_wall_mm"))
+            wall_h = _num(host.get("height_mm"))
+            wall_len = math.hypot(
+                _num(host.get("end_x_mm")) - _num(host.get("start_x_mm")),
+                _num(host.get("end_y_mm")) - _num(host.get("start_y_mm")),
+            )
+            if sill_mm != 0 or w_mm <= 0 or pos_mm < -0.01 or pos_mm + w_mm > wall_len + 0.01 or not 0 < h_mm <= wall_h:
+                raise ValueError(f"{err}: aperture disagrees with host wall geometry")
+            validated.add(identity)
     return frozenset(validated)
 
 

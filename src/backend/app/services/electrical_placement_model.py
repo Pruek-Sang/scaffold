@@ -6,8 +6,11 @@ import hashlib
 import json
 import math
 import uuid
-from dataclasses import dataclass
-from typing import Any, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Sequence
+
+if TYPE_CHECKING:
+    from shapely.geometry.base import BaseGeometry
 
 
 # A preliminary placement profile, not a certified installation clearance.
@@ -134,6 +137,238 @@ def _distributed_points(
     return selected
 
 
+
+def _room_door_sweeps(
+    walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]],
+) -> dict[str, list[BaseGeometry]]:
+    from app.services.generators.dxf_generator import architectural_door_sweeps
+
+    door_walls = [
+        {**wall, **{f"{key}_mm": float(wall[f"{key}_m"]) * 1000
+                    for key in ("start_x", "start_y", "end_x", "end_y")}}
+        for wall in walls
+    ]
+    doors = [
+        {**opening, "host_wall_segment_id": opening.get("wall_segment_id") or opening.get("host_wall_segment_id"),
+         "position_along_wall_mm": float(opening.get("position_along_wall_m") or 0) * 1000,
+         "width_mm": float(opening.get("width_m") or 0) * 1000}
+        for opening in openings if opening.get("opening_type") == "door"
+    ]
+    sweeps: dict[str, list[BaseGeometry]] = architectural_door_sweeps(doors, door_walls, 0, 0)
+    return sweeps
+
+
+def _coordinate_room_controls(
+    placements: list[ElectricalPlacementDraft], rooms: dict[str, dict[str, Any]],
+    sweeps_by_room: dict[str, list[BaseGeometry]], issues: list[str],
+) -> None:
+    from app.services.generators.rcp_control_geometry import (
+        RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, door_clear_control_vertices,
+    )
+
+    def coordinates(device: ElectricalPlacementDraft) -> tuple[float, float]:
+        return round(device.x_m * 1000, 4), round(device.y_m * 1000, 4)
+
+    by_id = {str(device.id): index for index, device in enumerate(placements)}
+    room_devices: dict[str, list[int]] = {}
+    links: list[tuple[int, int, str]] = []
+    for index, device in enumerate(placements):
+        room_id = device.room_id
+        if room_id is None or room_id not in sweeps_by_room or device.device_type not in {"light", "switch"}:
+            continue
+        room_devices.setdefault(room_id, []).append(index)
+        if device.device_type == "switch" and not device.properties.get("stair_shaft_id"):
+            links.extend((index, by_id[target], room_id) for target in device.properties["controlled_device_ids"])
+
+    for relocate in (True, False):
+        for switch_index, light_index, room_id in links:
+            switch, light = placements[switch_index], placements[light_index]
+            boundary = [(x * 1000, y * 1000) for x, y in _room_polygon(rooms[room_id])]
+            symbols = [
+                (coordinates(placements[index]), RCP_SWITCH_RADIUS_MM
+                 if placements[index].device_type == "switch" else RCP_LIGHT_RADIUS_MM)
+                for index in room_devices[room_id] if index not in (switch_index, light_index)
+            ]
+            vertices = door_clear_control_vertices(
+                coordinates(switch), coordinates(light), boundary,
+                sweeps=sweeps_by_room[room_id], protected_symbols=symbols, relocate_light=relocate,
+            )
+            if relocate:
+                if vertices and math.dist(coordinates(light), vertices[-1][:2]) > .1:
+                    x, y, _ = vertices[-1]
+                    placements[light_index] = replace(
+                        light, x_m=x / 1000, y_m=y / 1000,
+                        properties={**light.properties, "room_door_clearance_adjusted": True},
+                    )
+                continue
+            switch.properties.setdefault("door_clear_control_paths", {})[str(light.id)] = vertices
+            if not vertices:
+                issues.append(f"{switch.circuit_key}:{room_id}:{light.label}:RCP_CONTROL_DOOR_CLEARANCE_NEEDS_REVIEW")
+
+
+def _wall_device_candidates(
+    room_id: str,
+    polygon: Sequence[tuple[float, float]],
+    room_walls: Sequence[dict[str, Any]],
+    walls_by_id: dict[str, dict[str, Any]],
+    openings: Sequence[dict[str, Any]],
+    column_coords: Sequence[tuple[float, float]],
+    height_m: float | None,
+    *,
+    sample_spacing_m: float = 0.34,
+    door_clearance_mm: float = 65.,
+    reserved_host: dict[str, Any] | None = None,
+    door_sweeps: Sequence[BaseGeometry] = (),
+) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    """Choose solid wall stretches, checking adjacent openings in the same coordinates."""
+    from shapely.geometry import LineString, Point, Polygon
+
+    from app.services.calculators.wall_span_ledger import free_wall_intervals
+    boundary = Polygon(polygon)
+    if not boundary.is_valid:
+        return []
+    floor_ids = {wall.get("floor_id") for wall in room_walls}
+    same_floor_openings = [opening for opening in openings if opening.get("floor_id") in floor_ids]
+    sweeps = [sweep.buffer(door_clearance_mm) for sweep in door_sweeps]
+    candidates: list[tuple[tuple[float, float], dict[str, Any]]] = []
+    for wall in sorted(room_walls, key=lambda row: str(row["id"])):
+        x0, y0, x1, y1 = (float(wall[key]) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m"))
+        axis = LineString([(x0, y0), (x1, y1)])
+        length = axis.length
+        if length < 0.45:
+            continue
+        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        blocked: list[tuple[float, float]] = []
+        host_ids = {str(wall["id"])}
+        if wall.get("adjacent_wall_segment_id"):
+            host_ids.add(str(wall["adjacent_wall_segment_id"]))
+        for opening in same_floor_openings:
+            host_id = str(opening.get("wall_segment_id") or opening.get("host_wall_segment_id") or "")
+            if host_id not in host_ids:
+                continue
+            sill = opening.get("sill_height_m")
+            if (opening.get("opening_type") == "window" and sill is not None and
+                    height_m is not None and height_m + 0.15 < float(sill)):
+                continue
+            host = walls_by_id[host_id]
+            host_axis = LineString([(float(host["start_x_m"]), float(host["start_y_m"])),
+                                    (float(host["end_x_m"]), float(host["end_y_m"]))])
+            start = float(opening.get("position_along_wall_m") or 0)
+            end = start + float(opening.get("width_m") or 0)
+            a, b = sorted(axis.project(host_axis.interpolate(t)) for t in (start, end))
+            blocked.append((a - 0.12, b + 0.12))
+        if reserved_host and reserved_host["host_wall_segment_id"] == str(wall["id"]):
+            station = float(reserved_host["position_along_wall_m"])
+            blocked.append((station - 0.36, station + 0.36))
+        for x_m, y_m in column_coords:
+            pin = Point(x_m, y_m)
+            if axis.distance(pin) <= 0.23:
+                station = axis.project(pin)
+                blocked.append((station - 0.23, station + 0.23))
+        offset = max(0.165, float(wall.get("thickness_m") or 0.15) / 2 + 0.09)
+        for start, end in free_wall_intervals(length, blocked, edge_clearance_m=0.20):
+            samples = int((end - start) / sample_spacing_m)
+            for index in range(samples):
+                station = (start + (index + 0.5) * (end - start) / samples)
+                anchor = axis.interpolate(station)
+                for nx, ny in ((-uy, ux), (uy, -ux)):
+                    point = (round(anchor.x + nx * offset, 4), round(anchor.y + ny * offset, 4))
+                    if (boundary.covers(Point(point)) and not any(
+                        sweep.intersects(Point(point[0] * 1000, point[1] * 1000)) for sweep in sweeps
+                    )):
+                        candidates.append((point, {
+                            "host_wall_segment_id": str(wall["id"]),
+                            "position_along_wall_m": round(station, 4),
+                            "wall_inward_normal_xy": [round(nx, 6), round(ny, 6)],
+                            "host_wall_status": "derived_preliminary_host",
+                            "mounting_height_m": height_m,
+                        }))
+                        break
+    return candidates
+
+
+def _receptacle_hosts(
+    room_id: str,
+    polygon: Sequence[tuple[float, float]],
+    room_walls: Sequence[dict[str, Any]],
+    walls_by_id: dict[str, dict[str, Any]],
+    openings: Sequence[dict[str, Any]],
+    column_coords: Sequence[tuple[float, float]],
+    height_m: float | None,
+    count: int,
+    *,
+    sample_spacing_m: float = 0.34,
+    reserved_host: dict[str, Any] | None = None,
+    door_sweeps: Sequence[BaseGeometry] = (),
+) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    candidates = _wall_device_candidates(
+        room_id, polygon, room_walls, walls_by_id, openings, column_coords, height_m,
+        sample_spacing_m=sample_spacing_m, reserved_host=reserved_host, door_sweeps=door_sweeps,
+    )
+    for _, properties in candidates:
+        properties.update(
+            placement_basis="clear_room_wall_span_and_calculated_device_inventory",
+            placement_profile_id="residential-room-wall-receptacle/1",
+        )
+    if not candidates:
+        return []
+    first = min(candidates, key=lambda candidate: (candidate[0][1], candidate[0][0]))
+    selected = [first]
+    candidates.remove(first)
+    while len(selected) < count and candidates:
+        def spacing(candidate):
+            point, _properties = candidate
+            return min(math.dist(point, item[0]) for item in selected), -point[0], -point[1]
+
+        chosen = max(candidates, key=spacing)
+        if spacing(chosen)[0] < 0.33:
+            break
+        selected.append(chosen)
+        candidates.remove(chosen)
+    return selected
+
+
+def locate_main_panel(
+    *, rooms: Sequence[dict[str, Any]], architecture: dict[str, Any], panel_id: str,
+    column_coords: Sequence[tuple[float, float]] = (),
+) -> dict[str, Any] | None:
+    """Pick one preliminary source-backed ground-floor position for the service panel."""
+    by_room: dict[str, list[dict[str, Any]]] = {}
+    for row in architecture.get("boundaries") or []:
+        by_room.setdefault(str(row["room_id"]), []).append(row)
+    walls = {str(row["id"]): row for row in architecture.get("walls") or []}
+    priority = {"foyer": 0, "hallway": 1, "living_room": 2, "living": 2, "dining_room": 3, "utility": 4}
+    eligible = [
+        room for room in rooms
+        if room["floor_number"] == 1 and room.get("type") in priority and str(room["id"]) in by_room
+    ]
+    for room in sorted(eligible, key=lambda row: (priority[row["type"]], row["name"], str(row["id"]))):
+        room_id = str(room["id"])
+        vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))
+        polygon = [(float(row["x_m"]), float(row["y_m"])) for row in vertices]
+        if len(polygon) < 3:
+            continue
+        room_walls = [wall for wall in walls.values() if str(wall["room_id"]) == room_id]
+        options = _receptacle_hosts(
+            room_id, polygon, room_walls, walls, architecture.get("openings") or [],
+            column_coords, None, 1, sample_spacing_m=0.60,
+        )
+        if options:
+            (x_m, y_m), host = options[0]
+            return {
+                "schema": "scaffold.service_panel_placement/1",
+                "panel_id": panel_id, "floor_number": 1, "floor_id": str(room["floor_id"]),
+                "room_id": room_id, "room_name": room["name"],
+                "x_m": x_m, "y_m": y_m, "host_wall_segment_id": host["host_wall_segment_id"],
+                "position_along_wall_m": host["position_along_wall_m"],
+                "wall_inward_normal_xy": host["wall_inward_normal_xy"],
+                "source_status": "derived_preliminary",
+                "mounting_height_status": "needs_data",
+                "placement_basis": "clear_ground_floor_wall",
+            }
+    return None
+
+
 def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:
     raw_counts = circuit.get("device_counts_by_room")
     if isinstance(raw_counts, dict):
@@ -184,6 +419,13 @@ def _model_hash(placements: Sequence[ElectricalPlacementDraft]) -> str:
             "label": item.label,
             "x_m": round(item.x_m, 4),
             "y_m": round(item.y_m, 4),
+            **{key: item.properties[key] for key in (
+                "position_along_wall_m", "wall_inward_normal_xy", "mounting_height_m",
+            ) if key in item.properties},
+            **({"door_clear_control_paths": {
+                semantic_key_by_id[target]: vertices
+                for target, vertices in item.properties["door_clear_control_paths"].items()
+            }} if "door_clear_control_paths" in item.properties else {}),
             "controls": sorted(
                 semantic_key_by_id[controlled_id]
                 for controlled_id in item.properties.get(
@@ -320,9 +562,21 @@ def build_electrical_placement_model(
     circuits: Sequence[dict[str, Any]],
     rooms: Sequence[dict[str, Any]],
     source_model_hash: str,
+    walls: Sequence[dict[str, Any]] = (),
+    openings: Sequence[dict[str, Any]] = (),
+    column_coords: Sequence[tuple[float, float]] = (),
+    outlet_mounting_height_m: float | None = None,
+    switch_mounting_height_m: float | None = None,
+    ceiling_mounting_heights_m: dict[str, dict[str, Any]] | None = None,
+    service_panel_placement: dict[str, Any] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
+    walls_by_room: dict[str, list[dict[str, Any]]] = {}
+    for w in walls:
+        rid = str(w.get("room_id") or "")
+        if rid:
+            walls_by_room.setdefault(rid, []).append(w)
     placements: list[ElectricalPlacementDraft] = []
     issues: list[str] = []
 
@@ -341,6 +595,19 @@ def build_electrical_placement_model(
         key: _distributed_points(polygon, count=count)
         for key, count in totals.items()
         if (polygon := _room_polygon(room_by_id.get(key[0]) or {}))
+    }
+    walls_by_id = {str(wall["id"]): wall for wall in walls if wall.get("id")}
+    sweeps_by_room = _room_door_sweeps(walls, openings) if openings else {}
+    receptacle_hosts = {
+        room_id: _receptacle_hosts(
+            room_id, polygon, walls_by_room[room_id], walls_by_id, openings,
+            column_coords, outlet_mounting_height_m, count,
+            reserved_host=service_panel_placement,
+            door_sweeps=sweeps_by_room.get(room_id, ()),
+        )
+        for (room_id, kind), count in totals.items()
+        if kind == "receptacle" and room_id in walls_by_room
+        and (polygon := _room_polygon(room_by_id.get(room_id) or {}))
     }
     point_offsets: dict[tuple[str, str], int] = {}
     switch_points: dict[str, list[tuple[float, float]]] = {}
@@ -397,6 +664,17 @@ def build_electrical_placement_model(
             }
             room_devices: list[ElectricalPlacementDraft] = []
             for index, point in enumerate(points, start=1):
+                host_props: dict[str, Any] = {}
+                if device_type == "receptacle":
+                    slot = offset + index - 1
+                    hosts = receptacle_hosts.get(room_id, [])
+                    if slot < len(hosts):
+                        point, host_props = hosts[slot]
+                    else:
+                        host_props = {"host_wall_status": "needs_data"}
+                        issues.append(f"{circuit_key}:{room_id}:RECEPTACLE_WALL_CAPACITY_NEEDS_REVIEW")
+                if device_type == "light" and (height := (ceiling_mounting_heights_m or {}).get(room_id)):
+                    host_props = height
                 device_id = _stable_id(
                     design_run_id,
                     circuit_key=circuit_key,
@@ -421,27 +699,53 @@ def build_electrical_placement_model(
                             "device_index": index,
                             "circuit_device_index": room_offset + index,
                             "device_count_in_room": count,
+                            **host_props,
                         },
                     )
                 )
             placements.extend(room_devices)
 
             if device_type == "light":
-                candidates = _interior_candidates(polygon, count=1)
-                occupied = [*point_pools.get(pool_key, []), *switch_points.get(room_id, [])]
-                candidates = [point for point in candidates if all(
-                    math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M
-                    for other in occupied
+                from shapely.geometry import Point
+
+                host_wall_props: dict[str, Any] = {"host_wall_status": "needs_data"}
+                room_walls = walls_by_room.get(room_id, [])
+                door_sweeps = sweeps_by_room.get(room_id, ())
+                occupied = [*point_pools.get(pool_key, []), *switch_points.get(room_id, []),
+                            *(point for point, _properties in receptacle_hosts.get(room_id, []))]
+                options = _wall_device_candidates(
+                    room_id, polygon, room_walls, walls_by_id, openings, column_coords, switch_mounting_height_m,
+                    sample_spacing_m=.23, door_clearance_mm=125., reserved_host=service_panel_placement,
+                    door_sweeps=door_sweeps,
+                ) if room_walls else []
+                clear_options = [(point, properties) for point, properties in options if all(
+                    math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied
                 )]
-                if not candidates:
-                    issues.append(f"{circuit_key}:{room_id}:SWITCH_PLACEMENT_CAPACITY_NEEDS_REVIEW")
-                    continue
-                min_x = min(point[0] for point in polygon)
-                min_y = min(point[1] for point in polygon)
-                switch_point = min(
-                    candidates,
-                    key=lambda point: (math.dist(point, (min_x, min_y)), point),
-                )
+                corner = min(point[0] for point in polygon), min(point[1] for point in polygon)
+                if clear_options:
+                    switch_point, host_wall_props = min(
+                        clear_options,
+                        key=lambda option: (
+                            min((door.distance(Point(option[0][0] * 1000, option[0][1] * 1000))
+                                 for door in door_sweeps), default=0.),
+                            math.dist(option[0], corner), option[0],
+                        ),
+                    )
+                    host_wall_props.update(
+                        placement_basis="clear_room_wall_span_and_source_door",
+                        placement_profile_id="residential-room-wall-switch/1",
+                        mounting_height_status="frozen_run_default" if switch_mounting_height_m else "needs_data",
+                    )
+                else:
+                    candidates = [point for point in _interior_candidates(polygon, count=1) if all(
+                        math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied
+                    )]
+                    if not candidates:
+                        issues.append(f"{circuit_key}:{room_id}:SWITCH_PLACEMENT_CAPACITY_NEEDS_REVIEW")
+                        continue
+                    switch_point = min(candidates, key=lambda point: (math.dist(point, corner), point))
+                    if room_walls:
+                        issues.append(f"{circuit_key}:{room_id}:SWITCH_WALL_HOST_NEEDS_REVIEW")
                 switch_points.setdefault(room_id, []).append(switch_point)
                 switch_id = _stable_id(
                     design_run_id,
@@ -472,11 +776,14 @@ def build_electrical_placement_model(
                                 for item in room_devices
                             ],
                             "mounting_height_status": "needs_data",
-                            "host_wall_status": "needs_data",
+                            **host_wall_props,
                             "preliminary_separation_m": _PRELIMINARY_SWITCH_SEPARATION_M,
                         },
                     )
                 )
+
+    if sweeps_by_room:
+        _coordinate_room_controls(placements, room_by_id, sweeps_by_room, issues)
 
     # Dedicated equipment belongs to the persisted source model, not an
     # export-only grid that cannot see already placed lights/sockets/controls.
@@ -558,25 +865,73 @@ def build_electrical_placement_model(
                 continue
             candidates = _interior_candidates(polygon, count=count)
             occupied = [(item.x_m, item.y_m) for item in placements if item.room_id == room_id]
+            room_walls = walls_by_room.get(room_id) or []
             for index in range(1, count+1):
-                available = [point for point in candidates if all(
-                    math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
-                if not available:
-                    issues.append(f"{circuit_key}:{room_id}:PLACEMENT_CAPACITY_NEEDS_REVIEW")
-                    break
-                if occupied:
-                    point = max(available, key=lambda value: (min(math.dist(value, other) for other in occupied),
-                                                              -value[1], -value[0]))
-                else:
-                    centre = (sum(value[0] for value in polygon)/len(polygon),
-                              sum(value[1] for value in polygon)/len(polygon))
-                    point = min(available, key=lambda value: (math.dist(value, centre), value))
-                occupied.append(point)
+                ac_host_props: dict[str, Any] = {"host_wall_status": "needs_data"}
+                placed_pt: tuple[float, float] | None = None
+                if device_type == "air_conditioner" and room_walls:
+                    from shapely.geometry import Point as _ShPtAc, Polygon as _ShPolyAc
+                    from app.services.calculators.wall_span_ledger import find_clear_wall_hosts_for_room
+
+                    ac_poly_geom = _ShPolyAc(polygon)
+                    ac_min_sep = max(_PRELIMINARY_SWITCH_SEPARATION_M, 0.70 if count > 1 else 0.50)
+                    ac_hosts = find_clear_wall_hosts_for_room(
+                        room_id=room_id,
+                        room_walls=room_walls,
+                        openings=openings,
+                        column_coords=column_coords,
+                        min_clear_span_m=1.10,
+                        prefer_interior=True,
+                        near_door_only=False,
+                        occupied_points=occupied,
+                        min_separation_m=ac_min_sep,
+                        inward_offset_m=0.30,
+                    )
+                    for ac_host in ac_hosts:
+                        for sign in (1, -1):
+                            normal = (ac_host.normal_dx * sign, ac_host.normal_dy * sign)
+                            wall_point = (ac_host.world_x_m, ac_host.world_y_m)
+                            unit = math.hypot(*normal)
+                            inward = (normal[0] / unit, normal[1] / unit)
+                            cand_pt = tuple(round(coord + 0.30 * direction, 4)
+                                            for coord, direction in zip(wall_point, inward, strict=True))
+                            front = _ShPtAc(cand_pt[0] + 0.45 * inward[0], cand_pt[1] + 0.45 * inward[1])
+                            if (not ac_poly_geom.covers(_ShPtAc(cand_pt))
+                                    or not ac_poly_geom.covers(front)
+                                    or any(math.dist(cand_pt, other) < ac_min_sep for other in occupied)):
+                                continue
+                            placed_pt = (cand_pt[0], cand_pt[1])
+                            ac_host_props = {
+                                "host_wall_segment_id": ac_host.wall_segment_id,
+                                "position_along_wall_m": ac_host.position_along_wall_m,
+                                "clear_wall_span_m": ac_host.span_length_m,
+                                "host_wall_status": ac_host.host_wall_status,
+                                "wall_inward_normal_xy": [round(direction, 6) for direction in inward],
+                            }
+                            break
+                        if placed_pt is not None:
+                            break
+                    if placed_pt is None:
+                        issues.append(f"{circuit_key}:{room_id}:AC_NO_CLEAR_WALL_SPAN_NEEDS_REVIEW")
+                if placed_pt is None:
+                    available = [pt for pt in candidates if all(
+                        math.dist(pt, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
+                    if not available:
+                        issues.append(f"{circuit_key}:{room_id}:PLACEMENT_CAPACITY_NEEDS_REVIEW")
+                        break
+                    if occupied:
+                        placed_pt = max(available, key=lambda value: (min(math.dist(value, other) for other in occupied),
+                                                                      -value[1], -value[0]))
+                    else:
+                        centre = (sum(value[0] for value in polygon)/len(polygon),
+                                  sum(value[1] for value in polygon)/len(polygon))
+                        placed_pt = min(available, key=lambda value: (math.dist(value, centre), value))
+                occupied.append(placed_pt)
                 placements.append(ElectricalPlacementDraft(
                     id=_stable_id(design_run_id, circuit_key=circuit_key, room_id=room_id,
                                   device_type=device_type, index=index),
                     circuit_key=circuit_key, room_id=room_id, device_type=device_type, mounting=mounting,
-                    x_m=point[0], y_m=point[1], label=_display_code(prefix, circuit_key, room_offset+index),
+                    x_m=placed_pt[0], y_m=placed_pt[1], label=_display_code(prefix, circuit_key, room_offset+index),
                     source_status="derived_preliminary", properties={
                         "circuit_id": circuit_key, "room_id": room_id,
                         "source_ref": source_ref, "source_model_hash": source_model_hash,
@@ -585,7 +940,7 @@ def build_electrical_placement_model(
                         "device_index": index, "circuit_device_index": room_offset+index,
                         "device_count_in_room": count, "requires_engineer_signoff": True,
                         "preliminary_anchor_separation_m": _PRELIMINARY_SWITCH_SEPARATION_M,
-                        "host_wall_status": "needs_data", "mounting_height_status": "needs_data",
+                        **ac_host_props, "mounting_height_status": "needs_data",
                         "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
                     },
                 ))

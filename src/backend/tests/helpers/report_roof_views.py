@@ -278,6 +278,9 @@ def verify_section_pdf_cut_ink(pdf_bytes, cad, section_lines):
                       and "SECTION_LEVEL" in markers(row)]
             roof = [list(row.get_points("xy")) for row in rows if "SECTION_ROOF_PROFILE" in markers(row)]
             expect_segments(edges(paths(.48)), levels, exact=True, label="levels")
+            ceilings = [row for row in rows if "SECTION_CEILING_FINISH" in markers(row)]
+            expect_segments(edges(paths(.39)), [cad_line(row) for row in ceilings],
+                            exact=True, label="ceiling finishes")
             expect_segments(edges(paths(.12)), [pair for ring in roof for pair in zip(ring, ring[1:])],
                             exact=True, label="roof")
             structural = [row for row in rows if row.dxftype() == "LWPOLYLINE"
@@ -315,5 +318,6 @@ def verify_section_pdf_cut_ink(pdf_bytes, cad, section_lines):
                            "A6_SECTION_TEXT_OVERLAP", section.section_id, spans)
             checked.append({"section_id": section.section_id, "scale": int(scale),
                             "levels": len(levels), "roof_paths": len(roof), "axes": len(axes),
+                            "ceiling_segments": len(ceilings),
                             "structural_outlines": len(structural), "wall_head_outlines": len(heads)})
     return checked

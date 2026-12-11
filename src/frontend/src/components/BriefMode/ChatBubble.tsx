@@ -3,7 +3,7 @@ import type { FC } from "react";
 
 import { formatValue, labelForKey } from "./briefMappingAdapter";
 import { PropertyBadge } from "./PropertyBadge";
-import { ACCESS_QUESTION, BriefSiteAccessPlan } from "./BriefSiteAccessPlan";
+import { BriefSiteAccessPlan } from "./BriefSiteAccessPlan";
 import type {
   ChatMessage,
   CorrectionProposal,
@@ -73,7 +73,6 @@ export const ChatBubble: FC<ChatBubbleProps> = ({
         {message.siteAccessPlan && onAnswerChoice ? (
           <BriefSiteAccessPlan
             plan={message.siteAccessPlan}
-            choices={message.followUpChoices?.[ACCESS_QUESTION]}
             onAnswerChoice={onAnswerChoice}
             pending={mutationsPending}
           />

@@ -94,9 +94,9 @@ const nestedBriefResponse: api.BriefTurnResponse = {
 
 describe("BriefChat", () => {
   it("selects a declared site region in the same brief and restores the selection", async () => {
-    const question = "???????????????????????? ??????????????????????????";
-    const left = "?????????????????????";
-    const right = "????????????????????";
+    const question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ";
+    const left = "เว้นทางรถเข้าฝั่งซ้าย";
+    const right = "เว้นทางรถเข้าฝั่งขวา";
     const projectId = "real-site-region-test";
     const mapping = {
       ...nestedBriefResponse.mapping,
@@ -147,7 +147,7 @@ describe("BriefChat", () => {
     await userEvent.click(screen.getByTestId("brief-send-button"));
     const plan = await screen.findByTestId("brief-site-access-plan");
     expect(
-      within(plan).getByText("Declared site ? 12 ? 16 m"),
+      within(plan).getByText("Declared site · 12 × 16 m"),
     ).toBeInTheDocument();
     await userEvent.click(within(plan).getByRole("button", { name: left }));
     await waitFor(() =>
@@ -171,8 +171,8 @@ describe("BriefChat", () => {
   });
 
   it("retains text fallback when the lot rectangle is not confirmed", async () => {
-    const question = "???????????????????????? ??????????????????????????";
-    const answer = "?????????????????????";
+    const question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ";
+    const answer = "เว้นทางรถเข้าฝั่งซ้าย";
     vi.spyOn(api, "submitBriefTurn").mockResolvedValue({
       ...nestedBriefResponse,
       spec_generated: false,
@@ -188,7 +188,7 @@ describe("BriefChat", () => {
       },
       unresolved: ["vehicle_access_side"],
       follow_up_questions: [question],
-      follow_up_choices: { [question]: [answer, "????????????????????"] },
+      follow_up_choices: { [question]: [answer, "เว้นทางรถเข้าฝั่งขวา"] },
       source_status: {
         "site.plot_width_m": "verified",
         "site.plot_depth_m": "verified",
@@ -203,6 +203,36 @@ describe("BriefChat", () => {
     expect(
       screen.queryByTestId("brief-site-access-plan"),
     ).not.toBeInTheDocument();
+  });
+
+  it("loads the destination draft when the project changes in place", async () => {
+    for (const project of ["A", "B"]) {
+      window.localStorage.setItem(
+        `scaffold.brief.v1.${project}`,
+        JSON.stringify({
+          conversationId: `conversation-${project}`,
+          messages: [
+            {
+              id: `draft-${project}`,
+              role: "user",
+              content: `Saved draft ${project}`,
+              timestamp: "2026-12-04T06:00:00Z",
+            },
+          ],
+          properties: [],
+        }),
+      );
+    }
+    const { rerender } = render(<BriefChat projectId="A" />, {
+      wrapper: createWrapper(),
+    });
+    expect(await screen.findByText("Saved draft A")).toBeInTheDocument();
+    rerender(<BriefChat projectId="B" />);
+    expect(await screen.findByText("Saved draft B")).toBeInTheDocument();
+    expect(screen.queryByText("Saved draft A")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("scaffold.brief.v1.B")).toContain(
+      "conversation-B",
+    );
   });
 
   it("sends the chosen access side as an answer in the open brief", async () => {
@@ -236,6 +266,56 @@ describe("BriefChat", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("replaces a quick choice within its group while preserving other input", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    const submit = vi
+      .spyOn(api, "submitBriefTurn")
+      .mockResolvedValue(nestedBriefResponse);
+    render(<BriefChat projectId="proj-001" />, { wrapper: createWrapper() });
+
+    const input = screen.getByTestId("brief-input");
+    const typedBrief = "บ้าน 2 ชั้น มีห้องรับแขก";
+    await userEvent.type(input, typedBrief);
+    await userEvent.click(screen.getByText("ตัวเลือกด่วนสำหรับบ้านพักอาศัย"));
+    const modernRoof = screen.getByRole("button", {
+      name: "โมเดิร์นซ่อนหลังคา",
+    });
+    const gableRoof = screen.getByRole("button", { name: "จั่ว" });
+    const threePhase = screen.getByRole("button", { name: "3 เฟส" });
+
+    await userEvent.click(modernRoof);
+    await userEvent.click(threePhase);
+    await userEvent.click(gableRoof);
+    expect(modernRoof).toHaveAttribute("aria-pressed", "false");
+    expect(gableRoof).toHaveAttribute("aria-pressed", "true");
+    expect(threePhase).toHaveAttribute("aria-pressed", "true");
+    expect(input).toHaveValue(`${typedBrief}\nไฟฟ้า 3 เฟส\nหลังคาทรงจั่ว`);
+
+    await userEvent.click(gableRoof);
+    expect(input).toHaveValue(`${typedBrief}\nไฟฟ้า 3 เฟส`);
+    await userEvent.click(gableRoof);
+    const stairGroup = screen.getByRole("group", {
+      name: "บันไดเมื่อมองจากหน้าบ้าน",
+    });
+    await userEvent.click(
+      within(stairGroup).getByRole("button", { name: "บันไดฝั่งซ้าย" }),
+    );
+    await userEvent.click(
+      within(stairGroup).getByRole("button", { name: "บันไดฝั่งขวา" }),
+    );
+    expect(submit).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("brief-send-button"));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith("proj-001", {
+        conversation_id: null,
+        input: {
+          type: "text",
+          content: `${typedBrief}\nไฟฟ้า 3 เฟส\nหลังคาทรงจั่ว\nบันไดฝั่งขวา`,
+        },
+      }),
+    );
   });
 
   it("renders nested API mapping as chat cards, parameters, preview stats, unresolved fields, and citations", async () => {

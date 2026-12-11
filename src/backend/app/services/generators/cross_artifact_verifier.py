@@ -13,11 +13,11 @@ import os
 import re
 import tempfile
 import zipfile
-from datetime import datetime, timezone
 from typing import Any
 
 from pypdf.errors import PyPdfError
 
+from app.services.generators.artifact_render import render_source_time
 from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
 
 
@@ -711,7 +711,7 @@ def verify_four_way_drift(
         "drifts": drifts,
         "drift_count": len(drifts),
         "checked_entries": len(entries),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": render_source_time().isoformat(),
     }
 
 
@@ -1276,7 +1276,7 @@ def cross_artifact_verify(
         "checks": checks,
         "errors": errors,
         "warnings": warnings,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": render_source_time().isoformat(),
         "floor_count": len(manifest.get("floors", [])),
     }
 

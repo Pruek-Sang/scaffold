@@ -7,27 +7,43 @@ import math
 from dataclasses import asdict
 from typing import Any
 
-from reportlab.lib.pagesizes import A3, landscape
-from reportlab.lib.units import mm
-from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import LineString, box
-
-from app.services.generators.roof_drainage_model import plane_roof_gap_codes
-from app.services.generators.architectural_plan_geometry import (
-    ELEVATION_WALL_HEAD_GRAY, ELEVATION_WALL_HEAD_LEGEND,
-    ElevationFacade, elevation_facades, elevation_opening_spans, wall_geometry,
-    elevation_wall_heights, elevation_storey_projection,
-    elevation_region_rings,
-    elevation_dimension_sources,
-)
-from app.services.generators.base import BaseGenerator, DXFFloorInput, GeneratorInput, GeneratorResult
 from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
-from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
+from app.services.calculators.vehicle_opening_source import (
+    validate_cased_opening_sources,
+    validate_vehicle_opening_sources,
+)
+from app.services.generators.architectural_plan_geometry import (
+    ELEVATION_WALL_HEAD_GRAY,
+    ELEVATION_WALL_HEAD_LEGEND,
+    ElevationFacade,
+    elevation_dimension_sources,
+    elevation_facades,
+    elevation_opening_spans,
+    elevation_region_rings,
+    elevation_storey_projection,
+    elevation_wall_heights,
+    wall_geometry,
+)
+from app.services.generators.base import (
+    BaseGenerator,
+    DXFFloorInput,
+    GeneratorInput,
+    GeneratorResult,
+)
 from app.services.generators.cad_package_contract import paper_source_status_label
-from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag, extract_orientation
+from app.services.generators.drawing_conventions import (
+    CONVENTION_VERSION,
+    build_audit_tag,
+    extract_orientation,
+)
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+from app.services.generators.opening_assembly_geometry import (
+    GLAZING_GRAY,
+    RECESS_GRAY,
+    opening_facade_detail,
+)
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     BORDER_SUBTLE,
@@ -44,13 +60,16 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
-from app.services.generators.pdf_archival import finalize_archival_pdf
-from app.services.generators.opening_assembly_geometry import (
-    opening_facade_detail, GLAZING_GRAY, RECESS_GRAY,
-)
+from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 from app.services.generators.roof_material_presentation import (
-    make_roof_covering_hatch, roof_covering_recipe, roof_covering_segments, roof_elevation_projection,
+    ParapetSolid,
+    frozen_parapet_solids,
+    make_roof_covering_hatch,
+    project_parapet_elevation,
+    roof_covering_recipe,
+    roof_covering_segments,
     roof_edge_trim_projection,
+    roof_elevation_projection,
 )
 from app.services.generators.roof_structure_model import (
     ELEVATION_AXIS_GRAY,
@@ -60,6 +79,11 @@ from app.services.generators.roof_structure_model import (
     project_roof_member_elevation,
     validate_roof_structure_layout,
 )
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import LineString, box
 
 _RoofModel = tuple[dict[str, Any], dict[str, Any], RoofStructureLayout | None]
 
@@ -130,15 +154,20 @@ class ElevationGenerator(BaseGenerator):
         composition = input_data.dxf_composition
         floors = composition.floors if composition else []
         source_floors = [asdict(floor) for floor in floors]
-        unframed_ids = (validate_stair_passage_drawing_sources(
-            source_floors, composition.stair_sources if composition else [])
-            | validate_vehicle_opening_sources(source_floors))
+        unframed_ids = (
+            validate_stair_passage_drawing_sources(
+                source_floors, composition.stair_sources if composition else []
+            )
+            | validate_vehicle_opening_sources(source_floors)
+            | validate_cased_opening_sources(source_floors)
+        )
         # Preflight the complete source before starting any page. Legacy flat
         # openings have no host/floor identity and cannot prove an elevation.
         spans = elevation_opening_spans(floors)
         facades = elevation_facades(floors)
         wall_heights = elevation_wall_heights(floors)
         roof_models, gaps = _roof_models(input_data)
+        parapets = frozen_parapet_solids(input_data)
         for facade in facades:
             _slabs, storey_gaps = elevation_storey_projection(facade, wall_heights)
             gaps.extend(storey_gaps)
@@ -185,7 +214,7 @@ class ElevationGenerator(BaseGenerator):
             if index > 1:
                 canvas.showPage()
             pages.append(self._draw_facade(canvas, input_data, floors, facade, spans,
-                                           roof_models, index, len(facades), source_status, gaps))
+                                           roof_models, parapets, index, len(facades), source_status, gaps))
         if not facades:
             self._sheet_frame(canvas, input_data, "NO ELEVATION", 1, 1, None, source_status, gaps)
             self._text(canvas, 25, 160, "FROZEN_FACADE_SOURCE_MISSING", 3)
@@ -202,7 +231,7 @@ class ElevationGenerator(BaseGenerator):
                                          "pages": pages})
 
     @staticmethod
-    def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 2.85) -> None:
+    def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 3.70) -> None:
         canvas.setFont(get_pdf_font_name(), size_mm * mm)
         canvas.setFillColor(INK_PRIMARY)
         canvas.drawString(x * mm, y * mm, text)
@@ -256,13 +285,13 @@ class ElevationGenerator(BaseGenerator):
             scale_str,
         )
 
-        # Left Notes Card (x = 14..260 mm, y = 14..78 mm) — humanized bilingual notes, >= 7.8pt
+        # Left notes card, with paper-sized text and an explicit reference for additional source findings.
         card_x, card_y, card_w, card_h = 14 * mm, 14 * mm, 246 * mm, 64 * mm
         canvas.setFillColor(SURFACE_ZEBRA)
         canvas.setStrokeColor(BORDER_SUBTLE)
         canvas.setLineWidth(0.5)
         canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
-        canvas.setFont(get_pdf_font_name(bold=True), 8.8)
+        canvas.setFont(get_pdf_font_name(bold=True), 11.5)
         canvas.setFillColor(ACCENT_NAVY)
         canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.5 * mm, "หมายเหตุรูปด้านและรายการตรวจสอบ (Elevation Notes & Review Items)")
 
@@ -305,13 +334,42 @@ class ElevationGenerator(BaseGenerator):
             left.append(ELEVATION_WALL_HEAD_LEGEND)
 
         note_font = get_pdf_font_name()
-        note_size_mm = 2.75  # ~7.8 pt
-        wrapped = [line for text in left for line in _wrapped(text, 236.0, note_size_mm)]
-        max_rows = 12
-        canvas.setFont(note_font, note_size_mm * mm)
+        note_size_pt = 10.5
+        note_size_mm = note_size_pt / mm
+        line_step = 5.2 * mm
+        column_padding = 3.5 * mm
+        first_y = card_y + card_h - 11 * mm
+        capacity = int((first_y - card_y - 4 * mm) / line_step) + 1
+        note_blocks = [_wrapped(f"• {text}", 236.0, note_size_mm) for text in left]
+        if sum(map(len, note_blocks)) <= capacity:
+            columns = [note_blocks]
+            column_pitch = card_w
+        else:
+            column_pitch = card_w / 2
+            narrow_width = (column_pitch - column_padding * 2) / mm
+            columns = [[], []]
+            remaining = [capacity, capacity]
+            column = 0
+            for note_index, text in enumerate(left):
+                lines = _wrapped(f"• {text}", narrow_width, note_size_mm)
+                if len(lines) > remaining[column] and column == 0:
+                    column = 1
+                reserve = int(note_index < len(left) - 1 and column == 1)
+                if len(lines) + reserve > remaining[column]:
+                    columns[column].append([f"• ดูรายการตรวจสอบเพิ่มเติมในชุด CAD ({len(left) - note_index})"])
+                    break
+                columns[column].append(lines)
+                remaining[column] -= len(lines)
+
+        canvas.setFont(note_font, note_size_pt)
         canvas.setFillColor(INK_PRIMARY)
-        for row_idx, line in enumerate(wrapped[:max_rows]):
-            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + row_idx * 4.3) * mm, f"• {line}")
+        for column, blocks in enumerate(columns):
+            row = 0
+            for lines in blocks:
+                for line in lines:
+                    canvas.drawString(card_x + column_padding + column * column_pitch,
+                                      first_y - row * line_step, line)
+                    row += 1
 
         # Compact IngeTrazo 6-row Title Block at bottom-right (x = 266..406 mm, y = 14..78 mm)
         tb_x, tb_y, tb_w, tb_h = 266 * mm, 14 * mm, 140 * mm, 64 * mm
@@ -361,7 +419,7 @@ class ElevationGenerator(BaseGenerator):
 
     def _draw_facade(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
                      facade: ElevationFacade, spans: dict[str, Any],
-                     roof_models: list[_RoofModel],
+                     roof_models: list[_RoofModel], parapets: list[ParapetSolid],
                      index: int, count: int, status: str, gaps: list[str]) -> dict[str, Any]:
         walls = []
         for floor, wall in facade.walls:
@@ -383,16 +441,19 @@ class ElevationGenerator(BaseGenerator):
             if structure is not None:
                 member_axes.extend(axis for member in structure.members
                     if (axis := project_roof_member_elevation(member, facade.project)) is not None)
+        screen = project_parapet_elevation(parapets, facade.project)
         head_bounds = [region.bounds for region in facade.wall_head_regions.values()]
         xs = [0., facade.width_mm, *[v for edge in roof for v in (edge[0], edge[2])],
               *[v for bounds in head_bounds for v in (bounds[0], bounds[2])],
-              *[x for axis in member_axes for x, _ in axis]]
+              *[x for axis in member_axes for x, _ in axis],
+              *[value for _, patch in screen for value in (patch.bounds[0], patch.bounds[2])]]
         zs = [0., *[p[1] for face in fascia_faces for p in face["polygon"]],
               *[v for bounds in head_bounds for v in (bounds[1], bounds[3])],
               *[v for slab in slabs for v in (slab.bounds[1], slab.bounds[3])],
               *[v for wall in walls for v in (wall[1], wall[3])],
               *[v for edge in roof for v in (edge[1], edge[3])],
-              *[z for axis in member_axes for _, z in axis]]
+              *[z for axis in member_axes for _, z in axis],
+              *[value for _, patch in screen for value in (patch.bounds[1], patch.bounds[3])]]
         min_x, max_x, min_z, max_z = min(xs), max(xs), min(zs), max(zs)
         # Reserve a 50 mm datum band and header/footer before fitting. Never
         # change world coordinates or print a scale unlike the drawing ratio.
@@ -527,24 +588,62 @@ class ElevationGenerator(BaseGenerator):
                 canvas.line((origin_x+ax/scale)*mm, (origin_z+az/scale)*mm,
                             (origin_x+bx/scale)*mm, (origin_z+bz/scale)*mm)
             canvas.restoreState()
+        if screen:
+            canvas.saveState()
+            # Opaque foreground surfaces cover the correctly located roof behind them.
+            canvas.setStrokeGray(.29)
+            canvas.setLineWidth(.25*mm)
+            for part, patch in screen:
+                canvas.setFillGray(.90 if part == "wall" else .54)
+                draw_region(patch, fill=True)
+                for ring, _ in elevation_region_rings(patch):
+                    for (ax, az), (bx, bz) in zip(ring, [*ring[1:], ring[0]], strict=True):
+                        if (ax, az) != (bx, bz):
+                            canvas.line((origin_x+ax/scale)*mm, (origin_z+az/scale)*mm,
+                                        (origin_x+bx/scale)*mm, (origin_z+bz/scale)*mm)
+            canvas.restoreState()
         for floor in floors:
             y = origin_z + floor.level_z_mm / scale
             floor_end = origin_x + facade.width_mm / scale
             canvas.setLineWidth(.13 * mm)
             canvas.line(origin_x * mm, y * mm, (floor_end + 4) * mm, y * mm)
+            # Crisp architectural datum triangle marker (P4-02)
+            canvas.saveState()
+            tri = canvas.beginPath()
+            tri.moveTo((floor_end + 3.2) * mm, y * mm)
+            tri.lineTo((floor_end + 1.8) * mm, (y + 2.0) * mm)
+            tri.lineTo((floor_end + 4.6) * mm, (y + 2.0) * mm)
+            tri.close()
+            canvas.setFillGray(0.20)
+            canvas.drawPath(tri, fill=1, stroke=0)
+            canvas.restoreState()
             self._text(canvas, floor_end + 6, y + 1, f"FFL L{floor.floor_number} {floor.level_z_mm / 1000:+.3f} m")
+        if floors:
+            # Ground-line datum & subtle earth hatch beneath lowest floor (0.11 mm gray; preserves CAD strokes)
+            g_y = (origin_z + min(fl.level_z_mm for fl in floors) / scale) * mm
+            gx0 = (origin_x - 4.0) * mm
+            gx1 = (origin_x + facade.width_mm / scale + 4.0) * mm
+            canvas.saveState()
+            canvas.setStrokeGray(0.45)
+            canvas.setLineWidth(0.11 * mm)
+            canvas.line(gx0, g_y, gx1, g_y)
+            cur_gx = gx0 + 2.0 * mm
+            while cur_gx < gx1 - 1.5 * mm:
+                canvas.line(cur_gx, g_y, cur_gx - 1.8 * mm, g_y - 2.0 * mm)
+                cur_gx += 3.2 * mm
+            canvas.restoreState()
         dimension_sources = elevation_dimension_sources(floors, facade)
         canvas.saveState()
         canvas.setStrokeGray(.05)
         canvas.setFillGray(.05)
         canvas.setLineWidth(.13*mm)
-        canvas.setFont(get_pdf_font_name(), 2.8*mm)
+        canvas.setFont(get_pdf_font_name(), 3.70*mm)
         for source_dimension in dimension_sources:
             first, second = source_dimension.first, source_dimension.second
             a = (origin_x+first[0]/scale, origin_z+first[1]/scale)
             b = (origin_x+second[0]/scale, origin_z+second[1]/scale)
             horizontal = source_dimension.kind == "wall_span"
-            shift = (0., -8.) if horizontal else (-16. if source_dimension.kind == "wall_height" else -8., 0.)
+            shift = (0., -10.) if horizontal else (-16. if source_dimension.kind == "wall_height" else -8., 0.)
             start = (a[0]+shift[0], a[1]+shift[1])
             end = (b[0]+shift[0], b[1]+shift[1])
             canvas.line(start[0]*mm, start[1]*mm, end[0]*mm, end[1]*mm)
@@ -565,7 +664,7 @@ class ElevationGenerator(BaseGenerator):
             canvas.translate((start[0]+end[0])/2*mm, (start[1]+end[1])/2*mm)
             if not horizontal:
                 canvas.rotate(90)
-            canvas.drawCentredString(0, 1.5*mm, f"{source_dimension.value_mm:.0f}")
+            canvas.drawCentredString(0, 1.75*mm, f"{source_dimension.value_mm:.0f}")
             canvas.restoreState()
         canvas.restoreState()
         canvas.setLineWidth(.18 * mm)

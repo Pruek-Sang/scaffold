@@ -524,7 +524,35 @@ async def test_phase28i_complete_source_brief_variation(
     assert sum(row["room_type"] == "bathroom" for row in rooms) == bathrooms
     assert sum(row["room_type"] == "parking" for row in rooms) == 1
     assert {row["room_type"] for row in rooms} >= {"living_room", "kitchen", "dining_room"}
-    assert len(snapshot["walls"]) == len(rooms) * 4
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+
+    def segment(wall):
+        return LineString([(wall["start_x_m"], wall["start_y_m"]), (wall["end_x_m"], wall["end_y_m"])])
+
+    enclosure_type = "stairwell_exterior_enclosure"
+    for room_id in room_ids:
+        vertices = sorted((row for row in snapshot["boundaries"] if row["room_id"] == room_id),
+                          key=lambda row: row["vertex_order"])
+        corners = [(row["x_m"], row["y_m"]) for row in vertices]
+        assert len(corners) >= 3
+        outline = LineString([*corners, corners[0]])
+        walls = [segment(wall) for wall in snapshot["walls"] if wall["room_id"] == room_id
+                 and wall["wall_type_code"] != enclosure_type]
+        assert walls and all(wall.length > 0 for wall in walls)
+        assert outline.hausdorff_distance(unary_union(walls)) <= .0002
+        assert sum(wall.length for wall in walls) == pytest.approx(outline.length, abs=.0002)
+    floor_numbers = {floor["id"]: floor["floor_number"] for floor in snapshot["floors"]}
+    for wall in snapshot["walls"]:
+        if wall["wall_type_code"] != enclosure_type:
+            continue
+        assert wall["is_exterior"] and wall["adjacent_wall_segment_id"] is None
+        assert any(
+            shaft["bottom_floor_number"] <= floor_numbers[wall["floor_id"]] <= shaft["top_floor_number"]
+            and box(shaft["x_m"], shaft["y_m"], shaft["x_m"] + shaft["width_m"],
+                    shaft["y_m"] + shaft["length_m"]).boundary.buffer(.0002).covers(segment(wall))
+            for shaft in snapshot["ancillary_geometry"]["stair_shafts"]
+        ), wall["id"]
     assert any(not row["is_exterior"] for row in snapshot["walls"])
     assert {row["opening_type"] for row in snapshot["openings"]} >= {"door", "window"}
     assert all(row["room_id"] in room_ids for row in snapshot["walls"])

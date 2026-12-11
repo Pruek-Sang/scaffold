@@ -134,6 +134,23 @@ def _text(content: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+@pytest.mark.parametrize(("height", "note"), [
+    (None, "Switch mounting height needs input"),
+    (1200.0, "Switch mounting height: +1.2 m AFFL (all S tags)"),
+])
+def test_rcp_switch_mounting_note_uses_the_source_height(height, note) -> None:
+    source = _input(light_count=1)
+    source.dxf_composition.devices = [
+        replace(row, mounting_height_mm=height) if row.device_type == "switch" else row
+        for row in source.dxf_composition.devices
+    ]
+    result = asyncio.run(LightingRCPGenerator().generate(source))
+    text = _text(result.content)
+    assert note in text
+    if height is None:
+        assert "m AFFL" not in text
+
+
 def test_rcp_layout_follows_drawing_positions_when_device_ids_change() -> None:
     source = _input(light_count=2)
     composition = source.dxf_composition

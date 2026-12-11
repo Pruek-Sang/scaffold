@@ -1531,6 +1531,8 @@ def _sanitary_plan_zone_source(
 ) -> tuple[Any, ...]:
     allowed_layers = _PLAN_CONTEXT_LAYERS | {"S-PIPE", "S-FIXT", "S-RISER", "S-VENT", "S-TEXT"}
     source_entities = _select_sanitary_entities(document, allowed_layers)
+    from shapely.geometry import LineString, box
+
     fixture_ids_fully_in_crop = _complete_sanitary_fixture_ids(source_entities, crop_bounds)
     room_ids_fully_in_crop = {
         room_id
@@ -1544,6 +1546,17 @@ def _sanitary_plan_zone_source(
         and room_bounds[2] <= crop_bounds[2]
         and room_bounds[3] <= crop_bounds[3]
     }
+    clip = box(*crop_bounds)
+    visible_partial_outlines: set[str] = set()
+    if not room_ids_fully_in_crop:
+        for entity in source_entities:
+            if (entity.dxftype() != "LWPOLYLINE" or str(entity.dxf.layer) != "A-ROOM"
+                    or "ROOM" not in _xdata_values(entity)):
+                continue
+            points = list(entity.get_points("xy"))
+            room_id = _xdata_value(entity, "room_id")
+            if room_id and len(points) >= 3 and LineString([*points, points[0]]).intersection(clip).length > 0:
+                visible_partial_outlines.add(room_id)
     selected = [
         entity
         for entity in source_entities
@@ -1563,8 +1576,11 @@ def _sanitary_plan_zone_source(
             and _xdata_value(entity, "room_id") not in room_ids_fully_in_crop
         )
         and not (
+            # Partial rooms provide necessary editable wall/room context.
+            # Their paper labels still belong only to a complete room.
             (entity.dxftype() in {"TEXT", "MTEXT"}
-             or entity.dxftype() == "LWPOLYLINE" and str(entity.dxf.get("layer", "")) == "A-ROOM")
+             or (entity.dxftype() == "LWPOLYLINE" and str(entity.dxf.get("layer", "")) == "A-ROOM"
+                 and _xdata_value(entity, "room_id") not in visible_partial_outlines))
             and "ROOM" in _xdata_values(entity)
             and _xdata_value(entity, "room_id") not in room_ids_fully_in_crop
         )
@@ -2657,6 +2673,10 @@ def _move_room_dimensions_outside_adjacent_rooms(
     outer = _union_bounds(tuple(boundaries.values()))
     wall_bounds = [_entity_bounds((entity,)) for entity in entities
                    if _xdata_value(entity, "source_layer") in {"A-WALL", "A-WALL-HATCH", "A-STAIR", "A-STAIR-OVERHEAD"}]
+    grid_line_bounds = [
+        _entity_bounds((entity,)) for entity in entities
+        if entity.dxftype() == "LINE" and _xdata_value(entity, "source_layer") == "A-GRID"
+    ]
     fixed_ink_bounds = [
         _entity_bounds((entity,)) for entity in entities
         if (entity.dxftype() in {"TEXT", "MTEXT"}
@@ -2763,7 +2783,7 @@ def _move_room_dimensions_outside_adjacent_rooms(
                            if part.dxftype() in {"TEXT", "MTEXT"}]
             wall_conflicts = sum(
                 _segment_bbox_intersects(((box[0], box[1]), (box[2], box[3])), wall, clearance=clearance)
-                for box in text_bounds for wall in wall_bounds
+                for box in text_bounds for wall in (*wall_bounds, *grid_line_bounds)
             )
             ink_conflicts = sum(
                 _segment_bbox_intersects(((box[0], box[1]), (box[2], box[3])), occupied, clearance=clearance)
@@ -2804,6 +2824,61 @@ def _move_room_dimensions_outside_adjacent_rooms(
             float(origin.z),
         )
         entity.render()
+        if grid_line_bounds:
+            rendered_boxes = [
+                _entity_bounds((part,)) for part in entity.virtual_entities()
+                if part.dxftype() in {"TEXT", "MTEXT"}
+            ]
+            hits_grid = any(
+                _segment_bbox_intersects(((box[0], box[1]), (box[2], box[3])), grid_box, clearance=clearance)
+                for box in rendered_boxes for grid_box in grid_line_bounds
+            )
+            if hits_grid and rendered_boxes:
+                base_mid = entity.dxf.text_midpoint
+                span_along = (
+                    abs(float(end.x) - float(start.x)) if horizontal else abs(float(end.y) - float(start.y))
+                )
+                max_slide = max(0.0, span_along * 0.35)
+                slide_candidates = [
+                    d for step in (450.0, 700.0, 950.0, 1250.0, 1600.0)
+                    if step <= max_slide
+                    for d in (step, -step)
+                ]
+                for delta in slide_candidates:
+                    nx = float(base_mid.x) + (delta if horizontal else 0.0)
+                    ny = float(base_mid.y) + (delta if vertical else 0.0)
+                    ov = entity.override()
+                    ov.set_location((nx, ny), leader=False)
+                    ov.render()
+                    cand_boxes = [
+                        _entity_bounds((part,)) for part in entity.virtual_entities()
+                        if part.dxftype() in {"TEXT", "MTEXT"}
+                    ]
+                    in_vp = (
+                        numeric_viewport_bounds is None
+                        or all(
+                            numeric_viewport_bounds[0] + clearance <= b[0]
+                            and numeric_viewport_bounds[1] + clearance <= b[1]
+                            and b[2] <= numeric_viewport_bounds[2] - clearance
+                            and b[3] <= numeric_viewport_bounds[3] - clearance
+                            for b in cand_boxes
+                        )
+                    )
+                    bad_hit = any(
+                        _segment_bbox_intersects(((b[0], b[1]), (b[2], b[3])), occ, clearance=clearance)
+                        for b in cand_boxes
+                        for occ in (*grid_line_bounds, *wall_bounds, *other_ink)
+                    ) or any(
+                        _segment_bbox_intersects(((b[0], b[1]), (b[2], b[3])), dev, clearance=device_clearance_mm or 0.0)
+                        for b in cand_boxes
+                        for dev in device_bounds
+                    )
+                    if in_vp and not bad_hit:
+                        break
+                else:
+                    # Restore un-shifted render if no clean slide found
+                    entity.dxf.dimtype = int(entity.dxf.get("dimtype", 0)) & ~128
+                    entity.render()
         if original_block is not None:
             # Keep the uniquely owned cache and discard the temporary container.
             # Dimension render gives the new ink its own anonymous block.
@@ -2857,7 +2932,10 @@ def _place_room_label_group(
         max(height * 1.45, 320.0 if fit_to_room else 420.0)
         for height in heights
     ]
-    if fit_to_room:
+    if fit_to_room or any(
+        entity.dxftype() == "MTEXT" and "\n" in entity.plain_text()
+        for entity in ordered
+    ):
         # Wrapped room names occupy several lines; the following ceiling row
         # must clear their actual font extents, not a single-line estimate.
         for entity in ordered:
@@ -4076,11 +4154,56 @@ class _PowerPaperPlanningContext:
     relayout: Callable[[Mapping[str, Mapping[AnnotationSide, float]]], tuple[SanitaryPaperCalloutPlacement, ...]] | None = None
 
 
+def _reflow_rcp_dimension_labels(layout: Any, sheet: CadSheetContract, viewport: Any) -> None:
+    """Keep the numerical dimensions off device targets without moving dimension lines."""
+    def paper_bounds(entity: Any) -> Bounds:
+        x1, y1, x2, y2 = _entity_bounds((entity,))
+        corners = [_paper_space_point(viewport, (x, y)) for x in (x1, x2) for y in (y1, y2)]
+        return (min(p[0] for p in corners), min(p[1] for p in corners),
+                max(p[0] for p in corners), max(p[1] for p in corners))
+
+    def expanded(bounds: Bounds) -> Bounds:
+        return bounds[0] - 1., bounds[1] - 1., bounds[2] + 1., bounds[3] + 1.
+
+    entities = [row for row in layout.doc.modelspace() if _xdata_value(row, "cad_sheet_id") == sheet.sheet_id]
+    symbols = [paper_bounds(row) for row in entities if row.dxftype() in {"INSERT", "CIRCLE"}
+               and {"RCP_SWITCH", "RCP_LIGHT"}.intersection(_xdata_values(row))]
+    if not symbols:
+        return
+    text = {row: paper_bounds(row) for row in entities if row.dxftype() in {"TEXT", "MTEXT"}}
+    cx, cy = float(viewport.dxf.center.x), float(viewport.dxf.center.y)
+    half_w, half_h = float(viewport.dxf.width) / 2, float(viewport.dxf.height) / 2
+    limits = (cx - half_w, cy - half_h, cx + half_w, cy + half_h)
+    origin = _paper_space_point(viewport, (0., 0.))
+    for row, bounds in text.items():
+        if "RCP_DIMENSION" not in _xdata_values(row) or not any(
+            _bounds_overlap(expanded(bounds), ink) for ink in symbols
+        ):
+            continue
+        angle = math.radians(float(row.dxf.get("rotation", 0.)))
+        axis = (math.cos(angle), math.sin(angle))
+        for paper_shift in (4., -4., 8., -8., 12., -12., 16., -16., 24., -24.):
+            tip = _paper_space_point(viewport, axis)
+            size = math.dist(origin, tip)
+            distance = paper_shift / size
+            dx, dy = ((tip[0] - origin[0]) * distance, (tip[1] - origin[1]) * distance)
+            moved = (bounds[0] + dx, bounds[1] + dy, bounds[2] + dx, bounds[3] + dy)
+            if _bounds_within(moved, limits) and not any(
+                _bounds_overlap(expanded(moved), ink)
+                for ink in (*symbols, *(box for other, box in text.items() if other is not row))
+            ):
+                row.translate(axis[0] * distance, axis[1] * distance, 0.)
+                text[row] = moved
+                break
+
+
 def _draw_rcp_room_paper_callouts(
     layout: Any, sheet: CadSheetContract,
     callouts: Sequence[_RcpRoomPaperCallout | _ArchitecturalRoomPaperCallout], viewport: Any,
     device_callouts: Sequence[_RcpDevicePaperCallout] = (),
 ) -> None:
+    if sheet.model_kind == "lighting_rcp":
+        _reflow_rcp_dimension_labels(layout, sheet, viewport)
     if sheet.model_kind != "power_plan" or not (callouts or device_callouts):
         _draw_rcp_room_paper_callout_attempt(layout, sheet, callouts, viewport, device_callouts)
         return
@@ -4317,6 +4440,7 @@ def _draw_rcp_room_paper_callout_attempt(
     occupied = list(occupied_label_text)
     pending_leaders = []
     alternative_landings: dict[str, tuple[tuple[tuple[float, float], tuple[float, float]], ...]] = {}
+    side_opposite_landings: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {}
     for placement in placements:
         # The same measured two-line envelope was reserved before routing.
         placement = replace(placement, secondary_position=(
@@ -4402,6 +4526,17 @@ def _draw_rcp_room_paper_callout_attempt(
             landing = ((reference_bounds[2]+1.5 if placement.side == "left" else reference_bounds[0]-1.5),
                        (reference_bounds[1]+reference_bounds[3])/2)
             placement = replace(placement, leader_points=(placement.leader_points[0], landing))
+        if placement.side in {"left", "right"} and (
+            sheet.model_kind == "lighting_rcp" or (four_sided_power and is_device)
+        ):
+            outer = min(source_text_bounds, key=lambda box: box[0]) if placement.side == "left" else max(
+                source_text_bounds, key=lambda box: box[2])
+            direction = -1.0 if placement.side == "left" else 1.0
+            outer_x = outer[0] if direction < 0.0 else outer[2]
+            y = (outer[1] + outer[3]) / 2.0
+            side_opposite_landings[placement.callout.source_id] = (
+                (outer_x + direction * 5.5, y), (outer_x + direction * 1.5, y),
+            )
         geometric_tags = [(code, value) for code, value in tags
                           if value not in {"RCP_LIGHT", "RCP_SWITCH", "DEVICE"}] if is_device else tags
         pending_leaders.append((placement, geometric_tags, annotation_layer))
@@ -4458,6 +4593,9 @@ def _draw_rcp_room_paper_callout_attempt(
                    and source.anchor_candidates else list(device_paper_anchors.get(source_id, (placement.leader_points[0],))))
         landing = placement.leader_points[-1]
         landing_start = (landing[0] + (4.0 if placement.side == "left" else -4.0), landing[1])
+        if source_id in side_opposite_landings and not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing)):
+            # Approach the outside glyph edge when visible fixed ink seals the plan-side landing.
+            alternative_landings[source_id] = (side_opposite_landings[source_id],)
         corridor_x = (view_bounds[0] - .75 - index * .2 if placement.side == "left"
                       else view_bounds[2] + .75 + index * .2)
         if four_sided_power and placement.side in {"left", "right"}:
@@ -6547,10 +6685,14 @@ def _draw_structural_v2(
                        height=155.0, base_layer="S-ANNO", marker="STRUCTURAL_BEAM_LABEL",
                        sheet=sheet, discipline="structural", extra=beam_identity)
 
-    for row in _rows(source.get("columns")) if floor == ground else []:
+    for row in _rows(source.get("columns")):
+        if row.get("floor_number", ground) != floor:
+            continue
         x, y, w, d = (float(row[key]) for key in ("x_mm", "y_mm", "section_width_mm", "section_depth_mm"))
-        identity = (f"column_id={row['column_id']}", f"grid_ref={row['grid_ref']}")
-        rectangle("S-COLS", "STRUCTURAL_COLUMN_SOURCE", x - w / 2.0, y - d / 2.0, w, d, identity)
+        column_tags: tuple[str, ...] = (f"column_id={row['column_id']}", f"grid_ref={row['grid_ref']}")
+        if floor != ground:
+            column_tags += (f"floor_number={floor}",)
+        rectangle("S-COLS", "STRUCTURAL_COLUMN_SOURCE", x - w / 2.0, y - d / 2.0, w, d, column_tags)
 
     left, bottom, right, top = _entity_bounds(list(modelspace)[start:])
     margin = 450.0

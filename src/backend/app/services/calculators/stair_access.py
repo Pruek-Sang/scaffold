@@ -157,6 +157,8 @@ def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm
         width = float(math.ceil(_number(geometry["profile"]["clear_width_mm"])-1e-7))
         candidates = []
         for wall, line in hosts:
+            if wall.get("wall_type_code") == "stairwell_exterior_enclosure":
+                continue
             wall_id = str(wall["id"])
             compared_line = set_precision(line, _COMPARISON_GRID_MM)
             for overlap in _lines(compared_line.intersection(compared_envelope)):

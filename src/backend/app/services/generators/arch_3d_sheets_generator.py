@@ -1,0 +1,405 @@
+"""A-12 3D Cutaway Floor Plans (L1/L2) & 3D Isometric Stair Diagram Generator (PDF/A-2b)."""
+
+from __future__ import annotations
+
+import io
+import math
+from typing import Any
+
+from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.drawing_conventions import (
+    CONVENTION_VERSION,
+    build_audit_tag,
+)
+from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_PRIMARY,
+    SLATE_HEADER,
+    SURFACE_ZEBRA,
+    draw_go_eng_hybrid_sheet_chrome,
+    draw_go_eng_panel_notes,
+    draw_go_eng_panel_table,
+    short_audit_ref,
+)
+from app.services.generators.pdf_fonts import get_pdf_font_name
+from PIL import Image, ImageChops
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfgen import canvas as pdf_canvas
+
+
+def _rgb_reader(png_bytes: bytes) -> ImageReader:
+    img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    background = Image.new("RGB", img.size, img.getpixel((0, 0)))
+    box = ImageChops.difference(img, background).getbbox()
+    if box:
+        margin = round(min(img.size) * 0.025)
+        img = img.crop((max(0, box[0] - margin), max(0, box[1] - margin),
+                        min(img.width, box[2] + margin), min(img.height, box[3] + margin)))
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=93, optimize=True)
+    out.seek(0)
+    return ImageReader(out)
+
+
+class Arch3DSheetsGenerator(BaseGenerator):
+    """Generate A-12 3D Cutaway Floor Plans (L1/L2) + 3D Isometric Stair Diagram in technical hidden-line mode."""
+
+    def document_code(self) -> str:
+        return "A-12"
+
+    def document_name(self) -> str:
+        return "ภาพตัดผัง 3 มิติ และแบบขยายบันได 3 มิติ (3D Cutaway & Stair Diagram)"
+
+    def file_format(self) -> str:
+        return "pdf"
+
+    async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        audit_tag = build_audit_tag(
+            input_data.project_code,
+            input_data.spec_version,
+            input_data.design_run_id,
+            input_data.export_id,
+        )
+        spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
+        civil_calc = (input_data.calc_results or {}).get("civil")
+        from app.services.bim_lapin.preview_renderer import render_scene_preview_png
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+        raw_arch = spec.get("architecture_geometry")
+        arch_geo_0: dict[str, Any] = raw_arch if isinstance(raw_arch, dict) else {}
+        resolved_spec_id = str(
+            arch_geo_0.get("spec_id")
+            or getattr(input_data, "spec_id", None)
+            or spec.get("spec_id")
+            or input_data.design_run_id
+        )
+        scene = compile_bim_3d_scene(
+            input_snapshot=spec,
+            civil_calc=civil_calc if isinstance(civil_calc, dict) else None,
+            design_run_id=str(input_data.design_run_id),
+            spec_id=resolved_spec_id,
+            project_name=input_data.project_name,
+            project_code=input_data.project_code,
+        )
+
+        storeys = sorted(scene.get("storeys") or [], key=lambda s: int(s.get("floor_number") or 1))
+        stairs = scene.get("stairs") or []
+        page_size = landscape(A3)
+        page_w, page_h = page_size
+        buf = io.BytesIO()
+        c = pdf_canvas.Canvas(buf, pagesize=page_size)
+        c.setTitle(f"A-12 3D Cutaway Floor Plans & Stair Diagram - {input_data.project_code}")
+        c.setAuthor("SCAFFOLD")
+        c.setCreator("SCAFFOLD")
+        c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
+        bold = get_pdf_font_name(bold=True)
+        reg = get_pdf_font_name(bold=False)
+
+        # ── PAGE 1: 3D CUTAWAY FLOOR PLANS (L1 / L2) ──────────────────────
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            c,
+            page_w,
+            page_h,
+            project_name=input_data.project_name,
+            project_code=input_data.project_code,
+            drawing_title_th="ภาพตัดผังพื้น 3 มิติ (3D ISOMETRIC CUTAWAY PLANS)",
+            drawing_title_en="3D CUTAWAY FLOOR PLANS",
+            scale_text="NTS",
+            sheet_no="A-12/1",
+            sheet_tag="A3L",
+            short_ref=short_audit_ref(audit_tag),
+            status_text="PRELIMINARY 3D",
+            plan_width_ratio=0.76,
+        )
+        px, py, pw, ph = plan
+        sx, sy, sw, sh = panel
+
+        cut_storeys = storeys[:2] if storeys else [{"floor_number": 1, "name": "Floor 1", "elevation_m": 0.0}]
+        n_views = len(cut_storeys)
+        gap = 4.0 * mm
+        cell_w = (pw - gap * (n_views - 1)) / n_views
+
+        for idx, st in enumerate(cut_storeys):
+            fl_n = int(st.get("floor_number") or (idx + 1))
+            elev = float(st.get("elevation_m", 0.0))
+            cut_z = elev + 1.45
+            # Keep the selected storey's structure and cut incoming stair
+            # geometry at its finished floor so it cannot hang below the view.
+            fl_scene: dict[str, Any] = {
+                **scene,
+                "walls": [w for w in scene.get("walls") or [] if int(w.get("floor_number") or 1) == fl_n],
+                "openings": [o for o in scene.get("openings") or [] if int(o.get("floor_number") or 1) == fl_n],
+                "columns": [col for col in scene.get("columns") or [] if int(col.get("floor_number") or 1) == fl_n],
+                "slabs": [sl for sl in scene.get("slabs") or [] if int(sl.get("floor_number") or 1) == fl_n],
+                "furniture": [fn for fn in scene.get("furniture") or [] if int(fn.get("floor_number") or 1) == fl_n],
+                "entry_porch": [pr for pr in scene.get("entry_porch") or [] if fl_n == 1],
+                "storey_trim_bands": [],
+            }
+            png = render_scene_preview_png(
+                fl_scene,
+                mode="technical_hidden_line",
+                width=960 if n_views == 2 else 1280,
+                height=820,
+                azimuth_deg=-40.0,
+                elevation_deg=35.0,
+                cut_z_m=cut_z,
+                stair_min_z_m=elev if idx else None,
+                show_roof=False,
+                show_site=False,
+                supersample=2,
+            )
+            vx = px + idx * (cell_w + gap)
+            c.saveState()
+            c.setFillColor(colors.white)
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.8)
+            c.rect(vx, py, cell_w, ph, fill=1, stroke=1)
+            reader = _rgb_reader(png)
+            iw, ih = reader.getSize()
+            bar_h = 16.0 * mm
+            avail_h = ph - bar_h - 4 * mm
+            f_sc = min((cell_w - 4 * mm) / max(1, iw), avail_h / max(1, ih))
+            dw, dh = iw * f_sc, ih * f_sc
+            c.drawImage(
+                reader,
+                vx + (cell_w - dw) / 2.0,
+                py + bar_h + (avail_h - dh) / 2.0,
+                width=dw,
+                height=dh,
+                preserveAspectRatio=True,
+            )
+            c.setFillColor(SLATE_HEADER)
+            c.rect(vx, py, cell_w, bar_h, fill=1, stroke=0)
+            c.setFont(bold, typo.body)
+            c.setFillColor(colors.white)
+            c.drawString(
+                vx + 3.5 * mm,
+                py + 9.0 * mm,
+                f"ภาพตัด 3 มิติ ชั้น {fl_n} (3D CUTAWAY FLOOR {fl_n})",
+            )
+            c.drawString(vx + 3.5 * mm, py + 3.0 * mm, f"ตัดสูง {cut_z:+.2f} ม.")
+            c.restoreState()
+
+        # Right panel: Room inventory by storey
+        room_rows = [
+            (f"F{int(sp.get('floor_number') or 1)}", str(sp.get("name") or ""), f"{float(sp.get('area_sqm') or 0):.1f} ตร.ม.")
+            for sp in sorted(scene.get("spaces") or [], key=lambda r: (int(r.get("floor_number") or 1), str(r.get("code") or "")))
+        ][:16]
+        cur_y = draw_go_eng_panel_table(
+            c,
+            sx,
+            sy + sh,
+            sw,
+            section_title="พื้นที่ห้องรายชั้น (ROOMS)",
+            headers=("ชั้น", "ชื่อห้อง", "พื้นที่"),
+            rows=room_rows,
+            col_ratios=(0.14, 0.58, 0.28),
+            typo=typo,
+            min_y=sy + 52 * mm,
+        )
+        draw_go_eng_panel_notes(
+            c,
+            sx,
+            cur_y - 3 * mm,
+            sw,
+            section_title="หมายเหตุภาพตัด 3 มิติ (NOTES)",
+            notes=[
+                "แสดงมุมมอง Isometric ตัดระดับ +1.45 ม. จากระดับพื้นแต่ละชั้น",
+                *(
+                    ["ช่วงบันไดใต้พื้นชั้นบนดูได้จากรูปบันไดเต็ม A-12/2"]
+                    if stairs and n_views > 1 else []
+                ),
+                "เฟอร์นิเจอร์เป็นแนวทางจัดวางพื้นที่ (ไม่รวมในรายการ BOQ)",
+                "ระยะก่อสร้างให้ยึดถือจากแบบแปลนพื้น FLR-PLAN และ CAD DXF",
+            ],
+            typo=typo,
+            min_y=sy + 4 * mm,
+        )
+
+        page_count = 1
+        # ── PAGE 2: 3D ISOMETRIC STAIR DIAGRAM (when stairs exist) ────────
+        if stairs:
+            page_count = 2
+            c.showPage()
+            plan_s, panel_s, typo_s = draw_go_eng_hybrid_sheet_chrome(
+                c,
+                page_w,
+                page_h,
+                project_name=input_data.project_name,
+                project_code=input_data.project_code,
+                drawing_title_th="แบบขยายบันได 3 มิติ และระดับขั้นบันได",
+                drawing_title_en="3D ISOMETRIC STAIR DIAGRAM",
+                scale_text="NTS",
+                sheet_no="A-12/2",
+                sheet_tag="A3L",
+                short_ref=short_audit_ref(audit_tag),
+                status_text="PRELIMINARY STAIR",
+                plan_width_ratio=0.70,
+            )
+            psx, psy, psw, psh = plan_s
+            ssx, ssy, ssw, ssh = panel_s
+
+            stair = stairs[0]
+            first_flight: dict[str, Any] = next(iter(stair.get("flights") or ()), {})
+            run = (first_flight.get("waist") or {}).get("run_dir_xy")
+            # Look from the turn landing toward both flights. A fixed compass
+            # angle can put one flight directly behind the other.
+            azimuth = 141.0 + math.degrees(math.atan2(run[1], run[0])) - 90.0 if run else -38.0
+            stair_png = render_scene_preview_png(
+                scene,
+                mode="technical_hidden_line",
+                width=1200,
+                height=860,
+                azimuth_deg=azimuth,
+                elevation_deg=26.0,
+                only_stairs=True,
+                show_roof=False,
+                show_site=False,
+                supersample=2,
+            )
+            from app.services.stair_surface_source import validate_stair_surfaces
+
+            geometry = arch_geo_0.get("ancillary_geometry") or {}
+            shaft_sources = (input_data.dxf_composition.stair_sources
+                             if input_data.dxf_composition is not None else ())
+            shaft = next((row for row in shaft_sources if str(row.get("id")) == stair["id"]), None)
+            if shaft is None:
+                raw_shaft = next((row for row in geometry.get("stair_shafts", ())
+                                  if str(row.get("id")) == stair["id"]), None)
+                if raw_shaft is not None:
+                    shaft = {**raw_shaft, **{
+                        f"{key}_mm": float(raw_shaft[f"{key}_m"]) * 1000
+                        for key in ("x", "y", "width", "length")
+                    }}
+            levels = {row["floor_number"]: float(row["elevation_m"]) * 1000 for row in storeys}
+            floor_no = stair["floor_number"]
+            source_payload = ((shaft.get("properties") or {}).get("stair_geometry") if shaft else None)
+            stair_source = None
+            # Older scene-only flights can still be shown, but carry no verified stair schedule.
+            if shaft is not None and source_payload is not None and (
+                not isinstance(source_payload, dict) or source_payload.get("schema") is not None
+            ):
+                stair_source = validate_stair_surfaces(
+                    shaft, bottom_level_mm=levels.get(floor_no), top_level_mm=levels.get(floor_no + 1),
+                )
+            stair_specs = [("รหัสบันได", str(stair["name"]))]
+            stair_summary = "บันไดตามแบบเบื้องต้น · รอยืนยันข้อมูลลูกตั้งและระยะเหนือศีรษะ"
+            if stair_source is not None:
+                bottom_mm = float(stair_source["bottom_level_mm"])
+                top_mm = float(stair_source["top_level_mm"])
+                flights = stair_source["flights"]
+                tread_count = sum(len(flight["treads"]) for flight in flights)
+                riser_count = int(stair_source["riser_count"])
+                landing_levels = ", ".join(
+                    f"{float(landing['level_mm']) / 1000:+.2f} ม."
+                    for landing in stair_source["landings"] if landing["role"] == "intermediate"
+                )
+                headroom = stair_source.get("headroom") or {}
+                measured_mm = headroom.get("measured_mm")
+                headroom_text = ("รอวัดจากพื้น คาน และหลังคา" if measured_mm is None
+                                 else f"{float(measured_mm):.1f} มม. · {headroom['status']}")
+                stair_summary = (
+                    f"{len(flights)} ช่วง · {riser_count} ลูกตั้ง / {tread_count} ลูกนอน"
+                    f"   |   พื้นล่าง {bottom_mm / 1000:+.2f} ม. → พื้นบน {top_mm / 1000:+.2f} ม."
+                )
+                stair_specs.extend([
+                    ("ความสูงระหว่างชั้น", f"{(top_mm - bottom_mm) / 1000:.2f} ม."),
+                    ("ขนาดลูกตั้ง (Riser)", f"{float(stair_source['rise_mm']):.2f} มม."),
+                    ("ขนาดลูกนอน (Tread)", f"{float(stair_source['net_going_mm']):.1f} มม."),
+                    ("ระดับชานพักกลาง", landing_levels or "—"),
+                    ("ระยะดิ่งศีรษะ", headroom_text),
+                ])
+                if stair_source["profile"].get("guard_intrusion_allowance_mm"):
+                    stair_specs.append(("ช่องเดินสุทธิในแบบ",
+                                        f"{float(stair_source['profile']['clear_width_mm']):g} มม."))
+            else:
+                stair_specs.append(("แหล่งข้อมูล", "รอยืนยันข้อมูลบันไดจาก Run"))
+            summary_lines = simpleSplit(stair_summary, bold, typo_s.body, psw - 10 * mm)
+            leading = typo_s.body * 1.45
+            summary_h = 6 * mm + leading * len(summary_lines)
+            image_y = psy + summary_h + 4 * mm
+            image_h = psh - summary_h - 8 * mm
+            c.saveState()
+            c.setFillColor(colors.white)
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.setLineWidth(0.8)
+            c.rect(psx, psy, psw, psh, fill=1, stroke=1)
+            reader_s = _rgb_reader(stair_png)
+            iw, ih = reader_s.getSize()
+            f_sc = min((psw - 8 * mm) / max(1, iw), image_h / max(1, ih))
+            dw, dh = iw * f_sc, ih * f_sc
+            c.drawImage(
+                reader_s,
+                psx + (psw - dw) / 2.0,
+                image_y + (image_h - dh) / 2.0,
+                width=dw,
+                height=dh,
+                preserveAspectRatio=True,
+            )
+            c.setFillColor(SURFACE_ZEBRA)
+            c.setStrokeColor(ACCENT_NAVY)
+            c.setLineWidth(0.7)
+            c.rect(psx + 2 * mm, psy + 2 * mm, psw - 4 * mm, summary_h, fill=1, stroke=1)
+            c.setFont(bold, typo_s.body)
+            c.setFillColor(INK_PRIMARY)
+            for index, line in enumerate(summary_lines):
+                c.drawString(psx + 5 * mm, psy + 5.0 * mm + (len(summary_lines) - index - 1) * leading, line)
+            c.restoreState()
+
+            cur_sy = draw_go_eng_panel_table(
+                c,
+                ssx,
+                ssy + ssh,
+                ssw,
+                section_title="ข้อมูลจำเพาะบันได (STAIR SPEC)",
+                headers=("รายการ", "ค่าตามแบบเบื้องต้น"),
+                rows=stair_specs,
+                col_ratios=(0.44, 0.56),
+                typo=typo_s,
+                min_y=ssy + 52 * mm,
+            )
+            draw_go_eng_panel_notes(
+                c,
+                ssx,
+                cur_sy - 3 * mm,
+                ssw,
+                section_title="ข้อกำหนดงานบันได (NOTES)",
+                notes=[
+                    "1. คานรับชานพักและเหล็กเสริม ให้เป็นไปตามแบบวิศวกรรมโครงสร้าง",
+                    "2. ยืนยันผิวกันลื่น และรายละเอียดจมูกบันได ตามแบบวัสดุที่อนุมัติ",
+                    "3. ยืนยันความสูงราว ระยะช่องลูกกรง และรายละเอียดฐานยึดก่อนก่อสร้าง",
+                ],
+                typo=typo_s,
+                min_y=ssy + 4 * mm,
+            )
+            _ = reg
+
+        c.save()
+        content = finalize_archival_pdf(buf.getvalue())
+        return GeneratorResult(
+            document_code=self.document_code(),
+            document_name=self.document_name(),
+            file_format=self.file_format(),
+            content=content,
+            file_size_bytes=len(content),
+            metadata={
+                "audit_tag": audit_tag,
+                "convention_version": CONVENTION_VERSION,
+                "sheet_size": "A3",
+                "sheet_orientation": "landscape",
+                "sheet_count": page_count,
+                "has_stair_diagram": bool(stairs),
+                "source_status": "preliminary",
+                "source_data_contract": {
+                    "document_code": self.document_code(),
+                    "source_status": "preliminary",
+                    "data_present": True,
+                    "required_sources": {"storeys": len(storeys), "stairs": len(stairs)},
+                },
+            },
+        )

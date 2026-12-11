@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+from shapely import get_parts, union_all
+from shapely.affinity import affine_transform
+from shapely.geometry import LineString, Polygon, box
 
 from app.services.stair_surface_source import (
     Point, TOL,
@@ -18,6 +22,9 @@ from app.services.stair_surface_source import (
     _require as _require,
     _same_points as _same_points,
 )
+
+if TYPE_CHECKING:
+    from app.services.generators.base import GeneratorInput
 
 
 def reflow_direction_label_in_crop(entity: Any, source_entities: Any,
@@ -193,33 +200,106 @@ def section_stair_edges(
     return result
 
 
-def draw_stair_plan(space: Any, shaft: Mapping[str, Any], *, floor_number: int,
-                    bottom_level_mm: float, top_level_mm: float,
-                    drawing_scale: int, audit_tag: str) -> list[Any]:
-    """Editable, source-owned step/landing edges at 1:1 model millimetres.
+def section_stair_body_sources(source: GeneratorInput) -> dict[str, dict[str, Any]]:
+    """Use the same preliminary staircase bodies as the IFC export."""
+    from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
 
-    Dashed edges above the lower-floor 1.5m graphic cut do not claim overhead
-    clearance. The upper void is a reservation, not an already cut slab.
-    """
-    if floor_number not in (shaft["bottom_floor_number"], shaft["top_floor_number"]):
+    spec = source.spec_json
+    geometry = spec.get("architecture_geometry") or {}
+    shafts = (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []
+    validated_designs = {
+        str(shaft["id"]) for shaft in shafts
+        if ((shaft.get("properties") or {}).get("stair_geometry") or {}).get("schema")
+        == "scaffold.stair_surface_source/1"
+    }
+    if not validated_designs:
+        return {}
+    civil = source.calc_results.get("civil")
+    scene = compile_bim_3d_scene(
+        input_snapshot=spec, civil_calc=civil if isinstance(civil, dict) else None,
+        design_run_id=str(source.design_run_id),
+        spec_id=str(geometry.get("spec_id") or spec.get("spec_id") or source.design_run_id),
+        project_name=source.project_name, project_code=source.project_code,
+    )
+    return {stair["id"]: stair for stair in scene.get("stairs") or [] if stair["id"] in validated_designs}
+
+
+def _cut_stair_waist(cut: LineString, waist: dict[str, Any]) -> list[Polygon]:
+    ox, oy, oz = waist["origin_m"]
+    ux, uy = waist["run_dir_xy"]
+    profile = Polygon(waist["profile_sz_m"])
+    s_min, z_min, s_max, z_max = profile.bounds
+    local_cut = affine_transform(cut, [ux, uy, uy, -ux, -ux * ox - uy * oy, -uy * ox + ux * oy])
+    s0, t0 = local_cut.coords[0]
+    s1, t1 = local_cut.coords[1]
+    section = local_cut.intersection(box(s_min, 0, s_max, waist["width_m"]))
+    if section.geom_type != "LineString" or section.length <= 1e-8:
         return []
-    source = validate_stair_surfaces(shaft, bottom_level_mm=bottom_level_mm, top_level_mm=top_level_mm)
-    if source is None:
-        return []
-    upper = floor_number == shaft["top_floor_number"]
-    entities: list[Any] = []
-    base = [(1000, "entity_type=stair_plan"), (1000, f"stair_id={shaft['id']}"),
-            (1000, f"floor_number={floor_number}"), (1000, f"audit_tag={audit_tag}"),
-            (1000, f"geometry_sha256={source['geometry_sha256']}"),
-            (1000, "source_status=derived_preliminary")]
+    ds = s1 - s0
+    if abs(ds) <= 1e-8:
+        factor = cut.length / (t1 - t0)
+        stations = sorted(factor * (t - t0) for _, t in section.coords)
+        return [
+            box(stations[0], oz + part.bounds[1], stations[-1], oz + part.bounds[3])
+            for part in get_parts(profile.intersection(LineString([(s0, z_min), (s0, z_max)])))
+            if part.geom_type == "LineString" and part.length > 1e-8
+        ]
+    left, _, right, _ = section.bounds
+    factor = cut.length / ds
+    return [
+        affine_transform(part, [factor, 0, 0, 1, -s0 * factor, oz])
+        for part in get_parts(profile.intersection(box(left, z_min, right, z_max)))
+        if part.geom_type == "Polygon" and part.area > 1e-8
+    ]
 
-    def tag(entity: Any, role: str, ids: list[str]) -> None:
-        entity.set_xdata("SCAFFOLD", [*base, (1000, f"stair_role={role}"),
-                                      *((1000, f"surface_id={identity}") for identity in ids)])
-        entities.append(entity)
 
+def section_stair_body_cuts(
+    stair: dict[str, Any], start: tuple[float, float], end: tuple[float, float],
+) -> list[tuple[str, str, Polygon]]:
+    """Slice compiled IFC stair solids on the frozen finite cut axis."""
+    cut = LineString([tuple(coord / 1000 for coord in point) for point in (start, end)])
+
+    def horizontal_pieces(pieces: list[dict[str, Any]]) -> list[Polygon]:
+        areas = []
+        for piece in pieces:
+            footprint = Polygon(piece["polygon_m"])
+            top = piece["z_top_m"]
+            bottom = piece.get("z_bottom_m", top - piece["thickness_m"])
+            for span in get_parts(cut.intersection(footprint)):
+                if span.geom_type == "LineString" and span.length > 1e-8:
+                    left, right = sorted(cut.project(point) for point in span.boundary.geoms)
+                    areas.append(box(left, bottom, right, top))
+        return areas
+
+    result: list[tuple[str, str, Polygon]] = []
+    for flight in stair["flights"]:
+        if "waist" in flight:
+            concrete = [
+                part for waist in flight.get("waist_segments", [flight["waist"]])
+                for part in _cut_stair_waist(cut, waist)
+            ]
+        else:
+            concrete = horizontal_pieces(flight["steps"])
+        groups = (("flight", concrete), ("tread_cap", horizontal_pieces(flight.get("tread_caps") or [])))
+        for material, pieces in groups:
+            result.extend((flight["id"], material, area) for area in get_parts(union_all(pieces))
+                          if area.geom_type == "Polygon" and area.area > 1e-8)
+    for landing in stair["landings"]:
+        result.extend((landing["id"], "landing", area) for area in horizontal_pieces([landing]))
+    return result
+
+
+def stair_plan_projection(
+    source: Mapping[str, Any], *, upper: bool, bottom_level_mm: float, drawing_scale: int,
+) -> tuple[
+    list[tuple[tuple[float, float], tuple[float, float], str, list[str]]],
+    list[tuple[float, float]], list[tuple[tuple[float, float], tuple[float, float]]],
+    tuple[float, float], str,
+]:
+    """Return the same model-mm stair ink for both CAD and PDF."""
     # Split collinear source edges at their endpoints; emit each interval once.
     # This preserves step/source ownership without double-inking shared edges.
+    edges = []
     groups: dict[tuple[int, float], list[tuple[float, float, str, str]]] = {}
     surfaces = [*(t for f in source["flights"] for t in f["treads"]), *source["landings"]]
     if upper:
@@ -248,7 +328,7 @@ def draw_stair_plan(space: Any, shaft: Mapping[str, Any], *, floor_number: int,
                 continue
             layer = "A-STAIR" if any(layer == "A-STAIR" for _, layer in owners) else "A-STAIR-OVERHEAD"
             start, end = ((a, fixed), (b, fixed)) if axis == 0 else ((fixed, a), (fixed, b))
-            tag(space.add_line(start, end, dxfattribs={"layer": layer}), "surface_edge", identities)
+            edges.append((start, end, layer, identities))
 
     path = [tuple(p[:2]) for p in source["travel_path_mm"]]
     first = source["flights"][0]["risers"][0]["vertices_mm"]
@@ -258,21 +338,57 @@ def draw_stair_plan(space: Any, shaft: Mapping[str, Any], *, floor_number: int,
     path = [p for index, p in enumerate(path) if index == 0 or math.dist(p, path[index - 1]) > TOL]
     if upper:
         path.reverse()
-    tag(space.add_lwpolyline(path, dxfattribs={"layer": "A-STAIR"}), "travel_arrow", [])
     a, b = path[-2:]
     dx, dy = b[0] - a[0], b[1] - a[1]
     distance = math.hypot(dx, dy)
     size = min(2.0 * drawing_scale, distance / 3)
     ux, uy = dx / distance, dy / distance
+    arrow = []
     for sign in (-1, 1):
         tip = (b[0] - size * ux + sign * size * 0.45 * uy,
                b[1] - size * uy - sign * size * 0.45 * ux)
-        tag(space.add_line(b, tip, dxfattribs={"layer": "A-STAIR"}), "arrowhead", [])
+        arrow.append((b, tip))
     landing = source["landings"][2 if upper else 0]
-    center = tuple(sum(p[i] for p in landing["vertices_mm"]) / 4 for i in range(2))
+    centre_x, centre_y = (sum(p[i] for p in landing["vertices_mm"]) / 4 for i in range(2))
+    return edges, path, arrow, (centre_x, centre_y), str(landing["id"])
+
+
+def draw_stair_plan(space: Any, shaft: Mapping[str, Any], *, floor_number: int,
+                    bottom_level_mm: float, top_level_mm: float,
+                    drawing_scale: int, audit_tag: str) -> list[Any]:
+    """Editable, source-owned step/landing edges at 1:1 model millimetres.
+
+    Dashed edges above the lower-floor 1.5m graphic cut do not claim overhead
+    clearance. The upper void is a reservation, not an already cut slab.
+    """
+    if floor_number not in (shaft["bottom_floor_number"], shaft["top_floor_number"]):
+        return []
+    source = validate_stair_surfaces(shaft, bottom_level_mm=bottom_level_mm, top_level_mm=top_level_mm)
+    if source is None:
+        return []
+    upper = floor_number == shaft["top_floor_number"]
+    entities: list[Any] = []
+    base = [(1000, "entity_type=stair_plan"), (1000, f"stair_id={shaft['id']}"),
+            (1000, f"floor_number={floor_number}"), (1000, f"audit_tag={audit_tag}"),
+            (1000, f"geometry_sha256={source['geometry_sha256']}"),
+            (1000, "source_status=derived_preliminary")]
+
+    def tag(entity: Any, role: str, ids: list[str]) -> None:
+        entity.set_xdata("SCAFFOLD", [*base, (1000, f"stair_role={role}"),
+                                      *((1000, f"surface_id={identity}") for identity in ids)])
+        entities.append(entity)
+
+    edges, path, arrow, center, landing_id = stair_plan_projection(
+        source, upper=upper, bottom_level_mm=bottom_level_mm, drawing_scale=drawing_scale,
+    )
+    for start, end, layer, identities in edges:
+        tag(space.add_line(start, end, dxfattribs={"layer": layer}), "surface_edge", identities)
+    tag(space.add_lwpolyline(path, dxfattribs={"layer": "A-STAIR"}), "travel_arrow", [])
+    for b, tip in arrow:
+        tag(space.add_line(b, tip, dxfattribs={"layer": "A-STAIR"}), "arrowhead", [])
     from ezdxf.enums import TextEntityAlignment
 
     label = space.add_text("DN" if upper else "UP", dxfattribs={"layer": "A-STAIR", "height": 3.0 * drawing_scale})
     label.set_placement(center, align=TextEntityAlignment.MIDDLE_CENTER)
-    tag(label, "direction_label", [landing["id"]])
+    tag(label, "direction_label", [landing_id])
     return entities

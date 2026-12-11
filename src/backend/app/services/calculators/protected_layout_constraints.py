@@ -7,6 +7,7 @@ import uuid
 
 if TYPE_CHECKING:
     from ortools.sat.python import cp_model
+    from app.services.calculators.layout_engine import FloorLayout
 
 
 def program_room_id(number: int, room_code: str) -> uuid.UUID:
@@ -29,6 +30,35 @@ class ProtectedLayoutConstraints:
         required = self.bound_room_ids | {row[0] for row in self.exterior_apertures} | set(self.exterior_entry_rooms)
         if not required.issubset(identities):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected source Room/destination removed from program")
+
+    def matches_layout(self, floors: Sequence[FloorLayout]) -> bool:
+        """Check a composed layout against the same locked geometry as the solver."""
+        from app.services.calculators.bounded_room_layout import _ticks
+
+        positions = {room.room_id: tuple(map(_ticks, (room.x, room.y, room.width, room.length)))
+                     for floor in floors for room in floor.rooms}
+        by_room = {room.room_id: floor for floor in floors for room in floor.rooms}
+        required = self.bound_room_ids | {row[0] for row in self.exterior_apertures} | self.exterior_entry_rooms
+        if not required.issubset(positions):
+            return False
+        if any(positions[identity] != tuple(map(_ticks, rect)) for identity, rect in self.fixed_rooms.items()):
+            return False
+        for identity, axis, side, coordinate, start, end in self.internal_apertures:
+            rect = positions[identity]
+            other_axis = 1 - axis
+            if (rect[axis] + side * rect[axis + 2] != _ticks(coordinate)
+                    or rect[other_axis] > _ticks(start)
+                    or rect[other_axis] + rect[other_axis + 2] < _ticks(end)):
+                return False
+        for host, x0, y0, x1, y1 in self.exterior_apertures:
+            ax, ay, bx, by = map(_ticks, (x0, y0, x1, y1))
+            for room in by_room[host].rooms:
+                if room.room_id == host:
+                    continue
+                x, y, width, length = positions[room.room_id]
+                if x < bx and ax < x + width and y < by and ay < y + length:
+                    return False
+        return True
 
     def evidence(self) -> dict[str, Any]:
         return {"fixed_rooms": [{"room_id": str(identity), "rectangle_m": list(rectangle)}

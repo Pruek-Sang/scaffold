@@ -1969,7 +1969,7 @@ def test_power_dense_details_split_by_inventory_without_changing_scale_or_source
         CadViewportPolicy, _density_limited_power_zone_bounds, _sanitary_plan_zone_bounds, _electrical_contract,
     )
 
-    policy = CadViewportPolicy(preferred_scale=50, annotation_rail_width_mm=45.,
+    policy = CadViewportPolicy(preferred_scale=50, annotation_rail_width_mm=46.,
                                top_annotation_band_height_mm=20., bottom_annotation_band_height_mm=32.)
     devices = [{"id": f"device-{x}-{y}", "device_type": "receptacle", "label": f"R-{x}-{y}",
                 "floor_number": 1, "x_mm": 1000.+1500*x, "y_mm": 1000.+1000*y}
@@ -1997,6 +1997,7 @@ def test_power_dense_details_split_by_inventory_without_changing_scale_or_source
     details = [row for row in contract.sheets if row.viewport_crop_mode == "source_plan_zone"]
     assert tuple(row.viewport_crop_bounds_mm for row in details) == actual
     assert all(row.scale == "1:50" and row.viewport_policy.allowed_scales == (50,) for row in details)
+    assert all(row.viewport_policy.annotation_rail_width_mm == 46.0 for row in details)
     overview, = [row for row in contract.sheets if row.sheet_id == "E-201"]
     assert overview.power_detail_sheet_ids == tuple(row.sheet_id for row in details)
 

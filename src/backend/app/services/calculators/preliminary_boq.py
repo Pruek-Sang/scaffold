@@ -131,7 +131,8 @@ def measure_preliminary_architecture(
         walls_by_floor[wall["floor_id"]].append(wall)
     eligible = {
         floor_id for floor_id, walls in walls_by_floor.items()
-        if all(wall.get("wall_type_code") == WALL_CODE and wall.get("is_structural") is False
+        if all(wall.get("wall_type_code") in {WALL_CODE, "stairwell_exterior_enclosure"}
+               and wall.get("is_structural") is False
                and wall.get("thickness_m") == .15 for wall in walls)
     }
     if eligible:
@@ -158,7 +159,7 @@ def measure_preliminary_architecture(
         wall_id = head["wall_id"]
         contact = measure_wall_head_contact(walls_by_id[wall_id], head)
         measured[f"boq.wall_head_joint.{wall_id}"] = {
-            "description": "ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน ร่อง 50 มม.",
+            "description": f"ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน ร่อง 50 มม. ({wall_id[:8]})",
             "catalog_code": WALL_HEAD_PRICE_CODE, "kind": "wall_head_joint", "section": "wall_head_joint",
             "quantity": round(contact["covered_length_m"], 3), "unit": "m",
             "source_ids": [wall_id], "room_ids": [head["room_id"]],

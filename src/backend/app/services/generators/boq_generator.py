@@ -38,6 +38,7 @@ from app.services.calculators.quantity_evidence import civil_v2_boq_export_measu
 from app.services.calculators.structural_document import concrete_component_takeoff
 from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
 from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
+from app.services.generators.artifact_render import render_source_date_label
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -46,6 +47,7 @@ from app.services.generators.base import (
 )
 from app.services.generators.thai_boq_forms import add_thai_boq_forms, estimate_room_label
 from app.services.generators.xlsx_formula_cache import cache_formula_results
+from app.services.generators.workbook_serialization import write_workbook
 
 logger = logging.getLogger("scaffold.generators.boq")
 
@@ -481,7 +483,7 @@ class BOQGenerator(BaseGenerator):
         _write_text_cell(ws, 3, 1, f"Project: {header['project_name']}", font=BODY_FONT)
         _write_text_cell(ws, 4, 1, f"Code: {header['project_code']}", font=BODY_FONT)
         _write_text_cell(
-            ws, 5, 1, f"Generated: {header['generated_at']}", font=BODY_FONT
+            ws, 5, 1, f"{render_source_date_label()}: {header['generated_at']}", font=BODY_FONT
         )
         _write_text_cell(
             ws, 6, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED
@@ -945,6 +947,34 @@ class BOQGenerator(BaseGenerator):
                         _write_text_cell(ws_meta, metadata_row, 1, key)
                         _write_text_cell(ws_meta, metadata_row, 2, json.dumps(entry, ensure_ascii=False, sort_keys=True))
 
+            insulation = input_data.spec_json.get("architecture", {}).get("above_ceiling_insulation", [])
+            if insulation:
+                by_id = {source_id: entry for entry in boq_register
+                         for source_id in entry.get("source_ids") or []}
+                row += 2
+                _write_text_cell(ws, row, 2, "ฉนวนเหนือฝ้าเฉพาะห้องอยู่อาศัยใต้หลังคา", font=SECTION_FONT)
+                for region in insulation:
+                    row += 1
+                    _write_text_cell(ws, row, 2, region["room_name"], font=BODY_FONT)
+                    _write_numeric_cell(ws, row, 5, region["net_area_m2"], number_format="#,##0.000")
+                    _write_text_cell(ws, row, 6, "m²", font=BODY_FONT)
+                    reg_entry = by_id.get(region["id"], {})
+                    price_status = reg_entry.get("price_status", "UNPRICED")
+                    unit_rate = reg_entry.get("unit_price_thb")
+                    _write_text_cell(ws, row, 9, price_status, font=BODY_FONT_MUTED)
+                    reference_rate = region["reference_material_thb_per_roll"] / region["reference_roll_area_m2"]
+                    if isinstance(unit_rate, (int, float)) and unit_rate > 0:
+                        note_txt = (
+                            f"DURAONE 75 mm · ราคารวมติดตั้ง {unit_rate:.2f} บาท/ตร.ม. "
+                            f"(วัสดุอ้างอิง {reference_rate:.2f} บาท/ตร.ม. · {price_status})"
+                        )
+                    else:
+                        note_txt = f"DURAONE 75 mm · ค่าวัสดุอ้างอิง {reference_rate:.2f} บาท/ตร.ม."
+                    _write_text_cell(ws, row, 10, note_txt, font=BODY_FONT_MUTED)
+                    meta_row = ws_meta.max_row + 1
+                    _write_text_cell(ws_meta, meta_row, 1, "above_ceiling_insulation")
+                    _write_text_cell(ws_meta, meta_row, 2, json.dumps(region, ensure_ascii=False, sort_keys=True))
+
         # Column widths
         ws.column_dimensions["A"].width = 6
         ws.column_dimensions["B"].width = 50
@@ -1016,7 +1046,7 @@ class BOQGenerator(BaseGenerator):
                 )
         # Write to bytes
         buf = io.BytesIO()
-        wb.save(buf)
+        write_workbook(wb, buf)
         content = cache_formula_results(buf.getvalue(), {self._doc_code: formula_results_by_cell, **form_caches})
 
         metadata: dict[str, Any] = {

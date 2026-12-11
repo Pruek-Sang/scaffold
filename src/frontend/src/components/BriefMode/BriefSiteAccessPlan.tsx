@@ -3,10 +3,10 @@ import type { BriefTurnResponse } from "../../services/scaffoldApi";
 import type { SiteAccessPlan } from "./types";
 import { isRecord } from "./briefMappingAdapter";
 
-export const ACCESS_QUESTION =
-  "???????????????????????? ??????????????????????????";
-const LEFT = "?????????????????????";
-const RIGHT = "????????????????????";
+const ACCESS_ANSWERS = {
+  left: "เว้นทางรถเข้าฝั่งซ้าย",
+  right: "เว้นทางรถเข้าฝั่งขวา",
+} as const;
 
 // Use only dimensions and source status returned on this authoritative
 // accumulated turn. Do not derive geometry from the decorative MiniFloorPlan.
@@ -45,22 +45,20 @@ export function readSiteAccessPlan(
       ? site.vehicle_access_side
       : null;
   if (site.vehicle_access_requested !== true && !selectedSide) return undefined;
-  const options = response.follow_up_choices?.[ACCESS_QUESTION];
-  if (!selectedSide && !(options?.includes(LEFT) && options.includes(RIGHT)))
+  if (site.vehicle_access_requested === false) return undefined;
+  if (!selectedSide && !response.unresolved.includes("vehicle_access_side"))
     return undefined;
   return { widthM: width, depthM: depth, selectedSide };
 }
 
 interface Props {
   plan: SiteAccessPlan;
-  choices?: string[];
   onAnswerChoice?: (answer: string) => void;
   pending?: boolean;
 }
 
 export const BriefSiteAccessPlan: FC<Props> = ({
   plan,
-  choices,
   onAnswerChoice,
   pending,
 }) => {
@@ -68,8 +66,7 @@ export const BriefSiteAccessPlan: FC<Props> = ({
   // CSS sizes are presentation only. The stable answer is left/right
   // relative to the road, not a pixel coordinate or room identity.
   const scale = Math.min(240 / plan.widthM, 180 / plan.depthM);
-  const interactive =
-    !!onAnswerChoice && choices?.includes(LEFT) && choices.includes(RIGHT);
+  const interactive = !!onAnswerChoice && plan.selectedSide === null;
   return (
     <section
       data-testid="brief-site-access-plan"
@@ -77,7 +74,7 @@ export const BriefSiteAccessPlan: FC<Props> = ({
       className="brief-message-card"
     >
       <p>
-        Declared site ? {plan.widthM} ? {plan.depthM} m
+        Declared site · {plan.widthM} × {plan.depthM} m
       </p>
       <div
         style={{
@@ -92,7 +89,7 @@ export const BriefSiteAccessPlan: FC<Props> = ({
       >
         {(["left", "right"] as const).map((side) => {
           const selected = side === plan.selectedSide;
-          const answer = side === "left" ? LEFT : RIGHT;
+          const answer = ACCESS_ANSWERS[side];
           const style = {
             minWidth: 0,
             border: "1px solid currentColor",
@@ -116,7 +113,7 @@ export const BriefSiteAccessPlan: FC<Props> = ({
           ) : (
             <span key={side} style={style}>
               {side}
-              {selected ? " ?" : ""}
+              {selected ? " ✓" : ""}
             </span>
           );
         })}
@@ -124,7 +121,7 @@ export const BriefSiteAccessPlan: FC<Props> = ({
       <p style={{ textAlign: "center" }}>Road / street frontage</p>
       {plan.selectedSide && <p>Selected: {plan.selectedSide}</p>}
       <small>
-        Access intent only ? no verified driveway, clearance or structural
+        Access intent only · no verified driveway, clearance or structural
         capacity.
       </small>
     </section>

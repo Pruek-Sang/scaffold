@@ -168,6 +168,7 @@ def generate_layout(
     hard_bounds_m: tuple[float, float] | None = None,
     require_public_access: bool = False,
     protected_layout: ProtectedLayoutConstraints | None = None,
+    parking_side: str | None = None,
 ) -> FloorLayout:
     """Pack rooms without overlap using one of the supported variants."""
     if variant not in SUPPORTED_LAYOUT_VARIANTS:
@@ -310,17 +311,22 @@ def generate_layout(
         needs_access_reflow = not public_access_complete() or needs_vehicle_reflow
     else:
         needs_access_reflow = False
-    if hard_bounds_m is not None or needs_access_reflow or protected_layout is not None:
+    needs_parking_reflow = floor_number == 1 and parking_side in {"left", "right"} and any(
+        room.room_type.lower() in {"parking", "garage"} for room in layout_rooms
+    )
+    if hard_bounds_m is not None or needs_access_reflow or protected_layout is not None or needs_parking_reflow:
         if hard_bounds_m is None:
             hard_bounds_m = (max(content_width, max_row_width_m), content_length)
         width_bound, length_bound = hard_bounds_m
         if any(isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in hard_bounds_m):
             raise ValueError("NEEDS_ENGINEER_INPUT: room/stair layout exceeds sourced hard bounds; no dimensions reduced")
-        if content_width > width_bound + 1e-8 or content_length > length_bound + 1e-8 or needs_access_reflow or protected_layout is not None:
+        if (content_width > width_bound + 1e-8 or content_length > length_bound + 1e-8
+                or needs_access_reflow or protected_layout is not None or needs_parking_reflow):
             from app.services.calculators.bounded_room_layout import place_fixed_rooms
 
             positions = place_fixed_rooms(layout_rooms, ordered_reservations, hard_bounds_m, variant, WET_ROOM_TYPES,
-                public_access_floor=floor_number if require_public_access else None, protected_layout=protected_layout)
+                public_access_floor=floor_number if require_public_access else None, protected_layout=protected_layout,
+                parking_side=parking_side)
             for resolved_room, (x, y) in zip(layout_rooms, positions, strict=True):
                 resolved_room.x, resolved_room.y = x, y
             content_width = max([r.x+r.width for r in layout_rooms]+[r.x+r.width for r in ordered_reservations], default=0.)

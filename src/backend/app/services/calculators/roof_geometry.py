@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from shapely import get_parts, line_merge, union_all
+from shapely import get_coordinates, get_parts, line_merge, union_all
 from shapely.errors import GEOSException
 from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
@@ -93,6 +93,19 @@ def _face(face_id: str, vertices: list[Point3]) -> dict[str, Any]:
         "plan_area_m2": normal[2] / 2e6,
         "surface_area_m2": magnitude / 2e6,
     }
+
+
+def minimum_roof_elevation_mm(solved: dict[str, Any], plan_region: BaseGeometry) -> float | None:
+    """Find the lowest point of the roof's control surface over a source plan region."""
+    elevations = []
+    for face in solved["faces"]:
+        vertices = face["vertices_mm"]
+        x, y, z = vertices[0]
+        nx, ny, nz = face["normal"]
+        footprint = Polygon([(px, py) for px, py, _ in vertices])
+        for px, py in get_coordinates(footprint.intersection(plan_region)):
+            elevations.append(z - (nx * (px - x) + ny * (py - y)) / nz)
+    return float(min(elevations)) if elevations else None
 
 
 def solve_rectangular_roof(
@@ -513,3 +526,49 @@ def validate_roof_edge_trim(trim: dict[str, Any], solved: dict[str, Any]) -> dic
     if trim != expected:
         raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: edge trim geometry or evidence drift")
     return trim
+
+
+ROOF_OVERHANG_SETBACK_GAP = "ROOF_OVERHANG_ENCROACHES_SETBACK_NEEDS_REVIEW"
+
+
+def check_roof_overhang_setback(
+    solved_roof: dict[str, Any],
+    site_boundary_m: tuple[float, float, float, float],
+    *,
+    min_eave_clearance_m: float = 0.0,
+) -> dict[str, Any]:
+    """Verify roof eave/overhang boundary stays inside declared site lot bounds (P-13).
+
+    Args:
+        solved_roof: Output dict from `solve_rectangular_roof` / `solve_declared_*_roof`.
+        site_boundary_m: `(min_x_m, min_y_m, max_x_m, max_y_m)` of the parcel in WCS meters.
+        min_eave_clearance_m: Required clearance from eave tip to parcel line (default 0.0 m = no trespass).
+
+    Returns:
+        Dict with `passed`, `encroachment_mm`, `min_margin_mm`, and `gaps`.
+    """
+    boundary = solved_roof.get("boundary_mm") or []
+    if not boundary:
+        return {"passed": True, "encroachment_mm": 0.0, "min_margin_mm": 0.0, "gaps": []}
+    xs_mm = [float(pt[0]) for pt in boundary]
+    ys_mm = [float(pt[1]) for pt in boundary]
+    lot_min_x = site_boundary_m[0] * 1000.0 + min_eave_clearance_m * 1000.0
+    lot_min_y = site_boundary_m[1] * 1000.0 + min_eave_clearance_m * 1000.0
+    lot_max_x = site_boundary_m[2] * 1000.0 - min_eave_clearance_m * 1000.0
+    lot_max_y = site_boundary_m[3] * 1000.0 - min_eave_clearance_m * 1000.0
+
+    margins = [
+        min(xs_mm) - lot_min_x,
+        lot_max_x - max(xs_mm),
+        min(ys_mm) - lot_min_y,
+        lot_max_y - max(ys_mm),
+    ]
+    min_margin = min(margins)
+    encroachment = max(0.0, -min_margin)
+    passed = encroachment <= 1e-3
+    return {
+        "passed": passed,
+        "encroachment_mm": round(encroachment, 2),
+        "min_margin_mm": round(min_margin, 2),
+        "gaps": [] if passed else [ROOF_OVERHANG_SETBACK_GAP],
+    }

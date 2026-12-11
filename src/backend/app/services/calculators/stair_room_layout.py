@@ -30,6 +30,8 @@ def place_stair_connected_floors(
     bounds: tuple[float, float], variant: str, world_origin_m: tuple[float, float],
     movable: bool, allow_reversal: bool = False, protected_layout: ProtectedLayoutConstraints | None = None,
     extensible_hallways: frozenset[uuid.UUID] = frozenset(),
+    parking_side: str | None = None,
+    stair_side: str | None = None,
 ) -> tuple[tuple[FloorLayout, ...], tuple[float, float], int]:
     """Pool existing per-floor limits; never solve different stair/room dimensions."""
     width, depth = (_ticks(value) for value in bounds)
@@ -109,11 +111,24 @@ def place_stair_connected_floors(
         ix.append(model.new_fixed_size_interval_var(sx, sw, f"shaft_ix{floor.floor_number}"))
         iy.append(model.new_fixed_size_interval_var(sy, sh, f"shaft_iy{floor.floor_number}"))
         model.add_no_overlap_2d(ix, iy)
+        if stair_side is not None:
+            # Measure the occupied house width including the shaft, without an
+            # attached parking bay moving the reference for left and right.
+            house_left = model.new_int_var(0, width, f"house_left_f{floor.floor_number}")
+            house_right = model.new_int_var(0, width, f"house_right_f{floor.floor_number}")
+            room_spans = [(x, x + w) for room, x, (w, _) in zip(floor.rooms, xs, sizes, strict=True)
+                          if room.room_type != "parking"]
+            model.add_min_equality(house_left, [sx, *(left for left, _ in room_spans)])
+            model.add_max_equality(house_right, [sx + sw, *(right for _, right in room_spans)])
+            if stair_side == "left":
+                model.add(2 * sx + sw < house_left + house_right)
+            else:
+                model.add(2 * sx + sw > house_left + house_right)
         constrain_protected_layout(model, floor.rooms, xs, ys, sizes, protected_layout)
         _constrain_public_access(model, floor.rooms, xs, ys, sizes, (width, depth), floor.floor_number,
             source_entry_rooms=protected_layout.exterior_entry_rooms if protected_layout is not None else frozenset(),
             source_fixed_room_ids=frozenset(protected_layout.fixed_rooms) if protected_layout is not None else frozenset(),
-            minimum_sizes=minimum_sizes)
+            minimum_sizes=minimum_sizes, parking_side=parking_side)
         applicable = [plan for plan in plans if floor.floor_number in (
             plan["bottom_floor_number"], plan["top_floor_number"])]
         if not applicable:

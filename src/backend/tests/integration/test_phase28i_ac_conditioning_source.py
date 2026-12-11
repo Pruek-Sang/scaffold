@@ -62,15 +62,15 @@ async def test_actual_conditioning_source_survives_db_cad_and_load_workbook(
     run, calculations, boq = await _run_design(client, headers, project["id"], spec["id"])
     rooms = run["input_snapshot"]["architecture_geometry"]["rooms"]
     room_by_id = {row["id"]: row for row in rooms}
-    eligible = {row["id"] for row in rooms if row["room_type"] in {"living_room", "dining_room", "bedroom"}}
-    assert len(eligible) == 5
+    eligible = {row["id"] for row in rooms if row["room_type"] == "bedroom"}
+    assert len(eligible) == 3
     assert {"parking", "utility", "hallway", "kitchen"} <= {row["room_type"] for row in rooms}
     ac = [row for row in calculations["electrical"]["circuits"] if row["type"] == "air_conditioner"]
     expected_rooms = {selected_kitchen} if explicit_kitchen else eligible
-    expected_count = 2 if explicit_kitchen else 5
+    expected_count = 2 if explicit_kitchen else 3
     (tmp_path / "source-readback.json").write_text(json.dumps({"prompt": prompt, "edits": edits,
         "run": run, "calculations": calculations, "boq": boq}, indent=2, default=str), encoding="utf-8")
-    assert len(ac) == (1 if explicit_kitchen else 5)
+    assert len(ac) == (1 if explicit_kitchen else 3)
     assert {room_id for row in ac for room_id in row["source_room_ids"]} == expected_rooms
     assert sum(row["quantity"] for row in ac) == expected_count
     if explicit_kitchen:
@@ -78,13 +78,13 @@ async def test_actual_conditioning_source_survives_db_cad_and_load_workbook(
         assert ac[0]["power_w"] == 3600. and ac[0]["connected_load_va"] == 4500.
         assert ac[0]["demand_load_va"] == 3375.
     else:
-        assert all(room_by_id[key]["room_type"] not in {"parking", "utility", "hallway", "kitchen"}
+        assert all(room_by_id[key]["room_type"] not in {"parking", "utility", "hallway", "kitchen", "living_room", "dining_room"}
                    for row in ac for key in row["room_ids"])
     basis = run["input_snapshot"]["mep_design_basis"]
     assert basis["design_basis_hash"] == hash_mep_design_basis(basis)
     assert basis["effective_rules"]["hvac"]["conditioning_policy"] == {
         "profile_id": "residential-conditioned-room-intent/1",
-        "room_types": ["bedroom", "living_room", "dining_room"]}
+        "room_types": ["bedroom"]}
     async with factory() as session:
         devices = list((await session.execute(select(ElectricalDevicePlacement).where(
             ElectricalDevicePlacement.design_run_id == uuid.UUID(run["id"]),

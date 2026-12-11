@@ -181,6 +181,7 @@ class _StepBuilder:
         *,
         holes_xy: list[list[list[float]]] | None = None,
         origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        extrude_dir: tuple[float, float, float] = (0.0, 0.0, 1.0),
         style_key: str | None = None,
     ) -> int:
         pts_ext = [self.pt2(p[0], p[1]) for p in exterior_xy]
@@ -203,7 +204,9 @@ class _StepBuilder:
 
         p0 = self.pt3(*origin)
         ax = self.add(f"IFCAXIS2PLACEMENT3D(#{p0},$,$)")
-        z_up = self.dir3(0.0, 0.0, 1.0)
+        d_mag = math.hypot(*extrude_dir)
+        e_dir = (extrude_dir[0] / d_mag, extrude_dir[1] / d_mag, extrude_dir[2] / d_mag) if d_mag > 1e-9 else (0.0, 0.0, 1.0)
+        z_up = self.dir3(*e_dir)
         solid = self.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{max(0.005, height_z):.4f})")
         self.style_item(solid, style_key)
         return solid
@@ -216,10 +219,11 @@ class _StepBuilder:
         holes_xy: list[list[list[float]]] | None = None,
         *,
         origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        extrude_dir: tuple[float, float, float] = (0.0, 0.0, 1.0),
         style_key: str | None = None,
     ) -> int:
         solid = self.extruded_polygon_solid(
-            exterior_xy, height_z, holes_xy=holes_xy, origin=origin, style_key=style_key
+            exterior_xy, height_z, holes_xy=holes_xy, origin=origin, extrude_dir=extrude_dir, style_key=style_key
         )
         rep = self.add(f"IFCSHAPEREPRESENTATION(#{context_id},'Body','SweptSolid',(#{solid}))")
         return self.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
@@ -263,6 +267,10 @@ class _StepBuilder:
             )
         # Translucent glass glazing pane
         solids.append(self.extruded_rect_solid(inner_w, 0.012, inner_h, origin=(0.0, 0.0, f), style_key="glass"))
+        # Crisp exterior window sill trim (บัวขอบหน้าต่างล่าง)
+        solids.append(
+            self.extruded_rect_solid(width_m + 0.06, 0.14, 0.032, origin=(0.0, 0.0, -0.025), style_key="soffit")
+        )
         return self.multi_solid_shape(context_id, solids)
 
     def door_shape(
@@ -320,15 +328,29 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
     wcs_ax = b.add(f"IFCAXIS2PLACEMENT3D(#{wcs_origin},$,$)")
     geom_ctx = b.add(f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#{wcs_ax},$)")
 
-    # ── Architectural & Structural Surface Style Palette ──────────────────
-    b.register_style("wall", "Wall Plaster Warm Cream", (0.93, 0.91, 0.87), 0.0)
+    # ── Architectural & Structural Surface Style Palette (P3-02 Residential Warm Palette) ──
+    b.register_style("wall", "Wall Plaster Warm Cream", (0.94, 0.93, 0.90), 0.0)
+    b.register_style("wall_ext", "Exterior Plaster Warm Ivory", (0.94, 0.93, 0.90), 0.0)
+    b.register_style("wall_int", "Interior Plaster Off-White", (0.96, 0.95, 0.93), 0.0)
+    b.register_style("col_plastered", "Plastered Column Ivory", (0.91, 0.90, 0.87), 0.0)
+    b.register_style("slab_interior", "Interior Floor Finish Warm", (0.86, 0.83, 0.78), 0.0)
+    b.register_style("slab_carport", "Carport Concrete Paver", (0.68, 0.70, 0.72), 0.0)
+    b.register_style("trim_band", "Architectural Trim Band", (0.80, 0.78, 0.74), 0.0)
+    b.register_style("parapet_cap", "Parapet Metal Coping", (0.22, 0.25, 0.29), 0.0)
     b.register_style("concrete", "Reinforced Concrete Grey", (0.62, 0.64, 0.66), 0.0)
     b.register_style("roof", "Roof Slate Dark", (0.26, 0.29, 0.34), 0.0)
     b.register_style("frame", "Joinery Frame Anthracite", (0.18, 0.20, 0.23), 0.0)
     b.register_style("door_leaf", "Door Leaf Teak", (0.58, 0.40, 0.25), 0.0)
     b.register_style("glass", "Window Glazing Clear Blue", (0.58, 0.78, 0.92), 0.65)
-    b.register_style("stair", "Stair Concrete Wood", (0.76, 0.72, 0.66), 0.0)
+    b.register_style("stair", "Stair RC Waist Plaster", (0.86, 0.84, 0.80), 0.0)
+    b.register_style("stair_wood", "Stair Tread Warm Oak", (0.62, 0.44, 0.28), 0.0)
     b.register_style("ceiling", "Ceiling Gypsum White", (0.96, 0.96, 0.95), 0.0)
+    b.register_style("soffit", "Eave Soffit Warm Trim", (0.86, 0.82, 0.75), 0.0)
+    b.register_style("furn_wood", "Furniture Warm Oak", (0.64, 0.46, 0.30), 0.0)
+    b.register_style("furn_fabric", "Furniture Fabric Taupe", (0.48, 0.52, 0.56), 0.0)
+    b.register_style("furn_bedding", "Furniture Bedding Ivory", (0.92, 0.90, 0.86), 0.0)
+    b.register_style("furn_ceramic", "Sanitary Ceramic White", (0.95, 0.96, 0.97), 0.0)
+    b.register_style("furn_counter", "Countertop Stone Warm", (0.78, 0.76, 0.72), 0.0)
     b.register_style("site", "Site Lawn Ground", (0.56, 0.68, 0.48), 0.0)
     b.register_style("space", "Room Space Volume", (0.55, 0.75, 0.95), 0.92)
 
@@ -403,7 +425,6 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
     )
     ground_sid = str(scene["storeys"][0]["id"])
     top_sid = str(scene["storeys"][-1]["id"])
-    top_elev = storey_elev_by_id[top_sid]
 
     # ── Structural Grid (IfcGrid + IfcGridAxis) ───────────────────────────
     grids = scene.get("grids") or []
@@ -456,7 +477,8 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
         ux, uy = (ex - sx) / w["length_m"], (ey - sy) / w["length_m"]
         w_pl = b.placement((mx, my, 0.0), rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.0))
-        w_shape = b.extruded_rect_shape(geom_ctx, w["length_m"], w["thickness_m"], w["height_m"], style_key="wall")
+        w_style = "wall_ext" if w.get("is_exterior") else "wall_int"
+        w_shape = b.extruded_rect_shape(geom_ctx, w["length_m"], w["thickness_m"], w["height_m"], style_key=w_style)
         w_ent = b.add(
             f"IFCWALL('{b.guid('wall:' + w['id'])}',#{owner},{_step_str(w['wall_type_code'])},"
             f"$,$,#{w_pl},#{w_shape},{_step_str(w['id'][:12])},.STANDARD.)"
@@ -527,7 +549,8 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         sid = sl["floor_id"] if sl["floor_id"] in storey_pl_by_id else ground_sid
         sl_pl = b.placement((0.0, 0.0, -float(sl["thickness_m"])), rel_to=storey_pl_by_id[sid])
         sl_shape = b.extruded_polygon_shape(
-            geom_ctx, sl["exterior_m"], float(sl["thickness_m"]), sl.get("holes_m"), style_key="concrete"
+            geom_ctx, sl["exterior_m"], float(sl["thickness_m"]), sl.get("holes_m"),
+            style_key=str(sl.get("style_key") or "slab_interior"),
         )
         sl_ent = b.add(
             f"IFCSLAB('{b.guid('slab:' + sl['id'])}',#{owner},{_step_str(sl['name'])},"
@@ -540,7 +563,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         sid = col["floor_id"] if col["floor_id"] in storey_pl_by_id else ground_sid
         st_elev = storey_elev_by_id[sid]
         c_pl = b.placement((col["x_m"], col["y_m"], col["z_bottom_m"] - st_elev), rel_to=storey_pl_by_id[sid])
-        c_shape = b.extruded_rect_shape(geom_ctx, col["width_m"], col["depth_m"], col["height_m"], style_key="concrete")
+        c_shape = b.extruded_rect_shape(geom_ctx, col["width_m"], col["depth_m"], col["height_m"], style_key="col_plastered")
         c_ent = b.add(
             f"IFCCOLUMN('{b.guid('col:' + col['id'])}',#{owner},{_step_str(col['label'])},"
             f"$,$,#{c_pl},#{c_shape},{_step_str(col['grid_ref'])},.COLUMN.)"
@@ -657,9 +680,16 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         )
         storey_elements[ground_sid].append(p_ent)
 
-    # ── Roof Planes, Ridge/Hip Cap Beams, and Gable/Mono-Pitch Closure Walls ──
+    # ── Roof assemblies and their individual covering plates ──
+    roof_plates_by_group: dict[tuple[str, str, str, str], list[int]] = {}
     for rp in scene["roof_planes"]:
+        roof_sid = str(rp.get("floor_id") or top_sid)
+        if roof_sid not in storey_pl_by_id:
+            raise ValueError(f"Roof {rp['id']} has an unknown source storey")
+        roof_floor_z = storey_elev_by_id[roof_sid]
         surface = rp.get("vertices_wcs_m")
+        extrude_dir = (0.0, 0.0, 1.0)
+        extrude_depth = float(rp["thickness_m"])
         if surface:
             origin = surface[0]
             normal = tuple(float(value) for value in rp["normal"])
@@ -674,24 +704,160 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
                 for point in surface
             ]
             rp_pl = b.placement(
-                (origin[0], origin[1], origin[2] - top_elev),
-                rel_to=storey_pl_by_id[top_sid],
+                (origin[0], origin[1], origin[2] - roof_floor_z),
+                rel_to=storey_pl_by_id[roof_sid],
                 x_dir=x_axis,
                 z_dir=(nx, ny, nz),
             )
+            # Extrude vertically in WCS (+Z projected into local roof plane) so adjacent hip/gable faces
+            # miter cleanly edge-to-edge along ridges & hips with plumb vertical eaves (zero corner notches).
+            if nz > 0.15:
+                extrude_dir = (x_axis[2], y_axis[2], nz)
+                extrude_depth = float(rp["thickness_m"]) / nz
         else:
-            rp_pl = b.placement((0.0, 0.0, float(rp["eave_z_m"]) - top_elev), rel_to=storey_pl_by_id[top_sid])
+            rp_pl = b.placement((0.0, 0.0, float(rp["eave_z_m"]) - roof_floor_z), rel_to=storey_pl_by_id[roof_sid])
             profile = rp["polygon_m"]
-        rp_shape = b.extruded_polygon_shape(geom_ctx, profile, float(rp["thickness_m"]), style_key="roof")
+        rp_shape = b.extruded_polygon_shape(
+            geom_ctx, profile, extrude_depth, extrude_dir=extrude_dir, style_key="roof"
+        )
         rfam = str(rp.get("roof_family") or "gable").lower()
         r_enum = {"gable": "GABLE_ROOF", "hip": "HIP_ROOF", "mono_pitch": "SHED_ROOF", "flat": "FLAT_ROOF"}.get(
             rfam, "GABLE_ROOF"
         )
-        rp_ent = b.add(
-            f"IFCROOF('{b.guid('roof:' + rp['id'])}',#{owner},{_step_str(rp['name'])},"
-            f"$,$,#{rp_pl},#{rp_shape},$,.{r_enum}.)"
+        # A pitched covering panel is a plate. A floor-slab authoring conversion
+        # flattens the native body in consumers that only support horizontal slabs.
+        plate = b.add(
+            f"IFCPLATE('{b.guid('roof-slab:' + rp['id'])}',#{owner},{_step_str(rp['name'])},"
+            f"$,$,#{rp_pl},#{rp_shape},$,.SHEET.)"
         )
-        storey_elements[top_sid].append(rp_ent)
+        source_id = str(rp.get("plane_id") or rp["id"])
+        plane_label = str(rp.get("plane_label") or "R1")
+        group_key = (source_id, plane_label, r_enum, roof_sid)
+        roof_plates_by_group.setdefault(group_key, []).append(plate)
+
+    for (source_id, plane_label, r_enum, roof_sid), child_plates in sorted(roof_plates_by_group.items()):
+        roof_parent_pl = b.placement((0.0, 0.0, 0.0), rel_to=storey_pl_by_id[roof_sid])
+        roof_parent = b.add(
+            f"IFCROOF('{b.guid('roof-parent:' + source_id)}',#{owner},{_step_str('Roof ' + plane_label)},"
+            f"$,$,#{roof_parent_pl},$,$,.{r_enum}.)"
+        )
+        storey_elements[roof_sid].append(roof_parent)
+        refs = ",".join(f"#{cid}" for cid in child_plates)
+        b.add(
+            f"IFCRELAGGREGATES('{b.guid('roof-agg:' + source_id)}',#{owner},$,$,#{roof_parent},({refs}))"
+        )
+
+    for fas in scene.get("roof_fascia") or []:
+        sid = fas["floor_id"] if fas["floor_id"] in storey_pl_by_id else top_sid
+        st_elev = storey_elev_by_id[sid]
+        sx, sy = fas["start_m"]
+        ex, ey = fas["end_m"]
+        mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
+        ux, uy = (ex - sx) / fas["length_m"], (ey - sy) / fas["length_m"]
+        f_pl = b.placement(
+            (mx, my, float(fas["z_bottom_m"]) - st_elev),
+            rel_to=storey_pl_by_id[sid],
+            x_dir=(ux, uy, 0.0),
+        )
+        f_shape = b.extruded_rect_shape(
+            geom_ctx, float(fas["length_m"]) + 0.03, float(fas["thickness_m"]), float(fas["height_m"]), style_key="frame"
+        )
+        f_ent = b.add(
+            f"IFCMEMBER('{b.guid('fascia:' + fas['id'])}',#{owner},{_step_str(fas['name'])},"
+            f"$,$,#{f_pl},#{f_shape},$,.PLATE.)"
+        )
+        storey_elements[sid].append(f_ent)
+
+    for sof in scene.get("roof_soffit") or []:
+        sid = sof["floor_id"] if sof["floor_id"] in storey_pl_by_id else top_sid
+        st_elev = storey_elev_by_id[sid]
+        s_pl = b.placement((0.0, 0.0, float(sof["z_bottom_m"]) - st_elev), rel_to=storey_pl_by_id[sid])
+        s_shape = b.extruded_polygon_shape(
+            geom_ctx, sof["exterior_m"], float(sof["thickness_m"]), sof.get("holes_m"), style_key="soffit"
+        )
+        s_ent = b.add(
+            f"IFCCOVERING('{b.guid('soffit:' + sof['id'])}',#{owner},{_step_str(sof['name'])},"
+            f"$,$,#{s_pl},#{s_shape},$,.CEILING.)"
+        )
+        storey_elements[sid].append(s_ent)
+
+    for pw in scene.get("parapet_walls") or []:
+        sid = pw["floor_id"] if pw["floor_id"] in storey_pl_by_id else top_sid
+        st_elev = storey_elev_by_id[sid]
+        sx, sy = pw["start_m"]
+        ex, ey = pw["end_m"]
+        mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
+        ux, uy = (ex - sx) / pw["length_m"], (ey - sy) / pw["length_m"]
+        pw_pl = b.placement(
+            (mx, my, float(pw["z_bottom_m"]) - st_elev),
+            rel_to=storey_pl_by_id[sid],
+            x_dir=(ux, uy, 0.0),
+        )
+        pw_shape = b.extruded_rect_shape(
+            geom_ctx, float(pw["length_m"]) + float(pw["thickness_m"]), float(pw["thickness_m"]),
+            float(pw["height_m"]), style_key=str(pw.get("style_key") or "wall_ext"),
+        )
+        pw_ent = b.add(
+            f"IFCWALL('{b.guid('parapet:' + pw['id'])}',#{owner},{_step_str(pw['name'])},"
+            f"$,$,#{pw_pl},#{pw_shape},$,.PARAPET.)"
+        )
+        storey_elements[sid].append(pw_ent)
+        # Anthracite coping cap atop parapet
+        cap_w = float(pw.get("coping_width_m", 0.20))
+        cap_h = float(pw.get("coping_height_m", 0.045))
+        cap_z = float(pw["z_bottom_m"]) + float(pw["height_m"]) + 0.002 - st_elev
+        cap_pl = b.placement((mx, my, cap_z), rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.0))
+        cap_shape = b.extruded_rect_shape(
+            geom_ctx, float(pw.get("coping_length_m", float(pw["length_m"]) + cap_w)),
+            cap_w, cap_h, style_key="parapet_cap",
+        )
+        cap_ent = b.add(
+            f"IFCMEMBER('{b.guid('parapet-cap:' + pw['id'])}',#{owner},{_step_str(pw['name'] + ' Coping')},"
+            f"$,$,#{cap_pl},#{cap_shape},$,.PLATE.)"
+        )
+        storey_elements[sid].append(cap_ent)
+
+    for tb in scene.get("storey_trim_bands") or []:
+        sid = tb["floor_id"] if tb["floor_id"] in storey_pl_by_id else ground_sid
+        st_elev = storey_elev_by_id[sid]
+        sx, sy = tb["start_m"]
+        ex, ey = tb["end_m"]
+        mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
+        ux, uy = (ex - sx) / tb["length_m"], (ey - sy) / tb["length_m"]
+        tb_pl = b.placement(
+            (mx, my, float(tb["z_bottom_m"]) - st_elev),
+            rel_to=storey_pl_by_id[sid],
+            x_dir=(ux, uy, 0.0),
+        )
+        tb_shape = b.extruded_rect_shape(
+            geom_ctx, float(tb["length_m"]), float(tb["thickness_m"]), float(tb["height_m"]),
+            style_key=str(tb.get("style_key") or "trim_band"),
+        )
+        tb_ent = b.add(
+            f"IFCCOVERING('{b.guid('trim:' + tb['id'])}',#{owner},{_step_str(tb['name'])},"
+            f"$,$,#{tb_pl},#{tb_shape},$,.MOLDING.)"
+        )
+        storey_elements[sid].append(tb_ent)
+
+    for pr in scene.get("entry_porch") or []:
+        sid = pr["floor_id"] if pr["floor_id"] in storey_pl_by_id else ground_sid
+        st_elev = storey_elev_by_id[sid]
+        rad = math.radians(float(pr["angle_deg"]))
+        ux, uy = math.cos(rad), math.sin(rad)
+        cx, cy = pr["center_m"]
+        pr_pl = b.placement(
+            (cx, cy, float(pr["z_bottom_m"]) - st_elev),
+            rel_to=storey_pl_by_id[sid],
+            x_dir=(ux, uy, 0.0),
+        )
+        pr_shape = b.extruded_rect_shape(
+            geom_ctx, float(pr["width_m"]), float(pr["depth_m"]), float(pr["height_m"]), style_key=pr.get("style_key", "concrete")
+        )
+        pr_ent = b.add(
+            f"IFCMEMBER('{b.guid('porch:' + pr['id'])}',#{owner},{_step_str(pr['name'])},"
+            f"$,$,#{pr_pl},#{pr_shape},$,.PLATE.)"
+        )
+        storey_elements[sid].append(pr_ent)
 
     for rd in scene.get("roof_ridges") or []:
         p0, p1 = rd["start_m"], rd["end_m"]
@@ -716,8 +882,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             )
         mx = (p0[0] + p1[0]) / 2.0
         my = (p0[1] + p1[1]) / 2.0
-        mz = (p0[2] + p1[2]) / 2.0 - float(rd["depth_m"]) * 0.45 - top_elev
-        rd_pl = b.placement((mx, my, mz), rel_to=storey_pl_by_id[top_sid], x_dir=(ux, uy, uz), z_dir=z_axis)
+        sid = str(rd.get("floor_id") or top_sid)
+        mz = (p0[2] + p1[2]) / 2.0 - float(rd["depth_m"]) * 0.45 - storey_elev_by_id[sid]
+        rd_pl = b.placement((mx, my, mz), rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, uz), z_dir=z_axis)
         rd_shape = b.extruded_rect_shape(
             geom_ctx, rlen, float(rd["width_m"]), float(rd["depth_m"]), style_key="roof"
         )
@@ -725,7 +892,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"IFCMEMBER('{b.guid('ridge:' + rd['id'])}',#{owner},{_step_str(rd['name'])},"
             f"$,$,#{rd_pl},#{rd_shape},$,.RAFTER.)"
         )
-        storey_elements[top_sid].append(rd_ent)
+        storey_elements[sid].append(rd_ent)
 
     for gw in scene.get("gable_walls") or []:
         sid = gw["floor_id"] if gw["floor_id"] in storey_pl_by_id else top_sid
@@ -764,21 +931,57 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             steps = flt.get("steps") or []
             if not steps:
                 continue
-            step_solids = [
-                b.extruded_polygon_solid(
-                    step["polygon_m"],
-                    float(step["thickness_m"]),
-                    origin=(0.0, 0.0, float(step["z_bottom_m"]) - st_elev),
-                    style_key="stair",
+            waist = flt.get("waist")
+            waists = flt.get("waist_segments", [waist] if waist else [])
+            tread_caps = flt.get("tread_caps") or []
+            flight_solids: list[int] = []
+            for part in waists:
+                ox, oy, oz = part["origin_m"]
+                rux, ruy = part["run_dir_xy"]
+                pts_2d = [b.pt2(float(p[0]), float(p[1])) for p in part["profile_sz_m"]]
+                pts_2d.append(pts_2d[0])
+                poly_id = b.add(f"IFCPOLYLINE(({','.join(f'#{i}' for i in pts_2d)}))")
+                prof_id = b.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly_id})")
+                # Local +X=(rux,ruy,0), +Z=(ruy,-rux,0) -> +Y = Z x X = (0,0,+1) UP!
+                p0 = b.pt3(float(ox), float(oy), float(oz) - st_elev)
+                z_d = b.dir3(float(ruy), -float(rux), 0.0)
+                x_d = b.dir3(float(rux), float(ruy), 0.0)
+                ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
+                ext_dir = b.dir3(0.0, 0.0, 1.0)
+                waist_solid = b.add(
+                    f"IFCEXTRUDEDAREASOLID(#{prof_id},#{ax},#{ext_dir},{float(part['width_m']):.6f})"
                 )
-                for step in steps
-            ]
+                b.style_item(waist_solid, "stair")
+                flight_solids.append(waist_solid)
+            if flight_solids:
+                for cap in tread_caps:
+                    flight_solids.append(
+                        b.extruded_polygon_solid(
+                            cap["polygon_m"],
+                            float(cap["thickness_m"]),
+                            origin=(0.0, 0.0, float(cap["z_bottom_m"]) - st_elev),
+                            style_key="stair_wood",
+                        )
+                    )
+            else:
+                flight_solids = [
+                    b.extruded_polygon_solid(
+                        step["polygon_m"],
+                        float(step["thickness_m"]),
+                        origin=(0.0, 0.0, float(step["z_bottom_m"]) - st_elev),
+                        style_key="stair",
+                    )
+                    for step in steps
+                ]
             flt_pl = b.placement((0.0, 0.0, 0.0), rel_to=stair_pl)
-            flt_shape = b.multi_solid_shape(geom_ctx, step_solids)
+            flt_shape = b.multi_solid_shape(geom_ctx, flight_solids)
             n_treads = len(steps)
+            n_risers = int(flt.get("riser_count", n_treads + 1))
+            rise = f"{float(flt['rise_m']):.8f}" if "rise_m" in flt else "$"
+            going = f"{float(flt['going_m']):.8f}" if "going_m" in flt else "$"
             flt_ent = b.add(
                 f"IFCSTAIRFLIGHT('{b.guid('flight:' + flt['id'])}',#{owner},{_step_str(flt['name'])},"
-                f"$,$,#{flt_pl},#{flt_shape},$,{n_treads + 1},{n_treads},0.1765,0.2600,.STRAIGHT.)"
+                f"$,$,#{flt_pl},#{flt_shape},$,{n_risers},{n_treads},{rise},{going},.STRAIGHT.)"
             )
             stair_parts.append(flt_ent)
 
@@ -797,31 +1000,59 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
                 continue
             rail_h = float(rl.get("height_m", 0.90))
             post_solids: list[int] = []
-            # Vertical posts at start, midpoints, and end of handrail centerline
-            step_stride = max(1, len(pts) // 4)
-            post_indices = sorted(set(list(range(0, len(pts), step_stride)) + [len(pts) - 1]))
-            for pi in post_indices:
-                px, py, pz = pts[pi]
+            # End newel posts + dense vertical architectural balusters (every ~0.25 m) + sloped top & mid rails (P3-01)
+            for end_idx in (0, len(pts) - 1):
+                px, py, pz = pts[end_idx]
                 post_solids.append(
                     b.extruded_rect_solid(
-                        0.04, 0.04, rail_h, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
+                        0.045, 0.045, rail_h, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
                     )
                 )
-            # Stepped/sloped top rail segments connecting consecutive rail points
+            for mid_idx in range(1, len(pts) - 1):
+                px, py, pz = pts[mid_idx]
+                post_solids.append(
+                    b.extruded_rect_solid(
+                        0.020, 0.020, rail_h - 0.04, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
+                    )
+                )
             for p_a, p_b in zip(pts, pts[1:], strict=False):
-                mx, my = (p_a[0] + p_b[0]) / 2.0, (p_a[1] + p_b[1]) / 2.0
-                seg_dx, seg_dy = abs(p_b[0] - p_a[0]), abs(p_b[1] - p_a[1])
-                z_lo = min(p_a[2], p_b[2]) - 0.04 - st_elev
-                z_hi = max(p_a[2], p_b[2]) + 0.02 - st_elev
-                post_solids.append(
-                    b.extruded_rect_solid(
-                        max(0.05, seg_dx + 0.04),
-                        max(0.05, seg_dy + 0.04),
-                        max(0.05, z_hi - z_lo),
-                        origin=(mx, my, z_lo),
-                        style_key="frame",
+                dx, dy, dz = p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]
+                seg_len = math.hypot(dx, dy, dz)
+                if seg_len < 1e-4:
+                    continue
+                n_bal = max(1, int(seg_len / 0.25))
+                for bi in range(1, n_bal):
+                    frac = bi / n_bal
+                    bx = p_a[0] + dx * frac
+                    by = p_a[1] + dy * frac
+                    bz = p_a[2] + dz * frac
+                    post_solids.append(
+                        b.extruded_rect_solid(
+                            0.020, 0.020, rail_h - 0.05, origin=(bx, by, bz - rail_h - st_elev), style_key="frame"
+                        )
                     )
-                )
+                ux, uy, uz = dx / seg_len, dy / seg_len, dz / seg_len
+                # Side vector perpendicular to rail in XY
+                sx_v, sy_v = -uy, ux
+                s_mag = math.hypot(sx_v, sy_v)
+                if s_mag < 1e-6:
+                    z_ax = (0.0, 0.0, 1.0)
+                else:
+                    sx_v, sy_v = sx_v / s_mag, sy_v / s_mag
+                    z_ax = (-uz * sy_v, uz * sx_v, ux * sy_v - uy * sx_v)
+                for r_w, r_h, z_off in ((0.045, 0.050, -0.025), (0.024, 0.024, -0.45)):
+                    mx = (p_a[0] + p_b[0]) / 2.0
+                    my = (p_a[1] + p_b[1]) / 2.0
+                    mz = (p_a[2] + p_b[2]) / 2.0 - st_elev + z_off
+                    prof = b.add(f"IFCRECTANGLEPROFILEDEF(.AREA.,$,$,{seg_len + 0.03:.4f},{r_w:.4f})")
+                    p0 = b.pt3(mx, my, mz)
+                    z_d = b.dir3(*z_ax)
+                    x_d = b.dir3(ux, uy, uz)
+                    ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
+                    z_up = b.dir3(0.0, 0.0, 1.0)
+                    rail_solid = b.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{r_h:.4f})")
+                    b.style_item(rail_solid, "frame")
+                    post_solids.append(rail_solid)
             rl_pl = b.placement((0.0, 0.0, 0.0), rel_to=stair_pl)
             rl_shape = b.multi_solid_shape(geom_ctx, post_solids)
             rl_ent = b.add(
@@ -837,7 +1068,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             )
         storey_elements[sid].append(stair_ent)
 
-    # ── Top-Storey Ceiling Coverings (IfcCovering .CEILING.) ──────────────
+    # ── Ceiling Coverings (IfcCovering .CEILING.) ────────────────────────
     for cl in scene.get("ceilings") or []:
         sid = cl["floor_id"] if cl["floor_id"] in storey_pl_by_id else top_sid
         st_elev = storey_elev_by_id[sid]
@@ -852,9 +1083,48 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"IFCCOVERING('{b.guid('ceil:' + cl['id'])}',#{owner},{_step_str(cl['name'])},"
             f"$,$,#{cl_pl},#{cl_shape},$,.CEILING.)"
         )
+        if "room_id" in cl:
+            properties = [
+                b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCTEXT({_step_str(value)}),$)")
+                for key, value in (
+                    ("FinishId", cl["id"]), ("RoomId", cl["room_id"]), ("MaterialRef", cl["material_ref"]),
+                )
+            ]
+            properties.append(b.add(f"IFCPROPERTYSINGLEVALUE('NetArea',$,IFCAREAMEASURE({cl['area_m2']:.6f}),$)"))
+            references = ",".join(f"#{key}" for key in properties)
+            pset = b.add(
+                f"IFCPROPERTYSET('{b.guid('pset-ceil:' + cl['id'])}',#{owner},'SCAFFOLD_CeilingFinish',$,({references}))"
+            )
+            b.add(
+                f"IFCRELDEFINESBYPROPERTIES('{b.guid('rel-ceil:' + cl['id'])}',#{owner},$,$,(#{cl_ent}),#{pset})"
+            )
         storey_elements[sid].append(cl_ent)
 
     # ── Room Volumes (IfcSpace with Thai/English Labels & Area Pset) ──────
+    for ins in scene.get("insulation") or []:
+        sid = ins["floor_id"]
+        thickness = float(ins["thickness_m"])
+        ins_pl = b.placement(
+            (0.0, 0.0, float(ins["z_top_m"]) - thickness - storey_elev_by_id[sid]),
+            rel_to=storey_pl_by_id[sid],
+        )
+        ins_shape = b.extruded_polygon_shape(
+            geom_ctx, ins["exterior_m"], thickness, ins.get("holes_m"), style_key="ceiling"
+        )
+        ins_ent = b.add(
+            f"IFCCOVERING('{b.guid('ins:' + ins['id'])}',#{owner},{_step_str(ins['name'])},"
+            f"$,$,#{ins_pl},#{ins_shape},$,.INSULATION.)"
+        )
+        properties = [
+            b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCTEXT({_step_str(value)}),$)")
+            for key, value in (("SourceId", ins["id"]), ("RoomId", ins["room_id"]), ("MaterialRef", ins["material_ref"]))
+        ]
+        properties.append(b.add(f"IFCPROPERTYSINGLEVALUE('NetArea',$,IFCAREAMEASURE({ins['area_m2']:.6f}),$)"))
+        refs = ",".join(f"#{prop}" for prop in properties)
+        pset = b.add(f"IFCPROPERTYSET('{b.guid('pset-ins:' + ins['id'])}',#{owner},'SCAFFOLD_Insulation',$,({refs}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid('rel-ins:' + ins['id'])}',#{owner},$,$,(#{ins_ent}),#{pset})")
+        storey_elements[sid].append(ins_ent)
+
     for sp in scene.get("spaces") or []:
         sid = sp["floor_id"] if sp["floor_id"] in storey_pl_by_id else ground_sid
         sp_pl = b.placement((0.0, 0.0, 0.0), rel_to=storey_pl_by_id[sid])
@@ -870,6 +1140,99 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         )
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid('rel-space:' + sp['id'])}',#{owner},$,$,(#{sp_ent}),#{sp_pset})")
         storey_spaces[sid].append(sp_ent)
+
+    # ── Canonical Architectural Furniture & Presentation Fixtures (Non-BOQ) ──
+    for item in scene.get("furniture") or []:
+        sid = item["floor_id"] if item["floor_id"] in storey_pl_by_id else ground_sid
+        st_elev = storey_elev_by_id[sid]
+        cx = float(item["x_m"]) + float(item["width_m"]) / 2.0
+        cy = float(item["y_m"]) + float(item["depth_m"]) / 2.0
+        f_pl = b.placement(
+            (cx, cy, float(item["z_bottom_m"]) - st_elev),
+            rel_to=storey_pl_by_id[sid],
+        )
+        if item.get("shape") == "circle":
+            rad = max(0.02, min(float(item["width_m"]), float(item["depth_m"])) / 2.0)
+            f_shape = b.extruded_circle_shape(geom_ctx, rad, float(item["height_m"]), style_key=item.get("style_key"))
+        else:
+            f_shape = b.extruded_rect_shape(
+                geom_ctx, float(item["width_m"]), float(item["depth_m"]), float(item["height_m"]),
+                style_key=item.get("style_key"),
+            )
+        f_ent = b.add(
+            f"IFCFURNISHINGELEMENT('{b.guid('furn:' + item['id'])}',#{owner},{_step_str(item['name'])},"
+            f"'Presentation furniture; excluded from BOQ takeoff',$,#{f_pl},#{f_shape},$)"
+        )
+        storey_elements[sid].append(f_ent)
+
+    equipment_classes = {
+        "receptacle": ("IFCOUTLET", "POWEROUTLET"),
+        "air_conditioner": ("IFCUNITARYEQUIPMENT", "AIRCONDITIONINGUNIT"),
+        "pump": ("IFCPUMP", "NOTDEFINED"),
+        "light": ("IFCLIGHTFIXTURE", "NOTDEFINED"),
+        "switch": ("IFCSWITCHINGDEVICE", "NOTDEFINED"),
+        "distribution_panel": ("IFCELECTRICDISTRIBUTIONBOARD", "DISTRIBUTIONBOARD"),
+        "water_heater": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
+        "ev_charger": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
+        "motor": ("IFCELECTRICMOTOR", "NOTDEFINED"),
+    }
+    for item in scene.get("electrical_devices", []):
+        if item["type"] not in equipment_classes:
+            raise ValueError(f"IFC electrical equipment {item['id']} has unsupported type {item['type']!r}.")
+        cls, predefined = equipment_classes[item["type"]]
+        object_type = {
+            "water_heater": "Electric water heater",
+            "ev_charger": "Electric vehicle charging equipment",
+        }.get(item["type"])
+        sid = item["floor_id"]
+        key = f"electrical:{item['id']}"
+        height = item["mounting_height_m"]
+        normal = item.get("inward_normal_xy")
+        placement_ref = "$"
+        marker_ref = "$"
+        if height is not None:
+            direction = (float(normal[0]), float(normal[1]), 0.0) if normal is not None else None
+            location = b.placement((float(item["x_m"]), float(item["y_m"]), float(height)),
+                                   rel_to=storey_pl_by_id[sid], x_dir=direction)
+            placement_ref = f"#{location}"
+            # Small locator glyph only. Its dimensions do not describe the specified product.
+            anchor = b.pt3(0, 0, 0)
+            tip = b.pt3(0.05, 0, 0)
+            axis = b.add(f"IFCPOLYLINE((#{anchor},#{tip}))")
+            glyph = b.add(f"IFCGEOMETRICCURVESET((#{axis}))")
+            representation = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Annotation','GeometricCurveSet',(#{glyph}))")
+            marker_ref = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{representation}))')}"
+        description = (
+            "Source coordination anchor; equipment extent pending"
+            if height is not None else "Plan coordinate only; mounting height pending"
+        )
+        entity = b.add(
+            f"{cls}('{b.guid(key)}',#{owner},{_step_str(item['label'] or item['id'])},"
+            f"{_step_str(description)},{_step_str(object_type) if object_type else '$'},"
+            f"{placement_ref},{marker_ref},{_step_str(item['id'])},.{predefined}.)"
+        )
+        storey_elements[sid].append(entity)
+        properties = {
+            "PlacementId": item["id"], "DeviceType": item["type"], "FloorId": sid, "RoomId": item.get("room_id"),
+            "CircuitId": item.get("circuit_id"), "HostWallId": item.get("host_wall_id"),
+            "SourceStatus": item["source_status"], "Mounting": item["mounting"],
+            "PlacementEvidence": "xyz_source_anchor" if height is not None else "xy_source_height_pending",
+            "ControlledPlacementIds": ",".join(item.get("controlled_device_ids") or ()),
+        }
+        prop_ids = [
+            b.add(f"IFCPROPERTYSINGLEVALUE({_step_str(name)},$,IFCTEXT({_step_str(value)}),$)")
+            for name, value in properties.items() if value
+        ]
+        lengths = {"PlanX": item["x_m"], "PlanY": item["y_m"], "MountingHeight": height}
+        for name, value in lengths.items():
+            if value is not None:
+                prop_ids.append(b.add(f"IFCPROPERTYSINGLEVALUE('{name}',$,IFCLENGTHMEASURE({float(value):.4f}),$)"))
+        if normal is not None:
+            for name, value in zip(("InwardX", "InwardY"), normal, strict=True):
+                prop_ids.append(b.add(f"IFCPROPERTYSINGLEVALUE('{name}',$,IFCREAL({float(value):.6f}),$)"))
+        prop_list = ",".join(f"#{prop_id}" for prop_id in prop_ids)
+        prop_set = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'Pset_ScaffoldElectricalCoordination',$,({prop_list}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{prop_set})")
 
     # ── Spatial Containment per Storey + Space Aggregation + Lineage Pset ──
     for sid, elems in storey_elements.items():

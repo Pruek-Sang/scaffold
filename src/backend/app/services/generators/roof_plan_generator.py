@@ -5,14 +5,12 @@ from __future__ import annotations
 import io
 import logging
 import math
+from collections.abc import Callable, Sequence
 from typing import Any
-
-from reportlab.lib.units import mm
-from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.roof_coverage_source import read_roof_storey_coverage
 from app.services.calculators.roof_geometry import DECLARED_ROOF_SOLVERS
+from app.services.calculators.stair_geometry import ENCLOSED_STOREYS_RULE
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -32,10 +30,13 @@ from app.services.generators.drawing_conventions import (
     visible_audit_tag,
 )
 from app.services.generators.geometry_loader import (
-    GeometryData, load_geometry, roof_drainage_layout_source, validate_frozen_roof_geometry,
+    GeometryData,
+    RoofPlane,
+    load_geometry,
+    roof_drainage_layout_source,
+    validate_frozen_roof_geometry,
 )
-from app.services.generators.roof_bearing_model import validate_roof_bearings
-from app.services.generators.roof_drainage_model import effective_roof_gap_codes, outlet_capacity_note_lines, validate_roof_drainage_layout
+from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
     SLATE_HEADER,
@@ -48,17 +49,138 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
-from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.roof_bearing_model import validate_roof_bearings
+from app.services.generators.roof_drainage_model import (
+    effective_roof_gap_codes,
+    outlet_capacity_note_lines,
+    validate_roof_drainage_layout,
+)
 from app.services.generators.roof_material_presentation import (
-    fit_declared_roof_slope_arrow, make_roof_covering_hatch, roof_covering_note, roof_covering_segments,
+    fit_declared_roof_slope_arrow,
+    make_roof_covering_hatch,
+    roof_covering_note,
+    roof_covering_recipe,
+    roof_covering_segments,
     roof_plan_material_visibility,
 )
-
 from app.services.generators.roof_structure_model import validate_roof_structure_layout
+from app.services.generators.sanitary_route_model import (
+    SanitaryRouteModelError,
+    build_sanitary_route_model,
+)
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas as pdf_canvas
+from shapely import get_parts, union_all
+from shapely.geometry import LineString, Polygon, box
 
 logger = logging.getLogger("scaffold.generators.roof_plan_pdf")
 
 MM_PER_M = 1000.0
+
+
+def _parapet_coping_outlines_mm(
+    snapshot: dict[str, Any], roofs: list[tuple[RoofPlane, dict[str, Any]]],
+) -> list[list[tuple[float, float]]]:
+    """Project the top outlines of the same coping sections as the IFC."""
+    # The scene compiler loads other drawing generators during initialization.
+    from app.services.bim_lapin.scene_compiler import (
+        PARAPET_COPING_WIDTH_M,
+        parapet_plan_spans_m,
+    )
+
+    arch = snapshot.get("architecture_geometry") or snapshot.get("_architecture_geometry_snapshot") or {}
+    if not isinstance(arch, dict):
+        return []
+    roof_rows = (arch.get("ancillary_geometry") or {}).get("roof_planes") or []
+    by_id = {str(row.get("id")): row for row in roof_rows}
+    outlines = []
+    for roof, solved in roofs:
+        row = by_id.get(str(roof.roof_plane_id))
+        if row is None:
+            continue
+        spans = parapet_plan_spans_m(snapshot, row)
+        if not spans:
+            continue
+        source = (row.get("properties") or {}).get("solved_geometry") or {}
+        if source.get("geometry_sha256") != solved.get("geometry_sha256"):
+            raise ValueError("A7 parapet belongs to a different frozen roof geometry")
+        for _, (sx, sy), (ex, ey), _, coping_length in spans:
+            half_width = PARAPET_COPING_WIDTH_M / 2
+            half_length = coping_length / 2
+            actual_length = math.hypot(ex - sx, ey - sy)
+            ux, uy = (ex - sx) / actual_length, (ey - sy) / actual_length
+            cx, cy = (sx + ex) / 2, (sy + ey) / 2
+            outlines.append([
+                (MM_PER_M * (cx + a * ux * half_length - b * uy * half_width),
+                 MM_PER_M * (cy + a * uy * half_length + b * ux * half_width))
+                for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))
+            ])
+    return outlines
+
+
+def _draw_overview_references(
+    canvas: pdf_canvas.Canvas, snapshot: dict[str, Any],
+    roofs: list[tuple[RoofPlane, dict[str, Any]]],
+    project: Callable[[Sequence[float]], tuple[float, float]],
+    bounds: tuple[float, float, float, float], grid_label_pt: float,
+) -> tuple[bool, bool]:
+    geometry = snapshot.get("architecture_geometry") or {}
+    ancillary = geometry.get("ancillary_geometry") or {}
+    min_x, min_y, max_x, max_y = bounds
+    drew_grid = False
+    drew_wall = False
+    canvas.saveState()
+    canvas.setStrokeColorRGB(.49, .57, .64)
+    canvas.setFillColorRGB(.24, .30, .36)
+    canvas.setLineWidth(.13 * mm)
+    canvas.setFont(_font(bold=True), grid_label_pt)
+    for grid in ancillary.get("structural_grids_v2") or ancillary.get("structural_grids") or ():
+        axis, label, position_m = grid.get("axis_direction"), grid.get("axis_label"), grid.get("position_m")
+        if not isinstance(label, str) or not label.strip() or not isinstance(position_m, (int, float)):
+            continue
+        position = position_m * MM_PER_M
+        if axis == "X" and min_x <= position <= max_x:
+            start, end = project((position, min_y)), project((position, max_y))
+            bubble = (end[0], end[1] + 2.8 * mm)
+        elif axis == "Y" and min_y <= position <= max_y:
+            start, end = project((min_x, position)), project((max_x, position))
+            bubble = (start[0] - 4.0 * mm, start[1])
+        else:
+            continue
+        canvas.setDash([3.0 * mm, 1.25 * mm, .55 * mm, 1.25 * mm])
+        canvas.line(*start, *end)
+        canvas.setDash()
+        canvas.circle(*bubble, 1.8 * mm, stroke=1, fill=0)
+        canvas.drawCentredString(bubble[0], bubble[1] - .95 * mm, label)
+        drew_grid = True
+
+    floor_for_roof = {str(plane["id"]): plane["floor_id"] for plane in ancillary.get("roof_planes", ())}
+    coverage_by_floor: dict[Any, list[Polygon]] = {}
+    for roof, solved in roofs:
+        floor_id = floor_for_roof.get(str(roof.roof_plane_id))
+        if floor_id is not None:
+            coverage_by_floor.setdefault(floor_id, []).append(Polygon([
+                (x, y) for x, y, _ in solved["boundary_mm"]
+            ]))
+    masks = {floor: union_all(polygons) for floor, polygons in coverage_by_floor.items()}
+    canvas.setStrokeColorRGB(.25, .30, .34)
+    canvas.setLineWidth(.23 * mm)
+    canvas.setDash(2.8 * mm, 1.6 * mm)
+    for wall in geometry.get("walls", ()):
+        mask = masks.get(wall.get("floor_id"))
+        if mask is None or wall.get("is_exterior") is not True:
+            continue
+        segment = LineString([
+            (wall["start_x_m"] * MM_PER_M, wall["start_y_m"] * MM_PER_M),
+            (wall["end_x_m"] * MM_PER_M, wall["end_y_m"] * MM_PER_M),
+        ])
+        for part in get_parts(segment.intersection(mask)):
+            if part.geom_type == "LineString" and part.length > 0:
+                canvas.line(*project(part.coords[0]), *project(part.coords[-1]))
+                drew_wall = True
+    canvas.restoreState()
+    return drew_grid, drew_wall
 
 
 def _font(bold: bool = False) -> str:
@@ -181,7 +303,7 @@ class RoofPlanGenerator(BaseGenerator):
                 if solved is None or solved.get("geometry_sha256") != coverage["roof_geometry_sha256"]:
                     raise ValueError("A7 roof coverage refers to a different frozen roof")
                 c.showPage()
-                scale = self._draw_storey_coverage_page(c, page_size, coverage, audit_tag, input_data)
+                scale = self._draw_storey_coverage_page(c, page_size, coverage, audit_tag, input_data, solved)
                 coverage_sheets.append({
                     "roof_plane_id": coverage["roof_plane_id"],
                     "coverage_sha256": coverage["coverage_sha256"],
@@ -216,17 +338,27 @@ class RoofPlanGenerator(BaseGenerator):
 
     def _draw_storey_coverage_page(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float],
-        coverage: dict[str, Any], audit_tag: str, input_data: GeneratorInput,
+        coverage: dict[str, Any], audit_tag: str, input_data: GeneratorInput, solved: dict[str, Any],
     ) -> int:
         """Plot the exact frozen coverage polygons, without rendering roof faces."""
         zones = coverage["zones"]
         points = [point for zone in zones for region in zone["regions"] for point in region["exterior_mm"]]
         min_x, max_x = min(point[0] for point in points), max(point[0] for point in points)
         min_y, max_y = min(point[1] for point in points), max(point[1] for point in points)
+        eaves = solved.get("eaves") or []
+        view_points = points + [point for edge in eaves for point in edge]
+        vx, vy = min(p[0] for p in view_points), min(p[1] for p in view_points)
+        ux, uy = max(p[0] for p in view_points), max(p[1] for p in view_points)
+        geometry = input_data.spec_json.get("architecture_geometry") or {}
+        room_points: dict[str, list[tuple[int, float, float]]] = {}
+        for vertex in geometry.get("boundaries", ()):
+            room_points.setdefault(vertex["room_id"], []).append((
+                vertex["vertex_order"], vertex["x_m"] * 1000, vertex["y_m"] * 1000,
+            ))
         orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
         width, height, _, _ = adaptive_sheet_viewport_mm("A3", orientation)
         scale = select_plan_drawing_scale(
-            (min_x, min_y, max_x, max_y), viewport_width_mm=width - 8, viewport_height_mm=height - 28,
+            (vx, vy, ux, uy), viewport_width_mm=width - 8, viewport_height_mm=height - 28,
         )
         plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c, *page_size, project_name=input_data.project_name, project_code=input_data.project_code,
@@ -236,10 +368,10 @@ class RoofPlanGenerator(BaseGenerator):
             status_text="PRELIMINARY COVERAGE",
         )
         left, bottom, plan_width, plan_height = plan
-        origin_x = left + plan_width / 2 - (min_x + max_x) / (2 * scale) * mm
-        origin_y = bottom + (plan_height + 12 * mm) / 2 - (min_y + max_y) / (2 * scale) * mm
+        origin_x = left + plan_width / 2 - (vx + ux) / (2 * scale) * mm
+        origin_y = bottom + (plan_height + 12 * mm) / 2 - (vy + uy) / (2 * scale) * mm
 
-        def point_on_paper(point: list[float]) -> tuple[float, float]:
+        def point_on_paper(point: Sequence[float]) -> tuple[float, float]:
             return origin_x + point[0] / scale * mm, origin_y + point[1] / scale * mm
 
         colors = ((.82,.88,.91), (.94,.86,.72), (.85,.91,.80), (.91,.84,.89))
@@ -255,6 +387,64 @@ class RoofPlanGenerator(BaseGenerator):
                         path.lineTo(*point_on_paper(point))
                     path.close()
                 c.drawPath(path, stroke=1, fill=1, fillMode=0)
+                c.saveState()
+                c.clipPath(path, stroke=0, fill=0, fillMode=0)
+                c.setStrokeGray(0.48)
+                c.setLineWidth(0.15 * mm)
+                for wall in geometry.get("walls", ()):
+                    if wall.get("floor_id") == zone["floor_id"]:
+                        c.line(*point_on_paper((wall["start_x_m"] * 1000, wall["start_y_m"] * 1000)),
+                               *point_on_paper((wall["end_x_m"] * 1000, wall["end_y_m"] * 1000)))
+                mask = Polygon(region["exterior_mm"], region["holes_mm"])
+                font, size = _font(), typo.min_label
+                c.setFont(font, size)
+                c.setFillGray(0.25)
+                for room in geometry.get("rooms", ()):
+                    vertices = sorted(room_points.get(room["id"], ()))
+                    if room.get("floor_id") != zone["floor_id"] or len(vertices) < 3:
+                        continue
+                    shape = Polygon([(x, y) for _, x, y in vertices]).intersection(mask)
+                    label = room.get("room_code") or room.get("name")
+                    if shape.is_empty or not label:
+                        continue
+                    center = shape.representative_point()
+                    half_w = (stringWidth(label, font, size) / 2 + 2) * scale / mm
+                    half_h = size * 0.65 * scale / mm
+                    if shape.covers(box(center.x-half_w, center.y-half_h, center.x+half_w, center.y+half_h)):
+                        x, y = point_on_paper((center.x, center.y))
+                        c.drawCentredString(x, y - size * 0.32, label)
+                c.restoreState()
+
+        c.saveState()
+        c.setDash(3, 2)
+        c.setStrokeGray(0.28)
+        c.setLineWidth(0.18 * mm)
+        for start, end in eaves:
+            c.line(*point_on_paper(start), *point_on_paper(end))
+        c.restoreState()
+
+        # Draw crisp overall bounding dimensions around the coverage footprint
+        p_bl = point_on_paper([min_x, min_y])
+        p_br = point_on_paper([max_x, min_y])
+        p_tl = point_on_paper([min_x, max_y])
+        c.saveState()
+        c.setStrokeColorRGB(0.35, 0.40, 0.48)
+        c.setFillColorRGB(0.20, 0.25, 0.32)
+        c.setLineWidth(0.2 * mm)
+        c.setFont(get_pdf_font_name(bold=True), 7.5)
+        dim_y = p_bl[1] - 5.5 * mm
+        c.line(p_bl[0], dim_y, p_br[0], dim_y)
+        c.line(p_bl[0], dim_y - 1.5 * mm, p_bl[0], dim_y + 1.5 * mm)
+        c.line(p_br[0], dim_y - 1.5 * mm, p_br[0], dim_y + 1.5 * mm)
+        c.drawCentredString((p_bl[0] + p_br[0]) / 2.0, dim_y - 3.2 * mm, f"{(max_x - min_x) / 1000:.2f} m")
+        dim_x = p_bl[0] - 5.5 * mm
+        c.line(dim_x, p_bl[1], dim_x, p_tl[1])
+        c.line(dim_x - 1.5 * mm, p_bl[1], dim_x + 1.5 * mm, p_bl[1])
+        c.line(dim_x - 1.5 * mm, p_tl[1], dim_x + 1.5 * mm, p_tl[1])
+        c.translate(dim_x - 2.5 * mm, (p_bl[1] + p_tl[1]) / 2.0)
+        c.rotate(90)
+        c.drawCentredString(0, 0, f"{(max_y - min_y) / 1000:.2f} m")
+        c.restoreState()
 
         panel_x, panel_y, panel_w, panel_h = panel
         legend_y = draw_go_eng_panel_notes(
@@ -490,29 +680,53 @@ class RoofPlanGenerator(BaseGenerator):
         audit_tag = build_audit_tag(
             input_data.project_code, input_data.spec_version, input_data.design_run_id, input_data.export_id,
         )
-        points = [point for _, solved in roofs for point in solved["boundary_mm"]]
+        coping_outlines = _parapet_coping_outlines_mm(input_data.spec_json, roofs)
+        points = [
+            *(point for _, solved in roofs for point in solved["boundary_mm"]),
+            *(point for outline in coping_outlines for point in outline),
+        ]
         min_x, min_y = min(p[0] for p in points), min(p[1] for p in points)
         max_x, max_y = max(p[0] for p in points), max(p[1] for p in points)
-        plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", orientation)
-        scale = next((value for value in PLAN_DRAWING_SCALES
-                      if (max_x - min_x) / value <= plan_w - 20
-                      and (max_y - min_y) / value <= plan_h - 29), None)
-        if scale is None:
+        covering_legend = tuple(dict.fromkeys(
+            roof_covering_note(roof.material) for roof, _ in roofs
+            if roof_covering_recipe(roof.material) is not None
+        ))
+        bottom_margin_mm = 24 + 5 * len(covering_legend)
+        fits = []
+        for plan_ratio in (.56, .70):
+            plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", orientation, plan_width_ratio=plan_ratio)
+            fit = next((value for value in PLAN_DRAWING_SCALES
+                        if (max_x - min_x) / value <= plan_w - 20
+                        and (max_y - min_y) / value <= plan_h - bottom_margin_mm - 5), None)
+            if fit is not None:
+                fits.append((fit, plan_ratio))
+        if not fits:
             raise ValueError("NEEDS_ENGINEER_INPUT: roof overview exceeds supported A3 scales")
+        scale, plan_ratio = min(fits)
+        composition = input_data.dxf_composition
+        plane_properties = {
+            str(plane["id"]): plane.get("properties", {})
+            for plane in composition.roof.planes
+        } if composition is not None and composition.roof is not None else {}
         plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c, page_w, page_h, project_name=input_data.project_name, project_code=input_data.project_code,
             drawing_title_th="ผังหลังคาและแนวระบายน้ำฝน", drawing_title_en="ROOF PLAN & DRAINAGE",
             scale_text=f"1:{scale}", sheet_no="A7", sheet_tag="A3P" if orientation == "portrait" else "A3L",
             status_text=status_th, short_ref=short_audit_ref(audit_tag),
+            plan_width_ratio=plan_ratio,
         )
         plan_x, plan_y, plan_w_pt, plan_h_pt = plan
         left, right = plan_x + 12 * mm, plan_x + plan_w_pt - 8 * mm
-        bottom, top = plan_y + 24 * mm, plan_y + plan_h_pt - 5 * mm
+        bottom, top = plan_y + bottom_margin_mm * mm, plan_y + plan_h_pt - 5 * mm
         origin_x = left + ((right-left)-(max_x-min_x)/scale*mm)/2
         origin_y = bottom + ((top-bottom)-(max_y-min_y)/scale*mm)/2
 
-        def project(point: list[float]) -> tuple[float, float]:
+        def project(point: Sequence[float]) -> tuple[float, float]:
             return origin_x+(point[0]-min_x)/scale*mm, origin_y+(point[1]-min_y)/scale*mm
+
+        shows_grid, shows_walls = _draw_overview_references(
+            c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label,
+        )
 
         c.setStrokeColorRGB(0.1, 0.1, 0.1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
@@ -596,40 +810,117 @@ class RoofPlanGenerator(BaseGenerator):
                 c.line(x, lower_left[1]-9*mm, x, lower_left[1]-6*mm)
             c.drawCentredString((lower_left[0]+lower_right[0])/2, lower_left[1]-7*mm,
                                  f"{solved['plan_dimensions_mm'][0]/1000:.2f} m")
-            c.line(lower_left[0]-8*mm, lower_left[1], upper_left[0]-8*mm, upper_left[1])
+            attachment = plane_properties.get(str(roof.roof_plane_id), {}).get("attachment_geometry")
+            source_x = [point[0] for point in solved["boundary_mm"]]
+            attached_on_right = attachment is not None and (
+                float(attachment["exterior_face_x_mm"]) < (min(source_x) + max(source_x)) / 2
+            )
+            dimension_x = lower_right[0] + 4 * mm if attached_on_right else lower_left[0] - 8 * mm
+            c.line(dimension_x, lower_left[1], dimension_x, upper_left[1])
             for y_edge in (lower_left[1], upper_left[1]):
-                c.line(lower_left[0]-9*mm, y_edge, lower_left[0]-6*mm, y_edge)
+                c.line(dimension_x - mm, y_edge, dimension_x + 2 * mm, y_edge)
             c.saveState()
-            c.translate(lower_left[0]-9*mm, (lower_left[1]+upper_left[1])/2)
-            c.rotate(90)
+            c.translate(dimension_x + (1 if attached_on_right else -1) * mm, (lower_left[1]+upper_left[1])/2)
+            c.rotate(-90 if attached_on_right else 90)
             c.drawCentredString(0, 0, f"{solved['plan_dimensions_mm'][1]/1000:.2f} m")
             c.restoreState()
+        if coping_outlines:
+            c.saveState()
+            c.setStrokeColorRGB(0.10, 0.28, 0.41)
+            c.setFillColorRGB(0.80, 0.86, 0.90)
+            c.setLineWidth(0.20 * mm)
+            for outline in coping_outlines:
+                path = c.beginPath()
+                path.moveTo(*project(outline[0]))
+                for point in outline[1:]:
+                    path.lineTo(*project(point))
+                path.close()
+                c.drawPath(path, fill=1, stroke=1)
+            c.restoreState()
         panel_x, panel_y, panel_w, panel_h = panel
-        note_lines: list[str] = []
+        note_groups: list[tuple[str, ...]] = []
         note_size = typo.min_label
         note_leading = 5.3 * mm
 
-        def wrap_notes(texts: list[str], max_width: float) -> list[str]:
-            lines: list[str] = []
-            for text in texts:
-                line = ""
-                words = [part for word in text.split(" ") if word
-                         for part in (word.split("\N{NO-BREAK SPACE}")
-                                      if stringWidth(word, _font(), note_size) > max_width else (word,))]
-                for word in words:
-                    if stringWidth(word, _font(), note_size) > max_width:
-                        raise ValueError("NEEDS_ENGINEER_INPUT: roof note token exceeds readable sheet width")
-                    candidate = f"{line} {word}" if line else word
-                    if line and stringWidth(candidate, _font(), note_size) > max_width:
-                        lines.append(line)
-                        line = word
-                    else:
-                        line = candidate
-                if line:
-                    lines.append(line)
-            return lines
+        def width(text: str) -> float:
+            return float(stringWidth(text, _font(), note_size))
 
-        composition = input_data.dxf_composition
+        def wrap_words(words: list[str], max_width: float) -> tuple[str, ...]:
+            lines: list[str] = []
+            line = ""
+            for word in words:
+                if width(word) > max_width:
+                    raise ValueError("NEEDS_ENGINEER_INPUT: roof note token exceeds readable sheet width")
+                candidate = f"{line} {word}" if line else word
+                if line and width(candidate) > max_width:
+                    lines.append(line)
+                    line = word
+                else:
+                    line = candidate
+            if line:
+                lines.append(line)
+            return tuple(lines)
+
+        def wrap_notes(texts: list[str], max_width: float) -> list[tuple[str, ...]]:
+            groups: list[tuple[str, ...]] = []
+            for text in texts:
+                words: list[str] = []
+                for word in filter(None, text.split(" ")):
+                    if "\N{NO-BREAK SPACE}" in word and width(word) > max_width:
+                        groups.extend((line,) for line in wrap_words(words, max_width))
+                        words = []
+                        # Keep a source code together even when its displayed
+                        # caption spans several lines in the narrow plan panel.
+                        groups.append(wrap_words(word.split("\N{NO-BREAK SPACE}"), max_width))
+                    else:
+                        words.append(word)
+                groups.extend((line,) for line in wrap_words(words, max_width))
+            return groups
+
+        reference_notes = []
+        if shows_grid:
+            reference_notes.append("CHAIN DASH / STRUCTURAL GRID")
+        if shows_walls:
+            reference_notes.append("GREY DASH / EXTERIOR WALL UNDER ROOF")
+        if coping_outlines:
+            reference_notes.append("ขอบครอบผนังพาราเพต / PARAPET COPING")
+        note_groups.extend(wrap_notes(reference_notes, panel_w - 2 * mm))
+
+        enclosed_house = composition is not None and any(
+            shaft.get("properties", {}).get("input_provenance", {}).get("placement_rule") == ENCLOSED_STOREYS_RULE
+            for shaft in composition.stair_sources
+        )
+        if enclosed_house:
+            try:
+                sanitary_route = build_sanitary_route_model(input_data)
+            except SanitaryRouteModelError:
+                note_groups.extend(wrap_notes(["SANITARY VENT: ROUTE INPUT REQUIRED"], panel_w - 2 * mm))
+            else:
+                penetration = sanitary_route.roof_vent
+                if penetration is None:
+                    for vent in sanitary_route.nodes:
+                        if vent.node_type == "vent_to_roof":
+                            note_groups.extend(wrap_notes([
+                                f"{vent.node_id} / PIPE-LAYOUT / PLAN X {vent.x_m:.3f} m Y {vent.y_m:.3f} m",
+                                "VENT ROUTE, FRAMING CLEARANCE AND FLASHING TO BE CHECKED",
+                            ], panel_w - 2 * mm))
+                elif penetration.get("status") == "PRELIMINARY_INTERSECTION":
+                    vx = float(penetration["x_m"])
+                    vy = float(penetration["y_m"])
+                    px, py = project([vx * 1000, vy * 1000])
+                    c.saveState()
+                    c.setFillColorRGB(1, 1, 1)
+                    c.setStrokeColor(INK_PRIMARY)
+                    c.setLineWidth(.18 * mm)
+                    c.circle(px, py, 1.3 * mm, stroke=1, fill=1)
+                    c.restoreState()
+                    note_groups.extend(wrap_notes([
+                        f'{penetration["node_id"]} / PIPE-LAYOUT / PLAN X {vx:.3f} m Y {vy:.3f} m',
+                        f'PROPOSED VENT AT ROOF FACE {penetration["face_id"]}, EL {penetration["roof_z_m"]:.3f} m',
+                        "CONFIRM SLEEVE, FRAMING CLEARANCE, TERMINAL AND FLASHING",
+                    ], panel_w - 2 * mm))
+                else:
+                    note_groups.extend(wrap_notes(["SANITARY VENT: NO COORDINATED ROOF POINT"], panel_w - 2 * mm))
         framing_planes = {
             str(plane["id"]): plane for plane in composition.roof.planes
             if "structure_layout" in plane.get("properties", {})
@@ -642,14 +933,22 @@ class RoofPlanGenerator(BaseGenerator):
             gradient = math.tan(math.radians(slope_deg)) * 100
             crest = "RIDGE EL" if solved["ridges"] else "HIGH EL"
             material = str(roof.material).replace("_", " ").upper()
+            attachment = plane_properties.get(str(roof.roof_plane_id), {}).get("attachment_geometry")
+            levels = f"EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / {crest} {solved['ridge_elevation_mm']/1000:.3f}m"
             notes = [
                 f"{roof.plane_label}: {solved['roof_family'].replace('_', ' ').upper()} "
                 f"/ SLOPE {slope_deg:g} DEG ({gradient:.1f}%) / MATERIAL {material}",
                 f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2",
-                f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / "
-                f"EAVE EL {solved['eave_elevation_mm']/1000:.3f}m / {crest} {solved['ridge_elevation_mm']/1000:.3f}m",
-                roof_covering_note(roof.material),
             ]
+            if attachment is None:
+                notes.append(f"OVERHANG {solved['inputs']['overhang_mm']/1000:.2f}m / {levels}")
+            else:
+                notes.extend([
+                    f"OVERHANG {float(attachment['free_edge_overhang_mm'])/1000:.2f}m FREE EDGES / 0.00m AT WALL",
+                    levels,
+                ])
+            if roof_covering_recipe(roof.material) is None:
+                notes.append(roof_covering_note(roof.material))
             drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")
@@ -667,10 +966,15 @@ class RoofPlanGenerator(BaseGenerator):
                 )
                 notes.append("PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED")
                 frame_input = framing_plane["properties"].get("frame_analysis")
-                from app.services.calculators.roof_connection_welds import connection_note_lines, has_connection_note_source
+                from app.services.calculators.roof_connection_welds import (
+                    connection_note_lines,
+                    has_connection_note_source,
+                )
 
                 if has_connection_note_source(frame_input, framing_plane["properties"].get("structure_bearings")):
-                    from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
+                    from app.services.calculators.roof_frame_analysis import (
+                        validate_roof_frame_analysis,
+                    )
 
                     notes.extend(connection_note_lines(frame_reports.get(str(roof.roof_plane_id))
                                  or validate_roof_frame_analysis(framing_plane, bearing_sources)))
@@ -682,7 +986,7 @@ class RoofPlanGenerator(BaseGenerator):
                         or hydraulics.roof_geometry_sha256 != solved["geometry_sha256"]
                         or hydraulics.roof_plane_id != roof.roof_plane_id):
                     raise ValueError(f"ROOF_HYDRAULIC_SOURCE:{roof.roof_plane_id}: stale PDF layout binding")
-                note_lines.extend(wrap_notes(
+                note_groups.extend(wrap_notes(
                     [f"{roof.plane_label}: " + (
                         "OUTLET AND CONVEYANCE RATINGS" if hydraulics.conveyance is not None else "OUTLET RATINGS ONLY"
                     ), *outlet_capacity_note_lines(hydraulics), *gaps],
@@ -690,25 +994,38 @@ class RoofPlanGenerator(BaseGenerator):
                 ))
             else:
                 notes.extend(gaps)
-            note_lines.extend(wrap_notes(notes, panel_w - 2 * mm))
+            note_groups.extend(wrap_notes(notes, panel_w - 2 * mm))
+        note_lines: list[str] = []
+        breakpoints = {0}
+        for group in note_groups:
+            note_lines.extend(group)
+            breakpoints.add(len(note_lines))
+
+        def page_end(start: int, capacity: int) -> int:
+            limit = min(start + capacity, len(note_lines))
+            return next((end for end in range(limit, start, -1) if end in breakpoints), start)
+
         c.setFillColor(INK_PRIMARY)
         c.setFont(_font(bold=True), typo.section_heading)
         y = panel_y + panel_h - typo.section_heading
         c.drawString(panel_x, y, "ROOF SCHEDULE & NOTES")
         y -= note_leading * 1.4
-        first_page_count = max(0, math.floor((y - panel_y - 8 * mm) / note_leading) + 1)
+        first_page_capacity = max(0, math.floor((y - panel_y - 8 * mm) / note_leading) + 1)
+        first_page_count = page_end(0, first_page_capacity)
         c.setFont(_font(), note_size)
         for note in note_lines[:first_page_count]:
             c.drawString(panel_x, y, note.replace("\N{NO-BREAK SPACE}", " "))
             y -= note_leading
-        overflow = note_lines[first_page_count:]
-        if overflow:
+        if first_page_count < len(note_lines):
             c.drawString(panel_x, panel_y + 2 * mm, "SOURCE NOTES CONTINUED")
 
         bar_x, bar_y, segment = plan_x, plan_y + 12 * mm, 1000 / scale * mm
         c.saveState()
         c.setStrokeColor(INK_PRIMARY)
         c.setFillColor(INK_PRIMARY)
+        c.setFont(_font(), typo.min_label)
+        for row, legend in enumerate(covering_legend):
+            c.drawString(plan_x, plan_y + (18.5 + 5 * row) * mm, legend)
         c.setLineWidth(0.35)
         for index in range(5):
             c.rect(bar_x + index * segment, bar_y, segment, 3.2 * mm, fill=1 if index % 2 == 0 else 0, stroke=1)
@@ -720,18 +1037,23 @@ class RoofPlanGenerator(BaseGenerator):
 
         top, bottom = page_h - 34 * mm, 34 * mm
         capacity = math.floor((top - bottom) / note_leading) + 1
-        for start in range(0, len(overflow), capacity):
+        start = first_page_count
+        while start < len(note_lines):
+            stop = page_end(start, capacity)
+            if stop == start:
+                stop = min(start + capacity, len(note_lines))
             c.showPage()
             self._draw_sheet_background(c, page_size)
             c.setFillColor(INK_PRIMARY)
             c.setFont(_font(bold=True), typo.section_heading)
             c.drawString(12 * mm, page_h - 18 * mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
             c.setFont(_font(), note_size)
-            for index, line in enumerate(overflow[start : start + capacity]):
+            for index, line in enumerate(note_lines[start:stop]):
                 c.drawString(12 * mm, top - index * note_leading, line.replace("\N{NO-BREAK SPACE}", " "))
             c.drawString(12 * mm, 22 * mm,
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
             c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
+            start = stop
 
     def _draw_slope_arrow(
         self,

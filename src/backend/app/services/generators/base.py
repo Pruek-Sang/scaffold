@@ -14,7 +14,7 @@ import uuid
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -621,6 +621,9 @@ class GeneratorInput:
     house_manifest: dict[str, Any] = field(default_factory=dict)
     mep_design_basis: dict[str, Any] = field(default_factory=dict)
 
+    drawing_index_files: tuple[tuple[str, str], ...] = ()
+    design_source_time: datetime | None = None
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:
         """Create from a flat dict (e.g. from API payload)."""
@@ -664,6 +667,10 @@ class GeneratorInput:
             house_ledger=dict(data.get("house_ledger") or {}),
             house_manifest=dict(data.get("house_manifest") or {}),
             mep_design_basis=dict(data.get("mep_design_basis") or {}),
+            design_source_time=(
+                datetime.fromisoformat(str(data["design_source_time"]))
+                if data.get("design_source_time") is not None else None
+            ),
         )
 
 
@@ -721,10 +728,12 @@ class BaseGenerator(ABC):
 
         Includes project info, generation timestamp, audit tag, and spec version.
         """
+        from app.services.generators.artifact_render import render_source_time
+
         return {
             "project_name": project_name,
             "project_code": project_code,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": render_source_time().isoformat(),
             "spec_version": spec_version,
             "run_id": str(design_run_id),
             "audit_tag": (

@@ -1,9 +1,9 @@
-"""Real HTTP Live 27/27 Export & Deep Anti-Cheat Auditor for Cloud Build.
+"""Real HTTP export package and cross-artifact auditor for Cloud Build.
 
 Exercises the actual built 1 GiB Production Gateway over TCP HTTP against
 isolated PostgreSQL 16 (Alembic + 3 reference seeds) with zero mocks:
-  Register -> Login -> Create Project -> Brief -> New Run -> Generate All (27)
-  -> Download 27/27 -> Deep Independent Audit (veraPDF 1.30.4, openpyxl,
+  Register -> Login -> Create Project -> Brief -> New Run -> Generate All
+  -> Download the complete catalog -> Deep Independent Audit (veraPDF, openpyxl,
      ezdxf, CAD Truth Gate, A2 Elevation vs CAD, BOQ #10 source readiness,
      E4 outlet check) -> Delete Project (204 -> 404).
 
@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import time
@@ -32,12 +33,17 @@ from typing import Any
 from xml.etree import ElementTree
 
 EXPECTED_CODES: tuple[str, ...] = (
+    "A-00",
+    "A-11",
+    "A-12",
+    "A-24",
     "A2",
     "A3",
     "A4",
     "A6",
     "A7",
     "AUTOLISP",
+    "BIM-MODEL",
     "BOQ-ARCH",
     "BOQ-CONC",
     "BOQ-DW",
@@ -62,6 +68,10 @@ EXPECTED_CODES: tuple[str, ...] = (
 )
 
 PDF_CODES = {
+    "A-00",
+    "A-11",
+    "A-12",
+    "A-24",
     "A2",
     "A6",
     "A7",
@@ -185,7 +195,7 @@ def check_pdf_bytes(code: str, data: bytes, tmp_dir: Path, verapdf_bin: str | No
         pdf_file.parent.mkdir(exist_ok=True)
         pdf_file.write_bytes(data)
     proc = subprocess.run(
-        [verapdf_bin, "--flavour", "2b", "--format", "mrr", str(pdf_file)],
+        [verapdf_bin, "--flavour", "2b", "--format", "mrr", str(pdf_file.resolve())],
         capture_output=True,
         text=True,
         timeout=120,
@@ -276,6 +286,7 @@ def verify_market_boq_total(files: dict[str, bytes]) -> str:
     import pymupdf
 
     total = Decimal(0)
+    unpriced_count = 0
     for code in ("BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN"):
         book = openpyxl.load_workbook(io.BytesIO(files[code]), data_only=True, read_only=True)
         try:
@@ -283,6 +294,9 @@ def verify_market_boq_total(files: dict[str, bytes]) -> str:
                 row[1] for row in book["metadata"].values if row[0] == "boq_truth_independent_total_thb"
             )
             total += Decimal(str(direct))
+            unpriced_count += sum(
+                type(row[0]) is int and row[8] == "UNPRICED" for row in book[code].values
+            )
             if code == "BOQ-ARCH":
                 house_total, = (
                     row[4] for row in book["ปร.5 รวมทั้งบ้าน"].values if row[1] == "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"
@@ -290,11 +304,33 @@ def verify_market_boq_total(files: dict[str, bytes]) -> str:
         finally:
             book.close()
     with pymupdf.open(stream=files["OWNER-SUMMARY"], filetype="pdf") as pdf:
-        printed = "\n".join(page.get_text() for page in pdf)
-    match = re.search(r"Grand Total\s+([0-9,]+\.\d{2})", printed)
-    if match is None or Decimal(match[1].replace(",", "")) != total or Decimal(str(house_total)) != total:
-        raise ValueError("Whole-house market BOQ and Owner Summary direct costs differ from the five issued workbooks")
-    return f"5 workbooks, whole-house summary and Owner Summary agree at {total:,.2f} THB"
+        printed = " ".join(" ".join(page.get_text().split()) for page in pdf)
+    priced_label = "Priced BOQ Subtotal"
+    grand_label = "Grand Total"
+    expected_label, other_label = (priced_label, grand_label) if unpriced_count else (grand_label, priced_label)
+    if expected_label not in printed or other_label in printed:
+        raise ValueError(f"Owner Summary must declare {expected_label} for {unpriced_count} unpriced BOQ rows")
+    if unpriced_count:
+        disclosures = re.findall(r"ยอดนี้ยังไม่รวม\s+(\d+)\s+รายการที่รอราคา", printed)
+        if disclosures != [str(unpriced_count)]:
+            raise ValueError(
+                f"Owner Summary excludes {disclosures or 'no declared'} unpriced rows; workbooks show {unpriced_count}"
+            )
+    amounts = [
+        Decimal(amount.replace(",", "")) for amount in re.findall(
+            rf"{re.escape(expected_label)}\s+([0-9,]+\.\d{{2}})(?![\d.])", printed,
+        )
+    ]
+    if (len(amounts) != printed.count(expected_label) or any(amount != total for amount in amounts)
+            or Decimal(str(house_total)) != total):
+        raise ValueError(
+            f"Owner Summary amounts {amounts} and whole-house workbook {house_total} "
+            f"must equal the five workbook direct costs {total}"
+        )
+    return (
+        f"5 workbooks, whole-house summary and Owner Summary agree at {total:,.2f} THB "
+        f"with {unpriced_count} unpriced BOQ rows"
+    )
 
 
 def check_dxf_zip_bytes(data: bytes) -> tuple[bool, str, dict[str, Any]]:
@@ -544,7 +580,7 @@ def run_scenario(
 
     stamp = f"{int(time.time())}-{os.getpid()}-{scenario_name}"
     email = f"cb-{stamp}@scaffold-live.io"
-    password = "CloudBuildLive!2026"
+    password = secrets.token_urlsafe(20) + "Aa!9"
 
     # 1. Register + Login
     t0 = time.monotonic()
@@ -564,7 +600,26 @@ def run_scenario(
     if rc_login != 200:
         record("auth_register_and_login", False, time.monotonic() - t0, f"login HTTP {rc_login}: {body_login[:240]!r}")
         return checks, report
-    token = json.loads(body_login)["access_token"]
+    auth = json.loads(body_login)
+    token = auth["access_token"]
+    renew_at = time.monotonic() + max(1, auth["expires_in"] - 60)
+    report["auth_renewals"] = 0
+
+    def current_token() -> str:
+        nonlocal token, renew_at
+        if time.monotonic() < renew_at:
+            return token
+        status, content, _ = client.request(
+            "POST", "/api/v1/auth/login", json_body={"email": email, "password": password},
+        )
+        if status != 200:
+            raise RuntimeError(f"Audit account token renewal failed with HTTP {status}")
+        payload = json.loads(content)
+        token = payload["access_token"]
+        renew_at = time.monotonic() + max(1, payload["expires_in"] - 60)
+        report["auth_renewals"] += 1
+        return token
+
     record("auth_register_and_login", True, time.monotonic() - t0, f"user={user_id}")
 
     # 2. Create project
@@ -572,7 +627,7 @@ def run_scenario(
     rc_proj, body_proj, _ = client.request(
         "POST",
         "/api/v1/projects",
-        token=token,
+        token=current_token(),
         json_body={
             "owner_id": user_id,
             "code": f"CB-{scenario_name[:4].upper()}-{int(time.time()) % 100000}",
@@ -592,7 +647,7 @@ def run_scenario(
         rc_b1, body_b1, _ = client.request(
             "POST",
             f"/api/v1/brief/projects/{project_id}/turns",
-            token=token,
+            token=current_token(),
             json_body={"input": {"type": "text", "content": brief_text}},
         )
         if rc_b1 != 201:
@@ -603,7 +658,7 @@ def run_scenario(
             rc_b2, body_b2, _ = client.request(
                 "POST",
                 f"/api/v1/brief/projects/{project_id}/turns",
-                token=token,
+                token=current_token(),
                 json_body={"input": {"type": "text", "content": "yes"}},
             )
             if rc_b2 != 201:
@@ -622,7 +677,7 @@ def run_scenario(
         rc_run, body_run, _ = client.request(
             "POST",
             f"/api/v1/projects/{project_id}/design-runs",
-            token=token,
+            token=current_token(),
             json_body={"spec_id": spec_id},
             timeout=240,
         )
@@ -637,7 +692,7 @@ def run_scenario(
         # 5. Generate All 27 exports (real async background generation under 1 GiB limit)
         t0 = time.monotonic()
         rc_gen, body_gen, _ = client.request(
-            "POST", f"/api/v1/design-runs/{run_id}/exports", token=token, timeout=120
+            "POST", f"/api/v1/design-runs/{run_id}/exports", token=current_token(), timeout=120
         )
         if rc_gen not in (200, 201, 202):
             record("generate_all_27", False, time.monotonic() - t0, f"HTTP {rc_gen}: {body_gen[:240]!r}")
@@ -673,7 +728,7 @@ def run_scenario(
         with ThreadPoolExecutor(max_workers=2) as pool:
             while time.monotonic() < observation_deadline:
                 listing = pool.submit(timed_probe, "list_exports",
-                                      f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", token)
+                                      f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", current_token())
                 health = pool.submit(timed_probe, "health", "/health", None)
                 rc_list, body_list = listing.result()
                 health.result()
@@ -687,7 +742,7 @@ def run_scenario(
                         inventory_seen_at = time.monotonic()
                         break
                     state, payload, _ = client.request(
-                        "GET", f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}", token=token, timeout=5,
+                        "GET", f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}", token=current_token(), timeout=5,
                     )
                     if state == 200:
                         batch = json.loads(payload)
@@ -696,7 +751,7 @@ def run_scenario(
                             report["export_batch_failure"] = batch
                             # The preceding list may have read before the terminal batch commit.
                             partial_status, partial_body = timed_probe(
-                                "list_exports", f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", token,
+                                "list_exports", f"/api/v1/design-runs/{run_id}/exports?batch_id={batch_id}", current_token(),
                             )
                             if partial_status == 200:
                                 partial = json.loads(partial_body)
@@ -729,9 +784,10 @@ def run_scenario(
             "generate_all_27",
             gen_ok,
             time.monotonic() - t0,
-            f"completed={len(EXPECTED_CODES) - len(missing_codes) - len(failed_codes)}/27"
+            f"completed={len(EXPECTED_CODES) - len(missing_codes) - len(failed_codes)}/{len(EXPECTED_CODES)}"
             + (f" missing={missing_codes}" if missing_codes else "")
             + (f" failed={failed_codes}" if failed_codes else "")
+            + (f" extra={sorted(set(exports_by_code) - set(EXPECTED_CODES))}" if exports_by_code else "")
             + ("; complete inventory not observed within 360s" if not within_deadline else ""),
         )
 
@@ -750,14 +806,16 @@ def run_scenario(
                 continue
             export_ids.add(exp_id)
 
-            rc_dl, content, _ = client.request("GET", f"/api/v1/exports/{exp_id}/download", token=token, timeout=180)
+            rc_dl, content, _ = client.request(
+                "GET", f"/api/v1/exports/{exp_id}/download", token=current_token(), timeout=180,
+            )
             if rc_dl != 200 or not content:
                 record(f"file_{code}", False, time.monotonic() - t_file, f"download HTTP {rc_dl}, bytes={len(content)}")
                 continue
             file_sha = hashlib.sha256(content).hexdigest()
             downloaded_bytes[code] = content
             suffix = "pdf" if code in PDF_CODES else "xlsx" if code in XLSX_CODES else (
-                "zip" if code == "FLR-PLAN-DXF" else "lsp"
+                {"FLR-PLAN-DXF": "zip", "AUTOLISP": "lsp", "BIM-MODEL": "ifc"}[code]
             )
             files_dir = scenario_dir / "files"
             files_dir.mkdir(exist_ok=True)
@@ -777,6 +835,10 @@ def run_scenario(
                     ok, msg = check_autolisp_bytes(content)
                 elif code == "FLR-PLAN-DXF":
                     ok, msg, _ = check_dxf_zip_bytes(content)
+                elif code == "BIM-MODEL":
+                    ok = (content.startswith(b"ISO-10303-21;") and b"FILE_SCHEMA(('IFC4'));" in content
+                          and content.rstrip().endswith(b"END-ISO-10303-21;"))
+                    msg = f"IFC4 STEP format valid={ok}, SHA-256={file_sha}"
                 else:
                     ok, msg = False, f"unclassified doc code {code}"
             except Exception as exc:
@@ -843,7 +905,7 @@ def run_scenario(
         ]
         v2_quantities: dict[str, float] = {}
         civil: dict[str, Any] = {}
-        calc_status, calc_body, _ = client.request("GET", f"/api/v1/design-runs/{run_id}/calc-results", token=token)
+        calc_status, calc_body, _ = client.request("GET", f"/api/v1/design-runs/{run_id}/calc-results", token=current_token())
         if calc_status == 200:
             civil = next((row["output_data"] for row in json.loads(calc_body) if row["discipline"] == "civil"), {})
         else:
@@ -932,7 +994,7 @@ def run_scenario(
         t0 = time.monotonic()
         try:
             rc_lapin, lapin_bytes, lapin_headers = client.request(
-                "GET", f"/api/v1/design-runs/{run_id}/bim/lapin-package.zip", token=token, timeout=30,
+                "GET", f"/api/v1/design-runs/{run_id}/bim/lapin-package.zip", token=current_token(), timeout=30,
             )
             lapin_content_type = next(
                 (value for key, value in lapin_headers.items() if key.lower() == "content-type"), "",
@@ -947,7 +1009,8 @@ def run_scenario(
                 (files_dir / "LAPIN-3D.zip").write_bytes(lapin_bytes)
                 with zipfile.ZipFile(io.BytesIO(lapin_bytes), "r") as zf:
                     names = set(zf.namelist())
-                    ifc_txt = zf.read("BIM-MODEL.ifc").decode("utf-8")
+                    ifc_bytes = zf.read("BIM-MODEL.ifc")
+                    ifc_txt = ifc_bytes.decode("utf-8")
                     intent_obj = json.loads(zf.read("LAPIN-INTENT.json").decode("utf-8"))
                     counts = intent_obj.get("counts") or {}
                     lineage = intent_obj["lineage"]
@@ -964,6 +1027,7 @@ def run_scenario(
                         names == {"BIM-MODEL.ifc", "LAPIN-INTENT.json", "README-LAPIN.md"}
                         and len(zf.namelist()) == len(names)
                         and zf.testzip() is None
+                        and ifc_bytes == downloaded_bytes.get("BIM-MODEL")
                         and ifc_txt.startswith("ISO-10303-21;")
                         and ifc_txt.endswith("END-ISO-10303-21;\n")
                         and "FILE_SCHEMA(('IFC4'));" in ifc_txt
@@ -999,8 +1063,8 @@ def run_scenario(
         # 10. Cleanup owned test project (DELETE 204 -> GET 404)
         t0 = time.monotonic()
         try:
-            rc_del, _, _ = client.request("DELETE", f"/api/v1/projects/{project_id}", token=token, timeout=15)
-            rc_get, _, _ = client.request("GET", f"/api/v1/projects/{project_id}", token=token, timeout=15)
+            rc_del, _, _ = client.request("DELETE", f"/api/v1/projects/{project_id}", token=current_token(), timeout=15)
+            rc_get, _, _ = client.request("GET", f"/api/v1/projects/{project_id}", token=current_token(), timeout=15)
             record("cleanup_owned_project", rc_del == 204 and rc_get == 404,
                    time.monotonic() - t0, f"DELETE={rc_del}, readback GET={rc_get}")
         except (TimeoutError, urllib.error.URLError) as exc:
@@ -1037,7 +1101,7 @@ def write_junit(checks: list[CheckResult], output_xml: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Live 27/27 End-to-End API & Deep File Auditor.")
+    parser = argparse.ArgumentParser(description="Live end-to-end audit of the current export catalog.")
     parser.add_argument("--base-url", required=True, help="Live gateway HTTP URL (e.g. http://gateway:8080)")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSON + JUnit XML")
     parser.add_argument("--verapdf", default=os.environ.get("SCAFFOLD_VERAPDF", ""), help="Path to veraPDF CLI")
@@ -1050,7 +1114,7 @@ def main() -> int:
     full_report: dict[str, Any] = {"base_url": args.base_url, "scenarios": {}, "all_reds": []}
 
     for scenario_name, brief_text in SCENARIOS:
-        print(f"\n================ LIVE 27/27 SCENARIO: {scenario_name} ================", flush=True)
+        print(f"\n================ LIVE EXPORT SCENARIO: {scenario_name} ================", flush=True)
         checks: list[CheckResult] = []
         rep: dict[str, Any] = {"scenario": scenario_name, "files": {}, "reds": []}
         started = time.monotonic()
@@ -1084,7 +1148,7 @@ def main() -> int:
     )
     total_passed = sum(1 for c in all_checks if c.passed)
     total_failed = len(all_checks) - total_passed
-    print(f"\n=== LIVE 27/27 TOTAL: {total_passed}/{len(all_checks)} passed, {total_failed} RED ===", flush=True)
+    print(f"\n=== LIVE EXPORT TOTAL: {total_passed}/{len(all_checks)} passed, {total_failed} RED ===", flush=True)
     return 0 if total_failed == 0 else 1
 
 

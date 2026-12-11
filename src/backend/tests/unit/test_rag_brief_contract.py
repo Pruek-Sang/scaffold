@@ -37,8 +37,14 @@ def test_brief_contract_maps_known_house_request() -> None:
     assert result.mapping["site"]["front_orientation"] == "north"
     assert result.mapping["catalog"]["style_profile"] == "tropical_modern_thai"
     assert result.mapping["catalog"]["accessibility_profile"] == "elder_friendly"
-    assert "plot_width" in result.unresolved
-    assert "plot_depth" in result.unresolved
+    site = result.mapping["site"]
+    assert site["plot_width_m"] is None and site["plot_depth_m"] is None
+    assert site["lot_dimension_status"] == "assumed_from_area"
+    assert site["lot_width"] * site["lot_depth"] == pytest.approx(200.0, abs=0.1)
+    assert result.source_status["site.lot_width"] == "preliminary"
+    assert result.source_status["site.lot_depth"] == "preliminary"
+    assert result.source_status["site.plot_width_m"] == "needs_data"
+    assert result.source_status["site.plot_depth_m"] == "needs_data"
     assert result.confidence["overall"] > 0.5
 
 
@@ -46,6 +52,20 @@ def test_mode_detection_respects_structured_input() -> None:
     assert detect_input_mode("{}", input_type="json") == "structured"
     assert detect_input_mode("short owner brief") == "brief"
     assert detect_input_mode("text", explicit_tier="detailed") == "detailed"
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected"),
+    [
+        ("ติดแอร์เฉพาะห้องนอน", ["bedroom"]),
+        ("ติดแอร์ห้องนอนและห้องรับแขก", ["bedroom", "living_room"]),
+    ],
+)
+def test_explicit_ac_choice_uses_only_its_selected_room_types(
+    choice: str, expected: list[str],
+) -> None:
+    brief = f"บ้าน 2 ชั้น 3 ห้องนอน มีห้องรับแขก ห้องกินข้าว และครัวไทย\r\n{choice}\r\nจอดรถ 1 คัน"
+    assert map_brief_text(brief).mapping["program"]["ac_target_rooms"] == expected
 
 
 def test_canonical_english_brief_maps_floor_roof_structure_and_site_proof() -> None:

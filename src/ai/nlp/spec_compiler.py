@@ -241,9 +241,17 @@ class SpecCompiler:
         # frontage constraint and its provenance from the previous spec.
         prior_site = (previous_spec or {}).get("site")
         if isinstance(prior_site, dict):
-            for key in ("vehicle_access_requested", "vehicle_access_side", "road_width_m"):
+            for key in ("vehicle_access_requested", "vehicle_access_side", "road_width_m", "wastewater_tank_side"):
                 if key not in mapping.get("site", {}) and key in prior_site:
                     spec["site"][key] = deepcopy(prior_site[key])
+        access = spec["site"].get("vehicle_access_requested")
+        if isinstance(access, dict) and access.get("value") is False:
+            spec["site"].pop("vehicle_access_side", None)
+
+        from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
+
+        self._apply_residential_brief_defaults(spec, mapping, previous_spec)
+        self._apply_roof_brief_defaults(spec, mapping, previous_spec)
 
         # Freeze the existing preliminary height before stairs/roof use it.
         # An unrelated Brief revision retains the previous resolved choice.
@@ -291,6 +299,85 @@ class SpecCompiler:
         for section in sorted(_SPEC_ONLY_SECTION_KEYS - set(user_sections)):
             spec[section] = self._compile_section_defaults(section)
 
+        layout_profile = spec["program"].get("residential_brief_profile", {}).get("value")
+        if layout_profile == RESIDENTIAL_BRIEF_PROFILE:
+            spec["architecture"]["ceiling_targets_m"] = {"living_room": 2.70, "bedroom": 2.70}
+            has_parking = spec["program"].get("parking_count", {}).get("value", 0) > 0
+            floor_count_raw = spec["program"].get("floor_count", {}).get("value", 1)
+            floor_count = int(floor_count_raw) if isinstance(floor_count_raw, (int, float)) else 1
+            if has_parking:
+                spec["architecture"]["ceiling_targets_m"]["parking"] = 3.00
+                parking_mode = spec["program"].get("parking_ceiling_mode", {}).get("value")
+                if parking_mode is not None:
+                    spec["architecture"]["parking_ceiling_mode"] = parking_mode
+            # Ensure preliminary storey height accommodates 2.70 m habitable / 3.00 m parking ceiling targets
+            # when the caller did not explicitly fix floor_to_floor_m. For 2+ storey houses with enclosed
+            # default parking, keep the stair-compatible 3.00 m storey height unless the caller requested more.
+            if (mapping.get("engineering", {}).get("floor_to_floor_m") is None
+                    and spec["engineering"].get("floor_to_floor_m", {}).get("source") != "user"):
+                if floor_count <= 1:
+                    required_f2f: float | None = 3.35 if has_parking else 3.20
+                elif not has_parking:
+                    required_f2f = 3.20
+                else:
+                    required_f2f = None
+                if required_f2f is not None:
+                    current_f2f = spec["engineering"].get("floor_to_floor_m", {}).get("value")
+                    if not isinstance(current_f2f, (int, float)) or current_f2f < required_f2f:
+                        spec["engineering"]["floor_to_floor_m"] = {
+                            **_RESIDENTIAL_STOREY_DEFAULT,
+                            "value": required_f2f,
+                        }
+            brief_height = spec["engineering"].get("ceiling_height_m", {})
+            if brief_height.get("source") == "user" and brief_height.get("value") is not None:
+                spec["architecture"]["ceiling_height_m"] = brief_height["value"]
+            spec["electrical"].setdefault("protect_all_branch_circuits", {
+                "value": True, "source": "system_default", "confidence": 0.6,
+            })
+            # BQ-3: public zone partition preference (default open Living<->Dining + closed Thai kitchen)
+            partition_entry = spec["program"].get("public_zone_partition_mode")
+            partition_mode = (
+                partition_entry.get("value")
+                if isinstance(partition_entry, dict)
+                else partition_entry
+            ) or "open_living_dining_closed_kitchen"
+            spec["architecture"]["public_zone_partition_mode"] = partition_mode
+            # BQ-6: bedrooms default AC target (flexible to any user-requested room list)
+            ac_entry = spec["program"].get("ac_target_rooms")
+            ac_rooms = (
+                ac_entry.get("value")
+                if isinstance(ac_entry, dict)
+                else ac_entry
+            )
+            if isinstance(ac_rooms, list) and ac_rooms:
+                spec["hvac"]["ac_target_rooms"] = list(ac_rooms)
+            else:
+                spec["hvac"].setdefault("ac_target_rooms", ["bedroom"])
+            # BQ-6: explicit user phase lock or automatic 1P -> 3P upgrade when 1P demand exceeds 80A
+            explicit_phases = spec["program"].get("electrical_phases")
+            phase_val = (
+                explicit_phases.get("value")
+                if isinstance(explicit_phases, dict)
+                else explicit_phases
+            )
+            if phase_val in (1, 3):
+                spec["electrical"]["phases"] = {
+                    "value": int(phase_val), "source": "user", "confidence": 0.95,
+                }
+            else:
+                spec["electrical"].setdefault("auto_upgrade_three_phase", {
+                    "value": True, "threshold_a": 80.0,
+                    "source": "system_default", "confidence": 0.8,
+                })
+            # BQ-7: narrow-lot priority
+            narrow_entry = spec["program"].get("narrow_lot_priority")
+            narrow_priority = (
+                narrow_entry.get("value")
+                if isinstance(narrow_entry, dict)
+                else narrow_entry
+            ) or "extend_depth"
+            spec["architecture"]["narrow_lot_priority"] = narrow_priority
+
         # ── Bangkok foundation / bearing warnings ────────────────────────
         spec["warnings"] = self._compile_warnings(mapping)
 
@@ -299,6 +386,76 @@ class SpecCompiler:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _apply_residential_brief_defaults(
+        self, spec: dict[str, Any], mapping: dict[str, Any], previous_spec: dict[str, Any] | None,
+    ) -> None:
+        from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
+
+        explicit = mapping.get("program", {})
+        prior = (previous_spec or {}).get("program", {})
+        program = spec["program"]
+        fields = ("residential_brief_profile", "target_house_area_m2", "floor_count",
+                  "bedroom_count", "bathroom_count", "occupant_count", "parking_count",
+                  "parking_side", "parking_integration", "parking_included_in_target_area",
+                  "parking_custom_vehicle", "parking_vehicle_height_m", "parking_ceiling_mode",
+                  "public_zone_partition_mode", "ac_target_rooms", "electrical_phases",
+                  "narrow_lot_priority", "stair_side", "economical_design_requested", "budget_million_thb")
+        for key in fields:
+            if explicit.get(key) is None and key in prior:
+                previous = prior[key]
+                program[key] = deepcopy(previous) if isinstance(previous, dict) else {"value": previous}
+        if program.get("parking_count", {}).get("value") == 0:
+            program.pop("parking_side", None)
+            program.pop("parking_integration", None)
+            program.pop("parking_included_in_target_area", None)
+            program.pop("parking_custom_vehicle", None)
+            program.pop("parking_vehicle_height_m", None)
+            program.pop("parking_ceiling_mode", None)
+        if program.get("residential_brief_profile", {}).get("value") != RESIDENTIAL_BRIEF_PROFILE:
+            return
+        program["residential_brief_profile"]["source"] = "system_default"
+        defaults = {"floor_count": 2, "bedroom_count": 3, "bathroom_count": 2,
+                    "occupant_count": 4, "parking_count": 0, "target_house_area_m2": 120.0}
+        for key, value in defaults.items():
+            if program.get(key, {}).get("value") is None:
+                program[key] = {"value": value, "source": "system_default", "confidence": 0.6}
+
+    def _apply_roof_brief_defaults(
+        self, spec: dict[str, Any], mapping: dict[str, Any], previous_spec: dict[str, Any] | None,
+    ) -> None:
+        from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE, ROOF_FIELD_ALIASES, roof_input_fields
+
+        current = mapping.get("roof", {})
+        prior = (previous_spec or {}).get("roof", {})
+        roof = spec["roof"]
+        residential = spec["program"].get("residential_brief_profile", {}).get("value") == RESIDENTIAL_BRIEF_PROFILE
+        floors = spec["program"].get("floor_count", {}).get("value")
+        if not current and residential:
+            if prior:
+                spec["roof"] = deepcopy(prior)
+            elif floors == 2:
+                roof["type"] = {"value": "hip_roof", "source": "system_default", "confidence": 0.6}
+        if "input_fields" not in current:
+            return
+
+        selected = roof_input_fields(current)
+        roof.pop("input_fields", None)
+        roof.pop("material_selection_assumed", None)
+        for key, alias in ROOF_FIELD_ALIASES.items():
+            if key in selected:
+                entry = roof[key]
+                if key == "material" and current.get("material_selection_assumed"):
+                    entry.update(source="inferred", confidence=0.6,
+                                 selection_basis="concrete tile selected provisionally for an unspecified tile covering")
+            elif key in prior or alias in prior:
+                value = prior.get(key, prior.get(alias))
+                entry = deepcopy(value) if isinstance(value, dict) else {"value": value, "source": "user"}
+            else:
+                value = "hip_roof" if key == "type" and floors == 2 else current[key]
+                entry = {"value": value, "source": "system_default", "confidence": 0.6}
+            roof[key] = entry
+            roof[alias] = dict(entry)
 
     def _compile_section_user(
         self,

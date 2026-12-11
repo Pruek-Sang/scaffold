@@ -37,6 +37,7 @@ from app.services.generators.electrical_models import (
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
 from app.services.generators.xlsx_design_system import apply_xlsx_design_system
 from app.services.generators.xlsx_formula_cache import cache_formula_results
+from app.services.generators.workbook_serialization import write_workbook
 from app.services.generators.electrical_panel_presentation import build_panel_presentation
 from app.services.generators.panel_workbook_registry import write_panel_registry
 from app.services.generators.electrical_panel_workbook import format_support_sheet, write_panel_workbook
@@ -305,7 +306,7 @@ class ScheduleGenerator(BaseGenerator):
             self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
 
             buf = io.BytesIO()
-            wb.save(buf)
+            write_workbook(wb, buf)
             buf.seek(0)
             content = buf.getvalue()
             return GeneratorResult(
@@ -401,7 +402,7 @@ class ScheduleGenerator(BaseGenerator):
             )
 
         buf = io.BytesIO()
-        wb.save(buf)
+        write_workbook(wb, buf)
         content = cache_formula_results(buf.getvalue(), {ws.title: formula_cache})
 
         return GeneratorResult(

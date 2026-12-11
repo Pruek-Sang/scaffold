@@ -916,3 +916,51 @@ def manning_flow(
         "froude_number": round(froude, 3),
         "flow_regime": regime,
     }
+
+
+def select_wastewater_terminal(side: str, architecture: dict[str, Any]) -> dict[str, Any]:
+    """Source a preliminary tank point outside the house on the selected site side."""
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+
+    if side not in {"left", "right", "front", "rear"}:
+        raise ValueError("NEEDS_CLARIFICATION: wastewater tank side is not recognized")
+    boundaries = (architecture.get("ancillary_geometry") or {}).get("site_boundary_vertices") or []
+    floors = architecture.get("floors") or []
+    if not floors or len(boundaries) < 3 or any(
+        row.get("is_curved") or (row.get("properties") or {}).get("dimension_status") in {
+            "assumed_from_area", "derived_sketch_extent",
+        }
+        for row in boundaries
+    ):
+        raise ValueError("NEEDS_EVIDENCE: wastewater tank placement requires sourced site and floor boundaries")
+    ground = min(floors, key=lambda floor: floor["floor_number"])
+    regions = (ground.get("floor_plate_source") or {}).get("regions") or []
+    if not regions:
+        raise ValueError("NEEDS_EVIDENCE: wastewater tank placement requires the ground floor plate")
+    ordered = sorted(boundaries, key=lambda row: row["vertex_order"])
+    site = Polygon([(float(row["x_m"]), float(row["y_m"])) for row in ordered])
+    building = unary_union([Polygon(row["exterior_m"], row.get("holes_m") or []) for row in regions])
+    if not site.is_valid or building.is_empty or not building.is_valid or not site.covers(building):
+        raise ValueError("NEEDS_EVIDENCE: invalid wastewater tank site or footprint geometry")
+    sx0, sy0, sx1, sy1 = site.bounds
+    bx0, by0, bx1, by1 = building.bounds
+    centre_x, centre_y = (bx0 + bx1) / 2, (by0 + by1) / 2
+    x, y = {
+        "left": ((sx0 + bx0) / 2, centre_y),
+        "right": ((sx1 + bx1) / 2, centre_y),
+        "front": (centre_x, (sy0 + by0) / 2),
+        "rear": (centre_x, (sy1 + by1) / 2),
+    }[side]
+    point = Point(round(x, 4), round(y, 4))
+    if not site.contains(point) or building.covers(point):
+        raise ValueError(f"NEEDS_EVIDENCE: no sourced exterior point on requested wastewater tank side {side}")
+    return {
+        "side": side,
+        "x_m": point.x,
+        "y_m": point.y,
+        "floor_id": ground["id"],
+        "site_vertex_ids": [row["id"] for row in ordered],
+        "source_status": "derived_preliminary",
+        "review_status": "NEEDS_INVERT_CLEARANCE_AND_GROUND_LEVEL_EVIDENCE",
+    }

@@ -20,6 +20,7 @@ import io
 import logging
 import math
 from typing import Any
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
@@ -251,6 +252,16 @@ class OwnerSummaryGenerator(BaseGenerator):
             if (candidate_budget := _positive_amount(raw)) is not None
         ), None)
 
+        unpriced_boq_count = len(unpriced_v2) + sum(
+            1
+            for it in boq_items
+            if float(it.get("total_price_thb", it.get("total_price", 0)) or 0.0) <= 0.0
+            or str(it.get("price_status") or "").lower() in {"needs_rate", "unpriced", "needs_engineer_input"}
+        )
+        priced_cost_label = ("ยอดเฉพาะรายการมีราคา · Priced BOQ Subtotal" if unpriced_boq_count
+                             else "ประมาณการจาก BOQ · BOQ Estimate")
+        priced_cost_text = f"{total_cost:,.2f} บาท (THB)" if total_cost else "รอราคาอ้างอิง (Pending)"
+
         header = self.get_common_header(
             input_data.project_name,
             input_data.project_code,
@@ -271,6 +282,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             budget=budget,
             total_cost=total_cost,
             orientation=orientation,
+            unpriced_item_count=unpriced_boq_count,
         )
 
         # ── Key Metrics & 2x2 Discipline Summary Grid (Page 2) ───────────
@@ -278,16 +290,52 @@ class OwnerSummaryGenerator(BaseGenerator):
         story.append(Paragraph("สรุปข้อมูลสำคัญและงานวิศวกรรมแยกสาขา (Key Metrics & Disciplines)", styles["h1"]))
         story.append(Spacer(1, 2 * mm))
 
+        # Lot area comes from the frozen brief or site boundary.
+        spec_site = input_data.spec_json.get("site", {})
+        if not isinstance(spec_site, dict):
+            spec_site = {}
+        run_lot = input_data.spec_json.get("land_area_sqw")
+        provenance = run_lot.get("provenance") if isinstance(run_lot, dict) else None
+        assumed_lot = isinstance(provenance, dict) and provenance.get("is_assumption") is True
+        lot_info = next((
+            candidate_lot for raw in (
+                None if assumed_lot else run_lot,
+                *(spec_site.get(key) for key in ("area_sqw", "lot_area", "area_sqwah", "land_area_sqw")),
+            )
+            if (candidate_lot := _positive_amount(raw)) is not None
+        ), None)
+        if lot_info is None and input_data.dxf_composition is not None:
+            site_b = input_data.dxf_composition.site_boundary
+            if site_b is not None and len(getattr(site_b, "vertices", ()) or ()) >= 3:
+                verts = list(site_b.vertices)
+                area_mm2 = abs(
+                    sum(
+                        verts[i][0] * verts[(i + 1) % len(verts)][1]
+                        - verts[(i + 1) % len(verts)][0] * verts[i][1]
+                        for i in range(len(verts))
+                    )
+                ) / 2.0
+                if area_mm2 > 0:
+                    lot_info = area_mm2 / 4_000_000.0
+        lot_text = (
+            f"{lot_info:g} sq.w. ({lot_info * 4.0:,.2f} m²) · {lot_info:g} ตร.ว."
+            if lot_info is not None
+            else "— (ยังไม่ระบุขนาดที่ดิน / not specified)"
+        )
+
         metrics_rows: list[list[str]] = [
             ["พื้นที่ใช้สอยรวม · Gross Floor Area (GFA)", f"{gfa:.2f} ตร.ม. (m²)"],
             ["จำนวนห้องทั้งหมด · Total Rooms", f"{len(rooms_list)} ห้อง"],
             ["จำนวนห้องนอน · Bedrooms", f"{bedroom_count} ห้อง" if bedroom_count else "—"],
             ["จำนวนชั้น · Floors", f"{floor_count} ชั้น"],
             ["ทิศหน้าบ้าน · Site Orientation", humanize_direction(orientation)],
-            ["ประมาณการค่าก่อสร้างรวม · Estimated Total Cost", f"{total_cost:,.2f} บาท (THB)"],
+            ["ขนาดที่ดิน · Lot Area", lot_text],
+            [priced_cost_label, priced_cost_text],
             ["งบประมาณตั้งไว้ · Budget", f"{budget:,.2f} บาท (THB)" if budget else "ยังไม่ระบุ (—)"],
             ["จำนวนรายการ BOQ · BOQ Items", f"{len(boq_items)} รายการ"],
         ]
+        if unpriced_boq_count:
+            metrics_rows.append(["รายการรอราคา · Unpriced Items", f"{unpriced_boq_count} รายการ"])
         story.append(
             build_fullwidth_table(
                 ["รายการข้อมูลโครงการ (Metric)", "ค่าที่ได้จากการออกแบบ (Value)"],
@@ -344,12 +392,17 @@ class OwnerSummaryGenerator(BaseGenerator):
                 label = _disc_cost_labels.get(disc, disc.replace("_", " ").capitalize())
                 share = (total / grand_val * 100.0) if grand_val > 0 else 0.0
                 cost_rows.append([f"{label} ({share:.1f}%)", f"{total:,.2f}"])
-            cost_rows.append(["รวมค่างานต้นทุน · Grand Total", f"{grand_val:,.2f}"])
+            cost_rows.append([
+                priced_cost_label if unpriced_boq_count else "รวมค่างานต้นทุน · Grand Total",
+                f"{grand_val:,.2f}",
+            ])
             if v2_takeoff is not None:
                 quote_vat = line_total_thb(total_cost, THAI_BOQ_DEFAULT_VAT_RATE)
+                vat_total_label = ("ยอดรายการมีราคารวม VAT · Priced Subtotal Incl. VAT" if unpriced_boq_count
+                                   else "รวมภาษีมูลค่าเพิ่ม · Total Including VAT")
                 cost_rows.extend([
                     [f"ภาษีมูลค่าเพิ่ม · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
-                    ["รวมภาษีมูลค่าเพิ่ม · Total Including VAT", f"{sum_thb((total_cost, quote_vat)):,.2f}"],
+                    [vat_total_label, f"{sum_thb((total_cost, quote_vat)):,.2f}"],
                 ])
 
             story.append(
@@ -362,11 +415,35 @@ class OwnerSummaryGenerator(BaseGenerator):
                     styles=styles,
                 )
             )
-            if unpriced_v2:
+            if unpriced_boq_count:
                 story.append(Spacer(1, 2.5 * mm))
                 story.append(Paragraph(
-                    f"หมายเหตุ: Direct costs exclude {len(unpriced_v2)} measured structural BOQ lines "
-                    "pending source-backed unit rates (ไม่รวมรายการโครงสร้างที่ยังรอราคาต่อหน่วยจากฐานข้อมูล).",
+                    f"ยอดนี้ยังไม่รวม {unpriced_boq_count} รายการที่รอราคา",
+                    styles["muted"],
+                ))
+                if unpriced_v2:
+                    story.append(Paragraph(
+                        f"Direct costs exclude {len(unpriced_v2)} measured structural BOQ lines "
+                        "pending source-backed unit rates.",
+                        styles["muted"],
+                    ))
+
+        economy = input_data.spec_json.get("brief_economical_estimate")
+        if isinstance(economy, dict):
+            book = economy["price_book"]
+            price_version = escape(str(book["version"]))
+            price_date = escape(str(book["effective_from"]))
+            story.append(Spacer(1, 2 * mm))
+            story.append(Paragraph(
+                f"ประมาณการบ้านชั้นเดียว · พื้นที่ห้องในแบบ {economy['actual_room_area_m2']:,.2f} ตร.ม. · "
+                f"ชุดราคา {price_version} ({price_date}) · "
+                f"ยอดเฉพาะรายการที่มีราคา {economy['priced_subtotal_thb']:,.2f} บาท · "
+                f"รอราคาต่อหน่วย {economy['unpriced_row_count']} รายการ",
+                styles["muted"],
+            ))
+            if economy["budget_status"] == "NEEDS_OWNER_DECISION":
+                story.append(Paragraph(
+                    "ยอดเฉพาะรายการที่มีราคาเกินงบที่ระบุ กรุณาเลือกเพิ่มงบหรือทบทวนขอบเขตก่อนลดจำนวนห้องหรือพื้นที่",
                     styles["muted"],
                 ))
 
@@ -399,36 +476,30 @@ class OwnerSummaryGenerator(BaseGenerator):
                 )
             )
 
-        # ── Site / Lot Info ─────────────────────────────────────────────
-        spec_site = input_data.spec_json.get("site", {})
-        if not isinstance(spec_site, dict):
-            spec_site = {}
-        run_lot = input_data.spec_json.get("land_area_sqw")
-        provenance = run_lot.get("provenance") if isinstance(run_lot, dict) else None
-        assumed_lot = isinstance(provenance, dict) and provenance.get("is_assumption") is True
-        lot_info = next((
-            candidate_lot for raw in (
-                None if assumed_lot else run_lot,
-                *(spec_site.get(key) for key in ("area_sqw", "lot_area", "area_sqwah", "land_area_sqw")),
-            )
-            if (candidate_lot := _positive_amount(raw)) is not None
-        ), None)
-        if lot_info is None and input_data.dxf_composition is not None:
-            site_b = input_data.dxf_composition.site_boundary
-            if site_b is not None and len(getattr(site_b, "vertices", ()) or ()) >= 3:
-                verts = list(site_b.vertices)
-                area_mm2 = abs(
-                    sum(
-                        verts[i][0] * verts[(i + 1) % len(verts)][1]
-                        - verts[(i + 1) % len(verts)][0] * verts[i][1]
-                        for i in range(len(verts))
-                    )
-                ) / 2.0
-                if area_mm2 > 0:
-                    lot_info = area_mm2 / 4_000_000.0
-        story.append(Spacer(1, 4 * mm))
-        lot_text = f"{lot_info:g} ตร.ว. / sq.w. ({lot_info * 4.0:,.2f} m²)" if lot_info is not None else "— (ยังไม่ระบุขนาดที่ดิน / not specified)"
-        story.append(Paragraph(f"<b>ขนาดที่ดิน (Lot Area):</b> {lot_text}", styles["body"]))
+        area_basis = input_data.spec_json.get("brief_area_basis")
+        if isinstance(area_basis, dict):
+            scope = "รวมที่จอดรถ" if area_basis["includes_parking"] else "เฉพาะตัวบ้าน"
+            story.append(Spacer(1, 2 * mm))
+            story.append(Paragraph(
+                f"พื้นที่เป้าหมาย {area_basis['target_area_m2']:,.2f} ตร.ม. ({scope}) · "
+                f"พื้นที่ห้องในแบบ {area_basis['actual_house_room_area_m2']:,.2f} ตร.ม. "
+                f"และที่จอดรถ {area_basis['actual_parking_room_area_m2']:,.2f} ตร.ม. · "
+                f"เทียบเป้าหมาย {area_basis['difference_from_target_m2']:+,.2f} ตร.ม.",
+                styles["muted"],
+            ))
+
+        parking = input_data.spec_json.get("brief_parking_clearance")
+        if isinstance(parking, dict):
+            modeled = parking["lowest_modeled_opening_or_ceiling_m"]
+            modeled_label = f"{modeled:.2f} ม." if modeled is not None else "รอข้อมูลช่องเปิดและฝ้า"
+            story.append(Spacer(1, 2 * mm))
+            story.append(Paragraph(
+                f"ที่จอดรถ · เป้าฝ้า {parking['ceiling_target_m']:.2f} ม. · "
+                f"ความสูงรถอ้างอิง {parking['vehicle']['height_m']:.3f} ม. · "
+                f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label} · "
+                "รอตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ (NEEDS EVIDENCE)",
+                styles["muted"],
+            ))
 
         # ── Solar readiness / installation ───────────────────────────────
         solar_intent, solar_system_type = _solar_contract(input_data)
@@ -587,17 +658,28 @@ class OwnerSummaryGenerator(BaseGenerator):
         budget: float | None,
         total_cost: float,
         orientation: str,
+        unpriced_item_count: int = 0,
     ) -> None:
         """Append the owner-facing executive summary form page with 4 KPI cards & full-width tables."""
         generated_date = str(header.get("generated_at", "")).split("T")[0] or "-"
         budget_text = f"{budget:,.2f} THB" if budget else "ยังไม่ระบุ (Not provided)"
-        estimate_text = f"{total_cost:,.2f} THB" if total_cost else "รอราคาอ้างอิง (Pending)"
+        estimate_text = (
+            f"{total_cost:,.2f} THB (เฉพาะรายการที่มีราคา · ยังรอราคา {unpriced_item_count} รายการ)"
+            if total_cost and unpriced_item_count > 0
+            else (f"{total_cost:,.2f} THB" if total_cost else "รอราคาอ้างอิง (Pending)")
+        )
         variance_text = (
             f"{(budget - total_cost):,.2f} THB"
-            if budget is not None and total_cost
-            else "รอการประมาณการ (Pending)"
+            if budget is not None and total_cost and unpriced_item_count == 0
+            else "รอราคาครบทุกหมวด (Pending)"
         )
         cost_m = f"{total_cost / 1_000_000:.2f} ลบ." if total_cost >= 100_000 else f"{total_cost:,.0f} บ."
+        cost_card_title = "ยอดเฉพาะรายการมีราคา" if unpriced_item_count > 0 else "ประมาณการก่อสร้าง"
+        cost_card_sub = (
+            f"ยังไม่รวม {unpriced_item_count} รายการรอราคา"
+            if unpriced_item_count > 0
+            else "ยังไม่รวมค่าดำเนินการ/กำไร"
+        )
 
         story.append(Paragraph("EXECUTIVE SUMMARY · บทสรุปสำหรับเจ้าของบ้าน", styles["title"]))
         story.append(
@@ -611,7 +693,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             build_kpi_card_row(
                 [
                     ("พื้นที่ใช้สอยรวม (GFA)", f"{gfa:.1f} ตร.ม.", f"{floor_count} ชั้น · {room_count} ห้อง"),
-                    ("ประมาณการก่อสร้าง", cost_m, "ยังไม่รวมค่าดำเนินการ/กำไร"),
+                    (cost_card_title, cost_m, cost_card_sub),
                     ("ทิศหน้าบ้าน (Orientation)", humanize_direction(orientation).split(" ")[0], orientation.capitalize()),
                     ("สถานะแบบ (LOD)", "แบบเบื้องต้น", "รอวิศวกรรับรองก่อนสร้าง"),
                 ],

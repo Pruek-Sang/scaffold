@@ -117,6 +117,15 @@ def validate_stair_surfaces(
     width = _number(profile.get("clear_width_mm"), "profile.clear_width_mm")
     _require(width >= 800 - TOL and _near(going, _number(profile.get("net_going_mm"), "profile.net_going_mm")),
              "profile", "width/going mismatch")
+    guard = _number(profile.get("guard_intrusion_allowance_mm", 0.0), "profile.guard_intrusion_allowance_mm")
+    setback = _number(profile.get("guard_post_setback_mm", 0.0), "profile.guard_post_setback_mm")
+    tread_width = width + 2 * guard
+    _require(guard >= 0 and (
+        not guard or 4 * (guard - setback) <= _number(profile.get("flight_gap_mm"), "profile.flight_gap_mm")
+    ),
+             "profile.guard_intrusion_allowance_mm", "allowance leaves no room for the paired flights")
+    _require(setback == 0 or (setback >= 25 and setback + 25 <= guard and 2 * setback < going),
+             "profile.guard_post_setback_mm", "posts cannot fit inside the verified clear width")
     reservation = source.get("reservation_mm")
     if not isinstance(reservation, Mapping):
         raise StairSurfaceError("reservation_mm: missing reservation")
@@ -185,7 +194,7 @@ def validate_stair_surfaces(
             _require(row.get("index") == step_index and row.get("id") == f"R-{step_index:03d}",
                      rp, "missing/reordered step index")
             lower, upper = _edge_at(vertices, low), _edge_at(vertices, high)
-            _require(len(lower) == len(upper) == 2 and _near(math.dist(*lower), width)
+            _require(len(lower) == len(upper) == 2 and _near(math.dist(*lower), tread_width)
                      and _same_points([(p[0], p[1], high) for p in lower], upper),
                      rp, "wrong width/rise or detached vertical edge")
             checked.append((lower, upper))
@@ -215,6 +224,28 @@ def validate_stair_surfaces(
         _require(all(_on_boundary(p, lower_landing) for p in checked[0][0])
                  and all(_on_boundary(p, upper_landing) for p in checked[-1][1]),
                  path, "flight does not connect its actual landings")
+        if guard:
+            rail_height = _number(profile.get("rail_centreline_height_mm"), "profile.rail_centreline_height_mm")
+            outer_rail = _points(flight.get("outer_rail_centreline_mm"), f"{path}.outer_rail", len(risers))
+            inner_rail = _points(flight.get("inner_rail_centreline_mm"), f"{path}.inner_rail", len(risers))
+            dx, dy = (value / going for value in flight_directions[-1])
+            for index, (outer, inner, (_, edge)) in enumerate(zip(outer_rail, inner_rail, checked, strict=True)):
+                expected = []
+                for point, opposite in (edge, tuple(reversed(edge))):
+                    expected.append((
+                        point[0] + setback * (dx + (opposite[0] - point[0]) / tread_width),
+                        point[1] + setback * (dy + (opposite[1] - point[1]) / tread_width),
+                        point[2] + rail_height,
+                    ))
+                _require(_same_points([outer, inner], expected),
+                         path, "rail centreline does not follow both seated post positions")
+                if setback:
+                    support = treads[index]["vertices_mm"] if index < len(treads) else upper_landing
+                    _require(all(
+                        min(p[axis] for p in support) + 22.5 - TOL <= post[axis]
+                        <= max(p[axis] for p in support) - 22.5 + TOL
+                        for axis in (0, 1) for post in (outer, inner)
+                    ), path, "post base extends beyond the host tread or landing")
     _require(step_index == count and all(_near(flight_directions[0][i], -flight_directions[1][i]) for i in range(2)),
              "flights", "riser count or parallel return mismatch")
     void = _points(source.get("upper_void_vertices_mm"), "upper_void_vertices_mm", 6)
@@ -243,22 +274,29 @@ def validate_stair_surfaces(
     else:
         cut_upper[return_axis] = second_end[return_axis]
     cross_axis = 1 - return_axis
-    cut_lower[cross_axis] = min(p[cross_axis] for p in last_edge)
-    cut_upper[cross_axis] = max(p[cross_axis] for p in last_edge)
-    outer = [(x, y, top), (x + w, y, top), (x + w, y + length, top), (x, y + length, top)]
+    margin = _number(profile.get("framing_edge_allowance_mm", 0.0), "profile.framing_edge_allowance_mm")
+    _require(margin >= 0, "profile.framing_edge_allowance_mm", "negative allowance")
+    runner_ends = sorted(p[cross_axis] for p in last_edge)
+    access_ends = [min(p[cross_axis] for p in landing_vertices[2]),
+                   max(p[cross_axis] for p in landing_vertices[2])]
+    _require(access_ends[0] <= runner_ends[0] + TOL and runner_ends[1] <= access_ends[1] + TOL
+             and _near(access_ends[1] - access_ends[0], tread_width + margin),
+             "landings[2]", "access width differs from the flight and its edge allowance")
+    cut_lower[cross_axis], cut_upper[cross_axis] = access_ends
+    shaft_corners = [(x, y, top), (x + w, y, top), (x + w, y + length, top), (x, y + length, top)]
     cut = [(cut_lower[0], cut_lower[1], top), (cut_upper[0], cut_lower[1], top),
            (cut_upper[0], cut_upper[1], top), (cut_lower[0], cut_upper[1], top)]
-    corner_indices = [i for i, p in enumerate(outer) if any(math.dist(p, q) <= TOL for q in cut)]
+    corner_indices = [i for i, p in enumerate(shaft_corners) if any(math.dist(p, q) <= TOL for q in cut)]
     _require(len(corner_indices) == 1, "upper_void_vertices_mm", "floor access is not one shaft corner")
     corner_index = corner_indices[0]
-    corner = outer[corner_index]
+    corner = shaft_corners[corner_index]
     remaining = [p for p in cut if math.dist(p, corner) > TOL]
-    before = [p for p in remaining if _on_boundary(p, [outer[corner_index - 1], corner])]
-    after = [p for p in remaining if _on_boundary(p, [corner, outer[(corner_index + 1) % 4]])]
+    before = [p for p in remaining if _on_boundary(p, [shaft_corners[corner_index - 1], corner])]
+    after = [p for p in remaining if _on_boundary(p, [corner, shaft_corners[(corner_index + 1) % 4]])]
     _require(len(before) == len(after) == 1, "upper_void_vertices_mm", "invalid floor-access notch")
-    inner = [p for p in remaining if p not in before and p not in after]
-    _require(len(inner) == 1, "upper_void_vertices_mm", "degenerate floor-access notch")
-    expected_void = [*outer[:corner_index], before[0], inner[0], after[0], *outer[corner_index + 1:]]
+    notch_corners = [p for p in remaining if p not in before and p not in after]
+    _require(len(notch_corners) == 1, "upper_void_vertices_mm", "degenerate floor-access notch")
+    expected_void = [*shaft_corners[:corner_index], before[0], notch_corners[0], after[0], *shaft_corners[corner_index + 1:]]
     ordered_void = any(all(math.dist(p, candidate[(index + offset) % 6]) <= TOL
                            for index, p in enumerate(void))
                        for candidate in (expected_void, list(reversed(expected_void))) for offset in range(6))

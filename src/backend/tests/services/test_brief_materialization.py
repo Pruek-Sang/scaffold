@@ -13,6 +13,8 @@ from __future__ import annotations
 import uuid
 import hashlib
 import json
+import math
+from collections import Counter
 from copy import deepcopy
 from decimal import Decimal
 from types import SimpleNamespace
@@ -234,7 +236,8 @@ class TestOpeningAssemblyMaterializationContract:
                 status="preliminary", source="ai") for x, y in corners)
             walls.extend(SimpleNamespace(id=uuid.uuid4(), room_id=room.id, segment_order=order,
                 thickness_m=Decimal("0.12"), source_spec_id=uuid.uuid4(), status="preliminary",
-                source="ai", is_exterior=True, adjacent_wall_segment_id=None) for order in range(1, 5))
+                source="ai", is_exterior=True, adjacent_wall_segment_id=None,
+                wall_type_code="wall_brick_150_nonbearing") for order in range(1, 5))
         old = [Opening(id=uuid.uuid4(), room_id=room.id, status="preliminary", source="ai",
             properties={"retained": room.name}) for room in rooms]
         results = []
@@ -441,7 +444,9 @@ class TestRoofMaterializationContract:
         plane_result.scalars.return_value.first.return_value = plane
         vertices_result.scalars.return_value.all.return_value = vertices
         db = MagicMock()
-        db.execute = AsyncMock(side_effect=[plane_result, vertices_result])
+        carport_result = MagicMock()
+        carport_result.scalars.return_value.first.return_value = None
+        db.execute = AsyncMock(side_effect=[plane_result, vertices_result, carport_result])
         db.flush = AsyncMock()
         return db, project, spec, plane, vertices
 
@@ -654,20 +659,21 @@ class TestBriefMaterialization:
         test_spec_2floor: ProjectSpec,
     ) -> None:
         await materialize_brief_to_rooms(db=test_session, project=test_project, project_spec=test_spec_2floor)
-        opening = (await test_session.execute(select(Opening).where(
+        openings = (await test_session.execute(select(Opening).where(
             Opening.project_id == test_project.id, Opening.opening_type == "window")
-            .order_by(Opening.id))).scalars().first()
-        assert opening is not None
-        opening.opening_subtype = None
-        opening.source, opening.status = "engineer", "confirmed"
+            .order_by(Opening.id))).scalars().all()
+        assert openings
+        for opening in openings:
+            opening.opening_subtype = None
+            opening.source, opening.status = "engineer", "confirmed"
         await test_session.flush()
         fields = ("id", "room_id", "wall_segment_id", "floor_id", "opening_type", "opening_subtype",
                   "width_m", "height_m", "sill_height_m", "position_along_wall_m", "source", "status")
-        before = deepcopy({key: getattr(opening, key) for key in fields})
+        before = deepcopy([tuple(getattr(opening, key) for key in fields) for opening in openings])
         await materialize_brief_to_rooms(db=test_session, project=test_project, project_spec=test_spec_2floor)
-        await test_session.refresh(opening)
-        assert {key: getattr(opening, key) for key in fields} == before
-        assert opening.opening_subtype is None
+        for opening in openings:
+            await test_session.refresh(opening)
+        assert [tuple(getattr(opening, key) for key in fields) for opening in openings] == before
 
     async def test_actual_missing_stair_floor_level_rejects_before_opening_replacement(
         self, auto_apply_migrations, test_session: AsyncSession, test_project: Project,
@@ -902,7 +908,12 @@ class TestBriefMaterialization:
         stmt_ws = select(WallSegment).where(WallSegment.project_id == test_project.id)
         res_ws = await test_session.execute(stmt_ws)
         walls = res_ws.scalars().all()
-        assert len(walls) == len(rooms) * 4  # 4 wall segments per room
+        stair_walls = [wall for wall in walls if wall.wall_type_code == "stairwell_exterior_enclosure"]
+        assert {wall.floor_id for wall in stair_walls} == {room.floor_id for room in rooms}
+        assert all(wall.is_exterior for wall in stair_walls)
+        assert Counter(wall.room_id for wall in walls if wall not in stair_walls) == {
+            room.id: 4 for room in rooms
+        }
 
         # Openings
         stmt_op = select(Opening).where(Opening.project_id == test_project.id)
@@ -923,7 +934,12 @@ class TestBriefMaterialization:
         assert all(wall_by_id[window.wall_segment_id].is_exterior for window in windows)
         passages = [opening for opening in openings if opening.opening_subtype == "stair_passage"]
         assert len(passages) == 2 and len({opening.floor_id for opening in passages}) == 2
-        assert len(openings) == len(doors)+len(windows)+len(passages)
+        cased = [opening for opening in openings if opening.opening_subtype == "cased_opening"]
+        assert cased and all(opening.opening_type == "opening" and opening.connects_to_room_id is not None
+                             for opening in cased)
+        carport_edges = [opening for opening in openings
+                         if opening.opening_subtype in {"vehicle_open_front", "carport_open_side"}]
+        assert len(openings) == len(doors) + len(windows) + len(passages) + len(cased) + len(carport_edges)
         for opening in doors:
             assert opening.properties["source_rule"] == (
                 "brief_room_public_topology_entry_v2" if opening.opening_subtype == "entry_single_swing"
@@ -1409,20 +1425,51 @@ class TestBriefMaterialization:
             select(RoofPlane).where(RoofPlane.project_id == test_project.id)
         )
         roof_planes = roof_result.scalars().all()
-        assert len(roof_planes) == 1
-        assert roof_planes[0].plane_label == "R1"
-        assert roof_planes[0].status == "preliminary"
-        assert float(roof_planes[0].slope_deg) == 28.0
-        assert float(roof_planes[0].overhang_m) == 0.45
-        assert roof_planes[0].roof_type_code == "hip_roof"
-        assert roof_planes[0].material == "concrete_tile"
+        roofs_by_label = {roof.plane_label: roof for roof in roof_planes}
+        assert set(roofs_by_label) == {"R1", "R2-CARPORT"}
+        main_roof = roofs_by_label["R1"]
+        carport_roof = roofs_by_label["R2-CARPORT"]
+        assert carport_roof.floor_id != main_roof.floor_id
+        assert carport_roof.source_spec_id == main_roof.source_spec_id == test_spec_2floor.id
+        assert carport_roof.properties["open_sided_canopy"] is True
+        canopy = carport_roof.properties["solved_geometry"]
+        host = carport_roof.properties["attachment_geometry"]
+        canopy_x = [row[0] for row in canopy["boundary_mm"]]
+        parking_x = [row[0] for row in host["parking_outline_mm"]]
+        if canopy["inputs"]["slope_direction_deg"] == 0.0:
+            assert min(canopy_x) == pytest.approx(min(parking_x) + 75.0)
+            assert max(canopy_x) == pytest.approx(max(parking_x) + 300.0)
+        else:
+            assert max(canopy_x) == pytest.approx(max(parking_x) - 75.0)
+            assert min(canopy_x) == pytest.approx(min(parking_x) - 300.0)
+        assert main_roof.status == "preliminary"
+        assert float(main_roof.slope_deg) == 28.0
+        assert float(main_roof.overhang_m) == 0.45
+        assert main_roof.roof_type_code == "hip_roof"
+        assert main_roof.material == "concrete_tile"
+        solved = main_roof.properties["solved_geometry"]
+        datum = main_roof.properties["input_provenance"]["eave_elevation_mm"]
+        wall_outer_edge_rise_mm = (450.0 - 75.0) * math.tan(math.radians(28.0))
+        assert datum["scope"] == "architectural_datum_not_structural_bearing"
+        assert datum["roof_rise_from_eave_to_wall_mm"] == pytest.approx(wall_outer_edge_rise_mm)
+        assert solved["eave_elevation_mm"] + wall_outer_edge_rise_mm == pytest.approx(datum["wall_top_mm"])
+        for section in sections:
+            assert str(main_roof.id) in section.properties["cut_extent_roof_plane_ids"]
+            axis = 0 if section.section_id == "A-A" else 1
+            extent = ((section.start_x_m, section.end_x_m) if axis == 0
+                      else (section.start_y_m, section.end_y_m))
+            roof_stations = [row[axis] for row in solved["boundary_mm"]]
+            assert float(extent[0]) * 1000 <= min(roof_stations) + 0.1
+            assert float(extent[1]) * 1000 >= max(roof_stations) - 0.1
 
         roof_vertex_result = await test_session.execute(
             select(RoofPlaneBoundaryVertex).where(
                 RoofPlaneBoundaryVertex.project_id == test_project.id
             )
         )
-        assert len(roof_vertex_result.scalars().all()) == 4
+        assert Counter(row.roof_plane_id for row in roof_vertex_result.scalars().all()) == {
+            main_roof.id: 4, carport_roof.id: 4,
+        }
 
         site_result = await test_session.execute(
             select(SiteBoundaryVertex)

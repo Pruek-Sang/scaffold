@@ -206,6 +206,27 @@ def _room_payload(
     return payload
 
 
+async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Freeze the same typed instances used by the plan exports for the IFC writer."""
+    query = (
+        select(ElectricalDevicePlacement, ElectricalCircuit.circuit_label)
+        .outerjoin(ElectricalCircuit, ElectricalDevicePlacement.circuit_id == ElectricalCircuit.id)
+        .where(ElectricalDevicePlacement.design_run_id == design_run_id)
+        .order_by(ElectricalDevicePlacement.floor_id, ElectricalDevicePlacement.label, ElectricalDevicePlacement.id)
+    )
+    result = await db.execute(query)
+    return [{
+        "id": str(device.id), "type": device.device_type, "label": device.label,
+        "floor_id": str(device.floor_id), "room_id": str(device.room_id) if device.room_id else None,
+        "circuit_id": circuit, "x_m": float(device.x_m), "y_m": float(device.y_m),
+        "mounting": device.mounting, "source_status": device.status,
+        "mounting_height_m": float(device.mounting_height_m) if device.mounting_height_m is not None else None,
+        "host_wall_id": str(device.host_wall_segment_id) if device.host_wall_segment_id else None,
+        "inward_normal_xy": device.properties.get("wall_inward_normal_xy"),
+        "controlled_device_ids": device.properties.get("controlled_device_ids", []),
+    } for device, circuit in result.all()]
+
+
 async def materialize_mep_results(
     db: AsyncSession,
     *,
@@ -284,6 +305,7 @@ async def _materialize_mep_results(
         project_code="",
         design_run_id=design_run.id,
         spec_version=1,
+        spec_json=getattr(design_run, "input_snapshot", None) or {},
         rooms=room_payload,
         calc_results=calc_results,
         house_ledger={
@@ -296,11 +318,53 @@ async def _materialize_mep_results(
     if circuit_rows:
         topology_model, _panel_model = build_electrical_models(generator_input)
         electrical_model_hash = str(topology_model.to_payload()["model_hash"])
+    arch_geom = (getattr(design_run, "input_snapshot", None) or {}).get("architecture_geometry") or {}
+    snap_walls = list(arch_geom.get("walls") or [])
+    snap_openings = list(arch_geom.get("openings") or [])
+    civil_v2_cols = ((calc_results.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+    col_coords = [
+        (float(c["x_m"]), float(c["y_m"]))
+        for c in civil_v2_cols
+        if isinstance(c, dict) and "x_m" in c and "y_m" in c
+    ]
+    settings = generator_input.spec_json.get("electrical") or {}
+    wall_mounting_heights: dict[str, float] = {}
+    for key in ("outlets.height_default", "lighting.switch_height"):
+        height = settings.get(key)
+        if isinstance(height, dict) and height.get("unit") == "mm":
+            value = height.get("value")
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 3000:
+                wall_mounting_heights[key] = value / 1000
+    room_floors = {str(row["id"]): str(row["floor_id"]) for row in room_payload}
+    ceiling_heights = {}
+    architecture = generator_input.spec_json.get("architecture") or {}
+    for finish in architecture.get("ceiling_finishes") or []:
+        if not isinstance(finish, dict) or finish.get("schema") != "scaffold.ceiling_finish/1":
+            continue
+        room_id = str(finish.get("room_id"))
+        height_mm = finish.get("height_above_floor_mm")
+        if (room_floors.get(room_id) == str(finish.get("floor_id"))
+                and isinstance(height_mm, (int, float)) and not isinstance(height_mm, bool)
+                and math.isfinite(height_mm) and height_mm > 0 and finish.get("finish_id")):
+            ceiling_heights[room_id] = {
+                "mounting_height_m": height_mm / 1000,
+                "mounting_height_status": finish.get("source_status"),
+                "mounting_height_source": {"finish_id": finish["finish_id"], **(finish.get("source_ref") or {})},
+            }
+
+    service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
         rooms=room_payload,
         source_model_hash=electrical_model_hash,
+        walls=snap_walls,
+        openings=snap_openings,
+        column_coords=col_coords,
+        outlet_mounting_height_m=wall_mounting_heights.get("outlets.height_default"),
+        switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
+        ceiling_mounting_heights_m=ceiling_heights,
+        service_panel_placement=service_panel,
     )
     route_model = (
         build_sanitary_route_model(generator_input) if has_sanitary_source else None
@@ -443,6 +507,8 @@ async def _materialize_mep_results(
         )
         if not valid_stair_floor and (placement_floor_id != placement_circuit.floor_id or placement_floor_id != placement_load.floor_id):
             raise ValueError(f"ELECTRICAL_PLACEMENT_FLOOR_CONFLICT: {placement.id}")
+        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch"}
+                           and placement.properties.get("host_wall_status") == "derived_preliminary_host")
         db.add(
             ElectricalDevicePlacement(
                 id=placement.id,
@@ -455,9 +521,12 @@ async def _materialize_mep_results(
                 x_m=_decimal(placement.x_m),
                 y_m=_decimal(placement.y_m),
                 z_m=None,
-                host_wall_segment_id=None,
-                position_along_wall_m=None,
-                mounting_height_m=None,
+                host_wall_segment_id=(uuid.UUID(placement.properties["host_wall_segment_id"])
+                                      if has_facing_wall else None),
+                position_along_wall_m=(_decimal(placement.properties["position_along_wall_m"])
+                                       if has_facing_wall else None),
+                mounting_height_m=(_decimal(placement.properties.get("mounting_height_m"))
+                                   if has_facing_wall or placement.device_type == "light" else None),
                 circuit_id=placement_circuit.id,
                 catalog_ref=None,
                 label=placement.label,
@@ -477,6 +546,22 @@ async def _materialize_mep_results(
                 confidence=None,
             )
         )
+        electrical_device_count += 1
+
+    if isinstance(service_panel, dict):
+        panel_room = room_by_id.get(service_panel["room_id"])
+        if panel_room is None or str(panel_room.floor_id) != service_panel["floor_id"]:
+            raise ValueError("ELECTRICAL_PANEL_HOST_ROOM_CONFLICT")
+        db.add(ElectricalDevicePlacement(
+            id=uuid.uuid5(design_run.id, "service-panel:" + service_panel["panel_id"]),
+            project_id=design_run.project_id, design_run_id=design_run.id, source_spec_id=design_run.spec_id,
+            room_id=panel_room.id, floor_id=panel_room.floor_id, device_type="distribution_panel",
+            mounting="wall", label=service_panel["panel_id"], x_m=_decimal(service_panel["x_m"]),
+            y_m=_decimal(service_panel["y_m"]),
+            host_wall_segment_id=uuid.UUID(service_panel["host_wall_segment_id"]),
+            position_along_wall_m=_decimal(service_panel["position_along_wall_m"]),
+            properties=service_panel, source="placement_model", status=service_panel["source_status"],
+        ))
         electrical_device_count += 1
 
     fixture_count = 0

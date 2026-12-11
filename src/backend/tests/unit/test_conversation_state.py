@@ -16,6 +16,24 @@ from src.ai.nlp.conversation_state import (
 from src.ai.rag.brief_contract import BriefMappingResult
 
 
+def test_stair_side_correction_persists_without_changing_wet_core_intent() -> None:
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = ConversationState(conversation_id=uuid.uuid4(), project_id=uuid.uuid4())
+    state.merge_turn(map_brief_text("บ้าน 2 ชั้น ครัวอยู่ฝั่งขวา\nบันไดฝั่งซ้าย"))
+    assert state.merged_mapping["program"]["stair_side"] == "left"
+    state.merge_turn(map_brief_text("บันไดฝั่งขวา"))
+    state.merge_turn(map_brief_text("จอดรถ 1 คัน"))
+    compiler = SpecCompiler([])
+    spec = compiler.compile(state.merged_mapping, {})
+    assert spec["program"]["stair_side"]["value"] == "right"
+    assert spec["program"]["stair_side"]["source"] == "user"
+    assert spec["program"]["layout_variant"]["value"] == "wet_core_right"
+    revised = compiler.compile(map_brief_text("ใช้หลังคาทรงจั่ว").mapping, {}, previous_spec=spec)
+    assert revised["program"]["stair_side"] == spec["program"]["stair_side"]
+
+
 def test_vehicle_access_side_survives_follow_up_and_drives_site_intent():
     from src.ai.rag.brief_contract import VEHICLE_ACCESS_QUESTION, map_brief_text
     from app.services.brief_materialization import _site_design_intent
@@ -50,6 +68,46 @@ def test_vehicle_access_side_survives_follow_up_and_drives_site_intent():
         assert {k:v for k,v in intent.items() if k != "access_points"} == {
             k:v for k,v in neutral.items() if k != "access_points"}
     assert neutral["access_points"][0]["x_m"] == 10.
+
+
+@pytest.mark.parametrize("road", ["ถนนหน้าบ้านกว้าง 6 เมตร", "ถนนหน้าแปลง มีความกว้าง 6 เมตร", "ถนนกว้าง 6 เมตร"])
+def test_road_width_is_not_a_plot_dimension(road: str) -> None:
+    from src.ai.rag.brief_contract import map_brief_text
+
+    lot = "ที่ดินกว้าง 10 เมตร ลึก 20 เมตร 50 ตารางวา"
+    for text in (f"{road} {lot}", f"{lot} {road}"):
+        result = map_brief_text(text)
+        site = result.mapping["site"]
+        assert (site["plot_width_m"], site["plot_depth_m"], site["road_width_m"]) == (10, 20, 6)
+        assert result.source_status["site.plot_width_m"] == "verified"
+    assert map_brief_text(road).mapping["site"]["plot_width_m"] is None
+
+
+def test_access_cancellation_clears_selected_side_even_when_revising_a_spec() -> None:
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    initial = "ทางรถเข้าอยู่ฝั่งซ้าย"
+    advance_turn(state, map_brief_text(initial), initial)
+    assert state.merged_mapping["site"]["vehicle_access_side"] == "left"
+    compiler = SpecCompiler([])
+    previous = compiler.compile(state.merged_mapping, {})
+    for text in ("ไม่ต้องเว้นทางรถเข้าฝั่งซ้าย", "ไม่เอาทางรถเข้าข้างบ้านแล้ว"):
+        result = map_brief_text(text)
+        assert result.mapping["site"]["vehicle_access_requested"] is False
+        assert "vehicle_access_side" not in result.mapping["site"]
+        advance_turn(state, result, text)
+        assert state.merged_mapping["site"]["vehicle_access_requested"] is False
+        assert "vehicle_access_side" not in state.merged_mapping["site"]
+        assert "vehicle_access_side" not in state.unresolved
+    assert "vehicle_access_side" not in compiler.compile(
+        state.merged_mapping, {}, previous_spec=previous,
+    )["site"]
+    advance_turn(state, map_brief_text(initial), initial)
+    assert state.merged_mapping["site"]["vehicle_access_requested"] is True
+    assert state.merged_mapping["site"]["vehicle_access_side"] == "left"
 
 
 # ---------------------------------------------------------------------------
@@ -600,3 +658,146 @@ class TestMappingJsonRoundtrip:
         assert s.get("wall_thickness") == 200.0
         assert s.get("floor_thickness") == 150.0
         assert len(s.get("wall_layers", [])) == 1
+
+
+def test_short_residential_brief_compiles_draft_without_inventing_site() -> None:
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    state.merge_turn(map_brief_text("ออกแบบบ้านเรียบ ๆ"))
+    assert state.is_ready
+    assert state.unresolved == []
+    spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+    assert spec["program"]["floor_count"] == {"value": 2, "source": "system_default", "confidence": 0.6}
+    assert spec["program"]["target_house_area_m2"]["value"] == 120
+    assert spec["program"]["parking_count"]["value"] == 0
+    assert spec["roof"]["type"]["value"] == "hip_roof"
+    assert spec["electrical"]["protect_all_branch_circuits"]["value"] is True
+    assert spec["site"]["land_area_sqw"]["value"] is None
+
+
+def test_residential_brief_keeps_house_area_parking_and_access_separate() -> None:
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    state.merge_turn(map_brief_text(
+        "บ้าน 2 ชั้น 2 ห้องนอน พื้นที่ใช้สอย 105 ตร.ม. ที่ดิน 240 ตร.ม. "
+        "โรงจอดรถ 1 คัน อยู่ฝั่งขวาในตัวบ้าน เว้นทางรถเข้าฝั่งซ้าย หลังคาปั้นหยา"
+    ))
+    compiler = SpecCompiler([])
+    spec = compiler.compile(state.merged_mapping, state.confidence)
+    assert spec["program"]["target_house_area_m2"]["value"] == 105
+    assert spec["program"]["bedroom_count"]["value"] == 2
+    assert spec["site"]["land_area_sqw"]["value"] == 60
+    assert spec["program"]["parking_side"]["value"] == "right"
+    assert spec["program"]["parking_integration"]["value"] == "integrated"
+    assert spec["site"]["vehicle_access_side"]["value"] == "left"
+    assert spec["roof"]["type"]["value"] == "hip_roof"
+    state.merge_turn(map_brief_text("ไม่มีโรงจอดรถ"))
+    revised = compiler.compile(state.merged_mapping, state.confidence, previous_spec=spec)
+    assert revised["program"]["parking_count"]["value"] == 0
+    assert "parking_side" not in revised["program"]
+    assert "parking_integration" not in revised["program"]
+    assert revised["site"]["vehicle_access_side"]["value"] == "left"
+
+
+def test_bathroom_relocation_keeps_the_original_wastewater_side() -> None:
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    initial = map_brief_text("บ้าน 2 ชั้น มีห้องน้ำ 2 ห้อง บ่อบำบัดอยู่ฝั่งขวา")
+    assert initial.mapping["program"].get("layout_variant") is None
+    state.merge_turn(initial)
+    compiler = SpecCompiler([])
+    spec = compiler.compile(state.merged_mapping, state.confidence)
+
+    state.merge_turn(map_brief_text("ย้ายห้องน้ำไปฝั่งซ้าย"))
+    revised = compiler.compile(state.merged_mapping, state.confidence, previous_spec=spec)
+    assert revised["program"]["layout_variant"]["value"] == "wet_core_left"
+    assert revised["site"]["wastewater_tank_side"]["value"] == "right"
+
+def test_roof_intent_survives_followups_and_explicit_revisions() -> None:
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    for text in ("บ้าน 2 ชั้น หลังคา", "หลังคาปั้นหยา ความชัน 30 องศา มุงกระเบื้อง"):
+        advance_turn(state, map_brief_text(text), text)
+    spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+    assert spec["roof"]["type"]["value"] == "hip_roof"
+    assert spec["roof"]["slope"]["value"] == 30.0
+    assert spec["roof"]["material"]["value"] == "concrete_tile"
+    assert spec["roof"]["material"]["source"] == "inferred"
+
+    text = "เปลี่ยนเป็นหลังคาเพิงหมาแหงน"
+    advance_turn(state, map_brief_text(text), text)
+    spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+    assert spec["roof"]["type"]["value"] == "mono_pitch"
+    assert spec["roof"]["slope"]["value"] == 30.0
+    assert spec["roof"]["material"]["value"] == "concrete_tile"
+
+
+def test_unsupported_flat_roof_waits_for_a_supported_choice() -> None:
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    text = "บ้าน 2 ชั้น หลังคาทรงแบน"
+    advance_turn(state, map_brief_text(text), text)
+    assert state.merged_mapping["roof"]["type"] == "flat_roof"
+    assert "supported_roof_type" in state.unresolved
+    assert not state.is_ready
+    assert any("ยังสร้างหลังคาแบนไม่ได้" in question for question in state.to_brief_result().follow_up_questions)
+
+    text = "หลังคาทรงจั่ว"
+    advance_turn(state, map_brief_text(text), text)
+    assert state.is_ready
+    assert state.merged_mapping["roof"]["type"] == "gable_roof"
+
+
+@pytest.mark.parametrize(("answer", "included"), [("ใช่", True), ("ไม่ใช่", False)])
+def test_parking_area_answer_survives_reopening(answer: str, included: bool) -> None:
+    from types import SimpleNamespace
+
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    text = "บ้าน 120 ตร.ม. มีที่จอดรถ"
+    advance_turn(state, map_brief_text(text), text)
+    assert not state.is_ready
+    assert "พื้นที่ 120 ตร.ม. นี้รวมที่จอดรถแล้วไหม?" in state.to_brief_result().follow_up_questions
+
+    reopened = state_from_mapping_run(SimpleNamespace(project_id=state.project_id, mapping_json=state_to_mapping_json(state)))
+    advance_turn(reopened, map_brief_text(answer), answer)
+    assert reopened.is_ready
+    spec = SpecCompiler([]).compile(reopened.merged_mapping, reopened.confidence)
+    assert spec["program"]["parking_included_in_target_area"]["value"] is included
+
+    text = "ไม่มีที่จอดรถ"
+    advance_turn(reopened, map_brief_text(text), text)
+    assert reopened.is_ready
+    spec = SpecCompiler([]).compile(reopened.merged_mapping, reopened.confidence, previous_spec=spec)
+    assert "parking_included_in_target_area" not in spec["program"]
+
+def test_tall_vehicle_height_is_an_independent_required_input() -> None:
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    text = "บ้าน 2 ชั้น มีที่จอดรถนอกบ้าน 1 คัน สำหรับรถตู้ติดแร็ค"
+    advance_turn(state, map_brief_text(text), text)
+    assert state.unresolved == ["parking_vehicle_height_m"]
+    assert not state.is_ready
+    text = "ความสูงรวมรถ 2.35 เมตร"
+    advance_turn(state, map_brief_text(text), text)
+    assert state.is_ready
+    spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+    assert spec["program"]["parking_vehicle_height_m"]["value"] == 2.35
+    assert spec["architecture"]["ceiling_targets_m"] == {"living_room": 2.70, "bedroom": 2.70, "parking": 3.00}

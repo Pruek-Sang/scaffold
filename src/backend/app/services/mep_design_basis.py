@@ -28,7 +28,7 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
     "hvac": {
         "conditioning_policy": {
             "profile_id": "residential-conditioned-room-intent/1",
-            "room_types": ["bedroom", "living_room", "dining_room"],
+            "room_types": ["bedroom"],
         },
     },
     "electrical": {

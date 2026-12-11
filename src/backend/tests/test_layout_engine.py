@@ -350,3 +350,117 @@ class TestGenerateLayout:
 
         assert variants == ["wet_core_left", "wet_core_left"]
         assert plans[0] == plans[1]
+
+
+def test_enclosed_two_storey_brief_tiles_one_outline_around_the_real_stair():
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    from app.services.calculators.residential_site_program import compose_enclosed_storeys
+    from app.services.calculators.room_program import build_residential_room_program
+    from app.services.calculators.stair_geometry import solve_u_stair
+
+    program = build_residential_room_program(floor_count=2, bedroom_count=3, bathroom_count=2, car_count=0)
+    geometry = solve_u_stair(bottom_level_mm=0, top_level_mm=3000, origin_x_mm=2000, origin_y_mm=3000)
+    result = compose_enclosed_storeys(
+        program, {"geometry": geometry, "shaft_label": "F1-F2"},
+        bounds=(10.85, 16.85), target_area=120, variant="area_rows",
+    )
+    assert result is not None and result.enclosed_storeys
+    footprints = []
+    for floor in result.layouts:
+        shaft, = floor.reservations
+        outline = box(0, 0, floor.total_width, floor.total_length)
+        shaft_box = box(shaft.x, shaft.y, shaft.x + shaft.width, shaft.y + shaft.length)
+        assert outline.covers(shaft_box)
+        # Stair must be tucked against a side outer wall inside the envelope, never blocking dead center
+        assert min(shaft.x, abs(floor.total_width - (shaft.x + shaft.width))) < 1e-6
+        union = unary_union(
+            [box(r.x, r.y, round(r.x + r.width, 4), round(r.y + r.length, 4)) for r in floor.rooms]
+            + [shaft_box]
+        )
+        assert union.symmetric_difference(outline).area < 1e-7
+        footprints.append(outline)
+    assert footprints[0].equals(footprints[1])
+    assert sum(r.room_type == "bedroom" for f in result.layouts for r in f.rooms) == 3
+    assert sum(r.room_type == "bathroom" for f in result.layouts for r in f.rooms) == 2
+    assert next(r for r in result.layouts[0].rooms if r.room_type == "living_room").y == 0
+    # Architectural proportions: realistic compact bathrooms (<= 5.5 m2) stacked vertically
+    baths = [r for f in result.layouts for r in f.rooms if r.room_type == "bathroom"]
+    assert all(3.5 <= b.area_m2 <= 5.5 for b in baths)
+    assert abs(baths[0].x - baths[1].x) < 1e-6 and abs(baths[0].y - baths[1].y) < 1e-6
+
+
+def test_enclosed_single_storey_forms_clean_rectangle_with_flush_carport():
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    from app.services.calculators.residential_site_program import _compose_enclosed_single_storey
+    from app.services.calculators.room_program import build_residential_room_program
+
+    program = build_residential_room_program(floor_count=1, bedroom_count=2, bathroom_count=1, car_count=1)
+    for side in ("right", "left"):
+        result = _compose_enclosed_single_storey(
+            program, bounds=(14.0, 16.0), target_area=98.5, variant="wet_core_right", parking_side=side,
+        )
+        assert result is not None
+        floor = result.layouts[0]
+        house_rooms = [r for r in floor.rooms if r.room_type != "parking"]
+        parking = next(r for r in floor.rooms if r.room_type == "parking")
+        xs = [v for r in house_rooms for v in (r.x, round(r.x + r.width, 4))]
+        ys = [v for r in house_rooms for v in (r.y, round(r.y + r.length, 4))]
+        house_box = box(min(xs), min(ys), max(xs), max(ys))
+        house_union = unary_union([box(r.x, r.y, round(r.x + r.width, 4), round(r.y + r.length, 4)) for r in house_rooms])
+        assert house_union.symmetric_difference(house_box).area < 1e-6
+        assert parking.y == 0.0
+        bath = next(r for r in house_rooms if r.room_type == "bathroom")
+        assert 3.5 <= bath.area_m2 <= 6.0
+
+
+def test_select_site_room_program_uses_enclosed_single_storey_with_brief_parking():
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    from app.services.calculators.residential_site_program import select_site_room_program
+    from app.services.calculators.room_program import build_residential_room_program
+
+    program = build_residential_room_program(floor_count=1, bedroom_count=2, bathroom_count=1, car_count=1)
+    assert any(r["room_type"] == "parking" and r["dimension_source"] == "calculated_from_brief" for r in program[0])
+    result = select_site_room_program(
+        program,
+        bounds=(14.0, 16.0),
+        reservations={},
+        stair_plans=(),
+        stair_world_origin_m=(0.0, 0.0),
+        source_profile_id="residential_preliminary",
+        variant="wet_core_right",
+        target_house_area_m2=100.0,
+        parking_side="right",
+    )
+    floor = result.layouts[0]
+    house_rooms = [r for r in floor.rooms if r.room_type != "parking"]
+    xs = [v for r in house_rooms for v in (r.x, round(r.x + r.width, 4))]
+    ys = [v for r in house_rooms for v in (r.y, round(r.y + r.length, 4))]
+    house_box = box(min(xs), min(ys), max(xs), max(ys))
+    house_union = unary_union([box(r.x, r.y, round(r.x + r.width, 4), round(r.y + r.length, 4)) for r in house_rooms])
+    assert house_union.symmetric_difference(house_box).area < 1e-6
+
+
+def test_room_rcp_detail_policy_preserves_a3_for_standard_room_and_escalates_tall_parking():
+    from app.services.generators.cad_package_contract import CadViewportPolicy, _room_rcp_detail_policy
+
+    base = CadViewportPolicy(
+        preferred_scale=50,
+        annotation_rail_width_mm=50.0,
+        top_annotation_band_height_mm=22.0,
+        bottom_annotation_band_height_mm=65.0,
+        allow_annotation_crossings=True,
+    )
+    bedroom_policy = _room_rcp_detail_policy((0.0, 0.0, 4300.0, 4800.0), base)
+    assert bedroom_policy.paper_format == "A3"
+    assert bedroom_policy.allowed_scales == (50,)
+
+    parking_policy = _room_rcp_detail_policy((0.0, 0.0, 3800.0, 6300.0), base)
+    assert parking_policy.paper_format == "A2"
+    assert parking_policy.allowed_scales == (50,)
+    assert parking_policy.oversize_fallback == "rcp_room_detail"

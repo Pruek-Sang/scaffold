@@ -7,7 +7,7 @@ import textwrap
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Mapping, Sequence
 from app.services.generators.roof_drainage_model import plane_roof_gap_codes
-from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
+from app.services.generators.electrical_symbol_registry import get_electrical_symbol, lighting_plan_device_kind
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
 
 from app.services.generators.cad_standards_registry import (
@@ -723,7 +723,10 @@ def _architecture_contract(
                   else sheet for sheet in sheets]
     if section_lines and openings:
         from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
-        from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
+        from app.services.calculators.vehicle_opening_source import (
+            validate_cased_opening_sources,
+            validate_vehicle_opening_sources,
+        )
         from app.services.generators.base import DXFFloorInput
         from app.services.generators.architectural_plan_geometry import section_wall_projection
         from app.services.generators.opening_assembly_geometry import opening_section_detail, SECTION_ASSEMBLY_GAP
@@ -734,6 +737,7 @@ def _architecture_contract(
             unframed_openings = (
                 validate_stair_passage_drawing_sources(floor_rows, _rows(composition.get("stair_shafts")))
                 | validate_vehicle_opening_sources(floor_rows)
+                | validate_cased_opening_sources(floor_rows)
             )
             source_floors = [DXFFloorInput.from_dict(dict(row)) for row in floor_rows]
             for index, section in enumerate(section_lines, start=1):
@@ -972,8 +976,9 @@ def _electrical_contract(
                     details.append(_sheet(identity, identity,
                         f"LIGHTING / RCP - LEVEL {floor} - {room.get('name', room_id)}",
                         "lighting_rcp", ("rooms", "lights", "switches", "controls", "circuit_ids", "source_crop"),
-                        floor=floor, scale="1:50", viewport_policy=replace(rcp_policy,
-                            allowed_scales=(50,), allowed_twists_deg=(0,), oversize_fallback="fail_closed"),
+                        floor=floor, scale="1:50",
+                        viewport_policy=_room_rcp_detail_policy(
+                            bounds, rcp_policy, building_rotation_deg=building_rotation_deg),
                         viewport_crop_mode="source_rcp_room", viewport_crop_source_id=room_id,
                         viewport_crop_bounds_mm=bounds, rcp_annotation_mode="full_detail"))
             _, footer_height = annotation_legend_vertical_layout(1 + math.ceil(len(details)/3))
@@ -988,8 +993,16 @@ def _electrical_contract(
             sheets[overview_index+1:overview_index+1] = details
         if needs_power_zones:
             assert floor_bounds is not None
+            from app.services.generators.cad_font_profile import canonical_cad_font
+
+            # A full outlet name and the next 3.5 mm stair step must both fit.
+            # The measured text includes the same 2 mm allowance as the emitter.
+            outlet_name = get_electrical_symbol("outlet").label
+            outlet_label_width = canonical_cad_font(3.).text_width(outlet_name) + 2.0
+            rail_width = max(power_policy.annotation_rail_width_mm,
+                             math.ceil(power_policy.annotation_rail_gutter_mm + 3.5 + outlet_label_width))
             zone_policy = replace(power_policy, allowed_scales=(50,), allowed_twists_deg=(0,),
-                                  oversize_fallback="fail_closed")
+                                  annotation_rail_width_mm=rail_width, oversize_fallback="fail_closed")
             initial_zones = _sanitary_plan_zone_bounds(
                 floor_bounds, zone_policy, building_rotation_deg=building_rotation_deg)
             zones = _density_limited_power_zone_bounds(initial_zones, zone_policy,
@@ -1336,6 +1349,47 @@ def _rcp_linked_overview_policy(
         if usable_cad_viewport_size_mm(candidate)[1]-2*candidate.annotation_rail_gutter_mm >= required:
             return candidate
     raise ValueError("RCP_OVERVIEW_LABEL_CAPACITY: labels exceed standard paper; additional source regions required")
+
+
+def _room_rcp_detail_policy(
+    bounds: tuple[float, float, float, float],
+    policy: CadViewportPolicy,
+    *,
+    building_rotation_deg: float = 0.0,
+) -> CadViewportPolicy:
+    """Keep A3 1:50 when a room crop fits; escalate standard paper at 1:50 for tall bays."""
+    base_policy = replace(
+        policy,
+        preferred_scale=50,
+        allowed_scales=(50,),
+        allowed_twists_deg=(0,),
+        oversize_fallback="fail_closed",
+    )
+    if _bounds_fit_viewport_at_scale(
+        bounds, base_policy, 50, building_rotation_deg=building_rotation_deg
+    ):
+        return base_policy
+    formats = ("A3", "A2", "A1", "A0")
+    start_idx = formats.index(base_policy.paper_format) + 1 if base_policy.paper_format in formats else 1
+    for paper_format in formats[start_idx:]:
+        width, height = cad_paper_size_mm({"paper_format": paper_format})
+        candidate = replace(
+            base_policy,
+            paper_format=paper_format,
+            oversize_fallback="rcp_room_detail",
+            drawing_zone_width_mm=width - 2 * SHEET_MARGIN_MM,
+            drawing_zone_height_mm=(
+                height
+                - 2 * SHEET_MARGIN_MM
+                - base_policy.information_band_height_mm
+                - base_policy.annotation_rail_gutter_mm
+            ),
+        )
+        if _bounds_fit_viewport_at_scale(
+            bounds, candidate, 50, building_rotation_deg=building_rotation_deg
+        ):
+            return candidate
+    return base_policy
 
 
 def _full_floor_rcp_detail_policy(
@@ -2089,8 +2143,15 @@ def _structural_contract(
                 source_path=str(warning.get("source_path") or "") or None,
             )
         )
-    upper_floors = sorted({int(beam["floor_number"]) for beam in _rows(civil_v2.get("beams"))
-                           if int(beam["floor_number"]) > int(civil_v2["ground_floor"])})
+    upper_floors = []
+    if civil_v2:
+        ground_floor = int(civil_v2["ground_floor"])
+        upper_floors = sorted({
+            int(member.get("floor_number", ground_floor))
+            for collection in ("beams", "columns")
+            for member in _rows(civil_v2.get(collection))
+            if int(member.get("floor_number", ground_floor)) > ground_floor
+        })
     return CadDisciplineFileContract(
         discipline="structural",
         file_name="S-STRUCTURAL-PRELIM.dxf",
@@ -2117,8 +2178,8 @@ def _structural_contract(
             *(
                 _sheet(
                     f"S-{100 + floor:03d}", f"S-{100 + floor:03d}",
-                    f"LEVEL {floor} STRUCTURAL BEAM PLAN", "civil_v2_beam_plan",
-                    ("beam_outlines", "beam_source_ids", "engineering_gaps"),
+                    f"LEVEL {floor} STRUCTURAL FRAMING PLAN", "civil_v2_beam_plan",
+                    ("beam_outlines", "beam_source_ids", "column_outlines", "column_source_ids", "engineering_gaps"),
                     floor=floor, status="needs_engineer_input", gaps=tuple(gap.code for gap in gaps),
                 )
                 for floor in upper_floors

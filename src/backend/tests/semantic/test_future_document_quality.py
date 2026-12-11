@@ -278,9 +278,9 @@ async def test_owner_summary_preserves_explicit_runtime_budget_and_lot(actual_do
     source.spec_json["budget_thb"] = {"value": 2500000.0, "provenance": {"source": "user"}}
     source.spec_json["land_area_sqw"] = {"value": 50.0, "provenance": {"source": "user"}}
     result = await DOCUMENT_GENERATORS["OWNER-SUMMARY"]().generate(source)
-    text = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(result.content)).pages)
+    text = " ".join(" ".join((page.extract_text() or "").split()) for page in PdfReader(BytesIO(result.content)).pages)
     assert "2,500,000.00 THB" in text
-    assert "Lot Area: 50 sq.w. (200.00 m²)" in text
+    assert "ขนาดที่ดิน · Lot Area 50 sq.w. (200.00 m²) · 50 ตร.ว." in text
 
 
 @pytest.mark.current
@@ -321,7 +321,10 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
     assert len(pages) == len(source.dxf_composition.floors)
     for page, floor in zip(pages, source.dxf_composition.floors, strict=True):
         lines = [line.strip() for line in page.extract_text().splitlines()]
-        placed = [line for line in lines if re.fullmatch(r"R\d+", line)]
+        schedule_start = next(i for i, line in enumerate(lines)
+                              if "RECEPTACLE SCHEDULE" in line or line.startswith("รายการเต้ารับ "))
+        placed = [line for line in lines[:schedule_start] if re.fullmatch(r"R\d+", line)]
+        scheduled = [line for line in lines[schedule_start:] if re.fullmatch(r"R\d+", line)]
         devices = [device for device in source.dxf_composition.devices
                    if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
         for room in floor.rooms:
@@ -329,6 +332,7 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
             expected = f"{count} outlet" if count == 1 else f"{count} outlets"
             assert lines[lines.index(room["name"]) + 1] == (expected if count else "Outlets pending")
         assert placed and len(set(placed)) == len(placed) == len(devices)
+        assert sorted(scheduled) == sorted(placed)
         printed_source_labels = [line.split(" / ", 1)[0] for line in lines if line.startswith("R-C-")]
         assert sorted(printed_source_labels) == sorted(device.label for device in devices)
 

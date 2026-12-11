@@ -10,14 +10,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, SupportsFloat, SupportsIndex
 
 from typing_extensions import Buffer
 
 
+ENCLOSED_STOREYS_RULE = "SCAFFOLD-ENCLOSED-STOREYS/1"
+ENCLOSED_STOREYS_CIRCULATION_RULE = "SCAFFOLD-ENCLOSED-CROSS-HALL/1"
 SOLVER_ID = "SCAFFOLD-PARALLEL-U-STAIR/1"
 PROFILE_ID = "SCAFFOLD-RESIDENTIAL-PRELIMINARY-STAIR/1"
+DEFAULT_GUARD_POST_SETBACK_MM = 25.0
+DEFAULT_GUARD_INTRUSION_ALLOWANCE_MM = 2 * DEFAULT_GUARD_POST_SETBACK_MM
 AUTHORITY_URL = (
     "https://webportal.bangkok.go.th/public/user_files_editor/95/ITA2566/O4/CI/ci-11.pdf"
 )
@@ -64,20 +68,32 @@ class StairDesignProfile:
     forecourt_depth_mm: float = 1000.0
     flight_gap_mm: float = 200.0
     rail_centreline_height_mm: float = 900.0
+    framing_edge_allowance_mm: float = 0.0
+    guard_intrusion_allowance_mm: float = 0.0
+    guard_post_setback_mm: float = 0.0
 
     def __post_init__(self) -> None:
         for name, value in asdict(self).items():
-            number = _finite(value, name, positive=name != "flight_gap_mm")
-            if name == "flight_gap_mm" and number < 0:
-                raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair flight_gap_mm is negative")
+            nonnegative = name in {"flight_gap_mm", "framing_edge_allowance_mm",
+                                   "guard_intrusion_allowance_mm", "guard_post_setback_mm"}
+            number = _finite(value, name, positive=not nonnegative)
+            if nonnegative and number < 0:
+                raise StairGeometryInputError(f"NEEDS_ENGINEER_INPUT: stair {name} is negative")
             object.__setattr__(self, name, number)
         if (self.clear_width_mm < 800 or self.target_rise_mm > 200
                 or self.net_going_mm < 220
+                or self.flight_gap_mm < 4 * (self.guard_intrusion_allowance_mm - self.guard_post_setback_mm)
                 or self.landing_depth_mm < self.clear_width_mm
                 or self.forecourt_depth_mm < self.clear_width_mm):
             raise StairGeometryInputError(
                 "NEEDS_ENGINEER_INPUT: stair profile violates residential clause-23 dimensions"
             )
+        if self.guard_post_setback_mm and (
+            self.guard_post_setback_mm < DEFAULT_GUARD_POST_SETBACK_MM
+            or self.guard_post_setback_mm + DEFAULT_GUARD_POST_SETBACK_MM > self.guard_intrusion_allowance_mm
+            or 2 * self.guard_post_setback_mm >= self.net_going_mm
+        ):
+            raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: guard posts do not fit the clear stair profile")
 
 
 def solve_u_stair(
@@ -88,6 +104,9 @@ def solve_u_stair(
     origin_y_mm: float = 0.0,
     rotation_deg: int = 0,
     profile: StairDesignProfile | None = None,
+    default_framing_allowance_mm: float = 0.0,
+    default_guard_allowance_mm: float = 0.0,
+    default_guard_post_setback_mm: float = 0.0,
     available_width_mm: float | None = None,
     available_length_mm: float | None = None,
 ) -> dict[str, Any]:
@@ -100,6 +119,11 @@ def solve_u_stair(
     if profile is not None and not isinstance(profile, StairDesignProfile):
         raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair profile must be a StairDesignProfile")
     profile_source_status = "profile_default" if profile is None else "explicit_design_input"
+    if profile is None and (default_framing_allowance_mm or default_guard_allowance_mm
+                            or default_guard_post_setback_mm):
+        profile = replace(StairDesignProfile(), framing_edge_allowance_mm=default_framing_allowance_mm,
+                          guard_intrusion_allowance_mm=default_guard_allowance_mm,
+                          guard_post_setback_mm=default_guard_post_setback_mm)
     profile = profile or StairDesignProfile()
     bottom = _finite(bottom_level_mm, "bottom_level_mm")
     top = _finite(top_level_mm, "top_level_mm")
@@ -125,11 +149,20 @@ def solve_u_stair(
     if first_count * rise > 3000 + 1e-7:
         raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair flight exceeds 3m rise")
     w, gap, going = profile.clear_width_mm, profile.flight_gap_mm, profile.net_going_mm
-    total_width = 2 * w + gap
+    margin = profile.framing_edge_allowance_mm
+    guard_allowance = profile.guard_intrusion_allowance_mm
+    post_setback = profile.guard_post_setback_mm
+    tread_width = w + 2 * guard_allowance
+    # Keep the centre well available after widening the treads for seated posts.
+    return_x = margin + w + gap - 2 * guard_allowance + 4 * post_setback
+    total_width = 2 * w + gap + 2 * margin + 4 * post_setback
     run = (first_count - 1) * going
     forecourt = profile.forecourt_depth_mm
     rear = forecourt + run
-    total_length = rear + profile.landing_depth_mm
+    # The last newels sit on the landing, so reserve space beyond their full base.
+    landing_depth = profile.landing_depth_mm + 2 * post_setback
+    turn_end = rear + landing_depth
+    total_length = turn_end + margin
     exit_y = rear - (second_count - 1) * going
     rotated_width, rotated_length = (
         (total_length, total_width) if rotation_deg in (90, 270)
@@ -161,18 +194,18 @@ def solve_u_stair(
 
     flights = []
     for flight_index, (n, start_index, x0, start_y, direction) in enumerate(
-        ((first_count, 0, 0.0, forecourt, 1),
-         (second_count, first_count, w + gap, rear, -1)), start=1
+        ((first_count, 0, margin, forecourt, 1),
+         (second_count, first_count, return_x, rear, -1)), start=1
     ):
-        risers, treads, rail = [], [], []
+        risers, treads, rail, inner_rail = [], [], [], []
         for local_index in range(n):
             index = start_index + local_index + 1
             y = start_y + direction * local_index * going
             low_z = bottom + (index - 1) * rise
             high_z = top if index == count else bottom + index * rise
             riser_vertices = [
-                point(x0, y, low_z), point(x0 + w, y, low_z),
-                point(x0 + w, y, high_z), point(x0, y, high_z),
+                point(x0, y, low_z), point(x0 + tread_width, y, low_z),
+                point(x0 + tread_width, y, high_z), point(x0, y, high_z),
             ]
             if direction == -1:
                 riser_vertices.reverse()
@@ -180,27 +213,40 @@ def solve_u_stair(
             if local_index < n - 1:
                 next_y = y + direction * going
                 treads.append({"id": f"T-{index:03d}", "riser_index": index,
-                    "vertices_mm": rectangle(x0, min(y, next_y), x0 + w, max(y, next_y), high_z),
-                    "nosing_mm": [point(x0, y, high_z), point(x0 + w, y, high_z)]})
-            rail.append(point(x0 if direction == 1 else x0 + w, y,
+                    "vertices_mm": rectangle(x0, min(y, next_y), x0 + tread_width, max(y, next_y), high_z),
+                    "nosing_mm": [point(x0, y, high_z), point(x0 + tread_width, y, high_z)]})
+            left_post, right_post = x0 + post_setback, x0 + tread_width - post_setback
+            post_y = y + direction * post_setback
+            rail.append(point(left_post if direction == 1 else right_post, post_y,
                               high_z + profile.rail_centreline_height_mm))
+            if guard_allowance:
+                inner_rail.append(point(right_post if direction == 1 else left_post, post_y,
+                                        high_z + profile.rail_centreline_height_mm))
         flights.append({"id": f"FLIGHT-{flight_index}", "riser_count": n,
             "start_level_mm": bottom + start_index * rise,
             "end_level_mm": top if flight_index == 2 else bottom + first_count * rise,
-            "risers": risers, "treads": treads, "outer_rail_centreline_mm": rail})
+            "risers": risers, "treads": treads, "outer_rail_centreline_mm": rail,
+            **({"inner_rail_centreline_mm": inner_rail} if inner_rail else {})})
 
     middle_z = bottom + first_count * rise
     landings = [
         {"id": "LANDING-BOTTOM", "role": "floor_access", "level_mm": bottom,
-         "vertices_mm": rectangle(0, 0, w, forecourt, bottom)},
+         "vertices_mm": rectangle(0, 0, margin + tread_width, forecourt, bottom)},
         {"id": "LANDING-TURN", "role": "intermediate", "level_mm": middle_z,
-         "vertices_mm": rectangle(0, rear, total_width, total_length, middle_z)},
+         "vertices_mm": rectangle(margin, rear, total_width - margin, turn_end, middle_z)},
         {"id": "LANDING-TOP", "role": "floor_access", "level_mm": top,
-         "vertices_mm": rectangle(w + gap, exit_y - forecourt, total_width, exit_y, top)},
+         "vertices_mm": rectangle(return_x, exit_y - forecourt, total_width, exit_y, top)},
     ]
+    profile_data = asdict(profile)
+    if margin == 0:
+        profile_data.pop("framing_edge_allowance_mm")
+    if guard_allowance == 0:
+        profile_data.pop("guard_intrusion_allowance_mm")
+    if post_setback == 0:
+        profile_data.pop("guard_post_setback_mm")
     payload: dict[str, Any] = {
         "schema": "scaffold.stair_surface_source/1", "solver_id": SOLVER_ID,
-        "profile_id": PROFILE_ID, "profile": asdict(profile),
+        "profile_id": PROFILE_ID, "profile": profile_data,
         "profile_source_status": profile_source_status,
         "source_status": "derived_preliminary", "units": "mm",
         "rotation_deg": rotation_deg, "bottom_level_mm": bottom, "top_level_mm": top,
@@ -208,19 +254,20 @@ def solve_u_stair(
         "reservation_mm": {"x": ox, "y": oy, "width": rotated_width, "length": rotated_length},
         "flights": flights, "landings": landings,
         "upper_void_vertices_mm": [point(x, y, top) for x, y in (
-            (0, 0), (w + gap, 0), (w + gap, exit_y),
+            (0, 0), (return_x, 0), (return_x, exit_y),
             (total_width, exit_y), (total_width, total_length), (0, total_length))],
         "upper_slab_opening": {
             "boundary_ref": "upper_void_vertices_mm", "floor_level_mm": top,
             "source_rule": SOLVER_ID, "source_status": "derived_preliminary",
             "coordination_status": "needs_engineer_review",
         },
-        "travel_path_mm": [point(w / 2, forecourt / 2, bottom),
-            point(w / 2, rear, middle_z), point(w / 2, rear + profile.landing_depth_mm / 2, middle_z),
-            point(w + gap + w / 2, rear + profile.landing_depth_mm / 2, middle_z),
-            point(w + gap + w / 2, rear, middle_z),
-            point(w + gap + w / 2, exit_y, top),
-            point(w + gap + w / 2, exit_y - forecourt / 2, top)],
+        "travel_path_mm": [point((margin + tread_width) / 2, forecourt / 2, bottom),
+            point(margin + tread_width / 2, rear, middle_z),
+            point(margin + tread_width / 2, rear + landing_depth / 2, middle_z),
+            point(return_x + tread_width / 2, rear + landing_depth / 2, middle_z),
+            point(return_x + tread_width / 2, rear, middle_z),
+            point(return_x + tread_width / 2, exit_y, top),
+            point(return_x + (tread_width + margin) / 2, exit_y - forecourt / 2, top)],
         "travel_path_kind": "schematic_centreline_not_takeoff",
         "authority_basis": {"document": "Ministerial Regulation 55 (2543)", "clause": "23",
             "url": AUTHORITY_URL, "applicability": "residential; local/engineer review required"},

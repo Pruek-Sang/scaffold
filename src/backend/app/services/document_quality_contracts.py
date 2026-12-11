@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-DocumentFormat = Literal["pdf", "xlsx", "dxf", "lsp"]
+DocumentFormat = Literal["pdf", "xlsx", "dxf", "lsp", "ifc"]
 DocumentStatus = Literal["current_house_deliverable", "advanced_supported"]
 
 
@@ -411,6 +411,22 @@ DOCUMENT_QUALITY_CONTRACTS.update(
         "E4": _advanced("E4", "Receptacle Plan", "pdf", "electrical", ("SLD", "LOAD-SCHEDULE")),
         "X2": _advanced("X2", "Validation Report", "pdf", "validation", PHASE27_CURRENT_DOCUMENT_CODES),
         "X3": _advanced("X3", "Site Plan", "pdf", "architecture", ("FLR-PLAN-PDF",)),
+        "BIM-MODEL": _contract(
+            code="BIM-MODEL", title="3D BIM Model (IFC4)", file_format="ifc",
+            audience="owner", category="BIM", discipline="architecture",
+            source_ledgers=("architecture", "structural", "manifest"),
+            required_layout_fields=(),
+            required_content_fields=("ifc_project", "building_storeys", "element_geometry"),
+            related_documents=("FLR-PLAN-PDF", "FLR-PLAN-DXF", "A-12"),
+            oracle="ifc_geometry_and_lineage",
+            references=("LIVE_ACCEPTANCE_TEST_PROTOCOL.md",),
+            fail_if=("invalid_ifc4", "missing_lineage", "source_geometry_mismatch"),
+            status="advanced_supported",
+        ),
+        "A-00": _advanced("A-00", "3D Project Cover & Drawing Index", "pdf", "architecture", ("FLR-PLAN-PDF",)),
+        "A-11": _advanced("A-11", "Door & Window Graphic Schedule", "pdf", "architecture", ("FLR-PLAN-PDF", "BOQ-DW")),
+        "A-12": _advanced("A-12", "3D Cutaway Plans & Stair Diagram", "pdf", "architecture", ("FLR-PLAN-PDF",)),
+        "A-24": _advanced("A-24", "Standard Stiffener Column & Lintel Detail", "pdf", "architecture", ("FLR-PLAN-PDF",)),
     }
 )
 

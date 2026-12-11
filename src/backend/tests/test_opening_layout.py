@@ -109,6 +109,45 @@ def test_isolated_non_entry_room_does_not_receive_a_fake_door() -> None:
     assert [opening for opening in openings if opening.opening_type == "window"]
 
 
+def test_enclosed_upper_floor_keeps_internal_doors_without_an_exterior_entry() -> None:
+    landing = _room("Landing", "foyer", 0.0, 0.0, 2.0, 4.0)
+    bedroom = _room("Bedroom", "bedroom", 2.0, 0.0, 3.0, 4.0)
+
+    doors = [opening for opening in derive_preliminary_openings(
+        [landing, bedroom], allow_exterior_entry=False) if opening.opening_type == "door"]
+
+    assert len(doors) == 1
+    assert {doors[0].room_id, doors[0].connects_to_room_id} == {landing.room_id, bedroom.room_id}
+
+
+def test_upper_circulation_begins_at_the_actual_stair_opening() -> None:
+    from app.services.calculators.opening_layout import evaluate_public_circulation_connections
+
+    landing, bedroom, hallway, bathroom = [uuid.uuid4() for _ in range(4)]
+    rooms = {landing: "foyer", bedroom: "bedroom", hallway: "hallway", bathroom: "bathroom"}
+    doors = [(landing, bedroom), (bedroom, hallway), (hallway, bathroom)]
+    root = frozenset({landing})
+
+    assert evaluate_public_circulation_connections(
+        rooms, doors, floor_number=2, stair_access_rooms=root,
+    ).blocked_room_ids == tuple(sorted((hallway, bathroom), key=str))
+    assert evaluate_public_circulation_connections(
+        rooms, [*doors, (landing, hallway)], floor_number=2, stair_access_rooms=root,
+    ).status == "complete"
+
+
+def test_external_parking_opens_exterior_sides_and_keeps_the_shared_wall() -> None:
+    garage = _room("Parking", "parking", 0., 0., 3., 5.5)
+    living = _room("Living", "living_room", 3., 0., 4., 5.5)
+    plan = [garage, living]
+
+    integrated = derive_preliminary_openings(plan, vehicle_front_y_m=0.)
+    external = derive_preliminary_openings(plan, vehicle_front_y_m=0., open_carport_sides=True)
+    assert [row.wall_order for row in integrated if row.opening_subtype == "vehicle_open_front"] == [1]
+    assert {row.wall_order for row in external if row.opening_subtype == "carport_open_side"} == {3, 4}
+    assert any(row.connects_to_room_id in {garage.room_id, living.room_id} for row in external)
+
+
 def test_internal_doors_connect_each_reachable_room_component() -> None:
     rooms = [
         _room("Living", "living_room", 0.0, 0.0, 3.0, 4.0),

@@ -84,7 +84,8 @@ def unresolved_wall_head_contacts(snapshot: dict[str, Any]) -> list[dict[str, An
 
 
 def _preliminary_wall_head(contact: dict[str, Any], wall: dict[str, Any]) -> dict[str, Any] | None:
-    if (wall.get("wall_type_code") != "wall_brick_150_nonbearing" or wall.get("is_structural") is not False
+    if (wall.get("wall_type_code") not in {"wall_brick_150_nonbearing", "stairwell_exterior_enclosure"}
+            or wall.get("is_structural") is not False
             or not math.isclose(contact["clearance_mm"], 50., rel_tol=0., abs_tol=1.)):
         return None
     return {

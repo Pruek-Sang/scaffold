@@ -5,7 +5,6 @@ import io
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
@@ -16,6 +15,10 @@ from app.models.drawing_export import Export
 from app.models.run_results import DesignRun
 from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
+from app.services.generators.archive_serialization import write_archive_member
+from app.services.generators.artifact_render import (
+    artifact_render_scope, design_run_source_time, render_source_date_label, render_source_time,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 
@@ -69,6 +72,14 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Supplemental documents automatically bundled when present in run exports
+# without changing the required PACKAGE_DOCUMENT_CODES contract (P2-05).
+OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
+    "owner": ("A2", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
+    "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
+    "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
+}
+
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
     "owner": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
     "engineer": {"Engineer", "Design Engineer", "Admin", "Superuser"},
@@ -95,6 +106,22 @@ DOC_DISCIPLINE: dict[str, str] = {
     "VALIDATION-REPORT": "validation",
     "AUDIT-PACK": "audit",
     "CALC-APPENDIX": "calculation",
+    "A-00": "architecture",
+    "A-11": "architecture",
+    "A-12": "architecture",
+    "A-24": "architecture",
+    "A2": "architecture",
+    "A3": "architecture",
+    "A4": "architecture",
+    "A6": "architecture",
+    "A7": "architecture",
+    "C3": "civil",
+    "C4": "civil",
+    "E3": "electrical",
+    "E4": "electrical",
+    "X2": "validation",
+    "X3": "architecture",
+    "BIM-MODEL": "bim",
 }
 
 
@@ -197,7 +224,7 @@ def _generate_cover_pdf(
     y = page_height - 170
     for line in (
         f"Design Run: {str(design_run_id)[:8]}",
-        f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        f"{render_source_date_label()}: {render_source_time().strftime('%Y-%m-%d %H:%M UTC')}",
         f"Document Package — {label}",
     ):
         c.drawCentredString(page_width / 2, y, line)
@@ -205,7 +232,7 @@ def _generate_cover_pdf(
 
     # ── PRELIMINARY watermark ────────────────────────────────────────
     c.saveState()
-    c.setFillColorRGB(0.85, 0.2, 0.2, alpha=0.15)
+    c.setFillColorRGB(0.95, 0.87, 0.87)
     c.setFont(font_name, 72)
     c.translate(page_width / 2, page_height / 2)
     c.rotate(45)
@@ -296,7 +323,14 @@ async def build_project_package(
             )
 
     buffer = io.BytesIO()
-    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file:
+    design_source_time = design_run_source_time(
+        getattr(design_run, "created_at", None), getattr(design_run, "finished_at", None),
+    )
+    package_identity = uuid.uuid5(design_run.id, f"scaffold-package/{normalized_audience}")
+    with (
+        artifact_render_scope(design_source_time, package_identity),
+        ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as zip_file,
+    ):
         # ── Step 1: Write cover.pdf as first entry (index 0) ────────
         cover_pdf_bytes = _generate_cover_pdf(
             project_name=project.name,
@@ -304,11 +338,19 @@ async def build_project_package(
             audience=normalized_audience,
             design_run_id=design_run.id,
         )
-        zip_file.writestr("cover.pdf", cover_pdf_bytes)
+        write_archive_member(zip_file, "cover.pdf", cover_pdf_bytes)
 
         # ── Step 2: Write document entries ──────────────────────────
+        optional_codes = tuple(
+            code
+            for code in OPTIONAL_PACKAGE_DOCUMENT_CODES.get(normalized_audience, ())
+            if code not in required_codes
+            and code in export_map
+            and _valid_export_content(export_map[code]) is not None
+        )
+        bundled_codes = tuple(required_codes) + optional_codes
         document_manifest_entries: list[dict[str, object]] = []
-        for index, doc_code in enumerate(required_codes, start=1):
+        for index, doc_code in enumerate(bundled_codes, start=1):
             export = export_map[doc_code]
             export_content = _valid_export_content(export)
             if export_content is None:
@@ -334,18 +376,20 @@ async def build_project_package(
                                     path_key = "dxf_file" if "dxf_file" in file_info else "path"
                                     if path_key in file_info:
                                         file_info[path_key] = f"{normalized_audience}/{file_info[path_key]}"
-                                zip_file.writestr(
+                                write_archive_member(
+                                    zip_file,
                                     f"{normalized_audience}/dxf_manifest.json",
                                     json.dumps(manifest_data, indent=2),
                                 )
                             except Exception:
-                                zip_file.writestr(
+                                write_archive_member(
+                                    zip_file,
                                     f"{normalized_audience}/dxf_manifest.json",
                                     sub_data,
                                 )
                         else:
                             entry_path = f"{normalized_audience}/{sub_name}"
-                            zip_file.writestr(entry_path, sub_data)
+                            write_archive_member(zip_file, entry_path, sub_data)
                             if sub_name.lower().endswith(".dxf"):
                                 dxf_files.append((sub_name, entry_path, sub_data))
                 # Add FLR-PLAN-DXF to manifest entries — one per concrete DXF file
@@ -376,7 +420,8 @@ async def build_project_package(
                     f"{normalized_audience}/"
                     f"{index:02d}_{doc_code}.{extension}"
                 )
-                zip_file.writestr(entry_name, export_content)
+                if doc_code != "A-00":
+                    write_archive_member(zip_file, entry_name, export_content)
                 document_manifest_entries.append(
                     {
                         "index": index,
@@ -387,18 +432,34 @@ async def build_project_package(
                     }
                 )
 
+        index_entry = next((entry for entry in document_manifest_entries
+                            if entry["doc_code"] == "A-00"), None)
+        if index_entry is not None:
+            from app.services.exports import ExportService
+
+            files = tuple((str(entry["doc_code"]), str(entry["filename"]))
+                          for entry in document_manifest_entries)
+            index_export = export_map["A-00"]
+            index_pdf = await ExportService().render_package_index(
+                db, design_run.id, index_export.id, files,
+            )
+            write_archive_member(zip_file, str(index_entry["filename"]), index_pdf)
+            index_entry.update(_manifest_export_fields(index_export, index_pdf))
+            index_entry["source_export_sha256"] = hashlib.sha256(bytes(index_export.content)).hexdigest()
+            index_entry["index_scope"] = normalized_audience
+
         # ── Step 3: Write top-level manifest.json ───────────────────
         manifest = {
             "audience": normalized_audience,
             "project_id": str(project.id),
             "design_run_id": str(design_run.id),
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": render_source_time().isoformat(),
             "document_count": len(document_manifest_entries),
             "documents": document_manifest_entries,
         }
         if cross_artifact_parity is not None:
             manifest["cross_artifact_parity"] = cross_artifact_parity
-        zip_file.writestr("manifest.json", json.dumps(manifest, indent=2))
+        write_archive_member(zip_file, "manifest.json", json.dumps(manifest, indent=2))
 
         # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
         # This ensures design_run_id and project_id are searchable in the raw ZIP

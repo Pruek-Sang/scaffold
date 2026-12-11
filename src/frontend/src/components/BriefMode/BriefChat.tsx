@@ -11,9 +11,59 @@ interface BriefChatProps {
   className?: string;
 }
 
+const briefPresetGroups = [
+  {
+    label: "หลังคา",
+    options: [
+      { label: "ปั้นหยา", text: "หลังคาปั้นหยา" },
+      { label: "จั่ว", text: "หลังคาทรงจั่ว" },
+      { label: "โมเดิร์นซ่อนหลังคา", text: "หลังคาโมเดิร์นซ่อนหลังคา" },
+    ],
+  },
+  {
+    label: "ที่จอดรถ",
+    options: [
+      { label: "โรงรถเปิดข้าง", text: "ที่จอดรถนอกตัวบ้านเปิดข้าง" },
+      { label: "จอดใต้ชั้น 2", text: "ที่จอดรถใต้ชั้น 2" },
+    ],
+  },
+  {
+    label: "ครัว",
+    options: [
+      { label: "ครัวไทยปิด", text: "ปิดครัวไทย" },
+      { label: "ครัวเปิด", text: "ครัวเปิดโล่ง" },
+    ],
+  },
+  {
+    label: "บันไดเมื่อมองจากหน้าบ้าน",
+    options: [
+      { label: "บันไดฝั่งซ้าย", text: "บันไดฝั่งซ้าย" },
+      { label: "บันไดฝั่งขวา", text: "บันไดฝั่งขวา" },
+    ],
+  },
+  {
+    label: "เครื่องปรับอากาศ",
+    options: [
+      { label: "เฉพาะห้องนอน", text: "ติดแอร์เฉพาะห้องนอน" },
+      { label: "เพิ่มห้องรับแขก", text: "ติดแอร์ห้องนอนและห้องรับแขก" },
+    ],
+  },
+  {
+    label: "ระบบไฟ",
+    options: [
+      { label: "1 เฟส", text: "ไฟฟ้า 1 เฟส" },
+      { label: "3 เฟส", text: "ไฟฟ้า 3 เฟส" },
+    ],
+  },
+] as const;
+
 export { BriefChat as default };
 
-export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
+export const BriefChat: FC<BriefChatProps> = (props) => (
+  <ProjectBriefChat key={props.projectId} {...props} />
+);
+
+const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   const {
     messages,
     inputValue,
@@ -50,6 +100,7 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
       (message) =>
         message.role === "assistant" && message.properties !== undefined,
     )?.id;
+  const draftLines = inputValue.split("\n");
 
   if (!projectId) {
     return (
@@ -136,6 +187,50 @@ export const BriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
           ) : null}
           <div ref={chatEndRef} />
         </div>
+
+        <details
+          className="brief-quick-presets"
+          data-testid="brief-quick-presets"
+        >
+          <summary>ตัวเลือกด่วนสำหรับบ้านพักอาศัย</summary>
+          <div className="brief-preset-groups">
+            {briefPresetGroups.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label}>
+                <span className="brief-preset-label" aria-hidden="true">
+                  {group.label}
+                </span>
+                {group.options.map((preset) => (
+                  <button
+                    key={preset.text}
+                    type="button"
+                    className="brief-preset-chip"
+                    aria-pressed={draftLines.includes(preset.text)}
+                    disabled={isPending}
+                    onClick={() => {
+                      setInputValue((draft) => {
+                        const lines = draft.split("\n");
+                        const wasSelected = lines.includes(preset.text);
+                        const rest = lines
+                          .filter((line) =>
+                            group.options.every(
+                              (option) => option.text !== line,
+                            ),
+                          )
+                          .join("\n")
+                          .trimEnd();
+                        if (wasSelected) return rest;
+                        return rest ? `${rest}\n${preset.text}` : preset.text;
+                      });
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
 
         <BriefComposer
           inputValue={inputValue}

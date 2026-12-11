@@ -60,15 +60,20 @@ async def test_real_pdf_uses_stair_aware_paired_scale_without_changing_room_valu
     result = await FloorPlanPDFGenerator().generate(data)
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         assert len(document) == 2
-        assert "SCALE 1:150" in document[0].get_text()
-        assert "SCALE 1:100" in document[1].get_text()
-        printed_values = " ".join(document[0].get_text().split())
-        assert "Living Room 11.2 m² 2800 mm 4000 mm" in printed_values
         mm_to_points = 72. / 25.4
-        assert any(abs(path["rect"].width - 2800./150.*mm_to_points) < .01
-                   and abs(path["rect"].height - 4000./150.*mm_to_points) < .01
-                   for path in document[0].get_drawings()), "Physical Living Room outline does not match declared1:150"
-    assert result.metadata["drawing_scales"] == [150, 100]
+        for page, scale in zip(document, (75, 50), strict=True):
+            assert page.rect.width / mm_to_points == pytest.approx(297, abs=0.01)
+            assert page.rect.height / mm_to_points == pytest.approx(420, abs=0.01)
+            assert f"SCALE 1:{scale}" in page.get_text()
+        page = document[0]
+        printed_values = " ".join(page.get_text().split())
+        assert "Living Room 11.2 m²" in printed_values
+        assert "2800 mm 4000 mm" in printed_values
+        assert any(abs(path["rect"].width - 2800./75.*mm_to_points) < .01
+                   and abs(path["rect"].height - 4000./75.*mm_to_points) < .01
+                   and page.rect.contains(path["rect"])
+                   for path in page.get_drawings()), "Physical Living Room outline does not match declared 1:75"
+    assert result.metadata["drawing_scales"] == [75, 50]
     assert asdict(data) == before
 
 

@@ -237,7 +237,7 @@ class NlpPipeline:
 
             if explicit_tier == "tier2":
                 # Regenerate follow-up questions based on remaining unresolved
-                merged_follow_up = _follow_up_questions(merged_unresolved)
+                merged_follow_up = _follow_up_questions(merged_unresolved, merged_mapping)
                 merged_source_status = _compute_source_status(
                     merged_mapping, merged_unresolved
                 )
@@ -262,7 +262,7 @@ class NlpPipeline:
             )
 
         # ── Regenerate follow-up questions ────────────────────────────
-        merged_follow_up = _follow_up_questions(merged_unresolved)
+        merged_follow_up = _follow_up_questions(merged_unresolved, merged_mapping)
 
         merged_source_status = _compute_source_status(
             merged_mapping, merged_unresolved

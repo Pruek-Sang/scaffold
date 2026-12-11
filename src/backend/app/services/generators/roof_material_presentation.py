@@ -6,18 +6,115 @@ The caller supplies frozen face boundaries; this module has no source/DB access.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any
 
+from app.services.calculators.roof_geometry import validate_roof_edge_trim
 from ezdxf.entities import Hatch
 from ezdxf.math import Matrix44, Vec2, Vec3, convex_hull_2d
 from ezdxf.render.hatching import hatch_entity
 from shapely import get_parts, normalize, union_all
-from shapely.geometry import LineString, MultiPoint, Polygon
+from shapely.geometry import LineString, MultiPoint, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import split, unary_union
-from app.services.calculators.roof_geometry import validate_roof_edge_trim
+
+if TYPE_CHECKING:
+    from app.services.generators.base import GeneratorInput
+
+
+@dataclass(frozen=True)
+class ParapetSolid:
+    part: str
+    footprint_mm: Polygon
+    bottom_mm: float
+    top_mm: float
+
+
+def frozen_parapet_solids(source: GeneratorInput) -> list[ParapetSolid]:
+    """Read wall and coping solids from the same scene as BIM-MODEL."""
+    from app.services.bim_lapin.scene_compiler import (
+        compile_bim_3d_scene,
+        parapet_plan_spans_m,
+    )
+
+    spec = source.spec_json
+    geometry = spec.get("architecture_geometry") or spec.get("_architecture_geometry_snapshot") or {}
+    roofs = (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+    if not any(parapet_plan_spans_m(spec, row) for row in roofs):
+        return []
+    civil = source.calc_results.get("civil")
+    scene = compile_bim_3d_scene(
+        input_snapshot=spec, civil_calc=civil if isinstance(civil, dict) else None,
+        design_run_id=str(source.design_run_id),
+        spec_id=str(geometry.get("spec_id") or spec.get("spec_id") or source.design_run_id),
+        project_name=source.project_name, project_code=source.project_code,
+    )
+    result = []
+    for wall in scene["parapet_walls"]:
+        sx, sy = wall["start_m"]
+        ex, ey = wall["end_m"]
+        length = math.hypot(ex - sx, ey - sy)
+        ux, uy = (ex - sx) / length, (ey - sy) / length
+        cx, cy = (sx + ex) / 2, (sy + ey) / 2
+        z0 = wall["z_bottom_m"]
+        z1 = z0 + wall["height_m"]
+        coping_base = z1 + 0.002
+        for part, length, width, bottom, top in (
+            ("wall", wall["length_m"] + wall["thickness_m"], wall["thickness_m"], z0, z1),
+            ("coping", wall["coping_length_m"], wall["coping_width_m"],
+             coping_base, coping_base + wall["coping_height_m"]),
+        ):
+            half_length, half_width = length / 2, width / 2
+            footprint = Polygon([
+                (1000 * (cx + a * ux * half_length - b * uy * half_width),
+                 1000 * (cy + a * uy * half_length + b * ux * half_width))
+                for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))
+            ])
+            result.append(ParapetSolid(part, footprint, bottom * 1000, top * 1000))
+    return result
+
+
+def project_parapet_elevation(
+    solids: Sequence[ParapetSolid], project: Callable[[Sequence[float]], float],
+) -> list[tuple[str, Polygon]]:
+    """Merge overlapping screen faces, preserving the separate coping band."""
+    layers: dict[str, list[Polygon]] = {"wall": [], "coping": []}
+    for solid in solids:
+        stations = [project(point) for point in solid.footprint_mm.exterior.coords]
+        if max(stations) - min(stations) > 1e-6:
+            layers[solid.part].append(box(min(stations), solid.bottom_mm, max(stations), solid.top_mm))
+    return [
+        (part, patch)
+        for part, polygons in layers.items()
+        for patch in get_parts(union_all(polygons))
+        if isinstance(patch, Polygon) and not patch.is_empty
+    ]
+
+
+def cut_parapet_section(
+    solids: Sequence[ParapetSolid], cut: LineString,
+) -> list[tuple[str, Polygon]]:
+    """Cut the parapet at the same axis, allowing the drawn footprint ends to reach the exterior face."""
+    origin_x, origin_y = cut.coords[0]
+    end_x, end_y = cut.coords[-1]
+    ux, uy = (end_x - origin_x) / cut.length, (end_y - origin_y) / cut.length
+    # Section axes are frozen at the house outline. A coping centred outside
+    # that outline can be wider than the wall and touch the original cut first.
+    # Continue only across modeled parapet thickness at the two section ends.
+    reach = 250.0
+    exterior_cut = LineString([
+        (origin_x - ux * reach, origin_y - uy * reach),
+        (end_x + ux * reach, end_y + uy * reach),
+    ])
+    result = []
+    for solid in solids:
+        intersection = exterior_cut.intersection(solid.footprint_mm)
+        for span in get_parts(intersection):
+            if isinstance(span, LineString) and span.length > 1e-6:
+                stations = [(x - origin_x) * ux + (y - origin_y) * uy for x, y in span.coords]
+                result.append((solid.part, box(min(stations), solid.bottom_mm, max(stations), solid.top_mm)))
+    return result
 
 
 RECIPE_VERSION = "scaffold.roof_covering_notation/1"

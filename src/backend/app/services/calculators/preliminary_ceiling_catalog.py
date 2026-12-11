@@ -5,14 +5,15 @@ import math
 from typing import Any
 import uuid
 
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
+from app.services.calculators.roof_geometry import minimum_roof_elevation_mm
 
 _ROOM_ENVIRONMENT = {
-    **dict.fromkeys(("bedroom", "living_room", "dining_room", "hallway", "corridor", "office"), "interior_dry"),
+    **dict.fromkeys(("bedroom", "living_room", "dining_room", "hallway", "corridor", "landing", "foyer", "office"), "interior_dry"),
     **dict.fromkeys(("bathroom", "kitchen", "utility"), "interior_humid"),
     "parking": "exterior_sheltered",
 }
@@ -25,7 +26,7 @@ _DEFAULT_HEIGHT_M = 2.60
 _DRAFT_SERVICE_CLEARANCE_MM = 100.
 
 
-def _roof_overhead(geometry: dict[str, Any]) -> list[tuple[BaseGeometry, float, dict[str, Any]]]:
+def _roof_overhead(geometry: dict[str, Any]) -> list[tuple[BaseGeometry, dict[str, Any], dict[str, Any]]]:
     from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 
     ancillary = geometry.get("ancillary_geometry", {})
@@ -44,7 +45,7 @@ def _roof_overhead(geometry: dict[str, Any]) -> list[tuple[BaseGeometry, float, 
         model = validate_frozen_roof_geometry(frozen, points)
         region = Polygon([point[:2] for point in model["boundary_mm"]])
         if region.is_valid and region.area > 0:
-            overhead.append((region, float(model["eave_elevation_mm"]), {
+            overhead.append((region, model, {
                 "source_id": roof["id"], "geometry_sha256": model["geometry_sha256"], "kind": "roof_projection",
             }))
     return overhead
@@ -83,10 +84,14 @@ def resolve_preliminary_ceiling_finishes(
     results = list(supplied)
     parameters: list[dict[str, Any]] = []
     default_height = "ceiling_height_m" not in declared
-    height = declared.get("ceiling_height_m", _DEFAULT_HEIGHT_M)
-    if isinstance(height, bool) or not isinstance(height, (int, float)) or not math.isfinite(height) or height <= 0:
+    base_height = declared.get("ceiling_height_m", _DEFAULT_HEIGHT_M)
+    if (isinstance(base_height, bool) or not isinstance(base_height, (int, float))
+            or not math.isfinite(base_height) or base_height <= 0):
         return results, parameters
     by_code = {entry.code: entry for entry in catalog}
+    targets = declared.get("ceiling_targets_m")
+    targets = targets if isinstance(targets, dict) else {}
+    parking_mode = declared.get("parking_ceiling_mode")
     selected_rooms = {str(row.get("room_id")) for row in supplied}
     wall_rooms: dict[str, list[dict[str, Any]]] = {}
     for wall in geometry["walls"]:
@@ -95,6 +100,16 @@ def resolve_preliminary_ceiling_finishes(
     for opening in geometry["openings"]:
         openings_by_room.setdefault(opening["room_id"], []).append(opening)
     floors = sorted(geometry["floors"], key=lambda floor: floor["level_z_m"])
+    floor_number_by_id = {floor["id"]: int(floor["floor_number"]) for floor in floors}
+    # Collect structural beams (if present in snapshot) to check real under-beam clearance (P-09)
+    raw_beams: list[dict[str, Any]] = []
+    for beam_list in (
+        (geometry.get("civil_v2") or {}).get("beams") or (),
+        (geometry.get("ancillary_geometry") or {}).get("beams") or (),
+    ):
+        for b in beam_list:
+            if isinstance(b, dict) and "start_x_m" in b and "top_z_m" in b:
+                raw_beams.append(b)
     overhead = {
         lower["id"]: (
             (upper["level_z_m"] - upper["slab_thickness_m"]) * 1000,
@@ -118,16 +133,25 @@ def resolve_preliminary_ceiling_finishes(
 
     for room in sorted(geometry["rooms"], key=lambda row: row["id"]):
         room_id = room["id"]
-        environment = _ROOM_ENVIRONMENT.get(room["room_type"])
+        room_type = room["room_type"]
+        environment = _ROOM_ENVIRONMENT.get(room_type)
         if room_id in selected_rooms or environment is None or room.get("status") != "preliminary":
             continue
+        if room_type == "parking" and parking_mode in ("exposed_roof", "exposed_slab"):
+            continue
         walls = wall_rooms.get(room_id, [])
-        if not walls or min(wall["height_m"] for wall in walls) <= height:
+        if not walls:
             continue
-        taller_openings = [opening for opening in openings_by_room.get(room_id, [])
-                           if opening["sill_height_m"] + opening["height_m"] > height]
-        if taller_openings and not default_height:
-            continue
+        raw_target = targets.get(room_type)
+        target: float | None = (
+            float(raw_target)
+            if isinstance(raw_target, (int, float))
+            and not isinstance(raw_target, bool)
+            and math.isfinite(raw_target)
+            and raw_target > 0
+            else None
+        )
+        preferred_height = target if target is not None and (default_height or room_type == "parking") else base_height
         entry = by_code.get(_FINISH_CODE[environment])
         if entry is None:
             continue
@@ -146,31 +170,74 @@ def resolve_preliminary_ceiling_finishes(
         outline = Polygon([(row["x_m"] * 1000, row["y_m"] * 1000) for row in vertices])
         if not outline.is_valid or outline.is_empty:
             continue
-        ceiling_level = level_by_floor[room["floor_id"]] + height*1000
-        stair_sources = _ceiling_stair_separation(outline, ceiling_level, taller_openings, stairs)
-        if stair_sources is None:
-            continue
-        clearance = _DRAFT_SERVICE_CLEARANCE_MM if default_height else 0.
-        supporting_regions = []
-        support_sources = []
-        roof_domain = outline
-        if slab is not None:
-            slab_z, slab_region, slab_source = slab
-            slab_contact = outline.intersection(slab_region)
-            if slab_contact.area > 1e-6:
-                if ceiling_level + thickness + clearance >= slab_z:
+        # Check structural beam soffit directly above this room (e.g. Floor 2 beams over integrated carport, P-09)
+        room_floor_num = floor_number_by_id.get(room["floor_id"], 1)
+        beam_soffit_mm: float | None = None
+        if slab is not None and raw_beams:
+            upper_fl_num = room_floor_num + 1
+            for b in raw_beams:
+                if int(b.get("floor_number") or 0) != upper_fl_num:
                     continue
-                supporting_regions.append(slab_contact)
-                support_sources.append(slab_source)
-                roof_domain = outline.difference(slab_region)
-        for region, minimum_z, source in roof_regions:
-            if ceiling_level + thickness + clearance >= minimum_z:
+                b_line = LineString(
+                    [
+                        (float(b["start_x_m"]) * 1000.0, float(b["start_y_m"]) * 1000.0),
+                        (float(b["end_x_m"]) * 1000.0, float(b["end_y_m"]) * 1000.0),
+                    ]
+                )
+                b_half_w = float(b.get("width_m") or 0.20) * 500.0
+                if outline.intersects(b_line.buffer(b_half_w)):
+                    soffit = (float(b["top_z_m"]) - float(b.get("depth_m") or 0.40)) * 1000.0
+                    if beam_soffit_mm is None or soffit < beam_soffit_mm:
+                        beam_soffit_mm = soffit
+        beam_clear_height: float | None = None
+        if beam_soffit_mm is not None:
+            clear_mm = beam_soffit_mm - level_by_floor[room["floor_id"]] - thickness - 20.0
+            if clear_mm >= 2100.0:
+                beam_clear_height = round(clear_mm / 1000.0, 3)
+
+        candidate_heights = list(dict.fromkeys(
+            h for h in (preferred_height, base_height, beam_clear_height) if h is not None
+        ))
+        for height in candidate_heights:
+            if min(wall["height_m"] for wall in walls) <= height:
                 continue
-            contact = roof_domain.intersection(region)
-            if contact.area > 1e-6:
-                supporting_regions.append(contact)
-                support_sources.append(source)
-        if not supporting_regions or outline.difference(unary_union(supporting_regions)).area > 1e-6:
+            taller_openings = [opening for opening in openings_by_room.get(room_id, [])
+                               if opening["sill_height_m"] + opening["height_m"] > height]
+            if taller_openings and not default_height:
+                continue
+            ceiling_level = level_by_floor[room["floor_id"]] + height*1000
+            if beam_soffit_mm is not None and ceiling_level + thickness > beam_soffit_mm - 1e-3:
+                continue
+            stair_sources = _ceiling_stair_separation(outline, ceiling_level, taller_openings, stairs)
+            if stair_sources is None:
+                continue
+            clearance = _DRAFT_SERVICE_CLEARANCE_MM if default_height else 0.
+            supporting_regions = []
+            support_sources = []
+            roof_domain = outline
+            if slab is not None:
+                slab_z, slab_region, slab_source = slab
+                slab_contact = outline.intersection(slab_region)
+                if slab_contact.area > 1e-6:
+                    if ceiling_level + thickness + clearance >= slab_z:
+                        continue
+                    supporting_regions.append(slab_contact)
+                    support_sources.append(slab_source)
+                    roof_domain = outline.difference(slab_region)
+            for region, roof_geometry, source in roof_regions:
+                contact = roof_domain.intersection(region)
+                if contact.area > 1e-6:
+                    # The eave can be lower than every point above this room.
+                    # Check the underside over the same area used as support.
+                    minimum_z = minimum_roof_elevation_mm(roof_geometry, contact)
+                    if minimum_z is None or ceiling_level + thickness + clearance >= minimum_z:
+                        continue
+                    supporting_regions.append(contact)
+                    support_sources.append({**source, "minimum_underside_mm": round(minimum_z, 3)})
+            if not supporting_regions or outline.difference(unary_union(supporting_regions)).area > 1e-6:
+                continue
+            break
+        else:
             continue
         finish_id = str(uuid.uuid5(uuid.UUID(geometry["spec_id"]), f"ceiling:{room_id}"))
         results.append({
@@ -182,8 +249,20 @@ def resolve_preliminary_ceiling_finishes(
             },
         })
         parameters.append({
-            "room_id": room_id, "finish_id": finish_id, "height_above_floor_mm": height * 1000, "height_unit": "mm",
-            "height_source": "Level 2 preliminary 2.60 m datum" if default_height else "architecture.ceiling_height_m",
+            "room_id": room_id, "finish_id": finish_id, "height_above_floor_mm": height * 1000,
+            "net_finish_area_m2": outline.area / 1_000_000, "height_unit": "mm",
+            "height_source": (
+                f"architecture.ceiling_targets_m.{room_type}" if target is not None and height == target
+                else "Level 2 preliminary 2.60 m datum" if default_height else "architecture.ceiling_height_m"
+            ),
+            **({"target_height_above_floor_mm": target * 1000,
+                "target_met": height >= target} if target is not None else {}),
+            **({
+                "beam_soffit_z_mm": round(beam_soffit_mm, 1),
+                "actual_min_clear_under_beam_m": round(
+                    (beam_soffit_mm - level_by_floor[room["floor_id"]]) / 1000.0, 3
+                ),
+            } if beam_soffit_mm is not None else {}),
             "service_clearance_mm": clearance, "catalog_entry_id": str(entry.id),
             "catalog_code": entry.code, "catalog_source": data, "status": "PRELIMINARY",
             "overhead_basis": "Full overhead coverage from frozen slab or roof geometry; suspension and MEP clearance remain for review",
@@ -192,3 +271,44 @@ def resolve_preliminary_ceiling_finishes(
             "review_status": "ENGINEER REVIEW REQUIRED",
         })
     return results, parameters
+
+
+_PRELIMINARY_INSULATION = {
+    "catalog_code": "INSUL-GLASS-75-ABOVE-CEILING",
+    "thickness_mm": 75,
+    "reference_product": "DURAONE foil-faced glass wool 75 mm",
+    "reference_roll_area_m2": 2.40,
+    "reference_material_thb_per_roll": 299.00,
+    "reference_source": "https://www.homepro.co.th/p/1212728",
+    "comparison_material_thb_per_roll": 399.00,
+    "comparison_source": "https://www.homepro.co.th/p/213895",
+    "reference_date": "2026-12-04",
+}
+
+
+def resolve_preliminary_roof_insulation(
+    geometry: dict[str, Any], ceiling_parameters: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Use the verified ceiling region where the whole habitable room is roof-backed."""
+    rooms = {room["id"]: room for room in geometry["rooms"]}
+    metal_materials = {"metal_sheet", "metal_sheet_solar_ready", "standing_seam_metal_sheet"}
+    metal_roofs = {roof["id"] for roof in geometry["ancillary_geometry"]["roof_planes"]
+                   if roof.get("material") in metal_materials}
+    habitable = {"living_room", "bedroom", "dining_room", "office"}
+    regions = []
+    for ceiling in ceiling_parameters:
+        sources = ceiling["overhead_sources"]
+        room = rooms[ceiling["room_id"]]
+        if (room["room_type"] not in habitable or not sources
+                or any(source["kind"] != "roof_projection" or source["source_id"] not in metal_roofs
+                       for source in sources)
+                or ceiling["service_clearance_mm"] < 100):
+            continue
+        regions.append({
+            **_PRELIMINARY_INSULATION,
+            "id": str(uuid.uuid5(uuid.UUID(ceiling["finish_id"]), "above-ceiling-insulation")),
+            "room_id": room["id"], "room_type": room["room_type"], "room_name": room["name"],
+            "finish_id": ceiling["finish_id"], "net_area_m2": ceiling["net_finish_area_m2"],
+            "roof_ids": [{**source} for source in sources], "status": "PRELIMINARY",
+        })
+    return regions

@@ -99,7 +99,20 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
         and tuple(policy.get("allowed_scales") or ()) == (50,)
         and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
         and bool(scale_fields) and all(value == "1:50" for value in scale_fields))
-    if (full_floor_rcp or rcp_overview or power_zone_context) and name in ("A2", "A1", "A0"):
+    room_rcp = (sheet.get("model_kind") == "lighting_rcp"
+                and sheet.get("rcp_annotation_mode") == "full_detail"
+                and type(floor) is int and floor > 0
+                and sheet.get("viewport_crop_mode") == "source_rcp_room"
+                and isinstance(source_id, str) and bool(source_id.strip())
+                and isinstance(crop, (list, tuple)) and len(crop) == 4
+                and all(type(value) in (int, float) and math.isfinite(value) for value in crop)
+                and crop[0] < crop[2] and crop[1] < crop[3]
+                and policy.get("oversize_fallback") == "rcp_room_detail"
+                and policy.get("preferred_scale") == 50
+                and tuple(policy.get("allowed_scales") or ()) == (50,)
+                and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
+                and bool(scale_fields) and all(value == "1:50" for value in scale_fields))
+    if (full_floor_rcp or rcp_overview or room_rcp or power_zone_context) and name in ("A2", "A1", "A0"):
         sizes = {"A2": (594., 420.), "A1": (841., 594.), "A0": (1189., 841.)}
         width, height = sizes[name]
         return (width, height), f"ISO_full_bleed_{name}_({width:.2f}_x_{height:.2f}_MM)"
@@ -1387,11 +1400,15 @@ def _verify_civil_v2_column_and_beam_outlines(
             valid = False
             if len(entities) == 1:
                 entity = entities[0]
-                expected_layer = (f"{layer}-F{row['floor_number']}"
-                                  if collection == "beams" and row["floor_number"] != source["ground_floor"]
-                                  else layer)
+                floor = row.get("floor_number", source["ground_floor"])
+                is_upper = floor != source["ground_floor"]
+                expected_layer = f"{layer}-F{floor}" if is_upper else layer
+                expected_sheet = f"S-{100 + floor:03d}" if is_upper else "S-101"
+                tags = _xdata_mapping(entity)
                 valid = (entity.dxftype() == "LWPOLYLINE" and entity.dxf.layer == expected_layer
-                         and entity.closed and not entity.has_arc)
+                         and entity.closed and not entity.has_arc
+                         and tags.get("cad_sheet_id") == expected_sheet
+                         and (not is_upper or tags.get("floor_number") == str(floor)))
                 if valid:
                     xy = [(float(x), float(y)) for x, y in entity.get_points("xy")]
                     if collection == "columns":
@@ -1428,24 +1445,25 @@ def _verify_device_coordinates(
 ) -> None:
     expected: dict[str, set[tuple[float, float]]] = {}
     expected_devices: dict[str, tuple[float, float]] = {}
+    expected_panels: dict[str, Mapping[str, Any]] = {}
     for row in devices:
         circuit_id = str(row.get("circuit_id") or "")
-        if not circuit_id:
+        is_panel = row.get("device_type") == "distribution_panel"
+        if not circuit_id and not is_panel:
             continue
-        expected.setdefault(circuit_id, set()).add(
-            _rotate_to_wcs(
-                float(row.get("x_mm") or 0.0),
-                float(row.get("y_mm") or 0.0),
-                building_rotation_deg,
-            )
-        )
+        position = _rotate_to_wcs(float(row.get("x_mm") or 0.0), float(row.get("y_mm") or 0.0), building_rotation_deg)
+        if circuit_id:
+            expected.setdefault(circuit_id, set()).add(position)
         device_id = str(row.get("id") or row.get("device_id") or "")
         if device_id:
-            expected_devices[device_id] = _rotate_to_wcs(
-                float(row.get("x_mm") or 0.0), float(row.get("y_mm") or 0.0), building_rotation_deg,
-            )
+            expected_devices[device_id] = position
+            if is_panel:
+                expected_panels[device_id] = row
     actual: dict[str, set[tuple[float, float]]] = {}
     actual_devices: dict[str, set[tuple[float, float]]] = {}
+    actual_panels: set[str] = set()
+    actual_panel_views: set[tuple[str, str]] = set()
+    panel_errors: list[str] = []
     for entity in document.modelspace():
         markers = _xdata_markers(entity)
         if entity.dxftype() == "INSERT" and "DEVICE" in markers:
@@ -1456,12 +1474,31 @@ def _verify_device_coordinates(
             continue
         data = _xdata_mapping(entity)
         circuit_id = str(data.get("circuit_id") or "")
-        if not circuit_id:
+        is_panel = data.get("type") == "distribution_panel"
+        if not circuit_id and not is_panel:
             continue
-        actual.setdefault(circuit_id, set()).add((float(point.x), float(point.y)))
+        position = (float(point.x), float(point.y))
+        if circuit_id:
+            actual.setdefault(circuit_id, set()).add(position)
         device_id = str(data.get("device_id") or "")
         if device_id:
-            actual_devices.setdefault(device_id, set()).add((float(point.x), float(point.y)))
+            actual_devices.setdefault(device_id, set()).add(position)
+        if is_panel:
+            source = expected_panels.get(device_id)
+            sheet = data.get("cad_sheet_id") or ""
+            detail = re.fullmatch(r"E-201-Z(\d{2})", sheet)
+            valid_layer = entity.dxf.layer == (
+                f"E-POWER-F1-PWRZONE{detail.group(1)}" if detail else "E-POWER-F1-PWR"
+            )
+            view = (device_id, sheet)
+            if (source is None or view in actual_panel_views or circuit_id or source.get("floor_number") != 1
+                    or (sheet != "E-201" and detail is None) or not valid_layer
+                    or data.get("semantic_type") != "panel_bus"
+                    or str(source.get("host_wall_segment_id") or "") != data.get("host_wall_segment_id")):
+                panel_errors.append(f"{device_id or 'MISSING'}:{sheet or 'MISSING'}")
+            actual_panel_views.add(view)
+            if sheet == "E-201":
+                actual_panels.add(device_id)
     # Independent views can differ by floating transform roundoff (~1e-12 mm).
     # Normalize only the set cardinality, far below the 1 mm contract; compare
     # every raw per-device coordinate below, including all copies of that ID.
@@ -1493,6 +1530,14 @@ def _verify_device_coordinates(
     unexpected_devices = sorted(set(actual_devices) - set(expected_devices)) if expected_devices else []
     if expected_devices:
         passed = passed and not mismatched_devices and not unexpected_devices
+    if expected_panels or actual_panels:
+        _record_check(
+            checks, errors, name=f"{file_name}:electrical_main_panel_source",
+            passed=not panel_errors and actual_panels == expected_panels.keys(),
+            error=f"{file_name} distribution panel does not match the saved floor-one wall host",
+            evidence={"expected": sorted(expected_panels), "actual": sorted(actual_panels),
+                      "sheet_views": sorted(actual_panel_views), "invalid": panel_errors},
+        )
     _record_check(
         checks,
         errors,
@@ -1670,6 +1715,7 @@ def _verify_linked_power_overviews(
         "air_conditioner": ("ac_unit", "Air-conditioning unit"), "ac_unit": ("ac_unit", "Air-conditioning unit"),
         "water_heater": ("water_heater", "Water heater"), "water_pump": ("water_pump", "Water pump"),
         "pump": ("water_pump", "Water pump"),
+        "distribution_panel": ("panel_bus", "Panel bus"),
         "ev_charger": ("ev_charger", "EV charger"), "solar_inverter": ("solar_inverter", "Solar inverter"),
         "electrical_load": ("electrical_load", "Electrical load"),
     }
@@ -2811,7 +2857,12 @@ def _verify_elevation_dimensions(
                 or _annotation_ink_hidden(document, label)):
             issues.append(f"{identity}: actual numerical glyph/text/height differs")
         horizontal = kind == "wall_span"
-        offset = (0., -8*scale) if horizontal else (-16*scale if kind == "wall_height" else -8*scale, 0.)
+        lane_policy = _xdata_mapping(entity).get("dimension_lane_policy")
+        if lane_policy not in {None, "readable_wall_span"} or (lane_policy and not horizontal):
+            issues.append(f"{identity}: unknown dimension lane policy {lane_policy!r}")
+        horizontal_lane = 10 if lane_policy == "readable_wall_span" else 8
+        offset = (0., -horizontal_lane*scale) if horizontal else (
+            -16*scale if kind == "wall_height" else -8*scale, 0.)
         normal = (0., 1.) if horizontal else (-1., 0.)
         gap = (1.25+float(settings.get("dimgap", 0)))*scale
         expected_insert = (ground.dxf.start.x+(first[0]+second[0])/2+offset[0]+normal[0]*gap,
@@ -3972,11 +4023,17 @@ def _verify_section_joinery(
         validate_opening_section_assembly,
     )
     from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
-    from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
+    from app.services.calculators.vehicle_opening_source import (
+        validate_cased_opening_sources,
+        validate_vehicle_opening_sources,
+    )
 
     floors = _rows(composition.get("floors"))
-    validated_unframed_ids = (validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
-                              | validate_vehicle_opening_sources(floors))
+    validated_unframed_ids = (
+        validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
+        | validate_vehicle_opening_sources(floors)
+        | validate_cased_opening_sources(floors)
+    )
 
     entities = list(document.modelspace())
     actual = [row for row in entities if {"SECTION_JOINERY_COMPONENT", "SECTION_OPENING_ASSEMBLY_GAP"}
@@ -4358,11 +4415,17 @@ def _verify_elevation_opening_projection(
 ) -> None:
     """Measure delivered walls/apertures independently of rendering projection."""
     from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
-    from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
+    from app.services.calculators.vehicle_opening_source import (
+        validate_cased_opening_sources,
+        validate_vehicle_opening_sources,
+    )
 
     floors = _rows(composition.get("floors"))
-    validated_unframed_ids = (validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
-                              | validate_vehicle_opening_sources(floors))
+    validated_unframed_ids = (
+        validate_stair_passage_drawing_sources(floors, _rows(composition.get("stair_shafts")))
+        | validate_vehicle_opening_sources(floors)
+        | validate_cased_opening_sources(floors)
+    )
     envelopes = []
     for floor in floors:
         points = _point_rows(floor.get("footprint"))
@@ -5179,7 +5242,8 @@ def _verify_sanitary_room_context(
     contract: Mapping[str, Any], building_rotation_deg: float, tolerance_mm: float,
     checks: list[dict[str, Any]], errors: list[str],
 ) -> None:
-    """Require complete source rooms even if both outline and paper label vanish."""
+    """Match complete rooms and the visible edges of partially cropped context."""
+    from app.services.generators.cad_rendered_drafting_gate import _active_viewport, _plotted_model_entities
     floors = {int(row["floor_number"]): row for row in _rows(composition.get("floors"))}
     for sheet in _rows(contract.get("sheets")):
         if sheet.get("model_kind") not in {"sanitary_plan", "sanitary_plan_zone"}:
@@ -5191,8 +5255,10 @@ def _verify_sanitary_room_context(
             continue
         source_rooms = {str(row["id"]): row for row in _rows(
             floors.get(int(sheet["floor_number"]), {}).get("rooms"))}
+        whole_source_rooms = source_rooms
         source_issues = [identity for identity, row in source_rooms.items()
                          if len(_point_rows(row.get("boundary_vertices"))) < 3]
+        clip = None
         if sheet.get("model_kind") == "sanitary_plan_zone":
             try:
                 crop = tuple(float(value) for value in sheet.get("viewport_crop_bounds_mm", ()))
@@ -5206,10 +5272,19 @@ def _verify_sanitary_room_context(
                 _record_check(checks, errors, name=f"{file_name}:sanitary_room_context:{sheet_id}",
                               passed=False, error=f"{sheet_id} SANITARY room crop authority is invalid")
                 continue
-            # Source WCS crop, not selected DXF IDs or the placement algorithm.
+            clip = shape_box(*crop)
+            # Keep source-frame crop authority independent of the DXF entity inventory.
             source_rooms = {identity: row for identity, row in source_rooms.items()
                             if all(crop[0] <= x <= crop[2] and crop[1] <= y <= crop[3]
                                    for x, y in _point_rows(row.get("boundary_vertices")))}
+        contextual_rooms = source_rooms
+        if not source_rooms and clip is not None:
+            contextual_rooms = {}
+            for identity, row in whole_source_rooms.items():
+                points = _point_rows(row.get("boundary_vertices"))
+                if len(points) >= 3 and ShapeLine([*points, points[0]]).intersection(clip).length > 0:
+                    contextual_rooms[identity] = row
+        active_viewport = _active_viewport(document.layout(sheet_id))
         outlines: dict[str, list[Any]] = {}
         labels: dict[tuple[str, str], list[Any]] = {}
         for entity in document.modelspace().query("LWPOLYLINE"):
@@ -5223,26 +5298,41 @@ def _verify_sanitary_room_context(
             data = _xdata_mapping(entity)
             labels.setdefault((data.get("room_id", ""), data.get("callout_label_role", "")), []).append(entity)
         issues = [f"{identity}/invalid_source_boundary" for identity in source_issues]
-        if set(outlines) != set(source_rooms):
-            issues.append(f"outline inventory missing={sorted(source_rooms.keys() - outlines.keys())} "
-                          f"unexpected={sorted(outlines.keys() - source_rooms.keys())}")
+        if set(outlines) != set(contextual_rooms):
+            issues.append(f"outline inventory missing={sorted(contextual_rooms.keys() - outlines.keys())} "
+                          f"unexpected={sorted(outlines.keys() - contextual_rooms.keys())}")
         expected_labels = {(identity, role) for identity in source_rooms for role in ("name", "reference")}
         if set(labels) != expected_labels:
             issues.append(f"label inventory missing={sorted(expected_labels - labels.keys())} "
                           f"unexpected={sorted(labels.keys() - expected_labels)}")
-        for identity, room in source_rooms.items():
+        for identity, room in contextual_rooms.items():
             points = _point_rows(room.get("boundary_vertices"))
             expected_points = [_rotate_to_wcs(x, y, building_rotation_deg) for x, y in points]
             boundary_rows = outlines.get(identity, [])
-            if (len(boundary_rows) != 1 or not boundary_rows[0].closed
-                    or not _section_entity_is_plotted(document, boundary_rows[0])):
+            outline = boundary_rows[0] if len(boundary_rows) == 1 else None
+            if outline is None or not outline.closed:
                 issues.append(f"{identity}/missing_or_hidden_outline")
             else:
-                actual_points = list(boundary_rows[0].get_points("xy"))
+                actual_points = list(outline.get_points("xy"))
                 if (len(actual_points) != len(expected_points)
                         or not all(any(math.dist(a, b) <= tolerance_mm for b in actual_points)
                                    for a in expected_points)):
                     issues.append(f"{identity}/source_outline_drift")
+                elif identity in source_rooms:
+                    if not _section_entity_is_plotted(document, outline):
+                        issues.append(f"{identity}/missing_or_hidden_outline")
+                elif clip is not None:
+                    actual_local = [_rotate_to_wcs(x, y, -building_rotation_deg) for x, y in actual_points]
+                    actual_edges = ShapeLine([*actual_local, actual_local[0]])
+                    expected_edges = ShapeLine([*points, points[0]])
+                    if actual_edges.hausdorff_distance(expected_edges) > tolerance_mm:
+                        issues.append(f"{identity}/source_outline_drift")
+                    if (not _plotted_model_entities(document, active_viewport, [outline])
+                            or _annotation_ink_hidden(document, outline)
+                            or actual_edges.intersection(clip).length <= 0):
+                        issues.append(f"{identity}/missing_or_hidden_outline")
+            if identity not in source_rooms:
+                continue
             area = float(room.get("area_m2") or 0)
             if area <= 0 and points:
                 area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in
@@ -5254,7 +5344,8 @@ def _verify_sanitary_room_context(
                     issues.append(f"{identity}/{role}/missing_hidden_or_source_drift")
         _record_check(checks, errors, name=f"{file_name}:sanitary_room_context:{sheet_id}",
                       passed=not issues, error=f"{sheet_id} SANITARY room context failed: {issues}",
-                      evidence={"expected_room_ids": sorted(source_rooms), "issues": issues})
+                      evidence={"expected_room_ids": sorted(source_rooms),
+                                "expected_outline_room_ids": sorted(contextual_rooms), "issues": issues})
 
 
 def _verify_rcp_linked_overviews(
@@ -6757,8 +6848,29 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     check(f"{prefix}:dimension_ink", not dimension_ink["issues"], dimension_ink)
                 else:
                     check(f"{prefix}:dimension_ink", False, {"issues": ["Independent CAD dimension source truth failed"]})
-                fills = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
-                         if item[0] == "re" and path["type"] in {"f", "fs"}]
+                parapet_expected = [(entity.dxf.true_color, entity) for entity in entities
+                                     if "ELEVATION_PARAPET" in _xdata_markers(entity)
+                                     and isinstance(entity, Hatch)]
+                fill_candidates = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
+                                   if item[0] == "re" and path["type"] in {"f", "fs"}]
+                fills = list(fill_candidates)
+                missing_parapet = []
+                for rgb, entity in parapet_expected:
+                    vertices = entity.paths[0].vertices
+                    xs = [origin[0] + (p[0] - ground_x) * factor for p in vertices]
+                    ys = [origin[1] - (p[1] - ground_y) * factor for p in vertices]
+                    target = (min(xs), min(ys), max(xs), max(ys))
+                    shade = (rgb & 255) / 255
+                    matches = [index for index, (rect, color) in enumerate(fills)
+                               if color is not None and all(abs(channel - shade) < .005 for channel in color)
+                               and max(abs(a-b)/factor for a,b in zip(rect, target, strict=True)) <= 1]
+                    if len(matches) != 1:
+                        missing_parapet.append(entity.dxf.handle)
+                    else:
+                        fills.pop(matches[0])
+                if parapet_expected:
+                    check(f"{prefix}:parapet_ink", not missing_parapet,
+                          {"expected_parapet_faces": len(parapet_expected), "missing": missing_parapet})
                 expected_fills = [pymupdf.Rect(origin[0] + x0 * factor, origin[1] - y1 * factor,
                                                origin[0] + x1 * factor, origin[1] - y0 * factor)
                                   for x0, y0, x1, y1 in tone_expected]
@@ -6817,6 +6929,8 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     min_y, max_y = min(p[1] for p in points), max(p[1] for p in points)
                     roof_lines = [list(item[1:]) for path in drawings for item in path["items"]
                                   if item[0] == "l" and path.get("color") is not None
+                                  # The same dark ink is also used for 0.13 mm FFL/dimension lines.
+                                  and abs(float(path.get("width") or 0.) / paper_pt_per_mm - .35) < .01
                                   and all(abs(channel-.05) < .005 for channel in path["color"])
                                   and all(min_x-factor <= p.x <= max_x+factor and min_y-factor <= p.y <= max_y+factor
                                           for p in item[1:])]
@@ -6901,6 +7015,11 @@ def _verify_ceiling_finish_schedules(
         sheet_id = str(sheet["sheet_id"])
         issues: list[str] = []
         rooms = _rows(floors.get(int(sheet["floor_number"]), {}).get("rooms"))
+        if sheet.get("viewport_crop_mode") == "source_rcp_room":
+            room_id = sheet.get("viewport_crop_source_id")
+            rooms = [room for room in rooms if str(room["id"]) == room_id]
+            if len(rooms) != 1:
+                issues.append(f"INVALID_ROOM_CROP_SOURCE {room_id!r}")
         expected = {str(room["id"]): room for room in rooms
                     if isinstance(room.get("ceiling_finish"), Mapping)}
         if sheet_id not in document.layouts.names():

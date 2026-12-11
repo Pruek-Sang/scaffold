@@ -311,7 +311,22 @@ async def test_actual_sld_readable_text_has_usable_paper_space(actual_sld):
     identities = {circuit.circuit_id for circuit in topology.circuits}
     errors = []
     for index, page in enumerate(document):
-        if "SLD Circuit Detail Schedule" in page.get_text():
+        page_text = page.get_text()
+        labels = page.search_for(f"PANEL {topology.panel_id} BUS")
+        if "SCAFFOLD - SINGLE LINE DIAGRAM" in page_text and len(labels) != 1:
+            errors.append((index + 1, "MISSING_OR_DUPLICATE_PANEL_BUS_LABEL"))
+        for label in labels:
+            for drawing in page.get_drawings():
+                for command in drawing["items"]:
+                    if command[0] != "l":
+                        continue
+                    start, end = command[1:]
+                    if pymupdf.Rect(
+                        min(start.x, end.x) - .1, min(start.y, end.y) - .1,
+                        max(start.x, end.x) + .1, max(start.y, end.y) + .1,
+                    ).intersects(label + (.5, .5, -.5, -.5)):
+                        errors.append((index + 1, "PANEL_BUS_LABEL_ON_WIRE", tuple(label)))
+        if "SLD Circuit Detail Schedule" in page_text:
             for row in detail_rows(page, identities):
                 for field, bounds in enumerate(row["cells"]):
                     cell = pymupdf.Rect(bounds)

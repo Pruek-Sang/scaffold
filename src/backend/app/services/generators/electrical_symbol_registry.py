@@ -7,7 +7,9 @@ coordinate systems; neither renderer may infer electrical connectivity.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+import math
 
 
 @dataclass(frozen=True)
@@ -359,6 +361,19 @@ def get_electrical_symbol(semantic_type: str) -> ElectricalSymbolDefinition:
         return SYMBOL_REGISTRY[semantic_type]
     except KeyError as exc:
         raise ValueError(f"Unknown electrical symbol type: {semantic_type}") from exc
+
+
+def device_inward_normal(properties: Mapping[str, object]) -> tuple[float, float] | None:
+    """Get the facing vector recorded by the wall-hosted placement."""
+    values = properties.get("wall_inward_normal_xy")
+    if not isinstance(values, (tuple, list)) or len(values) != 2:
+        return None
+    x, y = values
+    if not all(isinstance(value, (float, int)) and not isinstance(value, bool) for value in (x, y)):
+        return None
+    if not math.isclose(math.hypot(x, y), 1.0, abs_tol=1e-5):
+        return None
+    return float(x), float(y)
 
 
 def lighting_plan_device_kind(device_type: str) -> str | None:

@@ -257,7 +257,7 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         "format": "pdf",
         "expected_paper_size": "A3",
         "expected_orientation": "landscape",
-        "required_texts": ["outlet", "receptacle", "room", "circuit", "GFCI"],
+        "required_texts": ["outlet", "receptacle", "room", "circuit", "RCD"],
         "required_units": ["m", "mm"],
     },
 }

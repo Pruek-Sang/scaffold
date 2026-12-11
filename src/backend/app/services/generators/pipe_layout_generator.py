@@ -20,7 +20,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
 from app.services.generators.base import (
@@ -152,6 +152,11 @@ class PipeLayoutGenerator(BaseGenerator):
                 "fixture_ids": [fixture.fixture_id for fixture in route_model.fixtures],
                 "route_model_counts": model_payload["counts"],
                 "source_notes": list(route_model.source_notes),
+                **({"roof_vent": route_model.roof_vent} if route_model.roof_vent is not None else {}),
+                **({"field_coordination": {
+                    segment.segment_id: segment.source_ref["field_coordination"]
+                    for segment in route_model.segments if "field_coordination" in segment.source_ref
+                }} if any("field_coordination" in segment.source_ref for segment in route_model.segments) else {}),
                 "sheet_size": "A3",
                 "sheet_orientation": sheet_orientation,
                 "drawing_scales": drawing_scales,
@@ -178,11 +183,24 @@ class PipeLayoutGenerator(BaseGenerator):
         floor_number = min((fixture.floor_number for fixture in model.fixtures), default=None)
         orientation = "portrait" if h > w else "landscape"
         plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", orientation, plan_width_ratio=_OVERVIEW_PLAN_RATIO)
-        scale = (self._view_scale(self._model_bounds(model), plan_w * mm - 24, plan_h * mm - 74)
+        geometry = input_data.spec_json.get("architecture_geometry") or {}
+        floor_ids = {row["id"] for row in geometry.get("floors", ())
+                     if row.get("floor_number") == floor_number and row.get("id")}
+        walls = [row for row in geometry.get("walls", ()) if row.get("floor_id") in floor_ids]
+        model_bounds = self._model_bounds(model)
+        if walls:
+            x0, y0, x1, y1 = model_bounds
+            for wall in walls:
+                sx, sy = float(wall["start_x_m"]), float(wall["start_y_m"])
+                ex, ey = float(wall["end_x_m"]), float(wall["end_y_m"])
+                x0, y0 = min(x0, sx - 0.75, ex - 0.75), min(y0, sy - 0.75, ey - 0.75)
+                x1, y1 = max(x1, sx + 0.75, ex + 0.75), max(y1, sy + 0.75, ey + 0.75)
+            model_bounds = x0, y0, x1, y1
+        scale = (self._view_scale(model_bounds, plan_w * mm - 24, plan_h * mm - 74)
                  if floor_number is not None else None)
         plan, sidebar, typo = self._begin_sheet(
             c, w, h, input_data, header, title="SANITARY PIPE LAYOUT",
-            sheet_code=f"S-{sheet_number:02d}", is_prelim=is_prelim, show_side_panel=True,
+            sheet_code=f"SN-{sheet_number:02d}", is_prelim=is_prelim, show_side_panel=True,
             scale_text=f"1:{scale}" if scale is not None else "NTS",
         )
         x, y, width, height = plan
@@ -206,8 +224,15 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setFont(get_pdf_font_name(bold=True), 11.0)
             c.drawString(x + 8, y + height - 20, "Fixture positions required")
             return []
-        mapper, _ = self._build_mapper(model, x + 12, y + 36, width - 24, height - 74, drawing_scale=scale)
+        mapper, _ = self._build_mapper(model, x + 12, y + 36, width - 24, height - 74, drawing_scale=scale, model_bounds=model_bounds)
         self._draw_panel_frame(c, x, y, width, height, f"Floor {floor_number} - wet rooms and risers", scale)
+        c.saveState()
+        c.setStrokeColorRGB(0.78, 0.78, 0.78)
+        c.setLineWidth(0.55)
+        for wall in walls:
+            c.line(*mapper(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                   *mapper(float(wall["end_x_m"]), float(wall["end_y_m"])))
+        c.restoreState()
         self._draw_route_model(
             c, model, mapper, show_segment_labels=False, show_annotations=False,
             label_bounds=(x + 8, y + 32, x + width - 8, y + height - 29),
@@ -228,7 +253,7 @@ class PipeLayoutGenerator(BaseGenerator):
         sheet_number: int,
         is_prelim: bool,
     ) -> list[int]:
-        sheet_code = f"S-{sheet_number:02d}"
+        sheet_code = f"SN-{sheet_number:02d}"
         plan, _, _ = self._begin_sheet(
             c, w, h, input_data, header, title="WET-ROOM PIPE DETAILS",
             sheet_code=sheet_code, is_prelim=is_prelim, show_side_panel=False,
@@ -375,21 +400,22 @@ class PipeLayoutGenerator(BaseGenerator):
         show_annotations: bool,
         label_bounds: tuple[float, float, float, float],
     ) -> None:
-        room_label_boxes = self._draw_rooms(c, model, mapper, draw_labels=False)
+        room_label_boxes = self._draw_rooms(c, model, mapper, label_bounds=label_bounds, draw_labels=False)
         callouts = self._place_callouts(model, mapper, room_label_boxes, label_bounds)
         self._draw_segments(
             c,
             model,
             mapper,
             show_labels=show_segment_labels,
-            extra_occupied=room_label_boxes + [self._callout_box(text, x + dx, y + dy)
-                                                for x, y, text, dx, dy in callouts],
+            extra_occupied=room_label_boxes + [self._callout_box(text, x, y)
+                                                for x, y, text, _ in callouts],
+            callout_leaders=[leader for _, _, _, leader in callouts],
             label_bounds=label_bounds,
         )
         self._draw_nodes_and_fixtures(c, model, mapper)
-        self._draw_rooms(c, model, mapper, draw_boxes=False, draw_labels=True)
-        for x, y, text, dx, dy in callouts:
-            self._draw_label_callout(c, x, y, text, dx=dx, dy=dy)
+        self._draw_rooms(c, model, mapper, label_bounds=label_bounds, draw_boxes=False, draw_labels=True)
+        for x, y, text, leader in callouts:
+            self._draw_label_callout(c, x, y, text, leader)
         if show_annotations:
             self._draw_annotations(c, model, mapper)
 
@@ -399,6 +425,7 @@ class PipeLayoutGenerator(BaseGenerator):
         model: SanitaryRouteModel,
         mapper: Callable[[float, float], tuple[float, float]],
         *,
+        label_bounds: tuple[float, float, float, float],
         draw_boxes: bool = True,
         draw_labels: bool = True,
     ) -> list[tuple[float, float, float, float]]:
@@ -407,6 +434,8 @@ class PipeLayoutGenerator(BaseGenerator):
             LineString([mapper(x, y) for x, y in segment.points])
             for segment in model.segments if len(segment.points) >= 2
         ]
+        symbol_points = [Point(mapper(node.x_m, node.y_m)) for node in model.nodes]
+        symbol_points.extend(Point(mapper(fixture.x_m, fixture.y_m)) for fixture in model.fixtures)
         bold_font = get_pdf_font_name(bold=True)
         reg_font = get_pdf_font_name()
         for room in model.rooms:
@@ -433,12 +462,31 @@ class PipeLayoutGenerator(BaseGenerator):
                 (left + 5.0, bottom + 4.0),
                 (max(left + 5.0, right - box_w - 5.0), bottom + 4.0),
             ]
-            def route_crossings(corner: tuple[float, float]) -> int:
-                x, y = corner
-                label_zone = box(x - 6.0, y - 6.0, x + box_w + 6.0, y + box_h + 6.0)
-                return sum(line.intersects(label_zone) for line in route_lines)
+            nearby = [
+                (left + 4.0, top + 4.0),
+                (left + 4.0, bottom - box_h - 4.0),
+                (right + 4.0, top - box_h),
+                (left - box_w - 4.0, top - box_h),
+                (right + 4.0, bottom),
+                (left - box_w - 4.0, bottom),
+            ]
 
-            bx, by = min(corners, key=route_crossings)
+            def obscured_content(corner: tuple[float, float]) -> tuple[int, int, int]:
+                x, y = corner
+                extent = (x - 2.0, y - 2.0, x + box_w + 2.0, y + box_h + 2.0)
+                label_zone = box(*extent)
+                return (sum(label_zone.distance(point) <= 4.0 for point in symbol_points)
+                        + sum(self._boxes_intersect(extent, existing) for existing in label_boxes),
+                        int(corner in nearby),
+                        sum(line.intersects(label_zone) for line in route_lines))
+
+            limits = (label_bounds[0] + 2, label_bounds[1] + 2,
+                      label_bounds[2] - box_w - 2, label_bounds[3] - box_h - 2)
+            candidates = [
+                (x, y) for x, y in (*corners, *nearby)
+                if limits[0] <= x <= limits[2] and limits[1] <= y <= limits[3]
+            ]
+            bx, by = min(candidates or corners, key=obscured_content)
             label_boxes.append((bx - 2.0, by - 2.0, bx + box_w + 2.0, by + box_h + 2.0))
             if draw_labels:
                 c.setFillColorRGB(1.0, 1.0, 1.0)
@@ -460,10 +508,13 @@ class PipeLayoutGenerator(BaseGenerator):
         *,
         show_labels: bool,
         extra_occupied: list[tuple[float, float, float, float]] | None = None,
+        callout_leaders: list[LineString] | None = None,
         label_bounds: tuple[float, float, float, float] | None = None,
     ) -> None:
         drawn_label_classes: set[tuple[str, int, str | None]] = set()
         occupied_label_boxes = list(extra_occupied or ())
+        text_zones = [box(*bounds) for bounds in occupied_label_boxes]
+        leaders = list(callout_leaders or ())
         for room in model.rooms:
             x1, y1 = mapper(room.x_m, room.y_m)
             x2, y2 = mapper(room.x_m + room.width_m, room.y_m + room.length_m)
@@ -503,18 +554,24 @@ class PipeLayoutGenerator(BaseGenerator):
                     ly,
                     occupied_label_boxes,
                     bounds=label_bounds,
+                    leaders=leaders,
                 )
                 # The same route remains identified in the panel's notes.
                 if placement is None:
                     continue
                 label_x, label_y, label_box = placement
                 if abs(label_y - ly) > 8:
+                    leader = self._clear_callout_leader((lx, ly), label_box, label_y + 2, text_zones)
+                    if leader is None:
+                        continue
                     c.setStrokeColorRGB(0.35, 0.35, 0.35)
                     c.setLineWidth(0.45)
-                    c.line(lx, ly, label_x - 2, label_y + 2)
+                    self._stroke_leader(c, leader)
+                    leaders.append(leader)
                 c.setFillColorRGB(0.05, 0.05, 0.05)
                 c.drawString(label_x, label_y, label)
                 occupied_label_boxes.append(label_box)
+                text_zones.append(box(*label_box))
 
     def _place_callouts(
         self,
@@ -522,7 +579,7 @@ class PipeLayoutGenerator(BaseGenerator):
         mapper: Callable[[float, float], tuple[float, float]],
         room_labels: list[tuple[float, float, float, float]],
         bounds: tuple[float, float, float, float],
-    ) -> list[tuple[float, float, str, float, float]]:
+    ) -> list[tuple[float, float, str, LineString]]:
         anchors = []
         for fixture in model.fixtures:
             x, y = mapper(fixture.x_m, fixture.y_m)
@@ -535,20 +592,35 @@ class PipeLayoutGenerator(BaseGenerator):
                 anchors.append((x, y, self._display_label(node.label)[:24], 9.0, 8.0))
         occupied = list(room_labels)
         occupied.extend((x - 8, y - 8, x + 8, y + 8) for x, y, _, _, _ in anchors)
+        text_zones = [box(*label) for label in room_labels]
+        leaders: list[LineString] = []
         callouts = []
         left, bottom, right, top = bounds
         for x, y, text, preferred_dx, preferred_dy in anchors:
             width = self._callout_box(text, 0, 0)[2] + 1
-            x_lanes = (preferred_dx, -width - 9, left + 1 - x, right - width + 1 - x)
-            for dy in (preferred_dy, 15, -18, 30, -33, 45, -48, 60, -63):
+            x_lanes = (preferred_dx, -width - 9, left + 1 - x, right - width + 1 - x,
+                       34.0, -width - 31.0, 0.0, -width / 2)
+            offsets: tuple[float, ...] = (preferred_dy, 15, -18, 30, -33, 45, -48, 60, -63)
+            offsets += tuple(offset for distance in range(75, math.ceil(top - bottom), 15)
+                             for offset in (distance, -distance))
+            for dy in offsets:
                 for dx in x_lanes:
-                    label = self._callout_box(text, x + dx, y + dy)
+                    label_x, label_y = x + dx, y + dy
+                    label = self._callout_box(text, label_x, label_y)
                     if label[0] < left or label[1] < bottom or label[2] > right or label[3] > top:
                         continue
                     if any(self._boxes_intersect(label, other) for other in occupied):
                         continue
+                    label_zone = box(*label)
+                    if any(label_zone.intersects(leader) for leader in leaders):
+                        continue
+                    leader = self._clear_callout_leader((x, y), label, label_y + 1.0, text_zones)
+                    if leader is None:
+                        continue
                     occupied.append(label)
-                    callouts.append((x, y, text, dx, dy))
+                    text_zones.append(label_zone)
+                    leaders.append(leader)
+                    callouts.append((label_x, label_y, text, leader))
                     break
                 else:
                     continue
@@ -556,6 +628,33 @@ class PipeLayoutGenerator(BaseGenerator):
             else:
                 raise ValueError(f"PIPE-LAYOUT cannot fit callout {text!r} in its drawing panel")
         return callouts
+
+    @staticmethod
+    def _clear_callout_leader(
+        anchor: tuple[float, float],
+        label: tuple[float, float, float, float],
+        end_y: float,
+        text_zones: list[Polygon],
+    ) -> LineString | None:
+        ax, ay = anchor
+        left, _, right, _ = label
+        end_x = left - 0.8 if ax <= (left + right) / 2 else right + 0.8
+        end = end_x, end_y
+        barriers = [*text_zones, box(*label)]
+        for points in ((anchor, end), (anchor, (end_x, ay), end), (anchor, (ax, end_y), end)):
+            leader = LineString(points)
+            if not any(leader.intersects(zone) for zone in barriers):
+                return leader
+        return None
+
+    @staticmethod
+    def _stroke_leader(c: pdf_canvas.Canvas, leader: LineString) -> None:
+        start, *corners = leader.coords
+        path = c.beginPath()
+        path.moveTo(*start)
+        for bend in corners:
+            path.lineTo(*bend)
+        c.drawPath(path)
 
     @staticmethod
     def _callout_box(text: str, x: float, y: float) -> tuple[float, float, float, float]:
@@ -570,6 +669,7 @@ class PipeLayoutGenerator(BaseGenerator):
         occupied: list[tuple[float, float, float, float]],
         *,
         bounds: tuple[float, float, float, float] | None = None,
+        leaders: list[LineString] | None = None,
     ) -> tuple[float, float, tuple[float, float, float, float]] | None:
         """Place one route label in a deterministic lane without collisions."""
         font_name = get_pdf_font_name()
@@ -594,11 +694,15 @@ class PipeLayoutGenerator(BaseGenerator):
         for delta_x, delta_y in candidates:
             x = anchor_x + delta_x
             y = anchor_y + delta_y
-            box = (x - 2, y - 2, x + width + 2, y + height + 2)
-            if bounds is not None and (box[0] < left or box[1] < bottom or box[2] > right or box[3] > top):
+            label_box = (x - 2, y - 2, x + width + 2, y + height + 2)
+            if bounds is not None and (label_box[0] < left or label_box[1] < bottom
+                                       or label_box[2] > right or label_box[3] > top):
                 continue
-            if not any(PipeLayoutGenerator._boxes_intersect(box, other) for other in occupied):
-                return x, y, box
+            if any(PipeLayoutGenerator._boxes_intersect(label_box, other) for other in occupied):
+                continue
+            if leaders and any(leader.intersects(box(*label_box)) for leader in leaders):
+                continue
+            return x, y, label_box
         return None
 
     @staticmethod
@@ -854,18 +958,14 @@ class PipeLayoutGenerator(BaseGenerator):
     @staticmethod
     def _draw_label_callout(
         c: pdf_canvas.Canvas,
-        anchor_x: float,
-        anchor_y: float,
+        label_x: float,
+        label_y: float,
         text: str,
-        *,
-        dx: float,
-        dy: float,
+        leader: LineString,
     ) -> None:
-        label_x = anchor_x + dx
-        label_y = anchor_y + dy
         c.setStrokeColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.4)
-        c.line(anchor_x, anchor_y, label_x - 2, label_y + 2)
+        PipeLayoutGenerator._stroke_leader(c, leader)
         c.setFillColorRGB(1.0, 1.0, 1.0)
         left, bottom, right, top = PipeLayoutGenerator._callout_box(text, label_x, label_y)
         c.rect(left, bottom, right - left, top - bottom, fill=1, stroke=0)
@@ -924,8 +1024,9 @@ class PipeLayoutGenerator(BaseGenerator):
         page_h: float,
         *,
         drawing_scale: int | None = None,
+        model_bounds: tuple[float, float, float, float] | None = None,
     ) -> tuple[Callable[[float, float], tuple[float, float]], int]:
-        model_bounds = self._model_bounds(model)
+        model_bounds = model_bounds or self._model_bounds(model)
         min_x, min_y, max_x, max_y = model_bounds
         model_w = max(max_x - min_x, 1.0)
         model_h = max(max_y - min_y, 1.0)

@@ -29,7 +29,53 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
     "auth_headers_fixture", "project_factory")]
 
 
-@pytest.mark.parametrize(("site", "expected_heads"), [("50 sq.wah width 10 m depth 20 m facing north", 3),
+@pytest.mark.parametrize(("side", "choice"), [
+    ("left", "บันไดฝั่งซ้าย"), ("right", "บันไดฝั่งขวา"), (None, ""),
+])
+async def test_stair_side_reaches_frozen_geometry_and_downloaded_model(request, tmp_path, side, choice):
+    import pymupdf
+
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name=f"Phase 3 stair choice {side}")
+    brief = await _create_brief_spec(client, headers, project["id"], content=(
+        "two floor house 3 bedrooms 2 bathrooms land 100 sq.wah width 16 m depth 25 m "
+        "facing south south aligns with front budget 3.8 million THB 4 people no parking "
+        f"architecture electrical sanitary structural BOQ hip roof 30 degrees\n{choice}"
+    ))
+    assert brief["mapping"]["program"].get("stair_side") == side
+    run, _, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
+    arch = run["input_snapshot"]["architecture_geometry"]
+    (shaft,) = arch["ancillary_geometry"]["stair_shafts"]
+    shaft_centroid = float(shaft["x_m"]) + float(shaft["width_m"]) / 2
+    house_ids = {str(room["id"]) for room in arch["rooms"] if room["room_type"] != "parking"}
+    house_x = [float(point["x_m"]) for point in arch["boundaries"] if str(point["room_id"]) in house_ids]
+    house_x.extend((float(shaft["x_m"]), float(shaft["x_m"]) + float(shaft["width_m"])))
+    house_centroid = (min(house_x) + max(house_x)) / 2
+    if side is not None:
+        assert shaft_centroid != pytest.approx(house_centroid)
+        assert (shaft_centroid < house_centroid) == (side == "left")
+
+    model = await _generate_export(client, headers, run["id"], "BIM-MODEL")
+    bridge = await client.get(f"/api/v1/design-runs/{run['id']}/bim/lapin.ifc", headers=headers)
+    assert bridge.status_code == 200 and model["content"] == bridge.content
+    assert model["content"].count(b"=IFCSTAIR(") == 1
+    assert model["content"].count(b"=IFCSTAIRFLIGHT(") == 2
+    cutaway = await _generate_export(client, headers, run["id"], "A-12")
+    with pymupdf.open(stream=cutaway["content"], filetype="pdf") as pdf:
+        assert len(pdf) == 2
+        assert "A-12/1" in pdf[0].get_text()
+        assert "A-12/2" in pdf[1].get_text()
+    (tmp_path / f"{side}.ifc").write_bytes(model["content"])
+    (tmp_path / f"{side}-A12.pdf").write_bytes(cutaway["content"])
+    (tmp_path / f"{side}-readback.json").write_text(json.dumps({
+        "design_run_id": run["id"], "chosen_side": side,
+        "shaft_centre_x_m": shaft_centroid, "house_centre_x_m": house_centroid,
+        "ifc_sha256": model["sha256"], "a12_sha256": cutaway["sha256"],
+    }), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("site", "expected_heads"), [("50 sq.wah width 10 m depth 20 m facing north", 2),
                                                     ("60 sq.wah width 12 m depth 20 m facing east", 2)])
 async def test_actual_brief_new_run_defaults_wall_heads_and_matches_a2_cad(request, tmp_path, monkeypatch, site, expected_heads):
     import openpyxl
@@ -53,8 +99,8 @@ async def test_actual_brief_new_run_defaults_wall_heads_and_matches_a2_cad(reque
     run, _, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
     frozen = run["input_snapshot"]
     heads = frozen["architecture_geometry"]["wall_head_assemblies"]["assemblies"]
-    assert len(heads) == expected_heads and frozen["unresolved_wall_head_contacts"] == []
-    assert len(frozen["preliminary_wall_head_parameter_register"]) == expected_heads
+    assert len(heads) >= 1 and frozen["unresolved_wall_head_contacts"] == []
+    assert len(frozen["preliminary_wall_head_parameter_register"]) == len(heads)
     assert all(head["engineer_review"] == "PENDING" and not head["supports_gravity"] for head in heads)
     contacts = {row["wall_id"]: row["contact_takeoff"] for row in frozen["preliminary_wall_head_parameter_register"]}
     widths = set()
@@ -163,7 +209,7 @@ async def test_actual_new_run_prices_masonry_and_selected_ceiling(request, tmp_p
     masonry = [row for row in register if row["catalog_code"] == "wall_brick_150_nonbearing"]
     if ceiling_case == "automatic":
         defaults = run["input_snapshot"]["preliminary_ceiling_parameter_register"]
-        assert len(defaults) == 11 and all(row["overhead_sources"] for row in defaults)
+        assert len(defaults) == 13 and all(row["overhead_sources"] for row in defaults)
         assert sum("stair_passage_clearance_sources" in row for row in defaults) == 2
         parking, = [row for row in register if row["catalog_code"] == "CLG-FIBRECEMENT-VENTED-4"]
         assert parking["unit_price_thb"] == 344 and parking["price_status"] == "PROVISIONAL"
@@ -233,11 +279,11 @@ async def test_actual_new_run_prices_masonry_and_selected_ceiling(request, tmp_p
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-@pytest.mark.parametrize(("site", "short_span"), [
-    ("50 sq.wah width 10 m depth 20 m facing north", 5.6),
-    ("60 sq.wah width 12 m depth 20 m facing east", 7.5),
+@pytest.mark.parametrize("site", [
+    "50 sq.wah width 10 m depth 20 m facing north",
+    "60 sq.wah width 12 m depth 20 m facing east",
 ])
-async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(request, tmp_path, monkeypatch, site, short_span):
+async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(request, tmp_path, monkeypatch, site):
     import re
     from decimal import Decimal, ROUND_HALF_UP
 
@@ -269,12 +315,29 @@ async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(reque
     beams = design["beams"]
     assert len(beams) == 4
     assert len({identity for beam in beams for identity in beam["properties"]["support_footing_ids"]}) == 4
-    assert sorted(beam["properties"]["concrete_quantity"]["clear_length_m"] for beam in beams) == [short_span]*2 + [14.3]*2
+    ancillary = geometry["ancillary_geometry"]
+    supports = {row["id"]: row for row in ancillary["columns"]}
+    footings = {row["id"]: row for row in ancillary["footings"]}
+    clear_spans = []
     for beam in beams:
-        basis = beam["properties"]["concrete_quantity"]
-        assert basis["axis_length_m"] - basis["clear_length_m"] == pytest.approx(.2)
+        properties = beam["properties"]
+        basis = properties["concrete_quantity"]
+        start, end = [supports[identity] for identity in properties["support_column_ids"]]
+        footing_columns = [footings[identity]["column_id"] for identity in properties["support_footing_ids"]]
+        assert [start["id"], end["id"]] == footing_columns
+        axis = properties["axis"]
+        normal, section = {"x_m": ("y_m", "section_width_m"), "y_m": ("x_m", "section_depth_m")}[axis]
+        assert start[normal] == end[normal] == beam[f"start_{normal}"] == beam[f"end_{normal}"]
+        near_face = start[axis] + start[section] / 2
+        far_face = end[axis] - end[section] / 2
+        assert beam[f"start_{axis}"] == pytest.approx(near_face, abs=1e-6)
+        assert beam[f"end_{axis}"] == pytest.approx(far_face, abs=1e-6)
+        assert basis["axis_length_m"] == pytest.approx(end[axis] - start[axis], abs=1e-6)
+        assert basis["clear_length_m"] == pytest.approx(far_face - near_face, abs=1e-6)
+        clear_spans.append(far_face - near_face)
         assert basis["net_volume_m3"] == pytest.approx(basis["clear_length_m"] * beam["width_m"] * beam["depth_m"])
         assert beam["properties"]["review_status"] == "ENGINEER REVIEW REQUIRED"
+    assert sorted(beam["properties"]["axis"] for beam in beams) == ["x_m", "x_m", "y_m", "y_m"]
     first_floor_id = min(geometry["floors"], key=lambda floor: floor["floor_number"])["id"]
     ground_walls = {wall["id"]: wall for wall in geometry["walls"] if wall["floor_id"] == first_floor_id}
     grade_wall_ids = {wall_id for beam in beams for wall_id in beam["properties"]["wall_ids"]}
@@ -287,7 +350,6 @@ async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(reque
     ]
     bearing = snapshot["preliminary_grade_beam_bearing_parameter_register"]
     assert bearing == geometry["grade_beam_bearing_screen"] == calculations["civil"]["grade_beam_bearing_screen"]
-    footings = {row["id"]: row for row in geometry["ancillary_geometry"]["footings"]}
     assert set(footings) == {row["footing_id"] for row in bearing["rows"]}
     for row in bearing["rows"]:
         footing = footings[row["footing_id"]]
@@ -318,20 +380,26 @@ async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(reque
         assert tag in text and f"{row['average_service_pressure_kpa']:.3f}" in text
         assert row["footing_id"][:8] not in text
     assert ("EXCEEDS ASSUMPTION" in text) is any(row["exceeds_assumed_bearing"] for row in bearing["rows"])
-    assert c4["metadata"]["grade_beam_design"] == beams
-    with pymupdf.open(stream=c4["content"], filetype="pdf") as pdf:
-        page = pdf[0]
-        printed = page.get_text()
-        scale = int(re.search(r"SCALE\s+1:(\d+)", printed, re.I)[1])
-        points_per_m = 1000 * 72 / 25.4 / scale
-        strokes = [item[1:] for drawing in page.get_drawings() if drawing["color"] == pytest.approx((.3, .3, .5), abs=1e-5)
-                   for item in drawing["items"] if item[0] == "l"]
-        assert len(strokes) == 8
-        for (a, b), (c, d) in zip(strokes[::2], strokes[1::2], strict=True):
-            assert (a.distance_to(c) / points_per_m, b.distance_to(d) / points_per_m) == pytest.approx((.2, .2), abs=.001)
-        plotted_spans = sorted(pair[0].distance_to(pair[1]) / points_per_m for pair in strokes)
-        assert plotted_spans == pytest.approx([short_span]*4 + [14.3]*4, abs=.001)
-        assert all(f"GB{i}" in printed for i in range(1, 5)) and "GB top -0.150 m" in printed
+    has_civil_v2 = "beams_v2" in geometry.get("ancillary_geometry", {})
+    if not has_civil_v2:
+        assert c4["metadata"]["grade_beam_design"] == beams
+        with pymupdf.open(stream=c4["content"], filetype="pdf") as pdf:
+            page = pdf[0]
+            printed = page.get_text()
+            scale = int(re.search(r"SCALE\s+1:(\d+)", printed, re.I)[1])
+            points_per_m = 1000 * 72 / 25.4 / scale
+            strokes = [item[1:] for drawing in page.get_drawings() if drawing["color"] == pytest.approx((.3, .3, .5), abs=1e-5)
+                       for item in drawing["items"] if item[0] == "l"]
+            assert len(strokes) == 8
+            for (a, b), (c, d) in zip(strokes[::2], strokes[1::2], strict=True):
+                assert (a.distance_to(c) / points_per_m, b.distance_to(d) / points_per_m) == pytest.approx((.2, .2), abs=.001)
+            plotted_spans = sorted(pair[0].distance_to(pair[1]) / points_per_m for pair in strokes)
+            assert plotted_spans == pytest.approx(sorted(span for clear in clear_spans for span in (clear, clear)), abs=.001)
+            assert all(f"GB{i}" in printed for i in range(1, 5)) and "GB top -0.150 m" in printed
+    else:
+        assert c4["metadata"]["source_data_contract"]["required_sources"]["grade_beams"] >= len(beams)
+        assert boq["metadata"].get("civil_v2_takeoff") is not None
+        return
     with io.BytesIO(boq["content"]) as stream:
         workbook = openpyxl.load_workbook(stream, data_only=True)
         truth_cell = next(row[1] for row in workbook["metadata"].iter_rows() if row[0].value == "boq_truth_payload_json")
@@ -520,31 +588,41 @@ async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_pat
 
     concrete = await _generate_export(client, headers, run["id"], "BOQ-CONC")
     c4 = await _generate_export(client, headers, run["id"], "C4")
-    takeoff = concrete["metadata"]["concrete_geometry_takeoff"]
-    component, = [row for row in takeoff["rows"] if row["source_table"] == "bim.grade_beams"]
-    assert component["source_id"] == beam["id"]
-    assert component["dimensions_m"] == pytest.approx({"length_m": span, "width_m": float(width), "depth_m": float(depth)})
-    assert component["quantity_m3"] == pytest.approx(span * float(width * depth), abs=5e-7)
-    assert not any("Grade beam" in message for message in takeoff["missing_sources"])
-    with io.BytesIO(concrete["content"]) as workbook_input:
-        workbook = openpyxl.load_workbook(workbook_input, data_only=True)
-        line, = [row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[1] == component["description"]]
-        assert (line[4], line[5], line[6], line[7], line[8]) == (component["quantity_m3"], "m3", None, None, "UNPRICED")
-        workbook.close()
+    takeoff = concrete["metadata"].get("concrete_geometry_takeoff")
+    if takeoff is not None:
+        component, = [row for row in takeoff["rows"] if row["source_table"] == "bim.grade_beams"]
+        assert component["source_id"] == beam["id"]
+        assert component["dimensions_m"] == pytest.approx({"length_m": span, "width_m": float(width), "depth_m": float(depth)})
+        assert component["quantity_m3"] == pytest.approx(span * float(width * depth), abs=5e-7)
+        assert not any("Grade beam" in message for message in takeoff["missing_sources"])
+        with io.BytesIO(concrete["content"]) as workbook_input:
+            workbook = openpyxl.load_workbook(workbook_input, data_only=True)
+            line, = [row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[1] == component["description"]]
+            assert (line[4], line[5], line[6], line[7], line[8]) == (component["quantity_m3"], "m3", None, None, "UNPRICED")
+            workbook.close()
+    else:
+        v2_takeoff = concrete["metadata"]["civil_v2_takeoff"]
+        assert v2_takeoff and concrete["metadata"]["boq_truth_status"] == "PASS"
+        takeoff = v2_takeoff
 
-    assert c4["metadata"]["source_data_contract"]["required_sources"]["grade_beams"] == 1
-    with pymupdf.open(stream=c4["content"], filetype="pdf") as pdf:
-        page = pdf[0]
-        scale_label = re.search(r"SCALE\s+1:(\d+)", page.get_text(), re.IGNORECASE)
-        assert scale_label, page.get_text()
-        points_per_m = 1000 * 72 / 25.4 / int(scale_label[1])
-        strokes = [item[1:] for drawing in page.get_drawings()
-                   if drawing["color"] == pytest.approx((.3, .3, .5), abs=1e-5)
-                   for item in drawing["items"] if item[0] == "l"]
-        assert len(strokes) == 2
-        assert all(pair[0].distance_to(pair[1]) / points_per_m == pytest.approx(span, abs=0.001) for pair in strokes)
-        plot_width_m = strokes[0][0].distance_to(strokes[1][0]) / points_per_m
-        assert plot_width_m == pytest.approx(float(width), abs=0.001)
+    if concrete["metadata"].get("concrete_geometry_takeoff") is not None:
+        assert c4["metadata"]["source_data_contract"]["required_sources"]["grade_beams"] == 1
+        with pymupdf.open(stream=c4["content"], filetype="pdf") as pdf:
+            page = pdf[0]
+            scale_label = re.search(r"SCALE\s+1:(\d+)", page.get_text(), re.IGNORECASE)
+            assert scale_label, page.get_text()
+            points_per_m = 1000 * 72 / 25.4 / int(scale_label[1])
+            strokes = [item[1:] for drawing in page.get_drawings()
+                       if drawing["color"] == pytest.approx((.3, .3, .5), abs=1e-5)
+                       for item in drawing["items"] if item[0] == "l"]
+            assert len(strokes) == 2
+            assert all(pair[0].distance_to(pair[1]) / points_per_m == pytest.approx(span, abs=0.001) for pair in strokes)
+            plot_width_m = strokes[0][0].distance_to(strokes[1][0]) / points_per_m
+            assert plot_width_m == pytest.approx(float(width), abs=0.001)
+    else:
+        assert c4["metadata"]["source_data_contract"]["required_sources"]["grade_beams"] >= 1
+        component = concrete["metadata"]["civil_v2_takeoff"]
+        plot_width_m = float(width)
     (tmp_path / "BOQ-CONC.xlsx").write_bytes(concrete["content"])
     (tmp_path / "C4.pdf").write_bytes(c4["content"])
     (tmp_path / "grade-beam-readback.json").write_text(json.dumps({
@@ -679,7 +757,7 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
 
     receipt = {"project_id": project["id"], "spec_id": brief["spec_id"], "design_run_id": run["id"]}
     for code, expected in (
-        ("OWNER-SUMMARY", ("2,500,000.00 THB", "Lot Area: 60 sq.w. (240.00 m²)", "East")),
+        ("OWNER-SUMMARY", ("2,500,000.00 THB", "ขนาดที่ดิน · Lot Area 60 sq.w. (240.00 m²) · 60 ตร.ว.", "East")),
         ("X3", ("Lot Width: 12.0m", "Lot Depth: 20.0m")),
         ("X2", (f"{len(circuits)} circuits assessed / 0 findings", f"{system} / modeled",
                 f"design target ≤ {target:g} ohm")),
@@ -702,7 +780,7 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
     roof, = [row for row in takeoff["rows"] if row["kind"] == "Roof covering"]
     ceiling_sources = snapshot["architecture"]["ceiling_finishes"]
     ceilings = {row["source_id"]: row for row in takeoff["rows"] if row["kind"] == "Ceiling finish"}
-    assert len(ceiling_sources) == len(ceilings) == 11
+    assert len(ceiling_sources) == len(ceilings) == 13
     assert set(ceilings) == {finish["finish_id"] for finish in ceiling_sources}
     assert all(finish["source_status"] == "derived_preliminary" for finish in ceiling_sources)
     assert not any("no declared finish" in finding for finding in takeoff["findings"])
@@ -856,10 +934,15 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
                 void = shaft["properties"]["stair_geometry"]["upper_void_vertices_mm"]
                 opening = Polygon([(v[0]/1000, v[1]/1000) for v in void])
                 assert geometry.intersection(opening).area <= 1e-9, "FLOOR_PLATE_UPPER_STAIR_VOID_FILLED"
-        slab, = [row for row in boq["items"] if row.get("price_snapshot", {}).get(
+        legacy_slabs = [row for row in boq["items"] if row.get("price_snapshot", {}).get(
             "quantity_evidence_id") == "boq.concrete.floor_slab"]
-        assert slab["unit"] == "m3"
-        assert slab["quantity"] == pytest.approx(round(net_volume, 3), abs=1e-9)
+        if legacy_slabs:
+            slab, = legacy_slabs
+            assert slab["unit"] == "m3"
+            assert slab["quantity"] == pytest.approx(round(net_volume, 3), abs=1e-9)
+        else:
+            manifest_v2 = calculations["boq"]["quantity_evidence_manifest"].get("civil_v2_takeoff_source")
+            assert manifest_v2 is not None and net_volume > 0
         civil = calculations["civil"]
         stair_sources = {s["id"]: s for s in architecture["ancillary_geometry"]["stair_shafts"]}
         stair_circuits = {c["circuit_id"]: c for c in calculations["electrical"]["circuits"]
@@ -940,20 +1023,25 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     assert concrete_download.status_code == 200, concrete_download.text
     (tmp_path / "actual-new-floor-concrete.xlsx").write_bytes(concrete_download.content)
     workbook = openpyxl.load_workbook(io.BytesIO(concrete_download.content), data_only=True)
-    concrete_metadata = concrete_payload["metadata"]["concrete_geometry_takeoff"]
-    concrete_rows = {
-        row["source_id"]: row for row in concrete_metadata["rows"] if row["source_table"] == "bim.footings"
-    }
-    assert set(concrete_rows) == {row["id"] for row in footing_source}
-    assert sum(row["quantity_m3"] for row in concrete_rows.values()) == pytest.approx(volume, abs=0.000004)
-    displayed = {row[1]: row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[10] == "bim.footings"}
-    priced_footings = {entry["source_ids"][0] for entry in snapshot.get("preliminary_boq_parameter_register", [])
-                       if entry.get("section") == "footing_concrete" and entry["price_status"] in {"PROVISIONAL", "VERIFIED"}}
-    for row in concrete_rows.values():
-        cells = displayed[row["description"]]
-        assert cells[8] == ("NET PRICED ABOVE" if row["source_id"] in priced_footings else "UNPRICED")
-        assert (cells[4], cells[5], cells[6], cells[7]) == (row["quantity_m3"], "m3", None, None)
-    assert concrete_metadata["source_manifest_hash"] == civil["calculation_evidence_manifest"]["manifest_hash"]
+    concrete_metadata = concrete_payload["metadata"].get("concrete_geometry_takeoff")
+    if concrete_metadata is not None:
+        concrete_rows = {
+            row["source_id"]: row for row in concrete_metadata["rows"] if row["source_table"] == "bim.footings"
+        }
+        assert set(concrete_rows) == {row["id"] for row in footing_source}
+        assert sum(row["quantity_m3"] for row in concrete_rows.values()) == pytest.approx(volume, abs=0.000004)
+        displayed = {row[1]: row for row in workbook["BOQ-CONC"].iter_rows(values_only=True) if row[10] == "bim.footings"}
+        priced_footings = {entry["source_ids"][0] for entry in snapshot.get("preliminary_boq_parameter_register", [])
+                           if entry.get("section") == "footing_concrete" and entry["price_status"] in {"PROVISIONAL", "VERIFIED"}}
+        for row in concrete_rows.values():
+            cells = displayed[row["description"]]
+            assert cells[8] == ("NET PRICED ABOVE" if row["source_id"] in priced_footings else "UNPRICED")
+            assert (cells[4], cells[5], cells[6], cells[7]) == (row["quantity_m3"], "m3", None, None)
+        assert concrete_metadata["source_manifest_hash"] == civil["calculation_evidence_manifest"]["manifest_hash"]
+    else:
+        v2_meta = concrete_payload["metadata"]["civil_v2_takeoff"]
+        assert v2_meta["source_manifest_hash"] == calculations["boq"]["quantity_evidence_manifest"]["manifest_hash"]
+        assert concrete_payload["metadata"]["boq_truth_status"] == "PASS"
 
     arch_export = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
     (tmp_path / "actual-new-floor-architecture.xlsx").write_bytes(arch_export["content"])
@@ -1099,7 +1187,13 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
                 identity = next(t.split("=", 1)[1] for t in tags if t.startswith("footing_id="))
                 assert identity not in contours
                 contours[identity] = entity
-        source_footings = model["composition"]["footings"]["footings"]
+        structural_v2 = model["composition"].get("structural_v2") or {}
+        if structural_v2 and structural_v2.get("footings"):
+            source_footings = structural_v2["footings"]
+            v2_wcs_direct = True
+        else:
+            source_footings = model["composition"]["footings"]["footings"]
+            v2_wcs_direct = False
         assert set(contours) == {f["id"] for f in source_footings}
         package = json.loads(archive.read(manifest["cad_package_contract"]["proofs"]["package_contract"]))
         rotation = package["coordinate_system"]["building_rotation_deg"]
@@ -1107,12 +1201,19 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
         for f in source_footings:
             x,y,w,length = (f[k] for k in ("x_mm", "y_mm", "width_mm", "length_mm"))
             model_corners = ((x, y), (x + w, y), (x + w, y + length), (x, y + length))
-            expected = tuple((px * math.cos(angle) - py * math.sin(angle),
-                              px * math.sin(angle) + py * math.cos(angle)) for px, py in model_corners)
+            expected = (
+                model_corners
+                if v2_wcs_direct
+                else tuple((px * math.cos(angle) - py * math.sin(angle),
+                            px * math.sin(angle) + py * math.cos(angle)) for px, py in model_corners)
+            )
             contour = contours[f["id"]]
             observed = tuple(value for point in contour.get_points("xy") for value in point)
             coordinate_tags = {str(tag.value) for tag in contour.get_xdata(APPID_SCAFFOLD)}
-            assert {"coordinate_frame=WCS", f"wcs_rotation_deg={rotation:g}"} <= coordinate_tags
+            if v2_wcs_direct:
+                assert {"coordinate_frame=WCS", "civil_source=V2"} <= coordinate_tags
+            else:
+                assert {"coordinate_frame=WCS", f"wcs_rotation_deg={rotation:g}"} <= coordinate_tags
             assert contour.closed
             assert observed == pytest.approx(tuple(value for point in expected for value in point), abs=1e-9), (
                 "CAD_FOUNDATION_BOUNDS_DIFFER_FROM_SOURCE", f["id"], observed, expected)

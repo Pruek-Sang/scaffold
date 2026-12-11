@@ -1474,7 +1474,7 @@ def _power_device_annotation_errors(
     vocabulary = {"switch": "Switch", "lighting_fixture": "Lighting fixture", "outlet": "Receptacle outlet",
                   "ac_unit": "Air-conditioning unit", "water_heater": "Water heater",
                   "water_pump": "Water pump", "ev_charger": "EV charger",
-                  "solar_inverter": "Solar inverter", "electrical_load": "Electrical load"}
+                  "solar_inverter": "Solar inverter", "electrical_load": "Electrical load", "panel_bus": "Panel bus"}
     view_height, paper_height = float(viewport.dxf.view_height), float(viewport.dxf.height)
     if not all(math.isfinite(value) and value > 0 for value in (view_height, paper_height)):
         return ("CAD_CALLOUT_TARGET_MISMATCH: invalid actual power viewport scale",)

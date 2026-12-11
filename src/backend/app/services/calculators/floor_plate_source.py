@@ -12,8 +12,9 @@ from typing import TypedDict
 from shapely import normalize, union_all
 from shapely.affinity import scale
 from shapely.errors import GEOSException
-from shapely.geometry import LineString, MultiPolygon, Polygon
+from shapely.geometry import LineString, MultiPolygon, Polygon, box
 
+from app.services.calculators.stair_geometry import ENCLOSED_STOREYS_RULE
 from app.services.stair_surface_source import validate_stair_surfaces
 
 
@@ -171,6 +172,18 @@ def derive_floor_plate_sources(
                     assert isinstance(points, list)
                     polygons.append(Polygon([(p[0]/1000, p[1]/1000) for p in points]))
                     landing_ids.append(landing["id"])
+            props = _object(shaft.get("properties", {}), "stair.properties")
+            provenance = _object(props.get("input_provenance", {}), "stair.input_provenance")
+            if provenance.get("placement_rule") == ENCLOSED_STOREYS_RULE:
+                rectangle = _object(geometry.get("reservation_mm"), "stair.reservation")
+                x = _number(rectangle.get("x"), "stair.x") / 1000
+                y = _number(rectangle.get("y"), "stair.y") / 1000
+                width = _number(rectangle.get("width"), "stair.width") / 1000
+                length = _number(rectangle.get("length"), "stair.length") / 1000
+                shaft_region = box(x, y, x + width, y + length)
+                _require(union_all(polygons).buffer(0.00001).covers(shaft_region.boundary),
+                    "enclosed stair reservation must be bounded by source architecture")
+                polygons.append(shaft_region)
             upper = number == int(_number(shaft["top_floor_number"], "stair.top_floor_number"))
             if upper:
                 points = geometry.get("upper_void_vertices_mm")

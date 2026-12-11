@@ -10,17 +10,9 @@ import math
 import uuid
 import zipfile
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
 from typing import Any, cast
 
 import ezdxf
-from ezdxf import bbox
-from ezdxf.enums import TextEntityAlignment
-from ezdxf.lldxf.const import DXFTableEntryError
-from ezdxf.math import ConstructionArc, Vec2
-from shapely.geometry import Polygon, box
-from shapely.geometry.base import BaseGeometry
-
 from app.services.calculators.calculation_truth_audit import (
     build_calculation_truth_audit,
 )
@@ -44,22 +36,36 @@ from app.services.generators.architectural_plan_geometry import (
 from app.services.generators.architectural_plan_geometry import (
     wall_key as _wall_key,
 )
+from app.services.generators.archive_serialization import write_archive_member
+from app.services.generators.artifact_render import render_source_time
 from app.services.generators.base import (
     BaseGenerator,
+    DXFSiteBoundaryInput,
     GeneratorInput,
     GeneratorResult,
-    DXFSiteBoundaryInput,
     required_generator_lineage,
 )
-from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA, build_archive_inventory
+from app.services.generators.cad_archive_integrity import (
+    MANIFEST_SCHEMA,
+    build_archive_inventory,
+)
+from app.services.generators.cad_export_metadata import (
+    cad_snapshot_time,
+    serialize_cad_document,
+)
+from app.services.generators.cad_font_profile import (
+    apply_cad_font_style,
+    load_cad_font_profile,
+)
+from app.services.generators.cad_font_readback import PROFILE_MEMBER
 from app.services.generators.cad_package_contract import (
     MIN_RENDERABLE_OPENING_SPAN_MM,
     build_cad_package_contract,
     electrical_sld_viewport_policy,
     orientation_source_status_from_spec,
     paper_source_status_label,
-    usable_cad_viewport_size_mm,
     source_door_swing,
+    usable_cad_viewport_size_mm,
     with_electrical_source_gaps,
     with_panel_schedule_pages,
 )
@@ -68,9 +74,6 @@ from app.services.generators.cad_package_support import (
     build_cad_cross_artifact_trace,
     load_cad_support_assets,
 )
-from app.services.generators.cad_font_profile import apply_cad_font_style, load_cad_font_profile
-from app.services.generators.cad_font_readback import PROFILE_MEMBER
-from app.services.generators.cad_export_metadata import cad_snapshot_time, serialize_cad_document
 from app.services.generators.cad_standards_registry import (
     standards_registry_payload,
 )
@@ -89,7 +92,6 @@ from app.services.generators.discipline_dxf_package import (
     _select_layout_entities,
     build_discipline_dxf_artifacts,
 )
-from app.services.generators.roof_drainage_model import OUTLET_CAPACITY_MARKER
 from app.services.generators.drawing_conventions import (
     A3_DRAWING_VIEWPORT_HEIGHT_MM,
     A3_DRAWING_VIEWPORT_WIDTH_MM,
@@ -99,8 +101,8 @@ from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
     LEGACY_LAYER_NAMES,
-    PLAN_GRID_EXTENSION_MM,
     PLAN_DRAWING_SCALES,
+    PLAN_GRID_EXTENSION_MM,
     PLAN_OVERALL_DIMENSION_OFFSET_MM,
     PLAN_OVERALL_DIMENSION_TOP_OFFSET_PAPER_MM,
     SCALE_BAR_MODEL_LENGTH_M,
@@ -111,9 +113,9 @@ from app.services.generators.drawing_conventions import (
     build_audit_tag,
     canonical_sanitary_pipe_type,
     coerce_uuid,
+    elevation_dimstyle_attributes,
     expand_plan_bounds_for_sheet_evidence,
     extract_orientation,
-    elevation_dimstyle_attributes,
     floor_plan_drawing_title,
     floor_plan_sheet_number,
     floor_plan_visual_bounds,
@@ -123,10 +125,8 @@ from app.services.generators.drawing_conventions import (
     select_plan_drawing_scale,
     xdata_strings,
 )
-from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
-from app.services.generators.stair_presentation import draw_stair_plan
-from app.services.generators.sanitary_fixture_presentation import draw_fixture_contours
+from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
 )
@@ -141,19 +141,35 @@ from app.services.generators.dxf_architectural_views import (
 from app.services.generators.dxf_section_elevation_views import (
     draw_elevation_views,
     draw_section_views,
+    section_framing_sources,
+    section_grid_sources,
 )
 from app.services.generators.electrical_models import (
     ElectricalTopologyModel,
     PanelScheduleModel,
     build_electrical_models,
 )
-from app.services.generators.electrical_panel_presentation import build_panel_presentation
-from app.services.generators.sanitary_schedule_presentation import build_sanitary_schedule_presentation
+from app.services.generators.electrical_panel_presentation import (
+    build_panel_presentation,
+)
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
     SYMBOL_REGISTRY,
     get_electrical_symbol,
+    device_inward_normal,
 )
+from app.services.generators.roof_drainage_model import OUTLET_CAPACITY_MARKER
+from app.services.generators.sanitary_fixture_presentation import draw_fixture_contours
+from app.services.generators.sanitary_schedule_presentation import (
+    build_sanitary_schedule_presentation,
+)
+from app.services.generators.stair_presentation import draw_stair_plan
+from ezdxf import bbox
+from ezdxf.enums import TextEntityAlignment
+from ezdxf.lldxf.const import DXFTableEntryError
+from ezdxf.math import ConstructionArc, Vec2
+from shapely.geometry import Polygon, box
+from shapely.geometry.base import BaseGeometry
 
 logger = logging.getLogger("scaffold.generators.dxf")
 
@@ -1462,11 +1478,11 @@ class ElectricalContributor:
                 if hasattr(dev, "label")
                 else dev.get("label", "")
             )
-            circuit_id = str(
+            circuit_id = str((
                 getattr(dev, "circuit_id", "")
                 if hasattr(dev, "circuit_id")
                 else dev.get("circuit_id", "")
-            )
+            ) or "")
             circuit_no = (
                 getattr(dev, "circuit_no", None)
                 if hasattr(dev, "circuit_no")
@@ -1572,6 +1588,8 @@ class ElectricalContributor:
             semantic_source = f"{load_type or ''} {dev_type}".strip().lower()
             if "switch" in dev_type.casefold():
                 semantic_type = "switch"
+            elif dev_type == "distribution_panel":
+                semantic_type = "panel_bus"
             elif "light" in semantic_source:
                 semantic_type = "lighting_fixture"
             elif any(token in semantic_source for token in ("recept", "outlet")):
@@ -1594,11 +1612,22 @@ class ElectricalContributor:
 
             layer = "E-LIGHT" if semantic_type == "lighting_fixture" else "E-POWER"
             definition = get_electrical_symbol(semantic_type)
-            symbol = msp.add_blockref(
-                definition.dxf_block_name,
-                (dx, dy),
-                dxfattribs={"layer": layer},
-            )
+            attributes: dict[str, Any] = {"layer": layer}
+            facing = device_inward_normal(properties) if semantic_type in {"outlet", "ac_unit", "panel_bus"} and isinstance(properties, dict) else None
+            if facing is not None:
+                nx, ny = facing
+                attributes["rotation"] = math.degrees(math.atan2(ny, nx)) - 90
+                wall_id = properties["host_wall_segment_id"]
+                xdata += xdata_strings(f"host_wall_segment_id={wall_id}",
+                                       f"wall_inward_normal_xy={nx:g},{ny:g}")
+                # Short stroke from the wall side identifies which side the receptacle serves.
+                tick = msp.add_line((dx - 188 * nx, dy - 188 * ny), (dx - 88 * nx, dy - 88 * ny),
+                                    dxfattribs={"layer": layer})
+                tick.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                    "EQUIPMENT_WALL_SIDE", f"linked_device_id={dev_id}", f"host_wall_segment_id={wall_id}",
+                    audit_tag,
+                ))
+            symbol = msp.add_blockref(definition.dxf_block_name, (dx, dy), dxfattribs=attributes)
             symbol.set_xdata(
                 APPID_SCAFFOLD,
                 [*xdata, (1000, f"semantic_type={semantic_type}")],
@@ -2792,7 +2821,8 @@ class DXFGenerator(BaseGenerator):
                 zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED
             ) as zf:
                 from app.services.generators.roof_member_search_proof import (
-                    PROOF_MEMBER, build_member_search_proof,
+                    PROOF_MEMBER,
+                    build_member_search_proof,
                 )
 
                 member_search_proof = build_member_search_proof(
@@ -3217,7 +3247,7 @@ class DXFGenerator(BaseGenerator):
                     "audit_tag": audit_tag,
                     "floor_count": len(floors),
                     "composition_mode": "per_floor",
-                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "generated_at": render_source_time().isoformat(),
                     "drawing_set": {
                         "schema": drawing_set_model.schema,
                         "model_hash": drawing_set_model.model_hash,
@@ -3304,7 +3334,9 @@ class DXFGenerator(BaseGenerator):
             written_bytes = zip_buffer.getvalue()
             with zipfile.ZipFile(io.BytesIO(written_bytes), "r") as zf_read:
                 bundle = {n: zf_read.read(n) for n in zf_read.namelist()}
-            from app.services.calculators.roof_frame_replay_scope import roof_replay_scope
+            from app.services.calculators.roof_frame_replay_scope import (
+                roof_replay_scope,
+            )
 
             with roof_replay_scope():
                 scorecard_data = build_auxiliary_sheet_scorecards(manifest, bundle)
@@ -3416,7 +3448,7 @@ class DXFGenerator(BaseGenerator):
                 final_buf, "w", compression=zipfile.ZIP_DEFLATED
             ) as zf_out:
                 for name, data in bundle.items():
-                    zf_out.writestr(name, data)
+                    write_archive_member(zf_out, name, data)
 
             content = final_buf.getvalue()
 
@@ -4047,7 +4079,9 @@ class DXFGenerator(BaseGenerator):
                 frame_context=frame_context(composition) if composition is not None else None,
             )
             if view is not None:
-                from app.services.calculators.roof_connection_welds import has_connection_note_source
+                from app.services.calculators.roof_connection_welds import (
+                    has_connection_note_source,
+                )
 
                 if composition and composition.roof and any(
                     "drainage_hydraulics" in (plane.get("properties") or {})
@@ -4084,8 +4118,16 @@ class DXFGenerator(BaseGenerator):
 
         whole_building_floors = building_floors or floors
         from app.services.calculators.roof_fitted_joints import assessed_roofs
+        from app.services.generators.stair_presentation import (
+            section_stair_body_sources,
+        )
 
         assessed = assessed_roofs(composition) if include_sections or include_elevations else {}
+        from app.services.generators.roof_material_presentation import (
+            frozen_parapet_solids,
+        )
+
+        parapets = frozen_parapet_solids(input_data) if (include_sections or include_elevations) and composition else []
         if include_sections and composition and composition.section_lines:
             section_views = draw_section_views(
                 asm.msp,
@@ -4098,6 +4140,10 @@ class DXFGenerator(BaseGenerator):
                 audit_tag=audit_tag,
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
+                beam_sources=section_framing_sources(input_data.spec_json),
+                stair_body_sources=section_stair_body_sources(input_data),
+                grid_sources=section_grid_sources(input_data.spec_json),
+                parapet_solids=parapets,
             )
             views.extend(section_views)
             if section_views:
@@ -4115,6 +4161,7 @@ class DXFGenerator(BaseGenerator):
                 site_boundary=composition.site_boundary,
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
+                parapet_solids=parapets,
             )
             views.extend(elevation_views)
 

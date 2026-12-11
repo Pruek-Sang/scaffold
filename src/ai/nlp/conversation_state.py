@@ -26,7 +26,12 @@ from src.ai.contracts.brief_state_contract import (
     is_correction_candidate,
     normalize_engineer_confirmation,
 )
-from src.ai.rag.brief_contract import BriefMappingResult
+from src.ai.rag.brief_contract import (
+    RESIDENTIAL_BRIEF_PROFILE,
+    ROOF_FIELD_ALIASES,
+    BriefMappingResult,
+    roof_input_fields,
+)
 
 # ===================================================================
 # Critical fields that determine is_ready
@@ -104,6 +109,10 @@ class ConversationState:
 
         mapping = result.mapping
 
+        turn_roof = mapping.get("roof", {})
+        existing_roof = self.merged_mapping.setdefault("roof", {})
+        existing_roof_inputs = roof_input_fields(existing_roof)
+
         # Merge each section using first-wins
         for section in _MERGE_SECTIONS:
             turn_section = mapping.get(section, {})
@@ -111,6 +120,58 @@ class ConversationState:
             for key, value in turn_section.items():
                 if merged_section.get(key) is None and value is not None:
                     merged_section[key] = value
+
+        if "input_fields" in turn_roof:
+            selected = roof_input_fields(turn_roof)
+            for field in selected:
+                value = turn_roof[field]
+                existing_roof[field] = value
+                existing_roof[ROOF_FIELD_ALIASES[field]] = value
+            existing_roof["input_fields"] = sorted(existing_roof_inputs | selected)
+            if "material" in selected:
+                existing_roof["material_selection_assumed"] = turn_roof["material_selection_assumed"]
+            if turn_roof.get("solar_ready"):
+                existing_roof["solar_ready"] = True
+            if existing_roof["input_fields"]:
+                existing_roof["source_status"] = "user_provided"
+
+        # A driveway is a reversible preference. A cancellation also clears the
+        # selected side so it cannot reach the site layout in the next spec.
+        access_requested = mapping.get("site", {}).get("vehicle_access_requested")
+        if isinstance(access_requested, bool):
+            site = self.merged_mapping["site"]
+            site["vehicle_access_requested"] = access_requested
+            if not access_requested:
+                site.pop("vehicle_access_side", None)
+
+        tank_side = mapping.get("site", {}).get("wastewater_tank_side")
+        if tank_side is not None:
+            self.merged_mapping["site"]["wastewater_tank_side"] = tank_side
+
+        parking = mapping.get("program", {})
+        if parking.get("parking_count") == 0:
+            program = self.merged_mapping["program"]
+            program["parking_count"] = 0
+            program.pop("parking_side", None)
+            program.pop("parking_integration", None)
+            program.pop("parking_included_in_target_area", None)
+            program.pop("parking_custom_vehicle", None)
+            program.pop("parking_vehicle_height_m", None)
+            program.pop("parking_ceiling_mode", None)
+        elif any(parking.get(key) is not None for key in ("parking_side", "parking_integration")):
+            program = self.merged_mapping["program"]
+            if program.get("parking_count") == 0:
+                program["parking_count"] = parking["parking_count"]
+            for key in ("parking_side", "parking_integration"):
+                if parking.get(key) is not None:
+                    program[key] = parking[key]
+
+        for field in ("parking_included_in_target_area", "parking_vehicle_height_m", "parking_ceiling_mode"):
+            if field in parking:
+                self.merged_mapping["program"][field] = parking[field]
+        stair_side = parking.get("stair_side")
+        if stair_side in ("left", "right"):
+            self.merged_mapping["program"]["stair_side"] = stair_side
 
         normalize_engineer_confirmation(self.merged_mapping)
         self._refresh_site_aliases()
@@ -144,7 +205,7 @@ class ConversationState:
             mapping=copy.deepcopy(self.merged_mapping),
             unresolved=list(self.unresolved),
             confidence=dict(self.confidence),
-            follow_up_questions=_follow_up_questions(self.unresolved),
+            follow_up_questions=_follow_up_questions(self.unresolved, self.merged_mapping),
         )
 
     # ------------------------------------------------------------------
@@ -160,8 +221,14 @@ class ConversationState:
         """
         from src.ai.rag.brief_contract import _site_area_conflict
 
-        if "vehicle_access_side" in self.unresolved or _site_area_conflict(self.merged_mapping) is not None:
+        blocking_fields = {
+            "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "parking_area_basis", "parking_vehicle_height_m",
+        }
+        if blocking_fields.intersection(self.unresolved) or _site_area_conflict(self.merged_mapping) is not None:
             return False
+        if self.merged_mapping.get("program", {}).get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE:
+            return True
         for section, key in _CRITICAL_READY_FIELDS:
             section_data = self.merged_mapping.get(section, {})
             if section_data.get(key) is None:
@@ -404,8 +471,22 @@ def advance_turn(
             state.pending_correction = None
             # Fall through to Step 2 (normal merge) below.
 
+    parking_answer = classify_short_answer(user_text) if "parking_area_basis" in unresolved_before else None
+    if parking_answer is not None:
+        result.mapping.setdefault("program", {})["parking_included_in_target_area"] = parking_answer == "accepted"
+
     # Step 2 — normal merge.
     state.merge_turn(result)
+    if parking_answer is not None:
+        # The parking answer does not also resolve engineer confirmation.
+        return TurnOutcome(
+            response_override=None,
+            correction_applied=False,
+            correction_proposed=False,
+            turn_intent="parking_area_answered",
+            unresolved_before=unresolved_before,
+            unresolved_after=list(state.unresolved),
+        )
     if state.resolve_contextual_acknowledgement(user_text):
         return TurnOutcome(
             response_override=None,

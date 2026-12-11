@@ -13,16 +13,29 @@ Handles all residential architectural & structural cases cleanly:
 - Top-storey roof tie beams (`RB-*`), king posts (`KP-*`) trimmed to roof soffit,
   ridge/hip cap members, and gable/mono-pitch closure walls
 - Full 3D stepped staircases (`stair_geometry` + legacy fallback) & automatic upper-slab void cuts
-- Top-storey ceilings, room `IfcSpace` volumes, and `IfcSite` parcel ground pad
+- Source-bound room ceilings, room `IfcSpace` volumes, and `IfcSite` parcel ground pad
 """
 
 from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Iterable
 from typing import Any
 
-from shapely.geometry import MultiPolygon, Point, Polygon, box
+from app.services.generators.arch_furniture_layout import (
+    build_room_furniture_layout,
+    furniture_opening_clearance,
+    opening_approach_zone,
+)
+from app.services.generators.ceiling_finish_model import (
+    bind_spec_ceiling_finishes,
+    finish_surface,
+    read_ceiling_finish,
+)
+from shapely import get_coordinates, get_parts, union_all
+from shapely.affinity import affine_transform
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 
 _COLLINEAR_ANGLE_TOL_RAD = 0.006
 _COLLINEAR_DIST_TOL_M = 0.008
@@ -52,6 +65,7 @@ def _resolve_opening_kind(op: dict[str, Any]) -> str:
         return "window"
     if raw_type == "opening" or subtype in {
         "vehicle_open_front",
+        "carport_open_side",
         "stair_passage",
         "archway",
         "cased_opening",
@@ -435,9 +449,18 @@ def _canonicalize_walls_and_openings(
     final_openings: list[dict[str, Any]] = []
     seen_opening_keys: list[tuple[str, str, float, float]] = []
     for po, host in matched_host_by_op:
+        swing_side = po["swing_side"]
+        swing_direction = po["swing_direction"]
         if host is not None:
             sx, sy = host["start_m"]
             ux, uy = host["_ux"], host["_uy"]
+            if po["raw_dir"] is not None:
+                raw_ux, raw_uy = po["raw_dir"]
+                if raw_ux * ux + raw_uy * uy < 0:
+                    swing_side = {"left": "right", "right": "left"}.get(swing_side, swing_side)
+                    swing_direction = {"in": "out", "out": "in", "inward": "outward", "outward": "inward"}.get(
+                        swing_direction, swing_direction,
+                    )
             hlen = host["length_m"]
             h_wall = host["height_m"]
             thick_m = host["thickness_m"]
@@ -490,8 +513,8 @@ def _canonicalize_walls_and_openings(
                 "floor_number": po["floor_number"],
                 "opening_type": po["opening_type"],
                 "opening_subtype": po["opening_subtype"],
-                "swing_side": po["swing_side"],
-                "swing_direction": po["swing_direction"],
+                "swing_side": swing_side,
+                "swing_direction": swing_direction,
                 "code": po["code"],
                 "center_m": [cx, cy],
                 "position_along_wall_m": pos_edge,
@@ -584,6 +607,42 @@ def _subtract_void_from_slab(slab: dict[str, Any], void_poly: Polygon) -> list[d
     return out or [slab]
 
 
+def _clip_stair_waist(waist: dict[str, Any], column_footprints: Any) -> list[dict[str, Any]]:
+    """Cut vertical column pockets out of the sawtooth waist by extruding its remaining bands."""
+    ox, oy, oz = waist["origin_m"]
+    ux, uy = waist["run_dir_xy"]
+    width = waist["width_m"]
+    profile = Polygon(waist["profile_sz_m"])
+    start, bottom, end, top = profile.bounds
+    # Local plan coordinates follow the run and the direction of extrusion.
+    obstruction = affine_transform(
+        column_footprints, [ux, uy, uy, -ux, -ux * ox - uy * oy, -uy * ox + ux * oy],
+    ).intersection(box(start, 0, end, width))
+    if obstruction.area <= 1e-8:
+        return [waist]
+
+    breaks = sorted({0.0, width, *(round(float(t), 6) for _, t in get_coordinates(obstruction))})
+    segments = []
+    for t0, t1 in zip(breaks, breaks[1:]):
+        if t1 - t0 <= 1e-6:
+            continue
+        middle = (t0 + t1) / 2
+        available = LineString([(start, middle), (end, middle)]).difference(obstruction)
+        for span in get_parts(available):
+            if span.geom_type != "LineString" or span.length <= 1e-6:
+                continue
+            s0, _, s1, _ = span.bounds
+            for part in get_parts(profile.intersection(box(s0, bottom, s1, top))):
+                if part.geom_type == "Polygon" and part.area > 1e-8:
+                    segments.append({
+                        **waist,
+                        "origin_m": [round(ox + uy * t0, 6), round(oy - ux * t0, 6), oz],
+                        "width_m": round(t1 - t0, 6),
+                        "profile_sz_m": [[round(s, 6), round(z, 6)] for s, z in list(part.exterior.coords)[:-1]],
+                    })
+    return segments
+
+
 def _build_stairs_and_voids(
     stair_shafts: list[dict[str, Any]],
     storeys: list[dict[str, Any]],
@@ -613,6 +672,7 @@ def _build_stairs_and_voids(
         flights_out: list[dict[str, Any]] = []
         landings_out: list[dict[str, Any]] = []
         railings_out: list[dict[str, Any]] = []
+        access_regions: list[dict[str, Any]] = []
 
         if sg and sg.get("flights"):
             rise_m = float(sg.get("rise_mm", 176.5)) / 1000.0
@@ -626,9 +686,9 @@ def _build_stairs_and_voids(
                         continue
                     poly_xy = [[round(float(v[0]) / 1000.0, 4), round(float(v[1]) / 1000.0, 4)] for v in verts_mm]
                     z_top = round(float(verts_mm[0][2]) / 1000.0, 4)
-                    # Continuous waist depth so steps interlock cleanly without floating gaps
+                    # Continuous waist depth sitting on top of start_z (never dip below FFL into pedestals)
                     step_h = round(min(z_top - start_z + 0.08, rise_m + 0.14), 4)
-                    z_bot = round(max(start_z - 0.05, z_top - step_h), 4)
+                    z_bot = round(max(start_z, z_top - step_h), 4)
                     steps_out.append(
                         {
                             "id": str(tr.get("id") or f"{f_id}-T{len(steps_out) + 1}"),
@@ -639,13 +699,113 @@ def _build_stairs_and_voids(
                         }
                     )
                 if steps_out:
-                    flights_out.append({"id": f"{stair_id}:{f_id}", "name": f_id, "steps": steps_out})
+                    # Compute continuous sawtooth RC waist profile + warm oak tread caps (P3-01)
+                    waist_obj: dict[str, Any] | None = None
+                    tread_caps: list[dict[str, Any]] = []
+                    if len(steps_out) >= 2:
+                        c0_x = sum(p[0] for p in steps_out[0]["polygon_m"]) / len(steps_out[0]["polygon_m"])
+                        c0_y = sum(p[1] for p in steps_out[0]["polygon_m"]) / len(steps_out[0]["polygon_m"])
+                        c1_x = sum(p[0] for p in steps_out[-1]["polygon_m"]) / len(steps_out[-1]["polygon_m"])
+                        c1_y = sum(p[1] for p in steps_out[-1]["polygon_m"]) / len(steps_out[-1]["polygon_m"])
+                        rdx, rdy = c1_x - c0_x, c1_y - c0_y
+                        rlen_c = math.hypot(rdx, rdy)
+                        if rlen_c > 0.05:
+                            rux, ruy = rdx / rlen_c, rdy / rlen_c
+                            # Perpendicular width axis (-ruy, rux)
+                            pux, puy = -ruy, rux
+                            all_pts = [pt for stp in steps_out for pt in stp["polygon_m"]]
+                            s_all = [pt[0] * rux + pt[1] * ruy for pt in all_pts]
+                            w_all = [pt[0] * pux + pt[1] * puy for pt in all_pts]
+                            s_min, s_max = min(s_all), max(s_all)
+                            w_min, w_max = min(w_all), max(w_all)
+                            flight_w = w_max - w_min
+                            if flight_w > 0.20 and (s_max - s_min) > 0.20:
+                                # Build sawtooth top profile in local (s from s_min, z from start_z)
+                                tread_t = 0.025
+                                waist_t = 0.14
+                                saw_pts: list[list[float]] = []
+                                ordered_steps = sorted(
+                                    steps_out,
+                                    key=lambda stp: sum(p[0] * rux + p[1] * ruy for p in stp["polygon_m"]) / len(stp["polygon_m"]),
+                                )
+                                prev_s_hi = 0.0
+                                for stp_i, stp in enumerate(ordered_steps):
+                                    st_s = [p[0] * rux + p[1] * ruy - s_min for p in stp["polygon_m"]]
+                                    s_lo_i = max(0.0, min(st_s))
+                                    s_hi_i = max(s_lo_i + 0.05, max(st_s))
+                                    z_rc_top = max(0.02, stp["z_top_m"] - tread_t - start_z)
+                                    if stp_i == 0:
+                                        saw_pts.append([round(s_lo_i, 4), 0.0])
+                                        saw_pts.append([round(s_lo_i, 4), round(z_rc_top, 4)])
+                                    else:
+                                        saw_pts.append([round(prev_s_hi, 4), round(z_rc_top, 4)])
+                                    saw_pts.append([round(s_hi_i, 4), round(z_rc_top, 4)])
+                                    prev_s_hi = s_hi_i
+                                    # Build oak tread cap with 20 mm front nosing overhang
+                                    nosing = 0.020
+                                    cap_s0 = max(0.0, s_lo_i - nosing)
+                                    cap_s1 = s_hi_i
+                                    cap_poly = [
+                                        [
+                                            round((s_min + cs) * rux + cw * pux, 4),
+                                            round((s_min + cs) * ruy + cw * puy, 4),
+                                        ]
+                                        for cs, cw in (
+                                            (cap_s0, w_min),
+                                            (cap_s1, w_min),
+                                            (cap_s1, w_max),
+                                            (cap_s0, w_max),
+                                        )
+                                    ]
+                                    tread_caps.append(
+                                        {
+                                            "id": f"{stp['id']}-cap",
+                                            "polygon_m": cap_poly,
+                                            "z_bottom_m": round(stp["z_top_m"] - tread_t, 4),
+                                            "z_top_m": stp["z_top_m"],
+                                            "thickness_m": tread_t,
+                                        }
+                                    )
+                                # Smooth sloped soffit underside clamped at z >= 0 (never dips below start_z!)
+                                top_rc_z = saw_pts[-1][1]
+                                soffit_end_z = max(0.0, top_rc_z - waist_t - rise_m * 0.5)
+                                saw_pts.append([round(prev_s_hi, 4), round(soffit_end_z, 4)])
+                                # Foot of diagonal soffit meeting start_z cleanly
+                                run_total = max(0.10, prev_s_hi)
+                                rise_total = max(0.10, top_rc_z)
+                                soffit_foot_s = min(run_total * 0.35, waist_t * run_total / rise_total)
+                                if soffit_foot_s > 0.02:
+                                    saw_pts.append([round(soffit_foot_s, 4), 0.0])
+                                # Origin at (s_min, w_max) so extrude along +Z_local = (ruy, -rux, 0) = -p_axis covers [w_min, w_max]!
+                                orig_x = round(s_min * rux + w_max * pux, 4)
+                                orig_y = round(s_min * ruy + w_max * puy, 4)
+                                waist_obj = {
+                                    "origin_m": [orig_x, orig_y, round(start_z, 4)],
+                                    "run_dir_xy": [round(rux, 6), round(ruy, 6)],
+                                    "width_m": round(flight_w, 4),
+                                    "profile_sz_m": saw_pts,
+                                }
+                    flights_out.append(
+                        {
+                            "id": f"{stair_id}:{f_id}",
+                            "name": f_id,
+                            "steps": steps_out,
+                            "riser_count": int(f_obj.get("riser_count", len(steps_out) + 1)),
+                            "rise_m": rise_m,
+                            "going_m": float(sg.get("net_going_mm", 260.0)) / 1000,
+                            **({"waist": waist_obj} if waist_obj is not None else {}),
+                            **({"tread_caps": tread_caps} if tread_caps else {}),
+                        }
+                    )
 
-                rail_pts_mm = f_obj.get("outer_rail_centreline_mm") or []
-                if len(rail_pts_mm) >= 2:
+                for rail_field, suffix in (("outer_rail_centreline_mm", "rail"),
+                                           ("inner_rail_centreline_mm", "rail-inner")):
+                    rail_pts_mm = f_obj.get(rail_field) or []
+                    if len(rail_pts_mm) < 2:
+                        continue
                     railings_out.append(
                         {
-                            "id": f"{stair_id}:{f_id}:rail",
+                            "id": f"{stair_id}:{f_id}:{suffix}",
                             "points_m": [
                                 [
                                     round(float(p[0]) / 1000.0, 4),
@@ -659,17 +819,20 @@ def _build_stairs_and_voids(
                     )
 
             for ld in sg.get("landings") or []:
-                if str(ld.get("role") or "") != "intermediate":
-                    continue
                 verts_mm = ld.get("vertices_mm") or []
                 if len(verts_mm) < 3:
                     continue
                 level_m = round(float(ld.get("level_mm", verts_mm[0][2])) / 1000.0, 4)
+                polygon_m = [[round(float(v[0]) / 1000.0, 4), round(float(v[1]) / 1000.0, 4)] for v in verts_mm]
+                if ld.get("role") == "floor_access" and (sg.get("profile") or {}).get("guard_post_setback_mm"):
+                    access_regions.append({"polygon_m": polygon_m, "z_top_m": level_m})
+                if ld.get("role") != "intermediate":
+                    continue
                 landings_out.append(
                     {
                         "id": f"{stair_id}:{ld.get('id', 'LANDING')}",
                         "name": str(ld.get("id") or "LANDING"),
-                        "polygon_m": [[round(float(v[0]) / 1000.0, 4), round(float(v[1]) / 1000.0, 4)] for v in verts_mm],
+                        "polygon_m": polygon_m,
                         "z_top_m": level_m,
                         "thickness_m": 0.15,
                     }
@@ -709,7 +872,10 @@ def _build_stairs_and_voids(
                         "thickness_m": round(max(0.05, z_top - z_bot), 4),
                     }
                 )
-            flights_out.append({"id": f"{stair_id}:FLIGHT-1", "name": "FLIGHT-1", "steps": steps_out})
+            flights_out.append({
+                "id": f"{stair_id}:FLIGHT-1", "name": "FLIGHT-1", "steps": steps_out,
+                "riser_count": n_steps, "rise_m": rise, "going_m": run_len,
+            })
             upper_voids.append((fl_num + 1, box(sx, sy, sx + sw, sy + sl)))
 
         if flights_out:
@@ -722,6 +888,7 @@ def _build_stairs_and_voids(
                     "flights": flights_out,
                     "landings": landings_out,
                     "railings": railings_out,
+                    **({"access_regions": access_regions} if access_regions else {}),
                 }
             )
     return stairs, upper_voids
@@ -730,19 +897,37 @@ def _build_stairs_and_voids(
 def _build_gable_closure_walls(
     raw_roof_planes: list[dict[str, Any]],
     compiled_roof_planes: list[dict[str, Any]],
+    storey_by_id: dict[str, dict[str, Any]],
     top_storey: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """Generate triangular/trapezoidal closure walls under gable and mono-pitch roof verges."""
     gable_walls: list[dict[str, Any]] = []
     for rp_idx, rp in enumerate(raw_roof_planes, start=1):
-        solved = (rp.get("properties") or {}).get("solved_geometry") or {}
+        rp_props = rp.get("properties") or {}
+        solved = rp_props.get("solved_geometry") or {}
         family = str(solved.get("roof_family") or "").lower()
         if family not in {"gable", "mono_pitch"}:
+            continue
+        if rp_props.get("open_sided_canopy") is True:
+            continue
+        ov_mm = float((solved.get("inputs") or {}).get("overhang_mm") or 0.0)
+        if (
+            rp_props.get("parapet") is True
+            or str(rp_props.get("roof_style") or "").lower() in {"modern_parapet", "parapet", "hidden_roof"}
+            or (family == "mono_pitch" and ov_mm <= 50.0 and str(rp.get("plane_label") or "").upper() != "R2-CARPORT")
+        ):
+            # Modern parapet roof is enclosed by perimeter parapet_walls; skip gable closure to prevent wall clash
             continue
         fp_mm = (solved.get("inputs") or {}).get("footprint_mm") or []
         if len(fp_mm) < 3:
             continue
         eave_z = float(solved.get("eave_elevation_mm", 0.0)) / 1000.0
+        datum = (rp_props.get("input_provenance") or {}).get("eave_elevation_mm") or {}
+        wall_top_mm = datum.get("wall_top_mm")
+        closure_base_z = float(wall_top_mm) / 1000.0 if wall_top_mm is not None else eave_z
+        plane_id = str(rp.get("id") or f"roof-{rp_idx}")
+        faces = [face for face in compiled_roof_planes if face.get("plane_id") == plane_id]
+        storey = storey_by_id.get(str(rp.get("floor_id")), top_storey)
         fp_m = [(float(p[0]) / 1000.0, float(p[1]) / 1000.0) for p in fp_mm]
         n_pts = len(fp_m)
         ridges_m = [
@@ -777,8 +962,8 @@ def _build_gable_closure_walls(
             for t in uniq_ts:
                 sx = p0[0] + ux * t
                 sy = p0[1] + uy * t
-                z_rf = _roof_elevation_at_xy(sx, sy, compiled_roof_planes)
-                h_rel = max(0.0, (z_rf - eave_z - 0.015) if z_rf is not None else 0.0)
+                z_rf = _roof_elevation_at_xy(sx, sy, faces)
+                h_rel = max(0.0, (z_rf - closure_base_z) if z_rf is not None else 0.0)
                 top_heights.append((round(t, 4), round(h_rel, 4)))
 
             max_h = max(h for _, h in top_heights)
@@ -802,18 +987,152 @@ def _build_gable_closure_walls(
                 {
                     "id": f"gable-{rp_idx}-e{edge_idx + 1}",
                     "name": f"Gable Closure {rp_idx}-{edge_idx + 1}",
-                    "floor_id": top_storey["id"],
-                    "floor_number": top_storey["floor_number"],
+                    "floor_id": storey["id"],
+                    "floor_number": storey["floor_number"],
                     "start_m": [round(p0[0], 4), round(p0[1], 4)],
                     "end_m": [round(p1[0], 4), round(p1[1], 4)],
                     "length_m": round(elen, 4),
-                    "z_bottom_m": round(eave_z, 4),
+                    "z_bottom_m": round(closure_base_z, 4),
                     "thickness_m": 0.15,
                     "profile_sz_m": dedup_prof,
                     "max_height_m": round(max_h, 4),
                 }
             )
     return gable_walls
+
+
+def _compile_room_ceilings(
+    snapshot: dict[str, Any],
+    rooms: list[dict[str, Any]],
+    boundaries_by_room: dict[str, list[dict[str, Any]]],
+    storeys: list[dict[str, Any]],
+    spec_id: str,
+) -> list[dict[str, Any]] | None:
+    architecture = snapshot.get("architecture")
+    if not isinstance(architecture, dict) or "ceiling_finishes" not in architecture:
+        return None
+    rooms_by_floor: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for room in rooms:
+        rooms_by_floor[str(room.get("floor_id"))].append(dict(room))
+    floors = [{"floor_id": st["id"], "rooms": rooms_by_floor[st["id"]]} for st in storeys]
+    bind_spec_ceiling_finishes(floors, snapshot, spec_id=spec_id)
+
+    def to_metres(points: Iterable[tuple[float, float]]) -> list[list[float]]:
+        return [[x / 1000, y / 1000] for x, y in list(points)[:-1]]
+
+    ceilings: list[dict[str, Any]] = []
+    # This extrusion thickness is for representation; the specified height
+    # anchors its underside independently of the selected material system.
+    display_thickness_m = 0.02
+    for storey in storeys:
+        for room in sorted(rooms_by_floor[storey["id"]], key=lambda row: str(row["id"])):
+            finish = read_ceiling_finish(room, storey["id"], spec_id=spec_id)
+            if finish is None:
+                continue
+            vertices = sorted(boundaries_by_room[finish.room_id], key=lambda vertex: int(vertex["vertex_order"]))
+            points = [(float(row["x_m"]) * 1000, float(row["y_m"]) * 1000) for row in vertices]
+            surface = finish_surface(finish, points)
+            ceilings.append({
+                "id": finish.finish_id,
+                "room_id": finish.room_id,
+                "material_ref": finish.material_ref,
+                "area_m2": surface.area / 1_000_000,
+                "name": f"Ceiling · {room.get('name') or room['id']}",
+                "floor_id": storey["id"],
+                "floor_number": storey["floor_number"],
+                "z_top_m": round(storey["elevation_m"] + finish.height_mm / 1000 + display_thickness_m, 6),
+                "thickness_m": display_thickness_m,
+                "exterior_m": to_metres(surface.exterior.coords),
+                "holes_m": [to_metres(ring.coords) for ring in surface.interiors],
+            })
+    return ceilings
+
+
+PARAPET_WALL_THICKNESS_M = 0.15
+PARAPET_WALL_ABOVE_FINISHED_ROOF_M = 0.35
+PARAPET_COPING_WIDTH_M = 0.20
+
+
+def parapet_plan_spans_m(
+    snapshot: dict[str, Any], roof: dict[str, Any],
+) -> list[tuple[int, list[float], list[float], float, float]] | None:
+    """Read the roof style and project the same parapet axes used in the IFC."""
+    config = snapshot.get("roof")
+    roof_config = config if isinstance(config, dict) else {}
+    catalog = snapshot.get("catalog")
+    catalog = catalog if isinstance(catalog, dict) else {}
+
+    def unwrap(value: Any) -> Any:
+        return value.get("value") if isinstance(value, dict) else value
+
+    properties = roof.get("properties") or {}
+    solved = properties.get("solved_geometry") or {}
+    inputs = solved.get("inputs") or {}
+    footprint = (properties.get("attachment_geometry") or {}).get("parking_outline_mm") or inputs.get("footprint_mm") or []
+    if (len(solved.get("boundary_mm") or []) < 3 or len(footprint) < 3
+            or str(roof.get("plane_label") or "").upper() == "R2-CARPORT"):
+        return None
+    hidden_styles = {"modern_parapet", "parapet", "hidden_roof"}
+    modern_catalog = "modern" in str(unwrap(catalog.get("style_profile")) or "").lower()
+    pitch = float(inputs.get("slope_deg") or roof.get("slope_deg") or 0.0)
+    overhang = float(inputs.get("overhang_mm") or 0.0)
+    is_mono_pitch = str(solved.get("roof_family") or "").lower() == "mono_pitch"
+    if not (
+        unwrap(roof_config.get("parapet")) is True
+        or str(unwrap(roof_config.get("roof_style")) or "").lower() in hidden_styles
+        or properties.get("parapet") is True
+        or str(properties.get("roof_style") or "").lower() in hidden_styles
+        or (is_mono_pitch and (overhang <= 50.0 or (modern_catalog and pitch <= 15.0)))
+    ):
+        return None
+
+    points = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in footprint]
+    cx = sum(p[0] for p in points) / len(points)
+    cy = sum(p[1] for p in points) / len(points)
+    edges = [(points[(i + 1) % len(points)][0] - p[0],
+              points[(i + 1) % len(points)][1] - p[1]) for i, p in enumerate(points)]
+    rectangle = len(edges) == 4 and all(
+        abs(dx * edges[(i + 1) % 4][0] + dy * edges[(i + 1) % 4][1]) < 1e-6
+        for i, (dx, dy) in enumerate(edges)
+    )
+    center_offset = PARAPET_WALL_THICKNESS_M / 2 + 0.010
+    result = []
+    for index, p0 in enumerate(points):
+        p1 = points[(index + 1) % len(points)]
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        length = math.hypot(dx, dy)
+        if length <= 0.25:
+            continue
+        ux, uy = dx / length, dy / length
+        nx, ny = uy, -ux
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        if nx * (mx - cx) + ny * (my - cy) < 0.0:
+            nx, ny = -nx, -ny
+        full_end = index % 2 == 0 if rectangle else abs(ux) >= abs(uy)
+        extension = center_offset if full_end else center_offset - PARAPET_WALL_THICKNESS_M
+        q0 = [round(p0[0] + nx * center_offset - ux * extension, 4),
+              round(p0[1] + ny * center_offset - uy * extension, 4)]
+        q1 = [round(p1[0] + nx * center_offset + ux * extension, 4),
+              round(p1[1] + ny * center_offset + uy * extension, 4)]
+        span_length = round(math.hypot(q1[0] - q0[0], q1[1] - q0[1]), 4)
+        if span_length > 0.10:
+            # The two returning caps meet the wider parallel caps at their inside edges.
+            coping_length = span_length + PARAPET_COPING_WIDTH_M
+            if rectangle and not full_end:
+                coping_length -= 2 * (PARAPET_COPING_WIDTH_M - PARAPET_WALL_THICKNESS_M)
+            result.append((index + 1, q0, q1, span_length, round(coping_length, 4)))
+    return result
+
+
+def _roof_face_finished_top_m(face: dict[str, Any]) -> float:
+    vertices = face.get("vertices_wcs_m") or []
+    thickness = float(face["thickness_m"])
+    if not vertices:
+        return float(face["eave_z_m"]) + thickness
+    normal_z = float(face["normal"][2])
+    # The IFC uses a vertical extrusion of this depth for its pitched panels.
+    vertical_depth = thickness / normal_z if normal_z > 0.15 else thickness * normal_z
+    return max(float(vertex[2]) for vertex in vertices) + vertical_depth
 
 
 def compile_bim_3d_scene(
@@ -824,6 +1143,7 @@ def compile_bim_3d_scene(
     spec_id: str,
     input_snapshot: dict[str, Any],
     civil_calc: dict[str, Any] | None = None,
+    electrical_devices: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic 3D architectural + structural scene dict in SI meters."""
     arch = input_snapshot.get("architecture_geometry") or input_snapshot.get("_architecture_geometry_snapshot")
@@ -890,6 +1210,7 @@ def compile_bim_3d_scene(
 
     # ── 6. Floor Slabs (from floor_plate_source + auto stair void subtraction) ──
     slabs: list[dict[str, Any]] = []
+    facade_envelopes: dict[str, Any] = {}
     for fl in floors_raw:
         fid = str(fl["id"])
         st = storey_by_id[fid]
@@ -938,6 +1259,13 @@ def compile_bim_3d_scene(
                     }
                 )
 
+        # Stair voids are internal to the building envelope, even where they
+        # remove part of the actual floor slab beside a wall.
+        if regions and fl_slabs:
+            envelope_parts = [Polygon(slab["exterior_m"], slab["holes_m"]) for slab in fl_slabs]
+            envelope_parts.extend(void for number, void in upper_stair_voids if number == st["floor_number"])
+            facade_envelopes[fid] = union_all(envelope_parts)
+
         # Auto-subtract upper stairwell void on floors >= 2
         for void_fl_num, void_poly in upper_stair_voids:
             if void_fl_num == st["floor_number"]:
@@ -968,6 +1296,52 @@ def compile_bim_3d_scene(
                 "grid_ref": str((col.get("properties") or {}).get("grid_ref") or ""),
             }
         )
+
+    # Subtract structural column footprints (+6 mm clearance) from stair flights/landings on the same floor (P2-02)
+    if stairs and columns:
+        from shapely.geometry import box as _sh_box
+        from shapely.ops import unary_union as _unary_union
+
+        cols_by_fl: dict[int, list[Polygon]] = defaultdict(list)
+        for col in columns:
+            half_w = float(col["width_m"]) / 2.0 + 0.006
+            half_d = float(col["depth_m"]) / 2.0 + 0.006
+            cx_c, cy_c = float(col["x_m"]), float(col["y_m"])
+            cols_by_fl[int(col["floor_number"])].append(
+                _sh_box(cx_c - half_w, cy_c - half_d, cx_c + half_w, cy_c + half_d)
+            )
+        for st_obj in stairs:
+            fl_cols = cols_by_fl.get(int(st_obj.get("floor_number") or 1), [])
+            if not fl_cols:
+                continue
+            col_union = _unary_union(fl_cols)
+
+            def _clip_poly(pts_xy: list[list[float]]) -> list[list[float]]:
+                if len(pts_xy) < 3:
+                    return pts_xy
+                poly = Polygon([(float(p[0]), float(p[1])) for p in pts_xy])
+                if not poly.is_valid or not poly.intersects(col_union):
+                    return pts_xy
+                diff = poly.difference(col_union)
+                if diff.is_empty:
+                    return pts_xy
+                target = max(diff.geoms, key=lambda g: g.area) if diff.geom_type == "MultiPolygon" else diff
+                if target.geom_type != "Polygon" or target.area < 0.02:
+                    return pts_xy
+                return [[round(float(x), 4), round(float(y), 4)] for x, y in list(target.exterior.coords)[:-1]]
+
+            for flt in st_obj.get("flights") or []:
+                for step in flt.get("steps") or []:
+                    step["polygon_m"] = _clip_poly(step["polygon_m"])
+                for cap in flt.get("tread_caps") or []:
+                    cap["polygon_m"] = _clip_poly(cap["polygon_m"])
+                if "waist" in flt:
+                    waist = flt["waist"]
+                    segments = _clip_stair_waist(waist, col_union)
+                    if segments != [waist]:
+                        flt["waist_segments"] = segments
+            for lnd in st_obj.get("landings") or []:
+                lnd["polygon_m"] = _clip_poly(lnd["polygon_m"])
 
     # ── 8. Beams (Grade beams + Upper floor beams; prefer Civil V2) ───────
     raw_beams = anc.get("beams_v2") or anc.get("grade_beams") or []
@@ -1139,6 +1513,9 @@ def compile_bim_3d_scene(
     roof_planes: list[dict[str, Any]] = []
     roof_ridges: list[dict[str, Any]] = []
     for rp_idx, rp in enumerate(raw_roof_planes, start=1):
+        plane_id = str(rp.get("id") or f"roof-{rp_idx}")
+        plane_label = str(rp.get("plane_label") or f"R{rp_idx}")
+        roof_storey = storey_by_id.get(str(rp.get("floor_id")), top_storey)
         solved = (rp.get("properties") or {}).get("solved_geometry") or {}
         faces = solved.get("faces") or []
         if faces:
@@ -1148,7 +1525,10 @@ def compile_bim_3d_scene(
                 points = [[float(value) / 1000.0 for value in point] for point in face["vertices_mm"]]
                 roof_planes.append(
                     {
-                        "id": f"{rp['id']}:{face['id']}",
+                        "id": f"{plane_id}:{face['id']}",
+                        "plane_id": plane_id,
+                        "plane_label": plane_label,
+                        "floor_id": roof_storey["id"],
                         "name": f"Roof {rp_idx} face {face['id']}",
                         "roof_family": str(solved.get("roof_family") or "gable"),
                         "eave_z_m": min(point[2] for point in points),
@@ -1172,7 +1552,7 @@ def compile_bim_3d_scene(
                                 "id": f"roof-{rp_idx}-{r_kind}-{e_i}",
                                 "name": f"Roof {r_kind.title()} {e_i}",
                                 "kind": r_kind,
-                                "floor_id": top_storey["id"],
+                                "floor_id": roof_storey["id"],
                                 "start_m": p0,
                                 "end_m": p1,
                                 "width_m": 0.14,
@@ -1185,7 +1565,10 @@ def compile_bim_3d_scene(
         if len(poly) >= 3:
             roof_planes.append(
                 {
-                    "id": str(rp.get("id") or f"roof-{rp_idx}"),
+                    "id": plane_id,
+                    "plane_id": plane_id,
+                    "plane_label": plane_label,
+                    "floor_id": roof_storey["id"],
                     "name": f"Roof Plane {rp_idx}",
                     "roof_family": "flat",
                     "eave_z_m": round(float(rp.get("eave_elevation_m", default_roof_z)), 4),
@@ -1266,33 +1649,280 @@ def compile_bim_3d_scene(
                 }
             )
 
-    # ── 13. Gable / Mono-Pitch End Closure Walls ──────────────────────────
-    gable_walls = _build_gable_closure_walls(raw_roof_planes, roof_planes, top_storey)
-
-    # ── 14. Top-Storey Ceiling Coverings (IfcCovering .CEILING.) ──────────
-    ceilings: list[dict[str, Any]] = []
-    for sl in slabs:
-        if sl["floor_number"] == top_storey["floor_number"]:
-            ceilings.append(
-                {
-                    "id": f"ceil-{sl['id']}",
-                    "name": f"Ceiling F{top_storey['floor_number']}",
-                    "floor_id": top_storey["id"],
-                    "floor_number": top_storey["floor_number"],
-                    "z_top_m": round(eave_z_m - 0.02, 4),
-                    "thickness_m": 0.02,
-                    "exterior_m": sl["exterior_m"],
-                    "holes_m": sl.get("holes_m") or [],
-                }
+    # ── 13b. Thai Contemporary Roof Fascia (เชิงชาย) / Soffit OR Modern Parapet (P3-02) ──
+    roof_fascia: list[dict[str, Any]] = []
+    roof_soffit: list[dict[str, Any]] = []
+    parapet_walls: list[dict[str, Any]] = []
+    for rp_idx, rp in enumerate(raw_roof_planes, start=1):
+        rp_props = rp.get("properties") or {}
+        solved = rp_props.get("solved_geometry") or {}
+        bnd_mm = solved.get("boundary_mm") or []
+        attachment = rp_props.get("attachment_geometry") or {}
+        fp_mm = attachment.get("parking_outline_mm") or (solved.get("inputs") or {}).get("footprint_mm") or []
+        if len(bnd_mm) < 3:
+            continue
+        ez_m = float(solved.get("eave_elevation_mm", eave_z_m * 1000.0)) / 1000.0
+        roof_storey = storey_by_id.get(str(rp.get("floor_id")), top_storey)
+        parapet_spans = parapet_plan_spans_m(input_snapshot, rp)
+        if parapet_spans is not None:
+            source_plane_id = str(rp.get("id") or f"roof-{rp_idx}")
+            finished_roof_z_m = max(
+                (_roof_face_finished_top_m(face)
+                 for face in roof_planes if face.get("plane_id") == source_plane_id),
+                default=ez_m,
             )
+            parapet_bot = round(ez_m + 0.005, 4)
+            # Round outward at the scene's 0.1 mm resolution so the minimum is retained.
+            minimum_top_m = finished_roof_z_m + PARAPET_WALL_ABOVE_FINISHED_ROOF_M
+            parapet_top = math.ceil(minimum_top_m * 10000 - 1e-9) / 10000
+            parapet_h = round(parapet_top - parapet_bot, 4)
+            for number, q0, q1, length_m, coping_length_m in parapet_spans:
+                parapet_walls.append({
+                    "id": f"parapet-{rp_idx}-e{number}",
+                    "name": f"Parapet Wall {rp_idx}-{number}",
+                    "floor_id": roof_storey["id"],
+                    "start_m": q0,
+                    "end_m": q1,
+                    "length_m": length_m,
+                    "thickness_m": PARAPET_WALL_THICKNESS_M,
+                    "height_m": parapet_h,
+                    "z_bottom_m": parapet_bot,
+                    "style_key": "wall_ext",
+                    "coping_length_m": coping_length_m,
+                    "coping_width_m": PARAPET_COPING_WIDTH_M,
+                    "coping_height_m": 0.045,
+                })
+            continue
 
-    # ── 15. Room Volumes (IfcSpace with Thai/English labels & area) ───────
+        eave_xy = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in bnd_mm]
+        # Gable verges are sloped roof edges. A horizontal fascia at their base
+        # would cut across the blank gable face instead of following an eave.
+        for edge_i, (start, end) in enumerate(solved.get("eaves") or []):
+            p0 = [round(float(value) / 1000.0, 4) for value in start[:2]]
+            p1 = [round(float(value) / 1000.0, 4) for value in end[:2]]
+            elen = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            if elen <= 0.05:
+                continue
+            roof_fascia.append({
+                "id": f"fascia-{rp_idx}-e{edge_i + 1}",
+                "name": f"Roof Fascia {rp_idx}-{edge_i + 1}",
+                "floor_id": roof_storey["id"],
+                "start_m": p0,
+                "end_m": p1,
+                "length_m": round(elen, 4),
+                "thickness_m": 0.03,
+                "height_m": 0.22,
+                "z_bottom_m": round(ez_m - 0.14, 4),
+            })
+        # Horizontal eave soffit ring closing overhang underside to exterior wall envelope
+        if len(fp_mm) >= 3:
+            fp_xy = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in fp_mm]
+            outer_p = Polygon(eave_xy)
+            inner_p = Polygon(fp_xy)
+            if outer_p.is_valid and inner_p.is_valid and outer_p.area > inner_p.area + 0.05:
+                ring_diff = outer_p.difference(inner_p)
+                parts = [ring_diff] if isinstance(ring_diff, Polygon) else (
+                    list(ring_diff.geoms) if isinstance(ring_diff, MultiPolygon) else []
+                )
+                for p_i, part in enumerate(parts, 1):
+                    if part.area <= 0.05:
+                        continue
+                    ext_c = [[round(float(x), 4), round(float(y), 4)] for x, y in list(part.exterior.coords)[:-1]]
+                    holes_c = [
+                        [[round(float(x), 4), round(float(y), 4)] for x, y in list(r.coords)[:-1]]
+                        for r in part.interiors if len(r.coords) >= 4
+                    ]
+                    if len(ext_c) >= 3:
+                        roof_soffit.append({
+                            "id": f"soffit-{rp_idx}-{p_i}",
+                            "name": f"Roof Eave Soffit {rp_idx}-{p_i}",
+                            "floor_id": roof_storey["id"],
+                            "z_bottom_m": round(ez_m - 0.11, 4),
+                            "thickness_m": 0.025,
+                            "exterior_m": ext_c,
+                            "holes_m": holes_c,
+                        })
+
+    # ── 13b2. Inter-storey architectural fascia trim bands & plinth reveals (presentation-only, 0 BOQ drift, P3-02) ──
+    storey_trim_bands: list[dict[str, Any]] = []
+    if walls:
+        all_ext_xs = [p for w in walls if w.get("is_exterior") for p in (w["start_m"][0], w["end_m"][0])]
+        all_ext_ys = [p for w in walls if w.get("is_exterior") for p in (w["start_m"][1], w["end_m"][1])]
+        cx_bldg = (min(all_ext_xs) + max(all_ext_xs)) / 2.0 if all_ext_xs else 0.0
+        cy_bldg = (min(all_ext_ys) + max(all_ext_ys)) / 2.0 if all_ext_ys else 0.0
+        for w in walls:
+            if not w.get("is_exterior") or w["length_m"] < 0.30:
+                continue
+            sx, sy = w["start_m"]
+            ex, ey = w["end_m"]
+            mx, my = (sx + ex) / 2.0, (sy + ey) / 2.0
+            ux, uy = (ex - sx) / w["length_m"], (ey - sy) / w["length_m"]
+            nx, ny = -uy, ux
+            envelope = facade_envelopes.get(w["floor_id"])
+            if envelope is None:
+                if nx * (mx - cx_bldg) + ny * (my - cy_bldg) < 0:
+                    nx, ny = -nx, -ny
+            else:
+                probe = w["thickness_m"] / 2.0 + 0.015
+                plus_inside = envelope.covers(Point(mx + nx * probe, my + ny * probe))
+                minus_inside = envelope.covers(Point(mx - nx * probe, my - ny * probe))
+                if plus_inside == minus_inside:
+                    continue
+                if plus_inside:
+                    nx, ny = -nx, -ny
+            # Sit 2 mm proud of exterior wall face (zero solid overlap -> 0 Lapin clashes)
+            band_thick = 0.025
+            out_off = w["thickness_m"] / 2.0 + band_thick / 2.0 + 0.002
+            bx0, by0 = round(sx + nx * out_off, 4), round(sy + ny * out_off, 4)
+            bx1, by1 = round(ex + nx * out_off, 4), round(ey + ny * out_off, 4)
+            fl_n = int(w["floor_number"])
+            st_w = storey_by_id.get(w["floor_id"], ground_storey)
+            if fl_n >= 2:
+                # Inter-storey horizontal reveal band (บัวแบ่งชั้น)
+                storey_trim_bands.append({
+                    "id": f"trim-band-{w['id']}",
+                    "name": f"Inter-Storey Trim F{fl_n}",
+                    "floor_id": w["floor_id"],
+                    "start_m": [bx0, by0],
+                    "end_m": [bx1, by1],
+                    "length_m": w["length_m"],
+                    "thickness_m": band_thick,
+                    "height_m": 0.16,
+                    "z_bottom_m": round(st_w["elevation_m"] - 0.14, 4),
+                    "style_key": "trim_band",
+                })
+            elif fl_n == 1:
+                # Ground plinth trim band (บัวฐานอาคาร)
+                storey_trim_bands.append({
+                    "id": f"plinth-band-{w['id']}",
+                    "name": "Ground Plinth Trim",
+                    "floor_id": w["floor_id"],
+                    "start_m": [bx0, by0],
+                    "end_m": [bx1, by1],
+                    "length_m": w["length_m"],
+                    "thickness_m": band_thick,
+                    "height_m": 0.12,
+                    "z_bottom_m": round(st_w["elevation_m"] - 0.12, 4),
+                    "style_key": "trim_band",
+                })
+
+    # ── 13c. Thai Contemporary Entry Porch & Canopy (visual architectural detail, non-BOQ) ──
+    entry_porch: list[dict[str, Any]] = []
+    f1_walls_by_id = {w["id"]: w for w in walls if w["floor_id"] == ground_storey["id"]}
+    f1_xs = [p for w in f1_walls_by_id.values() for p in (w["start_m"][0], w["end_m"][0])]
+    f1_ys = [p for w in f1_walls_by_id.values() for p in (w["start_m"][1], w["end_m"][1])]
+    bldg_cx = (min(f1_xs) + max(f1_xs)) / 2.0 if f1_xs else 0.0
+    bldg_cy = (min(f1_ys) + max(f1_ys)) / 2.0 if f1_ys else 0.0
+    for op in openings:
+        if op["floor_id"] != ground_storey["id"] or op.get("opening_subtype") != "entry_single_swing":
+            continue
+        host_w = f1_walls_by_id.get(str(op.get("host_wall_id") or ""))
+        if host_w is None or not host_w.get("is_exterior"):
+            continue
+        rad = math.radians(float(op["angle_deg"]))
+        ux, uy = math.cos(rad), math.sin(rad)
+        nx, ny = -uy, ux
+        cx, cy = op["center_m"]
+        # Orient normal outward away from building centroid
+        if nx * (cx - bldg_cx) + ny * (cy - bldg_cy) < 0:
+            nx, ny = -nx, -ny
+        porch_w = round(max(float(op["width_m"]) + 1.00, 2.00), 4)
+        porch_d = 1.10
+        wt = float(op["wall_thickness_m"])
+        out_off = wt / 2.0 + porch_d / 2.0
+        px = round(cx + nx * out_off, 4)
+        py = round(cy + ny * out_off, 4)
+        g_elev = ground_storey["elevation_m"]
+        # Porch landing platform
+        entry_porch.append({
+            "id": f"porch-slab-{op['id']}",
+            "name": "Entry Porch Slab",
+            "floor_id": ground_storey["id"],
+            "center_m": [px, py],
+            "angle_deg": op["angle_deg"],
+            "width_m": porch_w,
+            "depth_m": porch_d,
+            "z_bottom_m": round(g_elev - 0.15, 4),
+            "height_m": 0.15,
+            "style_key": "concrete",
+        })
+        # Entry step in front of porch
+        step_d = 0.32
+        step_off = wt / 2.0 + porch_d + step_d / 2.0
+        entry_porch.append({
+            "id": f"porch-step-{op['id']}",
+            "name": "Entry Porch Step",
+            "floor_id": ground_storey["id"],
+            "center_m": [round(cx + nx * step_off, 4), round(cy + ny * step_off, 4)],
+            "angle_deg": op["angle_deg"],
+            "width_m": round(porch_w - 0.20, 4),
+            "depth_m": step_d,
+            "z_bottom_m": round(g_elev - 0.15, 4),
+            "height_m": 0.08,
+            "style_key": "stair",
+        })
+        # Cantilevered Entry Canopy above door
+        canopy_d = 1.15
+        canopy_off = wt / 2.0 + canopy_d / 2.0
+        canopy_z = round(min(g_elev + float(host_w["height_m"]) - 0.12, g_elev + float(op["height_m"]) + 0.18), 4)
+        entry_porch.append({
+            "id": f"porch-canopy-{op['id']}",
+            "name": "Entry Canopy",
+            "floor_id": ground_storey["id"],
+            "center_m": [round(cx + nx * canopy_off, 4), round(cy + ny * canopy_off, 4)],
+            "angle_deg": op["angle_deg"],
+            "width_m": round(porch_w + 0.20, 4),
+            "depth_m": canopy_d,
+            "z_bottom_m": canopy_z,
+            "height_m": 0.09,
+            "style_key": "frame",
+        })
+        break
+
+    # ── 13. Gable / Mono-Pitch End Closure Walls ──────────────────────────
+    gable_walls = _build_gable_closure_walls(raw_roof_planes, roof_planes, storey_by_id, top_storey)
+
+    rooms = arch.get("rooms") or []
     boundaries_by_room: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for bnd in arch.get("boundaries") or []:
         boundaries_by_room[str(bnd.get("room_id") or "")].append(bnd)
 
+    ceilings = _compile_room_ceilings(input_snapshot, rooms, boundaries_by_room, storeys, spec_id)
+    if ceilings is None:
+        # Historical snapshots without finish sources retain their roof closure.
+        ceilings = [
+            {
+                "id": f"ceil-{sl['id']}",
+                "name": f"Ceiling F{top_storey['floor_number']}",
+                "floor_id": top_storey["id"],
+                "floor_number": top_storey["floor_number"],
+                "z_top_m": round(eave_z_m - 0.02, 4),
+                "thickness_m": 0.02,
+                "exterior_m": sl["exterior_m"],
+                "holes_m": sl.get("holes_m") or [],
+            }
+            for sl in slabs if sl["floor_number"] == top_storey["floor_number"]
+        ]
+
+    # ── 15. Room Volumes (IfcSpace with Thai/English labels & area) ───────
+    insulation = []
+    ceilings_by_id = {ceiling["id"]: ceiling for ceiling in ceilings}
+    architecture = input_snapshot.get("architecture")
+    insulation_regions = architecture.get("above_ceiling_insulation", []) if isinstance(architecture, dict) else []
+    for region in insulation_regions:
+        finish = ceilings_by_id.get(region["finish_id"])
+        if (finish is None or region["room_id"] != finish["room_id"]
+                or abs(region["net_area_m2"] - finish["area_m2"]) > 1e-6):
+            raise ValueError("Insulation region disagrees with its frozen ceiling and room")
+        thickness_m = float(region["thickness_mm"]) / 1000
+        insulation.append({
+            **finish, "id": region["id"], "material_ref": region["catalog_code"],
+            "name": f"Above-ceiling insulation · {region['room_name']}", "thickness_m": thickness_m,
+            "z_top_m": finish["z_top_m"] + thickness_m,
+        })
+
     spaces: list[dict[str, Any]] = []
-    for rm in arch.get("rooms") or []:
+    for rm in rooms:
         rid = str(rm.get("id") or "")
         bnds = sorted(boundaries_by_room.get(rid, []), key=lambda b: int(b.get("vertex_order", 0)))
         if len(bnds) < 3:
@@ -1318,6 +1948,64 @@ def compile_bim_3d_scene(
                 "polygon_m": poly_xy,
             }
         )
+
+    # ── 15b. Canonical Presentation Furniture (shared WCS with CAD A-FIXT & PDF; non-BOQ) ──
+    furniture: list[dict[str, Any]] = []
+    # Build door sweeps + cased_opening/stair passage clearances in meters per floor (P-05)
+    clearance_by_floor: dict[str, list[Any]] = defaultdict(list)
+    window_clearance_by_floor: dict[str, list[Any]] = defaultdict(list)
+    for op in openings:
+        angle = math.radians(op["angle_deg"])
+        direction = (math.cos(angle), math.sin(angle))
+        center = tuple(op["center_m"])
+        clearance = furniture_opening_clearance(
+            op["opening_type"], op["opening_subtype"], center, op["width_m"],
+            direction, op["swing_side"], op["swing_direction"],
+            host_thickness_m=op["wall_thickness_m"], sill_height_m=op["sill_m"],
+        )
+        if clearance is not None:
+            zones = window_clearance_by_floor if op["opening_type"] == "window" else clearance_by_floor
+            zones[op["floor_id"]].append(clearance)
+        if op["opening_type"] == "door" and op["host_wall_id"] and op["width_m"] > 0:
+            clearance_by_floor[op["floor_id"]].append(
+                opening_approach_zone(center, op["width_m"], direction, op["wall_thickness_m"])
+            )
+    for sp in spaces:
+        poly_xy = sp["polygon_m"]
+        xs = [p[0] for p in poly_xy]
+        ys = [p[1] for p in poly_xy]
+        rx, ry = min(xs), min(ys)
+        rw, rd = max(xs) - rx, max(ys) - ry
+        pieces = build_room_furniture_layout(
+            room_id=sp["room_id"],
+            room_type=sp["room_type"],
+            x_m=rx,
+            y_m=ry,
+            width_m=rw,
+            depth_m=rd,
+            door_sweeps_m=clearance_by_floor.get(sp["floor_id"], ()),
+            low_window_clearances_m=window_clearance_by_floor.get(sp["floor_id"], ()),
+        )
+        for piece in pieces:
+            if not piece.emit_in_3d:
+                continue
+            furniture.append({
+                "id": piece.item_id,
+                "room_id": piece.room_id,
+                "room_type": piece.room_type,
+                "floor_id": sp["floor_id"],
+                "floor_number": sp["floor_number"],
+                "category": piece.category,
+                "name": piece.name,
+                "x_m": piece.x_m,
+                "y_m": piece.y_m,
+                "width_m": piece.width_m,
+                "depth_m": piece.depth_m,
+                "z_bottom_m": round(sp["z_bottom_m"] + piece.z_base_m, 4),
+                "height_m": piece.height_m,
+                "style_key": piece.style_key,
+                "shape": piece.shape,
+            })
 
     # ── 16. Site Ground Pad (IfcSite parcel slab at Z = -0.15 m) ──────────
     site_verts_raw = anc.get("site_boundary_vertices") or []
@@ -1361,6 +2049,17 @@ def compile_bim_3d_scene(
                 raise ValueError(f"Civil V2 takeoff has invalid {field}.")
             takeoff_summary[field] = value
 
+    coordination: list[dict[str, Any]] = []
+    for item in sorted(electrical_devices or [], key=lambda row: row["id"]):
+        if item["floor_id"] not in storey_by_id:
+            raise ValueError(f"Electrical equipment {item['id']} has no source storey.")
+        coordinates = [item["x_m"], item["y_m"]]
+        if item["mounting_height_m"] is not None:
+            coordinates.append(item["mounting_height_m"])
+        if not all(math.isfinite(value) for value in coordinates):
+            raise ValueError(f"Electrical equipment {item['id']} has an invalid source position.")
+        coordination.append(dict(item))
+
     return {
         "schema": "scaffold.bim_3d_scene/1",
         "units": "m",
@@ -1390,10 +2089,18 @@ def compile_bim_3d_scene(
         "piles": piles,
         "roof_planes": roof_planes,
         "roof_ridges": roof_ridges,
+        "roof_fascia": roof_fascia,
+        "roof_soffit": roof_soffit,
+        "parapet_walls": parapet_walls,
+        "storey_trim_bands": storey_trim_bands,
+        "entry_porch": entry_porch,
         "gable_walls": gable_walls,
         "stairs": stairs,
         "ceilings": ceilings,
+        **({"insulation": insulation} if insulation else {}),
         "spaces": spaces,
+        "furniture": furniture,
+        **({"electrical_devices": coordination} if coordination else {}),
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }

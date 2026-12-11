@@ -107,10 +107,24 @@ def _geometry_unit_is_complete(
     walls: list[WallSegment],
     openings: list[Opening],
 ) -> bool:
+    room_walls = [
+        wall
+        for wall in walls
+        if getattr(wall, "wall_type_code", None) != "stairwell_exterior_enclosure"
+    ]
+    enclosure_walls = [
+        wall
+        for wall in walls
+        if getattr(wall, "wall_type_code", None) == "stairwell_exterior_enclosure"
+    ]
     if (
         len(boundaries) < 3
-        or not _walls_form_closed_loop(walls)
-        or not _boundaries_match_walls(boundaries, walls)
+        or not _walls_form_closed_loop(room_walls)
+        or not _boundaries_match_walls(boundaries, room_walls)
+        or any(
+            math.hypot(float(w.end_x_m) - float(w.start_x_m), float(w.end_y_m) - float(w.start_y_m)) <= 0.05
+            for w in enclosure_walls
+        )
     ):
         return False
     if (

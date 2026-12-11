@@ -435,3 +435,28 @@ class TestManningFlow:
         """Zero roughness raises ValueError."""
         with pytest.raises(ValueError, match="must be positive"):
             manning_flow(0.02, 0.05, roughness_n=0.0)
+
+
+def test_wastewater_terminal_can_be_located_on_each_site_side():
+    from app.services.calculators.sanitary import select_wastewater_terminal
+
+    outline = [(0, 0), (15, 0), (15, 22), (0, 22)]
+    architecture = {
+        "ancillary_geometry": {"site_boundary_vertices": [
+            {"id": str(i), "vertex_order": i, "x_m": x, "y_m": y,
+             "properties": {"dimension_status": "user_provided"}}
+            for i, (x, y) in enumerate(outline)
+        ]},
+        "floors": [{"id": "ground", "floor_number": 1, "floor_plate_source": {
+            "regions": [{"exterior_m": [(3, 4), (11, 4), (11, 16), (3, 16)]}],
+        }}],
+    }
+    accepted = {"left": (1.5, 10), "right": (13, 10), "front": (7, 2), "rear": (7, 19)}
+    for side, (x, y) in accepted.items():
+        terminal = select_wastewater_terminal(side, architecture)
+        assert (terminal["x_m"], terminal["y_m"]) == (x, y)
+        assert terminal["source_status"] == "derived_preliminary"
+        assert terminal["review_status"] == "NEEDS_INVERT_CLEARANCE_AND_GROUND_LEVEL_EVIDENCE"
+    architecture["ancillary_geometry"]["site_boundary_vertices"][0]["properties"]["dimension_status"] = "assumed_from_area"
+    with pytest.raises(ValueError, match="requires sourced site"):
+        select_wastewater_terminal("left", architecture)

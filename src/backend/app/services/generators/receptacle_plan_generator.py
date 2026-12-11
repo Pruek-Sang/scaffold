@@ -13,6 +13,7 @@ from typing import Any
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import Polygon, box
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -30,11 +31,13 @@ from app.services.generators.drawing_conventions import (
     safe_float,
     select_plan_drawing_scale,
 )
+from app.services.generators.electrical_symbol_registry import device_inward_normal
 from app.services.generators.geometry_loader import (
     GeometryData,
     WallSegment,
     load_geometry,
 )
+from app.services.generators.lighting_rcp_generator import _short_room_caption
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -210,12 +213,15 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 if device.room_id is not None and device.room_id not in rooms_by_floor[floor_num]:
                     placement_complete = False
                 receptacles_by_floor[floor_num].append(device)
+            placements = [device for devices in receptacles_by_floor.values() for device in devices]
             checks = {
                 "rooms": all(floor.rooms for floor in comp_floors),
                 "walls": all(floor.wall_segments or floor.footprint for floor in comp_floors),
                 "receptacle_placements": placement_complete and all(
                     receptacles_by_floor[floor.floor_number] for floor in comp_floors
                 ),
+                "circuit_assignments": all(device.circuit_id for device in placements),
+                "protective_devices": all(not device.requires_rcd or device.rcd_type for device in placements),
             }
         if composition is not None and not comp_floors:
             checks["floor_layout"] = False
@@ -327,11 +333,12 @@ class ReceptaclePlanGenerator(BaseGenerator):
         *,
         schedule_rows: list[tuple[str, str, str]],
         comp_floor: DXFFloorInput | None,
+        heights_pending: bool,
         typo: SheetTypography,
     ) -> None:
         px, py_bot, pw, ph = panel_rect
         heading = "ตารางรายการเต้ารับ (RECEPTACLE SCHEDULE)"
-        headers = ("TAG", "รหัสเต้ารับ / RCD / วงจร", "ห้อง")
+        headers = ("TAG", "รหัสเต้ารับ / RCD / Circuit", "ห้อง / Room")
         font = _font()
         fs = typo.min_label
         notes = [
@@ -343,6 +350,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
             "GFCI = เต้ารับป้องกันไฟดูดพื้นที่เปียก (ห้องน้ำ/ครัว)",
             "Panel = ตู้ควบคุมไฟฟ้า (Distribution Panel)",
         ]
+        if comp_floor is not None and heights_pending:
+            notes.append("ความสูงเหนือพื้นสำเร็จ (mm) รอยืนยัน · Mounting height pending")
         line_count = sum(len(simpleSplit(f"• {note}", font, fs, pw - 4)) for note in notes)
         notes_space = typo.section_heading * 1.5 + (line_count + 1) * fs * 1.42 + 14.0
         min_table_y = py_bot + notes_space
@@ -360,7 +369,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             cur_y = min(
                 draw_go_eng_panel_table(
                     c, px + i * (half_width + gap), top, half_width,
-                    section_title=f"รายการเต้ารับ {i+1}/2", headers=("TAG", "รหัส / วงจร", "ห้อง"), rows=rows,
+                    section_title=f"รายการเต้ารับ {i+1}/2", headers=("TAG", "รหัส / Circuit", "ห้อง"), rows=rows,
                     col_ratios=(.18, .50, .32), typo=typo, font_size=fs,
                     min_y=min_table_y, require_complete=True,
                 )
@@ -533,8 +542,18 @@ class ReceptaclePlanGenerator(BaseGenerator):
         panel_x: float | None = None
         panel_y: float | None = None
         elec_data = input_data.calc_results.get("electrical", {})
+        panel_label = "Panel"
         if isinstance(elec_data, dict):
-            panel = elec_data.get("panel_location", {})
+            source_panel = elec_data.get("service_panel_placement")
+            if isinstance(source_panel, dict) and comp_floor is not None:
+                panels = [device for device in (input_data.dxf_composition.devices if input_data.dxf_composition else [])
+                          if device.device_type == "distribution_panel"
+                          and device.floor_number == comp_floor.floor_number]
+                if len(panels) == 1:
+                    panel_device = panels[0]
+                    panel_label = panel_device.label or panel_label
+                    panel_x, panel_y = panel_device.x_mm / MM_PER_M, panel_device.y_mm / MM_PER_M
+            panel = elec_data.get("panel_location", {}) if not source_panel else {}
             if isinstance(panel, dict) and "x_m" in panel and "y_m" in panel:
                 panel_x = safe_float(panel.get("x_m", 0.0), 0.0)
                 panel_y = safe_float(panel.get("y_m", 0.0), 0.0)
@@ -565,7 +584,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.rect(ppx - 5.5 * mm, ppy - 3.5 * mm, 11.0 * mm, 7.0 * mm, fill=1, stroke=1)
             c.setFont(_font(bold=True), typo.min_label)
             c.setFillColorRGB(1.0, 1.0, 1.0)
-            c.drawCentredString(ppx, ppy - 1.5 * mm, "Panel")
+            c.drawCentredString(ppx, ppy - 1.5 * mm, panel_label)
 
         # Sort source devices deterministically by coordinates for crisp R1, R2... tags
         sorted_sources = sorted(
@@ -581,9 +600,17 @@ class ReceptaclePlanGenerator(BaseGenerator):
         if panel_pdf is not None:
             ppx, ppy = panel_pdf
             occupied.append((ppx - 6.0 * mm, ppy - 4.5 * mm, ppx + 6.0 * mm, ppy + 4.5 * mm))
-        for device in sorted_sources:
-            opx, opy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
-            occupied.append((opx - 3.0 * mm, opy - 3.0 * mm, opx + 3.0 * mm, opy + 3.0 * mm))
+        centers = [_to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M) for device in sorted_sources]
+        outlet_radii = [
+            min(2.6, (min((math.dist(point, other) for j, other in enumerate(centers) if i != j),
+                          default=math.inf) / mm - .45) / 2)
+            for i, point in enumerate(centers)
+        ]
+        for (opx, opy), radius in zip(centers, outlet_radii, strict=True):
+            if radius <= 0:
+                raise ValueError("E4 outlet symbols share a source point at the issued scale")
+            clearance = (radius + .7) * mm
+            occupied.append((opx - clearance, opy - clearance, opx + clearance, opy + clearance))
 
         # Draw rooms FIRST (so room_name + "{count} outlet(s)" stays first in PDF text stream for Live-27!)
         fallback_room_count = max(len(rooms_list), 1)
@@ -663,29 +690,38 @@ class ReceptaclePlanGenerator(BaseGenerator):
             cpx, cpy = _to_pdf(cx, cy)
             rm_fs = typo.room_name  # 13.5 pt Bold on A3
             sub_fs = typo.min_label  # 10.5 pt on A3
-            name_half_w = c.stringWidth(room_name, _font(bold=True), rm_fs) / 2.0
+            room_caption = room_name
             sub_half_w = c.stringWidth(outlet_note, _font(), sub_fs) / 2.0
-            if sorted_sources:
-                for offset_x, offset_y in product(
-                    (0, -6, 6, -12, 12, -18, 18), (0, 7, -8, 13, -14, 19, -19),
-                ):
-                    lx, ly = cpx + offset_x * mm, cpy + offset_y * mm
-                    lbounds = (
-                        (lx - name_half_w, ly + 1.0 * mm, lx + name_half_w, ly + 6.5 * mm),
-                        (lx - sub_half_w, ly - 5.2 * mm, lx + sub_half_w, ly - 0.5 * mm),
-                    )
-                    if all(
-                        draw_left <= b[0] and b[2] <= draw_right
-                        and draw_bottom <= b[1] and b[3] <= draw_top
-                        and not any(ink_conflicts(b, box, 0.4) for box in occupied)
-                        for b in lbounds
+            if sorted_sources and room_polygon:
+                paper_room = Polygon([_to_pdf(*point) for point in room_polygon]).buffer(-.3 * mm)
+                label = None
+                for caption in dict.fromkeys((room_name, _short_room_caption(room_name))):
+                    name_half_w = c.stringWidth(caption, _font(bold=True), rm_fs) / 2.0
+                    for offset_x, offset_y in product(
+                        (0, -3, 3, -6, 6, -12, 12, -18, 18),
+                        (0, 3, -3, 7, -8, 13, -14, 19, -19),
                     ):
-                        cpx, cpy = lx, ly
-                        occupied.extend(lbounds)
+                        lx, ly = cpx + offset_x * mm, cpy + offset_y * mm
+                        bounds = (
+                            (lx - name_half_w, ly + 1.0 * mm, lx + name_half_w, ly + 6.5 * mm),
+                            (lx - sub_half_w, ly - 5.2 * mm, lx + sub_half_w, ly - 0.5 * mm),
+                        )
+                        if all(paper_room.covers(box(*area))
+                               and not any(ink_conflicts(area, used, 0.4) for used in occupied)
+                               for area in bounds):
+                            label = (lx, ly, caption)
+                            occupied.extend(bounds)
+                            break
+                    if label is not None:
                         break
+                if label is None:
+                    # The full room name remains in the schedule. Avoid dropping
+                    # an illegible caption across adjacent walls or symbols.
+                    continue
+                cpx, cpy, room_caption = label
             c.setFont(_font(bold=True), rm_fs)
             c.setFillColor(INK_PRIMARY)
-            c.drawCentredString(cpx, cpy + 2.2 * mm, room_name)
+            c.drawCentredString(cpx, cpy + 2.2 * mm, room_caption)
             c.setFont(_font(), sub_fs)
             c.setFillColor(ACCENT_NAVY)
             c.drawCentredString(cpx, cpy - 3.6 * mm, outlet_note)
@@ -696,12 +732,17 @@ class ReceptaclePlanGenerator(BaseGenerator):
             tag = f"R{index}"
             full_note = device.label or device.circuit_id or tag
             protection = (device.rcd_type or "RCD pending") if device.requires_rcd else ""
-            circuit = device.circuit_id if device.circuit_id != full_note else ""
-            full_note = " / ".join(part for part in (full_note, protection, circuit) if part)
+            circuit = (device.circuit_id or "Circuit pending") if device.circuit_id != full_note else ""
+            height = (f"{device.mounting_height_mm:g} mm"
+                      if device.mounting_height_mm is not None and math.isfinite(device.mounting_height_mm)
+                      else "")
+            full_note = " / ".join(part for part in (full_note, protection, circuit, height) if part)
             rm_name = room_name_by_id.get(str(device.room_id or ""), "")
             schedule_rows.append((tag, full_note, rm_name))
 
-            self._draw_outlet_symbol(c, opx, opy, index, "")
+            facing = device_inward_normal(device.properties)
+            self._draw_outlet_symbol(c, opx, opy, index, "", facing=facing,
+                                     radius_mm=outlet_radii[index - 1])
             tx, ty = _place_short_tag(
                 c, opx, opy, tag, typo.min_label, occupied,
                 draw_left, draw_right, draw_bottom, draw_top,
@@ -720,6 +761,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
             panel_rect,
             schedule_rows=schedule_rows,
             comp_floor=comp_floor,
+            heights_pending=not sorted_sources or any(device.mounting_height_mm is None
+                                                       or not math.isfinite(device.mounting_height_mm)
+                                                       for device in sorted_sources),
             typo=typo,
         )
         return drawing_scale
@@ -727,15 +771,24 @@ class ReceptaclePlanGenerator(BaseGenerator):
     @staticmethod
     def _draw_outlet_symbol(
         c: pdf_canvas.Canvas, x: float, y: float, number: int, note: str,
+        *, facing: tuple[float, float] | None = None, radius_mm: float = 2.6,
     ) -> None:
+        radius = radius_mm * mm
+        if facing is not None:
+            nx, ny = facing
+            c.setStrokeColor(DRAFTING_INK)
+            c.setLineWidth(0.65)
+            tip = radius + .6 * mm
+            stem = radius * (1.4 / 2.6)
+            c.line(x - tip * nx, y - tip * ny, x - stem * nx, y - stem * ny)
         c.setFillColor(SURFACE_CARD)
         c.setStrokeColor(DRAFTING_INK)
         c.setLineWidth(0.55)
-        c.circle(x, y, 2.6 * mm, fill=1, stroke=1)
-        # Inner receptacle slot mark (bold vector symbol, no tiny 4-5pt text inside circle)
+        c.circle(x, y, radius, fill=1, stroke=1)
         c.setLineWidth(0.55)
-        c.line(x - 1.1 * mm, y - 0.8 * mm, x - 1.1 * mm, y + 0.8 * mm)
-        c.line(x + 1.1 * mm, y - 0.8 * mm, x + 1.1 * mm, y + 0.8 * mm)
+        spacing, half_height = radius * (1.1 / 2.6), radius * (0.8 / 2.6)
+        c.line(x - spacing, y - half_height, x - spacing, y + half_height)
+        c.line(x + spacing, y - half_height, x + spacing, y + half_height)
         if note:
             c.setFont(_font(bold=True), 10.5)
             c.setFillColor(INK_PRIMARY)

@@ -227,7 +227,12 @@ class ValidationReportGenerator(BaseGenerator):
         ]
         if isinstance(circuit_checks, list):
             failed = sum(check["status"] == "FAIL" for check in circuit_checks)
-            status = f"ตรวจแล้ว {len(circuit_checks)} วงจร / พบข้อสังเกต {failed} รายการ" if circuit_checks else "รอข้อมูลวงจรไฟฟ้า"
+            status = (
+                f"ตรวจแล้ว {len(circuit_checks)} วงจร / พบข้อสังเกต {failed} รายการ "
+                f"({len(circuit_checks)} circuits assessed / {failed} findings)"
+                if circuit_checks
+                else "รอข้อมูลวงจรไฟฟ้า"
+            )
             project_summary.append(["การตรวจอุปกรณ์ตัดไฟรั่ว (RCD Checks)", status])
             earthing = input_data.calc_results.get("earthing", {})
             if isinstance(earthing, dict):

@@ -29,6 +29,11 @@ BATHROOM_WINDOW_WIDTH_M = 0.60
 OPENING_EDGE_CLEARANCE_M = 0.10
 VEHICLE_OPEN_FRONT_RULE = "brief_room_frontage_open_vehicle_bay_v1"
 VEHICLE_OPEN_FRONT_SUBTYPE = "vehicle_open_front"
+CARPORT_OPEN_SIDE_SUBTYPE = "carport_open_side"
+CARPORT_OPEN_SIDE_RULE = "brief_open_carport_side_v1"
+CASED_OPENING_SUBTYPE = "cased_opening"
+CASED_OPENING_RULE = "brief_room_cased_opening_v1"
+_HALLWAY_OPEN_TYPES = frozenset({"hallway", "hall", "corridor", "landing", "foyer"})
 # Numerical comparison only: far below the source coordinate precision (0.1mm).
 OPENING_NUMERIC_EPS_M = 1e-9
 
@@ -279,7 +284,7 @@ class PublicCirculationEvidence:
 def evaluate_public_circulation_connections(
     room_types: Mapping[uuid.UUID, str],
     connections: Sequence[tuple[uuid.UUID, uuid.UUID | None]],
-    *, floor_number: int,
+    *, floor_number: int, stair_access_rooms: frozenset[uuid.UUID] | None = None,
 ) -> PublicCirculationEvidence:
     """Check public door paths separately from room-graph connectedness."""
     if type(floor_number) is not int or floor_number < 1:
@@ -298,6 +303,8 @@ def evaluate_public_circulation_connections(
         key for key, value in room_types.items()
         if value.strip().lower() in PUBLIC_ACCESS_ROOT_TYPES
     }
+    if floor_number > 1 and stair_access_rooms is not None:
+        roots.intersection_update(stair_access_rooms)
     if not roots:
         return PublicCirculationEvidence("needs_data", ())
     blocked = []
@@ -360,6 +367,13 @@ def evaluate_circulation_connections(
     )
 
 
+def is_room_passage(opening_type: str, opening_subtype: str | None) -> bool:
+    """Whether this opening belongs to the interior circulation graph."""
+    return opening_type == "door" or (
+        opening_type == "opening" and opening_subtype == CASED_OPENING_SUBTYPE
+    )
+
+
 def evaluate_derived_circulation(
     rooms: list[RoomLayout],
     openings: list[DerivedOpening],
@@ -370,7 +384,7 @@ def evaluate_derived_circulation(
         [
             (opening.room_id, opening.connects_to_room_id)
             for opening in openings
-            if opening.opening_type == "door"
+            if is_room_passage(opening.opening_type, opening.opening_subtype)
             and opening.connects_to_room_id is not None
         ],
     )
@@ -525,6 +539,29 @@ def _fit_opening_position(
     return None
 
 
+def _fit_preferred_cased_span(
+    adjacency: WallAdjacency, occupied: list[tuple[float, float]], *, minimum: float, preferred: float,
+) -> tuple[float, float] | None:
+    """Find the widest millimetre-sized cased span that keeps the opening type."""
+    low, high = round(minimum * 1000), round(preferred * 1000)
+    best = None
+    while low <= high:
+        size_mm = (low + high) // 2
+        width = size_mm / 1000
+        position = _fit_opening_position(
+            available_start=adjacency.overlap_start_on_wall_m,
+            available_length=adjacency.overlap_length_m,
+            width=width,
+            occupied=occupied,
+        )
+        if position is None:
+            high = size_mm - 1
+        else:
+            best = position, width
+            low = size_mm + 1
+    return best
+
+
 def _door_candidate_key(
     adjacency: WallAdjacency,
     room_by_id: dict[uuid.UUID, RoomLayout],
@@ -582,12 +619,37 @@ def _semantic_room_key(room: RoomLayout) -> tuple[float, float, str, str, float,
     return (room.y, room.x, room.name, room.room_type, room.width, room.length)
 
 
+def _should_use_cased_opening(
+    room_type_a: str,
+    room_type_b: str,
+    mode: str | None,
+) -> bool:
+    """Return True when two adjacent rooms should connect via an open cased_opening (BQ-3)."""
+    if mode is None:
+        return False
+    a, b = room_type_a.lower(), room_type_b.lower()
+    # Upper-floor / hall-to-hall passages (e.g. LND-02 <-> HALL-02 <-> HALL-02-CROSS) stay open
+    if a in _HALLWAY_OPEN_TYPES and b in _HALLWAY_OPEN_TYPES:
+        return True
+    pair = frozenset({a, b})
+    if mode == "full_open_plan":
+        return pair <= {"living_room", "dining_room", "kitchen"} and len(pair) == 2
+    if mode == "living_dining_open_kitchen_closed":
+        return pair == frozenset({"living_room", "dining_room"})
+    return False
+
+
 def derive_preliminary_openings(
     rooms: list[RoomLayout], *, assembly_selections: Mapping[str, Any] | None = None,
     reserved_wall_spans: Mapping[tuple[uuid.UUID, int], list[tuple[float, float]]] | None = None,
     retained_openings: Sequence[DerivedOpening] = (),
     noneditable_room_ids: frozenset[uuid.UUID] = frozenset(),
     vehicle_front_y_m: float | None = None,
+    allow_exterior_entry: bool = True,
+    open_carport_sides: bool = False,
+    vehicle_opening_height_m: float = 2.1,
+    public_zone_partition_mode: str | None = None,
+    ac_target_room_types: frozenset[str] | None = None,
 ) -> list[DerivedOpening]:
     """Derive flexible draft doors/windows from actual room placement.
 
@@ -635,7 +697,8 @@ def derive_preliminary_openings(
         if low < 0 or retained.width_m <= 0 or high > _wall_length(room, retained.wall_order)+1e-7:
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: retained opening outside source wall")
         occupied_by_wall.setdefault((room.room_id, retained.wall_order), []).append((low, high))
-        if retained.opening_type != "door" or retained.connects_to_room_id is None:
+        if (not is_room_passage(retained.opening_type, retained.opening_subtype)
+                or retained.connects_to_room_id is None):
             continue
         neighbor = room_by_id.get(retained.connects_to_room_id)
         adjacency = adjacency_by_direction.get((room.room_id, retained.connects_to_room_id))
@@ -667,6 +730,8 @@ def derive_preliminary_openings(
         ) < _door_candidate_key(current, room_by_id):
             unique_edges[pair] = adjacency
 
+    position: float | None
+
     # A minimum spanning forest prevents isolated room clusters and duplicate
     # decorative doors. Circulation-facing, short-gap, wide-overlap edges win.
     for selected in sorted(
@@ -677,20 +742,72 @@ def derive_preliminary_openings(
         second_root = find(selected.neighbor_room_id)
         if first_root == second_root:
             continue
-        door_width = min(
-            DEFAULT_DOOR_WIDTH_M,
-            math.floor(max(selected.overlap_length_m - (2 * OPENING_EDGE_CLEARANCE_M)
-                           + OPENING_NUMERIC_EPS_M, 0.0) * 1000) / 1000,
+        room_a = room_by_id[selected.room_id]
+        room_b = room_by_id[selected.neighbor_room_id]
+        host_key = selected.room_id, selected.wall_order
+        reverse = adjacency_by_direction[(selected.neighbor_room_id, selected.room_id)]
+        reverse_key = reverse.room_id, reverse.wall_order
+        mirror_sum = (selected.overlap_start_on_wall_m + selected.overlap_length_m
+                      + reverse.overlap_start_on_wall_m)
+        occupied = occupied_by_wall.get(host_key, [])
+        use_cased = _should_use_cased_opening(
+            room_a.room_type, room_b.room_type, public_zone_partition_mode
         )
+        max_clear = math.floor(
+            max(
+                selected.overlap_length_m - (2 * OPENING_EDGE_CLEARANCE_M) + OPENING_NUMERIC_EPS_M,
+                0.0,
+            )
+            * 1000
+        ) / 1000
+        is_hall_pair = (
+            room_a.room_type.lower() in _HALLWAY_OPEN_TYPES
+            and room_b.room_type.lower() in _HALLWAY_OPEN_TYPES
+        )
+        min_cased_w = MIN_DOOR_CLEAR_WIDTH_M if is_hall_pair else 1.00
+        if use_cased and max_clear >= min_cased_w:
+            # Wide open cased opening (up to 2.20 m; narrow halls open nearly full clear width)
+            target_cased_w = min(
+                2.20,
+                max_clear,
+                max(min_cased_w, round(selected.overlap_length_m - (0.20 if is_hall_pair else 0.40), 3)),
+            )
+            fitted = _fit_preferred_cased_span(
+                selected, occupied, minimum=min_cased_w, preferred=target_cased_w,
+            )
+            if fitted is not None:
+                position, width = fitted
+                openings.append(
+                    DerivedOpening(
+                        room_id=selected.room_id,
+                        wall_order=selected.wall_order,
+                        opening_type="opening",
+                        opening_subtype=CASED_OPENING_SUBTYPE,
+                        width_m=width,
+                        height_m=2.2,
+                        sill_height_m=0.0,
+                        position_along_wall_m=position,
+                        connects_to_room_id=selected.neighbor_room_id,
+                        swing_direction=None,
+                        swing_side=None,
+                        source_rule=CASED_OPENING_RULE,
+                    )
+                )
+                occupied_by_wall.setdefault(host_key, []).append((position, position + width))
+                occupied_by_wall.setdefault(reverse_key, []).append(
+                    (mirror_sum - position - width, mirror_sum - position)
+                )
+                parent[second_root] = first_root
+                continue
+
+        door_width = min(DEFAULT_DOOR_WIDTH_M, max_clear)
         if door_width < MIN_DOOR_CLEAR_WIDTH_M:
             continue
         position = _fit_opening_position(
             available_start=selected.overlap_start_on_wall_m,
             available_length=selected.overlap_length_m,
             width=door_width,
-            occupied=occupied_by_wall.get(
-                (selected.room_id, selected.wall_order), []
-            ),
+            occupied=occupied,
         )
         if position is None:
             continue
@@ -709,21 +826,10 @@ def derive_preliminary_openings(
                 swing_side="left",
             )
         )
-        occupied_by_wall.setdefault(
-            (selected.room_id, selected.wall_order), []
-        ).append((position, position + door_width))
-        reverse = adjacency_by_direction.get(
-            (selected.neighbor_room_id, selected.room_id)
+        occupied_by_wall.setdefault(host_key, []).append((position, position + door_width))
+        occupied_by_wall.setdefault(reverse_key, []).append(
+            (mirror_sum - position - door_width, mirror_sum - position)
         )
-        if reverse is not None:
-            reverse_position = _centered_position(
-                reverse.overlap_start_on_wall_m,
-                reverse.overlap_length_m,
-                door_width,
-            )
-            occupied_by_wall.setdefault(
-                (reverse.room_id, reverse.wall_order), []
-            ).append((reverse_position, reverse_position + door_width))
         parent[second_root] = first_root
 
     ordered_rooms = sorted(rooms, key=_semantic_room_key)
@@ -741,9 +847,24 @@ def derive_preliminary_openings(
             if width <= 0 or position is None:
                 raise ValueError("NEEDS_ENGINEER_INPUT: no source frontage span for preliminary vehicle opening")
             openings.append(DerivedOpening(room_id=room.room_id, wall_order=1, opening_type="opening",
-                opening_subtype=VEHICLE_OPEN_FRONT_SUBTYPE, width_m=width, height_m=2.1, sill_height_m=0.,
+                opening_subtype=VEHICLE_OPEN_FRONT_SUBTYPE, width_m=width, height_m=vehicle_opening_height_m, sill_height_m=0.,
                 position_along_wall_m=position, source_rule=VEHICLE_OPEN_FRONT_RULE))
             occupied_by_wall.setdefault((room.room_id, 1), []).append((position, position+width))
+            if open_carport_sides:
+                for order in (2, 3, 4):
+                    key = (room.room_id, order)
+                    if key in adjacency_by_wall:
+                        continue
+                    span = _wall_length(room, order)
+                    clear = round(span - 2 * OPENING_EDGE_CLEARANCE_M, 3)
+                    offset = _fit_opening_position(available_start=0., available_length=span, width=clear,
+                        occupied=occupied_by_wall.get(key, []))
+                    if clear < MIN_DOOR_CLEAR_WIDTH_M or offset is None:
+                        continue
+                    openings.append(DerivedOpening(room_id=room.room_id, wall_order=order, opening_type="opening",
+                        opening_subtype=CARPORT_OPEN_SIDE_SUBTYPE, width_m=clear, height_m=vehicle_opening_height_m, sill_height_m=0.,
+                        position_along_wall_m=offset, source_rule="brief_open_carport_side_v1"))
+                    occupied_by_wall.setdefault(key, []).append((offset, offset + clear))
 
     # Ensure the plan has one explicit exterior entry when the program includes
     # an entry-capable room. This is not used to manufacture doors for bedrooms.
@@ -759,7 +880,7 @@ def derive_preliminary_openings(
     )
     has_retained_entry = any(row.opening_type == "door" and row.connects_to_room_id is None
         and room_by_id[row.room_id].room_type.lower() in ENTRY_ROOM_TYPES for row in retained_openings)
-    if entry_room is not None and not has_retained_entry:
+    if allow_exterior_entry and entry_room is not None and not has_retained_entry:
         wall_order = _best_exterior_wall(entry_room, adjacency_by_wall, occupied_by_wall)
         assert wall_order is not None
         wall_length = _wall_length(entry_room, wall_order)
@@ -792,6 +913,7 @@ def derive_preliminary_openings(
                 (entry_room.room_id, wall_order), []
             ).append((position, position + width))
 
+    front_y_m = min((r.y for r in rooms), default=0.0)
     for room in rooms:
         if room.room_id in noneditable_room_ids:
             continue
@@ -804,14 +926,44 @@ def derive_preliminary_openings(
             requested_width = PUBLIC_ROOM_WINDOW_WIDTH_M
         else:
             requested_width = DEFAULT_WINDOW_WIDTH_M
+        prefer_front = (
+            room_type in {"bedroom", "master_bedroom", "living_room", "dining_room"}
+            and abs(room.y - front_y_m) <= 1e-6
+        )
         exterior_walls = sorted(
             (
                 wall_order
                 for wall_order in (1, 2, 3, 4)
                 if (room.room_id, wall_order) not in adjacency_by_wall
             ),
-            key=lambda wall_order: (-_wall_length(room, wall_order), wall_order),
+            key=lambda wall_order: (
+                0 if (prefer_front and wall_order == 1 and _wall_length(room, 1) >= 1.2) else 1,
+                -_wall_length(room, wall_order),
+                wall_order,
+            ),
         )
+        # If this room requires AC wall hosting (BQ-6/P-10), verify placing the window still
+        # leaves >= 1.15 m of clear solid wall on at least one wall of the room.
+        needs_ac_wall = bool(ac_target_room_types and room_type in ac_target_room_types)
+
+        def _room_has_ac_clear_wall(
+            extra_wall_order: int | None = None,
+            extra_span: tuple[float, float] | None = None,
+        ) -> bool:
+            for order in (1, 2, 3, 4):
+                wlen = _wall_length(room, order)
+                occ = list(occupied_by_wall.get((room.room_id, order), []))
+                if extra_wall_order == order and extra_span is not None:
+                    occ.append(extra_span)
+                if _fit_opening_position(
+                    available_start=0.0,
+                    available_length=wlen,
+                    width=1.15,
+                    occupied=occ,
+                ) is not None:
+                    return True
+            return False
+
         for wall_order in exterior_walls:
             wall_length = _wall_length(room, wall_order)
             width = min(requested_width, max(wall_length - 0.4, 0.0))
@@ -825,6 +977,18 @@ def derive_preliminary_openings(
             )
             if position is None:
                 continue
+            if needs_ac_wall and not _room_has_ac_clear_wall(wall_order, (position, position + width)):
+                # Narrow the window slightly to preserve a 1.15 m AC mounting zone if needed
+                narrowed = round(max(0.60, min(width, wall_length - 1.55)), 3)
+                if narrowed >= 0.60:
+                    n_pos = _fit_opening_position(
+                        available_start=0.0,
+                        available_length=wall_length,
+                        width=narrowed,
+                        occupied=occupied_by_wall.get((room.room_id, wall_order), []),
+                    )
+                    if n_pos is not None and _room_has_ac_clear_wall(wall_order, (n_pos, n_pos + narrowed)):
+                        width, position = narrowed, n_pos
             openings.append(
                 DerivedOpening(
                     room_id=room.room_id,

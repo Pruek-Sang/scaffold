@@ -89,8 +89,10 @@ async def test_civil_v2_boq_readback_matches_canonical_and_preserves_unpriced_re
     owner = await OwnerSummaryGenerator().generate(source)
     with pymupdf.open(stream=owner.content, filetype="pdf") as pdf:
         text = " ".join(" ".join(page.get_text().split()) for page in pdf)
-    assert f"Grand Total {expected_direct:,.2f}" in text
-    assert f"Total Including VAT {expected_full:,.2f}" in text
+    assert f"Priced BOQ Subtotal {expected_direct:,.2f}" in text
+    assert f"Priced Subtotal Incl. VAT {expected_full:,.2f}" in text
+    assert "Unpriced Items" in text
+    assert "Grand Total" not in text and "Total Including VAT" not in text
     assert "measured structural BOQ lines pending source-backed unit rates" in text
 
 

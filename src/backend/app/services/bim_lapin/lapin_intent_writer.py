@@ -271,6 +271,7 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
                     "thickness_m": cl["thickness_m"],
                     "exterior_m": cl["exterior_m"],
                     "holes_m": cl.get("holes_m") or [],
+                    **{key: cl[key] for key in ("room_id", "material_ref", "area_m2") if key in cl},
                 },
             }
         )

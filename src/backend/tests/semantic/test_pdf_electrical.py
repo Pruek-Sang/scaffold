@@ -28,7 +28,7 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from pypdf import PdfReader, PdfWriter
-from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape
+from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape, portrait
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.services.exports import ExportService, _build_generator_input
@@ -289,12 +289,19 @@ class TestE3LightingPDF:
         evidence = assert_rcp_pdf_source(content, source, metadata)
         (tmp_path / "actual-rcp-readback.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
-        # The exact same source must exhaust smaller sheets, not merely allow any page size.
+        # A smaller sheet can physically fit at a lower drawing scale.
+        issued_max_scale = max(page["drawing_scale"] for page in metadata["pages"])
         for size, paper in (("A3", A3), ("A2", A2), ("A1", A1), ("A0", A0)):
             if size == metadata["sheet_size"]:
                 break
-            with pytest.raises(RCPLayoutCapacityError):
-                await LightingRCPGenerator()._generate_on_sheet(source, size, landscape(paper))
+            for orientation in (portrait, landscape):
+                try:
+                    smaller = await LightingRCPGenerator()._generate_on_sheet(source, size, orientation(paper))
+                except RCPLayoutCapacityError:
+                    continue
+                alternate_pages = smaller.metadata["pages"]
+                assert max(page["drawing_scale"] for page in alternate_pages) > issued_max_scale
+                assert_rcp_pdf_source(smaller.content, source, smaller.metadata)
         assert asdict(source) == before
 
         scaled = PdfWriter()
@@ -357,7 +364,7 @@ class TestE4ReceptaclePDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """E4 must contain outlet, circuit, panel, room, and wet-area GFCI evidence."""
+        """E4 prints the frozen outlet circuit assignments and named protective devices."""
         resp = await async_client.post(
             f"/api/v1/design-runs/{design_run['design_run_id']}/exports/E4",
             headers=auth_headers,
@@ -401,7 +408,18 @@ class TestE4ReceptaclePDF:
         )
         for term in ["RECEPTACLE", "OUTLET", "CIRCUIT", "PANEL", "ROOM"]:
             assert term in text_upper, f"E4 missing required term {term!r}:\n{text[:1200]}"
-        assert "GFCI" in text_upper, (
-            "E4 wet-area outlet rule requires GFCI evidence. "
-            f"Text:\n{text[:1200]}"
-        )
+        factory = async_sessionmaker(test_engine, expire_on_commit=False)
+        async with factory() as session:
+            records = await ExportService()._load_generation_data(session, uuid.UUID(str(design_run["design_run_id"])))
+        composition = _build_generator_input(*records).dxf_composition
+        assert composition is not None
+        outlets = [device for device in composition.devices if device.device_type.lower() in {"receptacle", "outlet"}]
+        assert outlets and any(outlet.requires_rcd for outlet in outlets)
+        printed = " ".join(text.split())
+        for outlet in outlets:
+            assert outlet.label and outlet.circuit_id
+            rcd = outlet.rcd_type if outlet.requires_rcd else None
+            if outlet.requires_rcd:
+                assert rcd, outlet.label
+            expected = " / ".join(part for part in (outlet.label, rcd, outlet.circuit_id) if part)
+            assert expected in printed, f"E4 missing source schedule row {expected!r}"

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import Assumption, Floor, Room
 from app.models.geometry_runtime import Opening, RoomBoundaryVertex, StairShaft, WallSegment
+from app.services.calculators.opening_layout import is_room_passage
 from app.services.calculators.protected_layout_constraints import ProtectedLayoutConstraints, program_room_id
 from app.services.calculators.residential_site_program import PRELIMINARY_PROFILES
 from app.services.calculators.room_program import RoomProgramDefinition
@@ -126,30 +127,53 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         fixed[synthetic] = (float(x0-ox), float(y0-oy), float(width), float(height))
         expected = {1: (x0, y0, x1, y0), 2: (x1, y0, x1, y1),
                     3: (x1, y1, x0, y1), 4: (x0, y1, x0, y0)}
-        hosts = {row.id: row for row in walls if row.room_id == identity}
+        hosts = {
+            row.id: row
+            for row in walls
+            if row.room_id == identity
+            and getattr(row, "wall_type_code", None) != "stairwell_exterior_enclosure"
+        }
         if len(hosts) != 4 or {row.segment_order for row in hosts.values()} != set(expected):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected wall source is incomplete")
         for source_wall in hosts.values():
             if (source_wall.start_x_m, source_wall.start_y_m, source_wall.end_x_m, source_wall.end_y_m) != expected[source_wall.segment_order]:
                 raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected wall/boundary geometry mismatch")
+        enclosure_hosts = {row.id: row for row in walls
+                           if row.room_id == identity and row.wall_type_code == "stairwell_exterior_enclosure"}
         for opening in (row for row in openings if row.room_id == identity):
-            wall = hosts.get(opening.wall_segment_id)
+            wall = hosts.get(opening.wall_segment_id) or enclosure_hosts.get(opening.wall_segment_id)
             if wall is None:
                 raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected opening has foreign wall owner")
             order = wall.segment_order
-            axis = 1 if order in (1, 3) else 0
-            length = width if axis == 1 else height
+            if wall.id in enclosure_hosts:
+                if (opening.opening_type != "window" or opening.connects_to_room_id is not None
+                        or not wall.is_exterior):
+                    raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: invalid protected stairwell window host")
+                dx = wall.end_x_m - wall.start_x_m
+                dy = wall.end_y_m - wall.start_y_m
+                if bool(dx) == bool(dy):
+                    raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected stairwell wall is not axis aligned")
+                axis = 1 if dx else 0
+                span_delta = dx if dx else dy
+                length = abs(span_delta)
+                direction = 1 if span_delta > 0 else -1
+                outward = -direction if axis == 1 else direction
+            else:
+                axis = 1 if order in (1, 3) else 0
+                length = width if axis == 1 else height
+                direction = 1 if order in (1, 2) else -1
+                outward = -1 if order in (1, 4) else 1
             offset, span = opening.position_along_wall_m, opening.width_m
             if offset < 0 or span <= 0 or offset+span > length:
                 raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected aperture exceeds source host")
             base = wall.start_x_m-ox if axis == 1 else wall.start_y_m-oy
-            direction = 1 if order in (1, 2) else -1
             start, end = sorted((base+direction*offset, base+direction*(offset+span)))
             coordinate = wall.start_y_m-oy if axis == 1 else wall.start_x_m-ox
             if opening.connects_to_room_id is not None:
                 neighbor = by_id.get(opening.connects_to_room_id)
-                if opening.opening_type != "door" or neighbor is None or neighbor[1] != number:
-                    raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected door destination is invalid")
+                if (not is_room_passage(opening.opening_type, opening.opening_subtype)
+                        or neighbor is None or neighbor[1] != number):
+                    raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: protected passage destination is invalid")
                 neighbor_id = program_room_id(number, neighbor[0].room_code)
                 internal.append((neighbor_id, axis, int(order in (1, 4)), float(coordinate), float(start), float(end)))
             elif opening.opening_type in {"door", "window"}:
@@ -157,7 +181,6 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
                     entries.add(synthetic)
                 if wall.thickness_m <= 0:
                     raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: invalid protected exterior wall thickness")
-                outward = -1 if order in (1, 4) else 1
                 outer = coordinate+outward*(wall.thickness_m/2+Decimal("0.0001"))
                 lo, hi = sorted((coordinate, outer))
                 rectangle = (start, lo, end, hi) if axis == 1 else (lo, start, hi, end)
@@ -175,7 +198,8 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         if destination_id is None:
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture has no destination")
         target = by_id.get(destination_id)
-        if (opening.opening_type != "door" or host is None or target is None or host[1] != target[1]
+        if (not is_room_passage(opening.opening_type, opening.opening_subtype)
+                or host is None or target is None or host[1] != target[1]
                 or wall.project_id != project_id or wall.room_id != opening.room_id
                 or wall.floor_id != opening.floor_id or host[0].floor_id != opening.floor_id):
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: incoming protected aperture has invalid source owner")

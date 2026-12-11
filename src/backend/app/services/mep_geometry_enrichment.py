@@ -51,7 +51,13 @@ def enrich_mep_calculations_with_geometry(
         if points
     }
     all_points = [point for points in vertices_by_room.values() for point in points]
-    panel_point = (min(point[0] for point in all_points), min(point[1] for point in all_points))
+    panel = electrical.get("service_panel_placement")
+    if isinstance(panel, dict) and panel.get("schema") == "scaffold.service_panel_placement/1":
+        panel_point = (float(panel["x_m"]), float(panel["y_m"]))
+        panel_basis = "frozen_ground_floor_wall_anchor"
+    else:
+        panel_point = (min(point[0] for point in all_points), min(point[1] for point in all_points))
+        panel_basis = "derived_service_corner"
     floor_by_room = {str(room.get("id")): int(room.get("floor_number", 1) or 1) for room in rooms}
     voltage_ln = float(electrical.get("voltage_ln", 230.0) or 230.0)
     voltage_ll = float(electrical.get("voltage_ll", 400.0) or 400.0)
@@ -171,7 +177,7 @@ def enrich_mep_calculations_with_geometry(
             {
                 "route_basis": "design_run_site_equipment_manhattan" if spatial else "design_run_room_boundary_manhattan",
                 "route_target_room_ids": route_target_room_ids,
-                "panel_basis": "derived_service_corner",
+                "panel_basis": panel_basis,
                 "wire_source_status": wire_source_status,
                 "wire_sizing_basis": wire_result.sizing_basis,
                 "ampacity_derating_factor": ampacity_derating_factor,

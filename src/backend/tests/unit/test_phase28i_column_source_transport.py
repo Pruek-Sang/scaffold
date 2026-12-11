@@ -263,6 +263,9 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
     assert len(document.modelspace().query('LWPOLYLINE[layer=="S-FOOT"]')) == len(civil["foundations"])
     columns = document.modelspace().query('LWPOLYLINE[layer=="S-COLS"]')
     assert len(columns) == civil["framing"]["column_count_floor1"]
+    upper_columns = document.modelspace().query('LWPOLYLINE[layer=="S-COLS-F2"]')
+    assert len(upper_columns) == civil["framing"]["column_count_total"] - len(columns)
+    assert len(upper_columns) > 0
     beams = [entity for entity in document.modelspace().query("LWPOLYLINE") if entity.dxf.layer.startswith("S-BEAM")]
     assert len(beams) == civil["framing"]["beam_count"]
     beam_rows = {row["code"]: row for row in v2["beams"] if row["floor_number"] != v2["ground_floor"]}
@@ -280,7 +283,7 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
 
     assert not document.audit().errors
     assert not readback_errors()
-    columns[0].translate(10.0, 0.0, 0.0)
+    upper_columns[0].translate(10.0, 0.0, 0.0)
     assert any("Civil V2 columns member" in error for error in readback_errors())
 
 

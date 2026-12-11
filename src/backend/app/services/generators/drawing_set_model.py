@@ -226,11 +226,12 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
         "columns": [
             {
                 "column_id": str(row["id"]),
+                "floor_number": int(row["floor_number"]),
                 "label": str(row.get("column_label") or ""),
                 "grid_ref": str(row.get("properties", {}).get("grid_ref") or ""),
                 **convert(row, ("x", "y", "section_width", "section_depth")),
             }
-            for row in columns if int(row["floor_number"]) == ground
+            for row in columns
         ],
         "beams": [
             {
@@ -1176,8 +1177,27 @@ def _validate_mep_parity(
                             topology_device_id,
                         )
                     )
+            expected_panel = (input_data.calc_results.get("electrical") or {}).get("service_panel_placement")
+            service_panels = [device for device in composition.devices if device.device_type == "distribution_panel"]
+            panel_count = int(isinstance(expected_panel, dict))
+            if len(service_panels) != panel_count:
+                issues.append(_error(
+                    "electrical_service_panel_count_mismatch", "dxf_composition.devices",
+                    f"saved service panels={panel_count}, drawn={len(service_panels)}",
+                ))
             for index, device in enumerate(composition.devices):
                 path = f"dxf_composition.devices[{index}]"
+                if device.device_type == "distribution_panel":
+                    if (not isinstance(expected_panel, dict)
+                            or expected_panel.get("schema") != "scaffold.service_panel_placement/1"
+                            or device.circuit_id is not None or device.topology_device_id is not None
+                            or device.floor_number != 1 or device.label != topology.panel_id
+                            or device.room_id != expected_panel.get("room_id")
+                            or not device.host_wall_segment_id
+                            or device.host_wall_segment_id != expected_panel.get("host_wall_segment_id")):
+                        issues.append(_error("electrical_service_panel_source_mismatch", path,
+                                             "service panel differs from saved ground-floor owner", str(device.id)))
+                    continue
                 if device.topology_device_id:
                     if device.circuit_id:
                         issues.append(

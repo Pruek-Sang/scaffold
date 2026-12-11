@@ -1,21 +1,16 @@
 """Plot canonical section entities as searchable A6 PDF vector pages."""
 from __future__ import annotations
 
+import io
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-import io
 from typing import Any
 
-from ezdxf import bbox
-from ezdxf.entities.boundary_paths import PolylinePath
-from ezdxf.enums import TextEntityAlignment
-from reportlab.lib.pagesizes import A3, landscape
-from reportlab.lib.units import mm
-from reportlab.pdfbase.pdfmetrics import getAscentDescent, stringWidth
-from reportlab.pdfgen import canvas as pdf_canvas
-
 from app.services.generators.base import DXFCompositionInput, GeneratorInput
-from app.services.generators.drawing_conventions import APPID_SCAFFOLD, PLAN_DRAWING_SCALES
+from app.services.generators.drawing_conventions import (
+    APPID_SCAFFOLD,
+    PLAN_DRAWING_SCALES,
+)
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -34,10 +29,20 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_structure_model import SECTION_AXIS_MARKER
-
+from ezdxf import bbox
+from ezdxf.entities.boundary_paths import PolylinePath
+from ezdxf.enums import TextEntityAlignment
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import getAscentDescent, stringWidth
+from reportlab.pdfgen import canvas as pdf_canvas
 
 Point2 = tuple[float, float]
-_PLOT = (22., 82., 398., 260.)
+_PLOT = (22., 82., 398., 266.)
+_SOURCE_NOTE_MARKERS = {
+    "SECTION_ROOF_SOURCE_GAP", "SECTION_STAIR_COORDINATION_GAP",
+    "SECTION_OPENING_ASSEMBLY_GAP",
+}
 
 
 def _tags(entity: Any) -> set[str]:
@@ -56,15 +61,24 @@ class _Label:
 
 
 def _humanize_section_text(raw: str) -> str:
-    """Clean raw direction tokens (`looking_north`) and ALL-CAPS gap codes while preserving section IDs."""
+    """Clean raw direction tokens (`looking_north`) and ALL-CAPS gap codes while preserving section IDs & levels."""
     text = str(raw or "")
     for token in ("looking_north", "looking_south", "looking_east", "looking_west"):
         if token in text.lower():
             text = text.replace(token, humanize_direction(token)).replace(
                 token.upper(), humanize_direction(token)
             )
-    if "_" in text and text.strip().replace("_", "").replace(":", "").replace(" ", "").isupper():
-        return humanize_warning(text)
+    stripped = text.strip()
+    if "_" in stripped and stripped.replace("_", "").replace(":", "").replace(" ", "").isupper():
+        return humanize_warning(stripped)
+    # Humanize verbose internal ALL-CAPS engineering gap notes while keeping section titles, levels & scale intact
+    if (
+        len(stripped) >= 20
+        and stripped.isupper()
+        and any(kw in stripped for kw in ("MISSING", "UNVERIFIED", "NOT ", "PENDING", "GAP", "PRELIMINARY", "NEEDS "))
+        and not stripped.startswith(("SECTION ", "SCALE ", "FFL ", "LEVEL "))
+    ):
+        return humanize_warning(stripped)
     return text
 
 
@@ -74,9 +88,11 @@ def _label(entity: Any, scale: int) -> _Label:
         raise ValueError(f"A6: unsupported section label alignment {align}")
     if entity.dxf.get("rotation", 0.) != 0.:
         raise ValueError("A6: unsupported rotated section label")
-    text = _humanize_section_text(str(entity.dxf.text))
-    font = get_pdf_font_name(bold="SECTION_TITLE" in _tags(entity))
-    height = max(2.75, float(entity.dxf.height)/scale)
+    markers = _tags(entity)
+    raw_text = str(entity.dxf.text)
+    text = raw_text if "SECTION_ROOF_SOURCE_GAP" in markers else _humanize_section_text(raw_text)
+    font = get_pdf_font_name(bold="SECTION_TITLE" in markers)
+    height = max(3.70, float(entity.dxf.height)/scale)
     width_mm = stringWidth(text, font, height*mm)/mm
     ascent, descent = (value/mm*scale for value in getAscentDescent(font, height*mm))
     x, y = float(at.x), float(at.y)
@@ -88,14 +104,18 @@ def _label(entity: Any, scale: int) -> _Label:
     return _Label(text, font, height, (x, y), (x, y+descent, x+width_mm*scale, y+ascent))
 
 
-def _fit(entities: Sequence[Any]) -> tuple[int, Point2, list[_Label]]:
-    from app.services.generators.dxf_section_elevation_views import fit_section_gap_notes
+def _fit(
+    entities: Sequence[Any], plot: tuple[float, float, float, float],
+) -> tuple[int, Point2, list[_Label]]:
+    from app.services.generators.dxf_section_elevation_views import (
+        fit_section_gap_notes,
+    )
 
     geometry = [entity for entity in entities if entity.dxftype() != "TEXT"]
     extents = bbox.extents(geometry, fast=False)
     if not extents.has_data:
         raise ValueError("A6: section has no plot geometry")
-    x0, y0, x1, y1 = _PLOT
+    x0, y0, x1, y1 = plot
     for scale in PLAN_DRAWING_SCALES:
         fit_section_gap_notes(entities, float(scale))
         labels = [_label(entity, scale) for entity in entities if entity.dxftype() == "TEXT"]
@@ -141,8 +161,24 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         if "SECTION_LEVEL" in markers:
             canvas.setStrokeGray(.48)
             canvas.setLineWidth(.13*mm)
+        if "SECTION_GRID" in markers:
+            canvas.setStrokeGray(.38)
+            canvas.setLineWidth(.13*mm)
+            if kind == "LINE":
+                canvas.setDash(2*mm, mm)
         if "SECTION_ROOF_PROFILE" in markers:
             canvas.setStrokeGray(.12)
+        if "SECTION_CEILING_FINISH" in markers:
+            canvas.setStrokeGray(.39)
+            canvas.setLineWidth(.18*mm)
+        if "SECTION_STAIR_SURFACE" in markers:
+            canvas.setStrokeColor(ACCENT_NAVY)
+            canvas.setLineWidth(.38 * mm)
+        if "SECTION_BEAM" in markers:
+            canvas.setLineWidth(.35 * mm)
+        if "SECTION_PARAPET" in markers:
+            canvas.setStrokeGray(.29)
+            canvas.setLineWidth(.25*mm)
         if "SECTION_WALL_HEAD" in markers:
             canvas.setStrokeGray(.34)
             canvas.setLineWidth(.18*mm)
@@ -153,7 +189,41 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             canvas.setDash(2*mm, mm)
         if kind == "LINE":
             start, end = entity.dxf.start, entity.dxf.end
-            canvas.line(*project(start.x, start.y), *project(end.x, end.y))
+            p0 = project(start.x, start.y)
+            p1 = project(end.x, end.y)
+            canvas.line(*p0, *p1)
+            # Architectural ground-earth diagonal hatch beneath SECTION_GROUND datum (P4-02)
+            if "SECTION_GROUND" in markers and abs(p1[0] - p0[0]) > 8.0 * mm:
+                canvas.saveState()
+                canvas.setStrokeGray(0.55)
+                canvas.setLineWidth(0.12 * mm)
+                gx0, gx1 = min(p0[0], p1[0]), max(p0[0], p1[0])
+                gy = p0[1]
+                step_h = 3.2 * mm
+                cur_x = gx0 + 1.5 * mm
+                while cur_x < gx1 - 1.5 * mm:
+                    canvas.line(cur_x, gy, cur_x - 2.0 * mm, gy - 2.2 * mm)
+                    cur_x += step_h
+                canvas.restoreState()
+            # Crisp elevation datum triangle marker on SECTION_LEVEL reference lines (P4-02)
+            elif ("SECTION_ROOF_CUT_LEVEL" in markers
+                  or ("SECTION_LEVEL" in markers and abs(p1[0] - p0[0]) > 10.0 * mm)):
+                canvas.saveState()
+                lx_m = min(p0[0], p1[0]) + 1.5 * mm
+                ly_m = p0[1]
+                tri = canvas.beginPath()
+                tri.moveTo(lx_m, ly_m)
+                tri.lineTo(lx_m - 1.6 * mm, ly_m + 2.2 * mm)
+                tri.lineTo(lx_m + 1.6 * mm, ly_m + 2.2 * mm)
+                tri.close()
+                canvas.setFillGray(0.22)
+                canvas.setStrokeGray(0.22)
+                canvas.drawPath(tri, fill=1, stroke=0)
+                canvas.restoreState()
+        elif kind == "CIRCLE" and "SECTION_GRID" in markers:
+            centre = entity.dxf.center
+            canvas.circle(*project(centre.x, centre.y), max(2.30, float(entity.dxf.radius) / scale) * mm,
+                          stroke=1, fill=0)
         elif kind == "LWPOLYLINE":
             if entity.has_arc or entity.dxf.get("const_width", 0.) != 0.:
                 raise ValueError("A6: unsupported curved or wide section polyline")
@@ -163,7 +233,12 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
                 raise ValueError("A6: unsupported section hatch pattern or boundary")
             if any(any(bulge for _, _, bulge in path.vertices) for path in entity.paths):
                 raise ValueError("A6: unsupported curved section patch")
-            canvas.setFillGray(.87)
+            if "SECTION_PARAPET" in markers:
+                canvas.setFillGray(.54 if "part=coping" in markers else .90)
+            elif "SECTION_STAIR_BODY" in markers:
+                canvas.setFillGray(.94 if "body_part=tread_cap" in markers else .76)
+            else:
+                canvas.setFillGray(.80 if "SECTION_BEAM_POCHE" in markers else .87)
             _outline(canvas, [[(x,y) for x,y,_ in path.vertices] for path in entity.paths],
                      project=project, close=True, fill=True)
         elif kind == "POINT" and SECTION_AXIS_MARKER in markers:
@@ -181,14 +256,24 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
 def draw_canonical_section_pdf(
     source: GeneratorInput, composition: DXFCompositionInput, audit_tag: str,
 ) -> tuple[bytes, list[dict[str, Any]], str]:
-    from app.services.generators.dxf_generator import CompositeAssembler
-    from app.services.generators.dxf_section_elevation_views import draw_section_views
     from app.services.calculators.roof_fitted_joints import assessed_roofs
+    from app.services.generators.dxf_generator import CompositeAssembler
+    from app.services.generators.dxf_section_elevation_views import (
+        draw_section_views,
+        section_framing_sources,
+        section_grid_sources,
+    )
+    from app.services.generators.roof_material_presentation import frozen_parapet_solids
+    from app.services.generators.stair_presentation import section_stair_body_sources
 
     assembler = CompositeAssembler()
     views = draw_section_views(assembler.msp, composition.floors, composition.roof, composition.footings,
         composition.section_lines, offset_x=0., offset_y=0., audit_tag=audit_tag,
-        stair_shafts=composition.stair_sources, frame_reports=assessed_roofs(composition))
+        stair_shafts=composition.stair_sources, frame_reports=assessed_roofs(composition),
+        beam_sources=section_framing_sources(source.spec_json),
+        stair_body_sources=section_stair_body_sources(source),
+        grid_sources=section_grid_sources(source.spec_json),
+        parapet_solids=frozen_parapet_solids(source))
     if len(views) != len(composition.section_lines) or len({v.layout_name for v in views}) != len(views):
         raise ValueError("A6: incomplete or duplicate canonical section cuts")
 
@@ -207,7 +292,22 @@ def draw_canonical_section_pdf(
         status = "needs_engineer_input" if gaps or view.source_status == "needs_data" else "preliminary"
         if status == "needs_engineer_input":
             overall_status = status
-        scale, origin, labels = _fit(entities)
+        source_notes = tuple(dict.fromkeys(
+            str(row.dxf.text) for row in entities
+            if row.dxftype() == "TEXT" and _SOURCE_NOTE_MARKERS.intersection(_tags(row))
+        ))
+        drawing_entities = [
+            row for row in entities
+            if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row))
+        ]
+        note_font = get_pdf_font_name()
+        note_size = 10.5
+        note_panel_width = max(
+            86.0, max((stringWidth(note, note_font, note_size) / mm + 8.0 for note in source_notes), default=0.0),
+        )
+        note_panel_x = _PLOT[2] - note_panel_width
+        plot = (_PLOT[0], _PLOT[1], note_panel_x - 8.0, _PLOT[3]) if source_notes else _PLOT
+        scale, origin, labels = _fit(drawing_entities, plot)
         page_w, page_h = landscape(A3)
         inset = 10.0 * mm
         bar_h = 6.5 * mm
@@ -242,7 +342,27 @@ def draw_canonical_section_pdf(
         canvas.restoreState()
 
         # Draw canonical section vector geometry untouched
-        _draw(canvas, entities, labels, scale, origin)
+        _draw(canvas, drawing_entities, labels, scale, origin)
+        if source_notes:
+            note_panel_top = _PLOT[3] * mm
+            note_panel_bottom = _PLOT[1] * mm
+            note_x = note_panel_x * mm
+            canvas.setFillColor(SURFACE_ZEBRA)
+            canvas.setStrokeColor(BORDER_SUBTLE)
+            canvas.setLineWidth(0.5)
+            canvas.roundRect(note_x, note_panel_bottom, note_panel_width * mm,
+                             note_panel_top - note_panel_bottom, 2.0 * mm, fill=1, stroke=1)
+            canvas.setFont(get_pdf_font_name(bold=True), 11.5)
+            canvas.setFillColor(ACCENT_NAVY)
+            canvas.drawString(note_x + 4 * mm, note_panel_top - 7 * mm, "ข้อมูลที่ต้องยืนยัน / SOURCE NOTES")
+            canvas.setFont(note_font, note_size)
+            canvas.setFillColor(INK_PRIMARY)
+            baseline = note_panel_top - 15 * mm
+            for note in source_notes:
+                if baseline < note_panel_bottom + 5 * mm:
+                    raise ValueError("A6: source review notes exceed the page capacity")
+                canvas.drawString(note_x + 4 * mm, baseline, note)
+                baseline -= 5.2 * mm
 
         # Bottom-left Section Notes card + exact 5m scale bar
         canvas.saveState()
@@ -251,7 +371,7 @@ def draw_canonical_section_pdf(
         canvas.setStrokeColor(BORDER_SUBTLE)
         canvas.setLineWidth(0.5)
         canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
-        canvas.setFont(get_pdf_font_name(bold=True), 8.6)
+        canvas.setFont(get_pdf_font_name(bold=True), 11.5)
         canvas.setFillColor(ACCENT_NAVY)
         canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.2 * mm, "หมายเหตุรูปตัดอาคารและระดับอ้างอิง (Section Notes & Levels)")
 
@@ -264,10 +384,10 @@ def draw_canonical_section_pdf(
             note_rows.append("Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)")
         if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
             note_rows.append("Wall head joints: nonbearing / engineer review pending (รอยต่อหัวผนังรอวิศวกรตรวจสอบ)")
-        canvas.setFont(get_pdf_font_name(), 8.0)
+        canvas.setFont(get_pdf_font_name(), 10.5)
         canvas.setFillColor(INK_PRIMARY)
-        for r_i, line in enumerate(note_rows[:5]):
-            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + r_i * 4.7) * mm, f"• {line}")
+        for r_i, line in enumerate(note_rows):
+            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + r_i * 5.2) * mm, f"• {line}")
 
         # Exact 5 m physical scale bar below notes card
         canvas.setStrokeColor(INK_PRIMARY)

@@ -46,6 +46,86 @@ def _load_committed_fixture() -> dict[str, Any]:
     return json.loads(fixture.read_text(encoding="utf-8"))
 
 
+def test_same_label_roof_planes_have_distinct_assemblies_on_their_source_storeys() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geometry = _synthetic_two_storey_house()
+    scene = compile_bim_3d_scene(
+        design_run_id=geometry["design_run_id"], project_name="Roof test",
+        project_code="ROOF", spec_id=geometry["spec_id"],
+        input_snapshot={"architecture_geometry": geometry},
+    )
+    primary = scene["roof_planes"][0]
+    scene["roof_planes"] = [
+        {**primary, "id": "primary:F1", "plane_id": "primary", "plane_label": "R1",
+         "floor_id": scene["storeys"][1]["id"], "roof_family": "hip"},
+        {**primary, "id": "carport:F1", "plane_id": "carport", "plane_label": "R1",
+         "floor_id": scene["storeys"][0]["id"], "roof_family": "mono_pitch"},
+    ]
+
+    entities = parse_ifc4_step(render_ifc4_step(scene))
+    parents = {ident: args for ident, (kind, args) in entities.items() if kind == "IFCROOF"}
+    plates = {ident for ident, (kind, _) in entities.items() if kind == "IFCPLATE"}
+    assert len(parents) == len(plates) == 2
+    assert len({args.split(",", 1)[0] for args in parents.values()}) == 2
+    aggregates = [args for kind, args in entities.values() if kind == "IFCRELAGGREGATES"
+                  and any(args.endswith(f",#{parent},(#{plate})") for parent in parents for plate in plates)]
+    assert len(aggregates) == 2
+    assert len({args.split(",", 1)[0] for args in aggregates}) == 2
+    placements = {}
+    for kind, args in entities.values():
+        if kind == "IFCRELCONTAINEDINSPATIALSTRUCTURE":
+            children, storey = args.rsplit(",", 1)
+            for ref in re.findall(r"#(\d+)", children.split("(", 1)[1]):
+                if int(ref) in parents:
+                    placements[int(ref)] = storey
+    assert set(placements) == set(parents)
+    assert len(set(placements.values())) == 2
+
+
+def test_lapin_ceiling_finish_geometry_uses_room_surfaces_on_both_storeys() -> None:
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geom = _synthetic_two_storey_house()
+    chosen = [geom["rooms"][0], geom["rooms"][-1]]
+    declared = [
+        {
+            "schema": "scaffold.ceiling_finish/1",
+            "finish_id": str(uuid.uuid5(uuid.UUID(room["id"]), "ceiling")),
+            "room_id": room["id"],
+            "floor_id": room["floor_id"],
+            "height_above_floor_mm": 2450,
+            "material_ref": "ceiling_finish_test_type",
+            "source_status": "preliminary",
+            "source_ref": {"source_id": geom["spec_id"], "source_path": f"architecture.ceiling_finishes[{index}]"},
+            "pattern": {"kind": "plain"},
+            "voids_mm": [[[2500, 3500], [3000, 3500], [3000, 4000], [2500, 4000]]] if index == 0 else [],
+        }
+        for index, room in enumerate(chosen)
+    ]
+    snapshot = {"architecture_geometry": geom, "architecture": {"ceiling_finishes": declared}}
+    scene = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"], project_name="House", project_code="HOUSE",
+        spec_id=geom["spec_id"], input_snapshot=snapshot,
+    )
+    assert [row["floor_number"] for row in scene["ceilings"]] == [1, 2]
+    assert [row["area_m2"] for row in scene["ceilings"]] == pytest.approx([
+        chosen[0]["area_sqm"] - 0.25, chosen[1]["area_sqm"],
+    ])
+    for row, storey, source in zip(scene["ceilings"], scene["storeys"], declared, strict=True):
+        assert row["z_top_m"] - row["thickness_m"] == pytest.approx(storey["elevation_m"] + 2.45)
+        assert row["id"] == source["finish_id"]
+    intent = build_lapin_intent_payload(scene)
+    assert [cmd["params"]["room_id"] for cmd in intent["commands"] if cmd["op"] == "create_ceiling"] == [
+        room["id"] for room in chosen
+    ]
+    ifc = render_ifc4_step(scene)
+    assert ifc.count("IFCCOVERING(") == 2
+    assert ifc.count("'SCAFFOLD_CeilingFinish'") == 2
+    assert all(room["id"] in ifc for room in chosen)
+    assert all("ceiling_finish" not in room for room in geom["rooms"])
+
+
 # ── Preserved Original Baseline Contracts ─────────────────────────────────
 
 
@@ -100,10 +180,13 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
         "IFCROOF(",
         "IFCCOVERING(",
         "IFCSPACE(",
+        "IFCFURNISHINGELEMENT(",
         "IFCSURFACESTYLE(",
         "Pset_ScaffoldLineage",
     ):
         assert token in ifc_a
+    assert len(scene["furniture"]) > 0
+    assert all(item["room_id"] for item in scene["furniture"])
     audit_scene_3d_invariants(scene, ifc_a)
 
     entities = parse_ifc4_step(ifc_a)
@@ -230,10 +313,10 @@ def test_lapin_3d_real_east_snapshot_if_present() -> None:
         # Open passages (vehicle_open_front + stair_passage) must NOT become solid doors
         open_passages = [o for o in scene["openings"] if o["opening_type"] == "opening"]
         assert len(open_passages) >= 3
-        # Full gable + overhang-eave knee closure, king posts, pedestals, 3D stair flights & landing
+        # Full gable + overhang-eave knee closure, king posts, zero floating pedestals, 3D stair flights & landing
         assert stats["gable_walls"] >= 2
         assert stats["king_posts"] >= 4
-        assert stats["pedestals"] == 12
+        assert stats["pedestals"] == len(v2["civil_v2"]["foundations"]) >= 6
         assert stats["stairs"] == 1
         assert "IFCSTAIR(" in ifc
         assert "IFCSTAIRFLIGHT(" in ifc

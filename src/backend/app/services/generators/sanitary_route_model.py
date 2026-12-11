@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from typing import Any
 
+from app.services.calculators.stair_geometry import ENCLOSED_STOREYS_CIRCULATION_RULE
 from app.services.generators.base import GeneratorInput
 from app.services.generators.sanitary_fixture_presentation import resolve_fixture_presentation
 
@@ -122,9 +123,12 @@ class SanitaryRouteModel:
     segments: list[SanitarySegment]
     annotations: list[SanitaryAnnotation]
     source_notes: list[str] = field(default_factory=list)
+    roof_vent: dict[str, Any] | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
+        if self.roof_vent is None:
+            payload.pop("roof_vent")
         payload["model_hash"] = _hash_payload(_route_model_semantic_payload(self))
         payload["counts"] = {
             "rooms": len(self.rooms),
@@ -294,6 +298,27 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     raw_riser_zones = sanitary.get("riser_zones")
     riser_zones: list[Any] = raw_riser_zones if isinstance(raw_riser_zones, list) else []
     stack_nodes = _build_stack_nodes(fixtures, rooms, riser_zones)
+    terminal = constraints.get("wastewater_terminal")
+    if _uses_enclosed_source(input_data) and terminal is not None and not riser_zones:
+        tank_point = float(terminal["x_m"]), float(terminal["y_m"])
+        original = stack_nodes[0]
+        outlet = _site_stack_outlet(original, tank_point, constraints, {})
+        initial = _coordinate_site_drain(input_data, outlet).source_ref["field_coordination"]
+        if initial["status"] == "NEEDS_CLEAR_FOUNDATION_ROUTE" and initial["blocked_endpoints"]["stack"]:
+            candidate = replace(original, y_m=tank_point[1])
+            frozen_routes = sanitary.get("pipe_routes") or []
+            frozen_outlet = next((row for row in frozen_routes if row.get("route_id") == outlet.segment_id), None)
+            frozen_start = (frozen_outlet.get("points") or [None])[0] if frozen_outlet else None
+            owns_candidate = not frozen_routes or (
+                isinstance(frozen_start, dict)
+                and math.isclose(float(frozen_start.get("x_m", math.nan)), candidate.x_m, abs_tol=1e-4)
+                and math.isclose(float(frozen_start.get("y_m", math.nan)), candidate.y_m, abs_tol=1e-4)
+            )
+            outlet = _site_stack_outlet(candidate, tank_point, constraints, {})
+            check = _coordinate_site_drain(input_data, outlet).source_ref["field_coordination"]
+            if owns_candidate and check["status"] == "PLAN_CLEAR_NEEDS_INVERTS":
+                stack_nodes[0] = candidate
+                source_notes.append("The draft ground stack moved to an unobstructed footing-plan corridor.")
     stack_by_floor = {node.floor_number: node for node in stack_nodes}
     highest_floor = max(stack_by_floor)
     vent_nodes = [
@@ -308,6 +333,15 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         )
         for stack in stack_nodes
     ]
+    roof_vent = _coordinate_roof_vent(input_data, fixtures, rooms, vent_nodes[-1])
+    roof_vent_node: SanitaryNode | None = None
+    if roof_vent is not None:
+        status = roof_vent["status"]
+        if status == "PRELIMINARY_INTERSECTION":
+            roof_vent_node = replace(vent_nodes[-1], x_m=roof_vent["x_m"], y_m=roof_vent["y_m"])
+            vent_nodes[-1] = replace(vent_nodes[-1], node_id=f'{roof_vent_node.node_id}-RISER',
+                                     node_type="vent_riser", label="Vent riser")
+        source_notes.append(f"Roof vent coordination: {status}.")
     vent_by_floor = {node.floor_number: node for node in vent_nodes}
     ground_stack = stack_by_floor[min(stack_by_floor)]
     cleanout_node = SanitaryNode(
@@ -319,12 +353,19 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         floor_number=ground_stack.floor_number,
         source_status=_string(constraints.get("source_status")),
     )
+    if terminal is None:
+        tank_x, tank_y = ground_stack.x_m + 3.5, ground_stack.y_m - 1.2
+    else:
+        tank_x, tank_y = float(terminal["x_m"]), float(terminal["y_m"])
+        if not math.isfinite(tank_x) or not math.isfinite(tank_y):
+            raise SanitaryRouteModelError("Wastewater terminal coordinates must be finite")
+        source_notes.append("Wastewater terminal plan location is source-bound; verify invert levels and field clearance.")
     tank_node = SanitaryNode(
         node_id="ST-01",
         node_type="septic_tank",
         label=_string(constraints.get("sewer_destination")),
-        x_m=ground_stack.x_m + 3.5,
-        y_m=ground_stack.y_m - 1.2,
+        x_m=tank_x,
+        y_m=tank_y,
         floor_number=ground_stack.floor_number,
         source_status="derived_preliminary",
     )
@@ -346,6 +387,8 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     ]
     supply_by_floor = {node.floor_number: node for node in supply_nodes}
     nodes.extend([*stack_nodes, *vent_nodes, cleanout_node, tank_node, *supply_nodes])
+    if roof_vent_node is not None:
+        nodes.append(roof_vent_node)
 
     segments = _normalise_route_segments(
         sanitary.get("pipe_routes"),
@@ -372,6 +415,47 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             source_notes.append(
                 f"Completed {added_count} missing fixture route connections as traceable preliminary derivations."
             )
+    for index, segment in enumerate(segments):
+        if (segment.segment_id != "STACK-OUT-01" or segment.source_status != "derived_preliminary"
+                or any(level is not None for level in segment.elevations_m)):
+            continue
+        coordinated = _coordinate_site_drain(input_data, segment)
+        status = coordinated.source_ref["field_coordination"]["status"]
+        if terminal is None:
+            if status == "NEEDS_SITE_AND_FOUNDATION_SOURCE":
+                # A legacy draft with no new site evidence retains its issued route identity.
+                continue
+            if draft := _draft_exterior_site_drain(input_data, segment):
+                coordinated = draft
+                end_x, end_y = draft.points[-1]
+                nodes = [replace(node, x_m=end_x, y_m=end_y) if node.node_id == tank_node.node_id else node
+                         for node in nodes]
+                source_notes.append("Draft sewer terminal is on the sourced site outside the ground floor plate.")
+            else:
+                check = coordinated.source_ref["field_coordination"]
+                coordinated = replace(coordinated, source_ref={
+                    **coordinated.source_ref,
+                    "field_coordination": {
+                        **check, "status": "NEEDS_EXTERIOR_TERMINAL", "provisional_route_status": check["status"],
+                    },
+                })
+                source_notes.append("An exterior sewer terminal clear of the footing plan is pending.")
+        segments[index] = coordinated
+        status = coordinated.source_ref["field_coordination"]["status"]
+        source_notes.append(f"Site drain coordination: {status}.")
+    if roof_vent_node is not None and roof_vent is not None:
+        riser = vent_nodes[-1]
+        roof_path = _dedupe_points([(riser.x_m, riser.y_m), (roof_vent_node.x_m, riser.y_m),
+                                    (roof_vent_node.x_m, roof_vent_node.y_m)])
+        if len(roof_path) > 1 and not any(row.segment_id == "VENT-ROOF-OFFSET" for row in segments):
+            segments.append(SanitarySegment(
+                segment_id="VENT-ROOF-OFFSET", system_class="vent", label="Draft route to roof vent",
+                points=roof_path, diameter_mm=roof_vent["nominal_diameter_mm"], slope_label=None,
+                direction_label="toward roof vent", material=str(constraints["vent_material"]),
+                fixture_id=None, source_status="derived_preliminary", floor_number=riser.floor_number,
+                source_ref={"room_id": roof_vent["room_id"], "roof_face": roof_vent["face_id"],
+                            "review_status": "needs_attic_clearance_and_vent_levels"},
+            ))
 
     validation = _validate_route_connectivity(fixtures, segments, nodes)
     if not validation["is_complete"]:
@@ -380,7 +464,8 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         )
 
     fixtures, segments = _assign_display_ids(fixtures, segments)
-    annotations = _build_annotations(fixtures, stack_nodes, vent_nodes, cleanout_node, segments)
+    annotated_vents = [*vent_nodes[:-1], roof_vent_node] if roof_vent_node else vent_nodes
+    annotations = _build_annotations(fixtures, stack_nodes, annotated_vents, cleanout_node, segments)
     source_status = _combine_source_status(fixtures, segments)
     return SanitaryRouteModel(
         schema=SCHEMA,
@@ -391,7 +476,211 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         segments=segments,
         annotations=annotations,
         source_notes=source_notes,
+        roof_vent=roof_vent,
     )
+
+
+def _uses_enclosed_source(input_data: GeneratorInput) -> bool:
+    composition = input_data.dxf_composition
+    frozen = (input_data.spec_json.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    shafts = frozen.get("stair_shafts") or (composition.stair_sources if composition is not None else ())
+    return any(
+        shaft.get("properties", {}).get("input_provenance", {}).get("circulation_rule") == ENCLOSED_STOREYS_CIRCULATION_RULE
+        for shaft in shafts
+    )
+
+
+def _coordinate_roof_vent(
+    input_data: GeneratorInput, fixtures: list[SanitaryFixture], rooms: list[SanitaryRoom],
+    vent: SanitaryNode,
+) -> dict[str, Any] | None:
+    """Find a draft vertical penetration inside one sourced roof face."""
+    from shapely.geometry import LineString, Point as PlanPoint, Polygon
+
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+
+    composition = input_data.dxf_composition
+    if not _uses_enclosed_source(input_data):
+        return None
+    frozen = (input_data.spec_json.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    planes = frozen.get("roof_planes") or (composition.roof.planes if composition and composition.roof else ())
+    if not planes:
+        return {"status": "NEEDS_ROOF_GEOMETRY"}
+    boundary_verts_by_roof: dict[str, list[list[float]]] = {}
+    for bv in sorted(
+        frozen.get("roof_plane_boundary_vertices") or (),
+        key=lambda row: int(row.get("vertex_order", 0)),
+    ):
+        rid = str(bv.get("roof_plane_id") or "")
+        if rid:
+            boundary_verts_by_roof.setdefault(rid, []).append(
+                [float(bv["x_m"]) * 1000.0, float(bv["y_m"]) * 1000.0]
+            )
+    source_roofs = []
+    for roof in planes:
+        solved = roof.get("properties", {}).get("solved_geometry") or {}
+        roof_for_check = (
+            roof
+            if "vertices" in roof
+            else {**roof, "vertices": boundary_verts_by_roof.get(str(roof.get("id") or ""), [])}
+        )
+        structure = validate_roof_structure_layout(roof_for_check)
+        if structure and structure.roof_geometry_sha256 != solved.get("geometry_sha256"):
+            raise SanitaryRouteModelError("Vent check references stale roof framing")
+        frames = [
+            (LineString([member.start_mm[:2], member.end_mm[:2]])
+             if member.start_mm[:2] != member.end_mm[:2] else PlanPoint(*member.start_mm[:2]))
+            .buffer(member.width_mm / 2)
+            for member in structure.members
+        ] if structure else []
+        source_roofs.append((roof, solved, frames))
+    served = {fixture.room_id: fixture for fixture in fixtures
+              if fixture.floor_number == vent.floor_number and fixture.vent_diameter_mm > 0}
+    nominal_diameter = max((fixture.vent_diameter_mm for fixture in served.values()), default=0)
+    for room in sorted(rooms, key=lambda row: (row.room_type != "bathroom", row.room_name)):
+        if room.room_id not in served:
+            continue
+        for fx, fy in ((.5, .5), (.25, .5), (.75, .5), (.5, .25), (.5, .75)):
+            matches = []
+            x = round((room.x_m + room.width_m * fx) * 1000, 3)
+            y = round((room.y_m + room.length_m * fy) * 1000, 3)
+            pipe = PlanPoint(x, y).buffer(nominal_diameter / 2)
+            for roof, solved, frames in source_roofs:
+                if any(member.intersects(pipe) for member in frames):
+                    continue
+                for face in solved.get("faces", ()):
+                    vertices = face["vertices_mm"]
+                    plane = Polygon([point[:2] for point in vertices])
+                    nx, ny, nz = face["normal"]
+                    if not plane.is_valid or abs(nz) < 1e-8 or not plane.contains_properly(pipe):
+                        continue
+                    px, py, pz = vertices[0]
+                    z = pz - (nx * (x - px) + ny * (y - py)) / nz
+                    matches.append((z, str(roof["id"]), str(face["id"]), len(frames)))
+            if matches:
+                z, roof_id, face_id, frame_count = max(matches)
+                return {"status": "PRELIMINARY_INTERSECTION", "node_id": vent.node_id,
+                        "roof_id": roof_id, "face_id": face_id, "room_id": room.room_id,
+                        "x_m": x / 1000, "y_m": y / 1000, "roof_z_m": round(z / 1000, 4),
+                        "nominal_diameter_mm": nominal_diameter,
+                        "framing_plan_members_screened": frame_count,
+                        "required_review": ["available_sleeve", "framing_clearance", "flashing", "terminal_clearance"]}
+    return {"status": "NEEDS_CLEAR_ROOF_FACE"}
+
+
+def _coordinate_site_drain(input_data: GeneratorInput, segment: SanitarySegment) -> SanitarySegment:
+    """Find a preliminary pipe route clear of the frozen footing footprints in plan."""
+    from shapely.geometry import LineString, Point as PlanPoint, Polygon, box
+    from shapely.ops import unary_union
+
+    composition = input_data.dxf_composition
+    snapshot = input_data.spec_json.get("architecture_geometry") or {}
+    ancillary = snapshot.get("ancillary_geometry") or {}
+    foundations = ancillary.get("foundations_v2") or []
+    vertices = sorted(ancillary.get("site_boundary_vertices") or (), key=lambda row: row["vertex_order"])
+    points = ([(float(row["x_m"]), float(row["y_m"])) for row in vertices] if vertices else
+              [(x / 1000, y / 1000) for x, y in composition.site_boundary.vertices]
+              if composition and composition.site_boundary else [])
+    if len(points) < 3 or not foundations:
+        return replace(segment, source_ref={**segment.source_ref, "field_coordination": {
+            "status": "NEEDS_SITE_AND_FOUNDATION_SOURCE",
+        }})
+    radius_m = segment.diameter_mm / 2000
+    plot = Polygon(points)
+    corridor = plot.buffer(-radius_m)
+    footings = []
+    for foundation in foundations:
+        x, y, width, length = (float(foundation[key]) for key in ("x_m", "y_m", "width_m", "length_m"))
+        if not all(math.isfinite(value) for value in (x, y, width, length)) or min(width, length) <= 0:
+            raise SanitaryRouteModelError("Invalid frozen foundation outline for sanitary coordination")
+        footings.append(box(x - radius_m, y - radius_m, x + width + radius_m, y + length + radius_m))
+    occupied = unary_union(footings)
+    floors = snapshot.get("floors") or []
+    ground = min(floors, key=lambda row: row["floor_number"]) if floors else {}
+    grade_beams = []
+    for index, beam in enumerate(ancillary.get("beams_v2") or ancillary.get("grade_beams") or [], 1):
+        floor_number = beam.get("floor_number")
+        if floor_number is not None and floor_number != ground.get("floor_number", 1):
+            continue
+        if floor_number is None and beam.get("floor_id") not in (None, ground.get("id")):
+            continue
+        width = beam.get("width_m")
+        if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
+            continue
+        axis = LineString([
+            (beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"]),
+        ])
+        outline = axis.buffer(width / 2, cap_style="flat").buffer(radius_m)
+        if not outline.is_empty:
+            code = str(beam.get("beam_code") or beam.get("id") or f"B-{index:02d}")
+            grade_beams.append((code, outline))
+    start, end = segment.points[0], segment.points[-1]
+    if not all(math.isfinite(value) for value in (*start, *end)):
+        raise SanitaryRouteModelError("Wastewater coordinates must be finite")
+    x1, y1 = start
+    x2, y2 = end
+    bounds = [outline.bounds for outline in footings] + [outline.bounds for _, outline in grade_beams]
+    x_lanes = {x1, x2, *(edge + offset for row in bounds for edge in (row[0], row[2])
+                          for offset in (-.01, .01))}
+    y_lanes = {y1, y2, *(edge + offset for row in bounds for edge in (row[1], row[3])
+                          for offset in (-.01, .01))}
+    candidates = (
+        *((start, (x, y1), (x, y2), end) for x in sorted(x_lanes)),
+        *((start, (x1, y), (x2, y), end) for y in sorted(y_lanes)),
+    )
+    eligible = []
+    for corners in candidates:
+        points = _dedupe_points(list(corners))
+        if len(points) < 2:
+            continue
+        route = LineString(points)
+        if route.is_simple and corridor.covers(route) and occupied.disjoint(route):
+            crossings = sorted(code for code, outline in grade_beams if outline.intersects(route))
+            eligible.append((len(crossings), route.length, len(points), points, crossings))
+    if not eligible:
+        blocked_endpoints = {
+            key: [str(row.get("footing_code", "Unnamed footing"))
+                  for row, outline in zip(foundations, footings, strict=True)
+                  if outline.covers(PlanPoint(*point))]
+            for key, point in (("stack", start), ("tank", end))
+        }
+        return replace(segment, source_ref={**segment.source_ref, "field_coordination": {
+            "status": "NEEDS_CLEAR_FOUNDATION_ROUTE", "checked_footings": len(footings),
+            "blocked_endpoints": blocked_endpoints, "start_m": start, "tank_m": end,
+        }})
+    _, length, _, points, crossings = min(eligible)
+    slope_label = segment.slope_label or ""
+    rise, separator, run = slope_label.partition(":")
+    drop = length * float(rise) / float(run) if separator and rise.isdigit() and run.isdigit() and int(run) else None
+    return replace(segment, points=points, source_ref={**segment.source_ref, "field_coordination": {
+        "status": "PLAN_CLEAR_NEEDS_INVERTS", "checked_footings": len(footings),
+        "checked_grade_beams": len(grade_beams), "grade_beam_plan_crossings": crossings,
+        "length_m": round(length, 4), "required_drop_m": round(drop, 4) if drop is not None else None,
+        "required_review": ["ground_levels", "inverts", "grade_beam_and_services_clearance"],
+    }})
+
+
+def _draft_exterior_site_drain(input_data: GeneratorInput, segment: SanitarySegment) -> SanitarySegment | None:
+    """Choose a source-bound draft terminal and a clear plan route to it."""
+    from app.services.calculators.sanitary import select_wastewater_terminal
+
+    architecture = input_data.spec_json.get("architecture_geometry") or {}
+    candidates = []
+    for side in ("left", "right", "front", "rear"):
+        try:
+            terminal = select_wastewater_terminal(side, architecture)
+        except ValueError:
+            continue
+        end = (terminal["x_m"], terminal["y_m"])
+        candidate = replace(
+            segment, points=[segment.points[0], end],
+            source_ref={**segment.source_ref, "draft_terminal": terminal},
+        )
+        coordinated = _coordinate_site_drain(input_data, candidate)
+        check = coordinated.source_ref["field_coordination"]
+        if check["status"] == "PLAN_CLEAR_NEEDS_INVERTS":
+            candidates.append((len(check["grade_beam_plan_crossings"]), check["length_m"], side, coordinated))
+    return min(candidates, key=lambda row: row[:3])[3] if candidates else None
 
 
 def _complete_fixture_routes(
@@ -1041,26 +1330,8 @@ def _synthesise_segments(
             )
         )
     ground_stack = stack_by_floor[min(stack_by_floor)]
-    stack_slope = _required_text(
-        constraints.get("soil_slope_label"),
-        "route_constraints.soil_slope_label",
-    )
-    segments.append(
-        SanitarySegment(
-            segment_id="STACK-OUT-01",
-            system_class="soil",
-            label=f"Main stack DN{soil_diameter} {stack_slope} -> sewer destination",
-            points=[(ground_stack.x_m, ground_stack.y_m), (ground_stack.x_m, tank_node.y_m), (tank_node.x_m, tank_node.y_m)],
-            diameter_mm=soil_diameter,
-            slope_label=stack_slope,
-            direction_label="toward septic/tank",
-            material=drain_material,
-            fixture_id=None,
-            source_status="derived_preliminary",
-            source_ref=system_route_source_ref,
-            floor_number=ground_stack.floor_number,
-        )
-    )
+    segments.append(_site_stack_outlet(ground_stack, (tank_node.x_m, tank_node.y_m),
+                                       constraints, system_route_source_ref))
     floors = sorted(stack_by_floor)
     for lower_floor, upper_floor in zip(floors, floors[1:], strict=False):
         for system_class, lower_node, upper_node, diameter in (
@@ -1106,6 +1377,21 @@ def _synthesise_segments(
                 )
             )
     return segments
+
+
+def _site_stack_outlet(
+    stack: SanitaryNode, tank: Point, constraints: dict[str, Any], source: dict[str, Any],
+) -> SanitarySegment:
+    diameter = _required_positive_int(constraints.get("soil_diameter_mm"), "route_constraints.soil_diameter_mm")
+    slope = _required_text(constraints.get("soil_slope_label"), "route_constraints.soil_slope_label")
+    return SanitarySegment(
+        segment_id="STACK-OUT-01", system_class="soil",
+        label=f"Main stack DN{diameter} {slope} -> sewer destination",
+        points=[(stack.x_m, stack.y_m), (stack.x_m, tank[1]), tank],
+        diameter_mm=diameter, slope_label=slope, direction_label="toward septic/tank",
+        material=_required_text(constraints.get("drain_material"), "route_constraints.drain_material"),
+        fixture_id=None, source_status="derived_preliminary", source_ref=source, floor_number=stack.floor_number,
+    )
 
 
 def _orthogonal_service_path(

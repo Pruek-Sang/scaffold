@@ -296,6 +296,19 @@ def _map_electrical_devices(
                     },
                 )
             )
+    panels = [device for device in composition.devices if device.device_type == "distribution_panel"]
+    electrical = input_data.calc_results.get("electrical") or {}
+    panel = electrical.get("service_panel_placement")
+    if isinstance(panel, dict):
+        if len(panels) != 1:
+            raise ValueError("CAD_SERVICE_PANEL_SOURCE_QUANTITY_MISMATCH")
+        saved = panels[0]
+        if (saved.floor_number != 1 or saved.label != topology.panel_id or saved.label != panel["panel_id"]
+                or saved.room_id != panel["room_id"] or saved.host_wall_segment_id != panel["host_wall_segment_id"]
+                or not math.isclose(saved.x_mm, 1000 * panel["x_m"], abs_tol=0.1)
+                or not math.isclose(saved.y_mm, 1000 * panel["y_m"], abs_tol=0.1)):
+            raise ValueError("CAD_SERVICE_PANEL_SOURCE_PLACEMENT_MISMATCH")
+        mapped.append(saved)
     mapped.extend(
         _map_solar_topology_devices(
             input_data,

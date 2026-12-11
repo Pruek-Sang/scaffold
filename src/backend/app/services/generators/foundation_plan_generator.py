@@ -618,7 +618,10 @@ class FoundationPlanGenerator(BaseGenerator):
                 )
                 grouped.setdefault(key, []).append(str(fnd["footing_code"]))
             for (ftype, fw, fl, fd, callout), codes in list(grouped.items())[:5]:
-                code_str = ",".join(codes)
+                code_str = ", ".join(codes[:3])
+                remaining = len(codes) - 3
+                if remaining > 0:
+                    code_str += f" (+{remaining})"
                 sched_rows.append([code_str, f"{fw:.2f}×{fl:.2f}×{fd:.2f}", callout])
             notes_list = [
                 f"ฐานรากทั้งหมด {len(v2_foundations)} ฐาน บนกริดโครงสร้าง {len(geo.structural_grids)} แนว (Grid alignment)",
@@ -631,7 +634,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 k = (round(float(ft.width_m), 3), round(float(ft.length_m), 3), round(float(ft.depth_m), 3))
                 pad_groups.setdefault(k, []).append(str(ft.footing_type_code))
             for (fw, fl, fd), codes in list(pad_groups.items())[:5]:
-                sched_rows.append([",".join(codes), f"{fw:.2f}×{fl:.2f}×{fd:.2f}", "รอคำนวณเหล็กเสริม"])
+                sched_rows.append([", ".join(dict.fromkeys(codes)), f"{fw:.2f}×{fl:.2f}×{fd:.2f}", "รอคำนวณเหล็กเสริม"])
             first_footing = geo.footings[0]
             notes_list = [
                 f"กริดโครงสร้าง (Structural grid): {len(geo.structural_grids)} แนว",
@@ -658,8 +661,9 @@ class FoundationPlanGenerator(BaseGenerator):
             headers=["รหัส", "ขนาด (ม.)", "เหล็กเสริม"],
             rows=sched_rows,
             typo=typo,
-            col_ratios=[0.24, 0.36, 0.40],
+            col_ratios=[0.23, 0.29, 0.48],
             font_size=typo.min_label,
+            require_complete=True,
             min_y=rp_y + 34.0 * mm,
         )
         draw_go_eng_panel_notes(

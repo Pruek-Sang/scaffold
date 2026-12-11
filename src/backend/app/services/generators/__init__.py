@@ -42,6 +42,10 @@ from app.services.generators.elevation_generator import ElevationGenerator
 from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
 from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
 from app.services.generators.load_combination_generator import LoadCombinationGenerator
+from app.services.generators.cover_index_generator import CoverIndexGenerator
+from app.services.generators.arch_3d_sheets_generator import Arch3DSheetsGenerator
+from app.services.generators.opening_detail_sheet_generator import OpeningDetailSheetGenerator
+from app.services.generators.standard_lintel_detail_generator import StandardLintelDetailGenerator
 
 __all__ = [
     "BaseGenerator",
@@ -78,4 +82,8 @@ __all__ = [
     "LightingRCPGenerator",
     "ReceptaclePlanGenerator",
     "LoadCombinationGenerator",
+    "CoverIndexGenerator",
+    "Arch3DSheetsGenerator",
+    "OpeningDetailSheetGenerator",
+    "StandardLintelDetailGenerator",
 ]

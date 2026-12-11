@@ -21,20 +21,22 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Sequence
+from typing import Any, NamedTuple
+from unicodedata import category
 
+from app.services.generators.artifact_render import render_source_time
+from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A3, A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
-
-from app.services.generators.pdf_fonts import get_pdf_font_name
 
 # ── Page Geometry Constants ───────────────────────────────────────────────
 
@@ -614,7 +616,7 @@ def draw_ingetrazo_sheet_frame(
     bold = get_pdf_font_name(bold=True)
     inset = SHEET_BORDER_INSET_MM * mm
     rad = SHEET_CORNER_RADIUS_MM * mm
-    today = date_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = date_str or render_source_time().strftime("%Y-%m-%d")
 
     c.saveState()
     # White clean sheet background
@@ -980,7 +982,7 @@ class SheetTypography:
     tb_value: float
 
     @classmethod
-    def for_page(cls, page_size: tuple[float, float]) -> "SheetTypography":
+    def for_page(cls, page_size: tuple[float, float]) -> SheetTypography:
         short_mm = min(page_size[0], page_size[1]) / mm
         k = max(1.0, short_mm / 297.0)
         return cls(
@@ -1054,6 +1056,26 @@ def _draw_fitted_lines(
     lines = simpleSplit(str(text or "-"), font_name, font_size, max(max_w, 10.0))
     if not lines:
         lines = ["-"]
+    fitted: list[str] = []
+    for line in lines:
+        if c.stringWidth(line, font_name, font_size) <= max_w:
+            fitted.append(line)
+            continue
+        fragments: list[str] = []
+        for char in line:
+            if fragments and category(char).startswith("M"):
+                fragments[-1] += char
+            else:
+                fragments.append(char)
+        chunk = ""
+        for fragment in fragments:
+            if chunk and c.stringWidth(chunk + fragment, font_name, font_size) > max_w:
+                fitted.append(chunk)
+                chunk = ""
+            chunk += fragment
+        if chunk:
+            fitted.append(chunk)
+    lines = fitted
     if len(lines) > max_lines:
         kept = lines[:max_lines]
         last = kept[-1]
@@ -1103,7 +1125,7 @@ def draw_go_eng_hybrid_sheet_chrome(
     bold = get_pdf_font_name(bold=True)
     inset = SHEET_BORDER_INSET_MM * mm
     gap = 4.0 * k * mm
-    today = date_str or datetime.now(timezone.utc).strftime("%d %b %Y").upper()
+    today = date_str or render_source_time().strftime("%d %b %Y").upper()
     is_portrait = page_h > page_w
 
     c.saveState()
@@ -1436,6 +1458,36 @@ def draw_go_eng_view_title(
     return y_top - fs * 1.45
 
 
+def _complete_panel_table_row(
+    row: Sequence[Any], column_widths: Sequence[float], font: str, font_size: float, title: str,
+) -> tuple[list[list[str]], float]:
+    cells = [simpleSplit(str(value if value is not None else "—"), font, font_size, width - 6) or [""]
+             for value, width in zip(row, column_widths, strict=True)]
+    if any(stringWidth(line, font, font_size) > width - 6
+           for cell, width in zip(cells, column_widths, strict=True) for line in cell):
+        raise ValueError(f"{title}: source cell exceeds readable column width")
+    return cells, font_size * 1.55 + (max(map(len, cells)) - 1) * (font_size * 1.20)
+
+
+def fit_go_eng_panel_table_rows(
+    rows: Sequence[Sequence[Any]], *, width: float, height: float,
+    col_ratios: Sequence[float], typo: SheetTypography, section_title: str,
+) -> int:
+    """Count complete rows that fit within the drawn panel at its normal type size."""
+    font = get_pdf_font_name(bold=False)
+    size = max(typo.body, typo.min_label)
+    column_widths = [width * ratio / sum(col_ratios) for ratio in col_ratios]
+    available = height - typo.section_heading * 1.32 - 2.5 * typo.scale_factor - size * 1.70
+    count = 0
+    for row in rows:
+        _, row_height = _complete_panel_table_row(row, column_widths, font, size, section_title)
+        if row_height > available:
+            break
+        count += 1
+        available -= row_height
+    return count
+
+
 def draw_go_eng_panel_table(
     c: Canvas,
     x: float,
@@ -1473,14 +1525,9 @@ def draw_go_eng_panel_table(
     lines_by_row: list[list[list[str]]] = []
     leading = fs * 1.20
     if require_complete:
-        for row in rows:
-            cells = [simpleSplit(str(value if value is not None else "—"), reg, fs, col_w - 6)
-                     or [""] for value, col_w in zip(row, col_ws, strict=True)]
-            if any(c.stringWidth(line, reg, fs) > col_w - 6
-                   for cell, col_w in zip(cells, col_ws, strict=True) for line in cell):
-                raise ValueError(f"{section_title}: source cell exceeds readable column width")
-            lines_by_row.append(cells)
-        table_height = sum(row_h + (max(map(len, row)) - 1) * leading for row in lines_by_row)
+        measurements = [_complete_panel_table_row(row, col_ws, reg, fs, section_title) for row in rows]
+        lines_by_row = [cells for cells, _ in measurements]
+        table_height = sum(height for _, height in measurements)
         if y_top - sec_fs * 1.32 - 2.5 * typo.scale_factor - hdr_h - table_height < min_y:
             raise ValueError(f"{section_title}: complete schedule cannot fit at its print size")
 
@@ -1610,6 +1657,41 @@ def draw_go_eng_panel_notes(
         cur_y -= 1.5 * typo.scale_factor
     c.restoreState()
     return cur_y - 4.0 * typo.scale_factor
+
+
+class OpeningScheduleType(NamedTuple):
+    kind: str
+    width_mm: int
+    height_mm: int
+    sill_mm: int
+    subtype: str
+
+
+def opening_schedule_type(opening: dict[str, Any]) -> OpeningScheduleType | None:
+    kind = str(opening.get("opening_type") or opening.get("type") or "").lower()
+    subtype = str(opening.get("opening_subtype") or "").lower()
+    if kind not in {"door", "window"} or subtype in {"cased_opening", "stair_passage", "vehicle_open_front"}:
+        return None
+    dimensions: list[int] = []
+    for field, default in (("width", 0.9), ("height", 2.05), ("sill_height", 0.9 if kind == "window" else 0.0)):
+        mm_value = opening.get(f"{field}_mm")
+        metres = opening.get(f"{field}_m")
+        dimensions.append(round(float(mm_value) if mm_value is not None
+                                else 1000.0 * (float(metres) if metres is not None else default)))
+    width, height, sill = dimensions
+    return OpeningScheduleType(kind, width, height, sill, subtype)
+
+
+def opening_marks(types: Sequence[OpeningScheduleType]) -> dict[OpeningScheduleType, str]:
+    """Keep one mark for an opening type across all floors and linked sheets."""
+    result = {}
+    counts = {"door": 0, "window": 0}
+    for kind in sorted(set(types), key=lambda item: (
+        item.kind, -item.width_mm, -item.height_mm, item.sill_mm, item.subtype,
+    )):
+        counts[kind.kind] += 1
+        result[kind] = f"{kind.kind[0].upper()}{counts[kind.kind]:02d}"
+    return result
 
 
 def opening_schedule_groups(

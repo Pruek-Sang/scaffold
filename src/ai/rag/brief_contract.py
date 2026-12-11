@@ -33,9 +33,23 @@ CRITICAL_FIELDS = [
 
 
 _ROAD_WIDTH = re.compile(
-    r"(?:ถนน(?:\s*กว้าง)?|\broad(?:\s+width)?\b)\s*(?:is\s+|[=:]\s*)?"
+    r"(?:ถนน\s*(?:(?:หน้า|ด้านหน้า|ข้าง|ด้านข้าง)\s*(?:บ้าน|ที่ดิน|แปลง)?\s*)?"
+    r"(?:มีความกว้าง|ความกว้าง|กว้าง)?|\broad(?:\s+width)?\b)\s*(?:is\s+|[=:]\s*)?"
     r"(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)",
     re.IGNORECASE,
+)
+_VEHICLE_ACCESS = r"(?:ทางรถเข้า|ทางเข้ารถ|รถเข้า(?:ออก)?(?:ข้างบ้าน|ด้านข้าง|ฝั่ง|ด้าน|ทาง))"
+_ACCESS_NEGATION = re.compile(
+    rf"(?:ไม่(?:ต้องการ|ต้อง|เอา|อยาก|ให้)|ห้าม)\s*"
+    rf"(?:ให้\s*)?(?:เว้น|เผื่อ|ทำ|มี)?\s*{_VEHICLE_ACCESS}"
+)
+_ACCESS_SIDE = re.compile(
+    rf"{_VEHICLE_ACCESS}\s*(?:อยู่|ให้อยู่|ต้องอยู่)?\s*"
+    r"(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)"
+)
+_WASTEWATER_SIDE = re.compile(
+    r"(?:บ่อส้วม|บ่อน้ำทิ้ง|บ่อบำบัด|ถังบำบัด)\s*(?:อยู่|ไว้|ติดตั้ง)?\s*(?:ฝั่ง|ด้าน|ข้าง)?"
+    r"\s*(ซ้าย|ขวา|หน้า(?:บ้าน)?|หลัง(?:บ้าน)?)"
 )
 
 
@@ -73,18 +87,13 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     text = content.strip()
     program = _parse_program_wide(text)
     site = _parse_site_wide(text)
-    # Capture the access requirement only when the brief actually mentions
-    # vehicle access. An unrelated direction elsewhere must not set its side.
-    access_terms = r"(?:ทางรถเข้า|ทางเข้ารถ|รถเข้า(?:ออก)?(?:ข้างบ้าน|ด้านข้าง|ฝั่ง|ด้าน|ทาง))"
-    excluded = re.search(r"(?:ไม่เอา|ไม่ต้องการ|ห้าม|ไม่ให้)\s*(?:ทาง)?รถเข้า", text)
-    if re.search(access_terms, text) and not excluded:
-        site["vehicle_access_requested"] = True
-        choices = set(re.findall(
-            rf"{access_terms}\s*(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)", text,
-        ))
-        both_sides = re.search(r"(ซ้าย|ขวา)\s*(?:หรือ|และ|/)\s*(?:ฝั่ง|ด้าน)?(?:ขวา|ซ้าย)", text)
-        if len(choices) == 1 and not both_sides:
-            site["vehicle_access_side"] = {"ซ้าย": "left", "ขวา": "right"}[choices.pop()]
+    site.update(_parse_vehicle_access(text))
+    for location in _WASTEWATER_SIDE.finditer(text):
+        label = location[1]
+        site["wastewater_tank_side"] = (
+            "left" if label == "ซ้าย" else "right" if label == "ขวา"
+            else "front" if label.startswith("หน้า") else "rear"
+        )
     engineering = _parse_engineering(text)
     defaults = _baseline_defaults()
     mapping: dict[str, Any] = {
@@ -113,7 +122,7 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
         apply_engineer_confirmation_decision(mapping, engineer_decision)
     unresolved = _unresolved_fields(mapping)
     confidence = _confidence(mapping, unresolved)
-    questions = _follow_up_questions(unresolved)
+    questions = _follow_up_questions(unresolved, mapping)
     source_status = _compute_source_status(mapping, unresolved)
     return BriefMappingResult(
         mode=mode,
@@ -124,6 +133,34 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
         source_status=source_status,
     )
 
+
+def _parse_vehicle_access(text: str) -> dict[str, Any]:
+    """Treat an explicit cancellation as a value, separately from an absent request."""
+    result: dict[str, Any] = {}
+    for clause in re.split(r"[,;\n]|แต่", text):
+        if _ACCESS_NEGATION.search(clause):
+            result = {"vehicle_access_requested": False}
+            continue
+        if not re.search(_VEHICLE_ACCESS, clause):
+            continue
+        choices = set(_ACCESS_SIDE.findall(clause))
+        both_sides = re.search(r"(ซ้าย|ขวา)\s*(?:หรือ|และ|/)\s*(?:ฝั่ง|ด้าน)?(?:ขวา|ซ้าย)", clause)
+        side = {"ซ้าย": "left", "ขวา": "right"}[choices.pop()] if len(choices) == 1 and not both_sides else None
+        if result.get("vehicle_access_requested") is not True:
+            result = {"vehicle_access_requested": True}
+        if side is not None:
+            result["vehicle_access_side"] = side
+    return result
+
+
+RESIDENTIAL_BRIEF_PROFILE = "residential_brief_v1"
+_HOUSE_REQUEST = re.compile(
+    r"^(?:บ้าน|ออกแบบบ้าน|อยาก(?:ได้|สร้าง)บ้าน|ช่วย(?:ออกแบบ|ทำ)บ้าน)|\b(?:house|home|bungalow)\b",
+    re.IGNORECASE,
+)
+_PARKING = r"(?:โรงจอดรถ|ที่จอดรถ|จอดรถ|\b(?:garage|carport|parking)\b)"
+_NO_PARKING = re.compile(rf"(?:ไม่มี|ไม่ต้องการ|ไม่ต้องมี|ไม่ต้องทำ|ไม่เอา|ไม่ทำ|\bno\s+)\s*{_PARKING}", re.I)
+_AREA_UNIT = r"(?:ตารางเมตร|ตร\.?\s*ม\.?|ม²|m²|m2\b|sq\.?\s*m\b)"
 
 _NUMBER_WORDS: dict[str, float] = {
     "zero": 0,
@@ -159,7 +196,23 @@ def _parse_program(text: str) -> dict[str, Any]:
         "parking_count": _first_int(text, [r"(?:จอดรถ|ที่จอดรถ)\s*(\d+)\s*คัน", r"(\d+)\s*คัน"]),
         "budget_million_thb": _budget_million(text),
         "layout_variant": _layout_variant(text),
+        "stair_side": _stair_side(text),
     }
+
+
+_STAIR_SIDE = re.compile(
+    r"บันได[^\S\r\n]*(?:อยู่[^\S\r\n]*)?(?:ฝั่ง|ด้าน)?[^\S\r\n]*(ซ้าย|ขวา)"
+    r"|\bstairs?[ \t]+(?:(?:on|at|to)[ \t]+(?:the[ \t]+)?)?(left|right)\b",
+    re.IGNORECASE,
+)
+
+
+def _stair_side(text: str) -> str | None:
+    matches: list[tuple[str, str]] = _STAIR_SIDE.findall(text)
+    if not matches:
+        return None
+    thai, english = matches[-1]
+    return {"ซ้าย": "left", "ขวา": "right"}.get(thai, english.lower())
 
 
 def _layout_variant(text: str) -> str | None:
@@ -169,7 +222,8 @@ def _layout_variant(text: str) -> str | None:
     directions in the site brief cannot silently move the room program.
     """
 
-    lower = text.casefold()
+    lower = _WASTEWATER_SIDE.sub("\n", text).casefold()
+    lower = _STAIR_SIDE.sub("\n", lower)
     left_patterns = (
         r"(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว).{0,32}(?:left|ฝั่งซ้าย|ด้านซ้าย)",
         r"(?:left|ฝั่งซ้าย|ด้านซ้าย).{0,32}(?:wet[\s_-]*core|bathrooms?|kitchens?|ห้องน้ำ|ห้องครัว|ครัว)",
@@ -218,9 +272,106 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
     program["occupant_count"] = program.get("occupant_count") or _first_int(text, [
         rf"{_NUMBER_TOKEN}\s*(?:people|persons|occupants?)\b",
     ])
-    program["parking_count"] = program.get("parking_count") or _first_int(text, [
-        rf"{_NUMBER_TOKEN}\s*(?:cars?|parking\s*spaces?|car\s*parks?)\b",
+    if program["parking_count"] is None:
+        program["parking_count"] = _first_int(text, [
+            rf"{_NUMBER_TOKEN}\s*(?:cars?|parking\s*spaces?|car\s*parks?)\b",
+        ])
+    area = _first_float(text, [
+        rf"(?:พื้นที่ใช้สอย(?:บ้าน)?|พื้นที่(?:ตัว)?บ้าน|(?:house|floor|usable)\s*area|บ้าน(?=\s*\d))"
+        rf"\s*(?:รวม|ประมาณ|is|=|:)?\s*(\d+(?:\.\d+)?)\s*{_AREA_UNIT}",
     ])
+    if area is not None and area > 0:
+        program["target_house_area_m2"] = area
+    if _HOUSE_REQUEST.search(text) or "target_house_area_m2" in program:
+        program["residential_brief_profile"] = RESIDENTIAL_BRIEF_PROFILE
+    if re.search(r"ประหยัด|งบจำกัด|\b(?:economical|low[- ]cost|budget-friendly)\b", text, re.I):
+        program["economical_design_requested"] = True
+    for clause in re.split(r"[,;\n]|แต่", text):
+        if _NO_PARKING.search(clause):
+            program["parking_count"] = 0
+            program.pop("parking_side", None)
+            program.pop("parking_integration", None)
+            continue
+        if not re.search(_PARKING, clause, re.I):
+            continue
+        location = re.search(
+            rf"{_PARKING}(?:\s*\d+\s*คัน)?\s*(?:ในตัวบ้าน|ในบ้าน|นอกตัวบ้าน|นอกบ้าน)?"
+            r"\s*(?:อยู่|ไว้|ที่)?\s*(?:ฝั่ง|ด้าน|ข้าง)?"
+            r"\s*(ซ้าย|ขวา|หน้า(?:บ้าน)?|left\b|right\b|front\b)", clause, re.I,
+        )
+        integration = re.search(
+            r"(ในตัวบ้าน|ในบ้าน|ใต้ชั้น\s*2|ใต้ห้องนอน|นอกตัวบ้าน|นอกบ้าน|เปิดข้าง|\boutside\b|\bintegrated\b|\battached\s+carport\b|\bopen[- ]side\b)",
+            clause, re.I,
+        )
+        if location:
+            label = location[1].lower()
+            program["parking_side"] = {"ซ้าย": "left", "ขวา": "right", "หน้าบ้าน": "front", "หน้า": "front"}.get(
+                label, label,
+            )
+        if integration:
+            tok = integration[1].lower()
+            inside = tok.startswith(("ใน", "ใต้")) or tok == "integrated"
+            program["parking_integration"] = "integrated" if inside else "external"
+        if (location or integration or re.search(rf"มี\s*{_PARKING}", clause, re.I)) and not program["parking_count"]:
+            program["parking_count"] = 1
+    if program["parking_count"] != 0:
+        if re.search(rf"(?:ไม่รวม|ไม่นับ|excluding|excludes)\s*{_PARKING}", text, re.I):
+            program["parking_included_in_target_area"] = False
+        elif re.search(rf"(?:รวม|นับรวม|including|includes)\s*{_PARKING}", text, re.I):
+            program["parking_included_in_target_area"] = True
+    if program["parking_count"] != 0:
+        if re.search(r"รถตู้|รถสูง|รถติด(?:แร็ก|แร็ค)|แร็กหลังคา|\broof[ -]rack\b|\btall vehicle\b", text, re.I):
+            program["parking_custom_vehicle"] = True
+        vehicle_height = _first_float(text, [
+            r"(?:ความสูง(?:รวม)?(?:ของ)?รถ|รถ(?:ตู้)?สูง(?:รวม)?|vehicle(?:\s+overall)?\s+height)"
+            r"\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)",
+        ])
+        if vehicle_height is not None and vehicle_height > 0 and vehicle_height < 10:
+            program["parking_vehicle_height_m"] = vehicle_height
+        soffit = re.search(r"(?:ที่จอดรถ|โรงจอดรถ)\s*(?:แบบ)?\s*เปิดท้อง(โครง|พื้น)", text)
+        if soffit:
+            program["parking_ceiling_mode"] = "exposed_roof" if soffit[1] == "โครง" else "exposed_slab"
+    # BQ-3: public zone partition preference (default open Living<->Dining + closed Thai kitchen)
+    if re.search(r"(?:เปิดโล่งทั้งหมด|open[- ]plan\s*all|ครัวเปิดโล่ง|open\s+kitchen)", text, re.I):
+        program["public_zone_partition_mode"] = "full_open_plan"
+    elif re.search(r"(?:กั้นห้องแยกทุกห้อง|ผนังทึบทุกห้อง|กั้นผนังทุกห้อง|enclosed\s+rooms\s+all)", text, re.I):
+        program["public_zone_partition_mode"] = "enclosed_rooms"
+    elif re.search(r"(?:กั้นประตูปิดครัว|ปิดครัวไทย|closed\s+kitchen)", text, re.I):
+        program["public_zone_partition_mode"] = "open_living_dining_closed_kitchen"
+    # BQ-6: explicit AC target room selection & 1P/3P phase lock
+    ac_choices = re.findall(
+        r"^[ \t]*(?:ติด)?แอร์[ \t]*(เฉพาะห้องนอน|ห้องนอนและห้องรับแขก)[ \t]*\r?$",
+        text,
+        re.MULTILINE,
+    )
+    ac_types: list[str] = []
+    if ac_choices:
+        # A complete conditioning choice stands on its own. Other room names
+        # in the house program do not add rooms to that choice.
+        ac_types = ["bedroom"]
+        if ac_choices[-1] == "ห้องนอนและห้องรับแขก":
+            ac_types.append("living_room")
+    elif re.search(r"(?:แอร์|air\s*con|\bac\b)", text, re.I):
+        if re.search(r"(?:ทุกห้องนอน|ห้องนอน|bedroom)", text, re.I):
+            ac_types.append("bedroom")
+        if re.search(r"(?:ห้องรับแขก|ห้องนั่งเล่น|living)", text, re.I):
+            ac_types.append("living_room")
+        if re.search(r"(?:ห้องกินข้าว|ห้องทานข้าว|dining)", text, re.I):
+            ac_types.append("dining_room")
+        if re.search(r"(?:ทุกห้อง|ทั้งบ้าน|all\s+rooms)", text, re.I):
+            ac_types = ["bedroom", "living_room", "dining_room"]
+    if ac_types:
+        program["ac_target_rooms"] = list(dict.fromkeys(ac_types))
+    phase_match = re.search(r"(?:ไฟ(?:ฟ้า)?|ระบบไฟ|phase)\s*(1|3)\s*(?:เฟส|p\b|phase)", text, re.I)
+    if not phase_match:
+        phase_match = re.search(r"\b(1|3)\s*(?:เฟส|phase|ph)\b", text, re.I)
+    if phase_match:
+        program["electrical_phases"] = int(phase_match[1])
+    # BQ-7: narrow-lot priority (default extend depth)
+    if re.search(r"(?:ลดขนาดห้อง|ชุด\s*compact|คงความลึก)", text, re.I):
+        program["narrow_lot_priority"] = "compact_rooms"
+    elif re.search(r"(?:ยืดตัวบ้านไปด้านหลัง|คงขนาดห้อง)", text, re.I):
+        program["narrow_lot_priority"] = "extend_depth"
     return program
 
 
@@ -238,6 +389,13 @@ def _parse_site_wide(text: str) -> dict[str, Any]:
         r"(?:lot|land|site)\s*(?:area)?\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
         r"(\d+(?:\.\d+)?)\s*(?:square\s*wah|sq\.?\s*wah|sqw)\b",
     ])
+    if site["land_area_sqw"] is None:
+        area_m2 = _first_float(lot_text, [
+            rf"(?:ที่ดิน|lot\s*area|land\s*area)\s*(?:ขนาด|เนื้อที่|ประมาณ|is|=|:)?"
+            rf"\s*(\d+(?:\.\d+)?)\s*{_AREA_UNIT}",
+        ])
+        if area_m2 is not None and area_m2 > 0:
+            site["land_area_sqw"] = area_m2 / SQM_PER_SQWAH
     site["plot_width_m"] = site.get("plot_width_m") or _first_float(lot_text, [
         r"(?:lot|plot|site)?\s*(?:width|frontage)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*m\b",
         r"(\d+(?:\.\d+)?)\s*m\s*(?:wide|frontage)\b",
@@ -249,34 +407,80 @@ def _parse_site_wide(text: str) -> dict[str, Any]:
     return site
 
 
+ROOF_FIELD_ALIASES = {"type": "roof_type", "slope": "roof_slope", "material": "roof_material"}
+_ROOF_FORM = re.compile(
+    r"(?P<parapet>โมเดิร์น\s*ซ่อนหลังคา|ซ่อนหลังคา|กระบังหลังคา|\bmodern\s+parapet\b|\bparapet\s+roof\b)|"
+    r"(?P<hip>ปั้นหยา|\bhip(?:ped)?\b)|(?P<flat>หลังคา\s*(?:ทรง)?แบน|\bflat\s+roof\b)|"
+    r"(?P<mono>เพิงหมาแหงน|\b(?:skillion|shed roof|mono[- ]pitch)\b)|(?P<gable>จั่ว|\bgable(?:d)?\b)",
+    re.IGNORECASE,
+)
+_ROOF_TYPES = {
+    "parapet": "mono_pitch",
+    "hip": "hip_roof",
+    "flat": "flat_roof",
+    "mono": "mono_pitch",
+    "gable": "gable_roof",
+}
+
+
+def roof_input_fields(roof: dict[str, Any]) -> set[str]:
+    """Recover selected fields from a current Brief or a legacy saved mapping."""
+    fields = roof.get("input_fields")
+    if isinstance(fields, list):
+        return set(fields) & ROOF_FIELD_ALIASES.keys()
+    return {field for field, alias in ROOF_FIELD_ALIASES.items()
+            if roof.get(field, roof.get(alias)) is not None}
+
+
 def _parse_roof(text: str) -> dict[str, Any]:
-    lower = text.lower()
-    mentioned = any(term in lower for term in ["roof", "gable", "hip", "flat", "skillion", "solar"])
-    if not mentioned:
+    forms = list(_ROOF_FORM.finditer(text))
+    last_group = str(forms[-1].lastgroup) if forms else ""
+    roof_type = _ROOF_TYPES[last_group] if forms else "gable_roof"
+    has_parapet = last_group == "parapet" or bool(
+        re.search(r"ซ่อนหลังคา|ผนังกระบัง|กระบังหลังคา|\bparapet\b", text, re.I)
+    )
+    carport_flat_deck = bool(
+        re.search(r"โรงรถ\s*(?:หลังคา)?แบน|หลังคาโรงรถแบน|\bcarport\s+flat\s+deck\b", text, re.I)
+    )
+    slope = _first_float(text, [
+        r"(?:ความชัน|roof\s*slope|slope)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:องศา|°|deg(?:rees?)?)?",
+        r"(\d+(?:\.\d+)?)\s*(?:องศา|°|deg(?:rees?)?)\s*(?:roof\s*)?slope",
+        r"\broof\s*(?:at\s+)?(\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?\b)",
+        r"(?:ปั้นหยา|จั่ว|เพิงหมาแหงน)\s*(\d+(?:\.\d+)?)\s*(?:องศา|°)",
+    ])
+    solar_ready = bool(re.search(r"\bsolar\b|โซลาร์", text, re.I))
+    roof_context = forms or re.search(r"หลังคา|\broof\b|เมทัล\s*ชีท|\bmetal sheet\b|มุง", text, re.I)
+    if not roof_context and slope is None:
         return {}
 
-    roof_type = "gable_roof"
-    if "hip" in lower:
-        roof_type = "hip_roof"
-    elif "flat" in lower:
-        roof_type = "flat_roof"
-    elif "skillion" in lower or "shed roof" in lower:
-        roof_type = "skillion_roof"
-
-    slope = _first_float(text, [
-        r"(?:roof\s*)?slope\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:deg|degree|degrees)?\b",
-        r"(\d+(?:\.\d+)?)\s*(?:deg|degree|degrees)\s*(?:roof\s*)?slope\b",
-    ]) or 25.0
-    material = "metal_sheet_solar_ready" if "solar" in lower else "metal_sheet"
+    inputs = []
+    if forms:
+        inputs.append("type")
+    if slope is not None:
+        inputs.append("slope")
+    assumed_tile = False
+    if re.search(r"กระเบื้อง(?:ดินเผา|เซรามิก)|\b(?:clay|ceramic)\s+tiles?\b", text, re.I):
+        material = "clay_tile"
+        inputs.append("material")
+    elif re.search(r"(?:มุง|หลังคา\s*)กระเบื้อง|กระเบื้องคอนกรีต|\b(?:roof|concrete)\s+tiles?\b", text, re.I):
+        material = "concrete_tile"
+        assumed_tile = not bool(re.search(r"กระเบื้องคอนกรีต|\bconcrete\s+tiles?\b", text, re.I))
+        inputs.append("material")
+    else:
+        material = "metal_sheet_solar_ready" if solar_ready else "metal_sheet"
+        if re.search(r"เมทัล\s*ชีท|\bmetal\s+sheet\b", text, re.I):
+            inputs.append("material")
+    default_slope = 5.0 if has_parapet else 25.0
+    values = {"type": roof_type, "slope": default_slope if slope is None else slope, "material": material}
     return {
-        "type": roof_type,
-        "roof_type": roof_type,
-        "slope": slope,
-        "roof_slope": slope,
-        "material": material,
-        "roof_material": material,
-        "solar_ready": "solar" in lower,
-        "source_status": "user_provided" if "roof" in lower else "assumption",
+        **values,
+        **{alias: values[field] for field, alias in ROOF_FIELD_ALIASES.items()},
+        "solar_ready": solar_ready,
+        **({"parapet": True, "roof_style": "modern_parapet"} if has_parapet else {}),
+        **({"carport_roof_style": "flat_deck"} if carport_flat_deck else {}),
+        "source_status": "user_provided" if inputs else "assumption",
+        "input_fields": inputs,
+        "material_selection_assumed": assumed_tile,
     }
 
 
@@ -502,6 +706,7 @@ def _parse_engineering(text: str) -> dict[str, Any]:
         "floor_to_floor_m": _first_float(text, [
             r"floor[- ]to[- ]floor\s*[=:]\s*(\d+(?:\.\d+)?)\s*m",
             r"ชั้น\s*(?:1|หนึ่ง)\s*ถึง\s*ชั้น\s*(?:2|สอง)\s*[=:]\s*(\d+(?:\.\d+)?)\s*m",
+            r"(?:ชั้นล่างสูง|ยกสูงชั้นล่าง|พื้นถึงพื้น)\s*(?:ประมาณ|เป็น|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)",
         ]),
         "ceiling_height_m": _first_float(text, [
             r"(?:ฝ้า|เพดาน|ceiling)\s*[=:]\s*(\d+(?:\.\d+)?)\s*m",
@@ -601,6 +806,24 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     if site.get("vehicle_access_requested") and site.get("vehicle_access_side") not in ("left", "right"):
         unresolved.append("vehicle_access_side")
     program = mapping.get("program", {})
+    roof = mapping.get("roof", {})
+    roof_inputs = roof_input_fields(roof)
+    if "type" in roof_inputs and roof.get("type", roof.get("roof_type")) == "flat_roof":
+        unresolved.append("supported_roof_type")
+    slope = _as_float(roof.get("slope", roof.get("roof_slope")))
+    if "slope" in roof_inputs and (slope is None or not 0 < round(slope, 2) < 90):
+        unresolved.append("valid_roof_slope")
+    area = _as_float(program.get("target_house_area_m2"))
+    parking_count = _as_float(program.get("parking_count")) or 0
+    if parking_count > 0 and program.get("parking_custom_vehicle") and program.get("parking_vehicle_height_m") is None:
+        unresolved.append("parking_vehicle_height_m")
+    if (parking_count > 0 and area is not None and area > 0
+            and not isinstance(program.get("parking_included_in_target_area"), bool)):
+        unresolved.append("parking_area_basis")
+    if program.get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE:
+        if _site_area_conflict(mapping) is not None:
+            unresolved.append("site_area_consistency")
+        return unresolved
     if site.get("plot_width_m") is None:
         unresolved.append("plot_width")
     if site.get("plot_depth_m") is None:
@@ -647,9 +870,36 @@ def _confidence(mapping: dict[str, Any], unresolved: list[str]) -> dict[str, flo
 VEHICLE_ACCESS_QUESTION = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ"
 
 
-def _follow_up_questions(unresolved: list[str]) -> list[str]:
+ROOF_TYPE_QUESTION = "ระบบยังสร้างหลังคาแบนไม่ได้ค่ะ เลือกหลังคาจั่ว ปั้นหยา หรือเพิงหมาแหงนแทนได้ไหมคะ?"
+
+
+def _parking_area_question(mapping: dict[str, Any]) -> str:
+    area = float(mapping["program"]["target_house_area_m2"])
+    return f"พื้นที่ {area:g} ตร.ม. นี้รวมที่จอดรถแล้วไหม?"
+
+
+def _follow_up_choices(unresolved: list[str], mapping: dict[str, Any]) -> dict[str, list[str]]:
+    choices: dict[str, list[str]] = {}
+    if "vehicle_access_side" in unresolved:
+        choices[VEHICLE_ACCESS_QUESTION] = ["เว้นทางรถเข้าฝั่งซ้าย", "เว้นทางรถเข้าฝั่งขวา"]
+    if "supported_roof_type" in unresolved:
+        choices[ROOF_TYPE_QUESTION] = [
+            "หลังคาทรงจั่ว",
+            "หลังคาปั้นหยา",
+            "หลังคาเพิงหมาแหงน",
+            "หลังคาโมเดิร์นซ่อนหลังคา",
+        ]
+    if "parking_area_basis" in unresolved:
+        choices[_parking_area_question(mapping)] = ["ใช่", "ไม่ใช่"]
+    return choices
+
+
+def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None = None) -> list[str]:
     templates = {
         "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
+        "supported_roof_type": ROOF_TYPE_QUESTION,
+        "valid_roof_slope": "กรุณาระบุความชันหลังคามากกว่า 0 และน้อยกว่า 90 องศาค่ะ",
+        "parking_vehicle_height_m": "ความสูงรวมรถพร้อมอุปกรณ์บนหลังคากี่เมตรคะ? เช่น 'ความสูงรวมรถ 2.35 เมตร'",
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
@@ -658,6 +908,8 @@ def _follow_up_questions(unresolved: list[str]) -> list[str]:
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
         "engineer_default_confirmation": "ค่า assumption งานโครงสร้าง สุขาภิบาล และแอร์ให้ engineer ยืนยันก่อน lock แบบใช่ไหมคะ",
     }
+    if mapping is not None and "parking_area_basis" in unresolved:
+        templates["parking_area_basis"] = _parking_area_question(mapping)
     return [templates[field] for field in unresolved if field in templates][:5]
 
 
@@ -679,7 +931,8 @@ def _compute_source_status(
     program = mapping.get("program", {})
     for key in ("floor_count", "bedroom_count", "bathroom_count",
                  "occupant_count", "parking_count", "budget_million_thb",
-                 "layout_variant"):
+                 "layout_variant", "stair_side", "target_house_area_m2", "parking_side", "parking_integration",
+                 "parking_included_in_target_area", "parking_vehicle_height_m", "parking_ceiling_mode"):
         path = f"program.{key}"
         if program.get(key) is not None:
             source_status[path] = "verified"
@@ -723,9 +976,12 @@ def _compute_source_status(
 
     # ── Roof fields ──────────────────────────────────────────────────
     roof = mapping.get("roof", {})
-    for key in roof:
-        path = f"roof.{key}"
-        source_status[path] = "preliminary"
+    selected = roof_input_fields(roof) if "input_fields" in roof else set()
+    if roof.get("material_selection_assumed"):
+        selected.discard("material")
+    verified_keys = selected | {ROOF_FIELD_ALIASES[field] for field in selected}
+    for key in roof.keys() - {"input_fields", "material_selection_assumed"}:
+        source_status[f"roof.{key}"] = "verified" if key in verified_keys else "preliminary"
 
     # ── Structure fields ─────────────────────────────────────────────
     structure = mapping.get("structure", {})

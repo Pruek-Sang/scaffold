@@ -527,7 +527,9 @@ class SLDGenerator(BaseGenerator):
             if separator:
                 c.drawString(x + x_scale + 1.5 * mm, y - 6.3 * mm, warning.rstrip(")"))
         elif device.semantic_type == "panel_bus":
-            c.drawString(x + x_scale + 1.5 * mm, y - 6.0 * mm, device.label)
+            # Branch drops leave below the bus. Keep its caption above the
+            # distribution line so the breaker feeds remain visibly continuous.
+            c.drawString(x + x_scale + 1.5 * mm, y + 3.0 * mm, device.label)
         else:
             c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, device.label)
 

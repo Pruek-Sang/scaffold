@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import StyleSheet1, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from app.services.generators.artifact_render import render_source_date_label, render_source_time
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -65,7 +65,7 @@ class AuditPackPDFGenerator:
                 styles["Normal"],
             ),
             Paragraph(
-                f"Generated {datetime.now(timezone.utc).isoformat()}",
+                f"{render_source_date_label()} {render_source_time().isoformat()}",
                 styles["Normal"],
             ),
             Spacer(1, 16),
@@ -139,7 +139,7 @@ class SimpleReviewPDFGenerator:
             Paragraph(title, styles["Title"]),
             Paragraph(project_name, styles["Heading2"]),
             Paragraph(
-                f"Generated {datetime.now(timezone.utc).isoformat()}",
+                f"{render_source_date_label()} {render_source_time().isoformat()}",
                 styles["Normal"],
             ),
             Spacer(1, 16),

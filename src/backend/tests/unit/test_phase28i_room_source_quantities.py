@@ -26,6 +26,22 @@ def test_actual_source_room_polygons_and_decimal_inventory_are_exact(actual):
     assert actual == before
 
 
+def test_persisted_room_rounding_does_not_round_the_measured_coverage():
+    source = {
+        "floors": [{"id": "floor", "floor_number": 1}],
+        "rooms": [{"id": "room", "floor_id": "floor", "width_m": 4.28,
+                   "length_m": 4.19, "area_sqm": 17.93}],
+        "boundaries": [
+            {"room_id": "room", "floor_id": "floor", "vertex_order": index, "x_m": x, "y_m": y}
+            for index, (x, y) in enumerate(((0, 0), (4.28, 0), (4.28, 4.19), (0, 4.19)), 1)
+        ],
+    }
+    assert Decimal(read_room_source_quantities(source)["ground_room_area_m2"]) == Decimal("17.9332")
+    source["rooms"][0]["area_sqm"] = 17.94
+    with pytest.raises(AssertionError, match="ROOM_QUANTITY_SOURCE_AREA"):
+        read_room_source_quantities(source)
+
+
 @pytest.mark.parametrize("mutation,reason", [
     ("missing_room", "ROOM_QUANTITY_ORPHAN_BOUNDARY"),
     ("duplicate_room", "ROOM_QUANTITY_SOURCE_INVENTORY"),

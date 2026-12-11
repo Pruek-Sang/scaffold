@@ -16,6 +16,8 @@ from pypdf.generic import (
     NameObject, NumberObject, StreamObject, TextStringObject,
 )
 
+from app.services.generators.artifact_render import current_artifact_render
+
 ICC_PATH = Path(__file__).resolve().parents[2] / "assets/color_profiles/sRGB2014.icc"
 ICC_SHA256 = "384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a"
 NS = {"x": "adobe:ns:meta/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
@@ -114,6 +116,26 @@ def finalize_archival_pdf(content: bytes) -> bytes:
     profile = ICC_PATH.read_bytes()
     if sha256(profile).hexdigest() != ICC_SHA256:
         raise ValueError("PDF_ARCHIVAL: pinned ICC profile checksum mismatch")
+    render = current_artifact_render.get()
+    if render is not None:
+        info_ref = reader.trailer.get("/Info")
+        info = info_ref.get_object() if info_ref is not None else DictionaryObject()
+        if not isinstance(info, DictionaryObject):
+            raise ValueError("PDF_ARCHIVAL: invalid document information")
+        if info_ref is None:
+            reader.trailer[NameObject("/Info")] = info
+        stamp = TextStringObject(render.source_time.strftime("D:%Y%m%d%H%M%S+00'00'"))
+        for key in ("/CreationDate", "/ModDate"):
+            info[NameObject(key)] = stamp
+        content_digest = sha256(render.export_id.bytes)
+        for field in ("/Title", "/Subject", "/Creator"):
+            content_digest.update(str(info.get(field, "")).encode("utf-8") + b"\x00")
+        for page in reader.pages:
+            contents = page.get_contents()
+            content_digest.update(sha256(contents.get_data() if contents is not None else b"").digest())
+            content_digest.update(str((list(page.mediabox), list(page.cropbox), page.rotation)).encode("ascii"))
+        identity = ByteStringObject(content_digest.digest()[:16])
+        reader.trailer[NameObject("/ID")] = ArrayObject([identity, identity])
     # Clone the actual source trailer identity. Seed it on the in-memory
     # reader when absent, rather than relying on a private writer attribute
     # whose name changed in pypdf 7.2.

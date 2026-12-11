@@ -191,6 +191,10 @@ def compile_runtime_house_spec(
         "standard_profile": _unwrap_section(standard_profile or {}),
     }
 
+    outlet_side = _get_nested(spec_json, ("site", "wastewater_tank_side"))
+    if outlet_side is not None and outlet_side.get("value") is not None:
+        kwargs["sanitary"]["wastewater_tank_side"] = outlet_side["value"]
+
     for field_name, (path, expected_type, coercer) in FIELD_MAP.items():
         if field_name in SITE_FIELD_ALIASES:
             resolved = resolve_site_numeric_leaf(spec_json, field_name)

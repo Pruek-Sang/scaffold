@@ -430,7 +430,13 @@ async def test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_materia
                     if path["width"] == pytest.approx(0.35 * mm, abs=0.001)
                     and path["rect"].width == pytest.approx(160 * mm, abs=0.01)
                     and path["rect"].height == pytest.approx(120 * mm, abs=0.01)]
-        assert (outline.x0 + outline.x1) / 2 == pytest.approx(page.rect.width / 2, abs=0.01)
+        schedule, = page.search_for("ROOF SCHEDULE & NOTES")
+        separator, = [item[1].x for path in drawings for item in path["items"]
+                      if item[0] == "l" and abs(item[1].x - item[2].x) < 0.01
+                      and abs(item[1].y - item[2].y) > 160 * mm
+                      and 0 < schedule.x0 - item[1].x < 6 * mm]
+        plot_left, plot_right = 26 * mm, separator - 10 * mm
+        assert (outline.x0 + outline.x1) / 2 == pytest.approx((plot_left + plot_right) / 2, abs=0.01)
         assert outline.y0 >= 23 * mm - 0.01
         note, = page.search_for("GRAPHIC ONLY; NOT MODULE DIMENSIONS")
         assert outline.y1 < note.y0
@@ -481,16 +487,22 @@ async def test_roof_pdf_projects_same_frozen_edges_at_declared_physical_scale(fa
         assert f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2" in text
         assert "SCALE 1:50" in text
         assert "ROOF DRAINAGE" in text and "NEEDS ENGINEER INPUT" in text
+        drawings = page.get_drawings()
+        dark_panels = [path["rect"] for path in drawings
+                       if path["fill"] and max(path["fill"]) <= 0.25
+                       and any(item[0] == "re" for item in path["items"])]
         text_lines = [line for block in page.get_text("dict")["blocks"] if "lines" in block for line in block["lines"]]
         for line in text_lines:
             assert min(span["size"] for span in line["spans"]) >= 2.5*mm - 0.01
-            assert all(span["color"] != 0xFFFFFF for span in line["spans"])
             assert page.rect.contains(fitz.Rect(line["bbox"]))
+            for span in line["spans"]:
+                if span["color"] == 0xFFFFFF:
+                    assert any(panel.contains(fitz.Rect(span["bbox"])) for panel in dark_panels), span["text"]
         for index, line in enumerate(text_lines):
             for other in text_lines[index+1:]:
                 assert (fitz.Rect(line["bbox"]) & fitz.Rect(other["bbox"])).get_area() < 0.01
         lines = []
-        for path in page.get_drawings():
+        for path in drawings:
             for item in path["items"]:
                 if item[0] == "l":
                     lines.append((item[1], item[2]))
@@ -2888,9 +2900,14 @@ async def test_floor_pdf_room_caption_clears_swing_and_wall_faces() -> None:
     with fitz.open(stream=result.content, filetype="pdf") as pdf:
         page = pdf[1]
         draws = page.get_drawings()
-        room_shapes = [drawing["rect"] for drawing in draws if drawing.get("fill") == pytest.approx((0.9, 0.9, 0.93))]
-        assert len(room_shapes) == 1
-        room_bounds = room_shapes[0]
+        assert "SCALE 1:50" in page.get_text()
+        # Several room types share this fill; identify this hallway by its source dimensions.
+        room_bounds, = [
+            drawing["rect"] for drawing in draws
+            if drawing.get("fill") == pytest.approx((0.9, 0.9, 0.93))
+            and drawing["rect"].width == pytest.approx(1000 / 50 * mm, abs=0.01)
+            and drawing["rect"].height == pytest.approx(2666.667 / 50 * mm, abs=0.01)
+        ]
         caption = caption_bounds(page, room_bounds)
         assert all(room_bounds.contains(fitz.Rect(bounds)) for bounds in caption)
         wall_lines = [
@@ -2900,6 +2917,7 @@ async def test_floor_pdf_room_caption_clears_swing_and_wall_faces() -> None:
         ]
         curves = [
             item[1:] for drawing in draws if drawing.get("width") == pytest.approx(0.6)
+            and drawing["rect"].intersects(room_bounds)
             for item in drawing["items"] if item[0] == "c"
         ]
         assert len(curves) == 1
@@ -2911,7 +2929,11 @@ async def test_floor_pdf_room_caption_clears_swing_and_wall_faces() -> None:
             point = sum((control * weight for control, weight in zip(curve, weights, strict=True)), fitz.Point())
             samples.append(tuple(point))
         swing = LineString(samples)
-        assert all(not geometry.intersects(box(*bounds)) for bounds in caption for geometry in [swing, *wall_lines])
+        overlaps = [
+            (bounds, geometry.bounds, geometry is swing)
+            for bounds in caption for geometry in [swing, *wall_lines] if geometry.intersects(box(*bounds))
+        ]
+        assert not overlaps
 
     door.pop("swing_direction")
     centered = await generator.generate(input_data)
@@ -2950,7 +2972,7 @@ async def test_floor_pdf_marks_source_room_partition_without_crossing_exterior_o
         for item in drawing["items"]
         if item[0] == "l"
     ]
-    assert "ขอบเขตพื้นที่ใช้งานเปิดโล่งไม่มีผนังกั้น" in document[0].get_text()
+    assert "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น" in document[0].get_text()
     assert len(room_boundary_lines) == 2
     assert all(abs(start.x - end.x) < 0.1 for start, end in room_boundary_lines)
     assert all(

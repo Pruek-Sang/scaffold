@@ -50,7 +50,7 @@ async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check)
     site = ancillary["site_boundary_vertices"]
     rules = site[0]["properties"]["setback_rules"]
     assert rules == {"front_m": 3., "rear_m": 2., "left_m": 2., "right_m": 2.}
-    assert len(architecture["rooms"]) == 11
+    assert len(architecture["rooms"]) == 13
     assert sum(row["room_type"] == "bedroom" for row in architecture["rooms"]) == 3
     assert sum(row["room_type"] == "bathroom" for row in architecture["rooms"]) == 2
     if check == "walls":

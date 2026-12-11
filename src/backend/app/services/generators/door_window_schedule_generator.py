@@ -14,6 +14,7 @@ from typing import Any
 from openpyxl import Workbook
 from app.services.generators.xlsx_design_system import apply_xlsx_design_system
 from app.services.generators.xlsx_formula_cache import cache_formula_results
+from app.services.generators.workbook_serialization import write_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.services.generators.base import (
@@ -114,7 +115,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         self._write_metadata(workbook, rows, lineage, header)
 
         content_buffer = io.BytesIO()
-        workbook.save(content_buffer)
+        write_workbook(workbook, content_buffer)
         content = cache_formula_results(content_buffer.getvalue(), {worksheet.title: {f"F{6 + len(rows)}": len(rows)}})
         return GeneratorResult(
             document_code=self.document_code(),

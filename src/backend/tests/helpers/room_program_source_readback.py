@@ -1,6 +1,6 @@
 """Independent preliminary room/profile quantities, not complete slab/building GFA."""
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import math
 
@@ -123,16 +123,18 @@ def read_room_source_quantities(architecture):
         assert polygon.is_valid and polygon.area > 0, ("ROOM_QUANTITY_INVALID_POLYGON", identity)
         width, length, area = (Decimal(str(room[key])) for key in ("width_m", "length_m", "area_sqm"))
         assert all(value.is_finite() and value > 0 for value in (width, length, area)), "ROOM_QUANTITY_INVALID_DIMENSIONS"
-        assert width * length == area, ("ROOM_QUANTITY_SOURCE_AREA", identity, width, length, area)
-        assert math.isclose(polygon.area, float(area), rel_tol=0., abs_tol=1e-8), (
-            "ROOM_QUANTITY_POLYGON_AREA", identity, polygon.area, str(area))
+        measured_area = width * length
+        persisted_area = measured_area.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        assert area == persisted_area, ("ROOM_QUANTITY_SOURCE_AREA", identity, width, length, area)
+        assert math.isclose(polygon.area, float(measured_area), rel_tol=0., abs_tol=1e-8), (
+            "ROOM_QUANTITY_POLYGON_AREA", identity, polygon.area, str(measured_area))
         dimensions = sorted((polygon.bounds[2] - polygon.bounds[0], polygon.bounds[3] - polygon.bounds[1]))
         assert all(math.isclose(a, b, rel_tol=0., abs_tol=1e-8)
                    for a, b in zip(dimensions, sorted((float(width), float(length))), strict=True)), (
                        "ROOM_QUANTITY_POLYGON_DIMENSIONS", identity)
-        areas[identity] = str(area)
+        areas[identity] = str(measured_area)
         shapes[floor].append(polygon)
-        totals[floor] += area
+        totals[floor] += measured_area
     assert set(shapes) == set(floors), "ROOM_QUANTITY_EMPTY_SOURCE_FLOOR"
     for floor, polygons in shapes.items():
         assert abs(sum(row.area for row in polygons) - unary_union(polygons).area) <= 1e-8, (

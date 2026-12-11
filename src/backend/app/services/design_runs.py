@@ -17,12 +17,14 @@ Design:
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import uuid
 from collections.abc import Sequence
 from copy import deepcopy
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -173,6 +175,83 @@ def _validated_price_snapshot(
     return unit_price, resolved_snapshot
 
 
+async def _ensure_provisional_insulation_price(
+    db: AsyncSession,
+    *,
+    price_book_id: uuid.UUID,
+    insulation_regions: Sequence[dict[str, Any]],
+) -> None:
+    """Seed provisional DURAONE 75mm m2 catalog/price row ONLY if absent from DB/PriceBook.
+
+    Any existing owner-approved PriceBookItem for INSUL-GLASS-75-ABOVE-CEILING is preserved
+    and always takes precedence.
+    """
+    if not insulation_regions:
+        return
+    sample = insulation_regions[0]
+    code = str(sample.get("catalog_code") or "INSUL-GLASS-75-ABOVE-CEILING")
+    entry = await _find_catalog_entry(db, discipline="architectural", kind="thermal_insulation", code_hint=code)
+    if entry is None:
+        ref_mat = round(float(sample["reference_material_thb_per_roll"]) / float(sample["reference_roll_area_m2"]), 2)
+        comp_mat = round(float(sample["comparison_material_thb_per_roll"]) / float(sample["reference_roll_area_m2"]), 2)
+        entry = CatalogEntry(
+            kind="thermal_insulation",
+            code=code,
+            name="ฉนวนใยแก้วเหนือฝ้า 75 มม. (DURAONE อ้างอิง)",
+            description=(
+                "Preliminary above-ceiling foil-faced glass wool insulation 75 mm over roof-backed habitable rooms; "
+                "owner price-book updates take precedence."
+            ),
+            manufacturer="DURAONE",
+            model="Foil-Faced Glass Wool 75 mm",
+            unit="m2",
+            discipline="architectural",
+            data={
+                "thickness_mm": int(sample.get("thickness_mm", 75)),
+                "reference_product": sample.get("reference_product"),
+                "reference_material_thb_per_m2": ref_mat,
+                "provisional_labor_thb_per_m2": 45.00,
+                "reference_source": sample.get("reference_source"),
+                "comparison_product": "SCG STAY COOL Premium 75 mm",
+                "comparison_material_thb_per_m2": comp_mat,
+                "comparison_source": sample.get("comparison_source"),
+                "source_status": "PROVISIONAL",
+            },
+            is_active=True,
+        )
+        db.add(entry)
+        await db.flush()
+    existing_price = await _find_price(db, entry.id, price_book_id)
+    if existing_price is None:
+        ref_mat = round(float(sample["reference_material_thb_per_roll"]) / float(sample["reference_roll_area_m2"]), 2)
+        labor_thb = 45.00
+        unit_price = Decimal(f"{ref_mat + labor_thb:.2f}")
+        pbi = PriceBookItem(
+            price_book_id=price_book_id,
+            catalog_entry_id=entry.id,
+            unit_price=unit_price,
+            currency="THB",
+            source_meta={
+                "supplier": "HomePro Thailand (DURAONE 75mm material ref + provisional install)",
+                "source_url": str(sample.get("reference_source") or "https://www.homepro.co.th/p/1212728"),
+                "captured_date": str(sample.get("reference_date") or "2026-12-04"),
+                "region": "Thailand-BKK",
+                "vat_basis": "inc_vat_7",
+                "status": "PROVISIONAL",
+                "unit": "m2",
+                "material_cost_thb": ref_mat,
+                "labor_cost_thb": labor_thb,
+                "comparison_product": "SCG STAY COOL Premium 75 mm",
+                "comparison_material_thb_per_m2": round(
+                    float(sample["comparison_material_thb_per_roll"]) / float(sample["reference_roll_area_m2"]), 2
+                ),
+                "comparison_source_url": str(sample.get("comparison_source") or "https://www.homepro.co.th/p/213895"),
+            },
+        )
+        db.add(pbi)
+        await db.flush()
+
+
 async def _resolve_boq_catalog_price(
     db: AsyncSession,
     *,
@@ -186,7 +265,7 @@ async def _resolve_boq_catalog_price(
     kind = str(boq_entry.get("kind") or "").strip().lower()
     catalog_code = str(boq_entry.get("catalog_code") or "").strip()
     catalog_discipline = ("architectural" if discipline == "architecture"
-                          and kind in {"wall_type", "ceiling_finish", "wall_head_joint"} else discipline)
+                          and kind in {"wall_type", "ceiling_finish", "wall_head_joint", "thermal_insulation"} else discipline)
     if not discipline or not kind or not catalog_code:
         raise ValueError(
             f"NEEDS_CATALOG_SOURCE: {item_name} requires discipline, kind, and code."
@@ -458,7 +537,7 @@ async def execute_design_run(
         run.price_book_id = await _resolve_active_price_book_id(db)
 
     run.status = "running"
-    run.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    run.started_at = datetime.now(timezone.utc)
     await db.commit()
 
     try:
@@ -611,9 +690,21 @@ async def execute_design_run(
         from app.services.calculators.roof_framing_draft import select_framing_declaration
 
         roof_spec = spec.spec_json.get("roof") or {}
+        ancillary_roofs = list(ancillary_geometry.get("roof_planes") or [])
+        has_explicit_ancillary_roof_structure = any(
+            any(
+                (getattr(rp, "properties", None) or {}).get(k) is not None
+                for k in ("structure_layout", "member_calculations", "frame_analysis")
+            )
+            for rp in ancillary_roofs
+        )
         framing_declaration = select_framing_declaration(
             roof_spec, profile.rules_json or {},
-            residential_2f=(runtime_spec.floors.value == 2 and runtime_spec.structure_type.value == "concrete_frame"),
+            residential_2f=(
+                runtime_spec.floors.value == 2
+                and runtime_spec.structure_type.value == "concrete_frame"
+                and not has_explicit_ancillary_roof_structure
+            ),
         )
         if "project_wind" in roof_spec:
             from app.services.calculators.roof_framing_search import with_project_wind
@@ -644,12 +735,23 @@ async def execute_design_run(
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
+        existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
+        existing_rp_props = (
+            existing_roof_planes[0].get("properties") or {}
+            if len(existing_roof_planes) == 1 and isinstance(existing_roof_planes[0], dict)
+            else {}
+        )
+        has_explicit_roof_structure = any(
+            existing_rp_props.get(k) is not None
+            for k in ("structure_layout", "member_calculations", "frame_analysis")
+        )
         if (
             framing_declaration is None
+            and not has_explicit_roof_structure
             and runtime_spec.floors.value == 2
             and runtime_spec.structure_type.value == "concrete_frame"
             and architecture_snapshot.get("roof_framing_draft_basis") is None
-            and len(architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])) == 1
+            and len(existing_roof_planes) == 1
         ):
             try:
                 from app.services.calculators.roof_framing_draft import propose_roof_framing
@@ -663,6 +765,28 @@ async def execute_design_run(
                 # Never reuse a mismatched 3D FEM receipt on different roof geometry.
                 pass
         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = architecture_snapshot
+        program = spec.spec_json.get("program") or {}
+        parking_basis = program.get("parking_included_in_target_area") or {}
+        area_target = program.get("target_house_area_m2") or {}
+        if (isinstance(parking_basis, dict) and isinstance(parking_basis.get("value"), bool)
+                and isinstance(area_target, dict) and type(area_target.get("value")) in (int, float)):
+            house_area = sum(float(room.area_sqm or 0) for room in rooms
+                             if room.room_type not in {"parking", "garage"})
+            parking_area = sum(float(room.area_sqm or 0) for room in rooms
+                               if room.room_type in {"parking", "garage"})
+            includes_parking = parking_basis["value"]
+            target_area = float(area_target["value"])
+            compared_area = house_area + parking_area if includes_parking else house_area
+            runtime_snapshot["brief_area_basis"] = {
+                "target_area_m2": target_area,
+                "includes_parking": includes_parking,
+                "actual_house_room_area_m2": round(house_area, 2),
+                "actual_parking_room_area_m2": round(parking_area, 2),
+                "actual_compared_area_m2": round(compared_area, 2),
+                "difference_from_target_m2": round(compared_area - target_area, 2),
+                "source_spec_id": str(spec.id),
+                "area_method": "sum_of_frozen_room_schedule_areas",
+            }
         if preliminary_wall_catalog is not None:
             runtime_snapshot["preliminary_wall_parameter_register"] = deepcopy(
                 architecture_snapshot["preliminary_wall_catalog"]
@@ -674,8 +798,10 @@ async def execute_design_run(
         if "ceiling_finishes" in declared_architecture:
             runtime_snapshot["architecture"] = {"ceiling_finishes": declared_architecture["ceiling_finishes"]}
         has_level2_wall_catalog = any(row.code == "wall_brick_150_nonbearing" for row in preliminary_wall_catalog or [])
+        ceiling_targets = declared_architecture.get("ceiling_targets_m")
         if (preliminary_wall_catalog is not None and "ceiling_height_m" in declared_architecture
-                or has_level2_wall_catalog and "ceiling_finishes" not in declared_architecture):
+                or (has_level2_wall_catalog or isinstance(ceiling_targets, dict))
+                and "ceiling_finishes" not in declared_architecture):
             from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_ceiling_finishes
 
             systems = list((await db.scalars(
@@ -686,6 +812,59 @@ async def execute_design_run(
             )
             runtime_snapshot["architecture"] = {"ceiling_finishes": finishes}
             runtime_snapshot["preliminary_ceiling_parameter_register"] = parameters
+            economy = program.get("economical_design_requested") or {}
+            if isinstance(economy, dict) and economy.get("value") is True:
+                from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_roof_insulation
+
+                insulation = resolve_preliminary_roof_insulation(architecture_snapshot, parameters)
+                if insulation:
+                    runtime_snapshot["architecture"]["above_ceiling_insulation"] = insulation
+        if isinstance(ceiling_targets, dict):
+            finishes_by_room = {
+                row["room_id"]: row for row in runtime_snapshot.get("architecture", {}).get("ceiling_finishes", [])
+            }
+            target_rows = []
+            for room in architecture_snapshot["rooms"]:
+                target_m = ceiling_targets.get(room["room_type"])
+                if type(target_m) not in (int, float):
+                    continue
+                finish = finishes_by_room.get(room["id"])
+                finish_height_m = finish["height_above_floor_mm"] / 1000 if finish is not None else None
+                target_rows.append({
+                    "room_id": room["id"], "room_type": room["room_type"], "target_m": target_m,
+                    "modeled_height_m": finish_height_m,
+                    "status": "MODELED_TARGET_REACHED" if finish_height_m is not None and finish_height_m >= target_m
+                    else "NEEDS_EVIDENCE",
+                })
+            runtime_snapshot["brief_ceiling_targets"] = target_rows
+            parking_rooms = {row["room_id"] for row in target_rows if row["room_type"] == "parking"}
+            if parking_rooms:
+                vehicle_height = (program.get("parking_vehicle_height_m") or {}).get("value")
+                vehicle = {"height_m": vehicle_height, "source": "Brief vehicle overall height"}
+                if vehicle_height is None:
+                    vehicle = {
+                        "name": "Toyota Corolla Altis HEV GR Sport (2023 catalogue)",
+                        "length_m": 4.635, "width_m": 1.780, "height_m": 1.455,
+                        "source": "https://www.toyota.co.th/media/product/series/download/Catalog_Corolla_Altis_2023.pdf#page=10",
+                    }
+                apertures = [
+                    {"opening_id": opening["id"], "height_m": opening["height_m"]}
+                    for opening in architecture_snapshot["openings"]
+                    if opening["room_id"] in parking_rooms and opening.get("opening_subtype") == "vehicle_open_front"
+                ]
+                ceiling_heights = [row["modeled_height_m"] for row in target_rows
+                                   if row["room_id"] in parking_rooms and row["modeled_height_m"] is not None]
+                measured = [row["height_m"] for row in apertures] + ceiling_heights
+                runtime_snapshot["brief_parking_clearance"] = {
+                    "ceiling_target_m": ceiling_targets["parking"],
+                    "ceiling_mode": declared_architecture.get("parking_ceiling_mode", "sheltered_ceiling"),
+                    "vehicle": vehicle, "front_openings": apertures,
+                    "lowest_modeled_opening_or_ceiling_m": min(measured) if measured else None,
+                    "opening_height_shortfall_for_vehicle": any(row["height_m"] < vehicle["height_m"]
+                                                               for row in apertures),
+                    "status": "NEEDS_EVIDENCE",
+                    "remaining_checks": ["continuous_vehicle_path", "beams_doors_and_services"],
+                }
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 
         residential_inputs=resolve_residential_inputs(
@@ -827,9 +1006,18 @@ async def execute_design_run(
             run.assumptions = [*run.assumptions, foundation_assumption["statement"]]
         if civil_method_version == "TH_RESIDENTIAL_RC_LEVEL2/2":
             from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+            from app.services.calculators.civil_v2.framing_load_path import OPENING_GRID_SOURCE
 
             v2_geometry_src = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY)
             if isinstance(v2_geometry_src, dict) and v2_geometry_src.get("floors"):
+                coordination = [row for row in source_assumptions if row.field_path == OPENING_GRID_SOURCE]
+                if coordination:
+                    if len(coordination) != 1 or coordination[0].source != "design_rule":
+                        raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: ambiguous opening coordination grid")
+                    grid_source = json.loads(coordination[0].assumption_text)
+                    if not isinstance(grid_source, dict):
+                        raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: malformed opening coordination grid")
+                    v2_geometry_src["opening_framing_coordination"] = grid_source
                 san_tank = (calc_dict.get("sanitary") or {}).get("tank") or {}
                 tank_vol_l = float(san_tank.get("rounded_volume_l") or san_tank.get("volume_l") or 0.0)
                 sol_res = calc_dict.get("solar") or {}
@@ -871,12 +1059,29 @@ async def execute_design_run(
                 "name": room.name,
                 "type": room.room_type,
                 "floor_number": int(room.floor.floor_number) if room.floor else 1,
+                "floor_id": str(room.floor_id),
                 "width": float(room.width_m) if room.width_m is not None else None,
                 "length": float(room.length_m) if room.length_m is not None else None,
                 "area_sqm": float(room.area_sqm) if room.area_sqm is not None else None,
             }
             for room in rooms
         ]
+        from app.services.electrical_placement_model import locate_main_panel
+
+        electrical = calc_dict.get("electrical")
+        architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
+        rules = runtime_snapshot["mep_design_basis"]["effective_rules"]["electrical"]
+        if isinstance(electrical, dict) and electrical.get("circuits") and architecture:
+            panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
+            columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+            panel = locate_main_panel(
+                rooms=room_payload, architecture=architecture, panel_id=panel_id,
+                column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
+                               if isinstance(col, dict) and "x_m" in col and "y_m" in col],
+            )
+            if panel is not None:
+                electrical["service_panel_placement"] = panel
+
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,
             rooms=room_payload,
@@ -884,7 +1089,7 @@ async def execute_design_run(
         )
         calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
 
-        from app.services.mep_materializer import materialize_mep_results
+        from app.services.mep_materializer import materialize_mep_results, read_electrical_coordination
 
         mep_counts = await materialize_mep_results(
             db,
@@ -894,6 +1099,11 @@ async def execute_design_run(
             calc_results=calc_dict,
             design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
         )
+
+        if isinstance(electrical, dict):
+            coordination_devices = await read_electrical_coordination(db, run.id)
+            if coordination_devices:
+                calc_dict["electrical"]["coordination_devices"] = coordination_devices
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
@@ -951,6 +1161,15 @@ async def execute_design_run(
             if isinstance(boq_data, dict)
             else []
         )
+        for insulation in runtime_snapshot.get("architecture", {}).get("above_ceiling_insulation", []):
+            boq_items_list.append({
+                "item": "Above-ceiling insulation 75 mm",
+                "description": f"ฉนวนเหนือฝ้า 75 มม. · {insulation['room_name']}",
+                "quantity": insulation["net_area_m2"], "unit": "m2", "discipline": "architecture",
+                "kind": "thermal_insulation", "section": "roofing", "catalog_code": insulation["catalog_code"],
+                "quantity_source_ids": [insulation["id"]], "quantity_source_status": "preliminary",
+                "quantity_basis": "net frozen ceiling region under a metal roof",
+            })
         boq_warnings: list[str] = (
             list(boq_data.get("warnings", []))
             if isinstance(boq_data, dict)
@@ -963,6 +1182,11 @@ async def execute_design_run(
         price_book_id = run.price_book_id
         if price_book_id is None:
             raise ValueError("NO_PRICE_BOOK_SELECTED: design run has no price book.")
+        insulation_regions = runtime_snapshot.get("architecture", {}).get("above_ceiling_insulation", [])
+        if insulation_regions:
+            await _ensure_provisional_insulation_price(
+                db, price_book_id=price_book_id, insulation_regions=insulation_regions,
+            )
 
         preliminary_boq_register: list[dict[str, Any]] = []
         price_cache: dict[tuple[str, str, str, str], tuple[CatalogEntry, float, dict[str, Any]] | ValueError] = {}
@@ -1087,15 +1311,43 @@ async def execute_design_run(
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
             run.input_snapshot = deepcopy(runtime_snapshot)
 
+        if runtime_snapshot.get("architecture", {}).get("above_ceiling_insulation"):
+            all_warnings.append(
+                "Above-ceiling insulation is preliminary. Confirm installed dead load and coordination before engineer review."
+            )
+
         # Merge BOQ warnings into all_warnings
         for bw in boq_warnings:
             all_warnings.append(f"[boq] {bw}")
 
         # ── 8. Build result_summary ───────────────────────────────────────
-        total_boq_price = sum_thb(
-            b.total_price_thb
-            for b in (await _fetch_boq_items_for_run(db, run.id))
-        )
+        priced_rows = await _fetch_boq_items_for_run(db, run.id)
+        total_boq_price = sum_thb(row.total_price_thb for row in priced_rows)
+        economy_requested = program.get("economical_design_requested") or {}
+        if (runtime_spec.floors.value == 1 and isinstance(economy_requested, dict)
+                and economy_requested.get("value") is True):
+            book = await db.get(PriceBook, price_book_id)
+            if book is None:
+                raise ValueError("NO_PRICE_BOOK_SELECTED: cannot freeze estimate price version")
+            budget = (program.get("budget_million_thb") or {}).get("value")
+            budget_thb = float(budget) * 1_000_000 if type(budget) in (int, float) and budget > 0 else None
+            unpriced_count = sum(row["price_status"] == "UNPRICED" for row in preliminary_boq_register)
+            budget_conflict = budget_thb is not None and total_boq_price > budget_thb
+            runtime_snapshot["brief_economical_estimate"] = {
+                "price_book": {"id": str(book.id), "name": book.name, "version": book.version,
+                               "effective_from": book.effective_from.isoformat()},
+                "priced_subtotal_thb": total_boq_price,
+                "priced_disciplines": sorted({row.discipline for row in priced_rows}),
+                "priced_row_count": len(priced_rows), "unpriced_row_count": unpriced_count,
+                "actual_room_area_m2": round(sum(float(room.area_sqm or 0) for room in rooms), 2),
+                "budget_thb": budget_thb,
+                "budget_status": "NEEDS_OWNER_DECISION" if budget_conflict else "PRELIMINARY",
+            }
+            run.input_snapshot = deepcopy(runtime_snapshot)
+            if budget_conflict:
+                all_warnings.append(
+                    "BOQ priced subtotal exceeds the requested budget. Confirm the budget or scope before reducing the room program."
+                )
 
         run.result_summary = {
             "discipline_count": calc_dict.get("discipline_count", 0),
@@ -1109,8 +1361,13 @@ async def execute_design_run(
             "warnings": all_warnings,
         }
 
+        for key in ("brief_area_basis", "brief_ceiling_targets", "brief_parking_clearance",
+                    "brief_economical_estimate"):
+            if key in runtime_snapshot:
+                run.result_summary[key] = runtime_snapshot[key]
+
         run.status = "completed"
-        run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        run.finished_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(run)
 
@@ -1144,7 +1401,7 @@ async def execute_design_run(
             "boq_grand_total_thb": 0.0,
             "warnings": [],
         }
-        run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        run.finished_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(run)
         raise

@@ -15,14 +15,17 @@ from __future__ import annotations
 import math
 import uuid
 from collections import defaultdict
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
 
 FRAMING_V2_RULE = "SCAFFOLD-CIVIL-V2-MULTI-STOREY-FRAMING/2"
+OPENING_GRID_SOURCE = "structure.preliminary_aperture_grid"
 
 
 def _room_polygon(room_id: str, boundaries: list[dict[str, Any]]) -> Polygon | None:
@@ -110,6 +113,172 @@ def _point_inside_protected_zone(
     return False
 
 
+@dataclass(frozen=True)
+class FramingGrid:
+    x_axes: list[float]
+    y_axes: list[float]
+    room_polys: dict[str, Polygon]
+    floor_unions: dict[int, Any]
+    protected_zones: list[Polygon]
+    stair_polys: list[Polygon]
+    stair_polys_by_floor: dict[int, list[Polygon]]
+
+    def supports(self, x_m: float, y_m: float, floor_number: int) -> bool:
+        point = Point(x_m, y_m)
+        return (
+            not _point_inside_protected_zone(x_m, y_m, self.protected_zones)
+            and self.floor_unions[min(self.floor_unions)].distance(point) <= 0.25
+            and self.floor_unions[floor_number].distance(point) <= 0.25
+        )
+
+
+def opening_clearance_grid_candidates(
+    base: FramingGrid, rooms: list[dict[str, Any]], policy: dict[str, Any],
+) -> list[FramingGrid]:
+    """Try one interior axis on a real room edge, keeping the support inventory."""
+    half = float(policy["default_column_section_m"]) / 2
+    target_min = float(policy["target_min_span_m"])
+    target_max = float(policy["target_max_span_m"])
+    walls = [poly.boundary for poly in base.room_polys.values()]
+    wall_network = unary_union(walls)
+    parking_clear = []
+    for room in rooms:
+        parking = base.room_polys.get(str(room["id"]))
+        if room.get("room_type") in {"parking", "garage"} and parking is not None:
+            left, front, right, back = parking.bounds
+            parking_clear.append(box(left + half + 1e-6, front - half, right - half - 1e-6, back + half))
+    floor_numbers = tuple(sorted(base.floor_unions))
+
+    def support_signature(grid: FramingGrid) -> tuple[bool, ...]:
+        return tuple(grid.supports(x, y, fn) for fn in floor_numbers for x in grid.x_axes for y in grid.y_axes)
+
+    base_supports = support_signature(base)
+    ranked = []
+    for axis, values in (("x_axes", base.x_axes), ("y_axes", base.y_axes)):
+        offset = 0 if axis == "x_axes" else 1
+        edges = sorted({round(poly.bounds[index], 4) for poly in base.room_polys.values()
+                        for index in (offset, offset + 2)})
+        for index in range(1, len(values) - 1):
+            previous = values[index]
+            for edge in edges:
+                if edge == previous or not values[index - 1] < edge < values[index + 1]:
+                    continue
+                adjacent_spans = edge - values[index - 1], values[index + 1] - edge
+                if max(adjacent_spans) > target_max + 1e-6 or min(adjacent_spans) <= 2 * half:
+                    continue
+                revised_axes = values[:index] + [edge] + values[index + 1:]
+                candidate = (replace(base, x_axes=revised_axes) if offset == 0
+                             else replace(base, y_axes=revised_axes))
+                if support_signature(candidate) != base_supports:
+                    continue
+                moved = ((edge, y) for y in base.y_axes) if offset == 0 else ((x, edge) for x in base.x_axes)
+                active = [(x, y) for x, y in moved if any(candidate.supports(x, y, fn) for fn in floor_numbers)]
+                if any(wall_network.distance(Point(x, y)) > half + 1e-6
+                       or any(zone.intersects(box(x - half, y - half, x + half, y + half)) for zone in parking_clear)
+                       for x, y in active):
+                    continue
+                shortfall = max(0.0, target_min - min(adjacent_spans))
+                ranked.append(((shortfall, abs(edge - previous), offset, index, edge), candidate))
+    return [candidate for _, candidate in sorted(ranked, key=lambda row: row[0])]
+
+
+def build_framing_grid(
+    architecture_geometry: dict[str, Any], framing_policy: dict[str, Any],
+) -> FramingGrid:
+    """Use the same multi-storey support grid for opening reservations and civil design."""
+    floors = architecture_geometry["floors"]
+    floor_by_id = {str(floor["id"]): floor for floor in floors}
+    floor_by_num = {int(floor["floor_number"]): floor for floor in floors}
+    first_floor = floor_by_num[min(floor_by_num)]
+    rooms = architecture_geometry.get("rooms") or []
+    boundaries = architecture_geometry.get("boundaries") or []
+    walls = architecture_geometry.get("walls") or []
+    stair_shafts = (architecture_geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []
+    # ── 1. Gather room polygons, wall axes, and protected interior zones ──
+    wall_xs: list[float] = []
+    wall_ys: list[float] = []
+    for w in walls:
+        x1, y1 = float(w["start_x_m"]), float(w["start_y_m"])
+        x2, y2 = float(w["end_x_m"]), float(w["end_y_m"])
+        wall_xs.extend([x1, x2])
+        wall_ys.extend([y1, y2])
+
+    room_polys: dict[str, Polygon] = {}
+    floor_poly_lists: dict[int, list[Polygon]] = defaultdict(list)
+    protected_zones: list[Polygon] = []
+    protected_xs: list[float] = []
+    protected_ys: list[float] = []
+    for r in rooms:
+        rid = str(r["id"])
+        fl_obj = floor_by_id.get(str(r.get("floor_id")), first_floor)
+        fl_num_r = int(fl_obj["floor_number"])
+        poly = _room_polygon(rid, boundaries)
+        if poly is not None:
+            room_polys[rid] = poly
+            floor_poly_lists[fl_num_r].append(poly)
+            minx, miny, maxx, maxy = poly.bounds
+            wall_xs.extend([minx, maxx])
+            wall_ys.extend([miny, maxy])
+            if str(r.get("room_type") or "").lower() == "parking":
+                protected_zones.append(poly)
+                protected_xs.extend([minx, maxx])
+                protected_ys.extend([miny, maxy])
+
+    stair_polys: list[Polygon] = []
+    stair_polys_by_floor: dict[int, list[Polygon]] = defaultdict(list)
+    for shaft in stair_shafts:
+        sx, sy = float(shaft["x_m"]), float(shaft["y_m"])
+        sw, sl = float(shaft["width_m"]), float(shaft["length_m"])
+        sp = box(sx, sy, sx + sw, sy + sl)
+        stair_polys.append(sp)
+        protected_zones.append(sp)
+        wall_xs.extend([sx, sx + sw])
+        wall_ys.extend([sy, sy + sl])
+        protected_xs.extend([sx, sx + sw])
+        protected_ys.extend([sy, sy + sl])
+        b_fl = int(shaft.get("bottom_floor_number", min(floor_by_num)))
+        t_fl = int(shaft.get("top_floor_number", max(floor_by_num)))
+        for fn in floor_by_num:
+            if b_fl <= fn <= t_fl:
+                floor_poly_lists[fn].append(sp)
+                stair_polys_by_floor[fn].append(sp)
+
+    if not wall_xs or not wall_ys:
+        raise ValueError("Framing V2 requires room boundary or wall coordinates.")
+
+    x_axes = _subdivide_axis_coords(
+        wall_xs,
+        priority_coords=protected_xs,
+        min_span_m=float(framing_policy["target_min_span_m"]),
+        max_span_m=float(framing_policy["target_max_span_m"]),
+    )
+    y_axes = _subdivide_axis_coords(
+        wall_ys,
+        priority_coords=protected_ys,
+        min_span_m=float(framing_policy["target_min_span_m"]),
+        max_span_m=float(framing_policy["target_max_span_m"]),
+    )
+
+    # Build per-floor footprint unions (rooms + stairs) to eliminate floating columns/beams (P-02)
+    full_bbox = box(min(wall_xs), min(wall_ys), max(wall_xs), max(wall_ys))
+    floor_unions: dict[int, Any] = {}
+    for fn in floor_by_num:
+        polys = floor_poly_lists.get(fn)
+        floor_unions[fn] = unary_union(polys) if polys else full_bbox
+
+    result = FramingGrid(x_axes, y_axes, room_polys, floor_unions, protected_zones, stair_polys, stair_polys_by_floor)
+    coordinated = architecture_geometry.get("opening_framing_coordination")
+    if coordinated is not None:
+        if coordinated.get("base_x_axes_m") != x_axes or coordinated.get("base_y_axes_m") != y_axes:
+            raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: opening coordination grid base changed")
+        for candidate in opening_clearance_grid_candidates(result, rooms, framing_policy):
+            if (candidate.x_axes == coordinated.get("x_axes_m")
+                    and candidate.y_axes == coordinated.get("y_axes_m")):
+                return candidate
+        raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: coordinated opening grid no longer matches source walls")
+    return result
+
+
 def build_multi_storey_framing_and_load_path(
     *,
     architecture_geometry: dict[str, Any],
@@ -136,10 +305,7 @@ def build_multi_storey_framing_and_load_path(
         raise ValueError("Framing V2 requires at least one floor in architecture_geometry.")
 
     rooms = list(architecture_geometry.get("rooms") or [])
-    boundaries = list(architecture_geometry.get("boundaries") or [])
     walls = list(architecture_geometry.get("walls") or [])
-    ancillary = architecture_geometry.get("ancillary_geometry") or {}
-    stair_shafts = list(ancillary.get("stair_shafts") or [])
     project_id = str(architecture_geometry.get("project_id") or uuid.uuid4())
     spec_id = str(architecture_geometry.get("spec_id") or uuid.uuid4())
     design_run_id = str(architecture_geometry.get("design_run_id") or uuid.uuid4())
@@ -158,59 +324,11 @@ def build_multi_storey_framing_and_load_path(
     beam_b = float(framing_policy["default_beam_width_m"])
     parking_mode = str(framing_policy["parking_slab_mode"])
 
-    # ── 1. Gather room polygons, wall axes, and protected interior zones ──
-    wall_xs: list[float] = []
-    wall_ys: list[float] = []
-    for w in walls:
-        x1, y1 = float(w["start_x_m"]), float(w["start_y_m"])
-        x2, y2 = float(w["end_x_m"]), float(w["end_y_m"])
-        wall_xs.extend([x1, x2])
-        wall_ys.extend([y1, y2])
-
-    room_polys: dict[str, Polygon] = {}
-    protected_zones: list[Polygon] = []
-    protected_xs: list[float] = []
-    protected_ys: list[float] = []
-    for r in rooms:
-        rid = str(r["id"])
-        poly = _room_polygon(rid, boundaries)
-        if poly is not None:
-            room_polys[rid] = poly
-            minx, miny, maxx, maxy = poly.bounds
-            wall_xs.extend([minx, maxx])
-            wall_ys.extend([miny, maxy])
-            if str(r.get("room_type") or "").lower() == "parking":
-                protected_zones.append(poly)
-                protected_xs.extend([minx, maxx])
-                protected_ys.extend([miny, maxy])
-
-    stair_polys: list[Polygon] = []
-    for shaft in stair_shafts:
-        sx, sy = float(shaft["x_m"]), float(shaft["y_m"])
-        sw, sl = float(shaft["width_m"]), float(shaft["length_m"])
-        sp = box(sx, sy, sx + sw, sy + sl)
-        stair_polys.append(sp)
-        protected_zones.append(sp)
-        wall_xs.extend([sx, sx + sw])
-        wall_ys.extend([sy, sy + sl])
-        protected_xs.extend([sx, sx + sw])
-        protected_ys.extend([sy, sy + sl])
-
-    if not wall_xs or not wall_ys:
-        raise ValueError("Framing V2 requires room boundary or wall coordinates.")
-
-    x_axes = _subdivide_axis_coords(
-        wall_xs,
-        priority_coords=protected_xs,
-        min_span_m=float(framing_policy["target_min_span_m"]),
-        max_span_m=float(framing_policy["target_max_span_m"]),
-    )
-    y_axes = _subdivide_axis_coords(
-        wall_ys,
-        priority_coords=protected_ys,
-        min_span_m=float(framing_policy["target_min_span_m"]),
-        max_span_m=float(framing_policy["target_max_span_m"]),
-    )
+    grid = build_framing_grid(architecture_geometry, framing_policy)
+    x_axes, y_axes = grid.x_axes, grid.y_axes
+    room_polys, floor_unions = grid.room_polys, grid.floor_unions
+    stair_polys, stair_polys_by_floor = grid.stair_polys, grid.stair_polys_by_floor
+    min_fl_num = min(floor_by_num)
 
     x_labels = [chr(ord("A") + i) for i in range(len(x_axes))]
     y_labels = [str(i + 1) for i in range(len(y_axes))]
@@ -248,13 +366,13 @@ def build_multi_storey_framing_and_load_path(
         )
 
     # ── 2. Build structural column stacks on valid grid intersections ─────
-    # Respect user-locked columns if provided; otherwise synthesize grid intersections
-    # omitting any point strictly inside PARK-01 or stair_shafts.
+    # Respect floor footprints: never place floating columns outside the Floor 1 footprint (P-02),
+    # and never place columns strictly inside PARK-01 or stair_shafts.
     stack_nodes: dict[str, dict[str, Any]] = {}
     grid_node_lookup: dict[tuple[int, int], str] = {}
     for ix, (xlbl, xm) in enumerate(zip(x_labels, x_axes, strict=True)):
         for iy, (ylbl, ym) in enumerate(zip(y_labels, y_axes, strict=True)):
-            if _point_inside_protected_zone(xm, ym, protected_zones):
+            if not grid.supports(xm, ym, min_fl_num):
                 continue
             is_x_edge = ix in (0, len(x_axes) - 1)
             is_y_edge = iy in (0, len(y_axes) - 1)
@@ -279,19 +397,28 @@ def build_multi_storey_framing_and_load_path(
             }
             grid_node_lookup[(ix, iy)] = stack_id
 
-    # Create per-floor column segments for every storey
+    # Create per-floor column segments only where that storey actually exists (zero floating columns!)
     columns: list[dict[str, Any]] = []
     floor1_col_by_stack: dict[str, dict[str, Any]] = {}
+    active_stacks_by_floor: dict[int, set[str]] = {}
+    active_grid_lookup_by_floor: dict[int, dict[tuple[int, int], str]] = {}
     sorted_floors = sorted(floors, key=lambda f: int(f["floor_number"]))
     for f_idx, fl in enumerate(sorted_floors):
         fl_num = int(fl["floor_number"])
+        fl_union = floor_unions[fl_num]
         z_bot = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
         if f_idx + 1 < len(sorted_floors):
             z_top = float(sorted_floors[f_idx + 1].get("level_z_m", z_bot + 3.0))
             col_h = max(2.4, z_top - z_bot)
         else:
             col_h = 2.8
+        active_set: set[str] = set()
+        active_lookup: dict[tuple[int, int], str] = {}
         for stack_id, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
+            if fl_num > min_fl_num and fl_union.distance(Point(node["x_m"], node["y_m"])) > 0.25:
+                continue
+            active_set.add(stack_id)
+            active_lookup[(node["ix"], node["iy"])] = stack_id
             col_id = str(uuid.uuid5(run_uuid, f"v2-col:{node['column_label']}:F{fl_num}"))
             col_row = {
                 "id": col_id,
@@ -321,27 +448,15 @@ def build_multi_storey_framing_and_load_path(
                 },
             }
             columns.append(col_row)
-            if fl_num == 1:
+            if fl_num == min_fl_num:
                 floor1_col_by_stack[stack_id] = col_row
+        active_stacks_by_floor[fl_num] = active_set
+        active_grid_lookup_by_floor[fl_num] = active_lookup
 
     # ── 3. Build structural beam lines along X and Y grid axes per floor ──
-    # Connects adjacent valid nodes along each X/Y grid line (bridging over a skipped
-    # interior parking/stair node cleanly when needed).
-    beam_segments_template: list[tuple[str, str, str, float, float, float, float]] = []
-    # Horizontal beams along X (constant iy)
-    for iy in range(len(y_axes)):
-        row_nodes = [grid_node_lookup[(ix, iy)] for ix in range(len(x_axes)) if (ix, iy) in grid_node_lookup]
-        for s_a, s_b in pairwise(row_nodes):
-            na, nb = stack_nodes[s_a], stack_nodes[s_b]
-            beam_segments_template.append(("X", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
-    # Vertical beams along Y (constant ix)
-    for ix in range(len(x_axes)):
-        col_nodes = [grid_node_lookup[(ix, iy)] for iy in range(len(y_axes)) if (ix, iy) in grid_node_lookup]
-        for s_a, s_b in pairwise(col_nodes):
-            na, nb = stack_nodes[s_a], stack_nodes[s_b]
-            beam_segments_template.append(("Y", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
-
-    # Map each beam segment per floor with exact load accumulators (D, L)
+    # Connects adjacent active columns on each floor, omitting floating beams outside
+    # the floor footprint (P-02) and omitting upper-floor beams that cut through a stair
+    # opening interior (P-08).
     beams_by_floor: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for fl in sorted_floors:
         fl_num = int(fl["floor_number"])
@@ -349,8 +464,49 @@ def build_multi_storey_framing_and_load_path(
         fl_z = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
         slab_t = float(fl.get("slab_thickness_m", framing_policy["default_slab_thickness_m"]))
         prefix = "GB" if fl_num == 1 else f"B{fl_num}"
+        fl_union = floor_unions[fl_num]
+        fl_lookup = active_grid_lookup_by_floor[fl_num]
+        fl_stairs = stair_polys_by_floor.get(fl_num, [])
 
-        for idx, (axis, s_a, s_b, x1, y1, x2, y2) in enumerate(beam_segments_template, start=1):
+        raw_segments: list[tuple[str, str, str, float, float, float, float]] = []
+        for iy in range(len(y_axes)):
+            row_nodes = [fl_lookup[(ix, iy)] for ix in range(len(x_axes)) if (ix, iy) in fl_lookup]
+            for s_a, s_b in pairwise(row_nodes):
+                na, nb = stack_nodes[s_a], stack_nodes[s_b]
+                raw_segments.append(("X", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
+        for ix in range(len(x_axes)):
+            col_nodes = [fl_lookup[(ix, iy)] for iy in range(len(y_axes)) if (ix, iy) in fl_lookup]
+            for s_a, s_b in pairwise(col_nodes):
+                na, nb = stack_nodes[s_a], stack_nodes[s_b]
+                raw_segments.append(("Y", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
+
+        filtered_segments: list[tuple[str, str, str, float, float, float, float]] = []
+        for seg in raw_segments:
+            _axis, _sa, _sb, x1, y1, x2, y2 = seg
+            b_line = LineString([(x1, y1), (x2, y2)])
+            mid = Point((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+            # Reject floating beams outside this floor's structural footprint (P-02)
+            if fl_union.distance(mid) > 0.35:
+                continue
+            # Reject upper-floor beams whose axis cuts through the interior of a stair void (P-08)
+            if fl_num > min_fl_num and fl_stairs:
+                cuts_stair = False
+                for sp in fl_stairs:
+                    shrunk = sp.buffer(-0.08)
+                    if not shrunk.is_empty and b_line.intersects(shrunk):
+                        cuts_stair = True
+                        break
+                if cuts_stair:
+                    continue
+            filtered_segments.append(seg)
+
+        # Safety fallback: guarantee at least one X and one Y beam if filtering was overly aggressive
+        if not any(s[0] == "X" for s in filtered_segments):
+            filtered_segments.extend([s for s in raw_segments if s[0] == "X"])
+        if not any(s[0] == "Y" for s in filtered_segments):
+            filtered_segments.extend([s for s in raw_segments if s[0] == "Y"])
+
+        for idx, (axis, s_a, s_b, x1, y1, x2, y2) in enumerate(filtered_segments, start=1):
             center_len = math.hypot(x2 - x1, y2 - y1)
             clear_len = max(0.1, center_len - col_b)
             beam_code = f"{prefix}-{idx:02d}"
@@ -641,9 +797,12 @@ def build_multi_storey_framing_and_load_path(
         total_column_self_weight_kn += col_wt_kn
 
     # Distribute roof dead/live/wind & roof-mounted equipment (solar, optional roof tank/HVAC)
-    # proportionally by each column stack's tributary plan weight (interior=1.0, edge=0.5, corner=0.25)
+    # proportionally by each top-storey supporting column stack's tributary plan weight
+    # (never onto Floor-1-only carport columns that stop below the main roof!).
     role_weight = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
-    total_role_weight = sum(role_weight[n["position_role"]] for n in stack_nodes.values())
+    top_fl_num = max(floor_by_num)
+    roof_stacks = active_stacks_by_floor.get(top_fl_num) or set(stack_nodes)
+    total_role_weight = sum(role_weight[stack_nodes[sid]["position_role"]] for sid in roof_stacks)
 
     tank_info = equipment_loads["water_tank"]
     tank_to_building_kn = float(tank_info["effective_service_kn"]) if tank_info["transfers_to_building_footings"] else 0.0
@@ -655,7 +814,8 @@ def build_multi_storey_framing_and_load_path(
     )
     total_roof_and_equip_dead_kn = roof_total_dead_kn + solar_kn + tank_to_building_kn + hvac_building_kn
 
-    for sid, node in stack_nodes.items():
+    for sid in roof_stacks:
+        node = stack_nodes[sid]
         frac = role_weight[node["position_role"]] / total_role_weight
         stack_loads[sid]["dead_roof_equip_kn"] += total_roof_and_equip_dead_kn * frac
         stack_loads[sid]["roof_live_kn"] += roof_total_live_kn * frac

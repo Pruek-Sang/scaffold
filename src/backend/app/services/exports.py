@@ -66,9 +66,15 @@ from app.services.generators import (
     LightingRCPGenerator,
     ReceptaclePlanGenerator,
     LoadCombinationGenerator,
+    CoverIndexGenerator,
+    Arch3DSheetsGenerator,
+    OpeningDetailSheetGenerator,
+    StandardLintelDetailGenerator,
 )
 from app.services.generators.drawing_conventions import safe_float
+from app.services.generators.bim_model_generator import BIMModelGenerator
 from app.services.generators.base import source_feature_flag
+from app.services.generators.artifact_render import artifact_render_scope, design_run_source_time
 from app.services.design_runs import get_calc_results_for_run
 from app.services.document_quality_contracts import (
     contract_payload_for_document,
@@ -320,6 +326,12 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "E4": lambda: ReceptaclePlanGenerator(),
     # Validation report
     "X2": lambda: ValidationReportGenerator(),
+    # Thai BIM Sweet-Spot Presentation & Detail Sheets (Phase 4)
+    "BIM-MODEL": lambda: BIMModelGenerator(),
+    "A-00": lambda: CoverIndexGenerator(),
+    "A-11": lambda: OpeningDetailSheetGenerator(),
+    "A-12": lambda: Arch3DSheetsGenerator(),
+    "A-24": lambda: StandardLintelDetailGenerator(),
 }
 
 
@@ -1801,6 +1813,10 @@ def _build_generator_input(
         rooms=rooms_list,
         geom_data=geom_data,
     )
+    design_source_time = design_run_source_time(
+        getattr(design_run, "created_at", None), getattr(design_run, "finished_at", None),
+    )
+    source_timestamp = design_source_time.isoformat() if design_source_time is not None else None
     house_ledger = build_house_source_ledger(
         project_id=project_id,
         spec_id=design_run.spec_id,
@@ -1813,6 +1829,7 @@ def _build_generator_input(
         boq_items=boq_items_list,
         spec_json=spec_json,
         geom_data=geom_data,
+        source_timestamp=source_timestamp,
     )
     house_manifest = build_house_manifest(
         project_id=project_id,
@@ -1822,6 +1839,7 @@ def _build_generator_input(
         design_run_id=design_run.id,
         spec_version=spec_version,
         house_ledger=house_ledger,
+        source_timestamp=source_timestamp,
     )
 
     generator_input = GeneratorInput(
@@ -1831,6 +1849,7 @@ def _build_generator_input(
         design_run_id=design_run.id,
         spec_version=spec_version,
         spec_id=design_run.spec_id,
+        design_source_time=design_source_time,
         rooms=rooms_list,
         calc_results=calc_results_dict,
         boq_items=boq_items_list,
@@ -1933,7 +1952,8 @@ def _render_export(
             source.house_manifest, doc_code=doc_code, export_id=export_id,
         ),
     )
-    result = asyncio.run(generator.generate(document))
+    with artifact_render_scope(document.design_source_time, export_id):
+        result = asyncio.run(generator.generate(document))
     content = _export_content_bytes(getattr(result, "content", None))
     error = _export_content_integrity_error(
         content=content,
@@ -2234,7 +2254,15 @@ class ExportService:
         ordered_codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
             code for code in DOCUMENT_GENERATORS if code not in priority_order
         ]
+        if "A-00" in ordered_codes:
+            ordered_codes.remove("A-00")
+            ordered_codes.append("A-00")
         for doc_code in ordered_codes:
+            if doc_code == "A-00":
+                source.drawing_index_files = tuple(
+                    (row.export_metadata["document_code"], row.file_path.rsplit("/", 1)[-1])
+                    for row in exports
+                ) + (("A-00", "A-00.pdf"),)
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2292,6 +2320,18 @@ class ExportService:
             for export in exports
         ]
 
+    async def render_package_index(
+        self, db: AsyncSession, run_id: uuid.UUID, export_id: uuid.UUID,
+        files: tuple[tuple[str, str], ...],
+    ) -> bytes:
+        """Issue the drawing index for these package members using the frozen Run."""
+        source = _build_generator_input(*await self._load_generation_data(db, run_id))
+        source.drawing_index_files = files
+        _, content, _ = await asyncio.get_running_loop().run_in_executor(
+            _RENDER_EXECUTOR, _render_export, source, "A-00", export_id,
+        )
+        return content
+
     async def generate_one(
         self,
         db: AsyncSession,
@@ -2336,6 +2376,15 @@ class ExportService:
             boq_items,
             geom_data,
         )
+
+        if doc_code == "A-00":
+            from app.services.package_bundles import _load_export_map
+
+            issued = await _load_export_map(db, design_run_id)
+            generator_input.drawing_index_files = tuple(
+                (code, row.file_path.rsplit("/", 1)[-1]) for code, row in sorted(issued.items())
+                if code != "A-00"
+            ) + (("A-00", "A-00.pdf"),)
 
         export_id = uuid.uuid4()
         gen_result, content_bytes, metadata = await asyncio.get_running_loop().run_in_executor(
@@ -2457,6 +2506,7 @@ class ExportService:
         mime_map: dict[str, str] = {
             "pdf": "application/pdf",
             "dxf": "application/dxf",
+            "ifc": "application/x-step",
             "zip": "application/zip",
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "lsp": "text/plain",

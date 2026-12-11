@@ -44,7 +44,8 @@ from app.services.generators.roof_material_presentation import fit_declared_roof
 from app.services.calculators.roof_coverage_source import NOTE as ROOF_COVERAGE_NOTE, OUTLINE as ROOF_COVERAGE_OUTLINE
 from app.services.calculators.roof_coverage_source import read_roof_storey_coverage
 from app.services.generators.rcp_control_geometry import (
-    CONTROL_RECIPE, RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, control_curve_vertices,
+    CONTROL_RECIPE, DOOR_CONTROL_RECIPE, RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM,
+    control_curve_vertices, saved_control_vertices,
 )
 from app.services.generators.roof_material_presentation import (
     RECIPE_VERSION, make_roof_covering_hatch, roof_covering_note, roof_plan_material_visibility,
@@ -1072,14 +1073,29 @@ def draw_reflected_ceiling_view(
                 entity_count += 1
                 continue
             controlled_light_ids.add(controlled_id)
-            vertices = control_curve_vertices(
-                (switch.x_mm, switch.y_mm), (light.x_mm, light.y_mm),
-                (_stair_device_polygon(floor, switch, stair_sources or []) if switch.properties.get("stair_shaft_id")
-                 else polygons_by_id[str(switch.room_id)]),
-                protected_symbols=[((other.x_mm, other.y_mm),
-                    RCP_SWITCH_RADIUS_MM if _is_switch(other) else RCP_LIGHT_RADIUS_MM)
-                    for other in all_floor_devices if other.id not in {switch.id, light.id}],
-            )
+            start, end = (switch.x_mm, switch.y_mm), (light.x_mm, light.y_mm)
+            vertices = saved_control_vertices(switch.properties, controlled_id, start, end)
+            recipe = DOOR_CONTROL_RECIPE
+            if vertices is None:
+                recipe = CONTROL_RECIPE
+                vertices = control_curve_vertices(
+                    start, end,
+                    (_stair_device_polygon(floor, switch, stair_sources or []) if switch.properties.get("stair_shaft_id")
+                     else polygons_by_id[str(switch.room_id)]),
+                    protected_symbols=[((other.x_mm, other.y_mm),
+                        RCP_SWITCH_RADIUS_MM if _is_switch(other) else RCP_LIGHT_RADIUS_MM)
+                        for other in all_floor_devices if other.id not in {switch.id, light.id}],
+                )
+            if not vertices:
+                note = msp.add_text(f"{switch.label} > {light.label}: REVIEW DOOR CLEARANCE",
+                                    dxfattribs={"layer": "E-TEXT", "height": 125.0})
+                note.set_placement((switch.x_mm + offset_x + 180, switch.y_mm + offset_y - 250))
+                note.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                    "RCP_CONTROL_NEEDS_REVIEW", f"sheet_layout={layout_name}", f"switch_id={switch.id}",
+                    f"controlled_device_id={controlled_id}", audit_tag,
+                ))
+                entity_count += 1
+                continue
             control = msp.add_lwpolyline([(x+offset_x, y+offset_y, bulge) for x, y, bulge in vertices],
                 format="xyb", dxfattribs={"layer": "E-CIRC"})
             control.set_xdata(
@@ -1090,7 +1106,7 @@ def draw_reflected_ceiling_view(
                     f"switch_id={switch.id}",
                     f"controlled_device_id={controlled_id}",
                     f"room_id={switch.room_id}",
-                    f"control_geometry_recipe={CONTROL_RECIPE}",
+                    f"control_geometry_recipe={recipe}",
                     "control_relation=symbolic_not_physical_cable",
                     f"circuit_id={switch.circuit_id or light.circuit_id or ''}",
                     f"source_status={switch.source_status}",

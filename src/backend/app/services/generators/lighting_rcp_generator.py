@@ -79,6 +79,17 @@ class _RCPFloorView:
     devices: list[DXFDeviceInput]
 
 
+def _short_room_caption(room_name: str) -> str:
+    words = room_name.split()
+    if words and words[0].casefold() == "bathroom":
+        return " ".join(["Bath", *words[1:]])
+    if len(words) == 3 and words[0].casefold() == "hallway" and words[1].casefold() == "floor":
+        return f"Hall {words[2]}"
+    if len(words) > 1 and words[-1].casefold() == "room":
+        return " ".join(words[:-1])
+    return room_name
+
+
 def _same_boundary(first: list[RoomBoundary], second: list[RoomBoundary]) -> bool:
     a = [(vertex.x_m, vertex.y_m) for vertex in first]
     b = [(vertex.x_m, vertex.y_m) for vertex in second]
@@ -419,12 +430,16 @@ class LightingRCPGenerator(BaseGenerator):
         return "pdf"
 
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
+        from app.services.generators.floor_plan_pdf_generator import compile_plan_furniture
+
+        furniture_by_floor = compile_plan_furniture(input_data)
         failures = []
         portrait_a3: GeneratorResult | None = None
         for sheet_size, orientation in _rcp_sheet_candidates(input_data):
             try:
                 result = await self._generate_on_sheet(
-                    input_data, sheet_size, paper_size_pt(sheet_size, orientation)
+                    input_data, sheet_size, paper_size_pt(sheet_size, orientation),
+                    furniture_by_floor=furniture_by_floor,
                 )
             except RCPLayoutCapacityError as error:
                 failures.append(f"{sheet_size}-{orientation}: {error}")
@@ -442,6 +457,7 @@ class LightingRCPGenerator(BaseGenerator):
 
     async def _generate_on_sheet(
         self, input_data: GeneratorInput, sheet_size: str, page_size: tuple[float, float],
+        *, furniture_by_floor: dict[int, list[dict[str, Any]]] | None = None,
     ) -> GeneratorResult:
         # Fail closed immediately if the active PDF font lacks measurable cap height.
         _paper_font_size(_font(bold=True), ROOM_TEXT_MM)
@@ -511,6 +527,9 @@ class LightingRCPGenerator(BaseGenerator):
         for index, view in enumerate(views, start=1):
             if index > 1:
                 c.showPage()
+            furniture = None
+            if furniture_by_floor is not None:
+                furniture = furniture_by_floor.get(view.floor_number, []) if view.floor_number is not None else []
             drawing_scale = self._draw_rcp_sheet(
                 c=c,
                 page_size=page_size,
@@ -524,6 +543,7 @@ class LightingRCPGenerator(BaseGenerator):
                 sheet_index=index,
                 sheet_count=len(views),
                 finish_tags=finish_tags,
+                furniture=furniture,
             )
             pages.append({"sheet_index": index, "floor_number": view.floor_number,
                           "drawing_scale": drawing_scale,
@@ -649,8 +669,10 @@ class LightingRCPGenerator(BaseGenerator):
         allowed: PaperBounds, height_mm: float,
         occupied: list[PaperBounds], segments: list[PaperSegment],
         room_label: bool = False,
+        room_label_leader: bool = False,
         fallback_allowed: PaperBounds | None = None,
         wall_segments: list[PaperSegment] | None = None,
+        label_obstacles: list[PaperSegment] | None = None,
     ) -> None:
         font = _font(bold=room_label)
         size = _paper_font_size(font, height_mm)
@@ -662,7 +684,7 @@ class LightingRCPGenerator(BaseGenerator):
         width = max(pdfmetrics.stringWidth(line, font, size) for line in wrapped)
         step = ascent - descent + 1.0 * mm
         height = ascent - descent + (len(wrapped) - 1) * step
-        if room_label:
+        if room_label and not room_label_leader:
             candidates = [
                 (allowed[0] + (allowed[2] - allowed[0]) * x / 10,
                  allowed[1] + (allowed[3] - allowed[1]) * y / 10)
@@ -698,11 +720,15 @@ class LightingRCPGenerator(BaseGenerator):
                 expanded = (bounds[0] - mm, bounds[1] - mm, bounds[2] + mm, bounds[3] + mm)
                 if any(_segment_crosses_bounds(segment, expanded) for segment in segments):
                     continue
+                if label_obstacles and any(
+                    _segment_crosses_bounds(segment, expanded) for segment in label_obstacles
+                ):
+                    continue
                 if avoid_walls and wall_segments and any(
                     _segment_crosses_bounds(wseg, expanded) for wseg in wall_segments
                 ):
                     continue
-                leader = [] if room_label else _label_leader(anchor, bounds, occupied, segments)
+                leader = [] if room_label and not room_label_leader else _label_leader(anchor, bounds, occupied, segments)
                 if leader is None:
                     continue
                 c.saveState()
@@ -727,6 +753,8 @@ class LightingRCPGenerator(BaseGenerator):
             return self._draw_plan_label(
                 c, lines=lines, anchor=anchor, allowed=fallback_allowed, height_mm=height_mm,
                 occupied=occupied, segments=segments, room_label=room_label, wall_segments=wall_segments,
+                room_label_leader=room_label_leader,
+                label_obstacles=label_obstacles,
             )
         raise RCPLayoutCapacityError(
             "RCP labels cannot fit readably; source needs a detail/continuation view: "
@@ -785,6 +813,7 @@ class LightingRCPGenerator(BaseGenerator):
         room_notes: list[str],
         finishes: dict[str, Any],
         room_by_id: dict[str, dict[str, Any]],
+        switch_heights: dict[str, float | None],
         typo: SheetTypography,
     ) -> None:
         px, py_bot, pw, ph = panel_rect
@@ -834,11 +863,29 @@ class LightingRCPGenerator(BaseGenerator):
             if set(room_by_id) - set(finishes)
             else "CEILING FINISHES - SEE CF TAGS AND MATERIAL REGISTER"
         )
+        height_groups: dict[float, list[str]] = {}
+        for tag, height in switch_heights.items():
+            if height is not None and math.isfinite(height) and height > 0:
+                height_groups.setdefault(height, []).append(tag)
+        if len(height_groups) == 1 and sum(map(len, height_groups.values())) == len(switch_heights):
+            (height,) = height_groups
+            mounting_notes = [f"Switch mounting height: +{height / MM_PER_M:g} m AFFL (all S tags)"]
+        else:
+            mounting_notes = [
+                f"{', '.join(tags)}: switch mounting +{height / MM_PER_M:g} m AFFL"
+                for height, tags in sorted(height_groups.items())
+            ]
+            if sum(map(len, height_groups.values())) < len(switch_heights):
+                mounting_notes.append(
+                    "Switch mounting height needs input" if not height_groups
+                    else "Unlisted switch mounting heights need input"
+                )
         notes = [
             "L# = Lighting fixture · S# = Switch",
             ceiling_note,
             *room_notes,
-            "Host wall, mounting, lumen & ceiling spec require engineer review",
+            *mounting_notes,
+            "Host wall, lumen & ceiling spec require engineer review",
             "TRACE: SEE PDF METADATA",
         ]
         wrapped_notes = [ln for note in notes for ln in simpleSplit(note, reg, fs, max(pw - 4.0, 20.0))]
@@ -912,6 +959,7 @@ class LightingRCPGenerator(BaseGenerator):
         floor_number: int | None = None,
         sheet_index: int = 1,
         sheet_count: int = 1,
+        furniture: list[dict[str, Any]] | None = None,
     ) -> int | None:
         page_w, page_h = page_size
         sheet_size_name, sheet_orient = _sheet_name_from_page_size(page_size)
@@ -1060,25 +1108,103 @@ class LightingRCPGenerator(BaseGenerator):
         switch_tag_by_id = {str(d.id): f"S{idx}" for idx, d in enumerate(switch_devices, start=1)}
         light_by_id = {str(device.id): device for device in light_devices}
 
+        composition = input_data.dxf_composition
+        floor_source = next((floor for floor in composition.floors if floor.floor_number == floor_number),
+                            None) if composition else None
+        floor_layout = None
+        door_ink: list[PaperSegment] = []
+        if floor_source is not None:
+            from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+
+            def paper_point(point: tuple[float, float]) -> PaperPoint:
+                return _to_pdf(point[0] / MM_PER_M, point[1] / MM_PER_M)
+
+            plan = FloorPlanPDFGenerator()
+            floor_layout = next((layout for layout in plan._build_persisted_floor_layouts(input_data)
+                                 if layout.floor_number == floor_number), None)
+            swings = plan._paper_door_swings(floor_source.wall_segments, floor_source.openings,
+                                            paper_point, drawing_scale)
+            c.saveState()
+            c.setStrokeGray(0.72)
+            c.setLineWidth(0.35)
+            for swing in swings.values():
+                hx, hy = swing.hinge
+                c.line(hx, hy, *swing.leaf_end)
+                c.arc(hx - swing.radius, hy - swing.radius, hx + swing.radius, hy + swing.radius,
+                      startAng=swing.start_angle, extent=swing.end_angle - swing.start_angle)
+                count = max(1, math.ceil(abs(swing.end_angle - swing.start_angle) / 5))
+                angles = (
+                    math.radians(swing.start_angle + i * (swing.end_angle - swing.start_angle) / count)
+                    for i in range(count + 1)
+                )
+                arc = [(hx + swing.radius * math.cos(angle), hy + swing.radius * math.sin(angle))
+                       for angle in angles]
+                door_ink.append((swing.hinge, swing.leaf_end))
+                door_ink.extend(zip(arc, arc[1:]))
+            c.restoreState()
+
         occupied: list[PaperBounds] = []
         for device in light_devices + switch_devices:
             dx, dy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
             occupied.append((dx - 3.2 * mm, dy - 3.2 * mm, dx + 3.2 * mm, dy + 3.2 * mm))
 
         control_segments: list[PaperSegment] = []
+        control_paths: dict[tuple[str, str], list[PaperPoint]] = {}
+        unresolved_controls: list[str] = []
         for switch in switch_devices:
             controlled_ids = switch.properties.get("controlled_device_ids", [])
             if not isinstance(controlled_ids, list):
                 continue
             for controlled_id in controlled_ids:
                 light = light_by_id.get(str(controlled_id))
-                if light is not None:
-                    control_segments.append(
-                        (
-                            _to_pdf(switch.x_mm / MM_PER_M, switch.y_mm / MM_PER_M),
-                            _to_pdf(light.x_mm / MM_PER_M, light.y_mm / MM_PER_M),
-                        )
+                if light is None:
+                    continue
+                points = [_to_pdf(d.x_mm / MM_PER_M, d.y_mm / MM_PER_M) for d in (switch, light)]
+                boundary = [(v.x_m * MM_PER_M, v.y_m * MM_PER_M)
+                            for v in room_verts.get(str(switch.room_id), ())]
+                if switch.properties.get("stair_shaft_id") and floor_source and composition:
+                    from app.services.generators.dxf_architectural_views import _stair_device_polygon
+
+                    boundary = _stair_device_polygon(floor_source, switch, composition.stair_sources)
+                if boundary:
+                    if str(light.room_id) != str(switch.room_id):
+                        raise ValueError("RCP control links different source rooms")
+                    from ezdxf.entities import LWPolyline
+                    from ezdxf.path import make_path
+                    from app.services.generators.rcp_control_geometry import (
+                        CONTROL_FLATTENING_MM, RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM,
+                        control_curve_vertices, saved_control_vertices,
                     )
+                    start, end = (switch.x_mm, switch.y_mm), (light.x_mm, light.y_mm)
+                    vertices = saved_control_vertices(switch.properties, str(controlled_id), start, end)
+                    if vertices is None:
+                        vertices = control_curve_vertices(
+                            start, end, boundary,
+                            protected_symbols=[((d.x_mm, d.y_mm), RCP_SWITCH_RADIUS_MM if _is_switch(d)
+                                                else RCP_LIGHT_RADIUS_MM) for d in light_devices + switch_devices
+                                               if d.id not in (switch.id, light.id)],
+                        )
+                    if not vertices:
+                        unresolved_controls.append(f"{switch.label} > {light.label}: REVIEW DOOR CLEARANCE")
+                        continue
+                    curve = LWPolyline.new()
+                    curve.set_points(vertices, format="xyb")
+                    points = [_to_pdf(v.x / MM_PER_M, v.y / MM_PER_M)
+                              for v in make_path(curve).flattening(CONTROL_FLATTENING_MM)]
+                control_paths[str(switch.id), str(light.id)] = points
+                control_segments.extend(zip(points, points[1:]))
+
+        def draw_control(switch_id: str, light_id: str) -> None:
+            points = control_paths.get((switch_id, light_id))
+            if not points:
+                return
+            path = c.beginPath()
+            path.moveTo(*points[0])
+            for pt in points[1:]:
+                path.lineTo(*pt)
+            c.setDash(1, 2)
+            c.drawPath(path)
+            c.setDash()
 
         room_wall_segments: list[PaperSegment] = []
         for verts in room_verts.values():
@@ -1095,7 +1221,7 @@ class LightingRCPGenerator(BaseGenerator):
         tag_text_mm = max(BODY_TEXT_MM * k, 2.65 * k)
 
         room_label_regions: dict[str, tuple[PaperPoint, PaperBounds]] = {}
-        room_notes: list[str] = []
+        room_notes: list[str] = unresolved_controls
         for rid, verts in room_verts.items():
             if len(verts) < 3:
                 continue
@@ -1120,24 +1246,42 @@ class LightingRCPGenerator(BaseGenerator):
             room_label_regions[rid] = ((cpx, cpy), label_area)
             finish = finishes.get(str(rid))
             finish_label = f"CLG {finish.height_mm / 1000:.2f}m · {finish_tags[finish.material_ref]}" if finish else ""
-            def place_room_label(lines: list[str]) -> None:
-                self._draw_plan_label(
-                    c, lines=lines, anchor=(cpx, cpy), allowed=label_area,
-                    height_mm=room_text_mm, occupied=occupied, segments=control_segments,
-                    room_label=True,
-                )
-
-            try:
-                place_room_label([room_name, finish_label] if finish else [room_name])
-            except RCPLayoutCapacityError:
-                note = room_name
+            short_name = _short_room_caption(room_name)
+            alternatives = dict.fromkeys((
+                (room_name, room_text_mm),
+                (short_name, room_text_mm),
+                (room_name, tag_text_mm),
+                (short_name, tag_text_mm),
+            ))
+            captions = (
+                (([room_name, finish_label], room_text_mm, True),)
+                if finish_label else ()
+            ) + tuple(([label], size, False) for label, size in alternatives)
+            for lines, size, shows_finish in captions:
                 try:
-                    place_room_label([room_name])
+                    self._draw_plan_label(
+                        c, lines=lines, anchor=(cpx, cpy), allowed=label_area,
+                        height_mm=size, occupied=occupied, segments=control_segments,
+                        label_obstacles=door_ink,
+                        room_label=True,
+                    )
                 except RCPLayoutCapacityError:
-                    room_tag = f"RM{len(room_label_regions)}"
-                    place_room_label([room_tag])
-                    note = f"{room_tag} / {room_name}"
-                room_notes.append(f"{note} / {finish_label}" if finish else note)
+                    continue
+                if not shows_finish and finish_label:
+                    room_notes.append(f"{room_name} / {finish_label}")
+                elif lines[0] != room_name:
+                    room_notes.append(f"{lines[0]} / {room_name}")
+                break
+            else:
+                self._draw_plan_label(
+                    c, lines=[room_name], anchor=(cpx, cpy),
+                    allowed=(draw_left, draw_bottom, draw_right, draw_top),
+                    height_mm=tag_text_mm, occupied=occupied, segments=control_segments,
+                    room_label=True, room_label_leader=True, wall_segments=room_wall_segments,
+                    label_obstacles=door_ink,
+                )
+                if finish_label:
+                    room_notes.append(f"{room_name} / {finish_label}")
 
         schedule_rows: list[tuple[str, str, str]] = []
         for rid, ((cpx, cpy), label_area) in room_label_regions.items():
@@ -1160,6 +1304,7 @@ class LightingRCPGenerator(BaseGenerator):
                     height_mm=tag_text_mm,
                     occupied=occupied,
                     segments=control_segments,
+                    label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                 )
 
@@ -1172,6 +1317,7 @@ class LightingRCPGenerator(BaseGenerator):
                     height_mm=tag_text_mm,
                     occupied=occupied,
                     segments=control_segments,
+                    label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                 )
 
@@ -1197,6 +1343,7 @@ class LightingRCPGenerator(BaseGenerator):
                     height_mm=tag_text_mm,
                     occupied=occupied,
                     segments=control_segments,
+                    label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                     wall_segments=room_wall_segments,
                 )
@@ -1209,12 +1356,9 @@ class LightingRCPGenerator(BaseGenerator):
                     controlled = light_by_id.get(str(controlled_id))
                     if controlled is None:
                         continue
-                    lpx, lpy = _to_pdf(controlled.x_mm / MM_PER_M, controlled.y_mm / MM_PER_M)
                     c.setStrokeColorRGB(0.35, 0.35, 0.35)
                     c.setLineWidth(0.25)
-                    c.setDash(1, 2)
-                    c.line(spx, spy, lpx, lpy)
-                    c.setDash()
+                    draw_control(str(switch.id), str(controlled.id))
 
         all_source_devices = (
             {str(device.id): device for device in input_data.dxf_composition.devices}
@@ -1247,10 +1391,7 @@ class LightingRCPGenerator(BaseGenerator):
                     if target.floor_number != floor_number:
                         extra_note = f"TO {target.label} / FLOOR {target.floor_number}"
                     else:
-                        tx, ty = _to_pdf(target.x_mm / MM_PER_M, target.y_mm / MM_PER_M)
-                        c.setDash(1, 2)
-                        c.line(px_d, py_d, tx, ty)
-                        c.setDash()
+                        draw_control(str(device.id), str(target.id))
             schedule_rows.append((tag, device.label or "UNNAMED SOURCE", extra_note))
             self._draw_plan_label(
                 c,
@@ -1260,13 +1401,38 @@ class LightingRCPGenerator(BaseGenerator):
                 height_mm=tag_text_mm,
                 occupied=occupied,
                 segments=control_segments,
+                label_obstacles=door_ink,
             )
 
-        if finishes:
-            from shapely.geometry import LineString, box
+        if finishes or floor_layout is not None:
+            from shapely import get_parts
+            from shapely.geometry import LineString, Polygon, box
             from shapely.ops import unary_union
 
             masks = unary_union([box(a - mm * 0.5, b - mm * 0.5, d + mm * 0.5, e + mm * 0.5) for a, b, d, e in occupied])
+
+            if floor_layout is not None and floor_source is not None:
+                # Retain the furniture underlay while keeping symbol and text
+                # geometry clear. Door swings were drawn separately above.
+                path = c.beginPath()
+                visible = box(draw_left, draw_bottom, draw_right, draw_top).difference(masks)
+                for region in get_parts(visible):
+                    if isinstance(region, Polygon):
+                        for ring in (region.exterior, *region.interiors):
+                            start, *points = ring.coords
+                            path.moveTo(*start)
+                            for point in points:
+                                path.lineTo(*point)
+                            path.close()
+                if not visible.is_empty:
+                    c.saveState()
+                    c.clipPath(path, stroke=0, fill=0, fillMode=0)
+                    plan._draw_floor_furniture(
+                        c, floor_layout.rooms, origin_x, origin_y, drawing_scale, min_x, min_y, floor_source.openings,
+                        source_walls=floor_source.wall_segments, furniture=furniture,
+                    )
+                    c.restoreState()
+
             c.setLineWidth(0.13 * mm)
             c.setStrokeColorRGB(0.55, 0.55, 0.55)
             for rid, finish in finishes.items():
@@ -1291,6 +1457,7 @@ class LightingRCPGenerator(BaseGenerator):
             room_notes=room_notes,
             finishes=finishes,
             room_by_id=room_by_id,
+            switch_heights={switch_tag_by_id[str(device.id)]: device.mounting_height_mm for device in switch_devices},
             typo=typo,
         )
         return drawing_scale

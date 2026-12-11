@@ -52,7 +52,8 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
                              bounds: tuple[int, int], floor_number: int, *,
                              source_entry_rooms: frozenset = frozenset(),
                              source_fixed_room_ids: frozenset = frozenset(),
-                             minimum_sizes: Sequence[tuple[int, int]] | None = None) -> None:
+                             minimum_sizes: Sequence[tuple[int, int]] | None = None,
+                             parking_side: str | None = None) -> None:
     from app.services.calculators.opening_layout import (
         ENTRY_ROOM_TYPES, MIN_DOOR_CLEAR_WIDTH_M, OPENING_EDGE_CLEARANCE_M,
         PRIVATE_TRANSIT_TYPES, PUBLIC_ACCESS_ROOT_TYPES,
@@ -64,6 +65,10 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
         for index, room in enumerate(rooms):
             if room.room_type.lower() in {"parking", "garage"} and room.room_id not in source_fixed_room_ids:
                 model.add(ys[index] == 0)
+                if parking_side == "left":
+                    model.add(2 * (xs[index] + sizes[index][0]) <= bounds[0])
+                elif parking_side == "right":
+                    model.add(2 * xs[index] >= bounds[0])
     lower_sizes = minimum_sizes if minimum_sizes is not None else sizes
     private = {i for i, room in enumerate(rooms) if room.room_type.lower() in PRIVATE_TRANSIT_TYPES}
     public = [i for i in range(len(rooms)) if i not in private]
@@ -142,7 +147,8 @@ def _constrain_public_access(model: cp_model.CpModel, rooms: Sequence[RoomLayout
 def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[LayoutReservation],
                       bounds: tuple[float, float], variant: str, wet_types: frozenset[str], *,
                       public_access_floor: int | None = None,
-                      protected_layout: ProtectedLayoutConstraints | None = None) -> list[tuple[float, float]]:
+                      protected_layout: ProtectedLayoutConstraints | None = None,
+                      parking_side: str | None = None) -> list[tuple[float, float]]:
     """Solve only placement, never dimensions, rotation, room inventory or obstacles."""
     width, depth = (math.floor(value*TICKS_PER_M+1e-7) for value in bounds)
     sizes = [(_ticks(room.width), _ticks(room.length)) for room in rooms]
@@ -198,7 +204,8 @@ def place_fixed_rooms(rooms: Sequence[RoomLayout], reservations: Sequence[Layout
     if public_access_floor is not None:
         _constrain_public_access(model, rooms, xs, ys, sizes, (width, depth), public_access_floor,
             source_entry_rooms=protected_layout.exterior_entry_rooms if protected_layout is not None else frozenset(),
-            source_fixed_room_ids=frozenset(protected_layout.fixed_rooms) if protected_layout is not None else frozenset())
+            source_fixed_room_ids=frozenset(protected_layout.fixed_rooms) if protected_layout is not None else frozenset(),
+            parking_side=parking_side)
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0

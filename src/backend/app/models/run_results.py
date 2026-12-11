@@ -25,6 +25,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     BigInteger,
+    DateTime,
     Float,
     ForeignKey,
     Integer,
@@ -91,10 +92,10 @@ class DesignRun(UUIDMixin, SQLAlchemyBase):
         JSONB, nullable=True
     )
     started_at: Mapped[Optional[datetime]] = mapped_column(
-        nullable=True
+        DateTime(timezone=True), nullable=True
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
-        nullable=True
+        DateTime(timezone=True), nullable=True
     )
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -102,7 +103,7 @@ class DesignRun(UUIDMixin, SQLAlchemyBase):
         nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), nullable=False
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     # Relationships

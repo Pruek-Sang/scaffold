@@ -42,11 +42,9 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
     project_code = proj.code if proj is not None else "SCAFFOLD"
 
     calc_rows = await get_calc_results_for_run(db, run.id)
-    civil_calc: dict[str, Any] | None = None
-    for row in calc_rows:
-        if row.discipline == "civil" and isinstance(row.output_data, dict):
-            civil_calc = row.output_data
-            break
+    by_discipline = {row.discipline: row.output_data for row in calc_rows if isinstance(row.output_data, dict)}
+    civil_calc = by_discipline.get("civil")
+    electrical_calc = by_discipline.get("electrical") or {}
 
     snapshot = run.input_snapshot if isinstance(run.input_snapshot, dict) else {}
     try:
@@ -57,6 +55,7 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
             spec_id=str(run.spec_id or ""),
             input_snapshot=snapshot,
             civil_calc=civil_calc,
+            electrical_devices=electrical_calc.get("coordination_devices"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc

@@ -11,12 +11,13 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.generators import GeneratorInput
-from app.services.generators.base import DXFCompositionInput, DXFFixtureInput
+from app.services.generators.base import DXFCompositionInput, DXFFixtureInput, DXFSiteBoundaryInput
 from app.services.generators.sanitary_route_model import (
     SanitaryFixture,
     SanitaryRouteModelError,
     SanitarySegment,
     _assign_display_ids,
+    _coordinate_site_drain,
     _normalise_route_segments,
     build_sanitary_route_model,
 )
@@ -38,6 +39,39 @@ def _explicit_route(points: list[object]) -> dict[str, object]:
         "floor_number": 1,
         "source_ref": {"source_table": "bim.pipe_routes", "source_status": "user_provided"},
     }
+
+
+@pytest.mark.parametrize("legacy_grade_beam", [False, True])
+def test_draft_site_drain_detours_without_inventing_inverts(legacy_grade_beam: bool) -> None:
+    data = _generator_input(bathrooms=1, include_kitchen=False)
+    data.dxf_composition = DXFCompositionInput(
+        building_id=uuid.uuid4(), profile="test", floor_count=1, stair_shaft=None, riser_zones=[],
+        source_status="derived_preliminary",
+        site_boundary=DXFSiteBoundaryInput(vertices=[(0, 0), (8000, 0), (8000, 6000), (0, 6000)]),
+    )
+    ancillary = {"foundations_v2": [{"x_m": 3, "y_m": 2, "width_m": 1, "length_m": 2}]}
+    if legacy_grade_beam:
+        ancillary["foundations_v2"][0]["y_m"] = 4.5
+        ancillary["grade_beams"] = [{
+            "start_x_m": 3.5, "start_y_m": 2., "end_x_m": 3.5, "end_y_m": 4., "width_m": 0.2,
+        }]
+    data.spec_json["architecture_geometry"] = {"ancillary_geometry": ancillary}
+    original = SanitarySegment(
+        segment_id="STACK-OUT-01", system_class="soil", label="To tank", points=[(1., 3.), (7., 3.)],
+        diameter_mm=100, slope_label="1:100", direction_label="to tank", material="PVC", fixture_id=None,
+        source_status="derived_preliminary",
+    )
+
+    route = _coordinate_site_drain(data, original)
+
+    assert route.points[0] == original.points[0] and route.points[-1] == original.points[-1]
+    assert len(route.points) == 4
+    check = route.source_ref["field_coordination"]
+    assert check["status"] == "PLAN_CLEAR_NEEDS_INVERTS"
+    assert check["checked_grade_beams"] == int(legacy_grade_beam)
+    assert check["grade_beam_plan_crossings"] == []
+    assert check["required_drop_m"] == pytest.approx(check["length_m"] / 100, abs=0.0001)
+    assert route.elevations_m == []
 
 
 @pytest.mark.parametrize("encoding", ["metres", "millimetres", "tuple", "endpoints"])

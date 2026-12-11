@@ -834,6 +834,7 @@ def build_house_source_ledger(
     spec_json: dict[str, Any],
     geom_data: dict[str, Any] | None = None,
     spec_id: uuid.UUID | str | None = None,
+    source_timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Build a JSON-serializable service-layer ledger from existing data."""
     architecture = _build_architecture_ledger(rooms, spec_json, geom_data)
@@ -857,7 +858,7 @@ def build_house_source_ledger(
         project_code=project_code,
         design_run_id=_stringify(design_run_id),
         spec_version=spec_version,
-        generated_at=_now_iso(),
+        generated_at=source_timestamp or _now_iso(),
         architecture=architecture,
         electrical=electrical,
         sanitary=sanitary,
@@ -904,6 +905,7 @@ def build_house_manifest(
     house_ledger: dict[str, Any],
     document_codes: tuple[str, ...] = PHASE27_CURRENT_DOCUMENT_CODES,
     spec_id: uuid.UUID | str | None = None,
+    source_timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Build the one-house manifest skeleton before concrete export ids exist."""
     documents: list[dict[str, Any]] = []
@@ -924,7 +926,7 @@ def build_house_manifest(
     return {
         "schema": MANIFEST_SCHEMA,
         "manifest_version": "phase27-wave0",
-        "generated_at": _now_iso(),
+        "generated_at": source_timestamp or _now_iso(),
         "project_id": _stringify(project_id),
         "spec_id": _stringify(spec_id),
         "project_name": project_name,

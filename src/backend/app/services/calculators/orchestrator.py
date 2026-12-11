@@ -621,13 +621,31 @@ def _calc_electrical(
     phase_count_raw = supply.get("phases")
     if phase_count_raw is None or phase_count_raw == "":
         phase_count_raw = elec.get("phases")
+    if isinstance(phase_count_raw, dict) and "value" in phase_count_raw:
+        phase_count_source = str(phase_count_raw.get("source") or "")
+        phase_count_raw = phase_count_raw.get("value")
+    else:
+        phase_count_source = "user" if phase_count_raw not in (None, "") else ""
+    explicit_phase_selected = (
+        phase_count_raw not in (None, "")
+        and phase_count_source not in {"system_default", "default"}
+    )
     if phase_count_raw is None or phase_count_raw == "":
         phase_count_raw = profile.get("default_phase_count", 1)
+    if isinstance(phase_count_raw, dict):
+        phase_count_raw = phase_count_raw.get("value", 1)
     phase_count = int(phase_count_raw)
     if phase_count not in {1, 3}:
         raise ValueError(
             f"Electrical design basis has invalid phase_count={phase_count}"
         )
+    auto_upgrade_cfg = elec.get("auto_upgrade_three_phase")
+    if isinstance(auto_upgrade_cfg, dict):
+        auto_upgrade_three_phase = bool(auto_upgrade_cfg.get("value", False))
+        auto_upgrade_threshold_a = float(auto_upgrade_cfg.get("threshold_a", 80.0) or 80.0)
+    else:
+        auto_upgrade_three_phase = bool(auto_upgrade_cfg)
+        auto_upgrade_threshold_a = 80.0
 
     voltage_ll_raw = supply.get("line_voltage")
     if voltage_ll_raw is None or voltage_ll_raw == "":
@@ -794,11 +812,14 @@ def _calc_electrical(
         for room in spec.get("rooms", [])
         if (room.get("id") or room.get("name")) and check_rcd_requirement(_room_key(room))["required"]
     }
+    protect_all = elec.get("protect_all_branch_circuits") is True
     circuits: list[dict[str, Any]] = []
     for index, load in enumerate(loads, start=1):
         load_name = str(load.get("name") or f"Circuit {index}")
         room_ids = list(load.get("room_ids", []))
-        requires_rcd = bool(load.get("requires_rcd", False) or protected_rooms.intersection(map(str, room_ids)))
+        requires_rcd = bool(
+            protect_all or load.get("requires_rcd", False) or protected_rooms.intersection(map(str, room_ids))
+        )
         quantity_raw = load.get("quantity", 1)
         if isinstance(quantity_raw, bool):
             raise ValueError(
@@ -1231,6 +1252,24 @@ def _calc_electrical(
             }
         )
 
+    phase_upgrade_basis: str | None = None
+    if (
+        phase_count == 1
+        and not explicit_phase_selected
+        and auto_upgrade_three_phase
+        and voltage_ln > 0
+    ):
+        projected_1p_demand_a = sum(float(row["demand_load_va"]) for row in circuits) / voltage_ln
+        if projected_1p_demand_a > auto_upgrade_threshold_a:
+            phase_count = 3
+            phase_upgrade_basis = (
+                f"auto_upgraded_1p_to_3p_demand_{projected_1p_demand_a:.1f}a_"
+                f"exceeded_{auto_upgrade_threshold_a:g}a"
+            )
+            for circuit in circuits:
+                if circuit.get("phase") == "L1":
+                    circuit["phase"] = ""
+
     phase_totals = {"A": 0.0, "B": 0.0, "C": 0.0}
     if phase_count == 3:
         for circuit in sorted(
@@ -1381,6 +1420,7 @@ def _calc_electrical(
         "service_type": "3ph-400/230v" if phase_count == 3 else "1ph-230v",
         "phase_count": phase_count,
         "phases": phase_count,
+        **({"phase_upgrade_basis": phase_upgrade_basis} if phase_upgrade_basis else {}),
         "voltage_ln": voltage_ln,
         "voltage_ll": voltage_ll,
         "panel_id": str(_nested(elec, "main_panel", "panel_id", default="LP-1")),
@@ -1583,7 +1623,13 @@ def _calc_civil(
 
     # HVAC outdoor unit roof load — read from Pass 1 hvac
     hvac_result = pass1_result.hvac
-    hvac_roof_load_kn = hvac_result.get("outdoor_unit_weight_kg", 0.0) * 9.81 / 1000.0
+    raw_hvac_roof_load_kn = hvac_result.get("outdoor_unit_weight_kg", 0.0) * 9.81 / 1000.0
+    foundation_policy = spec.get("foundation_policy")
+    hvac_roof_load_kn = (
+        raw_hvac_roof_load_kn
+        if foundation_policy is not None
+        else round(raw_hvac_roof_load_kn, 3)
+    )
     if hvac_roof_load_kn > 0:
         warnings.append(
             f"HVAC outdoor unit roof load ~{hvac_roof_load_kn:.2f} kN — "
@@ -1895,6 +1941,13 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         "cleanout_required": bool(profile.get("cleanout_required", True)),
         "source_status": "profile_default",
     }
+    requested_tank_side = sanitary.get("wastewater_tank_side")
+    if requested_tank_side is not None:
+        from app.services.calculators.sanitary import select_wastewater_terminal
+
+        route_constraints["wastewater_terminal"] = select_wastewater_terminal(
+            requested_tank_side, spec.get("architecture_geometry") or {},
+        )
     if slope_by_diameter:
         route_constraints["slope_by_diameter_mm"] = slope_by_diameter
 
@@ -2227,6 +2280,11 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
             or any(not isinstance(value, str) or not value.strip() for value in policy["room_types"])):
         raise ValueError("HVAC_CONDITIONING_POLICY_INVALID: profile_id and room_types are required")
     eligible_types = {_room_key({"type": value}) for value in policy["room_types"]}
+    ac_target_override = hvac_spec.get("ac_target_rooms") if isinstance(hvac_spec, dict) else None
+    if isinstance(ac_target_override, dict) and "value" in ac_target_override:
+        ac_target_override = ac_target_override.get("value")
+    if isinstance(ac_target_override, list) and ac_target_override:
+        eligible_types = {_room_key({"type": str(value)}) for value in ac_target_override if str(value).strip()}
     explicit_room_ids: set[str] = set()
     electrical = spec.get("electrical", {})
     for load in electrical.get("loads", []) if isinstance(electrical, dict) else []:
