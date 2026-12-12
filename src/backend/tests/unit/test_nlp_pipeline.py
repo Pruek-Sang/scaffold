@@ -214,6 +214,27 @@ class TestParseThaiWordNumber:
 
 class TestPipelineNoGemini:
     @pytest.mark.asyncio
+    async def test_no_ac_then_declining_solar_resolves_target_load(self, pipeline: NlpPipeline) -> None:
+        from uuid import uuid4
+
+        from src.ai.nlp.conversation_state import ConversationState, advance_turn
+
+        state = ConversationState(None, uuid4())
+        prompt = (
+            "two floor house 3 bedrooms 2 bathrooms land 100 sq.wah width 16 m depth 25 m "
+            "facing south budget 3.8 million THB 4 people parking 1 car architecture "
+            "electrical sanitary structural BOQ solar-ready ไม่ติดแอร์"
+        )
+        advance_turn(state, await pipeline.process(prompt), prompt)
+        assert "solar_target_load" in state.unresolved
+        for answer in ("ไม่ติดโซลาร์", "ติดแอร์เฉพาะห้องนอน"):
+            advance_turn(state, await pipeline.process(answer), answer)
+            assert state.is_ready
+            assert "solar_target_load" not in state.unresolved
+            assert state.merged_mapping["solar"]["intent"] == "none"
+        assert state.merged_mapping["program"]["ac_target_rooms"] == ["bedroom"]
+
+    @pytest.mark.asyncio
     async def test_never_calls_gemini(self) -> None:
         """With enable_gemini=False, pipeline should never attempt Gemini calls."""
         pipeline = NlpPipeline(enable_gemini=False)
@@ -367,6 +388,23 @@ class TestPipelineIntegration:
         assert result.mapping["program"]["parking_count"] == 2
         assert result.mapping["site"]["land_area_sqw"] == 60
         assert result.mapping["site"]["front_orientation"] == "north"
+
+    @pytest.mark.asyncio
+    async def test_missing_site_facts_do_not_block_short_residential_draft(self, pipeline: NlpPipeline) -> None:
+        from uuid import uuid4
+
+        from src.ai.nlp.conversation_state import create_initial_state
+        from src.ai.nlp.spec_compiler import SpecCompiler
+
+        result = await pipeline.process("อยากสร้างบ้านหนึ่งชั้น")
+        assert {"land_area_sqw", "plot_width", "plot_depth", "budget_range"} <= set(result.unresolved)
+        state = create_initial_state(uuid4())
+        state.merge_turn(result)
+        assert state.is_ready
+        spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+        assert spec["program"]["floor_count"]["value"] == 1
+        assert spec["program"]["floor_count"]["source"] == "user"
+        assert spec["site"]["land_area_sqw"]["value"] is None
 
     @pytest.mark.asyncio
     async def test_minimal_brief(self, pipeline: NlpPipeline) -> None:

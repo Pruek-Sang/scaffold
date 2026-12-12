@@ -44,11 +44,19 @@ async def actual_stair_source() -> dict[str, Any]:
     spec_before = deepcopy(spec)
     result = await calculate_house(spec)
     assert result.errors == [] and set(result.discipline_results.values()) == {"ok"}, result.errors
+    results = result.to_dict()
+    columns = ((results.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
     circuits = enrich_mep_calculations_with_geometry(
-        result.to_dict(), rooms=rooms, geom_data={"room_boundary_vertices": vertices},
+        results, rooms=rooms, geom_data={"room_boundary_vertices": vertices},
     )["electrical"]["circuits"]
+    settings = snapshot["electrical"]
+    assert settings["outlets.height_default"]["unit"] == settings["lighting.switch_height"]["unit"] == "mm"
     model = build_electrical_placement_model(
+        outlet_mounting_height_m=settings["outlets.height_default"]["value"] / 1000,
+        switch_mounting_height_m=settings["lighting.switch_height"]["value"] / 1000,
         design_run_id=uuid.UUID(run["id"]), circuits=circuits, rooms=rooms,
+        walls=architecture["walls"], openings=architecture["openings"],
+        column_coords=[(float(c["x_m"]), float(c["y_m"])) for c in columns],
         source_model_hash=sha256(json.dumps(circuits, sort_keys=True).encode()).hexdigest(),
     )
     assert model.issues == (), f"Placement producer failed before stair assertion: {model.issues}"

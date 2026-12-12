@@ -58,6 +58,16 @@ async def test_exact_recorded_prompt_creates_public_paths_on_both_current_floors
             if (opening.get("properties") or {}).get("stair_access"):
                 assert rooms[host]["room_type"] not in private
                 roots.add(host)
+            elif (opening["opening_type"], opening.get("opening_subtype")) == ("opening", "cased_opening"):
+                # Only the documented, floor-level passage between two public rooms is an edge.
+                assert destination in rooms and host != destination
+                assert rooms[host]["room_type"] not in private and rooms[destination]["room_type"] not in private
+                assert opening["properties"]["source_rule"] == "brief_room_cased_opening_v1"
+                assert opening["sill_height_m"] == 0 and opening["height_m"] >= 2.0
+                assert opening["width_m"] > 0 and not opening.get("swing_direction")
+                assert any(w["id"] == opening["wall_segment_id"] and w["floor_id"] == floor["id"]
+                           and w["room_id"] == host for w in architecture["walls"])
+                graph.add_edge(host, destination)
             elif opening["opening_type"] == "door":
                 if destination is None:
                     if floor["floor_number"] == 1:

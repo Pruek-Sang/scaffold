@@ -15,6 +15,11 @@
 - `src/docs/governance/FIRST_PASS_DEFINITION_OF_DONE.md` — first-pass quality bar.
 - `src/docs/governance/AGENT_DELIVERY_GOVERNANCE.md` — worker to reviewer to Cipher flow.
 
+## Phase 28I Continuation
+
+- [Phase 1–4 Handoff · 2026-12-12](outputs/PHASE28I_PHASE_1_4_HANDOFF_20261212.md)
+- [Phase 1–4 Walkthrough and acceptance checks](outputs/PHASE28I_PHASE_1_4_WALKTHROUGH_20261212.md)
+
 ## ADR Template
 ```markdown
 # ADR-001: Use PostgreSQL over MongoDB

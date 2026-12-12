@@ -16,7 +16,7 @@ from tests.calculators.test_phase28i_report_source_regressions import (
 
 
 POLICY = {"profile_id": "residential-conditioned-room-intent/1",
-          "room_types": ["bedroom", "living_room", "dining_room"]}
+          "room_types": ["bedroom"]}
 
 
 @pytest.fixture
@@ -54,22 +54,22 @@ def test_basis_hash_rejects_non_json_engineering_numbers(source_spec, invalid):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("aliases", [False, True])
-async def test_recorded_default_ac_inventory_is_exactly_five_eligible_rooms(source_spec, aliases):
+async def test_recorded_default_ac_inventory_is_exactly_three_bedrooms(source_spec, aliases):
     if aliases:
         aliases_by_type = {"living_room": " Living ", "dining_room": "DINING", "bedroom": "BEDROOM"}
         for room in source_spec["rooms"]:
             room["type"] = aliases_by_type.get(room["type"], room["type"])
     before = deepcopy(source_spec)
     wanted = {str(row["id"]) for row in source_spec["rooms"]
-              if str(row["type"]).strip().lower() in {"bedroom", "living", "living_room", "dining", "dining_room"}}
-    assert len(wanted) == 5
+              if str(row["type"]).strip().lower() == "bedroom"}
+    assert len(wanted) == 3
     result = await calculate_house(source_spec)
     assert result.errors == []
     actual = {str(row["room_id"]) for row in result.hvac["ac_rooms"]}
     assert actual == wanted, f"R16_AC_DEFAULT_WRONG_ROOMS:{actual - wanted}"
-    assert len(result.hvac["ac_rooms"]) == 5
+    assert len(result.hvac["ac_rooms"]) == 3
     ac = [row for row in result.electrical["circuits"] if row["type"] == "air_conditioner"]
-    assert len(ac) == 5 and all(row["quantity"] == 1 for row in ac)
+    assert len(ac) == 3 and all(row["quantity"] == 1 for row in ac)
     assert {room_id for row in ac for room_id in row["source_room_ids"]} == wanted
     assert result.hvac["conditioning_policy"] == POLICY
     assert all(row["source_ref"]["conditioning_policy"] == POLICY for row in ac)
@@ -89,7 +89,7 @@ def test_conditioning_policy_is_frozen_hash_visible_and_not_shared_mutable_state
     changed = deepcopy(source_spec)
     changed.setdefault("standard_profile", {}).setdefault("rules", {})["hvac"] = {
         "conditioning_policy": {"profile_id": "explicit-kitchen-policy/1",
-                                "room_types": [*POLICY["room_types"], "kitchen"]}}
+                                "room_types": [*POLICY["room_types"], "living_room", "dining_room", "kitchen"]}}
     overridden = build_mep_design_basis(changed)
     assert overridden["design_basis_hash"] != basis["design_basis_hash"]
     expected = {str(room["id"]) for room in changed["rooms"]

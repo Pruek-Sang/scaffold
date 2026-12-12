@@ -893,7 +893,20 @@ class TestBriefMaterialization:
         assert len(solved["flights"]) == 2
         assert solved["flights"][-1]["end_level_mm"] == 3000
         assert solved["headroom"]["status"] == "needs_data"
-        assert (float(stair.width_m), float(stair.length_m)) == (2.2, 4.08)
+        # The clear stair and the framed opening are separate dimensions.
+        profile = solved["profile"]
+        clear_width = 2 * profile["clear_width_mm"] + profile["flight_gap_mm"]
+        clear_length = (
+            profile["forecourt_depth_mm"]
+            + (len(solved["flights"][0]["risers"]) - 1) * solved["net_going_mm"]
+            + profile["landing_depth_mm"]
+        )
+        assert (clear_width, clear_length) == (2200, 4080)
+        edge = profile["framing_edge_allowance_mm"] + 2 * profile["guard_post_setback_mm"]
+        assert edge == 160
+        opening = solved["reservation_mm"]
+        assert (opening["width"], opening["length"]) == (clear_width + 2 * edge, clear_length + edge)
+        assert (stair.width_m * 1000, stair.length_m * 1000) == (opening["width"], opening["length"])
 
         # Verify geometry elements
         # Room boundaries

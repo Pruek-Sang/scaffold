@@ -1326,9 +1326,19 @@ def _opening_schedule_rows(
 ) -> tuple[list[list[object]], list[list[object]]]:
     rows: list[list[object]] = []
     markers: list[list[object]] = []
-    for floor in _rows(_mapping(drawing_set_payload.get("composition")).get("floors")):
-        floor_number = int(floor.get("floor_number") or 0)
-        for opening in _rows(floor.get("openings")):
+    from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
+
+    floors = _rows(_mapping(drawing_set_payload.get("composition")).get("floors"))
+    classified = [
+        (int(floor.get("floor_number") or 0), classify_openings(_rows(floor.get("openings")), _rows(floor.get("rooms"))))
+        for floor in floors
+    ]
+    marks = opening_marks([key for _, openings in classified for opening in openings
+                           if (key := opening_schedule_type(opening)) is not None])
+    for floor_number, openings in classified:
+        for opening in openings:
+            key = opening_schedule_type(opening)
+            mark = marks[key] if key is not None else ""
             opening_id = str(opening.get("id") or "")
             host_wall_id = str(opening.get("host_wall_segment_id") or "")
             opening_display_id = _schedule_display_id(opening_id, prefix="OP")
@@ -1336,6 +1346,7 @@ def _opening_schedule_rows(
             rows.append(
                 [
                     opening_display_id,
+                    mark,
                     opening.get("opening_type") or "",
                     floor_number,
                     opening.get("width_mm") or "NEEDS DATA",
@@ -1348,6 +1359,7 @@ def _opening_schedule_rows(
                 [
                     f"opening_id={opening_id}",
                     f"opening_display_id={opening_display_id}",
+                    *([f"type_mark={mark}"] if mark else []),
                     f"host_wall_segment_id={host_wall_id}",
                     f"host_wall_display_id={host_wall_display_id}",
                     f"source_status={opening.get('source_status') or 'needs_engineer_input'}",
@@ -6440,6 +6452,7 @@ def _draw_schedule_for_sheet(
             title=sheet.drawing_title,
             columns=(
                 ("OPENING ID", 5_500.0),
+                ("MARK", 2_000.0),
                 ("TYPE", 3_500.0),
                 ("FLOOR", 2_000.0),
                 ("WIDTH mm", 3_000.0),

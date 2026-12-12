@@ -12,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.services.generators.estimate_scope import additional_vat, included_amount, includes_vat
 from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
 
 PR4 = "แบบ ปร.4"
@@ -65,6 +66,7 @@ CATALOG_TH = {
     "ELEC-SOLAR-MOUNTING-SET": "ชุดยึดแผงเซลล์แสงอาทิตย์กับหลังคา",
 }
 ROOM_NAMES = {
+    "Cross Hall": "โถงเชื่อม", "Hallway Floor": "โถงทางเดิน", "Landing": "ชานพักบันได",
     "Living Room": "ห้องนั่งเล่น", "Dining Room": "ห้องรับประทานอาหาร",
     "Kitchen": "ห้องครัว", "Bathroom": "ห้องน้ำ", "Bedroom": "ห้องนอน",
     "Utility Room": "ห้องอเนกประสงค์", "Hallway": "โถงทางเดิน", "Parking": "ที่จอดรถ",
@@ -141,6 +143,8 @@ def _rates(item: dict[str, Any]) -> tuple[float, float, str]:
 
 
 def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]:
+    if item.get("unpriced") and item.get("discipline") == "electrical":
+        return item["description"], ""
     snapshot = item.get("price_snapshot") or {}
     catalog = snapshot.get("catalog_presentation") or {}
     data = catalog.get("data") or {}
@@ -169,7 +173,7 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
     if len(trace_rooms) == 1:
         location = trace_rooms[0]
     elif 1 < len(trace_rooms) <= 4:
-        location = ", ".join(trace_rooms)
+        location = ", ".join(sorted(trace_rooms))
     else:
         location = ""
     if section in {"wiring", "conduit", "branch_protection"}:
@@ -186,6 +190,8 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
                 if key in description:
                     name = f"{'ประตู' if section == 'doors' else 'หน้าต่าง'}{text}"
                     break
+            if "ห้องน้ำ" in description:
+                name += " ห้องน้ำ บานกันชื้น UPVC/WPC รอยืนยันชนิด"
             name = f"{name} {tag[0]} ขนาด {dimensions[1]} × {dimensions[2]} มม."
     if section in {"footing_concrete", "column_concrete", "grade_beam_concrete", "grade_beam_formwork", "masonry"}:
         if description != name and name not in description:
@@ -227,11 +233,30 @@ def add_thai_boq_forms(
     sections: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in (*items, *measured):
         sections[item["section"]].append(item)
+    included_cells = []
+    included_delta = []
     detail_cache: dict[str, float] = {}
     section_links = []
     bars = [7]
     index = 0
-    for section, rows in sections.items():
+    # Rows inserted together share a timestamp. Keep the printed section
+    # and line order independent of DB retrieval order and fresh room IDs.
+    rank = {name: i for i, name in enumerate(SECTION_NAMES)}
+
+    def print_key(item: dict[str, Any]) -> tuple:
+        pending = bool(item.get("unpriced"))
+        source = (item.get("price_snapshot") or {}).get("source_meta") or {}
+        # Equal totals can still print different rates, notes or source links.
+        rates = (0.0, 0.0, str(item.get("finding") or "")) if pending else _rates(item)
+        return (
+            _detail_name(item, rooms), item["unit"], item["quantity"],
+            pending, item.get("unit_price_thb") or 0, item.get("total_price_thb") or 0,
+            includes_vat(item), rates, str(source.get("source_url") or ""),
+            str(item.get("quantity_evidence_id") or "").startswith("boq.civil_v2."),
+        )
+
+    for section in sorted(sections, key=lambda key: (rank.get(key, len(rank)), key)):
+        rows = sorted(sections[section], key=print_key)
         label = SECTION_NAMES.get(section, section.replace("_", " ").title())
         start = detail.max_row + 2
         _text(detail, start - 1, 2, label)
@@ -252,10 +277,15 @@ def add_thai_boq_forms(
             )
             _text(detail, row, 4, UNITS.get(item["unit"], item["unit"]))
             for column, rate in ((5, material), (7, labor)):
-                cell = detail.cell(row, column, rate)
+                cell = detail.cell(row, column, None if pending else rate)
                 cell.number_format = MONEY
                 cell.fill = INPUT_FILL
+            if pending and item.get("finding"):
+                remark = f"{remark} · {item['finding']}"
             remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
+            if not pending and includes_vat(item):
+                remark += " · รวมภาษีแล้ว"
+                included_cells.append(f"'{PR4}'!I{row}")
             _text(detail, row, 10, remark)
             source = (item.get("price_snapshot") or {}).get("source_meta") or {}
             source_url = source.get("source_url")
@@ -270,6 +300,11 @@ def add_thai_boq_forms(
                 detail[f"{col}{row}"] = "=" + expression
                 detail[f"{col}{row}"].number_format = MONEY
                 detail_cache[f"{col}{row}"] = value
+            if not pending and includes_vat(item):
+                included_delta.append(sum_thb((item["total_price_thb"], -combined)))
+            if pending:
+                for col in "EFGHI":
+                    detail[f"{col}{row}"].number_format = '#,##0.00;[Red](#,##0.00);"–"'
             amounts.append((part1, part2, combined))
         # Separate computed source-rounding differences from the physical quantity rows.
         delta = sum_thb(item["total_price_thb"] for item in rows if not item.get("unpriced"))
@@ -313,11 +348,15 @@ def add_thai_boq_forms(
         (label, tuple(f"='{PR4}'!{col}{row}" for col in "FHI"), amounts)
         for label, row, amounts in section_links
     ]
-    summary_cache, summary_total = _summary(summary, summary_rows)
+    included = included_amount(items)
+    correction = sum_thb(included_delta)
+    if correction:
+        included_cells.append(str(correction))
+    summary_cache, summary_total = _summary(summary, summary_rows, included, included_cells, bool(measured))
     cached = {PR4: detail_cache, PR5: summary_cache}
     if whole_house:
         house = book.create_sheet(HOUSE)
-        _header(house, "สรุปค่าก่อสร้างรวมทั้งบ้าน", header, 5)
+        _header(house, "สรุปเฉพาะรายการที่มีราคาทุกหมวด", header, 5)
         other: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
         for item in all_items:
             discipline = item.get("discipline")
@@ -335,13 +374,18 @@ def add_thai_boq_forms(
             if label != DISCIPLINES["architecture"]:
                 discipline_totals = tuple(sum_thb(value[i] for value in other[label]) for i in range(3))
                 house_rows.append((label, discipline_totals, discipline_totals))
-        cached[HOUSE], _ = _summary(house, house_rows)
+        other_included = included_amount([row for row in all_items if row.get("discipline") in DISCIPLINES
+                                         and row["discipline"] != "architecture"])
+        links = [f"'{PR5}'!E{summary_total + 6}", str(other_included)] if included_cells else [str(other_included)]
+        cached[HOUSE], _ = _summary(house, house_rows, sum_thb((included, other_included)),
+                                    links if included_cells or other_included else [], True)
     return cached
 
 
 def _summary(
     sheet: Worksheet,
     rows: list[tuple[str, tuple[Any, ...], tuple[float, ...]]],
+    included: float, links: list[str], partial: bool,
 ) -> tuple[dict[str, float], int]:
     for cell, label in enumerate(("ลำดับ", "หมวดงาน", "รวมค่าวัสดุ (บาท)", "รวมค่าแรง (บาท)", "ค่างานต้นทุน (บาท)"), 1):
         _text(sheet, 7, cell, label)
@@ -370,11 +414,19 @@ def _summary(
     sheet[f"E{vat_rate}"] = THAI_BOQ_DEFAULT_VAT_RATE
     sheet[f"E{vat_rate}"].number_format = "0%"
     sheet[f"E{vat_rate}"].fill = INPUT_FILL
-    vat_value = line_total_thb(totals[2], THAI_BOQ_DEFAULT_VAT_RATE)
+    vat_value = additional_vat(totals[2], included)
+    base = f"E{after}"
+    if links:
+        _text(sheet, grand + 1, 2, "ยอดที่รวมภาษีแล้วก่อนคูณตัวคูณ")
+        address = f"E{grand + 1}"
+        sheet[address] = "=" + "+".join(links)
+        sheet[address].number_format = MONEY
+        cached[address] = included
+        base = f"(E{after}-ROUND({address}*E{factor},2))"
     for row, label, formula, value in (
         (after, "ค่าก่อสร้างหลังคูณ Factor F", f"ROUND(E{total_row}*E{factor},2)", totals[2]),
-        (vat, "ภาษีมูลค่าเพิ่ม (VAT)", f"ROUND(E{after}*E{vat_rate},2)", vat_value),
-        (grand, "รวมค่าก่อสร้างประมาณการทั้งสิ้น", f"ROUND(E{after}+E{vat},2)", sum_thb((totals[2], vat_value))),
+        (vat, "ภาษีมูลค่าเพิ่ม (VAT)", f"ROUND({base}*E{vat_rate},2)", vat_value),
+        (grand, "รวมเฉพาะรายการที่มีราคา" if partial else "รวมค่าก่อสร้างประมาณการทั้งสิ้น", f"ROUND(E{after}+E{vat},2)", sum_thb((totals[2], vat_value))),
     ):
         _text(sheet, row, 2, label)
         sheet[f"E{row}"] = "=" + formula

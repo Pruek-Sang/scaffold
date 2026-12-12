@@ -100,6 +100,35 @@ def test_layout_change_changes_opening_topology_without_changing_room_program() 
     assert signature(left_layout) != signature(right_layout)
 
 
+def test_opening_hosts_and_clearances_are_independent_of_new_room_ids() -> None:
+    # Rebuilding the same room boundaries gives each room a fresh UUID.
+    # Reverse the ID order as well as the list order without moving any walls.
+    def signature(ids: tuple[int, ...], reverse: bool) -> list[tuple]:
+        rooms = [
+            _room("Living", "living_room", 0.0, 0.0, 4.0, 4.0),
+            _room("Bedroom", "bedroom", 4.0, 0.0, 3.0, 4.0),
+            _room("Dining", "dining_room", 0.0, 4.0, 4.0, 3.0),
+        ]
+        for room, value in zip(rooms, ids, strict=True):
+            room.room_id = uuid.UUID(int=value)
+        if reverse:
+            rooms.reverse()
+        names = {r.room_id: r.name for r in rooms}
+        ops = derive_preliminary_openings(rooms)
+        assert len([o for o in ops if o.connects_to_room_id is not None]) == 2
+        return sorted(
+            (
+                names[o.room_id], names.get(o.connects_to_room_id, ""), o.wall_order,
+                o.opening_type, o.position_along_wall_m, o.width_m, o.swing_side or "",
+            )
+            for o in ops
+        )
+
+    original = signature((1, 2, 3), False)
+    assert signature((3, 2, 1), False) == original
+    assert signature((3, 1, 2), True) == original
+
+
 def test_isolated_non_entry_room_does_not_receive_a_fake_door() -> None:
     bedroom = _room("Bedroom", "bedroom", 10.0, 10.0, 3.0, 4.0)
 

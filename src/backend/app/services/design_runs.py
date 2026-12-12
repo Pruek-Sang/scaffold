@@ -252,6 +252,35 @@ async def _ensure_provisional_insulation_price(
         await db.flush()
 
 
+def _rating_mismatch(entry: dict[str, Any], snapshot: dict[str, Any]) -> bool:
+    """Check each occurrence even when several circuits share a cached SKU."""
+    rating = entry.get("required_rating")
+    if not rating:
+        return False
+    data = (snapshot.get("catalog_presentation") or {}).get("data") or {}
+    return any(data.get(key) != value for key, value in rating.items())
+
+
+def _pending_electrical(entry: dict[str, Any], reason: str) -> dict[str, Any]:
+    if entry.get("discipline") != "electrical" or not entry.get("quantity_evidence_id"):
+        raise ValueError("Missing electrical quantity evidence for a deferred price")
+    return _pending_quantity(entry, reason)
+
+
+def _pending_quantity(entry: dict[str, Any], reason: str) -> dict[str, Any]:
+    if not entry.get("quantity_evidence_id") or entry.get("discipline") not in {"electrical", "door_window"}:
+        raise ValueError("Missing measured quantity evidence for a deferred price")
+    return {
+        **{key: entry[key] for key in (
+            "quantity_evidence_id", "discipline", "section", "kind", "quantity", "unit", "description",
+            "quantity_trace", "required_rating", "required_protection", "quantity_source_refs",
+        ) if key in entry},
+        "source_ids": entry.get("quantity_source_ids") or [],
+        "status": "PRELIMINARY", "price_status": "UNPRICED", "finding": reason,
+        "review_status": "ENGINEER REVIEW REQUIRED",
+    }
+
+
 async def _resolve_boq_catalog_price(
     db: AsyncSession,
     *,
@@ -1208,6 +1237,11 @@ async def execute_design_run(
                 "basis": boq_entry.get("quantity_basis"), "status": "PRELIMINARY",
                 "review_status": "ENGINEER REVIEW REQUIRED",
             } if source_ids else None
+            if boq_entry.get("pricing_hold"):
+                reason = boq_entry["pricing_hold"]
+                preliminary_boq_register.append(_pending_quantity(boq_entry, reason))
+                boq_warnings.append(f"{description} · {reason}")
+                continue
             cache_key = (discipline_name, kind, str(boq_entry.get("catalog_code")), unit_str)
             if cache_key not in price_cache:
                 try:
@@ -1216,6 +1250,13 @@ async def execute_design_run(
                     price_cache[cache_key] = error
             resolved_price = price_cache[cache_key]
             if isinstance(resolved_price, ValueError):
+                if boq_entry.get("required_rating") and str(resolved_price).startswith((
+                    "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
+                )):
+                    reason = "ยังไม่มีราคาที่ตรงกับขนาดและหน่วยในบัญชีกลาง"
+                    preliminary_boq_register.append(_pending_electrical(boq_entry, reason))
+                    boq_warnings.append(f"{description} · {reason}")
+                    continue
                 if parameter is None or not str(resolved_price).startswith((
                     "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
                 )):
@@ -1224,6 +1265,11 @@ async def execute_design_run(
                 boq_warnings.append(str(resolved_price))
                 continue
             catalog_entry, unit_price, cached_snapshot = resolved_price
+            if _rating_mismatch(boq_entry, cached_snapshot):
+                reason = "ขนาดในบัญชีกลางไม่ตรงกับผลคำนวณ"
+                preliminary_boq_register.append(_pending_electrical(boq_entry, reason))
+                boq_warnings.append(f"{description} · {reason}")
+                continue
             price_snapshot = deepcopy(cached_snapshot)
             if parameter is not None:
                 price_snapshot["quantity_source_ids"] = source_ids
@@ -1316,6 +1362,12 @@ async def execute_design_run(
                 "Above-ceiling insulation is preliminary. Confirm installed dead load and coordination before engineer review."
             )
 
+        route_register = calc_dict.get("sanitary", {}).get("route_measurements") or {}
+        if mep_counts.get("sanitary_segments"):
+            all_warnings.append(
+                "ยังไม่รับรองระยะห่างท่อกับตู้ไฟ ต้องตรวจระดับท้องท่อ "
+                "ความสูงและพื้นที่ซ่อมบำรุงของตู้ไฟ งานท่อยังไม่รวมในราคา"
+            )
         # Merge BOQ warnings into all_warnings
         for bw in boq_warnings:
             all_warnings.append(f"[boq] {bw}")
@@ -1329,8 +1381,9 @@ async def execute_design_run(
             book = await db.get(PriceBook, price_book_id)
             if book is None:
                 raise ValueError("NO_PRICE_BOOK_SELECTED: cannot freeze estimate price version")
-            budget = (program.get("budget_million_thb") or {}).get("value")
-            budget_thb = float(budget) * 1_000_000 if type(budget) in (int, float) and budget > 0 else None
+            # Reuse the validated amount instead of reading one legacy alias.
+            budget = runtime_spec.budget_thb.value
+            budget_thb = float(budget) if isinstance(budget, (int, float)) and budget > 0 else None
             unpriced_count = sum(row["price_status"] == "UNPRICED" for row in preliminary_boq_register)
             budget_conflict = budget_thb is not None and total_boq_price > budget_thb
             runtime_snapshot["brief_economical_estimate"] = {
@@ -1355,8 +1408,14 @@ async def execute_design_run(
             "total_duration_ms": calc_dict.get("duration_ms", 0),
             "calc_result_count": len(calc_results_created),
             "boq_item_count": len(boq_items_list),
+            "boq_priced_row_count": len(priced_rows),
+            "boq_pending_rate_count": sum(row["price_status"] == "UNPRICED" for row in preliminary_boq_register),
             "boq_grand_total_thb": total_boq_price,
             "mep_materialized": mep_counts,
+            "sanitary_plan_only_count": route_register.get("plan_only_count"),
+            "sanitary_schematic_riser_count": route_register.get("schematic_riser_count"),
+            "sanitary_missing_z_count": route_register.get("missing_z_count"),
+            "pipe_panel_clearance": "NOT_VERIFIED" if mep_counts.get("sanitary_segments") else "NO_ROUTE_EVIDENCE",
             "mep_design_basis_hash": runtime_snapshot["mep_design_basis"]["design_basis_hash"],
             "warnings": all_warnings,
         }

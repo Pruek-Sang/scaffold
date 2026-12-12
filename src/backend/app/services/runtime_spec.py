@@ -20,9 +20,14 @@ References:
 
 from __future__ import annotations
 
+import math
+from decimal import Decimal, DecimalException
 from collections.abc import Callable
 from typing import Any
 
+from src.shared.residential_defaults import (
+    LEGACY_PROGRAM, RESIDENTIAL_BRIEF_PROFILE, RESIDENTIAL_PROGRAM, checked_pump_head_m,
+)
 from app.models.bim_core import ProjectSpec, Room
 from app.services.site_spec_fields import SITE_FIELD_ALIASES, resolve_site_numeric_leaf
 from app.schemas.runtime_house_spec import (
@@ -62,13 +67,13 @@ FIELD_MAP: dict[str, _FieldMapEntry] = {
 
 # ── System defaults with standard refs (Thai BIM standards) ──────────────────
 SYSTEM_DEFAULTS: dict[str, tuple[Any, str]] = {
-    "floors": (1, "วสท. 1008-38 §2.1 — ค่าเริ่มต้น 1 ชั้น สำหรับบ้านเดี่ยว"),
+    "floors": (LEGACY_PROGRAM["floor_count"], "SCAFFOLD — สมมติฐานเบื้องต้น 1 ชั้นสำหรับข้อมูลเดิม"),
     "bedroom_count": (3, "มยผ. ส่วนที่ 2 §1 — ค่าเริ่มต้น 3 ห้องนอน สำหรับบ้านเดี่ยว"),
     "bathroom_count": (2, "มยผ. ส่วนที่ 2 §1 — ค่าเริ่มต้น 2 ห้องน้ำ"),
-    "occupants": (4, "วสท. 2001-56 §4.1 — ค่าเริ่มต้น 4 คนต่อบ้านเดี่ยว"),
+    "occupants": (4, "SCAFFOLD — สมมติฐานเบื้องต้น 4 คน รอยืนยันจำนวนผู้พักอาศัย"),
     "has_solar": (False, "Solar-ready compatibility field is false until installed"),
     "has_ev": (False, "ค่าเริ่มต้น — ไม่มี EV charger"),
-    "car_count": (1, "พ.ร.บ.ควบคุมอาคาร §8 — ที่จอดรถ 1 คันขั้นต่ำ"),
+    "car_count": (LEGACY_PROGRAM["parking_count"], "SCAFFOLD — สมมติฐานเบื้องต้น 1 คัน รอยืนยันที่จอดรถ"),
     "land_area_sqw": (80.0, "มยผ. ส่วนที่ 1 §1 — ค่าเริ่มต้น 80 ตารางวา ที่ดินบ้านเดี่ยว"),
     "orientation": ("south", "ค่าเริ่มต้น — ทิศใต้ (turn key builder assumption)"),
     "front_setback_m": (3.0, "พ.ร.บ.ควบคุมอาคาร §12 — ระยะร่นหน้าอาคาร 3 เมตร"),
@@ -76,7 +81,7 @@ SYSTEM_DEFAULTS: dict[str, tuple[Any, str]] = {
     "side_setback_m": (1.5, "พ.ร.บ.ควบคุมอาคาร §12 — ระยะร่นข้าง 1.5 เมตร"),
     "budget_thb": (0.0, "ค่าเริ่มต้น — ไม่ระบุงบประมาณ"),
     "structure_type": ("concrete_frame", "วสท. 1008-38 §3.1 — โครงสร้างคอนกรีตเสริมเหล็กเป็นค่าเริ่มต้น"),
-    "roof_type": ("hip_roof", "มยผ. ส่วนที่ 3 §1 — ทรงปั้นหยาค่าเริ่มต้น"),
+    "roof_type": ("gable_roof", "SCAFFOLD-ROOF-PRELIM-INPUT/1 — หลังคาจั่วเบื้องต้น"),
     "wall_type": ("brick_plaster", "วสท. มาตรฐานงานก่อ — ผนังอิฐฉาบปูนค่าเริ่มต้น"),
 }
 
@@ -114,6 +119,104 @@ def _get_nested(
     return None
 
 
+def roof_spec_input(
+    spec: dict[str, Any], name: str, *aliases: str,
+) -> tuple[tuple[str, str], dict[str, Any] | None]:
+    """Use the same source order for runtime parameters and roof geometry."""
+    paths = [("roof", key) for key in (name, *aliases)]
+    if name == "type":
+        paths.append(("program", "roof_type"))
+    best_path, best_rank = paths[0], -1
+    best: dict[str, Any] | None = None
+    for path in paths:
+        leaf = _get_nested(spec, path)
+        if leaf is None or leaf.get("value") is None:
+            continue
+        source = leaf.get("source", "user")
+        if source in ("profile", "default", "assumption"):
+            source = "system_default"
+        rank = {"system_default": 0, "inferred": 1, "calculation": 2}.get(source, 3)
+        if rank > best_rank:
+            best_path, best_rank = path, rank
+            best = {**leaf, "source": source}
+    return best_path, best
+
+
+def _budget_leaf(spec: dict[str, Any]) -> dict[str, Any] | None:
+    """Select a single THB budget without silently overriding explicit values."""
+    rows: list[tuple[int, str, int, dict[str, Any]]] = []
+    for key, factor in (("budget_thb", 1), ("budget_million_thb", 1_000_000)):
+        leaf = _get_nested(spec, ("program", key))
+        if leaf is None or leaf.get("value") is None:
+            continue
+        source = leaf.get("source", "user")
+        if source in {"default", "profile", "assumption"}:
+            source = "system_default"
+        rank = {"system_default": 0, "inferred": 1, "calculation": 2}.get(source, 3)
+        rows.append((rank, key, factor, {**leaf, "source": source}))
+    if not rows:
+        return None
+    rank = max(row[0] for row in rows)
+    chosen: dict[str, Any] | None = None
+    for priority, key, factor, row in rows:
+        if priority != rank:
+            continue
+        try:
+            amount = Decimal(str(row["value"])) * factor
+            if not amount.is_finite() or amount < 0 or not math.isfinite(float(amount)):
+                raise ValueError
+        except (DecimalException, ValueError, OverflowError) as error:
+            raise ValueError(f"NEEDS_CLARIFICATION: invalid program.{key}") from error
+        if chosen is not None and amount != Decimal(str(chosen["value"])):
+            raise ValueError("NEEDS_CLARIFICATION: conflicting budget values")
+        if chosen is None or row["source"] == "engineer":
+            chosen = {**row, "value": float(amount)}
+    return chosen
+
+
+def _brief_flag(value: Any, field: str) -> bool:
+    if type(value) is bool:
+        return bool(value)
+    if type(value) is int and value in (0, 1):
+        return value == 1
+    if isinstance(value, str) and value.strip().lower() in {"true", "false", "1", "0"}:
+        return value.strip().lower() in {"true", "1"}
+    raise ValueError(f"NEEDS_CLARIFICATION: invalid Boolean for {field}")
+
+
+def _brief_count_leaf(
+    spec: dict[str, Any], field_name: str, legacy_path: tuple[str, ...],
+) -> dict[str, Any] | None:
+    """Keep explicit Brief counts ahead of assumptions and support legacy inputs."""
+    canonical = "occupant_count" if field_name == "occupants" else "parking_count"
+    choices: list[tuple[int, dict[str, Any]]] = []
+    for path in (("program", canonical), legacy_path):
+        leaf = _get_nested(spec, path)
+        if leaf is None or leaf.get("value") is None:
+            continue
+        source = leaf.get("source", "user")
+        if source in {"profile", "default", "assumption"}:
+            source = "system_default"
+        priority = {"system_default": 0, "inferred": 1}.get(source, 2)
+        choices.append((priority, {**leaf, "source": source}))
+    if not choices:
+        return None
+    highest = max(priority for priority, _ in choices)
+    active = [leaf for priority, leaf in choices if priority == highest]
+    for leaf in active:
+        raw = leaf["value"]
+        if isinstance(raw, str) and raw.strip().isdecimal():
+            raw = int(raw.strip())
+        if isinstance(raw, float) and raw.is_integer():
+            raw = int(raw)
+        if type(raw) is not int or raw < (1 if field_name == "occupants" else 0):
+            raise ValueError(f"Invalid {field_name} count in Brief")
+        leaf["value"] = raw
+    if highest == 2 and len({leaf["value"] for leaf in active}) > 1:
+        raise ValueError(f"Conflicting explicit {field_name} counts in Brief")
+    return active[0]
+
+
 def _unwrap_section(value: Any) -> Any:
     """Remove SpecCompiler provenance wrappers while preserving section shape."""
     if isinstance(value, dict):
@@ -125,6 +228,32 @@ def _unwrap_section(value: Any) -> Any:
     if isinstance(value, list):
         return [_unwrap_section(item) for item in value]
     return value
+
+
+def _electrical_section(value: Any) -> Any:
+    """Keep plain user scalars, retaining units and lower-priority supply declarations."""
+    section = _unwrap_section(value)
+    if not isinstance(section, dict) or not isinstance(value, dict):
+        return section
+
+    def retain(owner: dict[str, Any], target: dict[str, Any], key: str) -> None:
+        leaf = owner.get(key)
+        if not isinstance(leaf, dict) or "value" not in leaf:
+            return
+        # A plain scalar is already treated as a declaration. A default or
+        # inferred value would incorrectly take the same priority if unwrapped.
+        if leaf.get("unit") is not None or leaf.get("source") in (
+            "assumption", "system_default", "default", "profile", "inferred",
+        ):
+            target[key] = dict(leaf)
+
+    for key in ("voltage", "voltage_ln", "pf", "supply.voltage", "load_calc.power_factor"):
+        retain(value, section, key)
+    for group, key in (("supply", "voltage"), ("load_calc", "power_factor")):
+        source = value.get(group)
+        if isinstance(source, dict) and isinstance(section.get(group), dict):
+            retain(source, section[group], key)
+    return section
 
 
 def _provenanced_enum(
@@ -165,6 +294,42 @@ def _solar_leaf(spec_json: dict[str, Any], key: str) -> dict[str, Any] | None:
     )
 
 
+def _bind_pump_head(spec: dict[str, Any], sanitary: dict[str, Any]) -> None:
+    """Reconcile declared heads before hashing the runtime and before calculations."""
+    paths = (
+        ("engineering", "pump_head_m"),
+        ("sanitary", "storage", "pump_head_m"),
+        ("sanitary", "storage.pump_head_m"),
+    )
+    values: dict[int, set[float]] = {}
+    for path in paths:
+        leaf = _get_nested(spec, path)
+        if not leaf or leaf.get("value") is None:
+            continue
+        source = leaf.get("source", "user")
+        if source in {"assumption", "system_default", "profile", "default"}:
+            continue  # The frozen sanitary rules own this default.
+        head = checked_pump_head_m(leaf["value"])
+        if leaf.get("unit") not in (None, "m", "เมตร", "ม."):
+            raise ValueError("NEEDS_CLARIFICATION: invalid pump_head_m unit")
+        values.setdefault(1 if source == "inferred" else 2, set()).add(head)
+    storage = sanitary.get("storage")
+    if storage is not None and not isinstance(storage, dict):
+        raise ValueError("NEEDS_CLARIFICATION: invalid sanitary.storage")
+    if not values:
+        if storage is not None:
+            storage.pop("pump_head_m", None)
+        sanitary.pop("storage.pump_head_m", None)
+        return
+    active = values[max(values)]
+    if len(active) != 1:
+        raise ValueError("NEEDS_CLARIFICATION: conflicting pump_head_m")
+    head = next(iter(active))
+    sanitary["storage"] = {**(storage or {}), "pump_head_m": head}
+    if "storage.pump_head_m" in sanitary:
+        sanitary["storage.pump_head_m"] = head
+
+
 def compile_runtime_house_spec(
     project_spec: ProjectSpec,
     rooms: list[Room],
@@ -183,13 +348,18 @@ def compile_runtime_house_spec(
     spec_json: dict[str, Any] = project_spec.spec_json or {}
     kwargs: dict[str, Any] = {
         "engineer_overrides": {},
-        "electrical": _unwrap_section(spec_json.get("electrical", {})),
+        "electrical": _electrical_section(spec_json.get("electrical", {})),
         "sanitary": _unwrap_section(spec_json.get("sanitary", {})),
+        "hvac": _unwrap_section(spec_json.get("hvac", {})),
         "civil": _unwrap_section(spec_json.get("civil", {})),
         "solar": _unwrap_section(spec_json.get("solar", {})),
         "ev": _unwrap_section(spec_json.get("ev", {})),
         "standard_profile": _unwrap_section(standard_profile or {}),
     }
+
+    _bind_pump_head(spec_json, kwargs["sanitary"])
+    brief_profile = _get_nested(spec_json, ("program", "residential_brief_profile"))
+    residential = brief_profile is not None and brief_profile.get("value") == RESIDENTIAL_BRIEF_PROFILE
 
     outlet_side = _get_nested(spec_json, ("site", "wastewater_tank_side"))
     if outlet_side is not None and outlet_side.get("value") is not None:
@@ -199,19 +369,41 @@ def compile_runtime_house_spec(
         if field_name in SITE_FIELD_ALIASES:
             resolved = resolve_site_numeric_leaf(spec_json, field_name)
             leaf = resolved[1] if resolved is not None else None
+        elif field_name in {"occupants", "car_count"}:
+            leaf = _brief_count_leaf(spec_json, field_name, path)
+        elif field_name == "budget_thb":
+            leaf = _budget_leaf(spec_json)
+        elif field_name == "roof_type":
+            _, leaf = roof_spec_input(spec_json, "type", "roof_type")
         else:
             leaf = _get_nested(spec_json, path)
-        if field_name == "budget_thb" and (leaf is None or leaf.get("value") is None):
-            million = _get_nested(spec_json, ("program", "budget_million_thb"))
-            if million is not None:
-                amount = million.get("value")
-                if isinstance(amount, (int, float)) and not isinstance(amount, bool):
-                    leaf = {**million, "value": amount * 1_000_000}
         std_default, std_ref = SYSTEM_DEFAULTS[field_name]
+        if residential:
+            key = {"car_count": "parking_count", "occupants": "occupant_count"}.get(field_name, path[-1])
+            if key in RESIDENTIAL_PROGRAM:
+                if leaf is None or leaf.get("value") is None:
+                    leaf = {
+                        "value": RESIDENTIAL_PROGRAM[key], "source": "system_default",
+                        "confidence": 0.6, "source_ref": RESIDENTIAL_BRIEF_PROFILE,
+                    }
+                elif (leaf.get("source") == "system_default" and "source_ref" not in leaf
+                      and leaf["value"] == RESIDENTIAL_PROGRAM[key]):
+                    leaf = {**leaf, "source_ref": RESIDENTIAL_BRIEF_PROFILE}
 
         if leaf is not None and leaf.get("value") is not None:
             # User-provided value from spec_json (canonical provenanced leaf)
             raw_value = leaf["value"]
+            if expected_type is bool:
+                raw_value = _brief_flag(raw_value, field_name)
+            elif expected_type is int:
+                if isinstance(raw_value, str) and raw_value.strip().isdecimal():
+                    raw_value = int(raw_value.strip())
+                if isinstance(raw_value, float) and raw_value.is_integer():
+                    raw_value = int(raw_value)
+                if type(raw_value) is not int or raw_value < (1 if field_name in {"floors", "occupants"} else 0):
+                    raise ValueError(f"NEEDS_CLARIFICATION: invalid count for {field_name}")
+            elif expected_type is str and (not isinstance(raw_value, str) or not raw_value.strip()):
+                raise ValueError(f"NEEDS_CLARIFICATION: invalid {field_name}")
             source = FieldSource(leaf.get("source", "user"))
             raw_confidence = leaf.get("confidence", 0.95)
             confidence = float(raw_confidence) if raw_confidence is not None else None
@@ -246,13 +438,13 @@ def compile_runtime_house_spec(
             default=SolarIntent.READY,
             standard_ref="Phase 28H SolarIntent contract",
         )
-    elif legacy_has_solar is not None:
+    elif legacy_has_solar is not None and legacy_has_solar.get("value") is not None:
         legacy_source = FieldSource(legacy_has_solar.get("source", "user"))
         is_explicit = legacy_source in {FieldSource.USER, FieldSource.ENGINEER}
         solar_intent = ProvenancedValue(
             value=(
                 SolarIntent.INSTALLED.value
-                if is_explicit and bool(legacy_has_solar.get("value"))
+                if is_explicit and kwargs["has_solar"].value
                 else SolarIntent.NONE.value
                 if is_explicit
                 else SolarIntent.READY.value

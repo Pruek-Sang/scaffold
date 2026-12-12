@@ -16,7 +16,7 @@ import math
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import combinations, pairwise
 from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon, box
@@ -130,6 +130,89 @@ class FramingGrid:
             and self.floor_unions[min(self.floor_unions)].distance(point) <= 0.25
             and self.floor_unions[floor_number].distance(point) <= 0.25
         )
+
+
+def _beam_spans(
+    grid: FramingGrid, floor: int,
+) -> list[tuple[str, tuple[int, int], tuple[int, int]]]:
+    """Use identical supported spans for grid selection and load transfer."""
+    active = {
+        (i, j) for i, x in enumerate(grid.x_axes) for j, y in enumerate(grid.y_axes)
+        if grid.supports(x, y, floor)
+    }
+    rows = [[(i, j) for i in range(len(grid.x_axes)) if (i, j) in active]
+            for j in range(len(grid.y_axes))]
+    cols = [[(i, j) for j in range(len(grid.y_axes)) if (i, j) in active]
+            for i in range(len(grid.x_axes))]
+    voids = [p.buffer(-0.08) for p in grid.stair_polys_by_floor.get(floor, ())
+             if floor > min(grid.floor_unions)]
+    spans = []
+    for axis, lines in (("X", rows), ("Y", cols)):
+        for line in lines:
+            for a, b in pairwise(line):
+                segment = LineString([(grid.x_axes[i], grid.y_axes[j]) for i, j in (a, b)])
+                if grid.floor_unions[floor].distance(segment.centroid) > 0.35:
+                    continue
+                if any(segment.intersects(void) for void in voids if not void.is_empty):
+                    continue
+                spans.append((axis, a, b))
+    return spans
+
+
+def _recover_offset_storey_grid(base: FramingGrid, policy: dict[str, Any]) -> FramingGrid:
+    """Repartition one interior bay pair using only measured room edges.
+
+    On a recessed upper floor the ordinary perimeter grid can have just one
+    column line, or skip an intermediate support across a recessed bay.
+    Test actual supported lengths, since consecutive grid spacings alone
+    cannot detect either case. A target span is not a capacity approval.
+    """
+    minimum = float(policy["target_min_span_m"])
+    maximum = float(policy["target_max_span_m"])
+
+    def fits_storeys(grid: FramingGrid) -> bool:
+        for floor in grid.floor_unions:
+            spans = _beam_spans(grid, floor)
+            if {axis for axis, _, _ in spans} != {"X", "Y"}:
+                return False
+            for _, (i, j), (k, m) in spans:
+                length = math.hypot(grid.x_axes[k] - grid.x_axes[i], grid.y_axes[m] - grid.y_axes[j])
+                if length > maximum + 1e-6:
+                    return False
+        return True
+
+    if len(base.floor_unions) < 2 or fits_storeys(base):
+        return base
+    ranked: list[tuple[int, float, int, list[float]]] = []
+    for offset, values in enumerate((base.x_axes, base.y_axes)):
+        edges = sorted({round(poly.bounds[k], 4) for poly in base.room_polys.values()
+                        for k in (offset, offset + 2)})
+        for i in range(1, len(values) - 1):
+            lo, hi = values[i - 1], values[i + 1]
+            options = [e for e in edges if lo + minimum - 1e-6 <= e <= hi - minimum + 1e-6]
+            for count in (1, 2):
+                for interior in combinations(options, count):
+                    gaps = [b - a for a, b in pairwise((lo, *interior, hi))]
+                    if min(gaps) < minimum - 1e-6 or max(gaps) > maximum + 1e-6:
+                        continue
+                    new = values[:i] + list(interior) + values[i + 1:]
+                    if new != values:
+                        ranked.append((count, max(gaps) - min(gaps), offset, new))
+
+    half = float(policy["default_column_section_m"]) / 2
+    for _, _, offset, new in sorted(ranked):
+        candidate = replace(base, y_axes=new) if offset else replace(base, x_axes=new)
+        if not fits_storeys(candidate):
+            continue
+        # No new column footprint may intrude into a clear parking or stair bay.
+        if any(zone.buffer(-half - 1e-6).intersects(box(x - half, y - half, x + half, y + half))
+               for x in candidate.x_axes for y in candidate.y_axes
+               if (x not in base.x_axes or y not in base.y_axes)
+               and candidate.supports(x, y, min(base.floor_unions))
+               for zone in base.protected_zones):
+            continue
+        return candidate
+    return base
 
 
 def opening_clearance_grid_candidates(
@@ -267,6 +350,7 @@ def build_framing_grid(
         floor_unions[fn] = unary_union(polys) if polys else full_bbox
 
     result = FramingGrid(x_axes, y_axes, room_polys, floor_unions, protected_zones, stair_polys, stair_polys_by_floor)
+    result = _recover_offset_storey_grid(result, framing_policy)
     coordinated = architecture_geometry.get("opening_framing_coordination")
     if coordinated is not None:
         if coordinated.get("base_x_axes_m") != x_axes or coordinated.get("base_y_axes_m") != y_axes:
@@ -327,7 +411,7 @@ def build_multi_storey_framing_and_load_path(
     grid = build_framing_grid(architecture_geometry, framing_policy)
     x_axes, y_axes = grid.x_axes, grid.y_axes
     room_polys, floor_unions = grid.room_polys, grid.floor_unions
-    stair_polys, stair_polys_by_floor = grid.stair_polys, grid.stair_polys_by_floor
+    stair_polys = grid.stair_polys
     min_fl_num = min(floor_by_num)
 
     x_labels = [chr(ord("A") + i) for i in range(len(x_axes))]
@@ -464,49 +548,11 @@ def build_multi_storey_framing_and_load_path(
         fl_z = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
         slab_t = float(fl.get("slab_thickness_m", framing_policy["default_slab_thickness_m"]))
         prefix = "GB" if fl_num == 1 else f"B{fl_num}"
-        fl_union = floor_unions[fl_num]
         fl_lookup = active_grid_lookup_by_floor[fl_num]
-        fl_stairs = stair_polys_by_floor.get(fl_num, [])
-
-        raw_segments: list[tuple[str, str, str, float, float, float, float]] = []
-        for iy in range(len(y_axes)):
-            row_nodes = [fl_lookup[(ix, iy)] for ix in range(len(x_axes)) if (ix, iy) in fl_lookup]
-            for s_a, s_b in pairwise(row_nodes):
-                na, nb = stack_nodes[s_a], stack_nodes[s_b]
-                raw_segments.append(("X", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
-        for ix in range(len(x_axes)):
-            col_nodes = [fl_lookup[(ix, iy)] for iy in range(len(y_axes)) if (ix, iy) in fl_lookup]
-            for s_a, s_b in pairwise(col_nodes):
-                na, nb = stack_nodes[s_a], stack_nodes[s_b]
-                raw_segments.append(("Y", s_a, s_b, na["x_m"], na["y_m"], nb["x_m"], nb["y_m"]))
-
-        filtered_segments: list[tuple[str, str, str, float, float, float, float]] = []
-        for seg in raw_segments:
-            _axis, _sa, _sb, x1, y1, x2, y2 = seg
-            b_line = LineString([(x1, y1), (x2, y2)])
-            mid = Point((x1 + x2) / 2.0, (y1 + y2) / 2.0)
-            # Reject floating beams outside this floor's structural footprint (P-02)
-            if fl_union.distance(mid) > 0.35:
-                continue
-            # Reject upper-floor beams whose axis cuts through the interior of a stair void (P-08)
-            if fl_num > min_fl_num and fl_stairs:
-                cuts_stair = False
-                for sp in fl_stairs:
-                    shrunk = sp.buffer(-0.08)
-                    if not shrunk.is_empty and b_line.intersects(shrunk):
-                        cuts_stair = True
-                        break
-                if cuts_stair:
-                    continue
-            filtered_segments.append(seg)
-
-        # Safety fallback: guarantee at least one X and one Y beam if filtering was overly aggressive
-        if not any(s[0] == "X" for s in filtered_segments):
-            filtered_segments.extend([s for s in raw_segments if s[0] == "X"])
-        if not any(s[0] == "Y" for s in filtered_segments):
-            filtered_segments.extend([s for s in raw_segments if s[0] == "Y"])
-
-        for idx, (axis, s_a, s_b, x1, y1, x2, y2) in enumerate(filtered_segments, start=1):
+        for idx, (axis, start, end) in enumerate(_beam_spans(grid, fl_num), start=1):
+            s_a, s_b = fl_lookup[start], fl_lookup[end]
+            x1, y1 = x_axes[start[0]], y_axes[start[1]]
+            x2, y2 = x_axes[end[0]], y_axes[end[1]]
             center_len = math.hypot(x2 - x1, y2 - y1)
             clear_len = max(0.1, center_len - col_b)
             beam_code = f"{prefix}-{idx:02d}"
@@ -674,6 +720,13 @@ def build_multi_storey_framing_and_load_path(
         # Pick nearest X-beams (north/south edges) and Y-beams (west/east edges)
         x_beams = [b for b in floor_beams if b["axis"] == "X"]
         y_beams = [b for b in floor_beams if b["axis"] == "Y"]
+
+        missing_axes = [axis for axis, beams in (("X", x_beams), ("Y", y_beams)) if not beams]
+        if missing_axes:
+            raise ValueError(
+                f"NEEDS_ENGINEER_INPUT: floor {fl_num} lacks supported beams along "
+                f"{', '.join(missing_axes)} for suspended slab {panel_id}."
+            )
 
         def _beam_span_overlap(b: dict[str, Any], is_x: bool) -> float:
             if poly is None:

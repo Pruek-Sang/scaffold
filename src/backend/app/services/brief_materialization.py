@@ -918,8 +918,10 @@ async def _ensure_section_lines(
         ("B-B", cut_x, min_y, cut_x, max_y, "looking_east"),
     ]
     for section_id, sx, sy, ex, ey, direction in lines:
-        properties = {"source_rule": "brief_materialization.wall_extent_section",
-                      "source_status": "preliminary"}
+        properties: dict[str, str | list[str]] = {
+            "source_rule": "brief_materialization.wall_extent_section",
+            "source_status": "preliminary",
+        }
         horizontal = sy == ey
         axis = 0 if horizontal else 1
         cut_roof_ids = []
@@ -1064,22 +1066,23 @@ async def _ensure_roof_plane(
     spec_json = project_spec.spec_json or {}
     provenance: dict[str, Any] = {}
 
+    from app.services.runtime_spec import SYSTEM_DEFAULTS, roof_spec_input
+
     def roof_input(name: str, default: Any, *aliases: str) -> Any:
-        key = next((key for key in (name, *aliases) if _field_exists(spec_json, ["roof", key])), name)
-        explicit = _field_exists(spec_json, ["roof", key])
-        leaf = (spec_json.get("roof") or {}).get(key)
-        source = leaf.get("source") if isinstance(leaf, dict) else "user"
+        path, leaf = roof_spec_input(spec_json, name, *aliases)
+        explicit = leaf is not None
+        source = leaf["source"] if leaf else "profile"
         status = "profile_default" if not explicit or source in ("default", "system_default", "assumption", "profile") else (
             "explicit_design_input" if source in ("user", "engineer") else "derived_preliminary"
         )
         provenance[name] = {
             "status": status,
-            "field_path": f"roof.{key}", "source": source if explicit else "profile",
+            "field_path": ".".join(path), "source": source,
             "profile_id": None if explicit else "SCAFFOLD-ROOF-PRELIM-INPUT/1",
         }
-        return _extract_scalar(spec_json, "roof", key, default=default)
+        return leaf["value"] if leaf else default
 
-    roof_type = str(roof_input("type", "gable_roof", "roof_type"))
+    roof_type = str(roof_input("type", SYSTEM_DEFAULTS["roof_type"][0], "roof_type"))
     material = str(roof_input("material", "metal_sheet", "roof_material"))
     slope = roof_input("slope", 25.0, "roof_slope")
     parapet_raw = _extract_scalar(spec_json, "roof", "parapet", default=False)
@@ -1133,6 +1136,7 @@ async def _ensure_roof_plane(
     footprint_gaps: list[str] = []
     attached_carport_box: tuple[float, float, float, float] | None = None
     if footprint is None:
+        extent: tuple[float, float, float, float] | None
         full_extent = await _project_wall_extent(db, project.id, project_spec.id)
         top_extent = (
             await _project_wall_extent(db, project.id, project_spec.id, floor_id=top_floor.id)
@@ -1947,7 +1951,7 @@ async def _upsert_stairwell_enclosure_walls(
         (wall.room_id, wall.start_x_m, wall.start_y_m, wall.end_x_m, wall.end_y_m): wall
         for wall in enclosures
     }
-    protected_host_ids = set()
+    protected_host_ids: set[uuid.UUID] = set()
     if enclosures:
         protected_host_ids.update((await db.execute(select(Opening.wall_segment_id).where(
             Opening.wall_segment_id.in_([wall.id for wall in enclosures]),
@@ -2366,7 +2370,7 @@ async def _refresh_preliminary_floor_openings(
                 if key not in adjacency_by_key:
                     ext_only_reserved[key] = merge_intervals(ext_only_reserved.get(key, []) + spans)
         raw_ac_targets = _extract_scalar(project_spec.spec_json or {}, "hvac", "ac_target_rooms", default=None)
-        if isinstance(raw_ac_targets, list) and raw_ac_targets:
+        if isinstance(raw_ac_targets, list):
             ac_target_types = frozenset(str(x).lower() for x in raw_ac_targets)
         else:
             ac_target_types = frozenset({"bedroom"})
@@ -3377,10 +3381,13 @@ async def materialize_brief_to_rooms(
         WallSegment.floor_id.in_(floor_ids), WallSegment.design_run_id.is_(None),
     ))).all()
     framing_rooms = (await db.scalars(select(Room).where(Room.floor_id.in_(floor_ids)))).all()
+    room_rows: list[dict[str, Any]] = [
+        {"id": room.id, "floor_id": room.floor_id, "room_type": room.room_type}
+        for room in framing_rooms
+    ]
     framing_geometry = {
         "floors": [{"id": floor.id, "floor_number": number} for number, floor in source_floors.items()],
-        "rooms": [{"id": room.id, "floor_id": room.floor_id, "room_type": room.room_type}
-                  for room in framing_rooms],
+        "rooms": room_rows,
         "boundaries": [{"room_id": vertex.room_id, "vertex_order": vertex.vertex_order,
                         "x_m": vertex.x_m, "y_m": vertex.y_m} for vertex in vertices],
         "walls": [{key: getattr(wall, key) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")}
@@ -3424,7 +3431,7 @@ async def materialize_brief_to_rooms(
         try:
             await refresh_openings(base_grid, validate_only=True)
         except _OpeningCirculationConflict as original_conflict:
-            for candidate in opening_clearance_grid_candidates(base_grid, framing_geometry["rooms"], policy):
+            for candidate in opening_clearance_grid_candidates(base_grid, room_rows, policy):
                 try:
                     await refresh_openings(candidate, validate_only=True)
                 except _OpeningCirculationConflict:

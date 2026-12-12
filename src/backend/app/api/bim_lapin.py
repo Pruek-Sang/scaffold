@@ -18,6 +18,7 @@ from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project
+from app.models.discipline import PlumbingSegment
 from app.models.run_results import DesignRun
 from app.security.project_access import AccessPolicy, require_design_run_access
 from app.services.bim_lapin import (
@@ -27,6 +28,7 @@ from app.services.bim_lapin import (
     render_ifc4_step,
 )
 from app.services.design_runs import get_calc_results_for_run
+from app.services.house_source_ledger import _build_sanitary_ledger
 
 router = APIRouter(tags=["BIM Lapin 3D Bridge"])
 
@@ -48,7 +50,19 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
 
     snapshot = run.input_snapshot if isinstance(run.input_snapshot, dict) else {}
     try:
+        sanitary = by_discipline.get("sanitary")
+        routes = None
+        if sanitary and sanitary.get("route_measurements"):
+            result = await db.execute(select(PlumbingSegment).where(
+                PlumbingSegment.design_run_id == run.id, PlumbingSegment.project_id == run.project_id,
+            ))
+            segments = list(result.scalars().all())
+            routes = _build_sanitary_ledger(by_discipline, snapshot, {"plumbing_segments": segments}).pipe_routes
+            if len(routes) != len(segments):
+                raise ValueError("Duplicate or unbound sanitary segment")
         scene = compile_bim_3d_scene(
+            sanitary_calc=sanitary,
+            sanitary_routes=routes,
             design_run_id=str(run.id),
             project_name=project_name,
             project_code=project_code,

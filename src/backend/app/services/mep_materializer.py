@@ -24,7 +24,10 @@ from app.models.geometry_runtime import (
     RoomBoundaryVertex,
 )
 from app.models.run_results import DesignRun
-from app.services.electrical_placement_model import build_electrical_placement_model
+from app.services.electrical_placement_model import (
+    build_electrical_placement_model,
+    structural_columns_by_floor,
+)
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import SanitarySegment, build_sanitary_route_model
@@ -107,7 +110,10 @@ def _sanitary_segment_geometry(
         xyz = [(point["x_m"], point["y_m"], point["z_m"]) for point in points]
         length = sum(math.dist(start, end) for start, end in zip(xyz, xyz[1:], strict=False))
         return points, length, "source_xyz_centerline"
-    return points, _segment_length(segment.points), "plan_projection_only"
+    # An interfloor symbol contains a drafting jog. Keep the path in the geometry
+    # ledger, but never issue its stroke length as a pipe measurement.
+    basis = "schematic_riser" if segment.is_interfloor_riser else "plan_projection_only"
+    return points, _segment_length(segment.points), basis
 
 
 def _slope_percent(label: str | None) -> float | None:
@@ -361,6 +367,7 @@ async def _materialize_mep_results(
         walls=snap_walls,
         openings=snap_openings,
         column_coords=col_coords,
+        columns_by_floor=structural_columns_by_floor(arch_geom),
         outlet_mounting_height_m=wall_mounting_heights.get("outlets.height_default"),
         switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
         ceiling_mounting_heights_m=ceiling_heights,
@@ -623,8 +630,24 @@ async def _materialize_mep_results(
         fixture_rooms = {
             fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures
         }
+        route_measurements: list[dict[str, Any]] = []
+        segment_ids: set[str] = set()
         for segment in route_model.segments:
+            if not segment.segment_id or segment.segment_id in segment_ids:
+                raise ValueError("Ambiguous sanitary route identity")
+            segment_ids.add(segment.segment_id)
             source_points, geometry_length_m, length_basis = _sanitary_segment_geometry(segment)
+            if not math.isfinite(geometry_length_m) or geometry_length_m < 0:
+                raise ValueError("Invalid sanitary route measurement")
+            route_measurements.append({
+                "segment_id": segment.segment_id, "system": segment.system_class,
+                "floor": segment.floor_number, "from_floor": segment.start_floor_number,
+                "to_floor": segment.end_floor_number, "material": segment.material,
+                "diameter_mm": segment.diameter_mm, "length_basis": length_basis,
+                "length_m": None if length_basis == "schematic_riser" else round(geometry_length_m, 3),
+                "slope": segment.slope_label,
+                "missing_z": sum("z_m" not in point for point in source_points),
+            })
             room = _room_for_record(
                 {"room_id": fixture_rooms.get(segment.fixture_id or "")},
                 rooms,
@@ -668,6 +691,12 @@ async def _materialize_mep_results(
                 )
             )
             segment_count += 1
+        sanitary["route_measurements"] = {
+            "model_hash": sanitary_model_hash, "rows": route_measurements,
+            "plan_only_count": sum(row["length_basis"] == "plan_projection_only" for row in route_measurements),
+            "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
+            "missing_z_count": sum(row["missing_z"] for row in route_measurements),
+        }
 
     await db.flush()
     return {

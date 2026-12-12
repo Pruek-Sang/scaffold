@@ -191,10 +191,10 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
     )
     if explicit_qa is not None:
         profile["soil"]["allowable_bearing_kpa"] = round(explicit_qa, 3)
-        profile["soil"]["source_status"] = (
-            "site_verified" if civil_spec.get("soil_report_verified") else "user_specified"
-        )
-        profile["soil"]["soil_test_required"] = not bool(civil_spec.get("soil_report_verified"))
+        # The input is untyped JSON. A truthy string such as "false" is not verification.
+        verified = civil_spec.get("soil_report_verified") is True
+        profile["soil"]["source_status"] = "site_verified" if verified else "user_specified"
+        profile["soil"]["soil_test_required"] = not verified
         profile["soil"]["note"] = (
             f"User/spec allowable bearing {explicit_qa:g} kPa "
             f"({'verified' if not profile['soil']['soil_test_required'] else 'confirm with boring log'})."

@@ -102,6 +102,14 @@ class SanitarySegment:
     # Parallel source elevations; an empty list means XY-only, not level zero.
     elevations_m: list[float | None] = field(default_factory=list)
 
+    @property
+    def is_interfloor_riser(self) -> bool:
+        return (
+            self.direction_label.strip().casefold() == "vertical riser"
+            and self.start_floor_number is not None and self.end_floor_number is not None
+            and self.start_floor_number != self.end_floor_number
+        )
+
 
 @dataclass(frozen=True)
 class SanitaryAnnotation:
@@ -749,7 +757,7 @@ def _validate_route_connectivity(
             non_orthogonal_derived.append(segment.segment_id)
         if (
             segment.system_class in {"drain", "soil"}
-            and segment.direction_label != "vertical riser"
+            and not segment.is_interfloor_riser
             and segment.slope_label is None
         ):
             missing_slope.append(segment.segment_id)
@@ -1520,12 +1528,17 @@ def _route_coordinates(route: dict[str, Any]) -> tuple[list[Point], list[float |
     """Preserve supplied bends/Z; never repair a malformed vertex by dropping it."""
     identity = _string(route.get("route_id") or route.get("segment_id") or route.get("id"))
     path = f"Sanitary route {identity or '<unidentified>'} coordinate"
+    levels = route.get("elevations_m")
+    if levels is not None and not isinstance(levels, list):
+        raise SanitaryRouteModelError(f"{path}: elevations_m must be an array")
     raw_points = route.get("points")
     if raw_points is None:
         raw_points = route.get("vertices")
     if raw_points is None or raw_points == []:
         if not any(f"{end}_{axis}_{unit}" in route for end in ("start", "end")
                    for axis in ("x", "y", "z") for unit in ("m", "mm")):
+            if levels:
+                raise SanitaryRouteModelError(f"{path}: elevations without XY vertices")
             return [], []
         raw_points = [
             {f"{axis}_{unit}": route[f"{end}_{axis}_{unit}"]
@@ -1537,6 +1550,8 @@ def _route_coordinates(route: dict[str, Any]) -> tuple[list[Point], list[float |
         raise SanitaryRouteModelError(f"{path}: requires at least two source vertices")
     points: list[Point] = []
     elevations: list[float | None] = []
+    if levels and len(levels) != len(raw_points):
+        raise SanitaryRouteModelError(f"{path}: elevation/vertex count mismatch")
     for index, point in enumerate(raw_points):
         location = f"{path}[{index}]"
         if isinstance(point, dict):
@@ -1548,6 +1563,12 @@ def _route_coordinates(route: dict[str, Any]) -> tuple[list[Point], list[float |
         else:
             raise SanitaryRouteModelError(f"{location}: malformed source vertex")
         x_m, y_m, z_m = xyz
+        if levels:
+            parallel_z = _route_coordinate_number(levels[index], f"{location}.elevations_m")
+            if parallel_z is not None:
+                if z_m is not None and not math.isclose(z_m, parallel_z, rel_tol=0., abs_tol=1e-9):
+                    raise SanitaryRouteModelError(f"{location}: conflicting elevations_m and vertex Z")
+                z_m = parallel_z
         if x_m is None or y_m is None:
             raise SanitaryRouteModelError(f"{location}: missing X/Y source coordinate")
         points.append((x_m, y_m))

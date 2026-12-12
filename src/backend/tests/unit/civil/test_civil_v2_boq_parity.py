@@ -83,7 +83,7 @@ async def test_civil_v2_boq_readback_matches_canonical_and_preserves_unpriced_re
         expected_full = sum_thb((expected_direct, line_total_thb(expected_direct, THAI_BOQ_DEFAULT_VAT_RATE)))
         house = {row[1]: row[4] for row in workbook[HOUSE].values}
         assert house[DIRECT_COST] == expected_direct
-        assert house["รวมค่าก่อสร้างประมาณการทั้งสิ้น"] == expected_full
+        assert house["รวมเฉพาะรายการที่มีราคา"] == expected_full
     finally:
         workbook.close()
     owner = await OwnerSummaryGenerator().generate(source)

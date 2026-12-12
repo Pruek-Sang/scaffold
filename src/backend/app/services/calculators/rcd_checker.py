@@ -18,6 +18,11 @@ from app.services.calculators.constants import MCB_RATINGS, RCD_SENSITIVITIES
 
 logger = logging.getLogger("scaffold.calculators.rcd_checker")
 
+
+def is_integral_rcbo(protection: str) -> bool:
+    """Identify the named device family independently of its sensitivity check."""
+    return protection.upper().split(maxsplit=1)[:1] == ["RCBO"]
+
 # ── RCD requirement by room type ─────────────────────────────────────────────
 # อ้างอิง: วสท. 2001-56 §4.5, มอก. 11
 RCD_REQUIRED_ROOMS: set[str] = {

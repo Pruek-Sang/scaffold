@@ -46,9 +46,7 @@ def seed_roles():
     return None
 
 
-pytestmark = pytest.mark.asyncio(scope="module")
-
-
+@pytest.mark.asyncio(loop_scope="module")
 @pytest.mark.parametrize("code", ["NEEDS_ENGINEER_INPUT", "NEEDS_ENGINEER_RECONFIRMATION"])
 async def test_actual_run_http_route_returns_stair_conflict_not_500(monkeypatch, code):
     """Real ASGI route, mocked identity/session; not live or isolation proof."""
@@ -248,6 +246,7 @@ def _room_geometry_fixture(
 # ── Service: create_design_run ──────────────────────────────────────────
 
 
+@pytest.mark.asyncio(loop_scope="module")
 class TestCreateDesignRun:
     """Service: create_design_run()"""
 
@@ -387,6 +386,7 @@ class TestCreateDesignRun:
 # ── Service: get_design_run / list_design_runs ──────────────────────────
 
 
+@pytest.mark.asyncio(loop_scope="module")
 class TestGetDesignRun:
     """Service: get_design_run()"""
 
@@ -425,6 +425,7 @@ class TestGetDesignRun:
         assert result is None
 
 
+@pytest.mark.asyncio(loop_scope="module")
 class TestListDesignRuns:
     """Service: list_design_runs()"""
 
@@ -453,6 +454,7 @@ class TestListDesignRuns:
 # ── Service: execute_design_run (with mocked calculator) ────────────────
 
 
+@pytest.mark.asyncio(loop_scope="module")
 class TestExecuteDesignRun:
     async def test_catalog_resolution_requires_exact_selected_code(
         self,
@@ -624,6 +626,7 @@ class TestExecuteDesignRun:
                     "circuit_id": "C-01",
                     "name": "Lighting",
                     "description": "Lighting",
+                    "room_ids": [str(mock_room.id)],
                     "type": "lighting",
                     "connected_load_va": 600.0,
                     "load_va": 600.0,
@@ -671,7 +674,7 @@ class TestExecuteDesignRun:
             ],
         }
         calc_result.sanitary = _calc_sanitary(calculation_spec)
-        calc_result.solar = {"skipped": True, "warnings": []}
+        calc_result.solar = {"intent": "none", "system_type": "on_grid", "skipped": True, "warnings": []}
         calc_result.hvac = {"ac_rooms": [], "warnings": []}
         calc_result.civil = _calc_civil(calculation_spec, calc_result)
         calc_result.boq = {"items": [], "warnings": []}
@@ -845,7 +848,7 @@ class TestExecuteDesignRun:
                             all=MagicMock(return_value=[mock_room])
                         ))
                     )
-                elif call_count == 6:
+                elif fake_db.rollback.await_count and stmt.column_descriptions[0]["entity"] is DesignRun:
                     # Failure persistence re-loads the committed run after rollback.
                     return MagicMock(
                         scalars=MagicMock(return_value=MagicMock(
@@ -894,6 +897,7 @@ class TestExecuteDesignRun:
 # ── Service: get_boq_for_run / get_calc_results_for_run ─────────────────
 
 
+@pytest.mark.asyncio(loop_scope="module")
 class TestGetBOQAndCalcResults:
     """Service: get_boq_for_run(), get_calc_results_for_run()"""
 

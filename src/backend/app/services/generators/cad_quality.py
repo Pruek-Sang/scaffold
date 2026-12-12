@@ -52,6 +52,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
+    device_inward_normal,
     get_electrical_symbol,
 )
 
@@ -516,12 +517,127 @@ def _read_dxf_dimension_measurements(
     return measurements, errors
 
 
+def _floor_power_errors(
+    entities: list[Any],
+    devices: list[dict[str, Any]],
+    floor_number: int,
+    manifest: dict[str, Any],
+) -> list[dict[str, str | None]]:
+    """Validate placement markers against the frozen drawing and loads against circuit data."""
+    problems: list[dict[str, str | None]] = []
+    rows = {
+        str(d["id"]): d for d in devices
+        if d.get("id") and d.get("floor_number") in (floor_number, None)
+    }
+    drawing = manifest.get("drawing_set") or {}
+    digest = drawing.get("model_hash") if isinstance(drawing, dict) else None
+    audit = manifest.get("audit_tag")
+    value = _extract_xdata_value
+    panels = {k for k, d in rows.items() if d.get("device_type") == "distribution_panel"}
+    expected = {(k, role) for k in panels for role in ("INSERT", "TEXT", "LINE")}
+    for key_id, device in rows.items():
+        wall_props = device.get("properties")
+        if (device.get("device_type") in ("receptacle", "outlet", "air_conditioner")
+                and not device.get("topology_device_id") and isinstance(wall_props, dict)
+                and wall_props.get("render_scope") != "electrical_sld"
+                and device_inward_normal(wall_props) is not None):
+            expected.add((key_id, "LINE"))
+    seen: set[tuple[str, str]] = set()
+    symbols: dict[str, list[Any]] = {}
+    for entity in entities:
+        if entity.dxftype() == "INSERT":
+            ident = value(entity, "device_id") or ""
+            symbols.setdefault(ident, []).append(entity)
+            if ident and value(entity, "host_wall_segment_id") and value(entity, "wall_inward_normal_xy"):
+                expected.add((ident, "LINE"))
+
+    for entity in entities:
+        kind = entity.dxftype()
+        ident = value(entity, "device_id") or ""
+        try:
+            tags = [tag.value for tag in entity.get_xdata(APPID_SCAFFOLD)]
+        except Exception:
+            tags = []
+        marker = "EQUIPMENT_WALL_SIDE" in tags
+        is_panel = (ident in panels or value(entity, "type") == "distribution_panel"
+                    or value(entity, "semantic_type") == "panel_bus")
+        if not marker and not is_panel:
+            semantic = {key: value(entity, key) for key in (
+                "circuit_id", "phase", "breaker_a", "wire_size_mm2", "conductor_count",
+                "ground_wire_mm2", "load_va", "source_status", "source_table",
+                "source_id", "source_model_hash",
+            )}
+            if not all(semantic.values()):
+                problems.append({"handle": str(entity.dxf.get("handle", "")), **semantic})
+            continue
+
+        if marker:
+            ident = value(entity, "linked_device_id") or ""
+        row = rows.get(ident, {})
+        wall = value(entity, "host_wall_segment_id")
+        props = row.get("properties") or {}
+        key = (ident, kind)
+        valid = bool(
+            ident and wall and wall == row.get("host_wall_segment_id")
+            and isinstance(props, dict) and wall == props.get("host_wall_segment_id")
+            and audit and audit in tags and key in expected and key not in seen
+            and entity.dxf.layer == "E-POWER"
+        )
+        seen.add(key)
+        try:
+            x, y = float(row["x_mm"]), float(row["y_mm"])
+            normal = device_inward_normal(props)
+            if normal is None:
+                raise ValueError("Missing wall normal")
+            nx, ny = normal
+            if marker:
+                peers = symbols.get(ident, [])
+                valid = bool(
+                    valid and kind == "LINE" and not is_panel and len(peers) == 1
+                    and value(peers[0], "host_wall_segment_id") == wall
+                    and value(peers[0], "wall_inward_normal_xy") == f"{nx:g},{ny:g}"
+                    and _near(math.cos(math.radians(peers[0].dxf.rotation + 90)), nx, 1e-5)
+                    and _near(math.sin(math.radians(peers[0].dxf.rotation + 90)), ny, 1e-5)
+                    and _near(peers[0].dxf.insert.x, x) and _near(peers[0].dxf.insert.y, y)
+                    and _near(entity.dxf.start.x, x - 188 * nx) and _near(entity.dxf.start.y, y - 188 * ny)
+                    and _near(entity.dxf.end.x, x - 88 * nx) and _near(entity.dxf.end.y, y - 88 * ny)
+                )
+            else:
+                ref = row.get("source_ref") or {}
+                delta = 100 if kind == "TEXT" else 0
+                valid = bool(
+                    valid and ident in panels and kind in {"INSERT", "TEXT"}
+                    and "DEVICE" in tags and value(entity, "type") == "distribution_panel"
+                    and value(entity, "semantic_type") == "panel_bus"
+                    and value(entity, "wall_inward_normal_xy") == f"{nx:g},{ny:g}"
+                    and (kind != "INSERT" or entity.dxf.name == get_electrical_symbol("panel_bus").dxf_block_name)
+                    and value(entity, "source_table") == ref.get("source_table") == "bim.electrical_device_placements"
+                    and value(entity, "source_id") == ref.get("source_id") == ident
+                    and value(entity, "source_status") == row.get("source_status")
+                    and not value(entity, "circuit_id")
+                    and value(entity, "source_model_kind") == "scaffold.drawing_set_model/1"
+                    and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+                    and value(entity, "source_model_hash") == digest
+                    and _near(entity.dxf.insert.x, x + delta) and _near(entity.dxf.insert.y, y + delta)
+                    and (kind != "TEXT" or entity.dxf.text == row.get("label"))
+                )
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
+            problems.append({"handle": str(entity.dxf.get("handle", "")), "device_id": ident,
+                             "reason": "wall_side" if marker else "panel_placement"})
+    for ident, role in sorted(expected - seen):
+        problems.append({"device_id": ident, "reason": f"missing_{role}"})
+    return problems
+
+
 def _check_floor_dxf_contract(
     dxf_bytes: bytes,
     floor_entry: dict[str, Any],
     floor_count: int,
     electrical_topology: dict[str, Any] | None = None,
     lineage: dict[str, Any] | None = None,
+    drawing_devices: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Inspect the delivered DXF, including its paper-space sheet contract."""
     try:
@@ -646,31 +762,9 @@ def _check_floor_dxf_contract(
         for entity in doc.modelspace()
         if str(getattr(entity.dxf, "layer", "")) in {"E-LIGHT", "E-POWER"}
     ]
-    invalid_electrical_semantics: list[dict[str, str | None]] = []
-    for entity in electrical_entities:
-        semantic = {
-            key: _extract_xdata_value(entity, key)
-            for key in (
-                "circuit_id",
-                "phase",
-                "breaker_a",
-                "wire_size_mm2",
-                "conductor_count",
-                "ground_wire_mm2",
-                "load_va",
-                "source_status",
-                "source_table",
-                "source_id",
-                "source_model_hash",
-            )
-        }
-        if not all(semantic.values()):
-            invalid_electrical_semantics.append(
-                {
-                    "handle": str(entity.dxf.get("handle", "")),
-                    **semantic,
-                }
-            )
+    invalid_electrical_semantics = _floor_power_errors(
+        electrical_entities, drawing_devices or [], floor_number, lineage or {},
+    )
     checks.append(
         {
             "check": "electrical_circuit_source_xdata",
@@ -1340,7 +1434,8 @@ def verify_dxf_zip_quality(
     if not building_ok:
         errors.append(f"building_id must differ from design_run_id - both are '{building_id}'")
 
-    drawing_checks, drawing_errors = _check_drawing_set_proofs(manifest, bundle)
+    drawing_devices: list[dict[str, Any]] = []
+    drawing_checks, drawing_errors = _check_drawing_set_proofs(manifest, bundle, drawing_devices)
     checks.extend(drawing_checks)
     errors.extend(drawing_errors)
 
@@ -1476,6 +1571,7 @@ def verify_dxf_zip_quality(
                 int(manifest.get("floor_count") or len(manifest.get("floors", []))),
                 electrical_topology,
                 manifest,
+                drawing_devices,
             )
             checks.extend(floor_checks)
             errors.extend(floor_errors)
@@ -1727,6 +1823,7 @@ def _check_sheet_scorecard_proof(
 def _check_drawing_set_proofs(
     manifest: dict[str, Any],
     bundle: dict[str, bytes],
+    devices_out: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Verify that the renderer consumed an intact validated drawing model."""
 
@@ -1845,6 +1942,11 @@ def _check_drawing_set_proofs(
         )
         if not lineage_ok:
             errors.append("Drawing set lineage does not match DXF manifest")
+        if devices_out is not None and model_hash_ok and lineage_ok:
+            composition = model.get("composition")
+            devices = composition.get("devices") if isinstance(composition, dict) else None
+            if isinstance(devices, list):
+                devices_out.extend(d for d in devices if isinstance(d, dict))
         if validation is not None and model.get("validation") != validation:
             errors.append("Drawing set validation proof differs from model payload")
         if source_map is not None and model.get("source_map") != source_map:

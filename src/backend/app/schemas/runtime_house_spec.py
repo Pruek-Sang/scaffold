@@ -160,6 +160,7 @@ class RuntimeHouseSpec(BaseModel):
     rooms: list[RoomRuntime] = Field(default_factory=list)
     electrical: dict[str, Any] = Field(default_factory=dict)
     sanitary: dict[str, Any] = Field(default_factory=dict)
+    hvac: dict[str, Any] = Field(default_factory=dict)
     civil: dict[str, Any] = Field(default_factory=dict)
     solar: dict[str, Any] = Field(default_factory=dict)
     ev: dict[str, Any] = Field(default_factory=dict)
@@ -179,6 +180,7 @@ class RuntimeHouseSpec(BaseModel):
         for field_name in self.model_fields_set:
             if field_name in (
                 "rooms",
+                "hvac",
                 "electrical",
                 "sanitary",
                 "civil",
@@ -226,6 +228,7 @@ class RuntimeHouseSpec(BaseModel):
                 ]
                 continue
             if field_name in (
+                "hvac",
                 "electrical",
                 "sanitary",
                 "civil",

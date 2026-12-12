@@ -342,6 +342,86 @@ def test_cz_purlin_dsm_and_ec3_checks() -> None:
     assert any("AISI A3.1.3" in f for f in res["flags"])
 
 
+def _offset_floor_fixture(
+    rectangles: list[tuple[str, str, int, float, float, float, float]],
+) -> dict[str, Any]:
+    source = _synthetic_two_storey_house()
+    source.update(rooms=[], boundaries=[], walls=[], ancillary_geometry={})
+    for code, kind, floor, x0, y0, x1, y1 in rectangles:
+        source["rooms"].append({
+            "room_code": code, "room_type": kind, "id": code,
+            "floor_id": source["floors"][floor - 1]["id"], "area_sqm": (x1 - x0) * (y1 - y0),
+        })
+        for i, (x, y) in enumerate(((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+            source["boundaries"].append({"room_id": code, "vertex_order": i, "x_m": x, "y_m": y})
+    return source
+
+
+def test_driveway_offset_upper_floor_uses_real_edges_before_load_transfer() -> None:
+    from itertools import pairwise
+
+    from shapely.geometry import LineString, Point, box
+
+    from app.services.calculators.civil_v2.framing_load_path import (
+        build_framing_grid, build_multi_storey_framing_and_load_path,
+    )
+
+    # Measured room bounds from the 12 x 16 m Brief with left driveway.
+    house = _offset_floor_fixture([
+        ("LIV-01", "living_room", 1, 6.275, 8.575, 9.475, 12.575),
+        ("KIT-01", "kitchen", 1, 3.575, 6.475, 6.275, 9.475),
+        ("DIN-01", "dining_room", 1, 2.375, 3.275, 5.075, 6.475),
+        ("UTL-01", "utility", 1, 2.075, 7.475, 3.575, 9.475),
+        ("PARK-01", "parking", 1, 6.875, 3.075, 9.875, 8.575),
+        ("BED-01", "bedroom", 2, 5.075, 3.235, 8.075, 6.735),
+        ("BED-02", "bedroom", 2, 2.075, 4.135, 5.075, 7.635),
+        ("BED-03", "bedroom", 2, 6.275, 6.735, 9.275, 10.235),
+        ("BATH-01", "bathroom", 1, 5.075, 3.075, 6.875, 5.275),
+        ("BATH-02", "bathroom", 2, 5.075, 10.735, 6.875, 12.935),
+        ("HALL-02", "hallway", 2, 5.075, 6.735, 6.275, 10.735),
+    ])
+    house["ancillary_geometry"]["stair_shafts"] = [
+        {"x_m": 2.555, "y_m": 9.475, "width_m": 2.52, "length_m": 4.24},
+    ]
+    policy = resolve_civil_v2_profile({})["framing_policy"]
+    grid = build_framing_grid(house, policy)
+    frame = build_multi_storey_framing_and_load_path(
+        architecture_geometry=house, profile=resolve_civil_v2_profile({}),
+        equipment_loads=resolve_equipment_loads(water_tank_volume_l=0.0),
+    )
+    assert frame["equilibrium"]["balanced"]
+    for axis, key in ((grid.x_axes, "x_m"), (grid.y_axes, "y_m")):
+        assert set(axis) <= {v[key] for v in house["boundaries"]} | {2.555, 5.075, 9.475, 13.715}
+        assert all(2.5 <= b - a <= 5.5 for a, b in pairwise(axis))
+    shaft = box(2.555, 9.475, 5.075, 13.715).buffer(-0.08)
+    parking = box(6.875, 3.075, 9.875, 8.575).buffer(-0.1)
+    for column in frame["columns"]:
+        assert not parking.contains(Point(column["x_m"], column["y_m"]))
+    for fn in (1, 2):
+        columns = {(c["x_m"], c["y_m"]) for c in frame["columns"] if c["floor_number"] == fn}
+        assert columns == {(x, y) for x in grid.x_axes for y in grid.y_axes if grid.supports(x, y, fn)}
+        beams = [b for b in frame["beams"] if b["floor_number"] == fn]
+        assert {b["axis"] for b in beams} == {"X", "Y"}
+        for beam in beams:
+            ends = [(beam[f"{side}_x_m"], beam[f"{side}_y_m"]) for side in ("start", "end")]
+            assert set(ends) <= columns
+            assert fn == 1 or not LineString(ends).intersects(shaft)
+    house["rooms"].reverse()
+    house["boundaries"].reverse()
+    replay = build_framing_grid(house, policy)
+    assert (replay.x_axes, replay.y_axes) == (grid.x_axes, grid.y_axes)
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_no_supported_axis_requests_input_without_reinstating_floating_beams(split: bool) -> None:
+    house = _offset_floor_fixture([
+        ("LIV-01", "living_room", 1, 0, 0, 5, 4),
+        ("BED-01", "bedroom", 2, 0, 0, 1, 4),
+    ] + ([("BED-02", "bedroom", 2, 4, 0, 5, 4)] if split else []))
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: .*floor 2.*X"):
+        run_civil_v2_pipeline(spec={}, architecture_geometry=house)
+
+
 def test_full_two_storey_pipeline_equilibrium_and_auto_modes() -> None:
     geom = _synthetic_two_storey_house()
 
@@ -399,6 +479,23 @@ def test_full_two_storey_pipeline_equilibrium_and_auto_modes() -> None:
         - cv_sog["framing"]["equilibrium"]["footings_dead_kn"]
     )
     assert delta_dead == pytest.approx(10.30665, abs=1e-4)
+
+
+def test_recessed_floor_checks_actual_supported_lengths_not_only_grid_spacing() -> None:
+    from app.services.calculators.civil_v2.framing_load_path import build_multi_storey_framing_and_load_path
+
+    fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
+    snapshot = json.loads(fixture.read_text(encoding="utf-8"))
+    profile = resolve_civil_v2_profile(snapshot)
+    framing = build_multi_storey_framing_and_load_path(
+        architecture_geometry=snapshot["architecture_geometry"], profile=profile,
+        equipment_loads=resolve_equipment_loads(water_tank_volume_l=1000.0),
+    )
+    assert framing["equilibrium"]["balanced"]
+    assert framing["beams"]
+    for beam in framing["beams"]:
+        length = math.hypot(beam["end_x_m"] - beam["start_x_m"], beam["end_y_m"] - beam["start_y_m"])
+        assert length <= profile["framing_policy"]["target_max_span_m"] + 1e-6
 
 
 def test_real_east_snapshot_if_present() -> None:

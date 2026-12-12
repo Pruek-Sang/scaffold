@@ -37,8 +37,10 @@ from src.ai.nlp.gemini_extractor import GeminiExtractor
 from src.ai.nlp.thai_preprocess import extract_thai_numbers, preprocess_thai
 from src.ai.rag.brief_contract import (
     BriefMappingResult,
+    RESIDENTIAL_BRIEF_PROFILE,
     _compute_source_status,
     _follow_up_questions,
+    _unresolved_fields,
     map_brief_text,
 )
 
@@ -224,7 +226,13 @@ class NlpPipeline:
         merged_unresolved: list[str] = list(tier1_result.unresolved)
         merged_confidence: dict[str, float] = dict(tier1_result.confidence)
 
-        # ── Check if escalation is needed ─────────────────────────────
+        # Draft readiness and extraction completeness differ. Report missing
+        # site/program facts to callers while ConversationState independently
+        # decides which answers must block a preliminary residential draft.
+        residential = merged_mapping["program"].get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE
+        if residential:
+            merged_unresolved = _unresolved_fields(merged_mapping, include_optional=True)
+
         needs_tier2 = _needs_escalation(merged_unresolved)
 
         # ── Tier 2: Thai preprocess + enhanced regex ──────────────────
@@ -251,7 +259,8 @@ class NlpPipeline:
                 )
 
         # ── Tier 3: Gemini Flash Lite fallback ────────────────────────
-        needs_tier3 = _needs_escalation(merged_unresolved)
+        # Optional draft omissions must not start remote inference.
+        needs_tier3 = not residential and _needs_escalation(merged_unresolved)
         if needs_tier3 and self.enable_gemini:
             tier3_mapping = await _run_tier3(
                 self._get_gemini_extractor(), text, merged_unresolved
@@ -292,17 +301,8 @@ def _deep_copy_mapping(mapping: dict[str, Any]) -> dict[str, Any]:
     Returns:
         Independent deep copy.
     """
-    sections = (
-        "source",
-        "program",
-        "site",
-        "engineering",
-        "catalog",
-        "defaults",
-        "roof",
-        "structure",
-    )
-    return {section: copy.deepcopy(mapping.get(section, {})) for section in sections}
+    # Keep all parsed sections, including explicit opt-outs such as solar.intent.
+    return copy.deepcopy(mapping)
 
 
 def _needs_escalation(unresolved: list[str]) -> bool:

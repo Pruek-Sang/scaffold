@@ -249,12 +249,16 @@ class StructuralCalcGenerator(BaseGenerator):
                     styles["audit"],
                 ),
                 Spacer(1, 2 * mm),
+                *([Paragraph(
+                    "ใช้ผลวิเคราะห์โครงสร้างและฐานรากรายฐานในหัวข้อ 6 เป็นหลัก "
+                    "ค่าเดิมในตารางนี้ใช้เปรียบเทียบเท่านั้น", styles["small"],
+                )] if civil.get("civil_v2") else []),
                 build_kpi_card_row(
                     [
                         ("ระบบโครงสร้าง (System)", str(materials["structural_system"]), f"{civil['floor_count']} ชั้น (Floors)"),
                         ("คอนกรีต / เหล็ก", f"{materials['concrete_grade_ksc']:g} KSC", str(materials["steel_grade"])),
-                        ("น้ำหนักบรรทุกรวม (U2)", f"{civil['load_combinations']['strength_dead_live_kn']:.1f} kN", f"DL {civil['total_dead_load_kn']:.1f} / LL {civil['total_live_load_kn']:.1f}"),
-                        ("ฐานรากเบื้องต้น", f"{footing['width_m']:.2f} m", f"Soil {footing['soil_bearing_kpa']:g} kPa"),
+                        ("ค่าเดิม V1 (U2)" if civil.get("civil_v2") else "น้ำหนักบรรทุกรวม (U2)", f"{civil['load_combinations']['strength_dead_live_kn']:.1f} kN", f"DL {civil['total_dead_load_kn']:.1f} / LL {civil['total_live_load_kn']:.1f}"),
+                        ("ฐานเดิม V1" if civil.get("civil_v2") else "ฐานรากเบื้องต้น", f"{footing['width_m']:.2f} m", f"Soil {footing['soil_bearing_kpa']:g} kPa"),
                     ],
                     total_width=REPORT_PRINTABLE_W,
                 ),
@@ -383,7 +387,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 Paragraph(
                     f"Note (Civil Level 2 — {civil_v2.get('method_version', 'TH_RESIDENTIAL_RC_LEVEL2/2')}): "
                     "Section 3 above preserves the V1 room-area baseline for audit continuity."
-                    f"{sog_note} Authoritative Level 2 tributary load path, 2-storey framing, and per-pad foundation checks govern in Section 6 below.",
+                    f"{sog_note} Authoritative Level 2 tributary load path, {civil['floor_count']}-storey framing, and per-pad foundation checks govern in Section 6 below.",
                     styles["notice"],
                 )
             )

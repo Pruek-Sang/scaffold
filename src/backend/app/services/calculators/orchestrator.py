@@ -21,7 +21,7 @@ import logging
 import math
 import time
 from copy import deepcopy
-from typing import Any
+from typing import Any, TypedDict
 
 logger = logging.getLogger("scaffold.calculators.orchestrator")
 
@@ -356,10 +356,7 @@ def _derived_residential_loads(
         for key, count in room_count_policy.items()
     ):
         raise ValueError("Lighting room count policy must contain positive integer counts")
-    pf = float(
-        load_calc.get("power_factor", elec.get("pf", profile.get("power_factor", 0.85)))
-        or 0.85
-    )
+    _, pf = _branch_supply(spec, elec)
     unit_outlet_va = float(
         outlets.get("unit_load_va", profile.get("outlet_unit_load_va", 180.0)) or 180.0
     )
@@ -580,6 +577,64 @@ def _derived_residential_loads(
     return loads
 
 
+def _branch_supply(
+    spec: dict[str, Any], section_data: dict[str, Any] | None = None
+) -> tuple[float, float]:
+    """Use one phase-to-neutral voltage and power factor for HVAC and branch loads."""
+    electrical = section_data if section_data is not None else spec.get("electrical")
+    if not isinstance(electrical, dict):
+        electrical = {}
+    rules = _profile_rules(spec, "electrical")
+
+    def resolve(key: str, path: str, aliases: tuple[str, ...], units: set[str]) -> float:
+        section, field = path.split(".")
+        group = electrical.get(section)
+        if group is not None and not isinstance(group, dict):
+            raise ValueError(f"Electrical design basis has invalid {section}")
+        candidates = [(group or {}).get(field), electrical.get(path)]
+        candidates.extend(electrical.get(alias) for alias in aliases)
+        declared: dict[int, set[float]] = {}
+        for raw in candidates:
+            priority = 2
+            if isinstance(raw, dict):
+                if "value" not in raw:
+                    raise ValueError(f"Electrical design basis has invalid {key}")
+                source = raw.get("source")
+                if source in ("system_default", "assumption", "default", "profile"):
+                    continue  # The frozen profile owns defaults, including voltage_ln.
+                if source == "inferred":
+                    priority = 1
+                unit = raw.get("unit")
+                if unit is not None and (not isinstance(unit, str) or unit not in units):
+                    raise ValueError(f"Electrical design basis has invalid {key} unit")
+                raw = raw["value"]
+            if raw is None or raw == "":
+                continue
+            declared.setdefault(priority, set()).add(checked(key, raw))
+        if not declared:
+            return checked(key, rules[key])
+        values = declared[max(declared)]
+        if len(values) != 1:
+            raise ValueError(f"Electrical design basis has conflicting {key} values")
+        return next(iter(values))
+
+    def checked(key: str, raw: Any) -> float:
+        if isinstance(raw, bool):
+            raise ValueError(f"Electrical design basis has invalid {key}")
+        try:
+            number = float(raw)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Electrical design basis has invalid {key}") from exc
+        if not math.isfinite(number) or number <= 0 or (key == "power_factor" and number > 1):
+            raise ValueError(f"Electrical design basis has invalid {key}={number}")
+        return number
+
+    return (
+        resolve("voltage_ln", "supply.voltage", ("voltage_ln", "voltage"), {"V", "โวลต์"}),
+        resolve("power_factor", "load_calc.power_factor", ("pf",), {"", "1", "pu"}),
+    )
+
+
 def _calc_electrical(
     spec: dict[str, Any], pass1_result: HouseCalculationResult
 ) -> dict[str, Any]:
@@ -606,17 +661,7 @@ def _calc_electrical(
     )
     profile = _profile_rules(spec, "electrical")
     supply = elec.get("supply", {}) if isinstance(elec.get("supply"), dict) else {}
-    load_calc = (
-        elec.get("load_calc", {}) if isinstance(elec.get("load_calc"), dict) else {}
-    )
-    voltage_ln_raw = supply.get("voltage")
-    if voltage_ln_raw is None or voltage_ln_raw == "":
-        voltage_ln_raw = elec.get("voltage")
-    if voltage_ln_raw is None or voltage_ln_raw == "":
-        voltage_ln_raw = profile.get("voltage_ln", 230.0)
-    voltage_ln = float(voltage_ln_raw)
-    if not math.isfinite(voltage_ln) or voltage_ln <= 0:
-        raise ValueError(f"Electrical design basis has invalid voltage_ln={voltage_ln}")
+    voltage_ln, pf_default = _branch_supply(spec)
 
     phase_count_raw = supply.get("phases")
     if phase_count_raw is None or phase_count_raw == "":
@@ -655,16 +700,6 @@ def _calc_electrical(
     voltage_ll = float(voltage_ll_raw)
     if not math.isfinite(voltage_ll) or voltage_ll <= 0:
         raise ValueError(f"Electrical design basis has invalid voltage_ll={voltage_ll}")
-    pf_default_raw = load_calc.get("power_factor")
-    if pf_default_raw is None or pf_default_raw == "":
-        pf_default_raw = elec.get("pf")
-    if pf_default_raw is None or pf_default_raw == "":
-        pf_default_raw = profile.get("power_factor", 0.85)
-    pf_default = float(pf_default_raw)
-    if not math.isfinite(pf_default) or not 0 < pf_default <= 1:
-        raise ValueError(
-            f"Electrical design basis has invalid power_factor={pf_default}"
-        )
     voltage_drop_profile = resolve_voltage_drop_profile(profile)
     conductor_temperature_c = float(voltage_drop_profile["conductor_temperature_c"])
     reactance_ohm_per_km = float(voltage_drop_profile["reactance_ohm_per_km"])
@@ -805,7 +840,7 @@ def _calc_electrical(
             }
         )
 
-    from app.services.calculators.rcd_checker import check_rcd_requirement
+    from app.services.calculators.rcd_checker import check_rcd_requirement, is_integral_rcbo
 
     protected_rooms = {
         str(room.get("id") or room.get("name"))
@@ -1080,15 +1115,17 @@ def _calc_electrical(
             vd_limit_pct = wire_result.voltage_drop_limit_pct
             wire_sizing_basis = wire_result.sizing_basis
         ground_wire = select_protective_conductor_size(wire_size)
-        conductor_count = int(
-            load.get("conductor_count")
-            or profile.get(
-                "branch_conductor_count_3ph"
-                if is_three_phase
-                else "branch_conductor_count_1ph",
-                5 if is_three_phase else 3,
-            )
-        )
+        count_key = "branch_conductor_count_3ph" if is_three_phase else "branch_conductor_count_1ph"
+        raw_count = load.get("conductor_count")
+        if raw_count is None:
+            raw_count = profile[count_key]
+        try:
+            numeric_count = float(raw_count)
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ValueError(f"Electrical load {load_name!r} has invalid conductor_count") from exc
+        if isinstance(raw_count, bool) or not numeric_count.is_integer():
+            raise ValueError(f"Electrical load {load_name!r} has invalid conductor_count")
+        conductor_count = int(numeric_count)
         minimum_conductor_count = 5 if is_three_phase else 3
         if conductor_count < minimum_conductor_count:
             raise ValueError(
@@ -1127,6 +1164,10 @@ def _calc_electrical(
                 "source_field": "electrical.loads",
             }
         )
+        protection = str(profile["wet_area_protection"] if requires_rcd else profile["general_protection"]).strip()
+        breaker_type = "MCCB" if breaker_a > 63 else "MCB"
+        if requires_rcd and is_integral_rcbo(protection):
+            breaker_type = "RCBO"
         circuits.append(
             {
                 "load_id": str(
@@ -1187,11 +1228,8 @@ def _calc_electrical(
                     else "NEEDS_DATA"
                 ),
                 "requires_rcd": requires_rcd,
-                "rcd_type": (
-                    str(profile["wet_area_protection"])
-                    if requires_rcd
-                    else str(profile["general_protection"])
-                ),
+                "rcd_type": protection,
+                "breaker_type": breaker_type,
                 "floor_number": floor_number,
                 "room_ids": room_ids,
                 "source_room_ids": list(room_ids),
@@ -1743,6 +1781,7 @@ def _calc_civil(
 def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
     """Calculate sanitary/plumbing results."""
     from app.services.mep_design_basis import sanitary_slope_for_diameter
+    from src.shared.residential_defaults import checked_pump_head_m
     from app.services.sanitary_supply_source import resolve_supply_input_roles
 
     from app.services.calculators.sanitary import (
@@ -1906,11 +1945,8 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         or 0.0
     )
     pump_flow_m3_s = calculation_peak_flow_lpm / 60_000.0
-    pump_head_m = float(
-        _nested(
-            sanitary, "storage", "pump_head_m", default=profile.get("pump_head_m", 20.0)
-        )
-        or 20.0
+    pump_head_m = checked_pump_head_m(
+        _nested(sanitary, "storage", "pump_head_m", default=profile["pump_head_m"])
     )
     pump_efficiency = float(
         _nested(
@@ -2283,7 +2319,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     ac_target_override = hvac_spec.get("ac_target_rooms") if isinstance(hvac_spec, dict) else None
     if isinstance(ac_target_override, dict) and "value" in ac_target_override:
         ac_target_override = ac_target_override.get("value")
-    if isinstance(ac_target_override, list) and ac_target_override:
+    if isinstance(ac_target_override, list):
         eligible_types = {_room_key({"type": str(value)}) for value in ac_target_override if str(value).strip()}
     explicit_room_ids: set[str] = set()
     electrical = spec.get("electrical", {})
@@ -2303,6 +2339,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     ac_rooms: list[dict[str, Any]] = []
     total_btu = 0
     warnings: list[str] = []
+    branch_supply: tuple[float, float] | None = None
 
     for room in rooms:
         room_type = _room_key(room)
@@ -2334,7 +2371,10 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
         power = ac_power_consumption(ac_size["recommended_btu"])
 
         # Circuit load — use standard AC size, not raw BTU
-        circuit = ac_circuit_load(ac_size["recommended_btu"])
+        if branch_supply is None:
+            branch_supply = _branch_supply(spec)
+        voltage_ln, pf = branch_supply
+        circuit = ac_circuit_load(ac_size["recommended_btu"], voltage=voltage_ln, pf=pf)
 
         ac_rooms.append(
             {
@@ -2455,6 +2495,13 @@ def _calc_rcd(spec: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any
 
 
 # ── BOQ Discipline ─────────────────────────────────────────────────────────
+
+
+class _OpeningQuantity(TypedDict):
+    quantity: int
+    room_trace: dict[str, int]
+    source_statuses: set[str]
+    ids: list[str]
 
 
 def _calc_boq(
@@ -2590,28 +2637,41 @@ def _calc_boq(
         "ev_charger": "ELEC-EV-CHARGER",
     }
     valid_room_ids = {str(room.get("id")) for room in rooms if room.get("id")}
+    room_btu = {str(row["room_id"]): (row.get("ac_size") or {}).get("recommended_btu")
+                for row in calculation_result.hvac.get("ac_rooms", []) if row.get("room_id")}
     for circuit in circuits:
         if not isinstance(circuit, dict):
             continue
         circuit_id = str(circuit["circuit_id"])
         load_type = str(circuit.get("type") or "general")
+        protection = str(circuit.get("rcd_type") or "").strip()
+        is_mcb = (
+            not circuit.get("requires_rcd") and protection.upper() == "MCB"
+            and circuit.get("breaker_type", "MCB") == "MCB"
+        )
+        poles, amps = int(circuit["poles"]), float(circuit["breaker_a"])
+        rating = f"{poles}P-{amps:g}A"
+        device = protection or "รอยืนยันชนิดอุปกรณ์ป้องกัน"
+        # A requirement key keeps quantity lineage without impersonating a catalog SKU.
         add_item(
             item=f"Branch breaker {circuit_id}",
-            description=(
-                f"{int(circuit['poles'])}P {float(circuit['breaker_a']):g}A "
-                "branch protective device"
-            ),
+            description=f"อุปกรณ์ป้องกัน {device} {poles} ขั้ว {amps:g} A วงจร {circuit_id}",
             quantity=1.0,
             unit="each",
             discipline="electrical",
             section="branch_protection",
             kind="branch_breaker",
-            catalog_code=(
-                f"ELEC-MCB-{int(circuit['poles'])}P-{float(circuit['breaker_a']):g}A"
-            ),
+            catalog_code=f"ELEC-MCB-{rating}" if is_mcb else f"REQUIREMENT-{circuit_id}-{rating}",
             source_field=f"electrical.circuits[{circuit_id}].breaker_a",
             system="house_electrical",
         )
+        if not is_mcb:
+            items[-1]["pricing_hold"] = "รอยืนยันอุปกรณ์ให้ตรงชนิดและค่าป้องกันตามแบบ"
+            items[-1]["required_protection"] = {"type": protection, "poles": poles, "rating_a": amps,
+                                                 "requires_rcd": circuit.get("requires_rcd")}
+            items[-1]["quantity_source_refs"].append({
+                "source_table": "bim.calc_results", "source_field": f"electrical.circuits[{circuit_id}].rcd_type",
+            })
         if load_type in load_catalog:
             eq_qty = float(circuit.get("quantity") or 1.0)
             eq_room_ids = [
@@ -2639,6 +2699,20 @@ def _calc_boq(
                 system="ev" if load_type == "ev_charger" else "house_electrical",
                 quantity_trace=eq_trace,
             )
+            if load_type in {"air_conditioner", "pump"}:
+                if load_type == "air_conditioner":
+                    sizes = {room_btu.get(room_id) for room_id in eq_room_ids}
+                    size = sizes.pop() if len(sizes) == 1 else None
+                    field, label, unit_label = "btu", "เครื่องปรับอากาศ", "บีทียู"
+                else:
+                    size = circuit.get("unit_power_w")
+                    field, label, unit_label = "power_w", "เครื่องสูบน้ำ", "วัตต์"
+                if isinstance(size, (int, float)) and math.isfinite(size) and size > 0:
+                    items[-1]["required_rating"] = {field: size}
+                    label += f" {size:g} {unit_label}"
+                else:
+                    items[-1]["pricing_hold"] = "รอยืนยันขนาดอุปกรณ์จากผลคำนวณ"
+                items[-1]["description"] = f"{label} วงจร {circuit_id}"
 
     fixtures = calculation_result.sanitary.get("fixtures", [])
     fixture_counts: dict[str, int] = {}
@@ -2673,39 +2747,46 @@ def _calc_boq(
             quantity_trace=valid_trace,
         )
 
-    opening_groups: dict[tuple[str, str, float, float], dict[str, Any]] = {}
-    for index, opening in enumerate(spec.get("openings", []), start=1):
+    from app.services.opening_register import (
+        OpeningScheduleType, classify_openings, opening_marks, opening_schedule_type,
+    )
+
+    opening_groups: dict[OpeningScheduleType, _OpeningQuantity] = {}
+    for index, opening in enumerate(classify_openings(spec.get("openings", []), rooms), start=1):
         if not isinstance(opening, dict):
             continue
         opening_type = str(opening.get("opening_type") or "").strip().lower()
         if opening_type not in {"door", "window"}:
             continue
-        subtype = str(opening.get("opening_subtype") or "generic").strip().lower()
         width_m = round(float(opening.get("width_m") or 0.0), 3)
         height_m = round(float(opening.get("height_m") or 0.0), 3)
         if width_m <= 0 or height_m <= 0:
             raise ValueError(
                 f"BOQ opening {opening.get('id') or index} has invalid dimensions."
             )
-        key = (opening_type, subtype, width_m, height_m)
+        key = opening_schedule_type(opening)
+        if key is None:
+            continue
         group = opening_groups.setdefault(
             key,
-            {"quantity": 0, "room_trace": {}, "source_statuses": set()},
+            {"quantity": 0, "room_trace": {}, "source_statuses": set(), "ids": []},
         )
         group["quantity"] += 1
+        if opening.get("id"):
+            group["ids"].append(str(opening["id"]))
         room_id = str(opening.get("room_id") or "")
         if room_id:
             group["room_trace"][room_id] = group["room_trace"].get(room_id, 0) + 1
         group["source_statuses"].add(
             str(opening.get("status") or opening.get("source") or "derived_preliminary")
         )
-    tag_counters = {"door": 0, "window": 0}
-    for key, group in sorted(opening_groups.items()):
-        opening_type, subtype, width_m, height_m = key
-        tag_counters[opening_type] += 1
-        tag = f"{opening_type[0].upper()}{tag_counters[opening_type]}"
-        width_mm = int(round(width_m * 1000.0))
-        height_mm = int(round(height_m * 1000.0))
+    for key, tag in opening_marks(tuple(opening_groups)).items():
+        group = opening_groups[key]
+        opening_type, subtype = key.kind, key.subtype or "generic"
+        if key.wet_room:
+            subtype += " ห้องน้ำ บานกันชื้น UPVC/WPC รอยืนยันชนิด"
+        width_mm, height_mm = key.width_mm, key.height_mm
+        width_m, height_m = width_mm / 1000, height_mm / 1000
         source_status = (
             "persisted_geometry"
             if any(
@@ -2726,6 +2807,7 @@ def _calc_boq(
             section="doors" if opening_type == "door" else "windows",
             kind=opening_type,
             catalog_code=(
+                f"REQUIREMENT-WET-DOOR-{tag}" if key.wet_room else
                 "ARCH-DOOR-GENERIC" if opening_type == "door" else "ARCH-WINDOW-GENERIC"
             ),
             source_field="architecture_geometry.openings",
@@ -2735,6 +2817,11 @@ def _calc_boq(
                 for room_id, quantity in group["room_trace"].items()
             },
         )
+
+        if group["ids"]:
+            items[-1]["quantity_source_ids"] = sorted(group["ids"])
+        if key.wet_room:
+            items[-1]["pricing_hold"] = "รอยืนยันชนิดบานกันชื้นและราคาที่ตรงขนาด"
 
     solar = calculation_result.solar
     if (

@@ -116,6 +116,23 @@ def door_clear_control_vertices(
             for point, radius in symbol_points
         )
 
+    def curved_route(route: Sequence[Point]) -> tuple[BulgedVertex, ...]:
+        # A door may block only the first arc. Test both bend directions and
+        # recheck the entire projected path, including any grid detour.
+        segments = sorted(range(len(route) - 1),
+                          key=lambda i: math.dist(route[i], route[i + 1]), reverse=True)
+        for index in segments:
+            if math.dist(route[index], route[index + 1]) <= 1e-6:
+                continue
+            for bulge in CONTROL_BULGES:
+                candidate = tuple((*point, bulge if i == index else 0.) for i, point in enumerate(route))
+                entity = LWPolyline.new()
+                entity.set_points(candidate, format="xyb")
+                ink = LineString([tuple(p)[:2] for p in make_path(entity).flattening(CONTROL_FLATTENING_MM)])
+                if ink.is_simple and clear(ink):
+                    return candidate
+        return ()
+
     target = ShapePoint(end)
     start_point = ShapePoint(start)
     if not allowed.covers(start_point):
@@ -131,8 +148,9 @@ def door_clear_control_vertices(
             entity.set_points(arc, format="xyb")
             if clear(LineString([tuple(p)[:2] for p in make_path(entity).flattening(CONTROL_FLATTENING_MM)])):
                 return arc
-        if clear(LineString([start, end])):
-            return ((*start, 0.), (*end, 0.))
+        alternative = curved_route((start, end))
+        if alternative:
+            return alternative
     elif not relocate_light:
         return ()
 
@@ -177,4 +195,4 @@ def door_clear_control_vertices(
         next_index = max(index for index in range(next_index + 1, len(path))
                          if clear(LineString([route[-1], path[index]])))
         route.append(path[next_index])
-    return tuple((*point, 0.) for point in route)
+    return curved_route(route)

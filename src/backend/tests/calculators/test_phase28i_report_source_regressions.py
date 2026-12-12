@@ -91,6 +91,18 @@ async def real_execution(current_input: dict[str, Any]) -> dict[str, Any]:
     return {"spec": spec, "raw": raw_results, "enriched": enriched, "snapshot": snapshot}
 
 
+def test_calculated_integral_protection_reaches_boq_without_mcb_substitution(real_execution):
+    result = real_execution["raw"]
+    circuits = [c for c in result["electrical"]["circuits"] if c["rcd_type"].startswith("RCBO ")]
+    assert circuits
+    for circuit in circuits:
+        assert circuit["breaker_type"] == "RCBO"
+        items = [row for row in result["boq"]["items"] if row.get("item") == f"Branch breaker {circuit['circuit_id']}"]
+        assert len(items) == 1
+        assert items[0]["required_protection"]["type"] == circuit["rcd_type"]
+        assert items[0]["pricing_hold"] and items[0]["quantity"] == 1
+
+
 @pytest.fixture
 def real_placements(real_execution: dict[str, Any], current_input: dict[str, Any]) -> list[dict[str, Any]]:
     """Run the actual placement producer using recorded boundaries in metres."""
@@ -104,9 +116,17 @@ def real_placements(real_execution: dict[str, Any], current_input: dict[str, Any
     before = deepcopy(circuits)
     digest = hashlib.sha256(json.dumps(circuits, sort_keys=True).encode()).hexdigest()
     # The digest identifies this real recomputation input, not a persisted export.
+    architecture = real_execution["snapshot"]["architecture_geometry"]
+    columns = ((real_execution["enriched"].get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+    settings = real_execution["snapshot"]["electrical"]
+    assert settings["outlets.height_default"]["unit"] == settings["lighting.switch_height"]["unit"] == "mm"
     model = build_electrical_placement_model(
+        outlet_mounting_height_m=settings["outlets.height_default"]["value"] / 1000,
+        switch_mounting_height_m=settings["lighting.switch_height"]["value"] / 1000,
         design_run_id=uuid.UUID(current_input["provenance"]["design_run_id"]),
         circuits=circuits, rooms=rooms, source_model_hash=digest,
+        walls=architecture["walls"], openings=architecture["openings"],
+        column_coords=[(float(c["x_m"]), float(c["y_m"])) for c in columns],
     )
     assert circuits == before
     assert model.issues == (), f"Placement execution error, not stair assertion RED: {model.issues}"

@@ -383,7 +383,8 @@ async def test_phase28h_variation_matrix_a_to_g_is_source_driven() -> None:
     # A: omitted Solar must materialize as preliminary ready/on-grid provision.
     runtime_a = compile_runtime_house_spec(
         _project_spec({"program": {}, "site": {}}),
-        [_room("Living A", "living_room"), _room("Bathroom A", "bathroom")],
+        # The default cooling policy now obtains its solar target from bedrooms.
+        [_room("Living A", "living_room"), _room("Bathroom A", "bathroom"), _room("Bedroom A", "bedroom")],
     )
     spec_a = runtime_a.to_calculator_payload()
     result_a = await calculate_house(spec_a)

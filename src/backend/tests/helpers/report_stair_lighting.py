@@ -18,7 +18,12 @@ def stair_floor_coverage(
     assert len({str(row["id"]) for row in devices}) == len(devices)
     for row in devices:
         assert row["device_type"] in {"light", "switch", "receptacle", "air_conditioner",
-                                      "water_heater", "pump", "motor", "ev_charger"}
+                                      "water_heater", "pump", "motor", "ev_charger", "distribution_panel"}
+        if row["device_type"] == "distribution_panel":
+            panel = row["properties"]
+            assert panel["schema"] == "scaffold.service_panel_placement/1" and panel["panel_id"]
+            assert panel["room_id"] == row["room_id"] and panel["floor_number"] == floors[row["floor_id"]]
+            assert all(math.isclose(float(panel[key]), float(row[key]), abs_tol=1e-6) for key in ("x_m", "y_m"))
         assert row["floor_id"] in floors
         assert all(math.isfinite(float(row[key])) for key in ("x_m", "y_m"))
         if row.get("room_id") is not None:

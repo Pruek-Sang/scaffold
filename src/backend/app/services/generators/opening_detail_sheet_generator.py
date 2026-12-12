@@ -53,6 +53,11 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
         for op in arch.get("openings") or []:
             raw_openings.append(dict(op))
 
+    from app.services.opening_register import classify_openings
+    composition = input_data.dxf_composition
+    rooms = ([room for floor in composition.floors for room in floor.rooms] if composition is not None
+             else ((input_data.spec_json or {}).get("architecture_geometry") or {}).get("rooms"))
+    raw_openings = classify_openings(raw_openings, rooms or input_data.rooms or [])
     groups: dict[OpeningScheduleType, dict[str, Any]] = {}
     for op in raw_openings:
         key = opening_schedule_type(op)
@@ -62,6 +67,7 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
             groups[key] = {
                 "opening_type": key.kind,
                 "subtype": key.subtype,
+                "wet_room": key.wet_room,
                 "width_mm": key.width_mm,
                 "height_mm": key.height_mm,
                 "sill_mm": key.sill_mm,
@@ -81,11 +87,12 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
     for mark, g in doors:
         sub = g["subtype"]
         is_sliding = "slid" in sub or g["width_mm"] >= 1600
-        is_bath = g["width_mm"] <= 750 or "bath" in sub
+        is_bath = g["wet_room"]
         spec_th = (
-            "บานเลื่อนอะลูมิเนียมอบดำ + กระจกใส 6 มม."
-            if is_sliding
-            else ("บาน UPVC กันชื้น + เกล็ดระบายอากาศ" if is_bath else "บานไม้เนื้อแข็ง/HDF + วงกบไม้สังเคราะห์")
+            "บานกันชื้น UPVC/WPC รอยืนยันชนิด"
+            if is_bath
+            else ("บานเลื่อนอะลูมิเนียมอบดำ + กระจกใส 6 มม." if is_sliding
+                  else "บานไม้เนื้อแข็ง/HDF + วงกบไม้สังเคราะห์")
         )
         out.append({**g, "code": mark, "spec_th": spec_th, "is_sliding": is_sliding, "is_bath": is_bath})
     for mark, g in windows:

@@ -183,7 +183,7 @@ def _electrical_sld_positions(
         x = branch_start_x + column * circuit_spacing_mm
         breaker_y = panel_y - 2500.0 - row * circuit_row_spacing_mm
         positions[f"BREAKER-{circuit.circuit_id}"] = (x, breaker_y)
-        if circuit.requires_rcd:
+        if circuit.has_separate_rcd:
             positions[f"RCD-{circuit.circuit_id}"] = (x, breaker_y - 1800.0)
             load_y = breaker_y - 4200.0
         else:

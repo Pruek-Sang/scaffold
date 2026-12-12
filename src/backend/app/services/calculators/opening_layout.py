@@ -562,10 +562,13 @@ def _fit_preferred_cased_span(
     return best
 
 
+_RoomKey = tuple[float, float, str, str, float, float]
+
+
 def _door_candidate_key(
     adjacency: WallAdjacency,
     room_by_id: dict[uuid.UUID, RoomLayout],
-) -> tuple[int, int, float, float, str, str]:
+) -> tuple[int, int, float, float, _RoomKey, _RoomKey]:
     room = room_by_id[adjacency.room_id]
     neighbor = room_by_id[adjacency.neighbor_room_id]
     circulation_rank = (
@@ -583,8 +586,10 @@ def _door_candidate_key(
         circulation_rank,
         adjacency.gap_m,
         -adjacency.overlap_length_m,
-        str(adjacency.room_id),
-        str(neighbor.room_id),
+        # The two directions of a shared wall often have the same score.
+        # Fresh UUIDs must not change the host, device clearance or route length.
+        _semantic_room_key(room),
+        _semantic_room_key(neighbor),
     )
 
 
@@ -615,7 +620,7 @@ def _best_exterior_wall(
     return max(candidates, key=lambda order: (_wall_length(room, order), -order))
 
 
-def _semantic_room_key(room: RoomLayout) -> tuple[float, float, str, str, float, float]:
+def _semantic_room_key(room: RoomLayout) -> _RoomKey:
     return (room.y, room.x, room.name, room.room_type, room.width, room.length)
 
 
@@ -634,7 +639,7 @@ def _should_use_cased_opening(
     pair = frozenset({a, b})
     if mode == "full_open_plan":
         return pair <= {"living_room", "dining_room", "kitchen"} and len(pair) == 2
-    if mode == "living_dining_open_kitchen_closed":
+    if mode in {"living_dining_open_kitchen_closed", "open_living_dining_closed_kitchen"}:
         return pair == frozenset({"living_room", "dining_room"})
     return False
 
@@ -734,10 +739,20 @@ def derive_preliminary_openings(
 
     # A minimum spanning forest prevents isolated room clusters and duplicate
     # decorative doors. Circulation-facing, short-gap, wide-overlap edges win.
-    for selected in sorted(
-        unique_edges.values(),
-        key=lambda adjacency: _door_candidate_key(adjacency, room_by_id),
-    ):
+    ranked_edges = sorted(unique_edges.values(), key=lambda edge: _door_candidate_key(edge, room_by_id))
+    # In an open plan, reserve feasible public passages before a wider
+    # utility-room edge can connect the same rooms indirectly. If the
+    # passage cannot fit, retain the normal door and circulation ordering.
+    preferred = [
+        edge for edge in ranked_edges
+        if public_zone_partition_mode == "full_open_plan"
+        and _should_use_cased_opening(
+            room_by_id[edge.room_id].room_type, room_by_id[edge.neighbor_room_id].room_type,
+            public_zone_partition_mode,
+        )
+        and room_by_id[edge.room_id].room_type.lower() not in _HALLWAY_OPEN_TYPES
+    ]
+    for index, selected in enumerate(preferred + ranked_edges):
         first_root = find(selected.room_id)
         second_root = find(selected.neighbor_room_id)
         if first_root == second_root:
@@ -800,6 +815,8 @@ def derive_preliminary_openings(
                 parent[second_root] = first_root
                 continue
 
+        if index < len(preferred):
+            continue
         door_width = min(DEFAULT_DOOR_WIDTH_M, max_clear)
         if door_width < MIN_DOOR_CLEAR_WIDTH_M:
             continue

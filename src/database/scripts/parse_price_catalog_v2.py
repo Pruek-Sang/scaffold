@@ -29,7 +29,11 @@ DOC_PATH = PROJECT_ROOT / "docs" / "price_material_central.md"
 OUTPUT_DIR = PROJECT_ROOT / "database" / "seeds"
 OUTPUT_PATH = OUTPUT_DIR / "price_catalog_seed_v2.json"
 BOQ_MATERIAL_TEXT_KINDS = frozenset({"concrete_material", "brick_block_stone"})
-TABLE_UNIT_TEXT = {"กอ้ น": "ก้อน", "ทอ่ น": "ท่อน", "100 กอ้ น/": "100 ก้อน/"}
+TABLE_UNIT_TEXT = {
+    "กอ้ น": "ก้อน", "ทอ่ น": "ท่อน", "100 กอ้ น/": "100 ก้อน/ถุง",
+    "ตนั": "ตัน", "มว้ น": "ม้วน", "ถง": "ถุง",
+    "60 แผน่": "60 แผ่น", "100 แผน่": "100 แผ่น", "144 แผน่": "144 แผ่น",
+}
 BOQ_MATERIAL_UNITS = {"ลบ.ม.": "m³", "ตร.ม.": "m²", "ก้อน": "ea", "ท่อน": "ea"}
 
 # ---------------------------------------------------------------------------
@@ -110,9 +114,6 @@ PREFIX_4_MAP: dict[str, tuple[str, str]] = {
     "1211": ("hardware_material", "architectural"),
     "1212": ("hardware_material", "architectural"),
     "1213": ("hardware_material", "architectural"),
-    "1301": ("roof_material", "architectural"),
-    "1302": ("roof_material", "architectural"),
-    "1303": ("roof_material", "architectural"),
     "1402": ("insulation_material", "architectural"),
     "1411": ("insulation_material", "architectural"),
     "1414": ("insulation_material", "architectural"),
@@ -120,12 +121,6 @@ PREFIX_4_MAP: dict[str, tuple[str, str]] = {
     "1419": ("insulation_material", "architectural"),
     "1421": ("insulation_material", "architectural"),
     "1422": ("insulation_material", "architectural"),
-    "1501": ("paint_material", "architectural"),
-    "1502": ("paint_material", "architectural"),
-    "1504": ("paint_material", "architectural"),
-    "1505": ("paint_material", "architectural"),
-    "1506": ("paint_material", "architectural"),
-    "1507": ("paint_material", "architectural"),
     "1801": ("waterproof_material", "architectural"),
     "1802": ("waterproof_material", "architectural"),
     "1803": ("waterproof_material", "architectural"),
@@ -161,9 +156,7 @@ PREFIX_2_MAP: dict[str, tuple[str, str]] = {
     "09": ("plumbing_material", "sanitary"),
     "10": ("electrical_material", "electrical"),
     "12": ("hardware_material", "architectural"),
-    "13": ("roof_material", "architectural"),
     "14": ("insulation_material", "architectural"),
-    "15": ("paint_material", "architectural"),
     "18": ("waterproof_material", "architectural"),
     "19": ("construction_material", "architectural"),
     "20": ("electrical_material", "electrical"),
@@ -198,13 +191,17 @@ UNIT_MAP: dict[str, str] = {
     "ม": "m",
     "กก.": "kg",
     "ชิ้น": "ea",
-    "ม้วน": "ea",
+    "ม้วน": "ม้วน",
+    "มว้ น": "ม้วน",
+    "ตนั": "ตัน",
+    "ตัน": "ตัน",
+    "เมตร": "m",
     "แผ่น": "ea",
     "ยาว": "m",
     "คู่": "ea",
     "เส้น": "ea",
     "ชุด": "set",
-    "100 ก้อน/ถุง": "ea",
+    "100 ก้อน/ถุง": "100 ก้อน/ถุง",
     "ถุง": "ea",
     "กล่อง": "ea",
     "ตลับ": "ea",
@@ -238,6 +235,10 @@ def _classify_kind(code: str, name_th: str = "") -> tuple[str, str]:
     3. Content-based electrical detection on name
     4. Default
     """
+    # These series include abrasives, cements, asphalt and sealants. The code
+    # alone does not establish a roof or paint specification.
+    if code.startswith(("13", "15")):
+        return DEFAULT_KIND, DEFAULT_DISCIPLINE
     prefix4 = code[:4]
     if prefix4 in PREFIX_4_MAP:
         return PREFIX_4_MAP[prefix4]
@@ -263,9 +264,7 @@ def _map_unit(unit_th: str) -> str:
     cleaned = unit_th.strip()
     if cleaned in UNIT_MAP:
         return UNIT_MAP[cleaned]
-    for th_pattern, std_unit in UNIT_MAP.items():
-        if cleaned.startswith(th_pattern):
-            return std_unit
+    # A partial match (notably ม) can turn a packaged price into a length.
     logger.warning("unknown_unit", unit=cleaned)
     return cleaned
 
@@ -592,6 +591,10 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
             unit_th = lines[i].strip()
             i += 1
 
+        if unit_th == "100 ก้อน/" and i < lines_len and lines[i].strip() == "ถุง":
+            unit_th = "100 ก้อน/ถุง"
+            i += 1
+
         # Clean name
         name_th = _clean_name(name_th)
 
@@ -623,6 +626,7 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
         }
         if kind in BOQ_MATERIAL_TEXT_KINDS:
             items[code]["unit"] = BOQ_MATERIAL_UNITS.get(unit_th, unit_th)
+        if kind in BOQ_MATERIAL_TEXT_KINDS or code.startswith(("13", "15")) or unit_th in {"ตัน", "ม้วน"}:
             items[code]["source_meta"]["raw_code_line"] = code_line
 
     return items, i
@@ -693,35 +697,40 @@ def _parse_raw_text_sections(lines: list[str]) -> dict[str, dict[str, Any]]:
 # ============================================================================
 
 def _reconcile_boq_material_text(table_item: dict[str, Any], raw_item: dict[str, Any]) -> dict[str, Any]:
-    """Use better source text only where both representations agree on the commercial row."""
-    if table_item["kind"] not in BOQ_MATERIAL_TEXT_KINDS:
-        return table_item
+    """Prefer the raw label only when it describes the same priced unit."""
     table_unit = table_item["unit_th"]
     raw_unit = raw_item["unit_th"]
+    review_kind = table_item["code"].startswith(("13", "15"))
+    material = table_item["kind"] in BOQ_MATERIAL_TEXT_KINDS
+    if not (material or review_kind or table_unit in {"ตนั", "มว้ น"}):
+        return table_item
     if (table_item["code"] != raw_item["code"] or table_item["unit_price"] != raw_item["unit_price"]
             or raw_item["kind"] != table_item["kind"] or not raw_item["name_th"]
             or TABLE_UNIT_TEXT.get(table_unit, table_unit) != raw_unit):
         logger.warning("boq_material_text_conflict", code=table_item["code"])
         return table_item
 
+    source_text: dict[str, Any] = {
+        "document": "src/docs/price_material_central.md",
+        "code_line": raw_item["source_meta"]["raw_code_line"],
+        "table_name_th": table_item["name_th"],
+        "table_unit_th": table_unit,
+        "raw_unit_th": raw_unit,
+        "unit_state": "mapped" if raw_unit in BOQ_MATERIAL_UNITS or raw_unit in {"ตัน", "ม้วน"} else "unresolved",
+    }
+    if raw_unit == "100 ก้อน/ถุง":
+        source_text["units_per_package"] = 100
+        source_text["unit_state"] = "package"
+    if review_kind:
+        source_text["classification_review_required"] = True
     return {
         **table_item,
         "name_th": raw_item["name_th"],
         "manufacturer": raw_item["manufacturer"],
         "unit_th": raw_unit,
-        "unit": BOQ_MATERIAL_UNITS.get(raw_unit, raw_unit),
+        "unit": BOQ_MATERIAL_UNITS.get(raw_unit, raw_unit) if material else raw_item["unit"],
         "source": "raw_text",
-        "source_meta": {
-            **raw_item["source_meta"],
-            "source_text": {
-                "document": "src/docs/price_material_central.md",
-                "code_line": raw_item["source_meta"]["raw_code_line"],
-                "table_name_th": table_item["name_th"],
-                "table_unit_th": table_unit,
-                "raw_unit_th": raw_unit,
-                "unit_state": "mapped" if raw_unit in BOQ_MATERIAL_UNITS else "unresolved",
-            },
-        },
+        "source_meta": {**raw_item["source_meta"], "source_text": source_text},
     }
 
 

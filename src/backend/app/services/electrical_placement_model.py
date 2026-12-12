@@ -7,6 +7,7 @@ import json
 import math
 import uuid
 from dataclasses import dataclass, replace
+from decimal import Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING, Any, Sequence
 
 if TYPE_CHECKING:
@@ -166,8 +167,12 @@ def _coordinate_room_controls(
         RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, door_clear_control_vertices,
     )
 
+    def persisted_mm(metres: float) -> float:
+        # Electrical device anchors are stored as PostgreSQL NUMERIC(10,4) metres.
+        return float(Decimal(str(metres)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) * 1000)
+
     def coordinates(device: ElectricalPlacementDraft) -> tuple[float, float]:
-        return round(device.x_m * 1000, 4), round(device.y_m * 1000, 4)
+        return persisted_mm(device.x_m), persisted_mm(device.y_m)
 
     by_id = {str(device.id): index for index, device in enumerate(placements)}
     room_devices: dict[str, list[int]] = {}
@@ -328,6 +333,26 @@ def _receptacle_hosts(
     return selected
 
 
+def structural_columns_by_floor(
+    architecture: dict[str, Any],
+) -> dict[str, list[tuple[float, float]]]:
+    """Read the same frozen Civil V2 geometry as CAD, retaining floor ownership."""
+    ancillary = architecture.get("ancillary_geometry") or {}
+    run_id = architecture.get("design_run_id")
+    grouped: dict[str, list[tuple[float, float]]] = {}
+    for column in ancillary.get("columns_v2") or []:
+        if run_id and column.get("design_run_id") and str(column["design_run_id"]) != str(run_id):
+            raise ValueError("Structural column belongs to another design run")
+        if not column.get("floor_id"):
+            raise ValueError("Structural column is missing its source floor")
+        x, y = column.get("x_m"), column.get("y_m")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                   for v in (x, y)):
+            raise ValueError("Structural column requires finite coordinates in metres")
+        grouped.setdefault(str(column["floor_id"]), []).append((float(x), float(y)))
+    return grouped
+
+
 def locate_main_panel(
     *, rooms: Sequence[dict[str, Any]], architecture: dict[str, Any], panel_id: str,
     column_coords: Sequence[tuple[float, float]] = (),
@@ -342,6 +367,7 @@ def locate_main_panel(
         room for room in rooms
         if room["floor_number"] == 1 and room.get("type") in priority and str(room["id"]) in by_room
     ]
+    floor_columns = structural_columns_by_floor(architecture)
     for room in sorted(eligible, key=lambda row: (priority[row["type"]], row["name"], str(row["id"]))):
         room_id = str(room["id"])
         vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))
@@ -351,7 +377,7 @@ def locate_main_panel(
         room_walls = [wall for wall in walls.values() if str(wall["room_id"]) == room_id]
         options = _receptacle_hosts(
             room_id, polygon, room_walls, walls, architecture.get("openings") or [],
-            column_coords, None, 1, sample_spacing_m=0.60,
+            floor_columns.get(str(room["floor_id"]), column_coords), None, 1, sample_spacing_m=0.60,
         )
         if options:
             (x_m, y_m), host = options[0]
@@ -565,6 +591,7 @@ def build_electrical_placement_model(
     walls: Sequence[dict[str, Any]] = (),
     openings: Sequence[dict[str, Any]] = (),
     column_coords: Sequence[tuple[float, float]] = (),
+    columns_by_floor: dict[str, list[tuple[float, float]]] | None = None,
     outlet_mounting_height_m: float | None = None,
     switch_mounting_height_m: float | None = None,
     ceiling_mounting_heights_m: dict[str, dict[str, Any]] | None = None,
@@ -572,6 +599,10 @@ def build_electrical_placement_model(
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
+    def local_columns(room_id: str) -> Sequence[tuple[float, float]]:
+        floor = str(room_by_id.get(room_id, {}).get("floor_id"))
+        return (columns_by_floor or {}).get(floor, column_coords)
+
     walls_by_room: dict[str, list[dict[str, Any]]] = {}
     for w in walls:
         rid = str(w.get("room_id") or "")
@@ -601,7 +632,7 @@ def build_electrical_placement_model(
     receptacle_hosts = {
         room_id: _receptacle_hosts(
             room_id, polygon, walls_by_room[room_id], walls_by_id, openings,
-            column_coords, outlet_mounting_height_m, count,
+            local_columns(room_id), outlet_mounting_height_m, count,
             reserved_host=service_panel_placement,
             door_sweeps=sweeps_by_room.get(room_id, ()),
         )
@@ -714,7 +745,7 @@ def build_electrical_placement_model(
                 occupied = [*point_pools.get(pool_key, []), *switch_points.get(room_id, []),
                             *(point for point, _properties in receptacle_hosts.get(room_id, []))]
                 options = _wall_device_candidates(
-                    room_id, polygon, room_walls, walls_by_id, openings, column_coords, switch_mounting_height_m,
+                    room_id, polygon, room_walls, walls_by_id, openings, local_columns(room_id), switch_mounting_height_m,
                     sample_spacing_m=.23, door_clearance_mm=125., reserved_host=service_panel_placement,
                     door_sweeps=door_sweeps,
                 ) if room_walls else []
@@ -879,7 +910,7 @@ def build_electrical_placement_model(
                         room_id=room_id,
                         room_walls=room_walls,
                         openings=openings,
-                        column_coords=column_coords,
+                        column_coords=local_columns(room_id),
                         min_clear_span_m=1.10,
                         prefer_interior=True,
                         near_door_only=False,

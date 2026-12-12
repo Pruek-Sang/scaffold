@@ -305,6 +305,98 @@ class _StepBuilder:
         return self.multi_solid_shape(context_id, solids)
 
 
+def _write_sanitary(
+    b: _StepBuilder, data: dict[str, Any], owner: int, geom_ctx: int,
+    placements: dict[str, int], elevations: dict[str, float], elements: dict[str, list[int]],
+) -> None:
+    """2D footprints at the storey datum are projections only. DN is not outside diameter."""
+    if not data:
+        return
+    plan = b.add(f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('FootPrint','Model',*,*,*,*,#{geom_ctx},$,.PLAN_VIEW.,$)")
+
+    def projection(points: list[tuple[float, float]], closed: bool = False) -> int:
+        vertices = [b.pt2(x, y) for x, y in points]
+        if closed:
+            vertices.append(vertices[0])
+        line = b.add("IFCPOLYLINE((" + ",".join(f"#{v}" for v in vertices) + "))")
+        curves = b.add(f"IFCGEOMETRICCURVESET((#{line}))")
+        return b.add(f"IFCSHAPEREPRESENTATION(#{plan},'FootPrint','GeometricCurveSet',(#{curves}))")
+
+    def emit(
+        source: dict[str, Any], cls: str, predefined: str, description: str,
+        rep: int | None, fields: dict[str, Any], lengths: dict[str, float],
+    ) -> None:
+        sid = source["floor_id"]
+        key = "sanitary:" + cls + ":" + source["id"]
+        placement, shape = "$", "$"
+        if rep is not None:
+            placement = f"#{b.placement((0., 0., 0.), rel_to=placements[sid])}"
+            shape = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))')}"
+        tag = _step_str(source["id"])
+        entity = b.add(
+            f"{cls}('{b.guid(key)}',#{owner},{tag},{_step_str(description)},$,{placement},{shape},{tag},.{predefined}.)"
+        )
+        elements[sid].append(entity)
+        trace = {"SourceId": source["id"], "SourceModelHash": data["model_hash"],
+                 "SourceStatus": source["status"], "FloorId": sid, **fields}
+        props = [
+            b.add(f"IFCPROPERTYSINGLEVALUE('{label}',$,IFCTEXT({_step_str(str(value))}),$)")
+            for label, value in trace.items() if value is not None
+        ]
+        props.extend(
+            b.add(f"IFCPROPERTYSINGLEVALUE('{label}',$,IFCLENGTHMEASURE({value:.6f}),$)")
+            for label, value in lengths.items()
+        )
+        props.append(b.add("IFCPROPERTYSINGLEVALUE('ClashReady',$,IFCBOOLEAN(.F.),$)"))
+        members = ",".join(f"#{prop}" for prop in props)
+        pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldSanitaryCoordination',$,({members}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
+
+    kinds = {"water_closet": "TOILETPAN", "kitchen_sink": "SINK",
+             "lavatory": "WASHHANDBASIN", "shower": "SHOWER"}
+    for item in data["fixtures"]:
+        typ = item["kind"]
+        # A floor drain does not establish whether the trap is integral or separate.
+        cls = "IFCWASTETERMINAL" if typ == "floor_drain" else "IFCSANITARYTERMINAL"
+        if typ not in kinds and typ != "floor_drain":
+            raise ValueError(f"Unsupported sanitary fixture type {typ}")
+        x, y = item["x_m"], item["y_m"]
+        profile = item["profile"]
+        rep = None
+        lengths = {"PlanX": x, "PlanY": y}
+        if profile is not None:
+            u, v = profile["width_mm"] / 2000, profile["depth_mm"] / 2000
+            angle = math.radians(profile["rotation_deg"])
+            cos, sin = math.cos(angle), math.sin(angle)
+            corners = [(x + a*cos - d*sin, y + a*sin + d*cos)
+                       for a, d in ((-u, -v), (u, -v), (u, v), (-u, v))]
+            rep = projection(corners, True)
+            lengths.update(EnvelopeWidth=2*u, EnvelopeDepth=2*v)
+        emit(item, cls, kinds.get(typ, "NOTDEFINED"), "Plan anchor only. Host, outlet and mounting level pending.",
+             rep, {"FixtureType": typ, "RoomId": item["room_id"], "GeometryEvidence": "plan_envelope" if profile else "xy_only",
+                   "ProfileId": profile["profile_id"] if profile else None}, lengths)
+
+    for pipe in data["pipes"]:
+        pts = pipe["points"]
+        rep = None
+        evidence = "path_unavailable"
+        if pts and pipe["basis"] == "source_xyz_centerline":
+            height = elevations[pipe["floor_id"]]
+            ids = [b.pt3(x, y, z - height) for x, y, z in pts]
+            axis = b.add("IFCPOLYLINE((" + ",".join(f"#{i}" for i in ids) + "))")
+            rep = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Axis','Curve3D',(#{axis}))")
+            evidence = "source_xyz_centerline"
+        elif pts:
+            rep = projection([(x, y) for x, y, _ in pts])
+            evidence = "plan_projection_only"
+        measure = "PlanLength" if pipe["basis"] == "plan_projection_only" else "CentrelineLength"
+        emit(pipe, "IFCPIPESEGMENT", "NOTDEFINED", f"{evidence}. No physical envelope or clearance approval.",
+             rep, {"System": pipe["system"], "Material": pipe["material"], "SourceSlopeLabel": pipe["slope"],
+                   "FixtureId": pipe["fixture_id"], "PersistedId": pipe["source_id"],
+                   "LengthBasis": pipe["basis"], "MissingZCount": pipe["missing_z"], "GeometryEvidence": evidence},
+             {"NominalDiameter": pipe["dn_mm"] / 1000, measure: pipe["length_m"]})
+
+
 def render_ifc4_step(scene: dict[str, Any]) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
     lineage = scene["lineage"]
@@ -1212,7 +1304,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"{placement_ref},{marker_ref},{_step_str(item['id'])},.{predefined}.)"
         )
         storey_elements[sid].append(entity)
-        properties = {
+        device_properties = {
             "PlacementId": item["id"], "DeviceType": item["type"], "FloorId": sid, "RoomId": item.get("room_id"),
             "CircuitId": item.get("circuit_id"), "HostWallId": item.get("host_wall_id"),
             "SourceStatus": item["source_status"], "Mounting": item["mounting"],
@@ -1221,7 +1313,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         }
         prop_ids = [
             b.add(f"IFCPROPERTYSINGLEVALUE({_step_str(name)},$,IFCTEXT({_step_str(value)}),$)")
-            for name, value in properties.items() if value
+            for name, value in device_properties.items() if value
         ]
         lengths = {"PlanX": item["x_m"], "PlanY": item["y_m"], "MountingHeight": height}
         for name, value in lengths.items():
@@ -1233,6 +1325,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         prop_list = ",".join(f"#{prop_id}" for prop_id in prop_ids)
         prop_set = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'Pset_ScaffoldElectricalCoordination',$,({prop_list}))")
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{prop_set})")
+
+    _write_sanitary(b, scene.get("sanitary", {}), owner, geom_ctx,
+                    storey_pl_by_id, storey_elev_by_id, storey_elements)
 
     # ── Spatial Containment per Storey + Space Aggregation + Lineage Pset ──
     for sid, elems in storey_elements.items():

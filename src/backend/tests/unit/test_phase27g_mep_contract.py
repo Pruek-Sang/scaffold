@@ -971,15 +971,18 @@ async def test_explicit_electrical_quantity_drives_connected_and_demand_totals()
 
 
 @pytest.mark.asyncio
-async def test_explicit_system_load_types_suppress_cross_discipline_duplicates() -> (
-    None
-):
+@pytest.mark.parametrize("conditioned", [False, True])
+async def test_explicit_system_load_types_suppress_cross_discipline_duplicates(conditioned: bool) -> None:
+    # The frozen HVAC policy derives AC for bedrooms only. Exercise the original
+    # living-room case and an actual overlap with the derived inventory.
     result = await calculate_house(
         {
             "floors": 1,
             "occupants": 4,
             "has_ev": True,
             "rooms": [
+                *([{"id": "bed-1", "name": "Bedroom", "type": "bedroom", "floor_number": 1,
+                    "width": 3.0, "length": 4.0}] if conditioned else []),
                 {
                     "id": "living-1",
                     "name": "Living",
@@ -1030,8 +1033,9 @@ async def test_explicit_system_load_types_suppress_cross_discipline_duplicates()
     assert types.count("air_conditioner") == 1
     assert types.count("pump") == 1
     assert types.count("ev_charger") == 1
+    assert [room["room_id"] for room in result.hvac["ac_rooms"]] == (["bed-1"] if conditioned else [])
     assert result.electrical["suppressed_derived_types"] == [
-        "air_conditioner",
+        *(["air_conditioner"] if conditioned else []),
         "ev_charger",
         "pump",
     ]
@@ -3554,6 +3558,31 @@ async def test_fixture_schedule_and_pipe_layout_share_exact_fixture_inventory() 
         for page in pypdf.PdfReader(io.BytesIO(pipe.content)).pages
     )
     assert all(fixture_id in pipe_text for fixture_id in schedule_ids)
+    assert all(row["fixture_tag"] in pipe_text for row in rows)
+    assert len({row["fixture_tag"] for row in rows}) == len(rows)
+    assert pipe.metadata["fixture_ids_by_tag"] == {
+        row["fixture_tag"]: row["fixture_id"] for row in rows
+    }
+
+
+@pytest.mark.parametrize("mapping", [
+    {"A": "id1", "B": "id1"},
+    {"A": "id1", "C": "id2"},
+    {"A": "id1"},
+])
+def test_fixture_identity_map_rejects_collisions_and_visible_row_mismatches(mapping):
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["Fixture ID", "Fixture Type", "Quantity"])
+    sheet.append(["A", "Lavatory", 1])
+    sheet.append(["B", "Water Closet", 1])
+    metadata = workbook.create_sheet("metadata")
+    metadata.sheet_state = "hidden"
+    metadata.append(["fixture_ids_by_tag", json.dumps(mapping)])
+    buf = io.BytesIO()
+    workbook.save(buf)
+    with pytest.raises(ValueError, match="fixture"):
+        _extract_fixture_schedule_rows(buf.getvalue())
 
 
 def test_service_phase_detection_requires_an_explicit_phase_token() -> None:

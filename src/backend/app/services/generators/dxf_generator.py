@@ -1429,6 +1429,7 @@ class ElectricalContributor:
         offset_y: float,
         audit_tag: str,
         floor_number: int,
+        drawing_set_hash: str | None = None,
     ) -> None:
         for dev in devices:
             dev_floor = getattr(dev, "floor_number", None)
@@ -1560,6 +1561,9 @@ class ElectricalContributor:
             )
             source_ref = source_ref if isinstance(source_ref, dict) else {}
 
+            # The physical board belongs to the drawing set, not to a branch circuit.
+            panel = dev_type == "distribution_panel"
+            model_hash = drawing_set_hash if panel else source_ref.get("source_model_hash")
             xdata = xdata_strings(
                 "DEVICE",
                 f"device_id={dev_id}",
@@ -1581,7 +1585,8 @@ class ElectricalContributor:
                 f"source_status={source_status}",
                 f"source_table={source_ref.get('source_table', '')}",
                 f"source_id={source_ref.get('source_id', circuit_id)}",
-                f"source_model_hash={source_ref.get('source_model_hash', '') or ''}",
+                f"source_model_hash={model_hash or ''}",
+                *(["source_model_kind=scaffold.drawing_set_model/1"] if panel else []),
                 audit_tag,
             )
 
@@ -2364,6 +2369,7 @@ class DXFGenerator(BaseGenerator):
                         0.0,
                         audit_tag,
                         floor.floor_number,
+                        drawing_set_hash=drawing_set_model.model_hash,
                     )
                 if (
                     input_data.dxf_composition.routes
@@ -2578,6 +2584,7 @@ class DXFGenerator(BaseGenerator):
                             floor_offset_y,
                             audit_tag,
                             floor.floor_number,
+                            drawing_set_hash=drawing_set_model.model_hash,
                         )
                     if (
                         input_data.dxf_composition.routes
@@ -3040,6 +3047,7 @@ class DXFGenerator(BaseGenerator):
                                 0.0,
                                 audit_tag,
                                 floor.floor_number,
+                                drawing_set_hash=drawing_set_model.model_hash,
                             )
                         if (
                             input_data.dxf_composition.routes

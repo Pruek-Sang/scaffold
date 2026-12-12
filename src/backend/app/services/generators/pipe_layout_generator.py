@@ -29,6 +29,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.drawing_conventions import (
+    CAD_VIEWPORT_FIT_PADDING,
     MM_PER_M,
     choose_sheet_orientation,
     paper_size_pt,
@@ -150,6 +151,9 @@ class PipeLayoutGenerator(BaseGenerator):
                 "route_model_hash": model_payload["model_hash"],
                 "route_validation": model_payload["validation"],
                 "fixture_ids": [fixture.fixture_id for fixture in route_model.fixtures],
+                "fixture_ids_by_tag": {
+                    fixture.display_id: fixture.fixture_id for fixture in route_model.fixtures
+                },
                 "route_model_counts": model_payload["counts"],
                 "source_notes": list(route_model.source_notes),
                 **({"roof_vent": route_model.roof_vent} if route_model.roof_vent is not None else {}),
@@ -282,18 +286,40 @@ class PipeLayoutGenerator(BaseGenerator):
         scales: list[int] = []
         for room, (x, py, pw, ph) in zip(rooms, panel_rects, strict=True):
             detail = self._room_view(model, room.room_id)
+            # A portrait pair has wide, shallow panels. Put both schedules
+            # beside the plan when their fully wrapped contents fit vertically.
             notes_w = pw - 36
-            notes = self._detail_note_columns(detail, notes_w)
-            notes_h = max(104.0, 34.0 + 13.0 * max(map(len, notes)))
+            side_w = 202.0
+            beside = pw > ph and notes_w >= 680.0
+            if beside:
+                notes = self._detail_note_columns(detail, side_w, stacked=True)
+                beside = 92.0 + 13.0 * sum(map(len, notes)) <= ph - 44.0
+            if not beside:
+                notes = self._detail_note_columns(detail, notes_w)
+            notes_h = 0.0 if beside else max(104.0, 34.0 + 13.0 * max(map(len, notes)))
+            plot_width = notes_w - (side_w + 20 if beside else 0)
             plot_height = ph - notes_h - 79.0
             if plot_height < 80.0:
                 raise ValueError(f"PIPE-LAYOUT detail for {room.room_name} has no room for its complete schedule")
+            bounds = self._model_bounds(detail, margin_m=0.10 if beside else 0.25)
+            # Use one uniform physical scale for room, branches and scale bar.
+            # The overview retains the ordinary plan scale selection.
+            width_m = max(bounds[2] - bounds[0], 1.0)
+            height_m = max(bounds[3] - bounds[1], 1.0)
+            detail_scale = None
+            for candidate in (20, 25, 30):
+                factor = MM_PER_M * mm * CAD_VIEWPORT_FIT_PADDING / candidate
+                if max(width_m * factor, 2 * factor + 24) <= plot_width and height_m * factor <= plot_height:
+                    detail_scale = candidate
+                    break
             mapper, scale = self._build_mapper(
                 detail,
                 x + 18,
                 py + notes_h + 35,
-                pw - 36,
+                plot_width,
                 plot_height,
+                drawing_scale=detail_scale,
+                model_bounds=bounds,
             )
             scales.append(scale)
             self._draw_panel_frame(
@@ -307,10 +333,14 @@ class PipeLayoutGenerator(BaseGenerator):
             )
             self._draw_route_model(
                 c, detail, mapper, show_segment_labels=True, show_annotations=False,
-                label_bounds=(x + 10, py + notes_h + 30, x + pw - 10, py + ph - 26),
+                label_bounds=(x + 10, py + notes_h + 30, x + plot_width + 26, py + ph - 26),
             )
             self._draw_scale_bar(c, x + 18, py + notes_h + 17, scale)
-            self._draw_route_notes(c, x + 18, py + notes_h - 14, notes_w, notes)
+            if beside:
+                note_x = x + pw - 18 - side_w
+                self._draw_route_notes(c, note_x, py + ph - 54, side_w, notes, stacked=True)
+            else:
+                self._draw_route_notes(c, x + 18, py + notes_h - 14, notes_w, notes)
         return scales
 
     @staticmethod
@@ -819,10 +849,12 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawRightString(x + width - 8, text_y, scale_text)
 
     @staticmethod
-    def _detail_note_columns(model: SanitaryRouteModel, width: float) -> tuple[list[str], list[str]]:
+    def _detail_note_columns(
+        model: SanitaryRouteModel, width: float, *, stacked: bool = False,
+    ) -> tuple[list[str], list[str]]:
         font = get_pdf_font_name()
-        route_width = width * 0.56
-        fixture_width = width - route_width - 12.0
+        route_width = width if stacked else width * 0.56
+        fixture_width = width if stacked else width - route_width - 12.0
         routes: list[str] = []
         seen: set[tuple[str, int, str | None, str]] = set()
         for segment in model.segments:
@@ -860,10 +892,12 @@ class PipeLayoutGenerator(BaseGenerator):
         y: float,
         width: float,
         notes: tuple[list[str], list[str]],
+        *,
+        stacked: bool = False,
     ) -> None:
         font = get_pdf_font_name()
         for column_x, title, lines in zip(
-            (x, x + width * 0.56 + 12.0),
+            (x, x if stacked else x + width * 0.56 + 12.0),
             ("ตารางแนวท่อ (Route Schedule)", "สุขภัณฑ์ (Fixtures)"),
             notes,
             strict=True,
@@ -875,6 +909,8 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setFont(font, 10.0)
             for index, line in enumerate(lines):
                 c.drawString(column_x, y - 15.0 - 13.0 * index, line)
+            if stacked:
+                y -= 38.0 + 13.0 * len(lines)
 
     @staticmethod
     def _draw_fitted_text(
@@ -1050,7 +1086,7 @@ class PipeLayoutGenerator(BaseGenerator):
         )
 
     @staticmethod
-    def _model_bounds(model: SanitaryRouteModel) -> tuple[float, float, float, float]:
+    def _model_bounds(model: SanitaryRouteModel, *, margin_m: float = 0.75) -> tuple[float, float, float, float]:
         xs: list[float] = []
         ys: list[float] = []
         for room in model.rooms:
@@ -1068,7 +1104,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 ys.append(y_m)
         if not xs or not ys:
             return (0.0, 0.0, 10.0, 10.0)
-        return (min(xs) - 0.75, min(ys) - 0.75, max(xs) + 0.75, max(ys) + 0.75)
+        return (min(xs) - margin_m, min(ys) - margin_m, max(xs) + margin_m, max(ys) + margin_m)
 
     @staticmethod
     def _system_color(system_class: str) -> Color:

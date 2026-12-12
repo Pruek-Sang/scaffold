@@ -30,6 +30,7 @@ from app.services.brief_materialization import materialize_brief_to_rooms
 from app.services.calculators.stair_geometry import StairGeometryInputError
 from app.services.calculators.hallway_design_source import rebind_hallway_design
 from app.services.site_spec_fields import SITE_FIELD_ALIASES, SiteInputError, resolve_site_numeric_leaf
+from src.shared.utils.site_dimensions import RECTANGLE_AREA_SOURCE, rectangle_area_sqw
 
 
 # ── Deep merge helper ───────────────────────────────────────────────────
@@ -83,6 +84,31 @@ def reconcile_site_dimension_edits(
             ) from error
         value = site[resolved[0] if resolved is not None else changed[0]]
         updates.update({key: copy.deepcopy(value) for key in aliases})
+
+    area_keys = SITE_FIELD_ALIASES["land_area_sqw"]
+    dimensions = (*SITE_FIELD_ALIASES["plot_width_m"], *SITE_FIELD_ALIASES["plot_depth_m"])
+    if updates.keys().isdisjoint(area_keys) and not updates.keys().isdisjoint(dimensions):
+        # Recompute only area leaves created by the lot parser, never survey data.
+        derived = [
+            key for key in area_keys
+            if isinstance(site.get(key), dict)
+            and site[key].get("source") == "calculation"
+            and site[key].get("source_ref") == RECTANGLE_AREA_SOURCE
+        ]
+        if derived:
+            current = {"site": {**site, **updates}}
+            try:
+                width = resolve_site_numeric_leaf(current, "plot_width_m")
+                depth = resolve_site_numeric_leaf(current, "plot_depth_m")
+                if width is not None and depth is not None:
+                    area = rectangle_area_sqw(width[1]["value"], depth[1]["value"])
+                    updates.update({key: {**site[key], "value": area} for key in derived})
+                else:
+                    updates.update({key: {"value": None, "source": "missing"} for key in derived})
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+                ) from error
     site.update(updates)
 
 

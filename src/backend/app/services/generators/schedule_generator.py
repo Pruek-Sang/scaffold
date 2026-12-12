@@ -303,12 +303,21 @@ class ScheduleGenerator(BaseGenerator):
             write_panel_registry(ws_meta, 18, presentation_index)
             _write_text_cell(ws_meta, 19, 1, "phase_count")
             _write_numeric_cell(ws_meta, 19, 2, panel_model.phase_count, "0")
-            self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
+            load_cache = self._write_load_schedule_supporting_sheets(wb, panel_model, input_data)
+            # The summary can move to a continuation page. Use the same cell
+            # registry as the printed panel, never a fixed address or page.
+            totals = load_cache["PER-ROOM-LOAD"]
+            last = len(panel_model.circuits) + 5
+            panel_values = {"connected_load_va": totals[f"E{last}"], "demand_load_va": totals[f"G{last}"]}
+            for page in presentation_index["pages"]:
+                load_cache[page["sheet_name"]] = {
+                    cell["address"]: panel_values[cell["field"]]
+                    for cell in page["cells"] if cell["field"] in panel_values
+                }
 
             buf = io.BytesIO()
             write_workbook(wb, buf)
-            buf.seek(0)
-            content = buf.getvalue()
+            content = cache_formula_results(buf.getvalue(), load_cache)
             return GeneratorResult(
                 document_code=self._type,
                 document_name=self.document_name(),
@@ -985,8 +994,8 @@ class ScheduleGenerator(BaseGenerator):
         wb: Workbook,
         model: PanelScheduleModel,
         input_data: GeneratorInput,
-    ) -> None:
-        """Write the inspectable calculation sheets required by the E2 contract."""
+    ) -> dict[str, dict[str, float]]:
+        """Write E2 calculation sheets and return their live formulas' initial values."""
         phases = ["L1"] if model.phase_count == 1 else ["A", "B", "C"]
         room_names = {str(room.get("id")): str(room.get("name") or "ROOM NAME MISSING")
                       for room in input_data.rooms}
@@ -1028,11 +1037,15 @@ class ScheduleGenerator(BaseGenerator):
                 ],
             )
         total_row = len(model.circuits) + 5
+        room_cache: dict[str, float] = {}
         _write_text_cell(per_room, total_row, 4, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
         for column in (5, 7, *range(13, 13 + len(phases))):
             cell = per_room.cell(row=total_row, column=column)
             letter = get_column_letter(column)
             cell.value = f"=SUM({letter}4:{letter}{total_row - 2})"
+            room_cache[cell.coordinate] = sum(
+                per_room.cell(row=r, column=column).value for r in range(4, total_row - 1)
+            )
             cell.number_format = "#,##0.00"
             cell.font = TOTAL_FONT
             cell.border = THIN_BORDER
@@ -1043,31 +1056,19 @@ class ScheduleGenerator(BaseGenerator):
             "Demand Calculation",
             ["Load Classification", "Connected VA", "Demand Factor", "Demand VA", "Source"],
         )
-        demand_rows: dict[str, list[Any]] = {}
-        for circuit in model.circuits:
+        demand_rows: dict[str, list[int]] = {}
+        for source_row, circuit in enumerate(model.circuits, start=4):
             label = _load_classification_label(circuit.load_type, circuit.description)
-            values = demand_rows.setdefault(label, [0.0, 0.0])
-            values[0] += circuit.load_va
-            values[1] += circuit.demand_load_va
-        for row_index, (label, _values) in enumerate(sorted(demand_rows.items()), start=4):
-            connected_refs = [
-                f"'PER-ROOM-LOAD'!$E${source_row}"
-                for source_row, circuit in enumerate(model.circuits, start=4)
-                if _load_classification_label(
-                    circuit.load_type,
-                    circuit.description,
-                )
-                == label
-            ]
-            demand_refs = [
-                f"'PER-ROOM-LOAD'!$G${source_row}"
-                for source_row, circuit in enumerate(model.circuits, start=4)
-                if _load_classification_label(
-                    circuit.load_type,
-                    circuit.description,
-                )
-                == label
-            ]
+            demand_rows.setdefault(label, []).append(source_row)
+        demand_cache: dict[str, float] = {}
+        for row_index, (label, rows) in enumerate(sorted(demand_rows.items()), start=4):
+            connected_refs = [f"'PER-ROOM-LOAD'!$E${r}" for r in rows]
+            demand_refs = [f"'PER-ROOM-LOAD'!$G${r}" for r in rows]
+            connected = sum(per_room[f"E{r}"].value for r in rows)
+            required = sum(per_room[f"G{r}"].value for r in rows)
+            demand_cache[f"B{row_index}"] = connected
+            demand_cache[f"C{row_index}"] = required / connected
+            demand_cache[f"D{row_index}"] = required
             self._write_schedule_row(
                 demand,
                 row_index,
@@ -1082,6 +1083,10 @@ class ScheduleGenerator(BaseGenerator):
         demand_total = len(demand_rows) + 5
         _write_text_cell(demand, demand_total, 1, "TOTAL", font=TOTAL_FONT, border=THIN_BORDER)
         demand_last_row = demand_total - 2
+        for col in ("B", "D"):
+            demand_cache[f"{col}{demand_total}"] = sum(
+                demand_cache[f"{col}{r}"] for r in range(4, demand_last_row + 1)
+            )
         demand_connected_total = demand.cell(row=demand_total, column=2)
         demand_connected_total.value = f"=SUM(B4:B{demand_last_row})"
         demand_connected_total.number_format = "#,##0.00"
@@ -1286,6 +1291,7 @@ class ScheduleGenerator(BaseGenerator):
         for sheet in (per_room, demand, vd, compliance):
             sheet["A1"] = f"{sheet['A1'].value} - {model.phase_count}-PHASE"
             format_support_sheet(sheet)
+        return {per_room.title: room_cache, demand.title: demand_cache}
 
     def _prepare_support_sheet(self, ws: Any, title: str, headers: list[str]) -> None:
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))

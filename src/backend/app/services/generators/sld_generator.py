@@ -277,7 +277,7 @@ class SLDGenerator(BaseGenerator):
         legend_box = (w - margin - 78 * mm, h - 142 * mm, 68 * mm, 88 * mm)
         notes_box = (w - margin - 78 * mm, margin + 46 * mm, 68 * mm, GROUNDING_NOTE_HEIGHT)
         self._draw_topology_graph(c, topology, graph_box)
-        self._draw_symbol_legend(c, legend_box)
+        self._draw_symbol_legend(c, legend_box, topology)
         self._draw_grounding_notes(c, topology, notes_box)
         self._draw_title_block(c, w, h, input_data, topology, sheet_index=sheet_index)
 
@@ -415,10 +415,10 @@ class SLDGenerator(BaseGenerator):
             positions[breaker_id] = (branch_x, bus_y - 8 * mm)
             scales[breaker_id] = (3.5 * mm, 3 * mm)
             load_id = f"LOAD-{circuit.circuit_id}"
-            load_y = bus_y - (25 * mm if circuit.requires_rcd else 18 * mm)
+            load_y = bus_y - (25 * mm if circuit.has_separate_rcd else 18 * mm)
             positions[load_id] = (branch_x, load_y)
             scales[load_id] = (3.5 * mm, 3.5 * mm)
-            if circuit.requires_rcd:
+            if circuit.has_separate_rcd:
                 rcd_id = f"RCD-{circuit.circuit_id}"
                 positions[rcd_id] = (branch_x, bus_y - 16 * mm)
                 scales[rcd_id] = (3.5 * mm, 3 * mm)
@@ -707,7 +707,7 @@ class SLDGenerator(BaseGenerator):
             c.drawString(x + 6 * mm, y + 20 * mm - idx * 5 * mm, label)
 
     def _draw_symbol_legend(
-        self, c: pdf_canvas.Canvas, box: tuple[float, float, float, float]
+        self, c: pdf_canvas.Canvas, box: tuple[float, float, float, float], topology: ElectricalTopologyModel,
     ) -> None:
         x, y, w, h = box
         c.setStrokeColor(colors.black)
@@ -725,8 +725,8 @@ class SLDGenerator(BaseGenerator):
             ("current_transformer", "CT"),
             ("main_breaker", "MCCB"),
             ("panel_bus", "MDB bus"),
-            ("branch_breaker", "MCB"),
-            ("rcd", "RCD/RCBO"),
+            ("branch_breaker", "/".join(sorted({c.breaker_type for c in topology.circuits}))),
+            ("rcd", "RCD"),
             ("load_terminal", "Load"),
             ("pv_array", "PV array"),
             ("inverter", "Inverter"),

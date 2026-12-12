@@ -18,7 +18,11 @@ class BIMModelGenerator(BaseGenerator):
     async def generate(self, input_data: GeneratorInput) -> GeneratorResult:
         civil = input_data.calc_results.get("civil")
         electrical = input_data.calc_results.get("electrical")
+        sanitary = input_data.calc_results.get("sanitary")
+        ledger = input_data.house_ledger.get("sanitary") or {}
         scene = compile_bim_3d_scene(
+            sanitary_calc=sanitary if isinstance(sanitary, dict) else None,
+            sanitary_routes=ledger.get("pipe_routes"),
             design_run_id=str(input_data.design_run_id),
             project_name=input_data.project_name,
             project_code=input_data.project_code,
@@ -31,5 +35,8 @@ class BIMModelGenerator(BaseGenerator):
         return GeneratorResult(
             document_code=self.document_code(), document_name=self.document_name(),
             file_format=self.file_format(), content=content, file_size_bytes=len(content),
-            metadata={"source_status": "preliminary", "ifc_schema": "IFC4"},
+            metadata={"source_status": "preliminary", "ifc_schema": "IFC4",
+                      **({"sanitary_missing_z": scene["sanitary"]["missing_z"],
+                          "sanitary_schematic_ids": scene["sanitary"]["schematic_ids"],
+                          "sanitary_clash_ready": False} if scene.get("sanitary") else {})},
         )

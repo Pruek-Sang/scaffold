@@ -8,7 +8,27 @@ from ezdxf.path import make_path
 import pytest
 from shapely.geometry import LineString, Point, Polygon
 
-from app.services.generators.rcp_control_geometry import control_curve_vertices
+from app.services.generators.rcp_control_geometry import (
+    DOOR_CONTROL_CLEARANCE_MM,
+    control_curve_vertices,
+    door_clear_control_vertices,
+)
+
+
+@pytest.mark.parametrize("door_y,radius", [(1125, 150), (1500, 850)])
+def test_door_detour_preserves_checked_arc_and_both_anchors(door_y, radius):
+    ring = [(0., 0.), (4000., 0.), (4000., 3000.), (0., 3000.)]
+    a, b = (500., 1500.), (3500., 1500.)
+    sweep = Point(2000., door_y).buffer(radius)
+    vertices = door_clear_control_vertices(a, b, ring, sweeps=[sweep], protected_symbols=[])
+    assert vertices[0][:2] == a and vertices[-1][:2] == b
+    assert any(bulge for _, _, bulge in vertices)
+    entity = LWPolyline.new()
+    entity.set_points(vertices, format="xyb")
+    ink = LineString([tuple(p)[:2] for p in make_path(entity).flattening(.05)])
+    assert ink.is_simple and Polygon(ring).covers(ink)
+    assert ink.distance(sweep) >= DOOR_CONTROL_CLEARANCE_MM
+    assert not door_clear_control_vertices(a, b, ring, sweeps=[Point(a).buffer(120)], protected_symbols=[])
 
 
 @pytest.mark.parametrize("shape", ["rectangle", "concave_u"])

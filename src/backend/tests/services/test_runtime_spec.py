@@ -11,8 +11,10 @@ Tests:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
+
+import pytest
 
 from app.models.bim_core import Floor, ProjectSpec, Room
 from app.schemas.runtime_house_spec import FieldSource, RuntimeHouseSpec
@@ -44,7 +46,7 @@ def _make_stub_room(
     floor.project_id = uuid.uuid4()
     floor.floor_number = floor_number
     floor.name = f"Floor {floor_number}"
-    floor.created_at = datetime.utcnow()
+    floor.created_at = datetime.now(UTC)
 
     room = MagicMock(spec=Room)
     room.id = uuid.uuid4()
@@ -64,6 +66,21 @@ def _make_stub_room(
 
 
 class TestRuntimeSpecAdapter:
+    def test_roof_leaf_uses_the_same_precedence_as_materialized_geometry(self) -> None:
+        for roof in (
+            {"type": {"value": "gable_roof", "source": "user", "confidence": 0.87}},
+            {"type": {"value": None}, "roof_type": {"value": "gable_roof", "source": "user", "confidence": 0.87}},
+        ):
+            spec = _make_stub_spec({"program": {"roof_type": "hip_roof"}, "roof": roof})
+            runtime = compile_runtime_house_spec(spec, [])
+            assert runtime.roof_type.value == "gable_roof"
+            assert runtime.roof_type.provenance.source == FieldSource.USER
+            assert runtime.roof_type.provenance.confidence == 0.87
+            assert not runtime.roof_type.provenance.is_assumption
+        legacy = compile_runtime_house_spec(_make_stub_spec({"program": {"roof_type": "mono_pitch"}}), [])
+        assert legacy.roof_type.value == "mono_pitch"
+
+
     """Suite: compile_runtime_house_spec() behaviour."""
 
     def test_user_values_preserved(self) -> None:
@@ -259,3 +276,229 @@ class TestRuntimeSpecAdapter:
         # Provenance from wrapper should be USER, confidence 1.0
         assert result.floors.provenance.source == FieldSource.USER
         assert result.floors.provenance.confidence == 1.0
+
+
+@pytest.mark.parametrize("residents,parking", [(3, 1), (2, 0), (5, 2), ("3", "0"), (3.0, 1.0)])
+def test_brief_program_counts_survive_runtime(residents, parking):
+    program = {
+        "occupant_count": {"value": residents, "source": "user", "confidence": 0.82},
+        "parking_count": {"value": parking, "source": "user"},
+    }
+    result = compile_runtime_house_spec(_make_stub_spec({"program": program}), [])
+    assert result.occupants.value == int(residents)
+    assert result.car_count.value == int(parking)
+    assert result.occupants.provenance.source == FieldSource.USER
+    assert result.occupants.provenance.confidence == 0.82
+    assert not result.car_count.provenance.is_assumption
+    assert program["occupant_count"]["value"] == residents
+
+
+def test_user_input_beats_assumptions_in_either_direction():
+    result = compile_runtime_house_spec(_make_stub_spec({
+        "program": {"occupant_count": {"value": 4, "source": "system_default"},
+                    "occupants": 3, "parking_count": 0},
+        "site": {"car_count": {"value": 1, "source": "inferred"}},
+    }), [])
+    assert result.occupants.value == 3
+    assert result.car_count.value == 0
+
+
+def test_missing_counts_remain_explicit_assumptions():
+    result = compile_runtime_house_spec(_make_stub_spec({}), [])
+    assert (result.occupants.value, result.car_count.value) == (4, 1)
+    assert result.occupants.provenance.is_assumption and result.car_count.provenance.is_assumption
+
+
+@pytest.mark.parametrize("program", [
+    {"occupant_count": 3, "occupants": 4}, {"occupant_count": True},
+    {"occupant_count": 0}, {"parking_count": -1}, {"parking_count": 1.5},
+])
+def test_invalid_counts_are_not_replaced_by_house_defaults(program):
+    with pytest.raises(ValueError, match="count"):
+        compile_runtime_house_spec(_make_stub_spec({"program": program}), [])
+
+
+@pytest.mark.parametrize("text", [
+    "บ้านชั้นเดียว 2 ห้องนอน 1 ห้องน้ำ อยู่ 3 คน จอดรถ 1 คัน ที่ดิน 60 ตารางวา "
+    "กว้าง 12 เมตร ลึก 20 เมตร หันใต้ งบ 1,800,000 บาท หลังคาจั่ว 25 องศา",
+    "บ้านหนึ่งชั้น สองห้องนอน หนึ่งห้องน้ำ อยู่สามคน จอดรถหนึ่งคัน ที่ดิน 60 ตร.ว. "
+    "12 × 20 ม. หันหน้าทิศใต้ งบประมาณ 1800000 บาท หลังคาจั่ว 25 องศา",
+    "บ้าน ๑ ชั้น ๒ ห้องนอน ๑ ห้องน้ำ อยู่ ๓ คน จอดรถ ๑ คัน ที่ดิน ๖๐ ตารางวา "
+    "กว้าง ๑๒ เมตร ลึก ๒๐ เมตร หันใต้ งบ ๑.๘ ล้านบาท หลังคาจั่ว ๒๕ องศา",
+])
+def test_t2_thai_brief_matches_english_runtime(text):
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+    from app.services.runtime_spec import FIELD_MAP, SYSTEM_DEFAULTS
+
+    def compile_text(sentence):
+        result = map_brief_text(sentence)
+        spec = SpecCompiler([]).compile(result.mapping, result.confidence)
+        assert "engineer_default_confirmation" in result.unresolved
+        assert spec["roof"]["slope"]["value"] == 25
+        assert spec["site"]["plot_width_m"]["value"] == 12
+        assert spec["site"]["plot_depth_m"]["value"] == 20
+        return compile_runtime_house_spec(_make_stub_spec(spec), [])
+
+    english = compile_text("single floor house 2 bedrooms 1 bathroom land 60 sq.wah width 12 m "
+                           "depth 20 m facing south budget 1.8 million THB 3 people parking 1 car "
+                           "architecture electrical sanitary structural BOQ gable roof 25 degrees")
+    thai = compile_text(text)
+    assert set(FIELD_MAP) == set(SYSTEM_DEFAULTS)
+    for key in FIELD_MAP:
+        a, b = getattr(thai, key), getattr(english, key)
+        assert (a.value, a.provenance.source, a.provenance.is_assumption) == (
+            b.value, b.provenance.source, b.provenance.is_assumption), key
+    assert thai.floors.value == 1 and thai.budget_thb.value == 1_800_000
+    assert thai.occupants.value == 3 and thai.car_count.value == 1
+
+
+@pytest.mark.parametrize("key,value", [
+    ("floor_count", 1.9), ("floor_count", True), ("bedroom_count", -1),
+    ("bathroom_count", 1.2), ("budget_thb", float("nan")), ("budget_million_thb", True),
+    ("has_ev", "maybe"), ("has_solar", "unconfirmed"),
+])
+def test_runtime_rejects_lossy_scalar_coercion(key, value):
+    with pytest.raises(ValueError):
+        compile_runtime_house_spec(_make_stub_spec({"program": {key: value}}), [])
+
+
+def test_budget_and_boolean_aliases_keep_explicit_values():
+    program = {"budget_thb": {"source": "system_default", "value": 0},
+               "budget_million_thb": {"source": "user", "value": 1.8},
+               "has_solar": "false", "has_ev": "false"}
+    result = compile_runtime_house_spec(_make_stub_spec({"program": program}), [])
+    assert result.budget_thb.value == 1_800_000
+    assert result.budget_thb.provenance.source == FieldSource.USER
+    assert result.has_solar.value is False and result.has_ev.value is False
+    assert result.solar_intent.value == "none"
+    program["budget_thb"] = {"source": "engineer", "value": 2_000_000}
+    with pytest.raises(ValueError, match="budget"):
+        compile_runtime_house_spec(_make_stub_spec({"program": program}), [])
+
+
+def test_budget_unit_and_thai_words_guard():
+    from src.ai.rag.brief_contract import _budget_million, map_brief_text
+    assert _budget_million("งบประมาณ 80,000 บาท") == .08
+    assert _budget_million("งบ 1.8 ล้านบาท") == 1.8
+    assert _budget_million("budget THB 1,800,000") == 1.8
+    assert _budget_million("งบ 1,80,000 บาท") is None
+    assert _budget_million("บ้าน 12x20 เมตร") is None
+    assert map_brief_text("บ้านสองชั้น ที่จอดรถใต้ชั้น 2").mapping["program"]["floor_count"] == 2
+    assert map_brief_text("บ้านชั้นเดียว อยู่สิบสองคน").mapping["program"]["occupant_count"] == 12
+    assert map_brief_text("บ้านชั้นเดียว อยู่ยี่สิบสองคน").mapping["program"]["occupant_count"] != 2
+
+
+def _brief_runtime(text, *, previous=None, head=20):
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    result = map_brief_text(text)
+    spec = SpecCompiler([]).compile(result.mapping, result.confidence, previous_spec=previous)
+    profile = {"version": "test", "rules": {"sanitary": {"pump_head_m": head}}}
+    runtime = compile_runtime_house_spec(_make_stub_spec(spec), [], standard_profile=profile)
+    return result, spec, runtime
+
+
+@pytest.mark.parametrize(("text", "value"), [
+    ("บ้านชั้นเดียว pump: 28m", 28),
+    ("บ้านชั้นเดียว เฮดปั๊ม 27 เมตร", 27),
+    ("บ้านชั้นเดียว pump head 22.5 m", 22.5),
+    ("บ้านชั้นเดียว ปั๊ม 23 ม.", 23),
+])
+def test_pump_head_preserved_in_basis_calculation_and_revision(text, value):
+    from app.services.calculators.orchestrator import _calc_sanitary
+    from app.services.mep_design_basis import build_mep_design_basis
+
+    result, spec, runtime = _brief_runtime(text)
+    assert result.mapping["defaults"]["pump_head_m"] == {"value": value, "status": "user_provided"}
+    assert spec["engineering"]["pump_head_m"]["source"] == "user"
+    payload = runtime.to_calculator_payload()
+    assert build_mep_design_basis(payload)["sanitary"]["storage"]["pump_head_m"] == value
+    assert _calc_sanitary(payload)["pump_basis"]["head_m"] == value
+    _, _, revised = _brief_runtime("งบ 2 ล้าน", previous=spec)
+    assert revised.sanitary["storage"]["pump_head_m"] == value
+    _, _, changed = _brief_runtime("pump: 26m", previous=spec)
+    assert changed.sanitary["storage"]["pump_head_m"] == 26
+
+
+@pytest.mark.parametrize("suffix", ["", "pump 250 mm", "pump 30 m³/h", "ปั๊ม 250 วัตต์"])
+def test_head_default_does_not_override_frozen_profile(suffix):
+    from app.services.calculators.orchestrator import _calc_sanitary
+    from app.services.mep_design_basis import MEP_EFFECTIVE_DEFAULTS
+
+    result, _, runtime = _brief_runtime("บ้านชั้นเดียว " + suffix, head=24)
+    assert result.mapping["defaults"]["pump_head_m"] == {
+        "value": MEP_EFFECTIVE_DEFAULTS["sanitary"]["pump_head_m"], "status": "assumption"
+    }
+    assert _calc_sanitary(runtime.to_calculator_payload())["pump_basis"]["head_m"] == 24
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "nan", float("inf"), "25m", {"value": 25, "unit": "bar"}])
+def test_invalid_head_is_not_silently_replaced(bad):
+    with pytest.raises(ValueError, match="pump_head_m"):
+        compile_runtime_house_spec(_make_stub_spec({"engineering": {"pump_head_m": bad}}), [])
+
+
+@pytest.mark.parametrize("bad", [0, -1, False, float("inf"), "nan", None])
+def test_invalid_frozen_head_cannot_fall_back_to_twenty(bad):
+    from app.services.calculators.orchestrator import _calc_sanitary
+
+    _, _, runtime = _brief_runtime("บ้านชั้นเดียว", head=bad)
+    with pytest.raises(ValueError, match="pump_head_m"):
+        _calc_sanitary(runtime.to_calculator_payload())
+
+
+def test_equal_priority_pump_aliases_require_agreement():
+    from copy import deepcopy
+
+    spec = {"engineering": {"pump_head_m": {"value": 27, "source": "user"}},
+            "sanitary": {"storage.pump_head_m": {"value": 20, "source": "system_default"},
+                         "storage": {"pump_head_m": {"value": 27, "source": "engineer"}, "other": 2}}}
+    before = deepcopy(spec)
+    runtime = compile_runtime_house_spec(_make_stub_spec(spec), [])
+    assert spec == before
+    assert runtime.sanitary["storage"] == {"pump_head_m": 27, "other": 2}
+    assert runtime.sanitary["storage.pump_head_m"] == 27
+    spec["sanitary"]["storage"]["pump_head_m"]["value"] = 19
+    with pytest.raises(ValueError, match="pump_head_m"):
+        compile_runtime_house_spec(_make_stub_spec(spec), [])
+
+
+@pytest.mark.parametrize("profile", ["residential_brief_v1", "legacy", None])
+def test_sparse_and_compiled_program_use_same_profile(profile):
+    from src.ai.nlp.spec_compiler import SpecCompiler
+
+    mapping = {"program": {"residential_brief_profile": profile}} if profile else {"program": {}}
+    compiled = SpecCompiler([]).compile(mapping, {})
+    expected = (2, 0) if profile == "residential_brief_v1" else (1, 1)
+    for data in (compiled, mapping):
+        rt = compile_runtime_house_spec(_make_stub_spec(data), [])
+        assert (rt.floors.value, rt.car_count.value) == expected
+        for field in (rt.car_count, rt.floors):
+            assert field.provenance.is_assumption
+            assert field.provenance.source == FieldSource.SYSTEM_DEFAULT
+            if profile == "residential_brief_v1":
+                assert field.provenance.source_ref == profile
+
+
+def test_residential_revision_keeps_explicit_zero_and_storeys():
+    _, old, _ = _brief_runtime("บ้านชั้นเดียว ไม่เอาที่จอดรถ")
+    _, _, changed = _brief_runtime("งบ 2 ล้าน", previous=old)
+    assert (changed.floors.value, changed.car_count.value) == (1, 0)
+    assert not changed.car_count.provenance.is_assumption
+    assert not changed.floors.provenance.is_assumption
+
+
+def test_explicit_roof_and_slope_beat_profile_for_geometry_and_runtime():
+    from app.services.runtime_spec import roof_spec_input
+    spec = {"roof": {"type": {"value": "hip_roof", "source": "profile"},
+                     "slope": {"value": 25, "source": "system_default"}, "roof_slope": 32},
+            "program": {"roof_type": "mono_pitch"}}
+    runtime = compile_runtime_house_spec(_make_stub_spec(spec), [])
+    assert runtime.roof_type.value == "mono_pitch"
+    assert roof_spec_input(spec, "type", "roof_type")[0] == ("program", "roof_type")
+    assert roof_spec_input(spec, "slope", "roof_slope")[1]["value"] == 32
+    defaults = compile_runtime_house_spec(_make_stub_spec({}), [])
+    assert defaults.roof_type.value == "gable_roof"
+    assert defaults.roof_type.provenance.is_assumption

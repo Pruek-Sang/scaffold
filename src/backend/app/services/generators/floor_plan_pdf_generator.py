@@ -570,11 +570,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
         source_walls = list(getattr(floor_layout, "wall_segments", []))
         source_openings = list(getattr(floor_layout, "openings", [])) if source_walls else []
         composition = input_data.dxf_composition
-        project_openings = (
-            [opening for floor in composition.floors for opening in floor.openings]
-            if composition is not None else
-            ((input_data.spec_json or {}).get("architecture_geometry") or {}).get("openings") or []
-        )
+        from app.services.opening_register import classify_openings
+
+        if composition is not None:
+            project_rooms = [room for floor in composition.floors for room in floor.rooms]
+            raw_openings = [opening for floor in composition.floors for opening in floor.openings]
+        else:
+            geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+            project_rooms = geometry.get("rooms") or input_data.rooms or []
+            raw_openings = geometry.get("openings") or []
+        source_openings = classify_openings(source_openings, project_rooms)
+        project_openings = classify_openings(raw_openings, project_rooms)
         local_counts = Counter(key for opening in source_openings if (key := opening_schedule_type(opening)) is not None)
         project_types = [key for opening in project_openings if (key := opening_schedule_type(opening)) is not None]
         project_marks = opening_marks([*project_types, *local_counts])

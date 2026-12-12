@@ -506,8 +506,12 @@ class TestOrchestrator:
 
     @pytest.mark.asyncio
     async def test_hvac_results(self) -> None:
-        """HVAC discipline computes AC sizing for rooms."""
-        result = await calculate_house(_make_house_spec())
+        """Declared loads must bind to real source rooms before sizing."""
+        spec = _make_house_spec()
+        for index, room in enumerate(spec["rooms"], start=1):
+            room["id"] = f"room-{index}"
+            room["floor_number"] = 2 if room["type"] == "bedroom" else 1
+        result = await calculate_house(spec)
         hvac = result.hvac
 
         assert "ac_rooms" in hvac
@@ -516,6 +520,8 @@ class TestOrchestrator:
             "living_room", "bedroom_1", "bedroom_2",
         }
         assert len(hvac["ac_rooms"]) == 3
+        assert {row["room_id"] for row in hvac["ac_rooms"]} == {"room-1", "room-2", "room-3"}
+        assert all(row["conditioning_basis"] == "explicit_load_room" for row in hvac["ac_rooms"])
         assert hvac["total_btu"] > 0
         for ac in hvac["ac_rooms"]:
             assert "btu" in ac
@@ -523,6 +529,27 @@ class TestOrchestrator:
             assert "circuit_load" in ac
             assert "circuit_load" in ac
             assert ac["circuit_load"]["current_a"] > 0
+
+    @pytest.mark.asyncio
+    async def test_unnamed_room_ids_do_not_prove_air_conditioner_ownership(self) -> None:
+        result = await calculate_house(_make_house_spec())
+        rooms = result.hvac["ac_rooms"]
+        assert {row["room_name"] for row in rooms} == {"bedroom_1", "bedroom_2"}
+        assert len(rooms) == 2
+        assert all(row["conditioning_basis"] == "preliminary_room_policy" for row in rooms)
+
+    @pytest.mark.parametrize("requested", [[], ["living_room"]])
+    @pytest.mark.asyncio
+    async def test_ac_selection_matches_calculated_circuits(self, requested) -> None:
+        spec = _make_house_spec()
+        spec["electrical"]["loads"] = [
+            row for row in spec["electrical"]["loads"] if row["type"] != "air_conditioner"
+        ]
+        spec["hvac"] = {"ac_target_rooms": requested}
+        result = await calculate_house(spec)
+        assert [row["room_name"] for row in result.hvac["ac_rooms"]] == requested
+        ac = [row for row in result.electrical["circuits"] if row["type"] == "air_conditioner"]
+        assert len(ac) == len(requested)
 
     @pytest.mark.asyncio
     async def test_earthing_results(self) -> None:

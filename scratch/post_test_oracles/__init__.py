@@ -349,8 +349,21 @@ def _extract_fixture_names(body: bytes) -> list[str]:
 
 
 def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
-    """Extract fixture identity and engineering values from the live XLSX."""
+    """Read visible rows, joining their printed tags to the workbook's source identities."""
     wb = openpyxl.load_workbook(io.BytesIO(body), data_only=True)
+    tag_map: dict[str, str] | None = None
+    if "metadata" in wb.sheetnames:
+        for record in wb["metadata"].values:
+            if record[0] == "fixture_ids_by_tag":
+                if tag_map is not None:
+                    raise ValueError("Repeated fixture identity map")
+                mapping = json.loads(record[1])
+                if not isinstance(mapping, dict) or not mapping or not all(
+                    isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+                    for k, v in mapping.items()
+                ) or len(set(mapping.values())) != len(mapping):
+                    raise ValueError("Invalid fixture identity map")
+                tag_map = mapping
     extracted: list[dict[str, Any]] = []
     for ws in wb.worksheets:
         if ws.sheet_state in {"hidden", "veryHidden"}:
@@ -398,12 +411,16 @@ def _extract_fixture_schedule_rows(body: bytes) -> list[dict[str, Any]]:
             if fixture and quantity is not None and quantity > 0:
                 extracted.append(
                     {
-                        "fixture_id": fixture_id,
+                        "fixture_id": tag_map.get(fixture_id, "") if tag_map is not None else fixture_id,
+                        "fixture_tag": fixture_id,
                         "fixture": fixture,
                         "quantity": int(quantity),
                         "row": row,
                     }
                 )
+    if tag_map is not None and (len(tag_map) != len(extracted)
+                                or set(tag_map) != {row["fixture_tag"] for row in extracted}):
+        raise ValueError("Printed fixture tags differ from the source map")
     return extracted
 
 
@@ -464,10 +481,10 @@ def _pdf_vector_metrics(body: bytes) -> dict[str, int]:
 
 
 _PIPE_RENDER_COLORS: dict[str, tuple[float, float, float]] = {
-    "supply": (0.05, 0.55, 0.90),
-    "drain": (0.86, 0.12, 0.12),
-    "soil": (0.72, 0.05, 0.05),
-    "vent": (0.48, 0.12, 0.72),
+    "supply": (63 / 255, 102 / 255, 122 / 255),
+    "drain": (123 / 255, 78 / 255, 65 / 255),
+    "soil": (30 / 255, 36 / 255, 44 / 255),
+    "vent": (92 / 255, 86 / 255, 117 / 255),
 }
 
 
@@ -511,7 +528,7 @@ def _normalised_rect(rect: Any, page_rect: Any) -> dict[str, float]:
     }
 
 
-def _stroke_color_class(color: Any, tolerance: float = 0.08) -> str | None:
+def _stroke_color_class(color: Any, tolerance: float = 0.005) -> str | None:
     if not isinstance(color, (tuple, list)) or len(color) < 3:
         return None
     for name, target in _PIPE_RENDER_COLORS.items():
@@ -581,6 +598,8 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
         area_ratio = rect.get_area() / page_area if page_area else 0.0
         if (
             0.08 <= area_ratio <= 0.82
+            and abs(float(drawing.get("width") or 0) - 0.8) < 0.01
+            and any(item[0] == "re" for item in drawing["items"])
             and rect.width >= page.rect.width * 0.25
             and rect.height >= page.rect.height * 0.20
         ):
@@ -598,12 +617,22 @@ def _drawing_room_fit_metrics(page: Any, fitz: Any) -> dict[str, Any]:
                 for index, target in enumerate((0.97, 0.97, 0.96))
             )
             <= 0.04
-            and 0.015 <= area_ratio <= 0.20
+            and abs(float(drawing.get("width") or 0) - 1.2) < 0.01
+            and any(item[0] == "re" for item in drawing["items"])
+            and 0 < area_ratio <= 0.82
         ):
             room_rects.append(rect)
         color_class = _stroke_color_class(drawing.get("color"))
-        if color_class:
-            route_drawings.append((color_class, rect))
+        # Drafting ink is shared by text and soil pipes. Count only actual route
+        # strokes. Horizontal and vertical centre lines have empty PDF rectangles.
+        width = float(drawing.get("width") or 0)
+        if (color_class and abs(width - (2.8 if color_class in {"drain", "soil"} else 2.1)) < 0.01
+                and drawing.get("type") == "s" and any(item[0] == "l" for item in drawing["items"])
+                and max(rect.width, rect.height) > 0):
+            half = width / 2
+            route_drawings.append((color_class, fitz.Rect(
+                rect.x0 - half, rect.y0 - half, rect.x1 + half, rect.y1 + half,
+            )))
 
     panel_route_counts: list[int] = []
     panel_content_fill_ratios: list[float] = []
@@ -708,7 +737,7 @@ def _pdf_render_metrics(body: bytes, *, dpi: int = 144) -> dict[str, Any]:
 
         signed_pixels = pixels.astype(np.int16)
         route_color_pixels = {
-            name: int(np.all(np.abs(signed_pixels - target) <= 32, axis=2).sum())
+            name: int(np.all(np.abs(signed_pixels - target) <= 8, axis=2).sum())
             for name, target in pixel_targets.items()
         }
         page_metrics = {
@@ -727,6 +756,10 @@ def _pdf_render_metrics(body: bytes, *, dpi: int = 144) -> dict[str, Any]:
             "content_height_ratio": round(bbox_height / max(pixmap.height, 1), 6),
             "occupied_quadrants": occupied_quadrants,
             "route_color_pixels": route_color_pixels,
+            "pipe_sheet_role": (
+                "detail" if "WET-ROOM PIPE DETAILS" in page.get_text()
+                else "overview" if "SANITARY PIPE LAYOUT" in page.get_text() else None
+            ),
             "drawing_count": len(page.get_drawings()),
             **_word_overlap_metrics(page, fitz),
             **_drawing_room_fit_metrics(page, fitz),
@@ -2432,7 +2465,7 @@ def run_sld_render_oracle(
     else:
         # Older exports keep their historical inventory requirement, not silent acceptance.
         required_device_types.update({"fuse", "current_transformer", "phase_indicator"})
-    if any(bool(circuit.get("requires_rcd")) for circuit in circuits):
+    if any(circuit.get("requires_rcd") and circuit.get("breaker_type") != "RCBO" for circuit in circuits):
         required_device_types.add("rcd")
     solar_intent = str(solar.get("intent") or "none")
     if solar_intent == "ready":
@@ -2521,8 +2554,18 @@ def run_sld_render_oracle(
         if breaker.get("attributes") != circuit or load.get("attributes") != circuit:
             device_contract_failures.append(f"{circuit_id}: breaker/load fields differ")
         rcd_present = f"RCD-{circuit_id}" in device_by_id
-        if rcd_present != bool(circuit.get("requires_rcd")):
+        integral = circuit.get("breaker_type") == "RCBO"
+        required = bool(circuit.get("requires_rcd"))
+        if integral and (not required or str(circuit.get("rcd_type")).upper().split()[:1] != ["RCBO"]):
+            device_contract_failures.append(f"{circuit_id}: inconsistent RCBO fields")
+        if rcd_present != (required and not integral):
             device_contract_failures.append(f"{circuit_id}: RCD presence differs")
+        if rcd_present:
+            rcd = device_by_id[f"RCD-{circuit_id}"]
+            if (rcd.get("semantic_type") != "rcd" or rcd.get("attributes") != {
+                "circuit_id": circuit_id, "rcd_type": circuit.get("rcd_type"),
+            }):
+                device_contract_failures.append(f"{circuit_id}: RCD source differs")
     _add_assertion(
         evidence,
         "sld_circuit_devices_match_exact_trace",
@@ -2912,8 +2955,13 @@ def run_pipe_route_oracle(
         str(item) for item in pipe_metadata.get("fixture_ids", []) if str(item)
     ]
     fixture_count = int(pipe_metadata.get("fixture_count") or 0)
+    fixture_rows = _extract_fixture_schedule_rows(fixture_body)
+    tags = {row["fixture_id"]: row["fixture_tag"] for row in fixture_rows}
     fixture_ids_in_pdf = [
-        fixture_id for fixture_id in fixture_ids if fixture_id in pipe_text
+        fixture_id for fixture_id in fixture_ids
+        if tags.get(fixture_id) and re.search(
+            rf"(?<![\w-]){re.escape(tags[fixture_id])}(?![\w-])", pipe_text
+        )
     ]
     evidence["extracted_values"]["pipe_fixture_ids"] = fixture_ids
     evidence["extracted_values"]["pipe_fixture_ids_in_pdf"] = fixture_ids_in_pdf
@@ -2922,13 +2970,17 @@ def run_pipe_route_oracle(
         "pipe_fixture_ids_complete_and_visible",
         fixture_count > 0
         and fixture_count == len(fixture_ids) == len(set(fixture_ids))
-        and set(fixture_ids_in_pdf) == set(fixture_ids),
+        and set(fixture_ids_in_pdf) == set(fixture_ids)
+        and (
+            pipe_metadata.get("fixture_ids_by_tag") == {tag: key for key, tag in tags.items()}
+            if "fixture_ids_by_tag" in pipe_metadata
+            else all(key == tag for key, tag in tags.items())
+        ),
         f"fixture_count={fixture_count}, metadata_ids={fixture_ids}, visible_ids={fixture_ids_in_pdf}",
     )
 
     # A4: Fixture name overlap
     fixture_names = _extract_fixture_names(fixture_body)
-    fixture_rows = _extract_fixture_schedule_rows(fixture_body)
     fixture_quantity = sum(int(row["quantity"]) for row in fixture_rows)
     schedule_fixture_ids = [
         str(row["fixture_id"])
@@ -3180,7 +3232,8 @@ def run_pipe_render_oracle(
     pages = metrics["pages"]
     expected_sheet_count = int(pipe_metadata.get("sheet_count") or 0)
     expected_detail_count = int(pipe_metadata.get("detail_sheet_count") or 0)
-    detail_pages = pages[1:]
+    overview_count = int(pipe_metadata.get("overview_sheet_count", 1))
+    detail_pages = pages[overview_count:]
     _add_assertion(
         evidence,
         "pipe_rendered_by_pymupdf",
@@ -3192,6 +3245,10 @@ def run_pipe_render_oracle(
         "pipe_render_sheet_count_matches_model",
         expected_sheet_count > 1
         and metrics.get("page_count") == expected_sheet_count
+        and 0 < overview_count < expected_sheet_count
+        and [page["pipe_sheet_role"] for page in pages] == (
+            ["overview"] * overview_count + ["detail"] * expected_detail_count
+        )
         and len(detail_pages) == expected_detail_count,
         f"rendered={metrics.get('page_count')}, expected={expected_sheet_count}, "
         f"detail_rendered={len(detail_pages)}, detail_expected={expected_detail_count}",
@@ -3229,10 +3286,13 @@ def run_pipe_render_oracle(
     )
 
     route_pixels = metrics["aggregate"]["route_color_pixels"]
+    route_classes = {name for page in detail_pages for name in page["route_classes"]}
     _add_assertion(
         evidence,
         "pipe_render_has_supply_drain_vent_colors",
-        int(route_pixels.get("supply", 0)) >= 250
+        {"supply", "vent"} <= route_classes
+        and bool({"drain", "soil"} & route_classes)
+        and int(route_pixels.get("supply", 0)) >= 250
         and int(route_pixels.get("vent", 0)) >= 250
         and int(route_pixels.get("drain", 0)) + int(route_pixels.get("soil", 0)) >= 250,
         f"route_color_pixels={route_pixels}",
@@ -3246,6 +3306,8 @@ def run_pipe_render_oracle(
         evidence,
         "pipe_render_room_fit_bbox",
         bool(detail_pages)
+        and sum(int(page.get("panel_count", 0)) for page in detail_pages)
+        == int(pipe_metadata.get("wet_room_count", 0))
         and all(int(page.get("panel_count", 0)) >= 1 for page in detail_pages)
         and all(
             counts and all(int(route_count) >= 3 for route_count in counts)

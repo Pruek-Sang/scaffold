@@ -118,7 +118,8 @@ async def test_schedule_uses_only_matching_opening_geometry(
     worksheet = workbook[sheet_name]
     assert worksheet.cell(row=6, column=1).value == expected_tag
     assert worksheet.cell(row=6, column=6).value == expected_width
-    assert worksheet.cell(row=6, column=12).value is None
+    assert worksheet.cell(row=5, column=12).value == "ชนิดตามแปลน"
+    assert worksheet.cell(row=6, column=12).value == expected_tag
     metadata = dict(workbook["metadata"].values)
     assert workbook["metadata"].sheet_state == "hidden"
     assert json.loads(metadata["opening_ids"]) == [ids[expected_id]]

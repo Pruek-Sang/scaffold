@@ -7,6 +7,7 @@ import json
 from copy import deepcopy
 from typing import Any
 
+from src.shared.residential_defaults import PRELIMINARY_PUMP_HEAD_M
 from app.services.calculators.constants import AMPACITY_TABLE, RESISTANCE_TABLE
 from app.services.calculators.sanitary import resolve_sanitary_profiles
 from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
@@ -133,7 +134,7 @@ MEP_EFFECTIVE_DEFAULTS: dict[str, dict[str, Any]] = {
             "100": "1:100",
             "150": "1:100",
         },
-        "pump_head_m": 20.0,
+        "pump_head_m": PRELIMINARY_PUMP_HEAD_M,
         "pump_efficiency": 0.70,
         "drain_material": "PVC",
         "vent_material": "PVC",

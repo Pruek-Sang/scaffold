@@ -34,7 +34,7 @@ from reportlab.platypus import (
     Table,
 )
 
-from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
+from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, sum_thb
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.generators.drawing_conventions import extract_orientation
 from app.services.generators.pdf_design_system import (
@@ -252,7 +252,14 @@ class OwnerSummaryGenerator(BaseGenerator):
             if (candidate_budget := _positive_amount(raw)) is not None
         ), None)
 
-        unpriced_boq_count = len(unpriced_v2) + sum(
+        from app.services.generators.estimate_scope import (
+            additional_vat, included_amount, owner_pending_finishes, pending_items,
+        )
+
+        pending_doors = pending_items(input_data.spec_json, "door_window")
+        pending_count = (len(unpriced_v2) + len(owner_pending_finishes(input_data)) + len(pending_doors)
+                         + len(pending_items(input_data.spec_json, "electrical")))
+        unpriced_boq_count = pending_count + sum(
             1
             for it in boq_items
             if float(it.get("total_price_thb", it.get("total_price", 0)) or 0.0) <= 0.0
@@ -397,11 +404,11 @@ class OwnerSummaryGenerator(BaseGenerator):
                 f"{grand_val:,.2f}",
             ])
             if v2_takeoff is not None:
-                quote_vat = line_total_thb(total_cost, THAI_BOQ_DEFAULT_VAT_RATE)
+                quote_vat = additional_vat(total_cost, included_amount(boq_items))
                 vat_total_label = ("ยอดรายการมีราคารวม VAT · Priced Subtotal Incl. VAT" if unpriced_boq_count
                                    else "รวมภาษีมูลค่าเพิ่ม · Total Including VAT")
                 cost_rows.extend([
-                    [f"ภาษีมูลค่าเพิ่ม · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
+                    [f"ภาษีที่คิดเพิ่มเฉพาะยอดยังไม่รวมภาษี · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
                     [vat_total_label, f"{sum_thb((total_cost, quote_vat)):,.2f}"],
                 ])
 
@@ -427,6 +434,15 @@ class OwnerSummaryGenerator(BaseGenerator):
                         "pending source-backed unit rates.",
                         styles["muted"],
                     ))
+
+        for entry in pending_doors:
+            from app.services.generators.thai_boq_forms import _detail_name
+
+            name, _ = _detail_name(entry, {})
+            story.append(Paragraph(
+                f"{escape(name)} จำนวน {entry['quantity']:g} บาน รอราคา ยังไม่รวมในยอดซื้อ",
+                styles["muted"],
+            ))
 
         economy = input_data.spec_json.get("brief_economical_estimate")
         if isinstance(economy, dict):

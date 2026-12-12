@@ -264,7 +264,8 @@ async def create_brief_turn(
     spec_generated = False
     spec_id: uuid.UUID | None = None
 
-    if state.is_ready and state.pending_correction is None:
+    if (state.is_ready and state.pending_correction is None
+            and outcome.turn_intent != "ambiguous_followup_short_answer"):
         compiler = await _get_compiler(db)
         if compiler is not None:
             previous_result = await db.execute(
@@ -542,15 +543,19 @@ async def _get_next_spec_version(project_id: uuid.UUID, db: AsyncSession) -> int
 
 
 def _compose_response_text(unresolved: list[str], citation_count: int) -> str:
+    if set(unresolved) == {"engineer_default_confirmation"}:
+        return (
+            f"สรุปความต้องการเบื้องต้นแล้ว มีเอกสารอ้างอิง {citation_count} รายการ "
+            "ค่าตั้งต้นทางวิศวกรรมยังรอวิศวกรตรวจสอบก่อนยืนยันแบบ"
+        )
     if unresolved:
         return (
-            "ระบบตีความ brief และดึง knowledge ที่เกี่ยวข้องแล้วค่ะ "
-            f"มี citation {citation_count} รายการเพื่อใช้ตรวจเหตุผลประกอบ\n"
-            "กรุณาให้ข้อมูลเพิ่มเติมตามที่ระบบสอบถามค่ะ"
+            f"สรุปความต้องการเบื้องต้นแล้ว มีเอกสารอ้างอิง {citation_count} รายการ "
+            "กรุณาตอบคำถามเพิ่มเติมเพื่อปรับแบบร่าง"
         )
     return (
-        "ระบบตีความ brief และดึง knowledge ที่เกี่ยวข้องแล้วค่ะ "
-        f"มี citation {citation_count} รายการ พร้อมเข้าสู่ขั้น confirm mapping"
+        f"สรุปความต้องการเบื้องต้นแล้ว มีเอกสารอ้างอิง {citation_count} รายการ "
+        "ตรวจข้อมูลที่บันทึกได้เลย การยืนยันข้อมูลนี้ไม่มีผลเป็นการลงนามทางวิศวกรรม"
     )
 
 

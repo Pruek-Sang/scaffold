@@ -30,6 +30,7 @@ from src.ai.rag.brief_contract import (
     RESIDENTIAL_BRIEF_PROFILE,
     ROOF_FIELD_ALIASES,
     BriefMappingResult,
+    calculated_lot_area,
     roof_input_fields,
 )
 
@@ -46,7 +47,7 @@ _CRITICAL_READY_FIELDS: list[tuple[str, str]] = [
 # roof and structure are derived by brief_contract.py from program/site/engineering
 # data and must be preserved in the merged mapping so live tests (A6, A7) can read
 # wall_layers, wall_thickness, floor_thickness, roof_type, roof_slope, roof_material.
-_MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering", "roof", "structure"]
+_MERGE_SECTIONS: list[str] = ["program", "site", "catalog", "engineering", "roof", "structure", "solar"]
 _NEGATED_FRONT_ALIGNMENT = re.compile(r"ไม่ตรงกับ\s*หน้าบ้าน")
 _DIRECTION_IN_REPLY = re.compile(r"ทิศ(?:เหนือ|ใต้|ตะวันออก|ตะวันตก)|\b(?:north|south|east|west)\b")
 
@@ -121,8 +122,44 @@ class ConversationState:
                 if merged_section.get(key) is None and value is not None:
                     merged_section[key] = value
 
+        turn_site = mapping.get("site", {})
+        merged_site = self.merged_mapping["site"]
+        # A new pair must not certify a mix of old and new dimensions.
+        if turn_site.get("explicit_lot_rectangle") is False or any(
+            turn_site.get(key) is not None and turn_site[key] != merged_site.get(key)
+            for key in ("plot_width_m", "plot_depth_m")
+        ):
+            merged_site.pop("explicit_lot_rectangle", None)
+
+        solar = mapping.get("solar") or {}
+        if solar.get("intent") in {"none", "ready", "installed"}:
+            destination = self.merged_mapping["solar"]
+            if solar["intent"] == "none":
+                destination.clear()
+            destination.update(solar)
+
+        # A new explicit selection replaces only the reversible preference.
+        # Counts and individually confirmed dimensions retain their existing policy.
+        for preference in ("ac_target_rooms", "electrical_phases", "public_zone_partition_mode"):
+            incoming = mapping.get("program", {}).get(preference)
+            if incoming is not None:
+                self.merged_mapping["program"][preference] = incoming
+        variant = mapping.get("program", {}).get("layout_variant")
+        if variant in ("wet_core_left", "wet_core_right"):
+            self.merged_mapping["program"]["layout_variant"] = variant
+
+        if turn_roof.get("cancel_carport_deck"):
+            existing_roof.pop("carport_roof_style", None)
+            existing_roof.pop("cancel_carport_deck", None)
         if "input_fields" in turn_roof:
             selected = roof_input_fields(turn_roof)
+            if "type" in selected:
+                for option in ("roof_style", "parapet"):
+                    existing_roof.pop(option, None)
+                    if option in turn_roof:
+                        existing_roof[option] = turn_roof[option]
+                if "slope" not in existing_roof_inputs and "slope" not in selected and "slope" in turn_roof:
+                    existing_roof["slope"] = existing_roof["roof_slope"] = turn_roof["slope"]
             for field in selected:
                 value = turn_roof[field]
                 existing_roof[field] = value
@@ -221,8 +258,14 @@ class ConversationState:
         """
         from src.ai.rag.brief_contract import _site_area_conflict
 
+        # A single active confirmation has a yes/no reply on the next turn.
+        # Wait for it before persisting a new spec version. Optional missing
+        # site facts still allow a preliminary concept draft.
+        if self.unresolved == ["engineer_default_confirmation"]:
+            return False
         blocking_fields = {
             "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }
         if blocking_fields.intersection(self.unresolved) or _site_area_conflict(self.merged_mapping) is not None:
@@ -231,6 +274,8 @@ class ConversationState:
             return True
         for section, key in _CRITICAL_READY_FIELDS:
             section_data = self.merged_mapping.get(section, {})
+            if section == "site" and key == "land_area_sqw" and calculated_lot_area(section_data) is not None:
+                continue
             if section_data.get(key) is None:
                 return False
         return True
@@ -501,7 +546,7 @@ def advance_turn(
         return TurnOutcome(
             response_override=(
                 "ยังมีหลายข้อมูลที่ต้องยืนยันค่ะ กรุณาตอบพร้อมระบุหัวข้อ เช่น "
-                "'ให้ engineer ยืนยันทีหลัง' หรือระบุค่าที่ระบบถามค่ะ"
+                "'ที่จอดรถ 1 คัน' หรือระบุค่าที่ระบบถามค่ะ"
             ),
             correction_applied=False,
             correction_proposed=False,

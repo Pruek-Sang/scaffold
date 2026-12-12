@@ -23,6 +23,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
+from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
     furniture_opening_clearance,
@@ -1144,6 +1145,8 @@ def compile_bim_3d_scene(
     input_snapshot: dict[str, Any],
     civil_calc: dict[str, Any] | None = None,
     electrical_devices: list[dict[str, Any]] | None = None,
+    sanitary_calc: dict[str, Any] | None = None,
+    sanitary_routes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic 3D architectural + structural scene dict in SI meters."""
     arch = input_snapshot.get("architecture_geometry") or input_snapshot.get("_architecture_geometry_snapshot")
@@ -1194,9 +1197,16 @@ def compile_bim_3d_scene(
     ]
 
     # ── 3 & 4. Canonical Non-Overlapping Walls + Correctly Placed Openings ─
+    from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
+    sources = classify_openings(arch.get("openings") or [], arch.get("rooms") or [])
+    keys = [opening_schedule_type(op) for op in sources]
+    marks = opening_marks([key for key in keys if key])
+    for op, key in zip(sources, keys, strict=True):
+        if key:
+            op["opening_code"] = marks[key]
     walls, openings = _canonicalize_walls_and_openings(
         raw_walls=list(arch.get("walls") or []),
-        raw_openings=list(arch.get("openings") or []),
+        raw_openings=sources,
         storey_by_id=storey_by_id,
         ground_storey=ground_storey,
     )
@@ -1403,15 +1413,15 @@ def compile_bim_3d_scene(
         actions_kn = {}
         if raw_fnds_v2:
             calculated = calculated_pads.get(code, fnd)
-            for key in ("service_p_kn", "factored_pu_kn"):
-                value = calculated.get(key)
+            for action_key in ("service_p_kn", "factored_pu_kn"):
+                value = calculated.get(action_key)
                 if value is None:
                     continue
                 if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-                    raise ValueError(f"Civil V2 footing {code} has invalid {key}.")
-                if fnd.get(key) is not None and fnd[key] != value:
-                    raise ValueError(f"Civil V2 footing {code} has inconsistent {key}.")
-                actions_kn[key] = value
+                    raise ValueError(f"Civil V2 footing {code} has invalid {action_key}.")
+                if fnd.get(action_key) is not None and fnd[action_key] != value:
+                    raise ValueError(f"Civil V2 footing {code} has inconsistent {action_key}.")
+                actions_kn[action_key] = value
 
         foundations.append(
             {
@@ -2060,8 +2070,10 @@ def compile_bim_3d_scene(
             raise ValueError(f"Electrical equipment {item['id']} has an invalid source position.")
         coordination.append(dict(item))
 
+    sanitary = sanitary_coordination(arch, design_run_id, spec_id, sanitary_calc, sanitary_routes)
     return {
         "schema": "scaffold.bim_3d_scene/1",
+        **({"sanitary": sanitary} if sanitary else {}),
         "units": "m",
         "coordinate_system": "right_handed_wcs_matching_dxf",
         "lineage": {

@@ -112,6 +112,25 @@ def test_requested_stair_side_changes_the_stair_and_both_floor_reservations(side
     assert carport.x + carport.width <= min(room.x for room in selected.layouts[1].rooms) + 1e-7
 
 
+def test_open_kitchen_connects_to_the_dining_room_before_a_longer_utility_edge() -> None:
+    from src.ai.rag.brief_contract import map_brief_text
+
+    floor_id = uuid.uuid4()
+    dining = RoomLayout(uuid.uuid4(), "Dining", 4.595, 6.475, 4.68, 4.24, 19.8432, "dining_room", floor_id)
+    kitchen = RoomLayout(uuid.uuid4(), "Kitchen", 2.075, 10.715, 3.75, 2.4, 9.0, "kitchen", floor_id)
+    utility = RoomLayout(uuid.uuid4(), "Utility", 5.825, 10.715, 1.65, 2.4, 3.96, "utility", floor_id)
+    request = map_brief_text("บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ครัวเปิดโล่ง")
+    mode = request.mapping["program"]["public_zone_partition_mode"]
+    for rooms in ([dining, kitchen, utility], [utility, kitchen, dining]):
+        ops = derive_preliminary_openings(rooms, public_zone_partition_mode=mode)
+        cased = [o for o in ops if o.opening_subtype == CASED_OPENING_SUBTYPE]
+        assert len(cased) == 1
+        assert {cased[0].room_id, cased[0].connects_to_room_id} == {dining.room_id, kitchen.room_id}
+        assert 1.0 <= cased[0].width_m <= 1.03
+        assert len([o for o in ops if o.connects_to_room_id is not None]) == 2
+        assert evaluate_derived_circulation(rooms, ops).status == "complete"
+
+
 def test_cased_opening_bq3_modes_and_validator() -> None:
     """P-04/BQ-3: Living<->Dining open cased_opening, Kitchen closed by default, full open when requested."""
     fl_id = uuid.uuid4()
@@ -128,6 +147,19 @@ def test_cased_opening_bq3_modes_and_validator() -> None:
     assert len(cased_default) == 1
     assert cased_default[0].opening_type == "opening"
     assert {cased_default[0].room_id, cased_default[0].connects_to_room_id} == {liv.room_id, din.room_id}
+
+    # Exercise the actual Thai Brief choice, including its persisted mode name.
+    from src.ai.rag.brief_contract import map_brief_text
+
+    selected = map_brief_text("บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ปิดครัวไทย")
+    mode = selected.mapping["program"]["public_zone_partition_mode"]
+    ops_closed = derive_preliminary_openings(rooms, public_zone_partition_mode=mode)
+    pairs = {
+        frozenset((o.room_id, o.connects_to_room_id)): o.opening_type
+        for o in ops_closed if o.connects_to_room_id is not None
+    }
+    assert pairs[frozenset((liv.room_id, din.room_id))] == "opening"
+    assert pairs[frozenset((din.room_id, kit.room_id))] == "door"
 
     ops_full = derive_preliminary_openings(rooms, public_zone_partition_mode="full_open_plan")
     cased_full = [o for o in ops_full if o.opening_subtype == CASED_OPENING_SUBTYPE]

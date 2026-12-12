@@ -211,6 +211,9 @@ def design_combined_footing_aci318(
         "overhangs_m": {"left_a1": a1_m, "right_a2": round(a2_m, 4)},
         "bearing": {
             "allowable_kpa": qa_kpa,
+            "basis": soil["basis"],
+            "source_status": soil["source_status"],
+            "soil_test_required": soil["soil_test_required"],
             "q_gross_kpa": round(q_gross_kpa, 3),
             "q_max_kpa": round(q_gross_kpa, 3),
             "q_min_kpa": round(q_min_kpa, 3),

@@ -406,7 +406,12 @@ def _details(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
     for circuit in model["circuits"]:
         circuit_id = circuit["circuit_id"]
         slots = model.get("panel_layout", {}).get("circuit_slots", {}).get(circuit_id)
-        rcd = "REQUIRED; TYPE/SENSITIVITY NEED SOURCE" if circuit["requires_rcd"] else "NOT REQUIRED BY SOURCE PROFILE"
+        if circuit["breaker_type"] == "RCBO":
+            rcd = "REQUIRED; INTEGRAL RCBO"
+        elif circuit["requires_rcd"]:
+            rcd = "REQUIRED; TYPE/SENSITIVITY NEED SOURCE"
+        else:
+            rcd = "NOT REQUIRED BY SOURCE PROFILE"
         values = [
             f"{circuit_id} - {circuit['description']}",
             f"Phase {circuit['phase']} / {circuit['poles']}P / ways {slots if slots else 'NEEDS INPUT'}",

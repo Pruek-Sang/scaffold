@@ -21,11 +21,13 @@ pytestmark = [
 
 YES_TH = "\u0e43\u0e0a\u0e48"
 NO_TH = "\u0e44\u0e21\u0e48"
-COMPLETE_OWNER_BRIEF = (
+CONFLICTING_OWNER_BRIEF = (
     "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m "
     "depth 16 m facing north north aligns with front budget 2.5 million "
     "4 people parking 1 car architecture electrical sanitary structural BOQ"
 )
+# 12 x 16 m is 192 square metres, or 48 square wah.
+COMPLETE_OWNER_BRIEF = CONFLICTING_OWNER_BRIEF.replace("50 sq.wah", "48 sq.wah")
 PARTIAL_OWNER_BRIEF = "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah"
 
 
@@ -42,7 +44,7 @@ async def test_roof_validation_returns_engineer_input_without_persisting_partial
     from app.services.calculators.stair_geometry import StairGeometryInputError
     project = await project_factory(name="Brief Unsupported Roof Contract")
     first = await _post_brief_turn(async_client, auth_headers_fixture, project["id"],
-        COMPLETE_OWNER_BRIEF.replace("width 12 m depth 16 m", "width 10 m depth 20 m"))
+        CONFLICTING_OWNER_BRIEF.replace("width 12 m depth 16 m", "width 10 m depth 20 m"))
     query = select(func.count(ProjectSpec.id)).where(ProjectSpec.project_id == UUID(project["id"]))
     before = (await test_session.execute(query)).scalar_one()
     message = "unsupported roof family" if kind == "roof" else (
@@ -98,7 +100,7 @@ async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, 
     project = await project_factory(name="Driveway side follow-up")
     project_id = project["id"]
     first = await _post_brief_turn(async_client, auth_headers_fixture, project_id,
-        COMPLETE_OWNER_BRIEF.replace("50 sq.wah", "48 sq.wah") + " อยากให้รถเข้าข้างบ้านได้")
+        COMPLETE_OWNER_BRIEF + " อยากให้รถเข้าข้างบ้านได้")
     question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ"
     assert not first["spec_generated"] and question in first["follow_up_questions"]
     answer, _ = first["follow_up_choices"][question]
@@ -142,7 +144,8 @@ async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, 
     assert report_download.status_code == 200
     with pymupdf.open(stream=report_download.content, filetype="pdf") as report:
         text = "\n".join(page.get_text() for page in report)
-    assert run_id in text
+        assert report.metadata["subject"] == f"Design run {run_id}"
+        assert all(f"REF: {run_id[:8].upper()}" in page.get_text() for page in report)
     assert "Roof Parameter Register" in text and "Reference only" in text
     assert "0.6 kN/m2" in text and "Selected assumption" in text
     export = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/FLR-PLAN-DXF",
@@ -166,7 +169,8 @@ async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, 
     )
     assert roof_download.status_code == 200
     with pymupdf.open(stream=roof_download.content, filetype="pdf") as document:
-        assert any(run_id in page.get_text() for page in document)
+        assert f":run-{run_id}:exp-{roof.json()['id']}" in document.metadata["subject"]
+        assert all(f"REF: {run_id[:8].upper()}" in page.get_text() for page in document)
         document[0].get_pixmap()
 
     boq = await async_client.post(f"/api/v1/design-runs/{run_id}/exports/BOQ-CONC", headers=auth_headers_fixture)
@@ -265,6 +269,14 @@ async def test_brief_revision_preserves_layout_and_historical_spec(
     turn1 = await _post_brief_turn(
         async_client, auth_headers_fixture, project["id"], COMPLETE_OWNER_BRIEF
     )
+    assert turn1["unresolved"] == ["engineer_default_confirmation"]
+    assert not turn1["spec_generated"] and turn1["spec_id"] is None
+    waiting = await async_client.get(
+        f"/api/v1/projects/{project['id']}/specs/{prior['id']}", headers=auth_headers_fixture,
+    )
+    assert waiting.status_code == 200
+    assert waiting.json()["is_latest"] is True
+    assert waiting.json()["spec_json"] == prior["spec_json"]
     turn2 = await _post_brief_turn(
         async_client,
         auth_headers_fixture,
@@ -326,6 +338,22 @@ async def test_complete_brief_then_bare_no_declines_engineer_confirmation_withou
     assert "engineer_default_confirmation" not in turn2["unresolved"], turn2
     assert _value(turn2, "engineering.engineer_ack") is False
     assert _value(turn2, "engineering.engineer_confirmation_status") == "declined"
+
+
+async def test_conflicting_owner_area_is_not_resolved_by_yes(
+    async_client: AsyncClient, auth_headers_fixture: dict[str, str], project_factory: Any,
+) -> None:
+    project = await project_factory(name="Brief conflicting site dimensions")
+    first = await _post_brief_turn(async_client, auth_headers_fixture, project["id"], CONFLICTING_OWNER_BRIEF)
+    second = await _post_brief_turn(
+        async_client, auth_headers_fixture, project["id"], YES_TH, conversation_id=first["conversation_id"],
+    )
+    for body in (first, second):
+        assert "site_area_consistency" in body["unresolved"]
+        assert not body["spec_generated"]
+        assert _value(body, "site.land_area_sqw") == 50
+        assert _value(body, "site.plot_width_m") == 12
+        assert _value(body, "site.plot_depth_m") == 16
 
 
 async def test_bare_yes_with_multiple_unresolved_fields_does_not_guess_target(

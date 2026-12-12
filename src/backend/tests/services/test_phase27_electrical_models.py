@@ -182,6 +182,37 @@ def _input_with_electrical(circuits: list[dict], service_type: str = "1ph-220v")
     )
 
 
+@pytest.mark.parametrize("protection", ["RCBO 30mA", "RCCB 30mA"])
+def test_integrated_protection_has_no_second_series_device(protection: str) -> None:
+    integral = protection == "RCBO 30mA"
+    kind = "RCBO" if integral else "MCB"
+    source = _input_with_electrical([{
+        "name": "Kitchen outlets", "type": "outlet", "power_w": 1200, "wire_mm2": 2.5,
+        "breaker_a": 16, "breaker_type": kind, "requires_rcd": True, "rcd_type": protection,
+    }])
+    topology, panel = build_electrical_models(source)
+    assert panel.circuits[0].breaker_type == kind
+    devices = {device.device_id: device for device in topology.devices}
+    assert devices["BREAKER-C-01"].attributes["breaker_type"] == kind
+    assert ("RCD-C-01" in devices) is not integral
+    edges = {(edge.from_device_id, edge.to_device_id) for edge in topology.connections}
+    if integral:
+        assert ("BREAKER-C-01", "LOAD-C-01") in edges
+    else:
+        assert {("BREAKER-C-01", "RCD-C-01"), ("RCD-C-01", "LOAD-C-01")} <= edges
+
+
+def test_conflicting_declared_branch_protection_rejected_and_legacy_topology_preserved() -> None:
+    row = {
+        "name": "Kitchen", "type": "outlet", "power_w": 1200, "wire_mm2": 2.5,
+        "breaker_a": 16, "requires_rcd": True, "rcd_type": "RCBO 30mA",
+    }
+    legacy, _ = build_electrical_models(_input_with_electrical([row]))
+    assert "RCD-C-01" in {device.device_id for device in legacy.devices}
+    with pytest.raises(ElectricalModelError, match="conflicting branch protection"):
+        build_electrical_models(_input_with_electrical([{**row, "breaker_type": "MCB"}]))
+
+
 def test_builds_shared_topology_and_panel_schedule_from_calculated_circuits() -> None:
     gen_input = _input_with_electrical([
         {"name": "Lighting", "type": "lighting", "power_w": 600, "current_a": 2.73, "wire_mm2": 1.5, "mcb_a": 10},
@@ -1071,6 +1102,15 @@ async def test_support_schedule_prints_only_source_phases_and_human_rooms(phase_
     book = openpyxl.load_workbook(io.BytesIO(result.content))
     sheet = book["PER-ROOM-LOAD"]
     headers = [cell.value for cell in sheet[3]]
+    cached = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
+    for page in book:
+        for row in page:
+            for cell in row:
+                if cell.data_type == "f":
+                    assert isinstance(cached[page.title][cell.coordinate].value, (float, int))
+    assert cached["DEMAND-CALC"]["B6"].value == sheet["E4"].value
+    assert cached["DEMAND-CALC"]["D6"].value == sheet["G4"].value
+    assert cached["DEMAND-CALC"]["C4"].value == pytest.approx(sheet["G4"].value / sheet["E4"].value)
     assert sheet["C4"].value == source.rooms[0]["name"]
     assert room_id not in " ".join(str(cell.value) for row in sheet for cell in row)
     phases = ["L1"] if phase_count == 1 else ["A", "B", "C"]

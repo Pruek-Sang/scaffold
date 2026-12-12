@@ -19,6 +19,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from src.shared.residential_defaults import RESIDENTIAL_PROGRAM
+
 _RESIDENTIAL_LAYOUT_DEFAULT: dict[str, Any] = {
     "value": "wet_core_left",
     "source": "system_default",
@@ -237,6 +239,21 @@ class SpecCompiler:
                 section, mapping.get(section, {}), confidence,
             )
 
+        from src.ai.rag.brief_contract import calculated_lot_area
+        from src.shared.utils.site_dimensions import RECTANGLE_AREA_SOURCE
+
+        # Parser evidence stays in conversation state. Persist only normal numeric leaves.
+        site = spec["site"]
+        site.pop("explicit_lot_rectangle", None)
+        area = calculated_lot_area(mapping.get("site", {}))
+        area_keys = ("land_area_sqw", "area_sqw", "area_sqwah", "lot_area")
+        if area is not None and not any(
+            site.get(key, {}).get("source") in {"user", "engineer"}
+            for key in area_keys
+        ):
+            for key in area_keys:
+                site[key] = {"value": area, "source": "calculation", "source_ref": RECTANGLE_AREA_SOURCE}
+
         # Revisions which only change other disciplines retain the user's
         # frontage constraint and its provenance from the previous spec.
         prior_site = (previous_spec or {}).get("site")
@@ -252,6 +269,12 @@ class SpecCompiler:
 
         self._apply_residential_brief_defaults(spec, mapping, previous_spec)
         self._apply_roof_brief_defaults(spec, mapping, previous_spec)
+
+        # Retain a declared pump head across unrelated revisions, never an old assumption.
+        if mapping.get("engineering", {}).get("pump_head_m") is None:
+            prior_head = ((previous_spec or {}).get("engineering") or {}).get("pump_head_m")
+            if isinstance(prior_head, dict) and prior_head.get("source") in {"engineer", "user"}:
+                spec["engineering"]["pump_head_m"] = deepcopy(prior_head)
 
         # Freeze the existing preliminary height before stairs/roof use it.
         # An unrelated Brief revision retains the previous resolved choice.
@@ -349,7 +372,7 @@ class SpecCompiler:
                 if isinstance(ac_entry, dict)
                 else ac_entry
             )
-            if isinstance(ac_rooms, list) and ac_rooms:
+            if isinstance(ac_rooms, list):
                 spec["hvac"]["ac_target_rooms"] = list(ac_rooms)
             else:
                 spec["hvac"].setdefault("ac_target_rooms", ["bedroom"])
@@ -415,9 +438,7 @@ class SpecCompiler:
         if program.get("residential_brief_profile", {}).get("value") != RESIDENTIAL_BRIEF_PROFILE:
             return
         program["residential_brief_profile"]["source"] = "system_default"
-        defaults = {"floor_count": 2, "bedroom_count": 3, "bathroom_count": 2,
-                    "occupant_count": 4, "parking_count": 0, "target_house_area_m2": 120.0}
-        for key, value in defaults.items():
+        for key, value in RESIDENTIAL_PROGRAM.items():
             if program.get(key, {}).get("value") is None:
                 program[key] = {"value": value, "source": "system_default", "confidence": 0.6}
 
@@ -448,10 +469,18 @@ class SpecCompiler:
                 if key == "material" and current.get("material_selection_assumed"):
                     entry.update(source="inferred", confidence=0.6,
                                  selection_basis="concrete tile selected provisionally for an unspecified tile covering")
+            elif (key == "slope" and "type" in selected and key in current
+                    and isinstance(previous := prior.get(key, prior.get(alias)), dict)
+                    and previous.get("source") == "system_default"):
+                # A default pitch belongs to the roof form that supplied it.
+                # Preserve user/engineer selections, including legacy scalars.
+                entry = {"value": current[key], "source": "system_default", "confidence": 0.6}
             elif key in prior or alias in prior:
                 value = prior.get(key, prior.get(alias))
                 entry = deepcopy(value) if isinstance(value, dict) else {"value": value, "source": "user"}
             else:
+                if key not in current and not (key == "type" and floors == 2):
+                    continue
                 value = "hip_roof" if key == "type" and floors == 2 else current[key]
                 entry = {"value": value, "source": "system_default", "confidence": 0.6}
             roof[key] = entry
@@ -505,6 +534,21 @@ class SpecCompiler:
                     "source": "user",
                     "confidence": field_conf,
                 }
+
+                # The Brief parser also returns derived site values. Preserve the
+                # wrapper for downstream geometry without claiming owner input.
+                if (
+                    section == "site"
+                    and field_key in {
+                        "setback_front", "setback_front_m", "front_setback_m",
+                        "setback_side", "setback_side_m", "side_setback_m",
+                        "setback_rear", "setback_rear_m", "back_setback_m",
+                    }
+                    and isinstance(user_val, dict)
+                    and user_val.get("status") == "code_calculated"
+                ):
+                    entry["source"] = "inferred"
+                    entry["source_ref"] = f"brief.site.{field_key}.code_calculated"
 
                 # Copy metadata (unit, standard, source_article, is_engineer_only)
                 # from the default entry so user overrides don't lose it.

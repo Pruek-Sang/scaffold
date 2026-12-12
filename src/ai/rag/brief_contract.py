@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
+from src.shared.residential_defaults import PRELIMINARY_PUMP_HEAD_M, RESIDENTIAL_BRIEF_PROFILE
+from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangle_area_sqw, rectangular_area_conflict
 
 from src.ai.contracts.brief_state_contract import (
     apply_engineer_confirmation_decision,
@@ -153,7 +154,6 @@ def _parse_vehicle_access(text: str) -> dict[str, Any]:
     return result
 
 
-RESIDENTIAL_BRIEF_PROFILE = "residential_brief_v1"
 _HOUSE_REQUEST = re.compile(
     r"^(?:บ้าน|ออกแบบบ้าน|อยาก(?:ได้|สร้าง)บ้าน|ช่วย(?:ออกแบบ|ทำ)บ้าน)|\b(?:house|home|bungalow)\b",
     re.IGNORECASE,
@@ -255,9 +255,25 @@ def _parse_site(text: str) -> dict[str, Any]:
     }
 
 
+_THAI_COUNTS = {
+    "ศูนย์": 0, "หนึ่ง": 1, "สอง": 2, "สาม": 3, "สี่": 4, "ห้า": 5, "หก": 6,
+    "เจ็ด": 7, "แปด": 8, "เก้า": 9, "สิบ": 10, "สิบเอ็ด": 11, "สิบสอง": 12,
+}
+
+
+def _normalize_house_counts(text: str) -> str:
+    # Limit words to whole count tokens followed by a supported unit. Never
+    # consume the tail of a larger number or convert a dimension into a count.
+    units = r"(?:ชั้น|ห้องนอน|ห้องน้ำ|คน|คัน)"
+    pattern = rf"(?<![\d.])(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|เอ็ด|ยี่|ร้อย|พัน)+(?=\s*{units})"
+    text = re.sub(pattern, lambda m: str(_THAI_COUNTS.get(m[0], m[0])), text)
+    return re.sub(r"(?:บ้าน|อาคาร)\s*ชั้นเดียว", "บ้าน 1 ชั้น", text)
+
+
 def _parse_program_wide(text: str) -> dict[str, Any]:
     """Parse common Thai/English brief variants into the canonical program map."""
 
+    text = _normalize_house_counts(text)
     program = _parse_program(text)
     program["floor_count"] = program.get("floor_count") or _first_int(text, [
         rf"{_NUMBER_TOKEN}\s*[- ]?(?:story|stories|storey|storeys|floor|floors)\b",
@@ -339,18 +355,23 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
     elif re.search(r"(?:กั้นประตูปิดครัว|ปิดครัวไทย|closed\s+kitchen)", text, re.I):
         program["public_zone_partition_mode"] = "open_living_dining_closed_kitchen"
     # BQ-6: explicit AC target room selection & 1P/3P phase lock
+    # Interpret an explicit scope before looking for room names in the house brief.
     ac_choices = re.findall(
-        r"^[ \t]*(?:ติด)?แอร์[ \t]*(เฉพาะห้องนอน|ห้องนอนและห้องรับแขก)[ \t]*\r?$",
+        r"((?:ไม่(?:ต้อง|ต้องการ)?ติด|ไม่เอา)แอร์|(?:ติด)?แอร์[ \t]*(?:เฉพาะ(?:ห้องนอน|ห้องครัว|ครัว)|ห้องนอนและห้องรับแขก))(?!และ|กับ|รวม|[ \t]*[+&])",
         text,
         re.MULTILINE,
     )
     ac_types: list[str] = []
     if ac_choices:
-        # A complete conditioning choice stands on its own. Other room names
-        # in the house program do not add rooms to that choice.
-        ac_types = ["bedroom"]
-        if ac_choices[-1] == "ห้องนอนและห้องรับแขก":
-            ac_types.append("living_room")
+        scope = ac_choices[-1]
+        if scope.startswith("ไม่"):
+            program["ac_target_rooms"] = []
+        elif scope.endswith("ครัว"):
+            ac_types = ["kitchen"]
+        elif scope.endswith("รับแขก"):
+            ac_types = ["bedroom", "living_room"]
+        else:
+            ac_types = ["bedroom"]
     elif re.search(r"(?:แอร์|air\s*con|\bac\b)", text, re.I):
         if re.search(r"(?:ทุกห้องนอน|ห้องนอน|bedroom)", text, re.I):
             ac_types.append("bedroom")
@@ -381,6 +402,26 @@ def _parse_site_wide(text: str) -> dict[str, Any]:
     road_widths = {float(value) for value in _ROAD_WIDTH.findall(text)}
     lot_text = _ROAD_WIDTH.sub(" ", text)
     site = _parse_site(lot_text)
+    rectangles = re.findall(
+        r"(?:ที่ดิน|แปลง|ขนาดแปลง|\b(?:lot|plot|land)\b)\s*(?:ขนาด|กว้าง)?\s*"
+        r"(?:\d+(?:\.\d+)?\s*(?:ตร\.ว\.|ตารางวา)\s*)?"
+        r"(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(?:เมตร(?!\s*ยกกำลัง)|ม\.(?![²2])|m\b)",
+        lot_text, re.I,
+    )
+    irregular = re.search(
+        r"รูปตัว\s*(?:แอล|L)|ไม่(?:ใช่|เป็น)?\s*(?:รูป)?สี่เหลี่ยม|คางหมู|สามเหลี่ยม|หลายเหลี่ยม|"
+        r"\b(?:irregular|trapezoid\w*|triang\w*|L[- ]shaped|non[- ]?rectangular|not rectangular)\b",
+        lot_text, re.I,
+    )
+    if irregular or len(rectangles) > 1:
+        site["explicit_lot_rectangle"] = False
+    if len(rectangles) == 1 and site["plot_width_m"] is None and site["plot_depth_m"] is None:
+        width, depth = map(float, rectangles[0])
+        if 0 < width * depth / SQM_PER_SQWAH < float("inf"):
+            site["plot_width_m"], site["plot_depth_m"] = width, depth
+            # Keep declared area separate so a later survey answer always wins.
+            if not irregular and site["land_area_sqw"] is None:
+                site["explicit_lot_rectangle"] = True
     if len(road_widths) == 1:
         road_width, = road_widths
         if 0 < road_width < float("inf"):
@@ -433,14 +474,15 @@ def roof_input_fields(roof: dict[str, Any]) -> set[str]:
 
 
 def _parse_roof(text: str) -> dict[str, Any]:
+    deck_pattern = r"(?:(?:โรงรถ|โรงจอดรถ|ที่จอดรถ)\s*(?:หลังคา)?แบน|หลังคาโรงรถแบน|\bcarport\s+flat\s+deck\b)"
+    cancel_deck = "ยกเลิกหลังคาโรงรถแบน" in text
+    carport_flat_deck = not cancel_deck and bool(re.search(deck_pattern, text, re.I))
+    text = re.sub(deck_pattern, " ", text, flags=re.I)
     forms = list(_ROOF_FORM.finditer(text))
     last_group = str(forms[-1].lastgroup) if forms else ""
     roof_type = _ROOF_TYPES[last_group] if forms else "gable_roof"
-    has_parapet = last_group == "parapet" or bool(
-        re.search(r"ซ่อนหลังคา|ผนังกระบัง|กระบังหลังคา|\bparapet\b", text, re.I)
-    )
-    carport_flat_deck = bool(
-        re.search(r"โรงรถ\s*(?:หลังคา)?แบน|หลังคาโรงรถแบน|\bcarport\s+flat\s+deck\b", text, re.I)
+    has_parapet = last_group == "parapet" or (
+        last_group == "mono" and bool(re.search(r"กันตก|ผนังกระบัง|\bparapet\b", text, re.I))
     )
     slope = _first_float(text, [
         r"(?:ความชัน|roof\s*slope|slope)\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:องศา|°|deg(?:rees?)?)?",
@@ -451,7 +493,9 @@ def _parse_roof(text: str) -> dict[str, Any]:
     solar_ready = bool(re.search(r"\bsolar\b|โซลาร์", text, re.I))
     roof_context = forms or re.search(r"หลังคา|\broof\b|เมทัล\s*ชีท|\bmetal sheet\b|มุง", text, re.I)
     if not roof_context and slope is None:
-        return {}
+        if cancel_deck:
+            return {"cancel_carport_deck": True, "input_fields": []}
+        return {"carport_roof_style": "flat_deck", "input_fields": []} if carport_flat_deck else {}
 
     inputs = []
     if forms:
@@ -619,7 +663,7 @@ def _baseline_defaults() -> dict[str, Any]:
         "bathroom_fixture_set": {"value": "toilet_sink_shower", "status": "assumption"},
         "water_tank_liters_for_4_people": {"value": 1000, "status": "assumption"},
         "septic_liters": {"value": 1500, "status": "assumption"},
-        "pump_head_m": {"value": 25, "status": "assumption"},
+        "pump_head_m": {"value": PRELIMINARY_PUMP_HEAD_M, "status": "assumption"},
         "soil_bearing": {"value": "engineering_review_required", "status": "engineer_review"},
         "hvac_btu_method": {"value": "room_area_x_factor", "status": "assumption"},
     }
@@ -724,7 +768,8 @@ def _parse_engineering(text: str) -> dict[str, Any]:
             r"(?:septic|บ่อเกรอะ)\s*[=:]\s*(\d+(?:\.\d+)?)\s*[lL]",
         ]),
         "pump_head_m": _first_float(text, [
-            r"(?:pump|ปั๊ม)\s*[=: ]*(?:ประมาณ\s*)?(\d+(?:\.\d+)?)\s*m\s*(?:head)?",
+            r"(?:\bpump(?:\s+head)?|(?:เฮด|เฮดรวม)?ปั๊ม(?:น้ำ)?)\s*[:=]?\s*(?:ประมาณ\s*)?"
+            r"([+-]?\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m(?:eters?)?\b)(?!\s*[/²³23])",
         ]),
         "soil_bearing_kpa": _first_float(text, [
             r"(?:soil\s*bearing|bearing\s*capacity|กำลังดิน)\s*[=:]\s*(\d+(?:\.\d+)?)\s*(?:t/m²|kpa|kPa)",
@@ -794,13 +839,28 @@ def _calculate_setbacks(mapping: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def calculated_lot_area(site: dict[str, Any]) -> float | None:
+    """Derive area only for a supplied lot W × D, never from assumed dimensions."""
+    if site.get("explicit_lot_rectangle") is not True or site.get("land_area_sqw") is not None:
+        return None
+    width, depth = site.get("plot_width_m"), site.get("plot_depth_m")
+    if width is None or depth is None or site.get("lot_dimension_status") == "assumed_from_area":
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (width, depth)):
+        return None
+    try:
+        return rectangle_area_sqw(width, depth)
+    except (ValueError, OverflowError):
+        return None
+
+
 def _site_area_conflict(mapping: dict[str, Any]) -> dict[str, float] | None:
     site = mapping.get("site", {})
     return rectangular_area_conflict(_as_float(site.get("plot_width_m")),
         _as_float(site.get("plot_depth_m")), _as_float(site.get("land_area_sqw")))
 
 
-def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
+def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = False) -> list[str]:
     unresolved: list[str] = []
     site = mapping.get("site", {})
     if site.get("vehicle_access_requested") and site.get("vehicle_access_side") not in ("left", "right"):
@@ -808,6 +868,11 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     program = mapping.get("program", {})
     roof = mapping.get("roof", {})
     roof_inputs = roof_input_fields(roof)
+    if roof.get("carport_roof_style") == "flat_deck":
+        unresolved.append("carport_roof_style")
+    if (program.get("ac_target_rooms") == [] and (mapping.get("solar") or {}).get("intent") != "none"
+            and not program.get("has_ev")):
+        unresolved.append("solar_target_load")
     if "type" in roof_inputs and roof.get("type", roof.get("roof_type")) == "flat_roof":
         unresolved.append("supported_roof_type")
     slope = _as_float(roof.get("slope", roof.get("roof_slope")))
@@ -820,15 +885,17 @@ def _unresolved_fields(mapping: dict[str, Any]) -> list[str]:
     if (parking_count > 0 and area is not None and area > 0
             and not isinstance(program.get("parking_included_in_target_area"), bool)):
         unresolved.append("parking_area_basis")
-    if program.get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE:
-        if _site_area_conflict(mapping) is not None:
-            unresolved.append("site_area_consistency")
+    # A concept with no supplied plot can use residential draft defaults.
+    # Once the user describes a site, keep its missing facts and any
+    # unresolved confirmations visible even when a draft is possible.
+    if (not include_optional and program.get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE
+            and all(site.get(k) is None for k in ("land_area_sqw", "plot_width_m", "plot_depth_m"))):
         return unresolved
     if site.get("plot_width_m") is None:
         unresolved.append("plot_width")
     if site.get("plot_depth_m") is None:
         unresolved.append("plot_depth")
-    if site.get("land_area_sqw") is None:
+    if site.get("land_area_sqw") is None and calculated_lot_area(site) is None:
         unresolved.append("land_area_sqw")
     if _site_area_conflict(mapping) is not None:
         unresolved.append("site_area_consistency")
@@ -898,6 +965,8 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
     templates = {
         "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
         "supported_roof_type": ROOF_TYPE_QUESTION,
+        "solar_target_load": "เมื่อไม่ติดแอร์ ยังไม่มีโหลดสำหรับกำหนดขนาดโซลาร์ ต้องการเลือกไม่ติดโซลาร์ หรือทบทวนโหลดที่ใช้คำนวณคะ",
+        "carport_roof_style": "ยังไม่รองรับหลังคาโรงรถแบนแยกจากตัวบ้าน ต้องการยกเลิกหลังคาโรงรถแบนหรือไม่คะ",
         "valid_roof_slope": "กรุณาระบุความชันหลังคามากกว่า 0 และน้อยกว่า 90 องศาค่ะ",
         "parking_vehicle_height_m": "ความสูงรวมรถพร้อมอุปกรณ์บนหลังคากี่เมตรคะ? เช่น 'ความสูงรวมรถ 2.35 เมตร'",
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
@@ -906,7 +975,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
         "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
-        "engineer_default_confirmation": "ค่า assumption งานโครงสร้าง สุขาภิบาล และแอร์ให้ engineer ยืนยันก่อน lock แบบใช่ไหมคะ",
+        # Engineering review stays in the internal status, never a customer question.
     }
     if mapping is not None and "parking_area_basis" in unresolved:
         templates["parking_area_basis"] = _parking_area_question(mapping)
@@ -922,6 +991,7 @@ def _compute_source_status(
     Rules:
     - Fields extracted from user input (non-None in program/site/catalog) → "verified"
     - Fields from defaults section → "inferred"
+    - Customer-supplied engineering inputs and acknowledgements → "preliminary"
     - Fields in unresolved list → "needs_data"
     - Other sections (roof, structure) → "preliminary"
     """
@@ -929,6 +999,10 @@ def _compute_source_status(
 
     # ── Program fields ──────────────────────────────────────────────
     program = mapping.get("program", {})
+    for key, value in program.items():
+        source_status[f"program.{key}"] = "preliminary" if value is not None else "needs_data"
+    if "residential_brief_profile" in program:
+        source_status["program.residential_brief_profile"] = "inferred"
     for key in ("floor_count", "bedroom_count", "bathroom_count",
                  "occupant_count", "parking_count", "budget_million_thb",
                  "layout_variant", "stair_side", "target_house_area_m2", "parking_side", "parking_integration",
@@ -961,16 +1035,22 @@ def _compute_source_status(
 
     # ── Defaults (engineer defaults) → always "inferred" ────────────
     defaults = mapping.get("defaults", {})
-    for key in defaults:
+    for key, entry in defaults.items():
         path = f"defaults.{key}"
-        source_status[path] = "inferred"
+        if isinstance(entry, dict) and entry.get("status") == "user_provided":
+            source_status[path] = "preliminary"
+        elif isinstance(entry, dict) and entry.get("status") == "engineer_review":
+            source_status[path] = "needs_data"
+        else:
+            source_status[path] = "inferred"
 
     # ── Engineering fields ───────────────────────────────────────────
     engineering = mapping.get("engineering", {})
     for key, value in engineering.items():
         path = f"engineering.{key}"
+        # The Brief records a declaration or acknowledgement, never a professional signature.
         if value is not None:
-            source_status[path] = "verified"
+            source_status[path] = "preliminary"
         else:
             source_status[path] = "needs_data"
 
@@ -1013,6 +1093,8 @@ def _compute_source_status(
         if unresolved_field in unresolved_to_path:
             source_status[unresolved_to_path[unresolved_field]] = "needs_data"
 
+    if calculated_lot_area(site) is not None:
+        source_status["site.land_area_sqw"] = "inferred"
     if "site_area_consistency" in unresolved:
         for key in ("land_area_sqw", "plot_width_m", "plot_depth_m"):
             source_status[f"site.{key}"] = "needs_data"
@@ -1052,32 +1134,30 @@ def _budget_million(text: str) -> float | None:
     Prevents false positives on 'm' used as meters (e.g. ``floor-to-floor = 3.0m``)
     by requiring an explicit budget keyword for ambiguous units.
     """
-    # Pattern 1: keyword + number + unit (safest)
+    # Resolve a currency amount before considering a shorthand in millions.
+    # Invalid grouping must not turn the first digit into a million-baht budget.
     match = re.search(
-        r"(?:งบ|budget)\s*(\d+(?:\.\d+)?)\s*(ล้าน|แสน|หมื่น|พัน|m\b|million|k\b|10\^[36])?",
-        text, flags=re.IGNORECASE,
+        r"(?:งบ(?:ประมาณ)?|budget)\s*(?:ไม่เกิน|ประมาณ|[:=])?\s*(THB\b|฿)?\s*"
+        r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(ล้าน|แสน|หมื่น|พัน|บาท|thb\b|m\b|million|k\b|10\^[36])?",
+        text, flags=re.I,
     )
-    if match is None:
-        # Pattern 2: number + unambiguous unit (no 'm' alone)
+    if match:
+        raw = match[2]
+        if not re.fullmatch(r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?", raw):
+            return None
+        value = float(raw.replace(",", ""))
+        unit = (match[3] or "").lower()
+        if unit in {"บาท", "thb"} or (not unit and (match[1] or "," in raw)):
+            return value / 1_000_000
+    else:
         match = re.search(
-            r"(\d+(?:\.\d+)?)\s*(ล้านบาท|ล้าน|แสนบาท|แสน|หมื่นบาท|หมื่น|พันบาท|พัน|million|10\^[36])",
-            text, flags=re.IGNORECASE,
+            r"(\d+(?:\.\d+)?)\s*(ล้าน|แสน|หมื่น|พัน|million|10\^[36]|k\b)",
+            text, flags=re.I,
         )
-    if match is None:
-        # Pattern 3: number + k (e.g. "2500k" = 2.5M, "500k" = 0.5M)
-        match = re.search(
-            r"(\d+(?:\.\d+)?)\s*k\b",
-            text, flags=re.IGNORECASE,
-        )
-        if match:
-            value = float(match.group(1))
-            return value / 1000  # k = thousands → millions
-        return None
-    if not match:
-        return None
-
-    value = float(match.group(1))
-    unit = (match.group(2) or "").lower().strip()
+        if not match:
+            return None
+        value = float(match[1])
+        unit = match[2].lower()
 
     if "แสน" in unit:
         return value / 10  # 5 แสน = 0.5 ล้าน

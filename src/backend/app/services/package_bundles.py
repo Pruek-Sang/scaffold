@@ -75,7 +75,7 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
 # Supplemental documents automatically bundled when present in run exports
 # without changing the required PACKAGE_DOCUMENT_CODES contract (P2-05).
 OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
-    "owner": ("A2", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
+    "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
     "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
     "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
 }

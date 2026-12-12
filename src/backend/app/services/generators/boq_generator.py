@@ -26,7 +26,6 @@ import io
 import json
 import logging
 import math
-from collections import defaultdict
 from typing import Any
 
 from openpyxl import Workbook
@@ -194,6 +193,55 @@ def _trace_text(value: Any) -> str:
             rendered = str(raw_value)
         parts.append(f"{key}: {rendered}")
     return "; ".join(parts)
+
+
+def _route_sheet(wb, register):
+    """Keep projected quantities out of installed lengths and priced totals."""
+    rows = register.get("rows") or []
+    if not rows:
+        return
+    if not register.get("model_hash") or len({r["segment_id"] for r in rows}) != len(rows):
+        raise ValueError("Sanitary register must have one source model and unique segments")
+    sheet = wb.create_sheet("แนวท่อรอตรวจ")
+    labels = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "soil": "น้ำโสโครก", "vent": "ระบายอากาศ"}
+    sheet.merge_cells("A1:I1")
+    _write_text_cell(sheet, 1, 1, "แนวท่อเบื้องต้น ไม่รวมในราคา ห้ามรวมระยะฉายกับระยะสามมิติหรือใช้สั่งซื้อ", font=SECTION_FONT)
+    sheet.merge_cells("A2:I2")
+    _write_text_cell(sheet, 2, 1, "รอตรวจระดับท้องท่อ แนวซ้อน ข้อต่อ และระยะห่างจากตู้ไฟก่อนถอดปริมาณติดตั้ง", font=BODY_FONT)
+    for col, heading in enumerate(("ลำดับ", "ระบบ", "ชั้น", "วัสดุ", "ขนาด (มม.)", "ระยะฉาย (ม.)",
+                                  "แนวแกนสามมิติ (ม.)", "ความลาดตามแบบ", "สถานะการวัด"), 1):
+        _write_text_cell(sheet, 4, col, heading, font=SECTION_FONT)
+    meta = wb["metadata"]
+    _write_text_cell(meta, meta.max_row + 1, 1, "sanitary_route_model_hash")
+    _write_text_cell(meta, meta.max_row, 2, register["model_hash"])
+    for number, row in enumerate(rows, 1):
+        index = number + 4
+        level = row.get("floor")
+        if row.get("from_floor") is not None and row.get("to_floor") is not None:
+            level = f'{row["from_floor"]} – {row["to_floor"]}'
+        sheet.cell(index, 1, number)
+        for col, text in ((2, labels.get(row["system"], "รอยืนยันระบบ")), (3, level),
+                          (4, row["material"]), (8, row["slope"])):
+            _write_text_cell(sheet, index, col, str(text or "–"), font=BODY_FONT)
+        sheet.cell(index, 5, row["diameter_mm"])
+        basis = row["length_basis"]
+        # Previously frozen registers contain the drawing stroke of the riser.
+        # Withhold any unsourced cross-floor length, including those old rows.
+        spans_floors = (row.get("from_floor") is not None and row.get("to_floor") is not None
+                        and row["from_floor"] != row["to_floor"])
+        if basis == "schematic_riser" or (basis == "plan_projection_only" and spans_floors):
+            status = "ท่อข้ามชั้น รอระดับและแนวจริง"
+        else:
+            column = {"plan_projection_only": 6, "source_xyz_centerline": 7}[basis]
+            sheet.cell(index, column, row["length_m"]).number_format = "0.000"
+            status = "ระยะฉาย รอระดับ" if column == 6 else "แนวแกนจากพิกัด XYZ"
+        _write_text_cell(sheet, index, 9, status, font=BODY_FONT)
+        _write_text_cell(meta, meta.max_row + 1, 1, f"sanitary_route_{number}")
+        _write_text_cell(meta, meta.max_row, 2, row["segment_id"])
+    sheet.freeze_panes = "A5"
+    sheet.auto_filter.ref = f"A4:I{len(rows)+4}"
+    for col, width in zip("ABCDEFGHI", (10, 18, 12, 28, 16, 20, 25, 23, 48), strict=True):
+        sheet.column_dimensions[col].width = width
 
 
 def _validated_boq_rows(
@@ -413,11 +461,15 @@ class BOQGenerator(BaseGenerator):
             civil_v2_boq_export_measurements(input_data.calc_results, input_data.spec_json, input_data.boq_items)
             if self._doc_code == "BOQ-CONC" else (None, [])
         )
+        from app.services.generators.estimate_scope import pending_finishes, pending_items
+        pending = list(unpriced_v2)
+        if self._doc_code in {"BOQ-ELEC", "BOQ-DW"}:
+            pending.extend(pending_items(input_data.spec_json, self._type_info["disciplines"][0]))
         filtered_items, truth_payload, truth_hash, independent_total = (
             _validated_boq_rows(
                 self._doc_code,
                 input_data.boq_items,
-                allow_unpriced_only=bool(unpriced_v2),
+                allow_unpriced_only=bool(pending),
             )
         )
         wb = Workbook()
@@ -541,7 +593,7 @@ class BOQGenerator(BaseGenerator):
         section_subtotals: dict[str, float] = {}
         current_section = ""
 
-        for idx, item in enumerate((*filtered_items, *unpriced_v2), 1):
+        for idx, item in enumerate((*filtered_items, *pending), 1):
             desc = item["description"]
             section = item["section"]
             # S2: Ensure minimum quantity of 1 for items that appear in the BOQ.
@@ -988,41 +1040,14 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["J"].width = 45
         ws.column_dimensions["K"].width = 45
 
-        measured_rows = list(unpriced_v2)
-        if wall_takeoff:
-            faces: dict[tuple[int, str], list[float]] = defaultdict(list)
-            for face in wall_takeoff["rows"]:
-                if face["net_area_m2"] and face["floor_number"] is not None:
-                    faces[face["floor_number"], face["face"]].append(face["net_area_m2"])
-            for (floor, face_type), areas in sorted(faces.items()):
-                side = "ด้านนอก" if face_type == "Exterior side" else "ด้านใน"
-                measured_rows.append({
-                    "section": "plaster_paint",
-                    "description": f"ฉาบและทาสีผนัง{side} ชั้น {floor} หักช่องเปิด",
-                    "quantity": round(sum(areas), 3), "unit": "m2", "unpriced": True,
-                })
-        if finish_takeoff:
-            for finish in finish_takeoff["rows"]:
-                if finish["kind"] == "Roof covering":
-                    net_area = finish.get("net_geometric_area_m2")
-                    basis = "พื้นที่ผืนลาดสุทธิ" if net_area is not None else "พื้นที่ผืนลาดก่อนหักซ้อน"
-                    measured_rows.append({
-                        "section": "roof_covering",
-                        "description": f"วัสดุมุงหลังคา {finish['label']} · {basis}",
-                        "quantity": round(finish["area_m2"] if net_area is None else net_area, 3),
-                        "unit": "m2", "unpriced": True,
-                    })
-                if finish["kind"] == "Ceiling finish" and finish["source_id"] not in source_price_status:
-                    measured_rows.append({
-                        "section": "ceiling_finish",
-                        "description": f"ฝ้าเพดาน {finish['label']} (ชั้น {finish['floor_number']})",
-                        "quantity": round(finish["area_m2"], 3), "unit": "m2", "unpriced": True,
-                    })
+        measured_rows = [*pending, *pending_finishes(wall_takeoff, finish_takeoff, source_price_status)]
         form_caches = add_thai_boq_forms(
             wb, title=self.document_name(), header=header, items=filtered_items, all_items=input_data.boq_items,
             rooms={str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")},
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
         )
+        if self._doc_code == "BOQ-SAN":
+            _route_sheet(wb, (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {})
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system
@@ -1052,7 +1077,8 @@ class BOQGenerator(BaseGenerator):
         metadata: dict[str, Any] = {
             **lineage,
             "header": header,
-            "item_count": len(filtered_items) + len(unpriced_v2),
+            "item_count": len(filtered_items) + len(pending),
+            "pending_measurement_count": len(measured_rows),
             "grand_total_thb": grand_total,
             "section_subtotals": section_subtotals,
             "boq_truth_status": "PASS",

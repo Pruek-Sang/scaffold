@@ -551,7 +551,7 @@ class LightingRCPGenerator(BaseGenerator):
                           "device_ids": [str(device.id) for device in view.devices]})
         scales = {page["drawing_scale"] for page in pages}
         if finish_tags:
-            self._draw_ceiling_material_register(c, page_size, finish_tags)
+            self._draw_ceiling_material_register(c, page_size, finish_tags, audit_tag)
 
         c.save()
         buf.seek(0)
@@ -763,7 +763,7 @@ class LightingRCPGenerator(BaseGenerator):
         )
 
     def _draw_ceiling_material_register(
-        self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str],
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str], audit_tag: str,
     ) -> None:
         width, height = page_size
         typo = SheetTypography.for_page(page_size)
@@ -776,8 +776,10 @@ class LightingRCPGenerator(BaseGenerator):
         code_col = left + 36.0 * k * mm
         row_pitch = size * 1.55
         y = 0.0
+        from app.services.generators.thai_boq_forms import CATALOG_TH
         for material, tag in finish_tags.items():
-            lines = simpleSplit(material, font, size, max(width - left - code_col, 40.0))
+            label = CATALOG_TH.get(material, material)
+            lines = simpleSplit(label, font, size, max(width - left - code_col, 40.0))
             if y - len(lines) * row_pitch < left + 10.0 * mm:
                 c.showPage()
                 self._draw_sheet_background(c, page_size)
@@ -785,6 +787,8 @@ class LightingRCPGenerator(BaseGenerator):
                 c.setFillColor(INK_PRIMARY)
                 c.setFont(bold, head_size)
                 c.drawString(left, y, "E3 · CEILING MATERIAL REGISTER")
+                c.setFont(font, size)
+                c.drawRightString(width - left, y, f"REF {short_audit_ref(audit_tag)} · หน้า {c.getPageNumber()}")
                 y -= head_size * 1.55
                 c.setFont(bold, size)
                 c.setFillColor(INK_SECONDARY)

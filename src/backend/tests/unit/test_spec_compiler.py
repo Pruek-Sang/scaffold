@@ -130,6 +130,36 @@ def compiler(sample_default_rows: list[dict[str, Any]]) -> SpecCompiler:
     return SpecCompiler(sample_default_rows)
 
 
+@pytest.mark.parametrize(("first", "second", "slope", "source"), [
+    ("หลังคาโมเดิร์นซ่อนหลังคา", "หลังคาทรงจั่ว", 25.0, "system_default"),
+    ("หลังคาทรงจั่ว", "หลังคาโมเดิร์นซ่อนหลังคา", 5.0, "system_default"),
+    ("หลังคาโมเดิร์นซ่อนหลังคา ความชัน 12 องศา", "หลังคาทรงจั่ว", 12.0, "user"),
+    ("หลังคาทรงจั่ว", "หลังคาโมเดิร์นซ่อนหลังคา ความชัน 8 องศา", 8.0, "user"),
+])
+def test_revised_roof_slope_tracks_its_source(
+    compiler: SpecCompiler, first: str, second: str, slope: float, source: str,
+) -> None:
+    import uuid
+    from copy import deepcopy
+
+    from src.ai.nlp.conversation_state import advance_turn, create_initial_state
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    brief = "two floor house 3 bedrooms 2 bathrooms " + first
+    advance_turn(state, map_brief_text(brief), brief)
+    old = compiler.compile(state.merged_mapping, state.confidence)
+    frozen = deepcopy(old)
+    advance_turn(state, map_brief_text(second), second)
+    roof = compiler.compile(state.merged_mapping, state.confidence, previous_spec=old)["roof"]
+    assert old == frozen
+    assert roof["slope"] == roof["roof_slope"]
+    assert roof["slope"]["value"] == slope and roof["slope"]["source"] == source
+    assert bool(roof.get("parapet", {}).get("value")) == ("ซ่อน" in second)
+    assert bool(roof.get("roof_style", {}).get("value")) == ("ซ่อน" in second)
+
+
+
 # ---------------------------------------------------------------------------
 # Tests: _parse_default_value
 # ---------------------------------------------------------------------------

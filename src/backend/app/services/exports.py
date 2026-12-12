@@ -657,6 +657,10 @@ def _map_dxf_composition(
                 }
             )
 
+    from app.services.opening_register import classify_openings
+    for floor in floor_map.values():
+        floor["openings"] = classify_openings(floor["openings"], floor["rooms"])
+
     frozen_profiles: dict[str, dict[str, object]] = {}
     run_snapshot = getattr(design_run, "input_snapshot", None)
     architecture = run_snapshot.get("architecture_geometry") if isinstance(run_snapshot, dict) else None

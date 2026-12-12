@@ -1,0 +1,81 @@
+"""Frozen price basis and measured, pending work shared by both exports."""
+from collections import defaultdict
+from decimal import Decimal, ROUND_HALF_UP
+
+from app.core.money import sum_thb, line_total_thb, THAI_BOQ_DEFAULT_VAT_RATE
+
+
+def includes_vat(item):
+    meta = (item.get("price_snapshot") or {}).get("source_meta") or {}
+    return str(meta.get("vat_basis") or "").strip().upper() in {"VAT_INCLUDED", "INC_VAT_7"}
+
+
+def included_amount(items):
+    return sum_thb(row.get("total_price_thb", row.get("total_price", 0))
+                   for row in items if not row.get("unpriced") and includes_vat(row))
+
+
+def additional_vat(total, included):
+    return line_total_thb(sum_thb((total, -included)), THAI_BOQ_DEFAULT_VAT_RATE)
+
+
+def pending_electrical(spec):
+    return pending_items(spec, "electrical")
+
+
+def pending_items(spec, discipline):
+    """Read measured quantities held outside the priced BOQ for this discipline."""
+    return [{**entry, "unpriced": True, "price_source_status": "UNPRICED",
+             "unit_price_thb": None, "total_price_thb": 0.0, "price_source": entry["finding"],
+             "trace_text": entry["quantity_evidence_id"]}
+            for entry in spec.get("preliminary_boq_parameter_register") or []
+            if entry.get("discipline") == discipline and entry.get("price_status") == "UNPRICED"]
+
+
+def pending_finishes(wall_takeoff, finish_takeoff, source_price_status):
+    measured_rows = []
+    if wall_takeoff:
+        faces: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
+        for face in wall_takeoff["rows"]:
+            if face["net_area_m2"] and face["floor_number"] is not None:
+                faces[face["floor_number"], face["face"]] += Decimal(str(face["net_area_m2"]))
+        for (floor, face_type), area in sorted(faces.items()):
+            side = "ด้านนอก" if face_type == "Exterior side" else "ด้านใน"
+            measured_rows.append({
+                "section": "plaster_paint",
+                "description": f"ฉาบและทาสีผนัง{side} ชั้น {floor} หักช่องเปิด",
+                "quantity": float(area.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
+                "unit": "m2", "unpriced": True,
+            })
+    if finish_takeoff:
+        for finish in finish_takeoff["rows"]:
+            if finish["kind"] == "Roof covering":
+                net_area = finish.get("net_geometric_area_m2")
+                basis = "พื้นที่ผืนลาดสุทธิ" if net_area is not None else "พื้นที่ผืนลาดก่อนหักซ้อน"
+                measured_rows.append({
+                    "section": "roof_covering",
+                    "description": f"วัสดุมุงหลังคา {finish['label']} · {basis}",
+                    "quantity": round(finish["area_m2"] if net_area is None else net_area, 3),
+                    "unit": "m2", "unpriced": True,
+                })
+            if finish["kind"] == "Ceiling finish" and finish["source_id"] not in source_price_status:
+                measured_rows.append({
+                    "section": "ceiling_finish",
+                    "description": f"ฝ้าเพดาน {finish['label']} (ชั้น {finish['floor_number']})",
+                    "quantity": round(finish["area_m2"], 3), "unit": "m2", "unpriced": True,
+                })
+    return measured_rows
+
+
+def owner_pending_finishes(data):
+    from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+    from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
+    from app.services.generators.base import required_generator_lineage
+
+    geometry = data.spec_json.get("architecture_geometry")
+    if not geometry:
+        return []
+    wall = wall_surface_takeoff(geometry, lineage=required_generator_lineage(data))
+    priced = {key for row in data.boq_items
+              for key in (row.get("price_snapshot") or {}).get("quantity_source_ids", [])}
+    return pending_finishes(wall, architectural_finish_takeoff(data), priced)

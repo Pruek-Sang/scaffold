@@ -18,6 +18,7 @@ from app.services.calculators.electrical_document import (
     resolve_electrical_document_source,
     verify_electrical_evidence_manifest,
 )
+from app.services.calculators.rcd_checker import is_integral_rcbo
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_symbol_registry import (
     get_electrical_symbol,
@@ -32,7 +33,7 @@ class ElectricalModelError(ValueError):
 def branch_breaker_display_type(breaker_type: str, requires_rcd: bool, rcd_type: str) -> str:
     """Display integral protection from the circuit without changing frozen topology."""
     protection = rcd_type.strip()
-    if requires_rcd and protection.upper().split(maxsplit=1)[:1] == ["RCBO"]:
+    if requires_rcd and is_integral_rcbo(protection):
         return protection
     return breaker_type
 
@@ -84,6 +85,10 @@ class ElectricalCircuitModel:
     @property
     def breaker_display_type(self) -> str:
         return branch_breaker_display_type(self.breaker_type, self.requires_rcd, self.rcd_type)
+
+    @property
+    def has_separate_rcd(self) -> bool:
+        return self.requires_rcd and self.breaker_type != "RCBO"
 
     @property
     def phase_demand_columns(self) -> dict[str, float]:
@@ -1025,7 +1030,7 @@ def _build_topology_graph(
             source_ref=circuit.source_ref,
         )
         previous = breaker_id
-        if circuit.requires_rcd:
+        if circuit.has_separate_rcd:
             rcd_id = f"RCD-{circuit.circuit_id}"
             add_device(
                 rcd_id,
@@ -1324,6 +1329,16 @@ def _normalise_circuit(
         )
     )
 
+    # New calculations declare the branch device. Keep the original topology
+    # for historical snapshots without this field.
+    breaker_type = "MCCB" if float(breaker) > 63 else "MCB"
+    if "breaker_type" in raw:
+        breaker_type = _string(raw["breaker_type"]).upper()
+        if breaker_type not in {"MCB", "MCCB", "RCBO"} or (
+            (breaker_type == "RCBO") != (requires_rcd and is_integral_rcbo(rcd_type))
+        ):
+            raise ElectricalModelError(f"Circuit {circuit_id} has conflicting branch protection.")
+
     return ElectricalCircuitModel(
         circuit_id=circuit_id,
         circuit_no=index,
@@ -1335,7 +1350,7 @@ def _normalise_circuit(
         phase_columns=phase_columns,
         poles=poles,
         breaker_a=round(float(breaker), 2),
-        breaker_type="MCCB" if float(breaker) > 63 else "MCB",
+        breaker_type=breaker_type,
         wire_size_mm2=round(float(wire), 3),
         conductor_count=conductor_count,
         ground_wire_mm2=round(float(ground_wire), 3),

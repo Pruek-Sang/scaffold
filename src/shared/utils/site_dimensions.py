@@ -5,6 +5,16 @@ import math
 
 
 SQM_PER_SQWAH = 4.0
+RECTANGLE_AREA_SOURCE = "brief.site.rectangle_m"
+
+
+def rectangle_area_sqw(width_m: float, depth_m: float) -> float:
+    """Convert explicit rectangular dimensions to square wah without rounding."""
+    sqm = width_m * depth_m
+    if any(isinstance(v, bool) or not math.isfinite(v) or v <= 0
+           for v in (width_m, depth_m, sqm, sqm / SQM_PER_SQWAH)):
+        raise ValueError("NEEDS_CLARIFICATION: invalid rectangular lot dimensions")
+    return sqm / SQM_PER_SQWAH
 
 
 def rectangular_area_conflict(

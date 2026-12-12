@@ -1,4 +1,4 @@
-"""
+r"""
 Wave 4 Semantic Test — Schedule XLSX Content Validation (A3, A4, S2, C2)
 ==========================================================================
 Tests that generated schedule XLSX exports (door, window, fixture, rebar)

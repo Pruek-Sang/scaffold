@@ -23,7 +23,12 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any
+from app.services.opening_register import (
+    OpeningScheduleType as OpeningScheduleType,
+    opening_marks as opening_marks,
+    opening_schedule_type as opening_schedule_type,
+)
 from unicodedata import category
 
 from app.services.generators.artifact_render import render_source_time
@@ -1657,41 +1662,6 @@ def draw_go_eng_panel_notes(
         cur_y -= 1.5 * typo.scale_factor
     c.restoreState()
     return cur_y - 4.0 * typo.scale_factor
-
-
-class OpeningScheduleType(NamedTuple):
-    kind: str
-    width_mm: int
-    height_mm: int
-    sill_mm: int
-    subtype: str
-
-
-def opening_schedule_type(opening: dict[str, Any]) -> OpeningScheduleType | None:
-    kind = str(opening.get("opening_type") or opening.get("type") or "").lower()
-    subtype = str(opening.get("opening_subtype") or "").lower()
-    if kind not in {"door", "window"} or subtype in {"cased_opening", "stair_passage", "vehicle_open_front"}:
-        return None
-    dimensions: list[int] = []
-    for field, default in (("width", 0.9), ("height", 2.05), ("sill_height", 0.9 if kind == "window" else 0.0)):
-        mm_value = opening.get(f"{field}_mm")
-        metres = opening.get(f"{field}_m")
-        dimensions.append(round(float(mm_value) if mm_value is not None
-                                else 1000.0 * (float(metres) if metres is not None else default)))
-    width, height, sill = dimensions
-    return OpeningScheduleType(kind, width, height, sill, subtype)
-
-
-def opening_marks(types: Sequence[OpeningScheduleType]) -> dict[OpeningScheduleType, str]:
-    """Keep one mark for an opening type across all floors and linked sheets."""
-    result = {}
-    counts = {"door": 0, "window": 0}
-    for kind in sorted(set(types), key=lambda item: (
-        item.kind, -item.width_mm, -item.height_mm, item.sill_mm, item.subtype,
-    )):
-        counts[kind.kind] += 1
-        result[kind] = f"{kind.kind[0].upper()}{counts[kind.kind]:02d}"
-    return result
 
 
 def opening_schedule_groups(

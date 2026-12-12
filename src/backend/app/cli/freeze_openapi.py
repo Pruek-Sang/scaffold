@@ -52,7 +52,7 @@ def freeze_openapi(version: str = "1.0.0") -> dict:
 
 
 def _resolve_project_root() -> Path:
-    """Walk up from the CLI script to locate the SCAFFOLD project root.
+    r"""Walk up from the CLI script to locate the SCAFFOLD project root.
 
     File tree:
         src/backend/app/cli/freeze_openapi.py

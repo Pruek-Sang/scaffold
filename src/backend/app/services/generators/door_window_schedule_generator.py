@@ -50,6 +50,7 @@ class _ScheduleSpec:
 @dataclass(frozen=True)
 class _OpeningRow:
     tag: str
+    type_mark: str
     opening_id: str
     floor_number: int
     room_name: str
@@ -139,6 +140,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 f"{self._spec.document_code} requires dxf_composition opening geometry"
             )
 
+        from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
         collected: list[dict[str, Any]] = []
         for floor in composition.floors:
             rooms_by_id = {str(room.get("id")): room for room in floor.rooms}
@@ -146,7 +148,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 str(wall.get("id")): self._wall_label(floor.floor_number, wall, index)
                 for index, wall in enumerate(floor.wall_segments, start=1)
             }
-            for opening in floor.openings:
+            for opening in classify_openings(floor.openings, floor.rooms):
                 if str(opening.get("opening_type", "")).lower() != self._spec.opening_type:
                     continue
                 opening_id = str(opening.get("id") or "")
@@ -154,6 +156,9 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                     raise ValueError(
                         f"{self._spec.document_code} opening is missing its source id"
                     )
+                key = opening_schedule_type(opening)
+                if key is None:
+                    continue
                 room = rooms_by_id.get(str(opening.get("room_id")))
                 host_wall_id = str(opening.get("host_wall_segment_id") or "")
                 collected.append(
@@ -176,6 +181,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                             or "needs_data"
                         ),
                         "requested_tag": self._requested_tag(opening),
+                        "type_key": key,
                     }
                 )
 
@@ -187,6 +193,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 str(item["opening_id"]),
             )
         )
+        marks = opening_marks([row["type_key"] for row in collected])
         requested_tags = [item["requested_tag"] for item in collected if item["requested_tag"]]
         if len(requested_tags) != len(set(requested_tags)):
             raise ValueError(f"{self._spec.document_code} contains duplicate schedule_tag values")
@@ -203,6 +210,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             rows.append(
                 _OpeningRow(
                     tag=str(tag),
+                    type_mark=marks[item["type_key"]],
                     opening_id=str(item["opening_id"]),
                     floor_number=int(item["floor_number"]),
                     room_name=str(item["room_name"]),
@@ -254,7 +262,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             )
 
         columns = (
-            "Tag",
+            "เลขบาน",
             "Floor",
             "Room",
             "Host Wall",
@@ -265,6 +273,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             "Position (mm)",
             "Swing",
             "Source Status",
+            "ชนิดตามแปลน",
         )
         for column, label in enumerate(columns, start=1):
             cell = worksheet.cell(row=5, column=column, value=label)
@@ -291,6 +300,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 row.position_along_wall_mm,
                 row.swing,
                 row.source_status.replace("_", " ").title(),
+                row.type_mark,
             )
             for column, value in enumerate(values, start=1):
                 cell = worksheet.cell(row=row_number, column=column, value=value)
@@ -318,8 +328,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         total_count.alignment = Alignment(horizontal="center")
 
         worksheet.freeze_panes = "A6"
-        worksheet.auto_filter.ref = f"A5:K{5 + len(rows)}"
-        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20)
+        worksheet.auto_filter.ref = f"A5:L{5 + len(rows)}"
+        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20, 18)
         for column, width in enumerate(widths, start=1):
             worksheet.column_dimensions[chr(64 + column)].width = width
         worksheet.sheet_view.showGridLines = False
@@ -342,6 +352,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             "opening_type": self._spec.opening_type,
             "opening_count": str(len(rows)),
             "opening_ids": json.dumps([row.opening_id for row in rows]),
+            "opening_type_marks": json.dumps({row.opening_id: row.type_mark for row in rows}, sort_keys=True),
             "source_status": self._aggregate_source_status(rows),
         }
         for row_number, (key, value) in enumerate(metadata.items(), start=1):
