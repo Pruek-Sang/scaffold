@@ -39,7 +39,7 @@ export default function PropertyPanel({
           padding: "14px",
           border: "1px solid var(--line, #2b313c)",
           borderRadius: "10px",
-          background: "rgba(16, 19, 24, 0.92)",
+          background: "var(--panel, #101318)",
         }}
       >
         <div className="panel-heading">
@@ -57,7 +57,7 @@ export default function PropertyPanel({
         padding: "14px",
         border: "1px solid var(--line, #2b313c)",
         borderRadius: "10px",
-        background: "rgba(16, 19, 24, 0.92)",
+        background: "var(--panel, #101318)",
       }}
     >
       <div

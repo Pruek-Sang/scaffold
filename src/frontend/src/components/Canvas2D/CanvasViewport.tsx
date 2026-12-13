@@ -16,8 +16,10 @@ import {
 } from "./canvasViewportMath";
 import type { DisciplineFilter, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 import { DISCIPLINE_COLORS } from "./types";
+import type { Scene } from "../Viewer3D/scene";
 
 interface CanvasViewportProps {
+  blueprint?: Scene;
   floor: FloorLayoutDTO | null;
   selectedRoomId: string | null;
   onSelectRoom: (roomId: string | null) => void;
@@ -113,6 +115,7 @@ export default function CanvasViewport({
   selectedRoomId,
   onSelectRoom,
   disciplineFilter = "all",
+  blueprint,
 }: CanvasViewportProps) {
   const [stageScale, setStageScale] = useState(0.9);
   const [stagePosition, setStagePosition] = useState({ x: 30, y: 20 });
@@ -139,8 +142,28 @@ export default function CanvasViewport({
     return () => observer.disconnect();
   }, []);
 
-  const floorWidth = floor?.total_width ?? 0;
-  const floorLength = floor?.total_length ?? 0;
+  // Off-building drainage legs are still part of the drawing. Fit them without
+  // changing the labelled building size or the relative floor coordinates.
+  const [originX, originY, floorWidth, floorLength] = useMemo(() => {
+    const x = floor?.origin_x ?? 0,
+      y = floor?.origin_y ?? 0;
+    const w = floor?.total_width ?? 0,
+      h = floor?.total_length ?? 0;
+    if (!floor || !blueprint) return [x, y, w, h] as const;
+    const points = [...blueprint.layers.xy, ...blueprint.layers.xyz]
+      .filter((r) => r.floor_id === floor.floor_id)
+      .flatMap((r) => r.points);
+    const xs = points.map((p) => p[0]),
+      ys = points.map((p) => p[1]);
+    const left = Math.min(x, ...xs),
+      top = Math.min(y, ...ys);
+    return [
+      left,
+      top,
+      Math.max(x + w, ...xs) - left,
+      Math.max(y + h, ...ys) - top,
+    ] as const;
+  }, [floor, blueprint]);
   const drawingSize = useMemo(() => {
     if (floorWidth <= 0 || floorLength <= 0) {
       return { planHeight: 0, planWidth: 0, sheetHeight: 0, sheetWidth: 0 };
@@ -447,6 +470,7 @@ export default function CanvasViewport({
         </div>
       )}
       <Stage
+        key={`${floor?.floor_id}-${Boolean(blueprint)}`}
         ref={stageRef}
         width={size.width}
         height={size.height}
@@ -523,37 +547,88 @@ export default function CanvasViewport({
             <NorthArrow x={drawingSize.sheetWidth - 28} y={34} />
 
             <Group
-              x={PLAN_OFFSET_X_PX - (floor.origin_x ?? 0) * METERS_TO_PX}
-              y={PLAN_OFFSET_Y_PX - (floor.origin_y ?? 0) * METERS_TO_PX}
+              x={PLAN_OFFSET_X_PX - originX * METERS_TO_PX}
+              y={PLAN_OFFSET_Y_PX - originY * METERS_TO_PX}
             >
-              {floor.rooms.map((room: RoomLayoutDTO) => (
-                <RoomShape
-                  key={room.room_id}
-                  room={room}
-                  isSelected={selectedRoomId === room.room_id}
-                  onSelect={handleSelectRoom}
-                  showOutline={!completeRoomIds.has(room.room_id)}
-                  viewportScale={stageScale}
-                />
-              ))}
-              {floor.wall_segments.map((wall) => (
-                <WallShape key={wall.wall_segment_id} wall={wall} />
-              ))}
-              {floor.openings.map((opening) => {
-                const wall = wallsById.get(opening.wall_segment_id);
-                return wall ? (
-                  <OpeningShape
-                    key={opening.opening_id}
-                    adjacentWall={
-                      wall.adjacent_wall_segment_id
-                        ? wallsById.get(wall.adjacent_wall_segment_id)
-                        : undefined
-                    }
-                    opening={opening}
-                    wall={wall}
+              {blueprint && (
+                <Group listening={false}>
+                  {blueprint.walls
+                    .filter((w) => w.floor_id === floor.floor_id)
+                    .map((w) => (
+                      <Line
+                        key={w.id}
+                        points={[...w.start_m, ...w.end_m].map(
+                          (v) => v * METERS_TO_PX,
+                        )}
+                        stroke="#175589"
+                        strokeWidth={Math.max(2, w.thickness_m * METERS_TO_PX)}
+                      />
+                    ))}
+                  {[...blueprint.layers.xy, ...blueprint.layers.xyz]
+                    .filter((p) => p.floor_id === floor.floor_id)
+                    .map((p) => (
+                      <Line
+                        key={p.id}
+                        points={p.points.flatMap(([x, y]) => [
+                          x * METERS_TO_PX,
+                          y * METERS_TO_PX,
+                        ])}
+                        stroke={
+                          p.system === "supply"
+                            ? "#147ee6"
+                            : p.system === "vent"
+                              ? "#c0692f"
+                              : "#00896b"
+                        }
+                        strokeWidth={3}
+                      />
+                    ))}
+                  {blueprint.layers.fixtures
+                    .filter((f) => f.floor_id === floor.floor_id)
+                    .map((f) => (
+                      <Rect
+                        key={f.id}
+                        x={f.x_m * METERS_TO_PX - 4}
+                        y={f.y_m * METERS_TO_PX - 4}
+                        width={8}
+                        height={8}
+                        fill="#fff"
+                        stroke="#0d4a71"
+                        strokeWidth={2}
+                      />
+                    ))}
+                </Group>
+              )}
+              <Group opacity={blueprint ? 0.64 : 1}>
+                {floor.rooms.map((room: RoomLayoutDTO) => (
+                  <RoomShape
+                    key={room.room_id}
+                    room={room}
+                    isSelected={selectedRoomId === room.room_id}
+                    onSelect={handleSelectRoom}
+                    showOutline={!completeRoomIds.has(room.room_id)}
+                    viewportScale={stageScale}
                   />
-                ) : null;
-              })}
+                ))}
+                {floor.wall_segments.map((wall) => (
+                  <WallShape key={wall.wall_segment_id} wall={wall} />
+                ))}
+                {floor.openings.map((opening) => {
+                  const wall = wallsById.get(opening.wall_segment_id);
+                  return wall ? (
+                    <OpeningShape
+                      key={opening.opening_id}
+                      adjacentWall={
+                        wall.adjacent_wall_segment_id
+                          ? wallsById.get(wall.adjacent_wall_segment_id)
+                          : undefined
+                      }
+                      opening={opening}
+                      wall={wall}
+                    />
+                  ) : null;
+                })}
+              </Group>
             </Group>
 
             <ScaleBar x={18} y={drawingSize.sheetHeight - 34} />

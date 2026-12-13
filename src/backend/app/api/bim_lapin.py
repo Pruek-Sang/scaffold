@@ -8,11 +8,13 @@ waiting for or modifying the 27-document batch pipeline.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
@@ -27,6 +29,8 @@ from app.services.bim_lapin import (
     compile_bim_3d_scene,
     render_ifc4_step,
 )
+from app.services.bim_lapin.preview_renderer import _build_scene_mesh
+from app.services.bim_lapin.scene_compiler import coordination_layers
 from app.services.design_runs import get_calc_results_for_run
 from app.services.house_source_ledger import _build_sanitary_ledger
 
@@ -74,6 +78,50 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return scene, project_code
+
+
+def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
+    """Reuse A-12's clipped openings and roof faces, without serializing the input snapshot."""
+    # Fascia and gables share colours with window frames and exterior walls.
+    # Group by source before tessellation so toggling the roof hides its trim too.
+    roof = {k: scene.get(k, []) for k in (
+        "gable_walls", "roof_planes", "roof_fascia", "roof_soffit", "parapet_walls",
+    )}
+    surfaces: dict[str, list[float]] = {}
+    for model, is_roof in ((scene, False), (roof, True)):
+        tris, _ = _build_scene_mesh(
+            model, mode="cover_shaded", show_roof=is_roof, show_site=False, show_furniture=False,
+        )
+        for a, b, c, style, _, _ in tris:
+            key = f"roof/{style}" if is_roof else style
+            surfaces.setdefault(key, []).extend(float(v) for point in (a, b, c) for v in point)
+    if not surfaces:
+        raise ValueError("No renderable building geometry for this run")
+    return JSONResponse(
+        content={
+            **{k: scene[k] for k in (
+                "schema", "lineage", "coordinate_system", "units", "storeys", "walls",
+                "foundations", "pedestals",
+            )},
+            "project_id": str(project_id), "surfaces": surfaces, "layers": coordination_layers(scene),
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/projects/{project_id}/design-runs/{design_run_id}/bim/scene.json")
+async def get_bim_scene(
+    project_id: UUID,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+) -> JSONResponse:
+    if project_id != run.project_id:
+        raise HTTPException(status_code=404, detail="Design run not found for this project")
+    scene, _ = await _build_scene_for_run(db, run)
+    try:
+        return await run_in_threadpool(_viewer_response, scene, project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get(

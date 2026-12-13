@@ -1,0 +1,100 @@
+import type { Vector3, Plane } from "three";
+import { apiRequest } from "../../services/scaffoldApi";
+
+export type WallMode = "up" | "cutaway" | "down" | "translucent";
+type XY = [number, number];
+export type XYZ = [number, number, number];
+interface Position {
+  id: string;
+  floor_id: string;
+  x_m: number;
+  y_m: number;
+}
+interface Device extends Position {
+  z_m: number | null;
+  label: string;
+}
+interface Route {
+  id: string;
+  floor_id: string;
+  dn_mm: number;
+  system: string;
+}
+export interface Scene {
+  schema: string;
+  units: string;
+  project_id: string;
+  lineage: { design_run_id: string; spec_id: string };
+  surfaces: Record<string, number[]>;
+  storeys: { id: string; floor_number: number; elevation_m: number }[];
+  walls: {
+    id: string;
+    floor_id: string;
+    start_m: XY;
+    end_m: XY;
+    thickness_m: number;
+  }[];
+  foundations: {
+    id: string;
+    center_m: XY;
+    top_z_m: number;
+    depth_m: number;
+    width_m: number;
+    length_m: number;
+  }[];
+  pedestals: (Position & {
+    z_bottom_m: number;
+    width_m: number;
+    depth_m: number;
+    height_m: number;
+  })[];
+  layers: {
+    lighting: Device[];
+    power: Device[];
+    fixtures: Position[];
+    missing_z: number;
+    schematic_ids: string[];
+    xyz: (Route & { points: XYZ[] })[];
+    xy: (Route & { points: [number, number, number | null][] })[];
+  };
+}
+export function validateScene(s: Scene, project: string, run: string) {
+  if (
+    s.schema !== "scaffold.bim_3d_scene/1" ||
+    s.units !== "m" ||
+    s.project_id !== project ||
+    s.lineage.design_run_id !== run ||
+    !s.lineage.spec_id ||
+    !s.storeys.length ||
+    !Object.keys(s.surfaces).length ||
+    Object.values(s.surfaces).some(
+      (a) => !a.length || a.length % 9 !== 0 || !a.every(Number.isFinite),
+    ) ||
+    s.layers.xyz.some(
+      (r) =>
+        r.points.length < 2 ||
+        r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+    )
+  )
+    throw new Error("ข้อมูลเรขาคณิตหรือรุ่นแบบไม่ตรงกับโครงการ");
+  return s;
+}
+export async function fetchScene(
+  project: string,
+  run: string,
+  signal: AbortSignal,
+) {
+  const s = await apiRequest<Scene>(
+    `/projects/${encodeURIComponent(project)}/design-runs/${encodeURIComponent(run)}/bim/scene.json`,
+    { signal },
+  );
+  return validateScene(s, project, run);
+}
+export function filterSectionHits<T extends { point: Vector3 }>(
+  hits: T[],
+  planes: Plane[],
+) {
+  return hits.filter((hit) =>
+    planes.every((p) => p.distanceToPoint(hit.point) >= -1e-6),
+  );
+}

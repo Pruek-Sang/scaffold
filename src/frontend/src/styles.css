@@ -3351,14 +3351,15 @@ p {
   position: relative;
   width: 100%;
   min-width: 0;
-  height: 100%;
+  height: calc(100% - 60px);
+  margin-top: 60px;
   min-height: 0;
 }
 
 .canvas-viewport-toolbar {
   position: absolute;
   z-index: 3;
-  top: 10px;
+  top: -50px;
   right: 10px;
   display: inline-flex;
   overflow: hidden;
@@ -3396,10 +3397,10 @@ p {
 .canvas-room-navigator {
   position: absolute;
   z-index: 3;
-  top: 54px;
-  right: 10px;
+  top: -52px;
+  left: 10px;
   display: flex;
-  max-width: min(320px, calc(100% - 20px));
+  max-width: calc(100% - 145px);
   gap: 4px;
   overflow-x: auto;
   border: 1px solid rgba(105, 117, 126, 0.48);

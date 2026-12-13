@@ -1,0 +1,214 @@
+.bim-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(1480px, 96vw);
+  height: min(980px, 94dvh);
+  max-width: 96vw;
+  max-height: 94dvh;
+  border: 1px solid #b3c9ce;
+  border-radius: 16px;
+  background: white;
+  color: #163744;
+  font-size: 14px;
+  box-shadow: 0 30px 90px #11273344;
+}
+.bim-dialog::backdrop {
+  background: #0a2337a6;
+}
+.bim-layout {
+  display: grid;
+  grid-template: 60px minmax(0, 1fr) / minmax(0, 1fr) 245px;
+  height: 100%;
+}
+.bim-layout > header,
+.bim-dialog button,
+.bim-tools label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.bim-layout > header {
+  grid-column: 1/-1;
+  padding: 10px 15px;
+  border-bottom: 1px solid #d1dfe5;
+  flex-wrap: wrap;
+}
+.bim-layout > header strong {
+  font-size: 17px;
+  margin-right: auto;
+}
+.bim-dialog small {
+  color: #426373;
+}
+.bim-dialog header small {
+  font: 12px monospace;
+  letter-spacing: 1px;
+  margin-right: 10px;
+}
+.bim-dialog button,
+.bim-tools select {
+  justify-content: center;
+  border: 1px solid #c8d6da;
+  border-radius: 7px;
+  background: white;
+  padding: 7px 11px;
+  color: #163744;
+  cursor: pointer;
+  font: inherit;
+  min-height: 34px;
+}
+.bim-dialog button:hover {
+  background: #e3f2f0;
+  color: #005851;
+}
+.bim-dialog button[aria-pressed="true"],
+.bim-dialog .bim-export {
+  background: #09695f;
+  color: white;
+  border-color: #09695f;
+}
+.bim-stage {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 47% 45%, #fff 20%, #e0e9ed);
+}
+.bim-tools {
+  overflow: auto;
+  padding: 16px 18px;
+  border-left: 1px solid #c9d7de;
+}
+.bim-tools h3 {
+  font-size: 14px;
+  letter-spacing: 0.25px;
+  margin: 4px 0 12px;
+  color: #234858;
+}
+.bim-tools h3:nth-of-type(2) {
+  border-top: 1px solid #d1dfe5;
+  padding-top: 16px;
+  margin-top: 12px;
+}
+.bim-tools label {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.bim-tools label i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.bim-tools label small {
+  margin-left: auto;
+}
+.bim-tools input {
+  accent-color: #09695f;
+}
+.bim-tools input[type="checkbox"] {
+  height: 16px;
+  width: 16px;
+  margin: 0;
+}
+.bim-tools input[type="range"],
+.bim-tools select {
+  width: 100%;
+}
+.bim-tools select {
+  margin: 10px 0;
+}
+.wall-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.bim-note,
+.coord-plan {
+  position: absolute;
+  pointer-events: none;
+  background: #ffffffed;
+  border: 1px solid #ccdbde;
+  border-radius: 9px;
+  left: 16px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.bim-note {
+  top: 16px;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+}
+.coord-plan {
+  bottom: 16px;
+  width: min(32%, 210px);
+  font-size: 12px;
+}
+.coord-plan svg {
+  display: block;
+  width: 100%;
+  height: min(23vh, 190px);
+}
+.bim-warning {
+  background: #fff5dc;
+  border-radius: 8px;
+  color: #785010;
+  margin-top: 15px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.bim-warning small {
+  display: block;
+  margin-top: 7px;
+  color: #765b33;
+}
+@media (max-width: 780px) {
+  .bim-layout {
+    grid-template: auto minmax(0, 1fr) 34%/100%;
+  }
+  .bim-layout > header {
+    gap: 4px;
+    padding: 7px;
+  }
+  .bim-layout > header strong {
+    font-size: 14px;
+  }
+  .bim-layout > header small {
+    display: none;
+  }
+  .bim-dialog button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .bim-tools {
+    padding: 12px;
+    border-top: 1px solid #cee0e4;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 12px;
+  }
+  .bim-tools h3,
+  .wall-buttons,
+  .bim-warning {
+    grid-column: 1/-1;
+  }
+  .bim-tools h3 {
+    margin: 0;
+  }
+  .bim-tools select {
+    min-width: 0;
+    margin: 0;
+  }
+  .bim-tools h3:nth-of-type(2) {
+    margin-top: 0;
+    padding-top: 4px;
+  }
+  .coord-plan {
+    padding: 5px;
+    font-size: 10px;
+    width: 35%;
+    left: 6px;
+    bottom: 6px;
+  }
+  .coord-plan svg {
+    height: 100px;
+  }
+}

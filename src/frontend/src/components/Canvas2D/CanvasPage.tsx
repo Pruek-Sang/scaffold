@@ -1,4 +1,6 @@
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
+import { Box, Layers } from "lucide-react";
+import { fetchScene } from "../Viewer3D/scene";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -13,6 +15,8 @@ import type {
   FloorLayoutDTO,
   RoomLayoutDTO,
 } from "./types";
+
+const Viewer = lazy(() => import("../Viewer3D/Viewer"));
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
   const [searchParams] = useSearchParams();
@@ -34,6 +38,22 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
   });
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
+  const [show3d, setShow3d] = useState(false);
+  const [blueprint, setBlueprint] = useState(false);
+  const run = canvasData?.run_id;
+  const bim = useQuery({
+    enabled: Boolean(
+      (show3d || blueprint) &&
+      run &&
+      (!requestedRunId || requestedRunId === run),
+    ),
+    queryKey: ["bim-scene", projectId, run],
+    queryFn: ({ signal }) => fetchScene(projectId, run!, signal),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  });
   const floors: FloorLayoutDTO[] = canvasData?.floors ?? [];
   const geometryIncomplete =
     !Array.isArray(floors) ||
@@ -120,6 +140,49 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
       data-layout-source-status={activeFloor?.layout_source_status}
     >
       <section className="panel tool-panel" aria-label="Canvas tools">
+        {run && (!requestedRunId || requestedRunId === run) && (
+          <>
+            <button
+              type="button"
+              aria-pressed={show3d}
+              className={show3d ? "catalog-item active" : "catalog-item"}
+              onClick={() => setShow3d(!show3d)}
+            >
+              <Box size={16} /> ตรวจแบบ 3 มิติ
+            </button>
+            <button
+              type="button"
+              aria-pressed={blueprint}
+              className={blueprint ? "catalog-item active" : "catalog-item"}
+              onClick={() => setBlueprint(!blueprint)}
+            >
+              <Layers size={16} /> พิมพ์เขียวซ้อนผัง
+            </button>
+            {(show3d || blueprint) && bim.isFetching && (
+              <p role="status">กำลังโหลดแบบ…</p>
+            )}
+            {(show3d || blueprint) && bim.isError && (
+              <p role="alert">
+                เปิดแบบไม่ได้{" "}
+                <button onClick={() => void bim.refetch()}>ลองอีกครั้ง</button>
+              </p>
+            )}
+            {blueprint && bim.isSuccess && !bim.isFetching && (
+              <small>
+                ผัง XY · ขาดระดับท่อ {bim.data.layers.missing_z} จุดทั้งโครงการ
+              </small>
+            )}
+            {show3d && bim.isSuccess && !bim.isFetching && (
+              <Suspense fallback={<p role="status">กำลังเปิดภาพ…</p>}>
+                <Viewer
+                  key={run}
+                  scene={bim.data}
+                  onClose={() => setShow3d(false)}
+                />
+              </Suspense>
+            )}
+          </>
+        )}
         <h2>หมวดงานบนผัง</h2>
         {(
           [
@@ -175,6 +238,11 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         >
           <div className="canvas-stage-frame">
             <CanvasViewport
+              blueprint={
+                blueprint && bim.isSuccess && !bim.isFetching
+                  ? bim.data
+                  : undefined
+              }
               floor={activeFloor}
               selectedRoomId={selectedRoomId}
               onSelectRoom={handleSelectRoom}
