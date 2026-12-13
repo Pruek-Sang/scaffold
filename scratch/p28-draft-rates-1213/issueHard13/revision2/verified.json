@@ -1,0 +1,666 @@
+{
+  "approval": {
+    "contractor": 409,
+    "engineer": 403
+  },
+  "boq": {
+    "comparison_only_before_vat": {
+      "central_bkk": "419643.26",
+      "east": "419475.40",
+      "north": "407669.49",
+      "northeast": "404759.96",
+      "south": "434302.85",
+      "west": "407837.35"
+    },
+    "conflicts": [],
+    "included_thb": 243140.0,
+    "no_regional_reference": [
+      "วัสดุมุงหลังคา R1 · พื้นที่ผืนลาดก่อนหักซ้อน",
+      "วัสดุมุงหลังคา R2-CARPORT · พื้นที่ผืนลาดก่อนหักซ้อน",
+      "เครื่องสูบน้ำ 332.4 วัตต์ วงจร C-20"
+    ],
+    "pending_count": 37,
+    "pending_no_ref": [
+      "ฉาบและทาสีผนังด้านนอก ชั้น 1 หักช่องเปิด",
+      "ฉาบและทาสีผนังด้านนอก ชั้น 2 หักช่องเปิด",
+      "ฉาบและทาสีผนังด้านใน ชั้น 1 หักช่องเปิด",
+      "ฉาบและทาสีผนังด้านใน ชั้น 2 หักช่องเปิด",
+      "วัสดุมุงหลังคา R1 · พื้นที่ผืนลาดก่อนหักซ้อน",
+      "วัสดุมุงหลังคา R2-CARPORT · พื้นที่ผืนลาดก่อนหักซ้อน"
+    ],
+    "priced_count": 98,
+    "priced_total_thb": 916006.53,
+    "regional_rows": 34,
+    "scope_open_count": 86,
+    "source_count": 129,
+    "subtotal_thb": 871987.22,
+    "unmatched_ids": [],
+    "vat_thb": 44019.31
+  },
+  "brief": {
+    "bathroom_count": 3,
+    "bedroom_count": 4,
+    "budget_thb": 6800000.0,
+    "car_count": 2,
+    "floors": 2,
+    "occupants": 6
+  },
+  "cad": {
+    "A-ARCH.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 10,
+      "units": 4
+    },
+    "E-ELECTRICAL.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 24,
+      "units": 4
+    },
+    "P-SANITARY.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 18,
+      "units": 4
+    },
+    "S-STRUCTURAL-PRELIM.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 4,
+      "units": 4
+    },
+    "dxf/floor-1.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 12,
+      "units": 4
+    },
+    "dxf/floor-2.dxf": {
+      "errors": 0,
+      "fixes": 0,
+      "layouts": 4,
+      "units": 4
+    }
+  },
+  "cad_acceptance_verdict": {
+    "blocking_gates": [
+      "drafting",
+      "native",
+      "human"
+    ],
+    "verdict": "NEEDS_EVIDENCE"
+  },
+  "circuits_verified": [
+    "C-01",
+    "C-02",
+    "C-03",
+    "C-04",
+    "C-05",
+    "C-06",
+    "C-07",
+    "C-08",
+    "C-09",
+    "C-10",
+    "C-11",
+    "C-12",
+    "C-13",
+    "C-14",
+    "C-15",
+    "C-16",
+    "C-17",
+    "C-18",
+    "C-19",
+    "C-20"
+  ],
+  "closure": {
+    "baseline_closed": 13,
+    "construction": "FAIL",
+    "status": "PRELIMINARY",
+    "total": 40
+  },
+  "code": "QA-HARD13",
+  "cross_artifact_verdict": {
+    "errors": [],
+    "verdict": "NEEDS_EVIDENCE"
+  },
+  "drawing_sheet_scorecards": {
+    "errors": [
+      "Auxiliary sheets below local Phase 28 contract: E-SLD, RCP-F1, SECTION-A-A, SECTION-B-B, ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, ROOF-PLAN"
+    ],
+    "local_verdict": "FAIL",
+    "sheet_count": 12
+  },
+  "dxf_circuit_ids": [
+    "C-01",
+    "C-02",
+    "C-03",
+    "C-04",
+    "C-05",
+    "C-06",
+    "C-07",
+    "C-08",
+    "C-09",
+    "C-10",
+    "C-11",
+    "C-12",
+    "C-13",
+    "C-14",
+    "C-15",
+    "C-16",
+    "C-17",
+    "C-18",
+    "C-19",
+    "C-20"
+  ],
+  "dxf_missing_ids": [],
+  "errors": [],
+  "formula_cache_missing": 0,
+  "hashed": {
+    "A-00.pdf": "f2d8b9d5b2ee182e2e640ef27ae4bb4ea3f116b46f411e6fb5fa75b0fb2128e3",
+    "A-11.pdf": "de75b0068128b5f9327fa6c8c4e961287767532e5cc1c27dc0f2a3a033252936",
+    "A-12.pdf": "5473a352aae3aa87f61b5c578fda47402cc63c4949c5609a2ee6fa21570cc4b0",
+    "A-24.pdf": "8cff2d9adf494a7ff99a6a80f46ce4a02a53ba7247720c2c822ca5bca22c580d",
+    "A2.pdf": "52436db63968f9d3763739234df26d137e266c64d9c96ddd35d778f5c444827d",
+    "A3.xlsx": "2870753373686bf76427b4122beab4a9bc7e0485112a0e1e515ea8af2c51a9a4",
+    "A4.xlsx": "e463d415d3d7420363b99bfd2ac3290deabbc5276e6a6cfc6d7369ada365f64e",
+    "A6.pdf": "2b6b62e4b74df5abf5a6c7e5c8494055406128a3765db8102b720ab19c45f343",
+    "A7.pdf": "633bdf7007f3c9d5e62b91e91e2df95a799edc5fb71576a64cd48cf2452f33ee",
+    "AUTOLISP.lsp": "6094ab4eb9b26deeba56660f75942ed86b0cb3ce34b7429d1c4ec9a5b6bba450",
+    "BIM-MODEL.ifc": "ed8af9fcea93aa41205bd8a5e68694faf0cbddf7d3c7ac650fdbc93ea29e9e59",
+    "BOQ-ARCH.xlsx": "0ee6aa5c2736b6649e7067920c326ce9e226209a5d095e1f27b6bcf199cbe8dc",
+    "BOQ-CONC.xlsx": "9953d81fde219daa0bee95bc981702eb210d4f346261c817a83fd9708b52d079",
+    "BOQ-DW.xlsx": "1bea362fcb923ecfa33efbef04d54b4c02c73384b095493da82ea3222a3b8977",
+    "BOQ-ELEC.xlsx": "2ecc6a504be785654b1308e03a0e7435ba10762fc9317acc2af7945e17d445ac",
+    "BOQ-SAN.xlsx": "3e233e6043218b77fc9f3cbff2b4c6bf61fc13527c3e089dfd6a671c4cfde5be",
+    "C3.pdf": "a8ed37b377d54182b03a39744b28119c36bfd64e0c9515b85c3e687d8b71b8ad",
+    "C4.pdf": "73bbdf22b753aef2737a09529dcb994d9a215352798cbcaf38b854431b9c1905",
+    "E3.pdf": "894bfa661c855152ffd5ac0f2411f16ee5af016997f41b650cf31d1946cb5061",
+    "E4.pdf": "26f8f85aba976d119dcacc51b45cf2df17f4b81083af1dce1719f49256399bfa",
+    "FIXTURE-SCHEDULE.xlsx": "db9b64a4a97f80e3eec3fbf62f81e1736140ded8ecf7dd9ef79600dd09c6c864",
+    "FLR-PLAN-DXF.zip": "1abf6cca053c9f504da75af18a15998fc9652394b8efc73f0702a051643c71ca",
+    "FLR-PLAN-PDF.pdf": "4fc29df226a68cfebe17b9d3075b3e0b32125e9779f0c305d9360afda01899ba",
+    "LOAD-SCHEDULE.xlsx": "a8ca8cf3cea28cf490629b16f6117693419206f8eeecc03c1a1f3df0a2d8d996",
+    "OWNER-SUMMARY.pdf": "541831554a3924f4743aabd7dff874d7de4dee54a57fcc1913dddceac0515ec0",
+    "PIPE-LAYOUT.pdf": "48059d51de9d7850b527c13c04067b568dbc38ef0a82ed6e03e450870a5c8b07",
+    "PUMP-CALC.pdf": "d9ed933ee6ebc4372daa21faa8555ee10fbfd2afec360f9d4e1ce5a647aeee3d",
+    "REBAR-SCHEDULE.xlsx": "481a6dce67c0ca2c65a268edb5e8a21806837f0264d0367147d372e0fff6904a",
+    "SLD.pdf": "b58c831ebed576e7745e8b10014c377ad00ef26b53a0dfb3ff584302e3aaf483",
+    "STR-CALC.pdf": "89ab2cef430f5e454e1eb1653c5fe698b749891b687e97e45446ea7ca9889bc2",
+    "X2.pdf": "bcce0ee3077553e1f84ee72256f33e9477f367da0770b848c409e44f1282cf2b",
+    "X3.pdf": "accd575ef3b11ddf71737bf23b5ac159a8d261fff5da0554c296c9431429c37c"
+  },
+  "ifc": {
+    "BEAM": 14,
+    "COLUMN": 13,
+    "DOOR": 11,
+    "FOOTING": 10,
+    "PIPESEGMENT": 37,
+    "SANITARYTERMINAL": 10,
+    "WINDOW": 17
+  },
+  "local_inputs": {
+    "QA-HARD13-Owner.zip": "48f85bac7c1e43fca5f288574b84036a7e605594d4d1f86d4aa47ff5f1c1d287",
+    "calc-local.json": "1425371a9f46c2c87cd81714f81ee2c12d0b8610a337d6efa3e71ab1a676805c",
+    "cost.json": "518509c5c21656f3b719d207874d0da0102eba7fac51ccae06ff9c47e8e426b7",
+    "run-snapshot.json": "ee85e118bfa98bd02a160e880cbbfab7f86d26b61a272e67312e37ed9ed341b4",
+    "spatial.json": "334630a13f3e6d0840cca234f9ecc9f73fa7de733d80e9e8ab1a1ff56097de32",
+    "summary.json": "3db545bfb9a7acd88a2def2b7b4362f5d0262f82c65b8bc2b7b356dc8cb3bee4"
+  },
+  "owner": {
+    "cover.pdf": null,
+    "manifest.json": null,
+    "owner/01_FLR-PLAN-PDF.pdf": "FLR-PLAN-PDF.pdf",
+    "owner/02_BOQ-ARCH.xlsx": "BOQ-ARCH.xlsx",
+    "owner/03_BOQ-ELEC.xlsx": "BOQ-ELEC.xlsx",
+    "owner/04_BOQ-SAN.xlsx": "BOQ-SAN.xlsx",
+    "owner/05_BOQ-CONC.xlsx": "BOQ-CONC.xlsx",
+    "owner/06_OWNER-SUMMARY.pdf": "OWNER-SUMMARY.pdf",
+    "owner/07_BOQ-DW.xlsx": "BOQ-DW.xlsx",
+    "owner/08_A2.pdf": "A2.pdf",
+    "owner/09_A3.xlsx": "A3.xlsx",
+    "owner/10_A4.xlsx": "A4.xlsx",
+    "owner/11_A6.pdf": "A6.pdf",
+    "owner/12_A7.pdf": "A7.pdf",
+    "owner/13_X3.pdf": "X3.pdf",
+    "owner/14_A-00.pdf": null,
+    "owner/15_A-11.pdf": "A-11.pdf",
+    "owner/16_A-12.pdf": "A-12.pdf",
+    "owner/17_BIM-MODEL.ifc": "BIM-MODEL.ifc"
+  },
+  "panel_counts": {
+    "circuits": 20,
+    "phase_count": 3
+  },
+  "pdfa": {
+    "A-00.pdf": {
+      "bad_chars": 0,
+      "hash": "f2d8b9d5b2ee182e2e640ef27ae4bb4ea3f116b46f411e6fb5fa75b0fb2128e3",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "A-11.pdf": {
+      "bad_chars": 0,
+      "hash": "de75b0068128b5f9327fa6c8c4e961287767532e5cc1c27dc0f2a3a033252936",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "A-12.pdf": {
+      "bad_chars": 0,
+      "hash": "5473a352aae3aa87f61b5c578fda47402cc63c4949c5609a2ee6fa21570cc4b0",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "A-24.pdf": {
+      "bad_chars": 0,
+      "hash": "8cff2d9adf494a7ff99a6a80f46ce4a02a53ba7247720c2c822ca5bca22c580d",
+      "ink": true,
+      "pages": 1,
+      "pdfa": "ok"
+    },
+    "A2.pdf": {
+      "bad_chars": 0,
+      "hash": "52436db63968f9d3763739234df26d137e266c64d9c96ddd35d778f5c444827d",
+      "ink": true,
+      "pages": 4,
+      "pdfa": "ok"
+    },
+    "A6.pdf": {
+      "bad_chars": 0,
+      "hash": "2b6b62e4b74df5abf5a6c7e5c8494055406128a3765db8102b720ab19c45f343",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "A7.pdf": {
+      "bad_chars": 0,
+      "hash": "633bdf7007f3c9d5e62b91e91e2df95a799edc5fb71576a64cd48cf2452f33ee",
+      "ink": true,
+      "pages": 1,
+      "pdfa": "ok"
+    },
+    "C3.pdf": {
+      "bad_chars": 0,
+      "hash": "a8ed37b377d54182b03a39744b28119c36bfd64e0c9515b85c3e687d8b71b8ad",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "C4.pdf": {
+      "bad_chars": 0,
+      "hash": "73bbdf22b753aef2737a09529dcb994d9a215352798cbcaf38b854431b9c1905",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "E3.pdf": {
+      "bad_chars": 0,
+      "hash": "894bfa661c855152ffd5ac0f2411f16ee5af016997f41b650cf31d1946cb5061",
+      "ink": true,
+      "pages": 3,
+      "pdfa": "ok"
+    },
+    "E4.pdf": {
+      "bad_chars": 0,
+      "hash": "26f8f85aba976d119dcacc51b45cf2df17f4b81083af1dce1719f49256399bfa",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "FLR-PLAN-PDF.pdf": {
+      "bad_chars": 0,
+      "hash": "4fc29df226a68cfebe17b9d3075b3e0b32125e9779f0c305d9360afda01899ba",
+      "ink": true,
+      "pages": 2,
+      "pdfa": "ok"
+    },
+    "OWNER-SUMMARY.pdf": {
+      "bad_chars": 0,
+      "hash": "541831554a3924f4743aabd7dff874d7de4dee54a57fcc1913dddceac0515ec0",
+      "ink": true,
+      "pages": 5,
+      "pdfa": "ok"
+    },
+    "PIPE-LAYOUT.pdf": {
+      "bad_chars": 0,
+      "hash": "48059d51de9d7850b527c13c04067b568dbc38ef0a82ed6e03e450870a5c8b07",
+      "ink": true,
+      "pages": 4,
+      "pdfa": "ok"
+    },
+    "PUMP-CALC.pdf": {
+      "bad_chars": 0,
+      "hash": "d9ed933ee6ebc4372daa21faa8555ee10fbfd2afec360f9d4e1ce5a647aeee3d",
+      "ink": true,
+      "pages": 3,
+      "pdfa": "ok"
+    },
+    "SLD.pdf": {
+      "bad_chars": 0,
+      "hash": "b58c831ebed576e7745e8b10014c377ad00ef26b53a0dfb3ff584302e3aaf483",
+      "ink": true,
+      "pages": 6,
+      "pdfa": "ok"
+    },
+    "STR-CALC.pdf": {
+      "bad_chars": 0,
+      "hash": "89ab2cef430f5e454e1eb1653c5fe698b749891b687e97e45446ea7ca9889bc2",
+      "ink": true,
+      "pages": 10,
+      "pdfa": "ok"
+    },
+    "X2.pdf": {
+      "bad_chars": 0,
+      "hash": "bcce0ee3077553e1f84ee72256f33e9477f367da0770b848c409e44f1282cf2b",
+      "ink": true,
+      "pages": 4,
+      "pdfa": "ok"
+    },
+    "X3.pdf": {
+      "bad_chars": 0,
+      "hash": "accd575ef3b11ddf71737bf23b5ac159a8d261fff5da0554c296c9431429c37c",
+      "ink": true,
+      "pages": 1,
+      "pdfa": "ok"
+    }
+  },
+  "pdfs": {
+    "A-00.pdf": [
+      2,
+      0
+    ],
+    "A-11.pdf": [
+      2,
+      0
+    ],
+    "A-12.pdf": [
+      2,
+      0
+    ],
+    "A-24.pdf": [
+      1,
+      0
+    ],
+    "A2.pdf": [
+      4,
+      0
+    ],
+    "A6.pdf": [
+      2,
+      0
+    ],
+    "A7.pdf": [
+      1,
+      0
+    ],
+    "C3.pdf": [
+      2,
+      0
+    ],
+    "C4.pdf": [
+      2,
+      0
+    ],
+    "E3.pdf": [
+      3,
+      0
+    ],
+    "E4.pdf": [
+      2,
+      0
+    ],
+    "FLR-PLAN-PDF.pdf": [
+      2,
+      0
+    ],
+    "OWNER-SUMMARY.pdf": [
+      5,
+      0
+    ],
+    "PIPE-LAYOUT.pdf": [
+      4,
+      0
+    ],
+    "PUMP-CALC.pdf": [
+      3,
+      0
+    ],
+    "SLD.pdf": [
+      6,
+      0
+    ],
+    "STR-CALC.pdf": [
+      10,
+      0
+    ],
+    "X2.pdf": [
+      4,
+      0
+    ],
+    "X3.pdf": [
+      1,
+      0
+    ]
+  },
+  "previous_attempts": {
+    "9a91069a-396d-4356-806e-1e5cb053f89f": "superseded, includes carport",
+    "dd637dbe-43fb-4d61-889b-2ad541e53378": "failed"
+  },
+  "purpose": "Preliminary local QA only. Not for construction.",
+  "reference_sha256": "978a469787e4ca6f6548564fa170c710eab96690a911d41cad407ff462165bc0",
+  "region": "north",
+  "run": {
+    "id": "e8c5707e-4c0d-402c-a83a-26d011dbc6f1",
+    "project_id": "69c93915-ef88-4187-872e-01cf1423b5a1",
+    "spec_id": "3b6b4043-59fd-4bf5-a67c-12f4e87e3ca1"
+  },
+  "sanitary": {
+    "pipe_panel_clearance": "NOT_VERIFIED",
+    "schematic": 3,
+    "total": 40,
+    "unresolved_projection": [
+      "DRAIN-01",
+      "SOIL-02",
+      "DRAIN-03",
+      "DRAIN-04",
+      "DRAIN-05",
+      "STACK-OUT-01"
+    ],
+    "z": 160
+  },
+  "sheet_validation": "PASS_WITH_WARNINGS",
+  "soil": {
+    "allowable_bearing_kpa": 120.0,
+    "basis": "gross",
+    "default_pile_diameter_mm": 220.0,
+    "default_pile_safe_load_kn": 200.0,
+    "note": "Regional draft spread footing 120 kPa. Site bearing not verified.",
+    "soft_clay_pile_threshold_kpa": 50.0,
+    "soil_test_required": true,
+    "source_status": "profile_assumed"
+  },
+  "solar": {
+    "load": {
+      "q_kn_m2": 0.038,
+      "roof_area_m2": 119.79,
+      "roof_area_source": "roof_planes",
+      "total_dead_kn": 4.591
+    },
+    "panels": 19,
+    "strings": [
+      10,
+      9
+    ],
+    "surfaces": {
+      "R1": 119.78863385146357,
+      "R2-CARPORT": 45.00626241625598
+    },
+    "target_kwh": 36.0
+  },
+  "source_hashes": [
+    {
+      "path": "src/backend/app/api/sign_offs.py",
+      "sha256": "812b8d9616e2c635400526b71cf9ce2bc7316235eb38a91facfc7228a11b96e3"
+    },
+    {
+      "path": "src/backend/app/schemas/catalog.py",
+      "sha256": "77e0ea20d2128382f945c43915ec00238cd5bb817769e6b930eccce973fece5b"
+    },
+    {
+      "path": "src/backend/app/schemas/sign_off.py",
+      "sha256": "06ab70473ccd98860db7271f3eb60f0b4e7dca883fa8a82615e3bfcb6aef6676"
+    },
+    {
+      "path": "src/backend/app/services/bim_lapin/sanitary_coordination.py",
+      "sha256": "0ab12774cd7e52e5fa6b7d177edee63c91cddf216734506827388344fd6c00a9"
+    },
+    {
+      "path": "src/backend/app/services/calculators/estimate_reference.py",
+      "sha256": "c8fa5d70682c302a301f4c020c174e436410248fe65a278495aaf00ef132e574"
+    },
+    {
+      "path": "src/backend/app/services/calculators/orchestrator.py",
+      "sha256": "f825e97d1275f433d27dc33af9a6d500df94fcf2db1a3a264d726b63c1e119ae"
+    },
+    {
+      "path": "src/backend/app/services/design_runs.py",
+      "sha256": "b50519e55fc1137f06adbc1e21ed5d0b30fdef9eb453f06bfa3e3e97c6a62982"
+    },
+    {
+      "path": "src/backend/app/services/electrical_placement_model.py",
+      "sha256": "d1830794c38f5bf8a2029ccff79e781411bd11029a4a27fd97761662add97256"
+    },
+    {
+      "path": "src/backend/app/services/engineer_signoff.py",
+      "sha256": "dbf354306ee1c367fec814a0308f5270860c21ac6cc0fac31708ed8b8ff2aa6c"
+    },
+    {
+      "path": "src/backend/app/services/generators/boq_generator.py",
+      "sha256": "ae56d27cfad83f27bcdcc6c0ff809c8734f001289ed40b77a833632be6d9dcf4"
+    },
+    {
+      "path": "src/backend/app/services/generators/estimate_review.py",
+      "sha256": "c57e063ed87796d1a9b4aac47c41eb8967f1c7d2e3da904f6ce33651b39ad968"
+    },
+    {
+      "path": "src/backend/app/services/generators/schedule_generator.py",
+      "sha256": "1f8a5bfdccb97c420808aee6c0dbd86804eb954b5ecf9846f4f6fdb8824380c4"
+    },
+    {
+      "path": "src/backend/app/services/mep_design_basis.py",
+      "sha256": "9b4d69669fc219f83b5009cf1621e81809b71bd6336155103b692367fdb74159"
+    },
+    {
+      "path": "src/backend/app/services/mep_materializer.py",
+      "sha256": "fcbe00dd6b4496655a6bb38dad03d13e97e5b311e787ffa74e4f0277726dc0cc"
+    },
+    {
+      "path": "src/backend/app/services/package_bundles.py",
+      "sha256": "80b71021c62a4242bc34fb05bffd7b0d3e06c10f10e591f9cf7d1fb8927a0972"
+    },
+    {
+      "path": "src/backend/tests/services/test_phase27_electrical_models.py",
+      "sha256": "75b92e95883652b23db6fb04a8758c879bbae32280d536707b49ff1c5f60e98e"
+    },
+    {
+      "path": "src/backend/tests/unit/bim_lapin/test_sanitary_ifc.py",
+      "sha256": "08167e69c4fd65b5cbc75a5ad8fcc599317bb584c679a3627b36a1655f0470e2"
+    },
+    {
+      "path": "src/backend/tests/unit/test_phase28h_solar_boq_contract.py",
+      "sha256": "83ea036005db9420d89fbb7dcf816f2f45cb371e51f0352297fe31f047a60168"
+    },
+    {
+      "path": "src/backend/tests/unit/test_phase28i_catalog_units.py",
+      "sha256": "ce944dc58576dac0d7717d3b344218a01abe852d4d7769897c4dc01b309e8ff1"
+    },
+    {
+      "path": "src/backend/tests/unit/test_phase28i_coordination_closeout.py",
+      "sha256": "0a1eb080d5493b81b44f1d584496c21fff331ef2bbbe83da06a5cea0b23ba641"
+    },
+    {
+      "path": "src/backend/tests/unit/test_phase28i_estimate_review.py",
+      "sha256": "68f3a14dd3385149196a46de8295a9e04ba14c2960a6c42d04a35b8213d7fac6"
+    },
+    {
+      "path": "src/backend/tests/unit/test_wave_2_3_contract_helpers.py",
+      "sha256": "1628853af75a6d6a234a1ee4f470997850e03b16d7a8fbac4d331eefef0ee824"
+    },
+    {
+      "path": "src/frontend/src/App.tsx",
+      "sha256": "b39c15acef7e5d4b238414c753537b7529040ab4373321f197799b38eda8019d"
+    },
+    {
+      "path": "src/frontend/src/services/scaffoldApi.contract.test.ts",
+      "sha256": "267dbc3c37352e8dc0e43373605fe40ad17450c05e3eb005b6515737cdd3e0c0"
+    },
+    {
+      "path": "src/frontend/src/services/scaffoldApi.ts",
+      "sha256": "5ef324053890903b2df557ba612588593091176e6f070371724fe9fb9c116659"
+    }
+  ],
+  "source_revision": "d40fbf0323282eb19987bf161ae05aa130839048",
+  "still_open": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    27,
+    28,
+    29,
+    32,
+    34,
+    35,
+    36,
+    37
+  ],
+  "tests": {
+    "frontend": {
+      "files": 21,
+      "passed": 208,
+      "sha256": "d02a705e74cbc1dbab7ed6625a160ccc806821a1382e783e54c4aa1f4016d80a"
+    },
+    "h-api": {
+      "passed": 17,
+      "sha256": "173e008dcf265ddd2a7ef7f3dd61c8425a4b6be900bf2383644b08c74f65f850"
+    },
+    "hard-phase14": {
+      "passed": 12,
+      "sha256": "0c7387f7620d529be5bb8e384d20480378d2d2297dcef2cf6144a2abb55d8e8a"
+    },
+    "hard-unit2": {
+      "passed": 101,
+      "sha256": "ce6c2acc501bb741fa0243ecd3c3c8d1efcf862fbda3803a5427833c80ad3d63"
+    }
+  },
+  "xlsx": {
+    "A3.xlsx": 1,
+    "A4.xlsx": 1,
+    "BOQ-ARCH.xlsx": 406,
+    "BOQ-CONC.xlsx": 103,
+    "BOQ-DW.xlsx": 59,
+    "BOQ-ELEC.xlsx": 344,
+    "BOQ-SAN.xlsx": 38,
+    "FIXTURE-SCHEDULE.xlsx": 4,
+    "LOAD-SCHEDULE.xlsx": 24,
+    "REBAR-SCHEDULE.xlsx": 3
+  }
+}
