@@ -474,3 +474,33 @@ async def test_actual_sld_wire_checks_use_glyphs_not_blank_columns(solar_intent,
         target.set_location((center.x-offset.x, center.y-offset.y), rotation=angle, attachment_point=1)
         corrupted = _model_metrics(changed, summary)
         assert corrupted["sld_wire_label_collision_count"] == 1, ("SLD_REAL_GLYPH_WIRE_COLLISION_MISSED", solar_intent, ct_required, angle)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase_count", [3])
+@pytest.mark.parametrize("solar_intent", ["installed"])
+async def test_pv_labels_clear_distribution_bus_on_every_schematic(actual_sld):
+    """The installed PV bank must stay clear of horizontal distribution wiring."""
+    _, document, _ = actual_sld
+    checked = 0
+    for page in document:
+        words = [w for w in page.get_text("words") if w[4] in {"INVERTER", "PROTECTION"}]
+        if not words:
+            continue
+        wires = [
+            (a, b) for path in page.get_drawings() for kind, *points in path["items"]
+            if kind == "l" for a, b in [points]
+            if abs(a.y - b.y) < .01 and abs(b.x - a.x) > 30
+        ]
+        if not wires:
+            continue
+        for word in words:
+            left, top, right, bottom = word[:4]
+            if bottom - top < right - left:
+                continue
+            checked += 1
+            for a, b in wires:
+                assert not (
+                    min(a.x, b.x) < right and max(a.x, b.x) > left and top < a.y < bottom
+                ), (page.number, word, a, b)
+    assert checked, "Expected vertically labelled PV equipment"

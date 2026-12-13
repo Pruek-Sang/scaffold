@@ -498,3 +498,68 @@ def test_rcp_readability_oracle_checks_upper_page_not_only_the_first() -> None:
         upper.insert_text(symbol.tl + (0, 6), "TAMPER", fontname="tamper", fontsize=12)
         with pytest.raises(AssertionError, match="TAMPER"):
             _assert_readable_pdf(document.tobytes())
+
+
+def test_room_leader_targets_clear_interior_without_moving_the_fixture():
+    from reportlab.lib.units import mm
+    from app.services.generators.lighting_rcp_generator import _label_leader, _room_leader_anchor
+
+    # QA-HARD13, Cross Hall. The centre is just outside a symbol, but
+    # inside the 1 mm leader clearance so every route used to be blocked.
+    outline = [(-65., -24.), (65., -24.), (65., 24.), (-65., 24.)]
+    center = (0., 0.)
+    obstacle = (0.688 * mm, -12., 20., 5.)
+    caption = (-135., -8., -76., 8.)
+    assert _label_leader(center, caption, [obstacle]) is None
+    target = _room_leader_anchor(center, outline, [obstacle])
+    assert -65 < target[0] < obstacle[0] - 1.35 * mm and -24 < target[1] < 24
+    assert _label_leader(target, caption, [obstacle])
+    assert _room_leader_anchor(center, outline, []) == center
+    assert _room_leader_anchor(center, outline, [obstacle]) == target
+
+
+def test_room_leader_rejects_fully_occupied_room_and_avoids_concave_void():
+    from app.services.generators.lighting_rcp_generator import RCPLayoutCapacityError, _room_leader_anchor
+
+    outline = [(0., 0.), (60., 0.), (60., 16.), (16., 16.), (16., 60.), (0., 60.)]
+    x, y = _room_leader_anchor((30., 30.), outline, [])
+    assert 0 < x < 60 and 0 < y < 60 and min(x, y) < 16
+    with pytest.raises(RCPLayoutCapacityError, match="no clear interior"):
+        _room_leader_anchor((30., 30.), outline, [(0., 0., 60., 60.)])
+
+
+def test_room_leader_uses_direct_route_only_when_elbows_are_blocked():
+    from reportlab.lib.units import mm
+    from app.services.generators.lighting_rcp_generator import _label_leader
+
+    start = (0., 0.)
+    caption = (40. + mm, 40., 60., 50.)
+    obstacles = [(35., -2., 44., 6.), (-2., 34., 6., 44.)]
+    diagonal = [(start, (40., 40.))]
+    assert _label_leader(start, caption, obstacles) == diagonal
+    assert _label_leader(start, caption, obstacles, diagonal) is None
+    assert _label_leader(start, caption, obstacles + [(18., 18., 22., 22.)]) is None
+
+
+def test_rcp_material_register_retains_catalog_key_and_thai_description():
+    from io import BytesIO
+
+    import pymupdf
+    from reportlab.lib.pagesizes import A3, landscape
+    from reportlab.pdfgen.canvas import Canvas
+    from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+    from app.services.generators.thai_boq_forms import CATALOG_TH
+
+    material = "CLG-KNAUF-CONCEALED-STD-9"
+    stream = BytesIO()
+    size = landscape(A3)
+    canvas = Canvas(stream, pagesize=size)
+    LightingRCPGenerator()._draw_ceiling_material_register(
+        canvas, size, {material: "CF1", "CUSTOM-CEILING": "CF2"}, "QA-HARD13",
+    )
+    canvas.save()
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as document:
+        register = " ".join(document[-1].get_text().split())
+        assert f"CF1 {material}" in register
+        assert CATALOG_TH[material] in register
+        assert register.count("CUSTOM-CEILING") == 1

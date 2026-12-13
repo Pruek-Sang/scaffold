@@ -526,12 +526,14 @@ class SLDGenerator(BaseGenerator):
                 c.restoreState()
         elif device.device_id.startswith("PV-"):
             c.saveState()
-            c.translate(x + 1.0 * mm, y - y_scale - 1.5 * mm)
+            # Keep PV captions above both the earth return and the feeder bus.
+            # The A3 graph has room for two 42 mm lines per PV symbol.
+            lines = self._wrap_text(c, device.label, 42 * mm, bold=True)
+            c.translate(x + 1.0 * mm, y + max(y_scale, 4 * mm) + 2.5 * mm)
             c.rotate(-90)
-            for index, line in enumerate(
-                self._wrap_text(c, device.label, 66 * mm, bold=True)
-            ):
-                c.drawString(0, -index * SLD_TEXT_LEADING, line)
+            for index, line in enumerate(lines):
+                offset = ((len(lines) - 1) / 2 - index) * SLD_TEXT_LEADING
+                c.drawRightString(0, offset, line)
             c.restoreState()
         elif device.semantic_type == "main_breaker":
             title, separator, warning = device.label.partition(" (")

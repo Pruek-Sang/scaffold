@@ -1,5 +1,13 @@
 # FAIL — ไม่ผ่านเกณฑ์ส่งก่อสร้าง · ทะเบียนปัญหา SCAFFOLD BIM
 
+## 2026-12-14 00:32 ICT · W1-07 #118 ผ่านระดับซอฟต์แวร์ในเครื่อง · ถัดไป W2-01 #119
+
+- ทำต่อใน `D:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` เท่านั้น ใช้โครงการเดิม ห้ามสร้าง branch, worktree หรือ QA-HARD13 ซ้ำ ตรวจสถานะ remote แยกจากผลในเครื่อง ค้น commit ด้วย `git log -1 --grep="Closes #118"`
+- ฐาน `642d4d0` · โครงการ `69c93915-ef88-4187-872e-01cf1423b5a1` · รอบ `5fa587a6-8454-4c0c-ba60-e9751ab42889` · ดำเนินการต่อจากชุดเดิม แก้ E3, ตรวจ BOQ-ARCH/ELEC, ออก SLD และอัปเดต A-00 · DB กับไฟล์และทะเบียนตรงกัน 32/32 · หลักฐาน `scratch/p28-draft-rates-1213/issueHard13/revision4/qa118-receipt.json`
+- ผ่าน pytest 200 ข้อไม่ซ้ำ (117 + 83), Ruff และ MyPy 359 ไฟล์ · PDF/A-2b 19/19 ไฟล์ รวม 59 หน้า · DXF 6 ไฟล์ errors 0 และ fixes 0 · Excel 10 เล่มมีแคชสูตร 1,243/1,243 ช่อง
+- ฐานราคา PRELIMINARY 45 รายการ × 6 ภาค · ตรวจยอดรายบรรทัด 14 × 6 × 2 = 168 ค่า · ภาคเหนือ วัสดุ 1.02 และแรง 0.88 · LP-1 3P · โซลาร์ผิดพิกัด 0.00 บาท ยังไม่ใส่ราคาแผง 24 ชุดและอินเวอร์เตอร์ 1 เครื่อง
+- **FAIL ระดับส่งก่อสร้าง คง 13/40** · ฐาน 16 จุดใช้ค่าดินสมมติ · 41 แนวท่อขาด Z รวม 136 ค่า · 3D NOT_VERIFIED · โซลาร์ 56.1 > 52.0 ตร.ม. · รอตรวจข้อมูลต้นทางและลงนาม ห้ามเติมศูนย์หรือใช้ราคาประมาณเป็นราคาที่อนุมัติ
+
 ## 2026-12-13 23:23 ICT · W1-05 DONE · #117 · ถัดไป W1-07 #118
 
 - fix(layout): coordinate enclosed storeys, stair supports, vehicle bays and wet stacks (W1-05) · Closes #117 · scoped pytest 51 passed (26.61s), Ruff 0, MyPy 0 (359 files). QA-HARD13 existing project, rollback preview: A-00, FLR-PLAN-PDF F1/F2, A6, A7, C4 inspected. 15 rooms, R1 uncovered 0 m2 excluding parking, D03 to Dining, 16 footings, 38 routes outside LP-1, 3 schematic risers, 3D NOT_VERIFIED. T3/T4/T6 5 to 50.2 mm.

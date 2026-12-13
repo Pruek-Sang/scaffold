@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-13T23:23:58+07:00",
+  "updated_at_ict": "2026-12-14T00:32:52+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -28,10 +28,9 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05"],
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07"],
       "tickets_partial": ["W2-02"],
       "tickets_todo": [
-        "W1-07",
         "W2-01",
         "W3-01", "W3-02", "W3-03",
         "W4-01"
@@ -289,7 +288,12 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/118",
       "close_keyword": "Closes #118",
       "title": "Re-run QA-HARD13 revision4 end-to-end (after W1-02A & W1-05) to confirm 0 mispriced solar THB, full regional price lookup, full roof/footing coverage, and clean 2D/3D PDFs",
-      "status": "TODO",
+      "status": "DONE",
+      "done": true,
+      "sw_ready": true,
+      "construction_ready": false,
+      "verified_receipt": "QA-HARD13 rev4 on run 5fa587a6-8454-4c0c-ba60-e9751ab42889. Local DB bytes = manifest = 32 files. 200 distinct pytest cases, Ruff clean, MyPy 359 clean. PDF/A-2b 19/19 (59 pages), DXF 6 with 0 errors/0 fixes, 1243/1243 cached formulas in 10 workbooks, 168 regional line amounts matched. 45 PRELIMINARY rates, LP-1 3P, wrong-priced solar THB 0.00. Covered 15 rooms, D03 away from parking, C4 16 grid positions. Software only. No release or construction approval.",
+      "evidence": "scratch/p28-draft-rates-1213/issueHard13/revision4/qa118-receipt.json",
       "maps_to_issues": [29, 30, 32, 34, 35],
       "owner_files": [
         "scratch/p28-draft-rates-1213/issueHard13/"

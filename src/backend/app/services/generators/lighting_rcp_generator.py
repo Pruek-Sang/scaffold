@@ -254,6 +254,12 @@ def _overlaps(first: PaperBounds, second: PaperBounds, clearance: float = 0) -> 
 def _segment_crosses_bounds(segment: PaperSegment, bounds: PaperBounds) -> bool:
     # Slab clipping tests the actual segment, not its potentially large envelope.
     start, end = segment
+    # Reject disjoint boxes before the slab test on dense control paths.
+    x0, y0 = start
+    x1, y1 = end
+    if ((x0 < bounds[0] and x1 < bounds[0]) or (x0 > bounds[2] and x1 > bounds[2])
+            or (y0 < bounds[1] and y1 < bounds[1]) or (y0 > bounds[3] and y1 > bounds[3])):
+        return False
     lower, upper = 0.0, 1.0
     for axis in range(2):
         delta = end[axis] - start[axis]
@@ -284,6 +290,33 @@ def _segments_share_length(first: PaperSegment, second: PaperSegment) -> bool:
     return min(length, high) - max(0.0, low) > 1e-7
 
 
+def _room_leader_anchor(
+    center: PaperPoint, outline: list[PaperPoint], occupied: list[PaperBounds],
+) -> PaperPoint:
+    """Choose an interior target for an external room caption, never a device."""
+    from shapely.geometry import Point, Polygon, box
+    from shapely.ops import unary_union
+
+    room = Polygon(outline)
+    if not room.is_valid or room.is_empty:
+        raise RCPLayoutCapacityError("Invalid room outline for RCP callout")
+    # A room has no target symbol. Unlike a fixture leader, its dot must
+    # clear all occupied boxes, including ones containing the centroid.
+    pad = (1.0 + 0.35) * mm  # leader clearance plus the target dot radius
+    safe = room.buffer(-pad)
+    if occupied:
+        safe = safe.difference(unary_union([
+            box(left - pad, bottom - pad, right + pad, top + pad)
+            for left, bottom, right, top in occupied
+        ]))
+    if safe.is_empty or safe.area <= 0:
+        raise RCPLayoutCapacityError("RCP room has no clear interior callout target")
+    if safe.contains(Point(center)):
+        return center
+    target = safe.representative_point()
+    return float(target.x), float(target.y)
+
+
 def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
                   occupied: list[PaperBounds],
                   existing_segments: list[PaperSegment] | None = None) -> list[PaperSegment] | None:
@@ -299,8 +332,13 @@ def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
     # The source symbol is the leader target, not a routing obstacle.
     obstacles = [box for box in occupied
                  if not (box[0] <= x <= box[2] and box[1] <= y <= box[3])]
-    for elbow in ((landing[0], y), (x, landing[1])):
-        vertices = (anchor, elbow, landing)
+    # Retain orthogonal leaders where possible. A direct leader can clear
+    # both blocked elbows in a narrow hall without crossing another label.
+    for vertices in (
+        (anchor, (landing[0], y), landing),
+        (anchor, (x, landing[1]), landing),
+        (anchor, landing),
+    ):
         route = [(start, end) for start, end in zip(vertices, vertices[1:])
                  if start != end]
         if any(_segments_share_length(segment, previous)
@@ -778,7 +816,9 @@ class LightingRCPGenerator(BaseGenerator):
         y = 0.0
         from app.services.generators.thai_boq_forms import CATALOG_TH
         for material, tag in finish_tags.items():
-            label = CATALOG_TH.get(material, material)
+            # Keep the source key visible for a lossless E3-to-BOQ join.
+            description = CATALOG_TH.get(material)
+            label = f"{material} · {description}" if description and description != material else material
             lines = simpleSplit(label, font, size, max(width - left - code_col, 40.0))
             if y - len(lines) * row_pitch < left + 10.0 * mm:
                 c.showPage()
@@ -896,14 +936,21 @@ class LightingRCPGenerator(BaseGenerator):
         notes_reserve = sec_fs * 1.45 + 6.0 * k * mm + len(wrapped_notes) * line_h + 2.0 * mm
         min_table_y = py_bot + notes_reserve
 
-        for r_idx, (tag, full_label, room_ckt) in enumerate(device_rows):
+        # Measure wrapped rows before painting. On dense floors consume
+        # spare row padding first, keeping the scaled type and line spacing.
+        rows = []
+        for tag, full_label, room_ckt in device_rows:
             id_lines = simpleSplit(full_label, reg, fs, max(col_id_w - 5.0, 20.0)) or [full_label]
             meta_lines = simpleSplit(room_ckt, reg, fs, max(col_meta_w - 5.0, 20.0)) or [room_ckt]
             if any(c.stringWidth(ln, reg, fs) > col_id_w - 3.0 for ln in id_lines):
                 c.restoreState()
                 raise RCPLayoutCapacityError(f"RCP device ID {full_label!r} wider than column at >=10pt")
             n_lines = max(len(id_lines), len(meta_lines), 1)
-            row_h = n_lines * line_h + 2.5 * k
+            rows.append((tag, id_lines, meta_lines, n_lines * line_h))
+        spare = cur_y - min_table_y - sum(row[3] for row in rows)
+        padding = min(2.5 * k, max(0.5 * k, spare / max(1, len(rows)) - 0.01))
+        for r_idx, (tag, id_lines, meta_lines, text_height) in enumerate(rows):
+            row_h = text_height + padding
             if cur_y - row_h < min_table_y:
                 c.restoreState()
                 raise RCPLayoutCapacityError(f"RCP schedule needs larger sheet ({len(device_rows)} devices)")
@@ -1278,8 +1325,11 @@ class LightingRCPGenerator(BaseGenerator):
                     room_notes.append(f"{lines[0]} / {room_name}")
                 break
             else:
+                caption_target = _room_leader_anchor(
+                    (cpx, cpy), [_to_pdf(v.x_m, v.y_m) for v in verts], occupied,
+                )
                 self._draw_plan_label(
-                    c, lines=[room_name], anchor=(cpx, cpy),
+                    c, lines=[room_name], anchor=caption_target,
                     allowed=(draw_left, draw_bottom, draw_right, draw_top),
                     height_mm=tag_text_mm, occupied=occupied, segments=control_segments,
                     room_label=True, room_label_leader=True, wall_segments=room_wall_segments,

@@ -1,8 +1,8 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-> **Updated:** 2026-12-13 23:23 ICT
+> **Updated:** 2026-12-14 00:32 ICT
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
-> **Branch เดียว:** `main` *(ซิงก์ตรงกับ `origin/main` และ `codex/phase28-engineer-ready-cad`)*
+> **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
 > **GitHub Issue Tracker (Filter ทั้งหมดในคลิกเดียว):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+is%3Aopen+label%3Arelay-board (`#116`–`#123`)
 > **แหล่งข้อมูลราคากลาง + ค่าดิน 6 ภาค + สเปกตู้ LP-1 (`W1-02A` DONE ระดับซอฟต์แวร์):**
@@ -27,7 +27,7 @@
 ## 2. กติการับช่วง & 5 ขั้นตอนปิดจบ (บังคับทุก Agent / Codex ทุกบัญชี)
 
 1. **อ่านไฟล์นี้และ `ACTIVE_RELAY_BOARD.json` ก่อนเริ่ม (10 วินาที):** รัน `git pull --ff-only origin main` + ตรวจ `git status -sb` และ `git log -1 --oneline` บนสาขา **`main`**
-2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**) และส่วนที่ปิดแล้วใน **`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
+2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**, **`W1-07`**) และส่วนที่ปิดแล้วใน **`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
 3. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ:** ใช้เฉพาะ `T2Thai` (`07aa1072-9d4b-44e0-9ff9-f91a49ed607e`) และ `QA-HARD13` (`69c93915-ef88-4187-872e-01cf1423b5a1`)
 4. **กติกาปิดจบ 1 Ticket (ทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):**
    1. ติ๊ก `[x]` และเปลี่ยนเป็น `✅ DONE` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.md` (หมวด 3, 4, 5)
@@ -51,7 +51,7 @@
 | **W2-02** | *(GUI FPS รวมใน #123)* | Wave 2 | 🟡 **PARTIAL_LOCAL_BENCHMARK** | ยืนยัน Lapin Desktop `0.1.3015` (แก้เลขรุ่น `0.1.2557`) + IFC nodes `T2Thai=141`, `QA-HARD13=253` (`≤500` PASS) + compile+IFC `0.060s/0.113s` (`<<5s` PASS); เหลือวัด GPU FPS ใน GUI (`#123`) | #36 |
 | **W1-02A** | [**#116**](https://github.com/Pruek-Sang/scaffold/issues/116) (`Closes #116`) | Wave 1 | [x] **DONE** | PRELIMINARY 44 + 1 รายการ ดิน 6 ภาค LP-1 A/B/3P ยอดร่างแยกจาก ปร.4/ปร.5 แก้ราคาใน Excel ได้ · W1-02A scoped pytest 318 passed (78.16s), Ruff 0, MyPy 0 (360 files) | #01–04, #07, #17–20, #22, #24, #28, #29, #32 |
 | **W1-05** | [**#117**](https://github.com/Pruek-Sang/scaffold/issues/117) (`Closes #117`) | Wave 1 | [x] **DONE** | ตรวจภาพ QA-HARD13 ทั้ง 5 แบบ ฐาน 16 จุด D03 ไปห้องทานข้าว ท่อหลบตู้ 3P ระยะบันได 50.2 มม. · 51 passed, Ruff 0, MyPy 0 | #01, #06, #15, #21, #25, #26, NEW-41, NEW-42 |
-| **W1-07** | [**#118**](https://github.com/Pruek-Sang/scaffold/issues/118) (`Closes #118`) | Wave 1 | ⬜ **TODO** | รัน `QA-HARD13` revision4 เต็มระบบ 32 ไฟล์หลังปิด `W1-02A` & `W1-05` ยืนยันยอดโซลาร์ 0 บาทผิด + ราคากลางจาก DB + หลังคา/ฐานรากครบ + PDF/A + Excel | #29, #30, #32, #34, #35 |
+| **W1-07** | [**#118**](https://github.com/Pruek-Sang/scaffold/issues/118) (`Closes #118`) | Wave 1 | [x] **DONE** | QA-HARD13 revision4 ครบ 32 ไฟล์ · 200 tests · PDF/A 19/19 · DXF 6 สะอาด · สูตร 1,243/1,243 · ราคาโซลาร์ผิดพิกัด 0 บาท | #29, #30, #32, #34, #35 |
 | **W2-01** | [**#119**](https://github.com/Pruek-Sang/scaffold/issues/119) (`Closes #119`) | Wave 2 | ⬜ **TODO** | เพิ่ม Interactive Choice Chips ใน Brief Mode (6 ภาคไทยดิน/ราคา, หลังคา จั่ว/ปั้นหยา/โมเดิร์น, ตู้ไฟ 1P/3P, โซลาร์/EV/แอร์) | #01, #03, #09, #10, #13 |
 | **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | ⬜ **TODO** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
 | **W3-02** | [**#121**](https://github.com/Pruek-Sang/scaffold/issues/121) (`Closes #121`) | Wave 3B | ⬜ **TODO** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
@@ -127,7 +127,8 @@
 3. ลำดับ Ticket ที่เปิดอยู่บน GitHub (ทำทีละ 1 Ticket = 1 Atomic Commit):
    - [x] W1-02A (#116) DONE · W1-02A scoped pytest 318 passed (78.16s), Ruff 0, MyPy 0 (360 files) · ไม่รันซ้ำถ้า dependency ไม่เปลี่ยน
    - [x] W1-05 (#117) DONE · 51 passed, Ruff 0, MyPy 0 (359 files) · อ่าน PHASE28I_T2_HANDOFF_20261213.md ก่อนทำ #118
-   - ลำดับถัดไป: W1-07 (#118) → W2-01 (#119) → W3-01 (#120) → W3-02 (#121) → W3-03 (#122) → W4-01 (#123)
+   - [x] W1-07 (#118) DONE · 2026-12-14 00:32 ICT · หลักฐานใน `scratch/p28-draft-rates-1213/issueHard13/revision4/qa118-receipt.json` · ตรวจสถานะ GitHub แยกจากผลในเครื่อง
+   - ลำดับถัดไป: W2-01 (#119) → W3-01 (#120) → W3-02 (#121) → W3-03 (#122) → W4-01 (#123)
 4. กติกาปิดจบ 1 Ticket (ห้ามจบงานเฉย ๆ ต้องทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):
    (1) รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ให้ผ่าน 100%
    (2) ติ๊ก [x] และเปลี่ยนสถานะเป็น DONE ใน src/docs/outputs/ACTIVE_RELAY_BOARD.md (หมวด 3, 4, 5)

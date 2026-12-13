@@ -587,6 +587,29 @@ class BOQGenerator(BaseGenerator):
             ws, 6, 1, f"Audit: {header['audit_tag']}", font=BODY_FONT_MUTED
         )
 
+        # Keep the selected draft basis visible without moving editable price
+        # cells or introducing a second, payable line for the panel.
+        basis = input_data.spec_json.get("preliminary_basis") or {}
+        region = basis.get("region") or {}
+        panel = (input_data.calc_results.get("electrical") or {}).get("preliminary_panel") or {}
+        if self._doc_code in {"BOQ-ELEC", "BOQ-ARCH"} and self.is_preliminary(input_data.spec_json) and basis:
+            notes = []
+            if (region.get("label_th") and region.get("material_factor") and region.get("labor_factor")
+                    and input_data.spec_json.get("preliminary_price_book")):
+                notes.append(f"PRELIMINARY · {region['label_th']} · ค่าวัสดุ × {region['material_factor']:.2f}"
+                             f" · ค่าแรง × {region['labor_factor']:.2f} · ใช้เฉพาะรายการประมาณการ")
+            if (self._doc_code == "BOQ-ELEC" and panel.get("status") == "derived_preliminary"
+                    and panel.get("profile") == basis.get("panel_profile") and panel.get("source_sha256")
+                    and panel["source_sha256"] == basis.get("sha256")):
+                panel_id = input_data.calc_results["electrical"].get("panel_id")
+                if panel_id and panel.get("model") and panel.get("system"):
+                    notes.append(f"{panel_id} · {panel['model']} · {panel['system']} · รอยืนยันอุปกรณ์จริง")
+            if notes:
+                ws.merge_cells("A7:K7")
+                ws.row_dimensions[7].height = 21 * len(notes)
+                _write_text_cell(ws, 7, 1, "\n".join(notes), font=BODY_FONT,
+                                 alignment=Alignment(wrap_text=True, vertical="center"))
+
         # ── Sheet 2: Line items ──────────────────────────────────────────
         start_row = 8
         # PRELIMINARY stamp when LOD < 300 (shifts start_row down by 1)
