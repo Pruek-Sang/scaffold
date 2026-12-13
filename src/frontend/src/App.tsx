@@ -1993,7 +1993,8 @@ function EngineerReviewPage() {
             </label>
             {reviewedRunId !== reviewQuery.data?.design_run_id ? (
               <p className="auth-error" role="alert">
-                The design changed. Cancel and open the latest review before signing.
+                The design changed. Cancel and open the latest review before
+                signing.
               </p>
             ) : null}
             {signMutation.isError ? (

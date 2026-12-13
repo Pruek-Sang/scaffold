@@ -490,7 +490,11 @@ describe("BriefChat", () => {
       });
     });
     await waitFor(() => {
-      expect(createDesignRunMock).toHaveBeenCalledWith("proj-001", "spec-002", "south");
+      expect(createDesignRunMock).toHaveBeenCalledWith(
+        "proj-001",
+        "spec-002",
+        "south",
+      );
     });
   });
 });

@@ -150,19 +150,23 @@ export function engineerReviewText(item: MappingRecord) {
     typeof raw === "number" && Number.isFinite(raw)
       ? String(raw)
       : typeof raw === "boolean"
-        ? raw ? "ใช่" : "ไม่ใช่"
+        ? raw
+          ? "ใช่"
+          : "ไม่ใช่"
         : raw == null || raw === "" || typeof raw === "number"
           ? "ยังไม่มีข้อมูล"
           : formatValue(key, raw);
   const unit = item.unit && item.unit !== "text" ? String(item.unit) : "";
   const caption = (text: unknown) =>
-    text ? captions[String(text)] ?? humanKey(String(text)) : "";
+    text ? (captions[String(text)] ?? humanKey(String(text))) : "";
   const note = [
     caption(item.source),
     item.standard,
     item.source_article,
     caption(item.status),
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return { label, value, unit, note };
 }
 

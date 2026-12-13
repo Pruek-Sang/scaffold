@@ -120,13 +120,19 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
             <select
               value={region}
               disabled={isRunningDesignModel || isEditing}
-              onChange={(event) => onRegionChange(event.target.value as DraftRegion)}
+              onChange={(event) =>
+                onRegionChange(event.target.value as DraftRegion)
+              }
             >
               {Object.entries(draftRegions).map(([code, label]) => (
-                <option key={code} value={code}>{label}</option>
+                <option key={code} value={code}>
+                  {label}
+                </option>
               ))}
             </select>
-            <span>ใช้ค่าดินและราคาอ้างอิงในแบบร่าง เปลี่ยนภาคแล้วกดคำนวณใหม่ได้</span>
+            <span>
+              ใช้ค่าดินและราคาอ้างอิงในแบบร่าง เปลี่ยนภาคแล้วกดคำนวณใหม่ได้
+            </span>
           </label>
         )}
         {!canRunDesignModel ? (

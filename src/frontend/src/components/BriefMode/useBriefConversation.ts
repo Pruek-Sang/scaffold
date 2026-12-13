@@ -341,7 +341,10 @@ export function useBriefConversation(
       if (Array.isArray(snapshot.unresolvedLabels)) {
         setLatestUnresolvedLabels(snapshot.unresolvedLabels);
       }
-      if (snapshot.region && Object.prototype.hasOwnProperty.call(draftRegions, snapshot.region)) {
+      if (
+        snapshot.region &&
+        Object.prototype.hasOwnProperty.call(draftRegions, snapshot.region)
+      ) {
         setRegion(snapshot.region);
       }
       if (snapshot.spec) {
@@ -380,7 +383,14 @@ export function useBriefConversation(
     } catch {
       // Storage full/disabled — non-fatal; conversation continues in memory.
     }
-  }, [projectId, messages, properties, latestUnresolvedLabels, latestSpec, region]);
+  }, [
+    projectId,
+    messages,
+    properties,
+    latestUnresolvedLabels,
+    latestSpec,
+    region,
+  ]);
   const isReadyForCanvas =
     stats.floorCount > 0 &&
     stats.bedroomCount > 0 &&

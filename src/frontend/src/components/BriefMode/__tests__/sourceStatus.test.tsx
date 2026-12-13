@@ -13,7 +13,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { engineerReviewText, inferStatus, toExtractedProperty } from "../briefMappingAdapter";
+import {
+  engineerReviewText,
+  inferStatus,
+  toExtractedProperty,
+} from "../briefMappingAdapter";
 import { parseApiResponse } from "../useBriefConversation";
 import type { FlatMappingEntry } from "../briefMappingAdapter";
 import type { ExtractedProperty } from "../types";
@@ -36,19 +40,30 @@ function makeEntry(
 // -----------------------------------------------------------------------
 
 describe("engineer review", () => {
-  it.each([0.0033, 0.025, 0, 0.000001])("preserves %s without rounding", (value) => {
-    const row = engineerReviewText({
-      key: "civil.rebar.steel_ratio_min", source: "system_default",
-      status: "preliminary", value,
-    });
-    expect(row.value).toBe(String(value));
-    expect(row.label).toContain("Minimum steel ratio");
-    expect(row.note).toBe("ค่าเริ่มต้นของระบบ · เบื้องต้น");
-  });
+  it.each([0.0033, 0.025, 0, 0.000001])(
+    "preserves %s without rounding",
+    (value) => {
+      const row = engineerReviewText({
+        key: "civil.rebar.steel_ratio_min",
+        source: "system_default",
+        status: "preliminary",
+        value,
+      });
+      expect(row.value).toBe(String(value));
+      expect(row.label).toContain("Minimum steel ratio");
+      expect(row.note).toBe("ค่าเริ่มต้นของระบบ · เบื้องต้น");
+    },
+  );
 
   it("keeps the system name and distinguishes missing from false", () => {
-    const a = engineerReviewText({ key: "civil.backfill.type_default", value: false });
-    const b = engineerReviewText({ key: "civil.foundation.type_default", value: null });
+    const a = engineerReviewText({
+      key: "civil.backfill.type_default",
+      value: false,
+    });
+    const b = engineerReviewText({
+      key: "civil.foundation.type_default",
+      value: null,
+    });
     expect(a.label).not.toBe(b.label);
     expect(a.value).toBe("ไม่ใช่");
     expect(b.value).toBe("ยังไม่มีข้อมูล");

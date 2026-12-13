@@ -486,7 +486,10 @@ export async function createDesignRun(
   return apiRequest<DesignRunResponse>(`/projects/${projectId}/design-runs`, {
     body: {
       spec_id: specId,
-      ...(region && { region_code: region, panel_profile: "full_rcbo_din_rail" }),
+      ...(region && {
+        region_code: region,
+        panel_profile: "full_rcbo_din_rail",
+      }),
     },
     method: "POST",
   });
