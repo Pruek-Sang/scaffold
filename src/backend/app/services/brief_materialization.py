@@ -2130,15 +2130,37 @@ class _OpeningCirculationConflict(OpeningAssemblyInputError):
 
 
 def _check_opening_column_clearance(
-    wall: WallSegment, offset_m: float, width_m: float, columns: BaseGeometry,
+    wall: WallSegment, offset_m: float, width_m: float, columns: BaseGeometry, *, stair: bool = False,
 ) -> None:
     line = LineString(((float(wall.start_x_m), float(wall.start_y_m)),
                        (float(wall.end_x_m), float(wall.end_y_m))))
     aperture = LineString((line.interpolate(offset_m), line.interpolate(offset_m + width_m)))
+    if stair:
+        from app.services.calculators.stair_access import STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM
+
+        if aperture.distance(columns) * 1000 < STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM - 1e-6:
+            raise _OpeningCirculationConflict("NEEDS_ENGINEER_RECONFIRMATION: column restricts stair approach")
     # Match the extruded wall void, which cuts 20 mm beyond either wall face.
     aperture_footprint = aperture.buffer(float(wall.thickness_m) / 2 + 0.02, cap_style="flat")
     if aperture_footprint.intersection(columns).area > 1e-8:
         raise _OpeningCirculationConflict("NEEDS_ENGINEER_RECONFIRMATION: structural column crosses a source wall aperture")
+
+
+def _vehicle_front_bays(
+    opening: DerivedOpening, wall: WallSegment, coords: Sequence[tuple[float, float]], section_m: float,
+) -> list[DerivedOpening]:
+    """Separate two standard 3 m car bays only when a real central support divides the frontage."""
+    x0, y0 = float(wall.start_x_m), float(wall.start_y_m)
+    x1, y1 = float(wall.end_x_m), float(wall.end_y_m)
+    if (not math.isclose(abs(x1 - x0), 6.0, abs_tol=1e-4) or abs(y0 - y1) > 1e-4
+            or not any(abs(x - (x0 + x1) / 2) < 1e-4 and abs(y - y0) < 1e-4 for x, y in coords)):
+        return [opening]
+    edge = max(opening.position_along_wall_m, section_m / 2 + 0.02)
+    width = round(3.0 - 2 * edge, 4)
+    if width <= 0:
+        raise _OpeningCirculationConflict("NEEDS_ENGINEER_RECONFIRMATION: vehicle frontage blocked")
+    return [replace(opening, position_along_wall_m=round(start + edge, 4), width_m=width)
+            for start in (0.0, 3.0)]
 
 
 async def _refresh_preliminary_floor_openings(
@@ -2439,6 +2461,13 @@ async def _refresh_preliminary_floor_openings(
                                 if enclosed_storeys else None))
         if public.status != "complete":
             raise _OpeningCirculationConflict("NEEDS_ENGINEER_RECONFIRMATION: stair coordination has no complete actual public door/entry graph")
+    if keep_interior_column_clearance and open_carport_sides:
+        proposed = [
+            bay for row in proposed
+            for bay in (_vehicle_front_bays(row, walls_by_key[row.room_id, row.wall_order],
+                                           col_coords, framing_column_section_m)
+                        if row.opening_subtype == "vehicle_open_front" else [row])
+        ]
     # Validate the whole replacement before changing walls or deleting old rows.
     for proposed_opening in proposed:
         wall = walls_by_key.get((proposed_opening.room_id, proposed_opening.wall_order))
@@ -2468,7 +2497,7 @@ async def _refresh_preliminary_floor_openings(
         for passage in stair_passages:
             _check_opening_column_clearance(
                 wall_by_id[uuid.UUID(passage.host_wall_id)], passage.position_along_wall_mm / 1000,
-                passage.width_mm / 1000, column_mask,
+                passage.width_mm / 1000, column_mask, stair=True,
             )
     if validate_only:
         return
@@ -2501,11 +2530,15 @@ async def _refresh_preliminary_floor_openings(
         await db.delete(opening)
     await db.flush()
 
+    disclosed_bays: dict[uuid.UUID, int] = {}
     for opening_spec in proposed:
         host_wall = walls_by_key.get((opening_spec.room_id, opening_spec.wall_order))
         if host_wall is None:
             continue
-        if opening_spec.opening_subtype == "vehicle_open_front":
+        if opening_spec.opening_subtype == "vehicle_open_front" and opening_spec.room_id not in disclosed_bays:
+            bay_count = sum(row.room_id == opening_spec.room_id and row.opening_subtype == "vehicle_open_front"
+                            for row in proposed)
+            disclosed_bays[opening_spec.room_id] = bay_count
             owner = next(room for room in rooms if room.id == opening_spec.room_id)
             field_path = f"program.rooms.{owner.room_code}.vehicle_access"
             prior_disclosure = (await db.execute(select(Assumption).where(
@@ -2514,6 +2547,8 @@ async def _refresh_preliminary_floor_openings(
                 f"{opening_spec.width_m:g}m x {opening_spec.height_m:g}m, local frontage y={vehicle_front_y_m:g}m. "
                 "Available source span less existing edge allowance; no swing/frame invented. "
                 "Vehicle height/clear frame/driveway/swept path/structural approval require engineer input.")
+            if bay_count > 1:
+                disclosure += f" {bay_count} equal clear openings separated by a structural column."
             if prior_disclosure is None:
                 db.add(Assumption(project_spec_id=project_spec.id, field_path=field_path,
                     assumption_text=disclosure, confidence=Decimal("0.60"), source="design_rule", status="unknown"))
@@ -2539,6 +2574,9 @@ async def _refresh_preliminary_floor_openings(
                     "layout_variant": layout_variant,
                     "source_status": "derived_preliminary",
                     "source_rule": opening_spec.source_rule,
+                    **({"vehicle_divider_mm": framing_column_section_m * 1000}
+                       if opening_spec.opening_subtype == "vehicle_open_front"
+                       and disclosed_bays.get(opening_spec.room_id) == 2 else {}),
                     "assembly_profile": opening_spec.assembly_profile.as_dict()
                     if opening_spec.assembly_profile is not None else None,
                     **({"assembly_input_ref": {

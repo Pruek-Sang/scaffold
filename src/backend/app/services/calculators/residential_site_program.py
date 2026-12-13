@@ -471,8 +471,8 @@ def compose_enclosed_storeys(
     room tiler with a single deterministic CP-SAT solver. Protected/authored/legacy runs
     continue through `place_stair_connected_floors`.
     """
-    if (len(source[1]) != 5 or not any(row["room_code"] == "HALL-02" for row in source[1])) or any(
-        len(definitions) > 6 or any(
+    if (len(source[1]) not in (5, 7) or not any(row["room_code"] == "HALL-02" for row in source[1])) or any(
+        len(definitions) > 7 or any(
             row["room_type"] not in COMPACT_DIMENSIONS_M and row["room_type"] != "parking"
             for row in definitions
         )

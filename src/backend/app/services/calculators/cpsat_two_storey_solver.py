@@ -531,6 +531,52 @@ def _solve_band_split_cpsat(
     return result
 
 
+def _four_bedroom_bands(
+    width: int, front: int, rear: int, sw: int, sd: int, stair_on_left: bool,
+) -> dict[str, tuple[int, int, int, int]] | None:
+    """Tile both storeys in cm, with two wet rooms beside the stair and public access between."""
+    hall, wet = 130, 200
+    core = width - sw - wet
+    if core < 300 or front - hall < 300 or rear < 300 or sd < 380:
+        return None
+
+    # Keep both rear bedroom doors on the cross hall. Place the partition as
+    # close to the centre as the clear door spans on both sides permit.
+    model = cp_model.CpModel()
+    split = model.NewIntVar(sw + 150, width - wet - 150, "rear_partition")
+    imbalance = model.NewIntVar(0, width, "bedroom_imbalance")
+    model.AddAbsEquality(imbalance, 2 * split - width)
+    model.Minimize(imbalance)
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    if solver.Solve(model) != cp_model.OPTIMAL:
+        return None
+    back = int(solver.Value(split))
+    half, end = width // 2, front + sd
+    # The bath backs onto the wet core, beyond the vehicle opening. Its
+    # upstairs counterpart shares its footprint; the other sits over utility.
+    rooms = {
+        "living": (0, 0, width, front),
+        "stair": (0, front, sw, sd),
+        "dining": (sw, front, core, sd),
+        "utility": (width - wet, front, wet, sd // 2),
+        "bath1": (width - wet, front + sd // 2, wet, sd - sd // 2),
+        "kitchen": (0, end, width, rear),
+        "bed1": (0, 0, half, front - hall),
+        "bed2": (half, 0, width - half, front - hall),
+        "hall2": (0, front - hall, width, hall),
+        "lnd2": (sw, front, core, sd - hall),
+        "cross2": (sw, end - hall, core, hall),
+        "bed3": (0, end, back, rear),
+        "bed4": (back, end, width - back, rear),
+    }
+    rooms["bath2"] = rooms["bath1"]
+    rooms["bath3"] = rooms["utility"]
+    if not stair_on_left:
+        rooms = {key: (width - x - w, y, w, h) for key, (x, y, w, h) in rooms.items()}
+    return rooms
+
+
 def solve_enclosed_two_storey_cpsat(
     pending: list[list[RoomProgramDefinition]],
     stair: Mapping[str, Any],
@@ -567,6 +613,7 @@ def solve_enclosed_two_storey_cpsat(
     for row in pending[1]:
         f2_by_type.setdefault(row["room_type"], []).append(row)
 
+    upstairs = (len(f2_by_type.get("bedroom", [])), len(f2_by_type.get("bathroom", [])))
     parking_defs = f1_by_type.get("parking", [])
     if (
         len(parking_defs) > 1
@@ -575,8 +622,9 @@ def solve_enclosed_two_storey_cpsat(
         or len(f1_by_type.get("kitchen", [])) != 1
         or len(f1_by_type.get("utility", [])) != 1
         or len(f1_by_type.get("bathroom", [])) != 1
-        or len(f2_by_type.get("bedroom", [])) != 3
-        or len(f2_by_type.get("bathroom", [])) != 1
+        or upstairs not in ((3, 1), (4, 2))
+        or len(pending[0]) != 5 + len(parking_defs)
+        or len(pending[1]) != sum(upstairs) + 3
         or not any(r["room_code"] == "HALL-02" for r in pending[1])
         or not any(r["room_code"] == "LND-02" for r in pending[1])
         or not any(r["room_code"] == "HALL-02-CROSS" for r in pending[1])
@@ -719,19 +767,32 @@ def solve_enclosed_two_storey_cpsat(
             if rear_d < 2.10 or front_d < 3.20:
                 return None
 
-    solved = _solve_band_split_cpsat(
-        total_w_cm=_cm(full_w),
-        total_d_cm=_cm(full_d),
-        front_d_cm=_cm(front_d),
-        stair_w_cm=_cm(sw),
-        stair_d_cm=_cm(sd),
-        stair_on_left=stair_on_left,
-        has_integrated_parking=integrated_parking,
-        park_w_cm=_cm(park_w),
-        park_on_left=park_on_left,
-        wet_on_left=wet_on_left,
-        narrow_lot_priority=narrow_lot_priority,
-    )
+    if upstairs == (4, 2):
+        if integrated_parking:
+            return None
+        full_w = min(avail_house_w, max(sw + 5.50, full_w))
+        rear_d = min(4.0, max(3.20, round((desired_gross_per_floor / full_w - sd - 1.30) / 2, 2)))
+        front_d = round(rear_d + 1.30, 2)
+        full_d = round(front_d + sd + rear_d, 2)
+        if full_d > avail_house_d or park_d > avail_house_d:
+            return None
+        solved = _four_bedroom_bands(
+            _cm(full_w), _cm(front_d), _cm(rear_d), _cm(sw), _cm(sd), stair_on_left,
+        )
+    else:
+        solved = _solve_band_split_cpsat(
+            total_w_cm=_cm(full_w),
+            total_d_cm=_cm(full_d),
+            front_d_cm=_cm(front_d),
+            stair_w_cm=_cm(sw),
+            stair_d_cm=_cm(sd),
+            stair_on_left=stair_on_left,
+            has_integrated_parking=integrated_parking,
+            park_w_cm=_cm(park_w),
+            park_on_left=park_on_left,
+            wet_on_left=wet_on_left,
+            narrow_lot_priority=narrow_lot_priority,
+        )
     if solved is None:
         return None
 
@@ -768,6 +829,12 @@ def solve_enclosed_two_storey_cpsat(
         (by_code_f2["HALL-02-CROSS"], *_rect("cross2")),
         (f2_by_type["bathroom"][0], *_rect("bath2")),
     ]
+
+    if upstairs == (4, 2):
+        f2_specs.extend([
+            (beds[3], *_rect("bed4")),
+            (f2_by_type["bathroom"][1], *_rect("bath3")),
+        ])
 
     buildings: list[FloorLayout] = []
     for floor_idx, specs in ((0, f1_specs), (1, f2_specs)):

@@ -1,5 +1,16 @@
 # SCAFFOLD Phase 28I · ส่งต่องานค้าง 27 ข้อใน Canvas เดิม
 
+## รับช่วงล่าสุด · 2026-12-13 23:24 ICT · main · W1-05 #117 DONE · ถัดไป [W1-07 #118](https://github.com/Pruek-Sang/scaffold/issues/118)
+
+- ทำต่อใน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ตรวจ [บอร์ด JSON](ACTIVE_RELAY_BOARD.json) กับ [รายการตรวจ](ACTIVE_RELAY_BOARD.md) ก่อนแก้ ห้ามสร้างสาขา worktree หรือโครงการซ้ำ
+- W1-02A #116 ปิดแล้วที่ 7618146 ถัดมา 02e8e26 แก้ Prettier 7 ไฟล์ อย่าแก้ BriefChat.tsx เพราะ diff ว่าง
+- Commit บน main ค้นด้วย git log -1 --grep='Closes #117' ต่อจาก 02e8e26 ตรวจ remote และ Cloud Build แยกจากผลทดสอบในเครื่อง
+- W1-05 ผ่าน 51 tests ใน 26.61s ตามคำสั่ง GitHub #117, Ruff 0, MyPy ผ่านทั้ง app/ 359 ไฟล์ ไม่ต้องรันซ้ำหากไม่แตะ dependency
+- ตรวจ PDF จริง A-00, FLR-PLAN-PDF, A6, A7, C4 จากโครงการเดิมใน transaction ที่ rollback เรียบร้อย 15 ห้อง พื้นที่ห้องนอก R1 รวม 0 ตร.ม. D03 เชื่อมห้องทานข้าว ช่องรถ 2 × 2.76 ม. C4 มี 16 ฐาน ครบแถว A1–E1 และ A4–C4 ป้ายไม่ซ้อน ตรวจระยะบันได T3/T4/T6 จาก 5 เป็น 50.2 มม.
+- ท่อผ่านหน้าตู้เดิม 6 → 0 ช่วงทั้งแบบ Plug-on และ RCBO รอบ 3P มี 38 ช่วงนอกพื้นที่ 3 สัญลักษณ์ 3D NOT_VERIFIED เพราะยังไม่มี Z ครบ ยังคงข้อจำกัดก่อสร้าง 13/40 แม้ซอฟต์แวร์ปิด 21/27 และข้อพบใหม่ 6/7
+- DB ทดสอบในเครื่อง scratch/phase28i-close37-1213/pg พอร์ต 56631 ชื่อ p28t2draft1730 ใช้เฉพาะ QA-HARD13 69c93915-ef88-4187-872e-01cf1423b5a1 รอบเดิม e8c10ed3-c0b1-494c-8285-f961c8e01c16 สเปก c97844a0-0639-4f88-844b-e2d438610caa มี program.hallway_design จึงต้องให้ SpecService สร้างฉบับร่างใหม่ในโครงการเดิมจาก brief เดิม ก่อน materialize ผังอัตโนมัติและคำนวณ north / three_phase_load_center อย่าแก้ทับ rev3
+- #118 ใช้ scratch/p28-draft-rates-1213/issueHard13/revision4 เก็บชุดล่าสุดเท่านั้น ตรวจยอดโซลาร์ 0.00, PRELIMINARY 44+1, Excel cached formulas, PDF/A-2b และ DXF ตาม Issue ก่อนสรุป
+
 ## 2026-12-13 21:40:00 ICT · Canvas Detail · main · ปิดชุดง่ายครบ 5 Tickets (`W1-06`, `W1-02B`, `W1-03` safe, `W1-04`, `W2-02` partial) — ส่งต่อ Critical (`W1-02A` & `W1-05`)
 
 **เริ่มอ่านที่นี่เป็นจุดเดียว:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json) · [`ACTIVE_RELAY_BOARD.md`](./ACTIVE_RELAY_BOARD.md) บนสาขา **`main`** ของ `D:/Linux_Work/SCAFFOLD_canvas_detail`

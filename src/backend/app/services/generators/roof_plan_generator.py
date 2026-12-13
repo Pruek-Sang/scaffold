@@ -950,6 +950,19 @@ class RoofPlanGenerator(BaseGenerator):
                 ])
             if roof_covering_recipe(roof.material) is None:
                 notes.append(roof_covering_note(roof.material))
+            # Only name a draft covering from the book frozen on this run.
+            # This does not select framing, approve a product or change the BOQ.
+            book = input_data.spec_json.get("preliminary_price_book") or {}
+            covering_code = {
+                "concrete_tile": "ARCH-ROOF-CPAC",
+                "metal_sheet": "ARCH-ROOF-MS40",
+                "metal_sheet_solar_ready": "ARCH-ROOF-MS40",
+            }.get(str(roof.material))
+            if covering_code and book.get("status") == "PRELIMINARY":
+                rate = (book.get("rates") or {}).get(covering_code) or {}
+                if rate.get("code") == covering_code and rate.get("source"):
+                    notes.append(f"PRELIMINARY COVERING ONLY / {rate['source']}")
+                    notes.append("VERIFY FRAMING AND SOLAR LOADS WITH ENGINEER")
             drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")

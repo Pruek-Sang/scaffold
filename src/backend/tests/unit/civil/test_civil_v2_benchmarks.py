@@ -553,3 +553,57 @@ def test_real_east_snapshot_if_present() -> None:
     assert max(b["depth_m"] for b in cv["beam_designs"]) <= 0.65
     assert all(f["passed"] for f in cv["foundations"])
     assert cv["rebar_takeoff"]["summary"]["total_rebar_kg"] > 200.0
+
+
+@pytest.mark.parametrize("stair_side", ["left", "right"])
+def test_four_bedroom_storeys_cover_same_envelope_and_stack_baths(stair_side: str) -> None:
+    from shapely import box, union_all
+
+    from app.services.calculators.residential_site_program import compose_enclosed_storeys
+    from app.services.calculators.room_program import build_residential_room_program
+    from app.services.calculators.stair_geometry import StairDesignProfile, solve_u_stair
+
+    rooms = build_residential_room_program(floor_count=2, bedroom_count=4, bathroom_count=3, car_count=2)
+    geometry = solve_u_stair(bottom_level_mm=0, top_level_mm=3400, origin_x_mm=0, origin_y_mm=0,
+        rotation_deg=0, profile=StairDesignProfile(framing_edge_allowance_mm=110))
+    result = compose_enclosed_storeys(
+        rooms, {"shaft_label": "ST1", "geometry": geometry}, bounds=(15.85, 19.85),
+        target_area=None, variant="wet_core_right", parking_side="right",
+        parking_integration="external", stair_side=stair_side,
+    )
+    assert result and result.stair_origin_m
+    x, y = result.stair_origin_m
+    shaft = geometry["reservation_mm"]
+    void = box(x, y, x + shaft["width"] / 1000, y + shaft["length"] / 1000)
+    by_name = {r.name: box(r.x, r.y, r.x + r.width, r.y + r.length) for fl in result.layouts for r in fl.rooms}
+    assert by_name["Bathroom 1"].equals(by_name["Bathroom 2"])
+    assert by_name["Bathroom 1"].disjoint(by_name["Parking"])
+    assert by_name["Bathroom 1"].intersection(by_name["Dining Room"]).length >= 1.0
+    plates = []
+    for floor in result.layouts:
+        tiles = [by_name[r.name] for r in floor.rooms if r.room_type != "parking"] + [void]
+        plate = union_all(tiles, grid_size=0.0001)
+        assert plate.area == pytest.approx(sum(room.area for room in tiles))
+        assert plate.equals(plate.envelope)
+        plates.append(plate)
+    assert plates[0].equals(plates[1])
+
+
+def test_divided_frontage_requires_a_complete_matching_pair() -> None:
+    from app.services.calculators.opening_layout import VEHICLE_OPEN_FRONT_RULE
+    from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
+
+    host = dict(id="wall", floor_id="f", room_id="car", is_exterior=True, segment_order=1,
+                start_x_mm=0, start_y_mm=0, end_x_mm=6000, end_y_mm=0, height_mm=3000)
+    bays = [dict(id=str(i), floor_id="f", room_id="car", host_wall_segment_id="wall",
+                 opening_type="opening", opening_subtype="vehicle_open_front", width_mm=2760,
+                 height_mm=2600, sill_height_mm=0, position_along_wall_mm=120 + 3000*i,
+                 properties=dict(source_rule=VEHICLE_OPEN_FRONT_RULE, source_status="derived_preliminary",
+                                 vehicle_divider_mm=200)) for i in range(2)]
+    floor = dict(floor_id="f", floor_number=1, openings=bays, wall_segments=[host],
+                 rooms=[dict(id="car", room_type="parking", floor_id="f")])
+    assert validate_vehicle_opening_sources([floor]) == {"0", "1"}
+    for invalid in (bays[:1], [bays[0], dict(bays[1], position_along_wall_mm=120)],
+                    [bays[0], dict(bays[1], width_mm=2900)]):
+        with pytest.raises(ValueError, match="VEHICLE_OPENING_SOURCE"):
+            validate_vehicle_opening_sources([dict(floor, openings=invalid)])

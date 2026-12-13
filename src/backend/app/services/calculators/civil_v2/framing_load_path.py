@@ -218,7 +218,8 @@ def _recover_offset_storey_grid(base: FramingGrid, policy: dict[str, Any]) -> Fr
 def opening_clearance_grid_candidates(
     base: FramingGrid, rooms: list[dict[str, Any]], policy: dict[str, Any],
 ) -> list[FramingGrid]:
-    """Try one interior axis on a real room edge, keeping the support inventory."""
+    """Keep supports on walls, allowing a stair setback after a door-driven axis change."""
+    from app.services.calculators.stair_access import STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM
     half = float(policy["default_column_section_m"]) / 2
     target_min = float(policy["target_min_span_m"])
     target_max = float(policy["target_max_span_m"])
@@ -236,6 +237,20 @@ def opening_clearance_grid_candidates(
         return tuple(grid.supports(x, y, fn) for fn in floor_numbers for x in grid.x_axes for y in grid.y_axes)
 
     base_supports = support_signature(base)
+
+    setback = half + STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM / 1000
+
+    def valid_move(grid: FramingGrid, moved: list[tuple[float, float]], stair: Polygon | None = None) -> bool:
+        if support_signature(grid) != base_supports:
+            return False
+        return all(
+            (wall_network.distance(Point(x, y)) <= half + 1e-6
+             or (stair is not None and stair.distance(Point(x, y)) <= setback + 1e-6
+                 and wall_network.distance(Point(x, y)) <= setback + 1e-6))
+            and not any(zone.intersects(box(x - half, y - half, x + half, y + half)) for zone in parking_clear)
+            for x, y in moved if any(grid.supports(x, y, fn) for fn in floor_numbers)
+        )
+
     ranked = []
     for axis, values in (("x_axes", base.x_axes), ("y_axes", base.y_axes)):
         offset = 0 if axis == "x_axes" else 1
@@ -252,17 +267,33 @@ def opening_clearance_grid_candidates(
                 revised_axes = values[:index] + [edge] + values[index + 1:]
                 candidate = (replace(base, x_axes=revised_axes) if offset == 0
                              else replace(base, y_axes=revised_axes))
-                if support_signature(candidate) != base_supports:
-                    continue
-                moved = ((edge, y) for y in base.y_axes) if offset == 0 else ((x, edge) for x in base.x_axes)
-                active = [(x, y) for x, y in moved if any(candidate.supports(x, y, fn) for fn in floor_numbers)]
-                if any(wall_network.distance(Point(x, y)) > half + 1e-6
-                       or any(zone.intersects(box(x - half, y - half, x + half, y + half)) for zone in parking_clear)
-                       for x, y in active):
+                moved = [(edge, y) for y in base.y_axes] if offset == 0 else [(x, edge) for x in base.x_axes]
+                if not valid_move(candidate, moved):
                     continue
                 shortfall = max(0.0, target_min - min(adjacent_spans))
                 ranked.append(((shortfall, abs(edge - previous), offset, index, edge), candidate))
-    return [candidate for _, candidate in sorted(ranked, key=lambda row: row[0])]
+    aligned = [candidate for _, candidate in sorted(ranked, key=lambda row: row[0])]
+    # Move the whole line of supports away from an end landing, never into
+    # the shaft. Narrow sites may already need the other axis for a door.
+    shifted: list[FramingGrid] = []
+    direct: list[FramingGrid] = []
+    for grid in [base, *aligned]:
+        for stair in grid.stair_polys:
+            for index, y in enumerate(grid.y_axes[1:-1], 1):
+                if abs(y - stair.bounds[1]) < 1e-6:
+                    edge = round(y - setback, 4)
+                elif abs(y - stair.bounds[3]) < 1e-6:
+                    edge = round(y + setback, 4)
+                else:
+                    continue
+                spans = edge - grid.y_axes[index - 1], grid.y_axes[index + 1] - edge
+                if min(spans) < target_min - 1e-6 or max(spans) > target_max + 1e-6:
+                    continue
+                candidate = replace(grid, y_axes=grid.y_axes[:index] + [edge] + grid.y_axes[index + 1:])
+                if (valid_move(candidate, [(x, edge) for x in grid.x_axes], stair)
+                        and all(_beam_spans(candidate, fn) == _beam_spans(grid, fn) for fn in floor_numbers)):
+                    (direct if grid is base else shifted).append(candidate)
+    return [*direct, *aligned, *shifted]
 
 
 def build_framing_grid(

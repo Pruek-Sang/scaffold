@@ -450,6 +450,10 @@ class FoundationPlanGenerator(BaseGenerator):
             py = origin_y + ((y_m - min_y) / total_h_m) * paper_h_mm * mm
             return px, py
 
+        # Reserve the grid bubbles and all pads before placing any footing text.
+        from shapely.geometry import box
+
+        occupied = []
         # ── Draw structural grid lines ────────────────────────────────────
         for grid in geo.structural_grids:
             if grid.axis_direction.upper() == "X":
@@ -464,6 +468,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setFillColorRGB(1.0, 1.0, 1.0)
                 c.setLineWidth(0.6)
+                occupied.append(box(gx - 5*mm, gy2, gx + 5*mm, gy2 + 11*mm))
                 c.circle(gx, gy2 + 5.5 * mm, 4.8 * mm, fill=1, stroke=1)
                 c.setFont(_font(bold=True), 10.5)
                 c.setFillColor(INK_PRIMARY)
@@ -480,6 +485,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setFillColorRGB(1.0, 1.0, 1.0)
                 c.setLineWidth(0.6)
+                occupied.append(box(gx2, gy - 5*mm, gx2 + 11*mm, gy + 5*mm))
                 c.circle(gx2 + 5.5 * mm, gy, 4.8 * mm, fill=1, stroke=1)
                 c.setFont(_font(bold=True), 10.5)
                 c.setFillColor(INK_PRIMARY)
@@ -504,6 +510,7 @@ class FoundationPlanGenerator(BaseGenerator):
             else:
                 c.line(px1, py1, px2, py2)
 
+        labels: list[tuple[bool, str, float, float, float, float]] = []
         # Footing coordinates store the lower-left plan corner, including V2 shared pads.
         for ft in geo.footings:
             fx, fy = _to_pdf(ft.x_m, ft.y_m)
@@ -521,14 +528,9 @@ class FoundationPlanGenerator(BaseGenerator):
             c.line(fx, fy, fx + fw_pt, fy + fl_pt)
             c.line(fx, fy + fl_pt, fx + fw_pt, fy)
 
-            # Extra-Large crisp non-overlapping label above/below footing (>= 10.0 pt)
-            cx = fx + fw_pt / 2.0
-            c.setFont(_font(bold=True), 10.5)
-            c.setFillColor(ACCENT_NAVY)
-            c.drawCentredString(cx, fy + fl_pt + 2.5 * mm, ft.footing_type_code)
-            c.setFont(_font(), 10.0)
-            c.setFillColor(INK_SECONDARY)
-            c.drawCentredString(cx, fy - 4.5 * mm, f"{ft.width_m:.2f}×{ft.length_m:.2f}m")
+            occupied.append(box(fx, fy, fx + fw_pt, fy + fl_pt))
+            labels.append((False, f"{ft.width_m:.2f}×{ft.length_m:.2f}m", fx, fy, fw_pt, fl_pt))
+            labels.append((True, ft.footing_type_code, fx, fy, fw_pt, fl_pt))
 
         # ── Draw columns ──────────────────────────────────────────────────
         for col in geo.columns:
@@ -568,6 +570,34 @@ class FoundationPlanGenerator(BaseGenerator):
                 f"GB{index} {beam['width_m'] * 1000:.0f}x{beam['depth_m'] * 1000:.0f} mm",
             )
             c.restoreState()
+
+        # Fit the wider dimensions first. Place short IDs beside their own
+        # pad if the normal gap to the next row is already occupied.
+        for bold, text, fx, fy, fw_pt, fl_pt in sorted(labels):
+            font, size = _font(bold=bold), 10.5 if bold else 10.0
+            half = c.stringWidth(text, font, size) / 2 + 1.5
+            cx, cy = fx + fw_pt / 2, fy + fl_pt / 2
+            above, below = fy + fl_pt + 9, fy - 9
+            sides = (fx + fw_pt + half + 3, fx - half - 3)
+            choices = [(cx, above if bold else below)]
+            choices.extend((x, y) for y in (cy + 5, cy - 5) for x in sides)
+            choices.append((cx, below if bold else above))
+            choices.extend((x, y) for y in (above, below) for x in sides)
+            for tx, ty in choices:
+                # Allow for the embedded font's full ascender and descender.
+                rect = box(tx - half, ty - 0.75 * size, tx + half, ty + 0.75 * size)
+                if (draw_left <= tx - half and tx + half <= draw_left + draw_w
+                        and plan_bottom + 8 <= ty <= plan_top - 8
+                        and not any(rect.intersects(other) for other in occupied)):
+                    break
+            else:
+                raise ValueError(f"C4 footing label needs more drawing space: {text}")
+            occupied.append(rect)
+            c.setFillColorRGB(1, 1, 1)
+            c.rect(tx - half, ty - 6, 2 * half, 12, fill=1, stroke=0)
+            c.setFont(font, size)
+            c.setFillColor(ACCENT_NAVY if bold else INK_SECONDARY)
+            c.drawCentredString(tx, ty - 3.5, text)
 
         # ── Right Info Panel (GO-Engineering Extra-Large >= 10.5 pt) ──────
         civil_calc = input_data.calc_results.get("civil")

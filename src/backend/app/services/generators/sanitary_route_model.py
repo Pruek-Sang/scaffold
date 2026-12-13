@@ -313,7 +313,13 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         outlet = _site_stack_outlet(original, tank_point, constraints, {})
         initial = _coordinate_site_drain(input_data, outlet).source_ref["field_coordination"]
         if initial["status"] == "NEEDS_CLEAR_FOUNDATION_ROUTE" and initial["blocked_endpoints"]["stack"]:
-            candidate = replace(original, y_m=tank_point[1])
+            # A tank ordinate is not a riser location. Try another point on the
+            # same wet-room wall, retaining the stack if no such point exists.
+            host = next((room for room in rooms if room.floor_number == original.floor_number
+                         and math.isclose(_wet_service_x(room), original.x_m, abs_tol=1e-4)
+                         and room.y_m <= original.y_m <= room.y_m + room.length_m), None)
+            candidate = replace(original, y_m=min(max(tank_point[1], host.y_m + 0.3),
+                                host.y_m + host.length_m - 0.3)) if host and host.length_m > 0.6 else original
             frozen_routes = sanitary.get("pipe_routes") or []
             frozen_outlet = next((row for row in frozen_routes if row.get("route_id") == outlet.segment_id), None)
             frozen_start = (frozen_outlet.get("points") or [None])[0] if frozen_outlet else None
@@ -1097,6 +1103,11 @@ def _build_fixture_nodes(fixtures: list[SanitaryFixture]) -> list[SanitaryNode]:
     return nodes
 
 
+def _wet_service_x(room: SanitaryRoom) -> float:
+    """Follow the wet-side pipe axis, inside the room rather than in a wall aperture."""
+    return room.x_m + min(0.20, room.width_m * 0.08)
+
+
 def _build_stack_nodes(
     fixtures: list[SanitaryFixture],
     rooms: list[SanitaryRoom],
@@ -1124,7 +1135,16 @@ def _build_stack_nodes(
     fixture_room_ids = {fixture.room_id for fixture in fixtures}
     wet_rooms = [room for room in rooms if room.room_id in fixture_room_ids]
     floor_numbers = sorted({fixture.floor_number for fixture in fixtures})
-    service_x = min([room.x_m for room in wet_rooms] or [fixture.x_m for fixture in fixtures]) - 0.65
+    # Prefer a continuous wet wall across storeys. Only use actual fixture
+    # coordinates when there is no room geometry on the corresponding floor.
+    def wall_rank(room: SanitaryRoom) -> tuple[int, bool, float, float, str]:
+        mid = room.y_m + room.length_m / 2
+        shared = {r.floor_number for r in wet_rooms if math.isclose(_wet_service_x(r), _wet_service_x(room), abs_tol=1e-4)
+                  and r.y_m < mid < r.y_m + r.length_m}
+        return (-len(shared), room.room_type not in {"bathroom", "toilet", "wc", "restroom"},
+                room.x_m, room.y_m, room.room_id)
+
+    ground_wall: tuple[float, float] | None = None
     stacks: list[SanitaryNode] = []
     for floor_number in floor_numbers:
         explicit = explicit_by_floor.get(floor_number)
@@ -1133,11 +1153,16 @@ def _build_stack_nodes(
             continue
         floor_rooms = [room for room in wet_rooms if room.floor_number == floor_number]
         floor_fixtures = [fixture for fixture in fixtures if fixture.floor_number == floor_number]
-        center_y = (
-            sum(room.y_m + room.length_m / 2 for room in floor_rooms) / len(floor_rooms)
-            if floor_rooms
-            else sum(fixture.y_m for fixture in floor_fixtures) / len(floor_fixtures)
-        )
+        if ground_wall and any(math.isclose(_wet_service_x(r), ground_wall[0], abs_tol=1e-4)
+                               and r.y_m < ground_wall[1] < r.y_m + r.length_m for r in floor_rooms):
+            service_x, center_y = ground_wall
+        elif floor_rooms:
+            host = min(floor_rooms, key=wall_rank)
+            service_x, center_y = _wet_service_x(host), host.y_m + host.length_m / 2
+            if ground_wall is None:
+                ground_wall = (service_x, center_y)
+        else:
+            service_x, center_y = floor_fixtures[0].x_m, floor_fixtures[0].y_m
         stacks.append(
             SanitaryNode(
                 node_id=f"STACK-F{floor_number:02d}",
@@ -1411,7 +1436,7 @@ def _orthogonal_service_path(
     if room is None:
         elbow = (fixture.x_m, target[1])
         return _dedupe_points([(fixture.x_m, fixture.y_m), elbow, target])
-    left = room.x_m + min(0.20, room.width_m * 0.08)
+    left = _wet_service_x(room)
     right = room.x_m + room.width_m - min(0.20, room.width_m * 0.08)
     service_x = left if abs(target[0] - left) <= abs(target[0] - right) else right
     return _dedupe_points(

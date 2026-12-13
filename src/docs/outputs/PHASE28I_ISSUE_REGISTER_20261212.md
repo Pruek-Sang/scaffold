@@ -1,5 +1,11 @@
 # FAIL — ไม่ผ่านเกณฑ์ส่งก่อสร้าง · ทะเบียนปัญหา SCAFFOLD BIM
 
+## 2026-12-13 23:23 ICT · W1-05 DONE · #117 · ถัดไป W1-07 #118
+
+- fix(layout): coordinate enclosed storeys, stair supports, vehicle bays and wet stacks (W1-05) · Closes #117 · scoped pytest 51 passed (26.61s), Ruff 0, MyPy 0 (359 files). QA-HARD13 existing project, rollback preview: A-00, FLR-PLAN-PDF F1/F2, A6, A7, C4 inspected. 15 rooms, R1 uncovered 0 m2 excluding parking, D03 to Dining, 16 footings, 38 routes outside LP-1, 3 schematic risers, 3D NOT_VERIFIED. T3/T4/T6 5 to 50.2 mm.
+- Git บน main จากฐาน 02e8e26 ค้น commit ด้วย `git log -1 --grep="Closes #117"` ผลซอฟต์แวร์ 21/27 ข้อ ข้อพบใหม่ 6/7 ยังไม่อนุมัติก่อสร้าง
+- ยืนยันด้วยการสร้างเอกสารใน transaction ที่ rollback แล้ว ดู PHASE28I_T2_HANDOFF_20261213.md ก่อนสร้าง revision4 ถาวรสำหรับ #118 ห้ามสร้างโครงการใหม่
+
 ## 2026-12-13 22:18 ICT · W1-02A DONE · [GitHub #116](https://github.com/Pruek-Sang/scaffold/issues/116)
 
 - Commit on main from `b992c45` — `feat(boq): wire Thai preliminary price book, regional soil and LP-1 profiles (W1-02A)` (`Closes #116`). Resolve with `git log -1 --oneline --grep="^Closes #116$"`.

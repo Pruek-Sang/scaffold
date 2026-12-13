@@ -19,6 +19,7 @@ def validate_vehicle_opening_sources(floors: Sequence[Mapping[str, Any]]) -> fro
     """Authenticate the aperture only, not height clearance or actual vehicle access."""
     validated: set[str] = set()
     owners: set[str] = set()
+    pairs: dict[str, tuple[str, float, float, set[int]]] = {}
     for floor in floors:
         for opening in floor.get("openings", ()):
             props = opening.get("properties")
@@ -44,7 +45,7 @@ def validate_vehicle_opening_sources(floors: Sequence[Mapping[str, Any]]) -> fro
             walls = floor.get("wall_segments", ())
             hosts = [wall for wall in walls
                      if str(wall.get("id")) == str(opening.get("host_wall_segment_id") or "")]
-            if (not owner or owner in owners or len(rooms) != 1 or len(hosts) != 1
+            if (not owner or len(rooms) != 1 or len(hosts) != 1
                     or rooms[0].get("room_type") not in {"parking", "garage"}
                     or str(rooms[0].get("floor_id")) != str(floor["floor_id"])
                     or str(hosts[0].get("room_id")) != owner
@@ -67,12 +68,30 @@ def validate_vehicle_opening_sources(floors: Sequence[Mapping[str, Any]]) -> fro
             width, height, sill, offset = (number(opening.get(f"{key}_mm"))
                 for key in ("width", "height", "sill_height", "position_along_wall"))
             edge = OPENING_EDGE_CLEARANCE_M * 1000
+            span = end_x - start_x
+            if "vehicle_divider_mm" in props:
+                section = number(props["vehicle_divider_mm"])
+                if section <= 0 or abs(span - 6000) > .001 or owner in owners:
+                    raise ValueError(f"{err}: inconsistent divided frontage")
+                span /= 2
+                edge = max(edge, section / 2 + 20)
+                side = int(offset >= span)
+                wall_id, depth, clear_height, seen = pairs.setdefault(owner, (str(host["id"]), section, height, set()))
+                if wall_id != str(host["id"]) or depth != section or clear_height != height or side in seen:
+                    raise ValueError(f"{err}: mismatched vehicle bay pair")
+                seen.add(side)
+                offset -= side * span
+            elif owner in owners or owner in pairs:
+                raise ValueError(f"{err}: duplicate vehicle frontage")
+            else:
+                owners.add(owner)
             if (abs(start_y-front_y) > .001 or abs(end_y-front_y) > .001
-                    or width <= 0 or abs(width + 2*edge - (end_x-start_x)) > .001
+                    or width <= 0 or abs(width + 2*edge - span) > .001
                     or abs(offset-edge) > .001 or sill != 0 or not 0 < height <= wall_height):
                 raise ValueError(f"{err}: aperture disagrees with frontage or host geometry")
             validated.add(identity)
-            owners.add(owner)
+    if any(len(seen) != 2 for _, _, _, seen in pairs.values()):
+        raise ValueError("VEHICLE_OPENING_SOURCE: missing second vehicle bay")
     return frozenset(validated)
 
 

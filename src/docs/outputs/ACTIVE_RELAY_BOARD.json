@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-13T22:18:52+07:00",
+  "updated_at_ict": "2026-12-13T23:23:58+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -28,18 +28,18 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A"],
-      "tickets_partial": ["W1-03", "W2-02"],
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05"],
+      "tickets_partial": ["W2-02"],
       "tickets_todo": [
-        "W1-05", "W1-07",
+        "W1-07",
         "W2-01",
         "W3-01", "W3-02", "W3-03",
         "W4-01"
       ],
-      "open_27_checklist_sw_done": 18,
-      "open_27_checklist_sw_partial": 2,
+      "open_27_checklist_sw_done": 21,
+      "open_27_checklist_sw_partial": 1,
       "open_27_checklist_total": 27,
-      "new_7_visual_findings_done": 4,
+      "new_7_visual_findings_done": 6,
       "new_7_visual_findings_total": 7
     }
   },
@@ -49,7 +49,7 @@
     {"issue": 3, "severity": "CRITICAL", "category": "ELE", "summary": "ตู้ไฟ LP-1 ขาด 6 ค่า + ผังช่องติดตั้งจริง (1P & 3P)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก lp1_panel_profiles (Profile A Plug-on, Profile B DIN-Rail 24M + Profile C 3P สำหรับโหลดสูง) เข้า mep_design_basis & physical way mapper"},
     {"issue": 4, "severity": "CRITICAL", "category": "ELE/PLU", "summary": "ตำแหน่งติดตั้งตู้ไฟ ความสูง บานเปิด และระยะซ่อมหน้าตู้", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก mounting_height 1.50m + clearance 1.00x0.75m จาก lp1_panel_profiles (วสท. 2001-64) เป็นค่าร่างพร้อมป้ายตรวจหน้างาน"},
     {"issue": 5, "severity": "CRITICAL", "category": "PLU", "summary": "เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "คงความซื่อสัตย์ z_honesty ไม่เติม z=0 ปลอม แสดงป้ายสถานะ Z ชัดใน 3D X-Ray & PDF"},
-    {"issue": 6, "severity": "CRITICAL", "category": "STR/MEP", "summary": "จุดชน 3D ท่อน้ำกับโครงสร้าง/พื้นที่หน้าตู้ (6 ช่วงซ้อนในแปลน)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": false, "sw_done_criteria": "ตรวจและแยกแนวท่อไม่ให้วางลอยทับพื้นที่หน้าตู้ในแปลน พร้อมคงสถานะ NOT_VERIFIED จนกว่าจะมีระดับ Z จริง"},
+    {"issue": 6, "severity": "CRITICAL", "category": "STR/MEP", "summary": "จุดชน 3D ท่อน้ำกับโครงสร้าง/พื้นที่หน้าตู้ (6 ช่วงซ้อนในแปลน)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": false, "sw_done_criteria": "ตรวจและแยกแนวท่อไม่ให้วางลอยทับพื้นที่หน้าตู้ในแปลน พร้อมคงสถานะ NOT_VERIFIED จนกว่าจะมีระดับ Z จริง", "done": true, "verified_receipt": "6 overlaps removed on both replayed panel profiles. New 3P run has 38 clear projections and 3 schematic risers. 3D NOT_VERIFIED."},
     {"issue": 7, "severity": "CRITICAL", "category": "PLU/BOQ", "summary": "ปั๊มน้ำ (T2 208.7W / QA-HARD13 398.9W รอกราฟ H-Q และราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่างปั๊ม 200W/250W (+ เพิ่มรุ่นอ้างอิง 400W เช่น Mitsubishi WP-405R2 สำหรับบ้าน 2 ชั้นเฮด 24ม.) เข้า DB Preliminary Price Book พร้อม flag ตรวจ H-Q"},
     {"issue": 8, "severity": "MAJOR", "category": "BIM/IFC", "summary": "IFC ท่อและสุขภัณฑ์ (ยืนยัน XYZ และรหัสข้าม IFC/Viewer)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "เรนเดอร์ท่อและสุขภัณฑ์จริงจาก scene_compiler ใน 3D X-Ray & Web 3D Viewer พร้อมคง z_honesty"},
     {"issue": 9, "severity": "MAJOR", "category": "ELE", "summary": "ค่ากลางวิศวกรรมไฟฟ้า (1P/3P 230/400V, PF, ตัวนำ)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "เปิดให้เลือก 1P/3P และดูแหล่งค่ากลางไฟฟ้าได้ชัดเจนใน Brief & Engineer Review"},
@@ -58,11 +58,11 @@
     {"issue": 18, "severity": "MAJOR", "category": "ELE/CAD", "summary": "E-SLD และข้อมูลประกอบ CAD ไฟฟ้า (panel_layout ค้าง)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-06 แก้ป้าย SLD C-01..C-06 ชนเส้นแล้ว (f288143); W1-02A เชื่อมผังตู้ร่าง A/B/3P"},
     {"issue": 19, "severity": "MAJOR", "category": "ELE", "summary": "แสงสว่างและโคมไฟ (C-01/02/03/11 & RCP-F1)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02B (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-02B ปรับหน่วย ELEC-LED-12W (ดวง/ea) ตรงกันครบ 44/44 รหัสแล้ว (83a7c5b); W1-02A นำเข้าราคาเข้า DB"},
     {"issue": 20, "severity": "MAJOR", "category": "ELE/HVAC", "summary": "เครื่องปรับอากาศ (EER ตั้งต้น 10 < เกณฑ์ 11 + รุ่น/ราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02B (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-02B ยืนยัน EER=10 เป็น conservative_electrical_sizing แยกจากเกณฑ์เลือก >=11 แล้ว (83a7c5b); W1-02A นำเข้าราคา 9k/12k/18k เข้า DB"},
-    {"issue": 21, "severity": "MAJOR", "category": "STR/CAD", "summary": "หลังคา (โครงสร้าง รางน้ำ การระบายน้ำ และน้ำหนักแผงโซลาร์)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": true, "sw_done_criteria": "แก้หลังคาเปิดฝา NEW-41 ให้คลุมทุกห้องชั้น 1/2 + ผูกสเปกร่าง SCG/BlueScope พร้อมคงคำเตือนตรวจโครงจริง"},
+    {"issue": 21, "severity": "MAJOR", "category": "STR/CAD", "summary": "หลังคา (โครงสร้าง รางน้ำ การระบายน้ำ และน้ำหนักแผงโซลาร์)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": true, "sw_done_criteria": "แก้หลังคาเปิดฝา NEW-41 ให้คลุมทุกห้องชั้น 1/2 + ผูกสเปกร่าง SCG/BlueScope พร้อมคงคำเตือนตรวจโครงจริง", "done": true, "verified_receipt": "All rooms under R1, separate R2 carport. A7 uses frozen BlueScope or SCG covering reference only. Structural review retained."},
     {"issue": 22, "severity": "MAJOR", "category": "STR/BOQ", "summary": "เชิงชายและฝ้าชายคา (วัสดุ การยึด และราคา BOQ)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่าง SCG Smartwood 8 นิ้ว และ Smartboard ฝ้าระบายอากาศ จาก thai-preliminary-2026-q2.json เข้า DB Preliminary Price Book"},
     {"issue": 23, "severity": "MAJOR", "category": "CAD", "summary": "ผังบริเวณ SITE-PLAN (แนวเขต ถนน ระยะร่น ทิศจริง)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 ยืนยัน SITE-PLAN แยกถนน/หน้ากว้าง/ทิศเหนือถูกต้องและคงป้ายรอโฉนดจริง (QA-HARD13 ผ่าน, T2Thai คง preliminary gate)"},
     {"issue": 24, "severity": "MAJOR", "category": "CAD", "summary": "ช่องเปิด รูปด้าน รูปตัด และบานห้องน้ำ D03 (uPVC/WPC) + ฝ้าโรงรถ 2.60 vs 3.00 ม.", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (PARTIAL) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-03 เพิ่ม build_brief_wall_thickness_basis + ceiling_target_shortfall_m ใน JSON & OWNER-SUMMARY แล้ว (622f4b8); W1-02A นำเข้าราคา WPC D03 เข้า DB"},
-    {"issue": 25, "severity": "MAJOR", "category": "STR/CAD", "summary": "บันไดและโถงบ้าน 2 ชั้น (ขอบทางเข้าชิดเสา 5 มม. ใน T3/T4/T6 + ระยะศีรษะ)", "sw_ready": false, "sw_status": "PARTIAL", "construction_ready": false, "ticket": "W1-03 (PARTIAL) + W1-05 (TODO)", "uses_regional_json": false, "sw_done_criteria": "W1-03 เพิ่ม audit_stair_approach_column_clearance (>=50mm) และ offset helper แล้ว (622f4b8); การย้ายเสา/ขยายปล่อง T3/T4/T6 แยกเข้า Critical W1-05"},
+    {"issue": 25, "severity": "MAJOR", "category": "STR/CAD", "summary": "บันไดและโถงบ้าน 2 ชั้น (ขอบทางเข้าชิดเสา 5 มม. ใน T3/T4/T6 + ระยะศีรษะ)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (PARTIAL) + W1-05 (TODO)", "uses_regional_json": false, "sw_done_criteria": "W1-03 เพิ่ม audit_stair_approach_column_clearance (>=50mm) และ offset helper แล้ว (622f4b8); การย้ายเสา/ขยายปล่อง T3/T4/T6 แยกเข้า Critical W1-05", "done": true, "verified_receipt": "T3 C-C3 and T4/T6 C-A2 now 50.2 mm. Headroom and actual structural approval remain with engineer."},
     {"issue": 27, "severity": "MAJOR", "category": "CAD", "summary": "CAD ข้อมูลรายแผ่น (T2 1/10, QA-HARD13 3/12 — ค้าง 9 แผ่น)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 แยกหลักฐานครบทั้ง 9 แผ่นใน QA-HARD13 & T2Thai: 0 DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest NEEDS_EVIDENCE gates (58 passed)"},
     {"issue": 28, "severity": "MAJOR", "category": "BOQ", "summary": "BOQ ปริมาณงานขาด / ขอบเขตเปิด (86 แถว)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูกความคุ้มครองรายการงานผิว ฉาบ-ทาสี เชิงชาย ฝ้า เหล็ก และป้ายขอบเขตงานให้ครบใน ปร.4/ปร.5"},
     {"issue": 29, "severity": "CRITICAL", "category": "BOQ", "summary": "BOQ ราคาไม่ครบ (174+21+37 แถว) + โซลาร์ผิดพิกัด 140,700 บาท", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-01 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-01 ปิดโซลาร์ผิดพิกัดแล้ว (fec8d84); W1-02A นำเข้า 44 ราคากลาง + ตัวคูณ 6 ภาคเข้า DB/Runtime"},
@@ -77,7 +77,8 @@
       "id": "NEW-41",
       "severity": "CRITICAL",
       "area": "2D+3D Layout & Roof Coverage",
-      "done": false,
+      "done": true, "sw_ready": true, "status": "DONE",
+      "verified_receipt": "R1 covers the entire non-parking envelope, D03 connects Dining Room and Bathroom 1. A-00, FLR-PLAN-PDF, A6 and A7 inspected.",
       "evidence": "QA-HARD13 revision3 A-00.pdf, FLR-PLAN-PDF.pdf p1, A6.pdf p1, A7.pdf p1",
       "summary": "Floor 1 forms a split U/L footprint with an open central void; R1 main roof covers only Floor 2 wing while Kitchen, Utility Room, front foyer, and Bathroom 1 below are uncovered open-top walls. Bathroom 1 D03 opens directly into Parking.",
       "assigned_ticket": "W1-05"
@@ -86,7 +87,8 @@
       "id": "NEW-42",
       "severity": "CRITICAL",
       "area": "2D Structural Foundation Coverage (C4 / Civil V2)",
-      "done": false,
+      "done": true, "sw_ready": true, "status": "DONE",
+      "verified_receipt": "C4 has 16 foundations including A1–E1 and A4–C4. Dimension and ID boxes clear on eight reference layouts.",
       "evidence": "QA-HARD13 revision3 C4.pdf p1",
       "summary": "Foundation plan only places 10 footings (F1-F10 on A2,A3,B2,B3,C1,C2,D1,D2,E1,E2), leaving Grid Row 1 (under Kitchen/Utility) and Grid Row 4 (under Stair/Bedroom 3) without footings/columns in C4; F3 and F4 dimension labels overlap.",
       "assigned_ticket": "W1-05"
@@ -215,7 +217,8 @@
       "id": "W1-03",
       "wave": "Wave 1",
       "title": "Add 50mm stair-entry column clearance guard and Brief dual-wall (200/100mm -> 150mm) / carport shortfall disclosure",
-      "status": "PARTIAL_SW_DONE",
+      "status": "DONE",
+      "sw_ready": true, "done": true,
       "maps_to_issues": [13, 14, 24, 25],
       "owner_files": [
         "src/backend/app/services/calculators/stair_access.py",
@@ -224,7 +227,7 @@
         "src/backend/tests/unit/test_w1_03_stair_clearance_and_brief_notices.py"
       ],
       "scoped_test_cmd": ".\\scratch\\tooling\\phase28i-ci312\\Scripts\\python.exe -m pytest src/backend/tests/unit/test_w1_03_stair_clearance_and_brief_notices.py src/backend/tests/unit/test_phase28i_stair_access_source.py src/backend/tests/unit/test_phase28i_stair_access_snapshot.py src/backend/tests/unit/test_rag_brief_contract.py src/backend/tests/unit/test_nlp_pipeline.py src/backend/tests/unit/test_phase28i_hallway_source_design.py -q",
-      "verified_receipt": "Commit 622f4b8 — 104 passed, Ruff 0, MyPy 0. Closed safe/non-Critical scope (audit_stair_approach_column_clearance >=50mm + column-aware offset + build_brief_wall_thickness_basis + carport ceiling_target_shortfall_m in OWNER-SUMMARY). Physical column/shaft relocation in T3/T4/T6 deferred to Critical W1-05."
+      "verified_receipt": "Commit 622f4b8 — 104 passed, Ruff 0, MyPy 0. Closed safe/non-Critical scope (audit_stair_approach_column_clearance >=50mm + column-aware offset + build_brief_wall_thickness_basis + carport ceiling_target_shortfall_m in OWNER-SUMMARY). W1-05 #117 completed physical column relocation for T3/T4/T6. All three measured 50.2 mm and passed the stair audit."
     },
     {
       "id": "W1-04",
@@ -247,7 +250,10 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/117",
       "close_keyword": "Closes #117",
       "title": "CRITICAL: Fix 2-storey layout void, uncovered L1 rooms under roof, Bathroom D03 opening to Parking, missing Grid Row 1 & 4 footings, and T3/T4/T6 5mm stair column relocation",
-      "status": "TODO",
+      "status": "DONE",
+      "sw_ready": true, "done": true,
+      "verified_receipt": "fix(layout): coordinate enclosed storeys, stair supports, vehicle bays and wet stacks (W1-05) · Closes #117 · scoped pytest 51 passed (26.61s), Ruff 0, MyPy 0 (359 files). QA-HARD13 existing project, rollback preview: A-00, FLR-PLAN-PDF F1/F2, A6, A7, C4 inspected. 15 rooms, R1 uncovered 0 m2 excluding parking, D03 to Dining, 16 footings, 38 routes outside LP-1, 3 schematic risers, 3D NOT_VERIFIED. T3/T4/T6 5 to 50.2 mm.",
+      "handoff": "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
       "maps_to_issues": [1, 6, 15, 21, 25, 26],
       "maps_to_new_findings": ["NEW-41", "NEW-42"],
       "owner_files": [
