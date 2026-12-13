@@ -45,6 +45,7 @@ steps:
           tests/unit/test_phase28i_measurement_ink.py \
           tests/unit/test_pdf_ingetrazo_layout_quality.py \
           tests/unit/test_phase28i_site_frontage.py \
+          tests/unit/test_phase28i_site_runtime_packaging.py \
           tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run \
           --junitxml=/workspace/_cb_reports/backend-fast.xml \
           -v --tb=short
@@ -74,12 +75,8 @@ steps:
       - |
         docker build -f Docker/Dockerfile.backend --target production -t scaffold-gateway-ci:local .
         docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local -m pip check
-        docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local -c "
-        from main import app
-        from app.api.exports import AVAILABLE_DOCUMENTS
-        assert len(AVAILABLE_DOCUMENTS) == 27, f'Expected 27 exports, got {len(AVAILABLE_DOCUMENTS)}'
-        print(f'[OK] Gateway ASGI app loaded; registered exports = {len(AVAILABLE_DOCUMENTS)}')
-        "
+        docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local \
+          - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
 
   # ── 4. Anti-Cheat Summary Gate (Fail if any skip, failure, or missing XML) ─
   - name: python:3.12-slim

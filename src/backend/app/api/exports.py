@@ -6,12 +6,7 @@ Endpoints:
   POST   /design-runs/{id}/exports/{doc_code}   — Generate single document (synchronous)
   GET    /design-runs/{id}/exports              — List all exports
   GET    /exports/{id}/download                 — Download export file
-
-Document codes:
-  - BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC, BOQ-DW
-  - LOAD-SCHEDULE, FIXTURE-SCHEDULE, REBAR-SCHEDULE
-  - OWNER-SUMMARY, STR-CALC, PUMP-CALC, SLD
-  - FLR-PLAN-PDF, FLR-PLAN-DXF, PIPE-LAYOUT, AUTOLISP
+  GET    /exports/available                     — List all supported document codes
 """
 
 from __future__ import annotations
@@ -37,6 +32,7 @@ from app.security.project_access import (
     require_project_access,
 )
 from app.services.exports import (
+    DOCUMENT_GENERATORS,
     ExportNotFoundError,
     ExportService,
 )
@@ -85,6 +81,7 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
     {"code": "A-11", "name": "Door & Window Graphic Schedule PDF"},
     {"code": "A-12", "name": "3D Cutaway Plans & Stair Diagram PDF"},
     {"code": "A-24", "name": "Standard Stiffener Column & Lintel Detail PDF"},
+    {"code": "BIM-MODEL", "name": "3D BIM Model (IFC4)"},
 ]
 
 
@@ -152,7 +149,7 @@ async def generate_all_exports(
         "status": "processing",
         "design_run_id": str(design_run_id),
         "batch_id": str(batch_id),
-        "document_count": len(AVAILABLE_DOCUMENTS),
+        "document_count": len(DOCUMENT_GENERATORS),
         "message": "Generation started. Poll GET endpoint to check progress.",
     }
 

@@ -23,6 +23,7 @@ import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -689,7 +690,7 @@ def run_scenario(
         report["design_run_id"] = run_id
         record("execute_design_run", run_obj.get("status") == "completed", time.monotonic() - t0, f"run_id={run_id}")
 
-        # 5. Generate All 27 exports (real async background generation under 1 GiB limit)
+        # 5. Generate the complete catalog under the 1 GiB limit.
         t0 = time.monotonic()
         rc_gen, body_gen, _ = client.request(
             "POST", f"/api/v1/design-runs/{run_id}/exports", token=current_token(), timeout=120
@@ -698,7 +699,14 @@ def run_scenario(
             record("generate_all_27", False, time.monotonic() - t0, f"HTTP {rc_gen}: {body_gen[:240]!r}")
             return checks, report
 
-        batch_id = json.loads(body_gen).get("batch_id")
+        accepted = json.loads(body_gen)
+        batch_id = accepted.get("batch_id")
+        record(
+            "generate_all_document_count",
+            accepted.get("document_count") == len(EXPECTED_CODES),
+            time.monotonic() - t0,
+            f"expected {len(EXPECTED_CODES)}, got {accepted.get('document_count')}",
+        )
         if not batch_id:
             record("generate_all_27", False, time.monotonic() - t0, "Missing export batch ID")
             return checks, report
@@ -1100,7 +1108,33 @@ def write_junit(checks: list[CheckResult], output_xml: Path) -> None:
     ElementTree.ElementTree(suite).write(output_xml, encoding="utf-8", xml_declaration=True)
 
 
+def smoke_catalog() -> None:
+    """Run inside the isolated production image using the live audit's inventory."""
+    from main import app
+    from app.api.exports import AVAILABLE_DOCUMENTS
+    from app.services.exports import DOCUMENT_GENERATORS
+
+    expected = set(EXPECTED_CODES)
+    advertised = [doc["code"] for doc in AVAILABLE_DOCUMENTS]
+    if not callable(app) or len(expected) != len(EXPECTED_CODES):
+        raise AssertionError("Invalid ASGI app or duplicate audit codes")
+    for label, codes in (("API", advertised), ("generators", list(DOCUMENT_GENERATORS))):
+        if len(codes) != len(expected) or set(codes) != expected:
+            raise AssertionError(
+                f"{label}: {len(codes)} entries, expected {len(expected)}, "
+                f"missing={sorted(expected - set(codes))}, extra={sorted(set(codes) - expected)}"
+            )
+    for code, factory in DOCUMENT_GENERATORS.items():
+        generator = factory()
+        if generator.document_code() != code or not callable(generator.generate):
+            raise AssertionError(f"Invalid generator for {code}")
+    print(f"[OK] Gateway ASGI loaded, API and generators match all {len(expected)} audit codes")
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--smoke-catalog"]:
+        smoke_catalog()
+        return 0
     parser = argparse.ArgumentParser(description="Live end-to-end audit of the current export catalog.")
     parser.add_argument("--base-url", required=True, help="Live gateway HTTP URL (e.g. http://gateway:8080)")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSON + JUnit XML")

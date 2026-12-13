@@ -114,6 +114,10 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
           state: "ready",
         };
 
+        if (document.format === "IFC") {
+          nextPreview.textPreview = await download.blob.slice(0, 5000).text();
+        }
+
         if (
           (document.format === "DXF" || document.format === "LSP") &&
           !download.filename.endsWith(".zip") &&

@@ -45,7 +45,10 @@ def invoke(root: Path) -> subprocess.CompletedProcess[str]:
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root))
+from src.shared import residential_defaults
 from src.shared.utils import site_dimensions as actual
+assert pathlib.Path(residential_defaults.__file__).resolve().is_relative_to(root)
+assert residential_defaults.RESIDENTIAL_PROGRAM and residential_defaults.PRELIMINARY_PUMP_HEAD_M > 0
 assert pathlib.Path(actual.__file__).resolve().is_relative_to(root)
 assert actual.rectangular_area_conflict(12., 16., 48.) is None
 conflict = actual.rectangular_area_conflict(12., 16., 50.)

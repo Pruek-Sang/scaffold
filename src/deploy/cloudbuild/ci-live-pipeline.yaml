@@ -1,13 +1,13 @@
 # =============================================================================
-# Cloud Build — Unified Full CI/CD + Live 27/27 Deep Audit Pipeline
+# Cloud Build — Unified Full CI/CD + Live Export Audit Pipeline
 # =============================================================================
 # Single trigger running the complete real verification stack on Google Cloud
 # Build with ZERO GitHub Actions runner minutes:
 #   0. Verify exact Git commit SHA
 #   1. Backend Ruff + Mypy + CI/Fast tests (JUnit XML)
 #   2. Frontend ESLint + Prettier + TypeScript + Cloud Run Web Docker build
-#   3. Gateway Production Docker build + 1 GiB pip check + 27-export check
-#   4. REAL Live 27/27 HTTP delivery x 2 houses (North 50 sq.w. + East 60 sq.w.)
+#   3. Gateway Production Docker build + 1 GiB pip check + full export catalog check
+#   4. REAL Live HTTP delivery x 2 houses (North 50 sq.w. + East 60 sq.w.)
 #      against the exact built 1 GiB Production Gateway + PostgreSQL 16 +
 #      pinned veraPDF 1.30.4 + openpyxl + ezdxf + CAD Truth Gate + A2 vs CAD +
 #      BOQ #10 source gate (fail-fast=false: collects ALL real reds in 1 run!)
@@ -121,12 +121,8 @@ steps:
       - |
         docker build -f Docker/Dockerfile.backend --target production -t scaffold-gateway-live:local .
         docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local -m pip check
-        docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local -c "
-        from main import app
-        from app.api.exports import AVAILABLE_DOCUMENTS
-        assert len(AVAILABLE_DOCUMENTS) == 27, f'Expected 27 exports, got {len(AVAILABLE_DOCUMENTS)}'
-        print(f'[OK] Production Gateway ASGI loaded; registered exports = {len(AVAILABLE_DOCUMENTS)}')
-        "
+        docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local \
+          - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
 
   # ── 3B. Fetch SHA-pinned veraPDF 1.30.4 archive from regional GCS cache ───
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -148,7 +144,7 @@ steps:
           "gs://scaffold-cd-evidence-${PROJECT_ID}/ci-cache/verapdf-greenfield-1.30.4-installer.zip" \
           /workspace/_cb_live_report/verapdf-1.30.4-installer.zip --quiet || true
 
-  # ── 4. REAL Live 27/27 x 2 Houses against Built 1 GiB Gateway + PG16 ──────
+  # ── 4. REAL Live audit x 2 Houses against Built 1 GiB Gateway + PG16 ──────
   - name: gcr.io/cloud-builders/docker
     id: live-27-end-to-end-audit
     waitFor: ["build-gateway-production", "fetch-verapdf-cache"]

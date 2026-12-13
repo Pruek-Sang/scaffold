@@ -12,7 +12,7 @@ export interface DocumentDefinition {
   category: string;
   code: string;
   description: string;
-  format: "PDF" | "XLSX" | "DXF" | "LSP";
+  format: "PDF" | "XLSX" | "DXF" | "LSP" | "IFC";
   generateAll?: false;
   title: string;
 }
@@ -112,6 +112,46 @@ export const DOCUMENTS: DocumentDefinition[] = [
       "A/E/P discipline DXFs and source-backed structural preliminary sheets.",
     format: "DXF",
     title: "Engineer CAD Package",
+  },
+  {
+    audience: "owner",
+    category: "CAD Set",
+    code: "A-00",
+    description: "Project cover, drawing index, and architectural symbols.",
+    format: "PDF",
+    title: "Cover & Drawing Index",
+  },
+  {
+    audience: "contractor",
+    category: "CAD Set",
+    code: "A-11",
+    description: "Door and window types with their dimensions and elevations.",
+    format: "PDF",
+    title: "Door & Window Details",
+  },
+  {
+    audience: "owner",
+    category: "CAD Set",
+    code: "A-12",
+    description: "Cutaway floor views and stair layout for the current run.",
+    format: "PDF",
+    title: "Cutaway Plans & Stair Diagram",
+  },
+  {
+    audience: "engineer",
+    category: "CAD Set",
+    code: "A-24",
+    description: "Standard details for masonry stiffeners and lintels.",
+    format: "PDF",
+    title: "Stiffener Column & Lintel Details",
+  },
+  {
+    audience: "owner",
+    category: "CAD Set",
+    code: "BIM-MODEL",
+    description: "Download the building model to open in an IFC viewer.",
+    format: "IFC",
+    title: "BIM Model (IFC4)",
   },
   {
     audience: "engineer",
@@ -277,7 +317,7 @@ export function iconForFormat(
   if (format === "XLSX") {
     return Table2;
   }
-  if (format === "DXF" || format === "LSP") {
+  if (format === "DXF" || format === "LSP" || format === "IFC") {
     return FileType;
   }
   return FileText;

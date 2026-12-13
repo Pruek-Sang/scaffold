@@ -406,7 +406,11 @@ describe("DocumentsPage", () => {
     const generateAllCodes = DOCUMENTS.filter(
       (document) => document.generateAll !== false,
     ).map((document) => document.code);
-    expect(generateAllCodes).toHaveLength(27);
+    expect(generateAllCodes).toHaveLength(32);
+    expect(new Set(generateAllCodes).size).toBe(32);
+    expect(generateAllCodes).toEqual(
+      expect.arrayContaining(["A-00", "A-11", "A-12", "A-24", "BIM-MODEL"]),
+    );
     expect(generateAllCodes).toEqual(
       DOCUMENTS.map((document) => document.code),
     );
@@ -492,9 +496,14 @@ describe("DocumentsPage", () => {
       wrapper: createWrapper(),
     });
 
-    expect(DOCUMENTS.length).toBe(27);
+    expect(DOCUMENTS.length).toBe(32);
     const cadSet = screen.getByRole("region", { name: "CAD Set" });
     for (const title of [
+      "Cover & Drawing Index",
+      "Door & Window Details",
+      "Cutaway Plans & Stair Diagram",
+      "Stiffener Column & Lintel Details",
+      "BIM Model (IFC4)",
       "Roof Plan PDF",
       "Building Elevations PDF",
       "Door Schedule",
@@ -1348,7 +1357,7 @@ describe("DocumentsPage", () => {
     vi.spyOn(api, "generateAllDesignRunExports").mockResolvedValue({
       design_run_id: "run-001",
       batch_id: "current-batch",
-      document_count: 27,
+      document_count: DOCUMENTS.length,
       message: "Generation accepted",
       status: "processing",
     });
