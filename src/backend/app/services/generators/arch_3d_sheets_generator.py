@@ -67,8 +67,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
         )
         spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
         civil_calc = (input_data.calc_results or {}).get("civil")
-        from app.services.bim_lapin.preview_renderer import render_scene_preview_png
-        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+        from app.services.bim_lapin.preview_renderer import COORDINATION_VIEWS, render_sanitary_plan, render_scene_preview_png
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene, coordination_layers
 
         raw_arch = spec.get("architecture_geometry")
         arch_geo_0: dict[str, Any] = raw_arch if isinstance(raw_arch, dict) else {}
@@ -78,7 +78,16 @@ class Arch3DSheetsGenerator(BaseGenerator):
             or spec.get("spec_id")
             or input_data.design_run_id
         )
+        if input_data.spec_id and str(input_data.spec_id) != resolved_spec_id:
+            raise ValueError("A-12 source spec mismatch")
+        for key, expected in (("project_id", input_data.project_id), ("design_run_id", input_data.design_run_id)):
+            if arch_geo_0.get(key) is not None and str(arch_geo_0[key]) != str(expected):
+                raise ValueError(f"A-12 source {key} mismatch")
+        electrical = (input_data.calc_results or {}).get("electrical") or {}
         scene = compile_bim_3d_scene(
+            electrical_devices=electrical.get("coordination_devices"),
+            sanitary_calc=(input_data.calc_results or {}).get("sanitary"),
+            sanitary_routes=((input_data.house_ledger or {}).get("sanitary") or {}).get("pipe_routes"),
             input_snapshot=spec,
             civil_calc=civil_calc if isinstance(civil_calc, dict) else None,
             design_run_id=str(input_data.design_run_id),
@@ -379,6 +388,96 @@ class Arch3DSheetsGenerator(BaseGenerator):
             )
             _ = reg
 
+        layers = coordination_layers(scene)
+        missing_height = sum(d["z_m"] is None for k in ("power", "lighting") for d in layers[k])
+        counts = {
+            "foundations": len(scene["foundations"]), "fixtures": len(layers["fixtures"]),
+            "pipes_xyz": len(layers["xyz"]), "pipes_xy": len(layers["xy"]),
+            "missing_z": layers["missing_z"], "schematic": len(layers["schematic_ids"]),
+            "power": len(layers["power"]), "lighting": len(layers["lighting"]), "missing_height": missing_height,
+        }
+
+        def view_box(rect: tuple[float, float, float, float], title: str, png: bytes) -> None:
+            x, y, w, h = rect
+            c.saveState()
+            c.setStrokeColor(BORDER_SUBTLE)
+            c.rect(x, y, w, h)
+            c.setFillColor(ACCENT_NAVY)
+            c.setFont(bold, 12)
+            c.drawString(x+4*mm, y+h-7*mm, title)
+            c.drawImage(ImageReader(io.BytesIO(png)), x+2*mm, y+2*mm, width=w-4*mm,
+                        height=h-13*mm, preserveAspectRatio=True, anchor="c")
+            c.restoreState()
+
+        def render(view: str, *, isolated: bool = False) -> bytes:
+            selected = scene
+            if isolated:
+                selected = {**scene, **{k: [] for k in scene if isinstance(scene[k], list)
+                                         and k not in ("storeys", "foundations", "pedestals", "beams")}}
+                selected["beams"] = [b for b in scene["beams"] if b["top_z_m"] < storeys[0]["elevation_m"]]
+            return render_scene_preview_png(
+                selected, mode="technical_hidden_line", width=1240, height=1120,
+                elevation_deg=34 if isolated or view != "subgrade" else 18,
+                coordination_view=view, show_site=False, show_roof=view == "subgrade" and not isolated,
+                supersample=1,
+            )
+
+        for number, th, en in (
+            (3, "อาคารและฐานรากใต้ดิน", "ARCHITECTURE AND SUBGRADE"),
+            (4, "ประสานงานระบบสุขาภิบาล", "SANITARY X-RAY"),
+            (5, "ประสานงานไฟฟ้ากำลังและแสงสว่าง", "ELECTRICAL X-RAY"),
+        ):
+            c.showPage()
+            page_count += 1
+            box, side, style = draw_go_eng_hybrid_sheet_chrome(
+                c, page_w, page_h, project_name=input_data.project_name, project_code=input_data.project_code,
+                drawing_title_th=th, drawing_title_en=en, scale_text="NTS", sheet_no=f"A-12/{number}",
+                sheet_tag="A3L", short_ref=short_audit_ref(audit_tag), status_text="PRELIMINARY 3D",
+                plan_width_ratio=.76,
+            )
+            x, y, w, h = box
+            sx, sy, sw, sh = side
+            gap = 3 * mm
+            left = (w-gap) * (.52 if number == 3 else .56)
+            x2, right = x+left+gap, w-left-gap
+            if number == 3:
+                view_box((x, y, left, h), "01   อาคารและฐานราก  /  ARCH + SUBGRADE", render("subgrade"))
+                view_box((x2, y, right, h), "ฐานราก ตอม่อ และคานใต้พื้น  /  BELOW FLOOR",
+                         render("subgrade", isolated=True))
+                rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
+                notes = ["สีฟ้าแสดงฐานรากและตอม่อตามแบบร่าง",
+                         "ภาพขวาซ่อนงานเหนือพื้นเพื่อให้เห็นตำแหน่งฐานราก",
+                         "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
+            elif number == 4:
+                view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",
+                         render("sanitary"))
+                step = (h+gap)/len(storeys)
+                for ix, st in enumerate(storeys):
+                    view_box((x2, y+h-step*(ix+1)+gap, right, step-gap),
+                             f"ชั้น {st['floor_number']}   /   XY ONLY   •   ยังไม่ทราบระดับท่อ",
+                             render_sanitary_plan(scene, st["id"], 960, 880))
+                rows = [("แนวท่อ XYZ", str(counts["pipes_xyz"])), ("แนวฉาย XY", str(counts["pipes_xy"])),
+                        ("จุดขาดระดับ Z", str(counts["missing_z"])), ("แนวสัญลักษณ์", str(counts["schematic"])),
+                        ("สุขภัณฑ์ในผัง", str(counts["fixtures"]))]
+                notes = ["ภาพซ้ายแสดงเฉพาะท่อที่มีระดับครบ หากไม่มีจะเห็นเฉพาะอาคาร",
+                         "ภาพขวาเป็นผัง XY วงกลมคือสุขภัณฑ์ ฟ้าคือน้ำดี เขียวคือน้ำทิ้ง น้ำตาลคือท่ออากาศ",
+                         "ยังใช้ตรวจชนหรือความลาดไม่ได้เมื่อขาดระดับ ห้ามแทน Z ด้วยศูนย์"]
+            else:
+                view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
+                half = (h-gap)/2
+                view_box((x2, y+half+gap, right, half), "03   ไฟฟ้ากำลัง  /  POWER", render("power"))
+                view_box((x2, y, right, half), "04   แสงสว่าง  /  LIGHTING", render("lighting"))
+                rows = [("กำลังทั้งหมด", str(counts["power"])), ("แสงสว่างและสวิตช์", str(counts["lighting"])),
+                        ("รอความสูงติดตั้ง", str(missing_height))]
+                notes = ["สี่เหลี่ยมแดงคือไฟฟ้ากำลัง วงกลมเหลืองคือโคมและสวิตช์",
+                         "แสดงเฉพาะจุดที่มีความสูงติดตั้ง บวกกับระดับพื้นของชั้นนั้น",
+                         "สัญลักษณ์ใช้ชี้ตำแหน่งอุปกรณ์ ไม่แสดงขนาดตัวเครื่องหรือแนวสาย"]
+            cursor = draw_go_eng_panel_table(
+                c, sx, sy+sh, sw, section_title="ข้อมูลจากแบบร่าง", headers=("รายการ", "จำนวน"),
+                rows=rows, col_ratios=(.71, .29), typo=style, min_y=sy+55*mm,
+            )
+            draw_go_eng_panel_notes(c, sx, cursor-4*mm, sw, section_title="การอ่านภาพ", notes=notes,
+                                    typo=style, min_y=sy+4*mm)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -393,6 +492,9 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "sheet_size": "A3",
                 "sheet_orientation": "landscape",
                 "sheet_count": page_count,
+                "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5"],
+                "coordination_views": list(COORDINATION_VIEWS),
+                "coordination_counts": counts,
                 "has_stair_diagram": bool(stairs),
                 "source_status": "preliminary",
                 "source_data_contract": {

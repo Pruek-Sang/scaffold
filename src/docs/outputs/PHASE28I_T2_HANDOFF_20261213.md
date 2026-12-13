@@ -1,5 +1,63 @@
 # SCAFFOLD Phase 28I · ส่งต่องานค้าง 27 ข้อใน Canvas เดิม
 
+## 2026-12-14 02:43 ICT · W3-01 #120 · ผ่านในเครื่อง · Software-Ready 24/27 · ก่อสร้าง 13/40
+
+- A-12/3–5 เพิ่มฐานราก สุขาภิบาล และไฟฟ้า 3 มุม แสดงเฉพาะ XYZ ที่มีหลักฐาน แยกท่อ XY 15/38 แนว ขาด Z 59/136 จุด และอุปกรณ์ขาดความสูง 5/15 ชิ้น กู้จุดตั้งต้น STACK-OUT-01 ของ T2Thai จากแหล่งเดิมที่ตรง hash และชั้น ไม่มีการเขียน DB · #05 ผ่าน #08 รอ Web
+- pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม · หลักฐาน `scratch/p28-draft-rates-1213/issue120/`
+- ฐาน `4f09ed2` · Cloud Build 4f09ed2 ยังตรวจ live-27 ตอน 02.43 น. · ตรวจผล push และ CI ของ commit นี้แยกกัน
+- ถัดไป W3-02 (#121) → W3-03 (#122) → W4-01 (#123) · ใช้สอง Run เดิมเท่านั้น · อัปเดตทุก 40 นาที · ห้ามนับเป็นการลงนามก่อสร้าง
+
+## 2026-12-14 02:29:46 ICT · เปลี่ยนบัญชี · ส่งต่อ #120
+- ทำงานใน `D:/Linux_Work/SCAFFOLD_canvas_detail` สาขา `main` ตาม AGENTS.md เท่านั้น สาขา `codex/phase28-engineer-ready-cad` ใช้ซิงก์ ห้าม checkout ทับ สร้างสาขา worktree หรือโครงการซ้ำ
+- [#119](https://github.com/Pruek-Sang/scaffold/issues/119) ปิดจริง completed เวลา 02.26 น. [7dea8b4](https://github.com/Pruek-Sang/scaffold/commit/7dea8b4d6bbc9f7272335233cbc7ee3eece40a8c) ส่งทั้งสองสาขาแล้ว 28 ไฟล์ ห้าม push ซ้ำ · โปรแกรม 23/27 รอ #05 #08 #37 ส่วน #36 ทำได้บางส่วน · ก่อสร้าง 13/40
+- อ่าน `AGENTS.md` → `scratch/p14-audit-1212/resume1212/CHECKPOINT.md` → `.planning/STATE.md` → `src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md` → `ACTIVE_RELAY_BOARD.json` และ `.md` → หัวข้อเปลี่ยนบัญชีใน `src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md`
+- ตรวจสถานะ Git และ CI ก่อนแก้ ล่าสุด 4f09ed2 ทั้งสองสาขา รอผล CI ของ BOQ · ต่อ [#120](https://github.com/Pruek-Sang/scaffold/issues/120) A-12 ยังอ่านโค้ดเท่านั้น เริ่มที่ `arch_3d_sheets_generator.py` บรรทัด 81 เทียบ `bim_model_generator.py` บรรทัด 23 คง Run เดิมและระดับที่ขาด · ถัดไป #121 → #122 → #123
+- หลักฐาน #119 อยู่ที่ `scratch/p28-draft-rates-1213/issue119/final/` และ `../catalog-verified.json` ผล b4 / f4 / ui3 เฉพาะ 7dea8b4 ข้อมูลราคายังเป็น PRELIMINARY · ไม่มีการแก้ Neon ไม่มี Run ใหม่
+
+
+### 1. ตรวจงานที่อาจเปลี่ยนระหว่างสลับบัญชี
+
+```powershell
+Set-Location -LiteralPath 'D:/Linux_Work/SCAFFOLD_canvas_detail'
+git status -sb
+git log -3 --oneline
+git diff --stat
+git diff --cached --name-only
+git ls-remote --heads origin main codex/phase28-engineer-ready-cad
+gh issue list --repo Pruek-Sang/scaffold --label relay-board --state open
+gcloud builds list --project gen-lang-client-0658701327 --region asia-southeast1 --limit 4
+```
+
+- ณ 02.29 น. [Cloud Build ล่าสุด 4f09ed2](https://console.cloud.google.com/cloud-build/builds;region=asia-southeast1/64c9796d-0688-4507-a313-16bce78427f6?project=203658178245) รอคิว ส่วน [Cloud Build ของ #119](https://console.cloud.google.com/cloud-build/builds;region=asia-southeast1/a67cfab5-91d3-46e6-b072-c65ba98d58e7?project=203658178245) กำลังทำงาน ยังไม่มีผลปล่อยระบบ ยึด SHA ที่ตรวจจริงก่อนนำผลมาใช้ อนุญาต push และ CI/CD อัตโนมัติแล้ว ไม่ต้องสั่ง build หรือ deploy ซ้ำ
+- HEAD และ origin ทั้งสองสาขาตอนส่งต่ออยู่ที่ [4f09ed2](https://github.com/Pruek-Sang/scaffold/commit/4f09ed2e16a239ba250727deeacb7525829b7db9) รวมงาน #119 แล้ว อีกชุดแก้รวมหมวด BOQ-ELEC และตรวจยอดรอราคา E4 กับค่าดินใน `src/backend/app/services/generators/boq_generator.py`, `src/backend/tests/unit/test_phase28i_estimate_review.py`, `src/deploy/cloudbuild/run_live_27_audit.py` ห้ามรวมกับ #120 ตรวจซ้ำก่อนลงมือ ห้าม stage ทั้งโครงการ บันทึกส่งต่อฉบับนี้แก้ในเครื่องหลัง push
+- รอบก่อนหน้า `92a48b2` build `ea3dafc8-29ac-4af2-b7e9-4dbfefb16758` หยุดก่อนปล่อยระบบ 7 กรณี สองแบบพบหัวตาราง BOQ ไฟฟ้าซ้ำ ยอดแถวรอราคาต่าง 5 แถวและผลตรวจฐานรากไม่ผ่าน อีกกรณีคือ E4 กับ CAD นับเต้ารับต่างกันใน east_60sqw ให้ดูผลใหม่ของผู้ทำ CI ก่อนแก้ ห้ามลดเกณฑ์
+
+### 2. จุดลงมือ #120 · W3-01
+
+1. ตรวจ GitHub #120 และ `.planning/phases/28-engineer-ready-cad-cross-artifact/28I-PLAN.md` ก่อน รายละเอียดใน Ticket ระบุ SCAFFOLD_MASTER_RELAY_AND_UPGRADE_PLAN.md และ scaffold_2d_3d_doc_upgrade_plan.mdซึ่งยังไม่พบในไฟล์ที่ค้น ใช้เกณฑ์ที่ระบุใน Ticket และบอร์ดเป็นหลัก
+2. ใต้ `src/backend/app/services/` ดู `generators/arch_3d_sheets_generator.py` บรรทัด 61–88 ที่เรียก compile โดยยังไม่ส่งข้อมูลไฟฟ้าและประปา เทียบ `generators/bim_model_generator.py` บรรทัด 18–33 ใช้ `calc_results.electrical.coordination_devices`, `calc_results.sanitary` และ `house_ledger.sanitary.pipe_routes` จากโครงการ Spec และ Run เดียวกัน
+3. ตามไป `bim_lapin/scene_compiler.py` บรรทัด 1139 และ 2063, `sanitary_coordination.py`, `preview_renderer.py` บรรทัด 241 และ 601 ใช้ scene เดิม หน่วยเมตร WCS มือขวาตรงแนว DXF ระวังแปลงหน่วย CAD มิลลิเมตรครั้งเดียว รักษา ID และ Z จริงรวมถึงศูนย์ ถ้าไม่ทราบระดับให้แสดงสถานะบนภาพและหมายเหตุ ห้ามเติมรูปทรงให้ผ่านการตรวจชน
+4. รักษาผังตัดเดิมและหน้าบันไดเมื่อมี เพิ่มมุมมองสถาปัตย์พร้อมฐานรากใต้ดิน สุขาภิบาล ไฟฟ้ากำลังสีแดง แสงสว่างสีเหลือง และไฟฟ้ารวมใน A-12/3–5 ตรวจเลขแผ่น จำนวนหน้า metadata และกรณีบ้านชั้นเดียวไม่มีบันได
+5. ใช้ QA-HARD13 โครงการ `69c93915-ef88-4187-872e-01cf1423b5a1` rev4 Run `5fa587a6-8454-4c0c-ba60-e9751ab42889` หลักฐาน `scratch/p28-draft-rates-1213/issueHard13/revision4/` เปิด `qa118-receipt.json`, `run-snapshot.json`, `qa118-PLU.json`, `A-12.pdf` และ `exports.json` ก่อน ห้ามทับชุดเดิม มี 41 แนว ขาดระดับ 136 จุด รวมแนวสัญลักษณ์ 3 แนว แยกจาก T2Thai โครงการ `07aa1072-9d4b-44e0-9ff9-f91a49ed607e` ซึ่งต้องตรวจ Run แยกอีกครั้ง
+
+```powershell
+$env:PYTHONPATH = ".;src/backend;src"
+$py = './scratch/tooling/phase28i-ci312/Scripts/python.exe'
+& $py -B -m pytest src/backend/tests/unit/bim_lapin/ src/backend/tests/test_generators.py -k "A-12 or bim or preview" -q
+```
+
+ตรวจจำนวน test ที่เลือกจริง เพิ่มกรณีข้อมูลครบ ขาด Z ศูนย์จริง และผิด Run ตรวจ Ruff และ MyPy ตามขอบเขต เปิด PNG เรนเดอร์ A-12 ทุกหน้าและตรวจ veraPDF PDF/A-2b ก่อนปิด #120 ยังไม่ได้รันชุดนี้ในรอบส่งต่อ ทำทีละ Ticket เก็บผลแยก ตรวจสิทธิ์และแหล่งที่มาก่อนปิด อัปเดตบอร์ดทั้งคู่ AGENTS, ทะเบียน, Handoff, CHECKPOINT และ STATE ตามกติกาเดิม
+
+### 3. งานถัดไปและข้อจำกัด
+
+| Ticket | จุดเริ่ม | หลักฐานก่อนปิด |
+|---|---|---|
+| [#121](https://github.com/Pruek-Sang/scaffold/issues/121) | `src/backend/app/api/bim_lapin.py` และ `src/frontend/src/components/Viewer3D/` ตาม Ticket | scene.json ใช้สิทธิ์โครงการจริง ตรวจ ID หน่วย แกน ชั้น การเลือก การตัด GLB และ Canvas ในเบราว์เซอร์ ค่อยทวน #08 และ #36 |
+| [#122](https://github.com/Pruek-Sang/scaffold/issues/122) | `calculators/civil_v2/rc_slab_and_beam.py`, `rebar_takeoff.py`, `generators/structural_detail_sheets.py` | NEW-44 ตรวจคานตามยาว รูปตัดสามตำแหน่งและพื้น C4 เทียบ DXF ใช้ค่าเครื่องคำนวณเท่านั้น |
+| [#123](https://github.com/Pruek-Sang/scaffold/issues/123) | ตรวจรับหลัง Wave 3 | 32 ไฟล์ต่อโครงการ แยกสอง Run ตรวจ PDF/A, DXF, สูตร Excel, Viewer, Lapin 0.1.3015 บน GPU จริงอย่างน้อย 30 FPS และสิทธิ์ 200/403/409 ก่อนปิด #37 |
+
+บัญชีวัสดุ → ราคาอ้างอิง 6 ภาค ใช้ `GET /api/v1/catalog/preliminary-prices` แยก 44 รายการจากรายงานเดิมและปั๊มเสริมหนึ่งรายการ ตรวจ Neon แบบอ่านอย่างเดียว 4,462 รหัสและ 68 รหัส พบข้อมูลยี่ห้อหายคนละฝั่ง 61 รายการ ให้ตรวจแหล่งที่มาก่อนเติม ห้ามเลื่อนราคาอ้างอิงเป็นราคาอนุมัติ ยังค้างจับคู่ 26 แถวใน QA-HARD13
+
 ## 2026-12-14 02:25:56 ICT · W2-01 #119 · PASS เฉพาะซอฟต์แวร์ในเครื่อง
 - ฐาน main 92a48b2 · แก้ 21 ไฟล์ diff 6c0aed130234 · scratch/p28-draft-rates-1213/issue119/final/receipt.json · คง QA-HARD13 rev4 5fa587a6-8454-4c0c-ba60-e9751ab42889 ตรวจ SHA 32 ไฟล์ ไม่มี Run ใหม่
 - Brief เลือกภูมิภาค ทรงหลังคา ตู้ไฟ โซลาร์ จุดชาร์จ และแอร์ได้ แก้การยกเลิกโซลาร์ให้ตรงวัสดุหลังคา คิวตรวจ 12 ค่าเฉพาะโครงการ รุ่นแบบ และรอบเดียวกัน คงล็อกเอกสารก่อสร้าง

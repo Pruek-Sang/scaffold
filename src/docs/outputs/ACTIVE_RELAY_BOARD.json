@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T02:25:56+07:00",
+  "updated_at_ict": "2026-12-14T02:43:46+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -28,14 +28,11 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01"],
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01", "W3-01"],
       "tickets_partial": ["W2-02"],
-      "tickets_todo": [
-        "W3-01", "W3-02", "W3-03",
-        "W4-01"
-      ],
-      "open_27_checklist_sw_done": 23,
-      "open_27_checklist_sw_partial": 1,
+      "tickets_todo": ["W3-02", "W3-03", "W4-01"],
+      "open_27_checklist_sw_done": 24,
+      "open_27_checklist_sw_partial": 2,
       "open_27_checklist_total": 27,
       "new_7_visual_findings_done": 6,
       "new_7_visual_findings_total": 7
@@ -46,10 +43,10 @@
     {"issue": 2, "severity": "CRITICAL", "category": "ELE", "summary": "RCBO กับ MCB (96+11 วงจร รอสเปกและราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่าง RCBO (ABB/Schneider/QOvs) จาก thai-preliminary-2026-q2.json เข้า Preliminary Price Book ใน DB/Runtime พร้อมป้าย PRELIMINARY"},
     {"issue": 3, "severity": "CRITICAL", "category": "ELE", "summary": "ตู้ไฟ LP-1 ขาด 6 ค่า + ผังช่องติดตั้งจริง (1P & 3P)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก lp1_panel_profiles (Profile A Plug-on, Profile B DIN-Rail 24M + Profile C 3P สำหรับโหลดสูง) เข้า mep_design_basis & physical way mapper"},
     {"issue": 4, "severity": "CRITICAL", "category": "ELE/PLU", "summary": "ตำแหน่งติดตั้งตู้ไฟ ความสูง บานเปิด และระยะซ่อมหน้าตู้", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก mounting_height 1.50m + clearance 1.00x0.75m จาก lp1_panel_profiles (วสท. 2001-64) เป็นค่าร่างพร้อมป้ายตรวจหน้างาน"},
-    {"issue": 5, "severity": "CRITICAL", "category": "PLU", "summary": "เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "คงความซื่อสัตย์ z_honesty ไม่เติม z=0 ปลอม แสดงป้ายสถานะ Z ชัดใน 3D X-Ray & PDF"},
+    {"issue": 5, "severity": "CRITICAL", "category": "PLU", "summary": "เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "คงความซื่อสัตย์ z_honesty ไม่เติม z=0 ปลอม แสดงป้ายสถานะ Z ชัดใน 3D X-Ray & PDF", "done": true, "verified_receipt": "pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม"},
     {"issue": 6, "severity": "CRITICAL", "category": "STR/MEP", "summary": "จุดชน 3D ท่อน้ำกับโครงสร้าง/พื้นที่หน้าตู้ (6 ช่วงซ้อนในแปลน)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": false, "sw_done_criteria": "ตรวจและแยกแนวท่อไม่ให้วางลอยทับพื้นที่หน้าตู้ในแปลน พร้อมคงสถานะ NOT_VERIFIED จนกว่าจะมีระดับ Z จริง", "done": true, "verified_receipt": "6 overlaps removed on both replayed panel profiles. New 3P run has 38 clear projections and 3 schematic risers. 3D NOT_VERIFIED."},
     {"issue": 7, "severity": "CRITICAL", "category": "PLU/BOQ", "summary": "ปั๊มน้ำ (T2 208.7W / QA-HARD13 398.9W รอกราฟ H-Q และราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่างปั๊ม 200W/250W (+ เพิ่มรุ่นอ้างอิง 400W เช่น Mitsubishi WP-405R2 สำหรับบ้าน 2 ชั้นเฮด 24ม.) เข้า DB Preliminary Price Book พร้อม flag ตรวจ H-Q"},
-    {"issue": 8, "severity": "MAJOR", "category": "BIM/IFC", "summary": "IFC ท่อและสุขภัณฑ์ (ยืนยัน XYZ และรหัสข้าม IFC/Viewer)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "เรนเดอร์ท่อและสุขภัณฑ์จริงจาก scene_compiler ใน 3D X-Ray & Web 3D Viewer พร้อมคง z_honesty"},
+    {"issue": 8, "severity": "MAJOR", "category": "BIM/IFC", "summary": "IFC ท่อและสุขภัณฑ์ (ยืนยัน XYZ และรหัสข้าม IFC/Viewer)", "sw_ready": false, "sw_status": "PARTIAL", "construction_ready": false, "ticket": "W3-01 (DONE) + W3-02", "uses_regional_json": false, "sw_done_criteria": "เรนเดอร์ท่อและสุขภัณฑ์จริงจาก scene_compiler ใน 3D X-Ray & Web 3D Viewer พร้อมคง z_honesty"},
     {"issue": 9, "severity": "MAJOR", "category": "ELE", "summary": "ค่ากลางวิศวกรรมไฟฟ้า (1P/3P 230/400V, PF, ตัวนำ)", "sw_ready": true, "done": true, "sw_status": "DONE", "verified_receipt": "scratch/p28-draft-rates-1213/issue119/final/receipt.json", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "เปิดให้เลือก 1P/3P และดูแหล่งค่ากลางไฟฟ้าได้ชัดเจนใน Brief & Engineer Review"},
     {"issue": 10, "severity": "MAJOR", "category": "BIM", "summary": "ที่มาค่าและการยืนยันโดยวิศวกร (Engineer Sign-Off Queue)", "sw_ready": true, "done": true, "sw_status": "DONE", "verified_receipt": "scratch/p28-draft-rates-1213/issue119/final/receipt.json", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "ผูกคิววิศวกรให้ครอบคลุมค่าจาก regional_profiles และคงการล็อกชุดผู้รับเหมาจนกว่าจะลงนาม"},
     {"issue": 17, "severity": "MAJOR", "category": "PLU", "summary": "จุดต่อสุขภัณฑ์ ดักกลิ่น ช่องล้างท่อ และพื้นที่บริการ", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-06 แก้ป้าย PIPE-LAYOUT ไม่ทับท่อ/ไม่ซ้อนแล้ว (f288143); W1-02A นำเข้าราคาร่าง COTTO เข้า DB"},
@@ -338,7 +335,8 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/120",
       "close_keyword": "Closes #120",
       "title": "Add Revit CPY 5-tab 3D X-Ray MEP & Arch+Subgrade modes to preview_renderer.py, scene_compiler.py, and A-12 PDF (A-12/3..A-12/5)",
-      "status": "TODO",
+      "status": "DONE",
+      "verified_receipt": "pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม",
       "maps_to_issues": [5, 8, 36, 40],
       "owner_files": [
         "src/backend/app/services/bim_lapin/scene_compiler.py",

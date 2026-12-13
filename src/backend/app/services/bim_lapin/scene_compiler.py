@@ -1136,6 +1136,34 @@ def _roof_face_finished_top_m(face: dict[str, Any]) -> float:
     return max(float(vertex[2]) for vertex in vertices) + vertical_depth
 
 
+def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
+    """Keep WCS geometry and XY symbols separate. Missing levels stay absent."""
+    san = scene.get("sanitary") or {}
+    levels = {s["id"]: s["elevation_m"] for s in scene["storeys"]}
+    layers: dict[str, Any] = {
+        "power": [], "lighting": [], "xyz": [], "xy": [], "fixtures": san.get("fixtures", []),
+        "missing_z": san.get("missing_z", 0), "schematic_ids": san.get("schematic_ids", []),
+    }
+    for pipe in san.get("pipes", []):
+        measured = pipe["basis"] == "source_xyz_centerline"
+        if measured and (len(pipe["points"]) < 2 or any(
+            len(p) != 3 or not all(type(v) in (int, float) and math.isfinite(v) for v in p)
+            for p in pipe["points"]
+        )):
+            raise ValueError("A 3D pipe requires a complete XYZ axis")
+        layers["xyz" if measured else "xy"].append(pipe)
+    seen = set()
+    for device in scene.get("electrical_devices", []):
+        if not device["id"] or device["id"] in seen:
+            raise ValueError("Ambiguous electrical equipment identity")
+        seen.add(device["id"])
+        key = "lighting" if device["type"] in {"light", "switch"} else "power"
+        height = device["mounting_height_m"]
+        level = levels[device["floor_id"]]
+        layers[key].append({**device, "z_m": None if height is None or level is None else level + height})
+    return layers
+
+
 def compile_bim_3d_scene(
     *,
     design_run_id: str,
@@ -2059,6 +2087,10 @@ def compile_bim_3d_scene(
                 raise ValueError(f"Civil V2 takeoff has invalid {field}.")
             takeoff_summary[field] = value
 
+    if electrical_devices or sanitary_calc or sanitary_routes:
+        for field, expected in (("design_run_id", design_run_id), ("spec_id", spec_id)):
+            if arch.get(field) is not None and str(arch[field]) != expected:
+                raise ValueError(f"Coordination {field} lineage mismatch")
     coordination: list[dict[str, Any]] = []
     for item in sorted(electrical_devices or [], key=lambda row: row["id"]):
         if item["floor_id"] not in storey_by_id:
@@ -2066,7 +2098,7 @@ def compile_bim_3d_scene(
         coordinates = [item["x_m"], item["y_m"]]
         if item["mounting_height_m"] is not None:
             coordinates.append(item["mounting_height_m"])
-        if not all(math.isfinite(value) for value in coordinates):
+        if not all(type(value) in (int, float) and math.isfinite(value) for value in coordinates):
             raise ValueError(f"Electrical equipment {item['id']} has an invalid source position.")
         coordination.append(dict(item))
 

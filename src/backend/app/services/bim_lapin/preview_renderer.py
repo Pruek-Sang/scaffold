@@ -598,6 +598,93 @@ def _build_scene_mesh(
     return tris, all_v
 
 
+COORDINATION_VIEWS = ("subgrade", "sanitary", "power", "lighting", "combined")
+_MEP_COLORS = {"power": "#d73838", "lighting": "#ffcf24", "sanitary": "#007b9b"}
+
+
+def _coordination_overlay(
+    image: Image.Image, scene: dict[str, Any], view: str, origin: np.ndarray,
+    right: np.ndarray, up: np.ndarray, scale: float, cx: float, cy: float,
+) -> Image.Image:
+    from PIL import ImageDraw, ImageFont
+    from app.services.bim_lapin.scene_compiler import coordination_layers
+
+    layers = coordination_layers(scene)
+    width, height = image.size
+    unit = max(1, round(width / 620))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=max(13, int(width * .020)))
+
+    def pixel(point: Any) -> tuple[float, float]:
+        rel = np.asarray(point) - origin
+        return cx + float(rel @ right) * scale, cy - float(rel @ up) * scale
+
+    def marker(x: float, y: float, key: str) -> None:
+        r = unit * 5
+        box = (x-r, y-r, x+r, y+r)
+        if key == "power":
+            draw.rounded_rectangle(box, unit, fill=_MEP_COLORS[key], outline="white", width=unit)
+        else:
+            draw.ellipse(box, fill=_MEP_COLORS[key], outline="#243648", width=unit)
+
+    if view == "subgrade":
+        return image
+    if view == "sanitary":
+        for pipe in layers["xyz"]:
+            coords = [pixel(p) for p in pipe["points"]]
+            draw.line(coords, "#15374a", 5 * unit, joint="curve")
+            draw.line(coords, "#00afc9", 3 * unit, joint="curve")
+        label = f"XYZ {len(layers['xyz'])}    XY ONLY {len(layers['xy'])}    MISSING Z {layers['missing_z']}"
+    else:
+        count = missing = 0
+        for key in (("power", "lighting") if view == "combined" else (view,)):
+            for device in layers[key]:
+                if device["z_m"] is None:
+                    missing += 1
+                    continue
+                count += 1
+                marker(*pixel([device["x_m"], device["y_m"], device["z_m"]]), key)
+        label = f"XYZ {count}    HEIGHT PENDING {missing}"
+    draw.text((width * .04, height * .018), label, font=font, fill="#213f56")
+    return image
+
+
+def render_sanitary_plan(scene: dict[str, Any], floor_id: str, width: int, height: int) -> bytes:
+    """Separate orthographic inset. A missing invert never acquires a fictitious Z value."""
+    from PIL import ImageDraw
+    from app.services.bim_lapin.scene_compiler import coordination_layers
+
+    layers = coordination_layers(scene)
+    paths = [p for p in layers["xy"] if p["floor_id"] == floor_id and len(p["points"]) > 1]
+    fixtures = [f for f in layers["fixtures"] if f["floor_id"] == floor_id]
+    walls = [w for w in scene["walls"] if w["floor_id"] == floor_id]
+    pts = [p[:2] for r in paths for p in r["points"]]
+    pts += [[f["x_m"], f["y_m"]] for f in fixtures]
+    pts += [w[k][:2] for k in ("start_m", "end_m") for w in walls]
+    image = Image.new("RGB", (width, height), "white")
+    if pts:
+        draw = ImageDraw.Draw(image)
+        x0, y0 = np.min(pts, axis=0)
+        x1, y1 = np.max(pts, axis=0)
+        scale = .92 * min(width/max(.001, x1-x0), height/max(.001, y1-y0))
+
+        def pos(p: Any) -> tuple[float, float]:
+            return (width/2+(p[0]-(x1+x0)/2)*scale, height/2-(p[1]-(y1+y0)/2)*scale)
+
+        for wall in walls:
+            draw.line([pos(wall["start_m"]), pos(wall["end_m"])], "#c4ced4", max(2, round(scale*wall["thickness_m"])))
+        for route in paths:
+            color = {"supply": "#0874ca", "vent": "#a85b28"}.get(route["system"], "#008379")
+            draw.line([pos(p) for p in route["points"]], color, max(2, height//100), joint="curve")
+        for fixture in fixtures:
+            x, y = pos([fixture["x_m"], fixture["y_m"]])
+            r = max(5, height//48)
+            draw.ellipse((x-r, y-r, x+r, y+r), "white", "#123847", max(2, height//120))
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()
+
+
 def render_scene_preview_png(
     scene: dict[str, Any],
     *,
@@ -612,6 +699,7 @@ def render_scene_preview_png(
     show_roof: bool = True,
     show_site: bool = True,
     supersample: int = 2,
+    coordination_view: str | None = None,
 ) -> bytes:
     """Render a compiled `scaffold.bim_3d_scene/1` scene to crisp PNG bytes (zero Blender)."""
     ss = max(1, min(2, int(supersample)))
@@ -630,6 +718,21 @@ def render_scene_preview_png(
     )
 
     # Background canvas
+    if coordination_view is not None:
+        if coordination_view not in COORDINATION_VIEWS:
+            raise ValueError("Unknown coordination view")
+        if coordination_view == "subgrade":
+            palette = {**palette, "footing": (.10, .48, .59)}
+            for idx, pier in enumerate(scene.get("pedestals") or [], 1):
+                for a, b, c in _box_triangles(pier["x_m"], pier["y_m"], pier["z_bottom_m"],
+                                               pier["width_m"], pier["depth_m"], pier["height_m"]):
+                    tris.append((a, b, c, "footing", 1.0, -idx-10000))
+            for index, pad in enumerate(scene.get("foundations") or [], 1):
+                bottom = pad["top_z_m"] - pad["depth_m"]
+                x, y = pad["center_m"]
+                for a, b, c in _box_triangles(x, y, bottom, pad["width_m"],
+                                               pad["length_m"], pad["depth_m"]):
+                    tris.append((a, b, c, "footing", 1.0, -index))
     if mode == "cover_shaded":
         y_grad = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
         top_c = np.array([0.90, 0.94, 0.98], dtype=np.float32)
@@ -638,7 +741,17 @@ def render_scene_preview_png(
     else:
         color_buf = np.ones((H, W, 3), dtype=np.float32)
 
-    if not tris:
+    overlay_points = []
+    if coordination_view and coordination_view != "subgrade":
+        from app.services.bim_lapin.scene_compiler import coordination_layers
+        layers = coordination_layers(scene)
+        if coordination_view == "sanitary":
+            overlay_points = [point for pipe in layers["xyz"] for point in pipe["points"]]
+        else:
+            # Share the frame between electrical panels so positions can be compared.
+            overlay_points = [[d["x_m"], d["y_m"], d["z_m"]] for key in ("power", "lighting")
+                              for d in layers[key] if d["z_m"] is not None]
+    if not tris and not overlay_points:
         img = Image.fromarray((color_buf * 255).clip(0, 255).astype(np.uint8)).resize((width, height), Image.Resampling.LANCZOS)
         out = io.BytesIO()
         img.save(out, format="PNG")
@@ -659,6 +772,8 @@ def render_scene_preview_png(
     non_site = [v for t in tris if t[3] != "site" for v in t[:3]]
     if non_site:
         fit_v = np.array(non_site, dtype=np.float64)
+    if overlay_points:
+        fit_v = np.asarray(non_site + overlay_points, dtype=np.float64)
     center = (fit_v.min(axis=0) + fit_v.max(axis=0)) / 2.0
     rel_fit = fit_v - center
     px_fit = rel_fit @ right
@@ -786,6 +901,11 @@ def render_scene_preview_png(
         raw_img = raw_img.resize((width, height), Image.Resampling.LANCZOS)
     if mode == "technical_hidden_line":
         raw_img = raw_img.filter(ImageFilter.SHARPEN)
+    if coordination_view:
+        if coordination_view != "subgrade":
+            raw_img = Image.blend(raw_img, Image.new("RGB", raw_img.size, "white"), 0.61)
+        raw_img = _coordination_overlay(raw_img, scene, coordination_view, center, right, up,
+                                        scale/ss, cx_img/ss, cy_img/ss)
 
     out = io.BytesIO()
     raw_img.save(out, format="PNG", optimize=True)

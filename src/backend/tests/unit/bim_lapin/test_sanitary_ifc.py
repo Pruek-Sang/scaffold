@@ -42,6 +42,85 @@ def compile_case(spec, calc, pipes):
     )
 
 
+def _pixels(png):
+    from io import BytesIO
+    from PIL import Image
+
+    with Image.open(BytesIO(png)) as im:
+        return {color for _, color in im.getcolors(im.width * im.height)}
+
+
+def test_preview_xy_never_invents_height_and_measured_zero_draws():
+    from app.services.bim_lapin.preview_renderer import render_sanitary_plan, render_scene_preview_png
+    from app.services.bim_lapin.scene_compiler import coordination_layers
+
+    scene = compile_case(*sources())
+    layers = coordination_layers(scene)
+    assert len(layers["xy"]) == 1 and layers["missing_z"] == 2 and not layers["xyz"]
+    assert (0, 131, 121) in _pixels(render_sanitary_plan(scene, "f1", 400, 250))
+    pipe = layers["xy"][0]
+    pipe["basis"] = "source_xyz_centerline"
+    with pytest.raises(ValueError, match="complete XYZ"):
+        coordination_layers(scene)
+    pipe["points"] = [[2, 3, 0], [3, 3, -0.2]]
+    assert not coordination_layers(scene)["xy"]
+    img = render_scene_preview_png(scene, width=360, height=300, coordination_view="sanitary")
+    assert (0, 175, 201) in _pixels(img)
+
+
+def test_preview_electrical_panels_and_source_guard():
+    from app.services.bim_lapin.preview_renderer import render_scene_preview_png
+    from app.services.bim_lapin.scene_compiler import coordination_layers
+
+    spec, _, _ = sources()
+    devices = [dict(id=str(i), floor_id="f1", x_m=i, y_m=1, type=kind, mounting_height_m=h)
+               for i, (kind, h) in enumerate([("outlet", 0), ("light", 2.4), ("switch", None)])]
+
+    def compile_devices():
+        return compile_bim_3d_scene(design_run_id=RUN, spec_id=SPEC, input_snapshot=spec,
+                                    project_name="Test", project_code="P", electrical_devices=devices)
+
+    scene = compile_devices()
+    layers = coordination_layers(scene)
+    assert layers["power"][0]["z_m"] == 0
+    assert [d["z_m"] for d in layers["lighting"]] == [2.4, None]
+    red, yellow = (215, 56, 56), (255, 207, 36)
+    for view, expected in [("combined", {red, yellow}), ("lighting", {yellow}), ("power", {red})]:
+        png = render_scene_preview_png(scene, width=360, height=300, coordination_view=view)
+        assert _pixels(png) & {red, yellow} == expected
+    with pytest.raises(ValueError, match="Unknown coordination"):
+        render_scene_preview_png(scene, coordination_view="other")
+    scene["electrical_devices"].append(scene["electrical_devices"][0])
+    with pytest.raises(ValueError, match="Ambiguous"):
+        coordination_layers(scene)
+    spec["architecture_geometry"]["design_run_id"] = "foreign"
+    with pytest.raises(ValueError, match="lineage mismatch"):
+        compile_devices()
+    spec["architecture_geometry"]["design_run_id"] = RUN
+    devices[0]["mounting_height_m"] = False
+    with pytest.raises(ValueError, match="invalid source"):
+        compile_devices()
+
+
+def test_preview_legacy_stack_only_from_issued_origin():
+    from app.services.generators.sanitary_route_model import (
+        SanitaryNode, SanitaryRouteModelError, _legacy_stack_origin,
+    )
+
+    stack = SanitaryNode("s", "stack", "S", 1, 1, 1, "derived_preliminary")
+    _, calc, routes = sources()
+    reg = calc["route_measurements"]
+    routes[0]["route_id"] = "STACK-OUT-01"
+    assert _legacy_stack_origin(stack, reg, routes).x_m == 2
+    assert _legacy_stack_origin(stack, dict(reg, axis_binding="sha256/1"), routes) is stack
+    assert _legacy_stack_origin(stack, dict(reg, model_hash="b"*64), routes) is stack
+    assert _legacy_stack_origin(stack, reg, [dict(routes[0], floor_number=2)]) is stack
+    assert _legacy_stack_origin(stack, reg, routes * 2) is stack
+    routes[0]["points"][0]["x_m"] = math.nan
+    with pytest.raises(SanitaryRouteModelError, match="Invalid saved stack"):
+        _legacy_stack_origin(stack, reg, routes)
+
+
 def test_no_fabricated_height_or_body():
     args = sources()
     orig = copy.deepcopy(args)

@@ -262,6 +262,28 @@ def _assign_display_ids(
     )
 
 
+def _legacy_stack_origin(
+    stack: SanitaryNode, register: dict[str, Any], routes: list[dict[str, Any]],
+) -> SanitaryNode:
+    """Prevent reselecting a different wet wall for a pre-axis-binding single stack."""
+    if not register.get("model_hash") or "axis_binding" in register:
+        return stack
+    saved = [r for r in routes if isinstance(r, dict) and r.get("route_id") == "STACK-OUT-01"]
+    if len(saved) != 1:
+        return stack
+    ref = saved[0].get("source_ref") or {}
+    origin = (saved[0].get("points") or [None])[0]
+    if (ref.get("source_table") != "bim.plumbing_segments"
+            or ref.get("source_model_hash") != register["model_hash"]
+            or saved[0].get("floor_number") != stack.floor_number):
+        return stack
+    if not isinstance(origin, dict) or not all(
+        type(origin.get(k)) in (float, int) and math.isfinite(origin[k]) for k in ("x_m", "y_m")
+    ):
+        raise SanitaryRouteModelError("Invalid saved stack origin")
+    return replace(stack, x_m=origin["x_m"], y_m=origin["y_m"])
+
+
 def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel:
     """Build the source model used by PIPE-LAYOUT.
 
@@ -306,6 +328,9 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     raw_riser_zones = sanitary.get("riser_zones")
     riser_zones: list[Any] = raw_riser_zones if isinstance(raw_riser_zones, list) else []
     stack_nodes = _build_stack_nodes(fixtures, rooms, riser_zones)
+    if len(stack_nodes) == 1 and not riser_zones:
+        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+        stack_nodes[0] = _legacy_stack_origin(stack_nodes[0], register, sanitary.get("pipe_routes") or [])
     terminal = constraints.get("wastewater_terminal")
     if _uses_enclosed_source(input_data) and terminal is not None and not riser_zones:
         tank_point = float(terminal["x_m"]), float(terminal["y_m"])

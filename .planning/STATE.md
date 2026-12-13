@@ -1,5 +1,19 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-14 02:43 ICT · W3-01 #120 · ผ่านในเครื่อง · Software-Ready 24/27 · ก่อสร้าง 13/40
+
+- A-12/3–5 เพิ่มฐานราก สุขาภิบาล และไฟฟ้า 3 มุม แสดงเฉพาะ XYZ ที่มีหลักฐาน แยกท่อ XY 15/38 แนว ขาด Z 59/136 จุด และอุปกรณ์ขาดความสูง 5/15 ชิ้น กู้จุดตั้งต้น STACK-OUT-01 ของ T2Thai จากแหล่งเดิมที่ตรง hash และชั้น ไม่มีการเขียน DB · #05 ผ่าน #08 รอ Web
+- pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม · หลักฐาน `scratch/p28-draft-rates-1213/issue120/`
+- ฐาน `4f09ed2` · Cloud Build 4f09ed2 ยังตรวจ live-27 ตอน 02.43 น. · ตรวจผล push และ CI ของ commit นี้แยกกัน
+- ถัดไป W3-02 (#121) → W3-03 (#122) → W4-01 (#123) · ใช้สอง Run เดิมเท่านั้น · อัปเดตทุก 40 นาที · ห้ามนับเป็นการลงนามก่อสร้าง
+
+## 2026-12-14 02:29:46 ICT · เปลี่ยนบัญชี · ส่งต่อ #120
+- ทำงานใน `D:/Linux_Work/SCAFFOLD_canvas_detail` สาขา `main` ตาม AGENTS.md เท่านั้น สาขา `codex/phase28-engineer-ready-cad` ใช้ซิงก์ ห้าม checkout ทับ สร้างสาขา worktree หรือโครงการซ้ำ
+- [#119](https://github.com/Pruek-Sang/scaffold/issues/119) ปิดจริง completed เวลา 02.26 น. [7dea8b4](https://github.com/Pruek-Sang/scaffold/commit/7dea8b4d6bbc9f7272335233cbc7ee3eece40a8c) ส่งทั้งสองสาขาแล้ว 28 ไฟล์ ห้าม push ซ้ำ · โปรแกรม 23/27 รอ #05 #08 #37 ส่วน #36 ทำได้บางส่วน · ก่อสร้าง 13/40
+- อ่าน `AGENTS.md` → `scratch/p14-audit-1212/resume1212/CHECKPOINT.md` → `.planning/STATE.md` → `src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md` → `ACTIVE_RELAY_BOARD.json` และ `.md` → หัวข้อเปลี่ยนบัญชีใน `src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md`
+- ตรวจสถานะ Git และ CI ก่อนแก้ ล่าสุด 4f09ed2 ทั้งสองสาขา รอผล CI ของ BOQ · ต่อ [#120](https://github.com/Pruek-Sang/scaffold/issues/120) A-12 ยังอ่านโค้ดเท่านั้น เริ่มที่ `arch_3d_sheets_generator.py` บรรทัด 81 เทียบ `bim_model_generator.py` บรรทัด 23 คง Run เดิมและระดับที่ขาด · ถัดไป #121 → #122 → #123
+- หลักฐาน #119 อยู่ที่ `scratch/p28-draft-rates-1213/issue119/final/` และ `../catalog-verified.json` ผล b4 / f4 / ui3 เฉพาะ 7dea8b4 ข้อมูลราคายังเป็น PRELIMINARY · ไม่มีการแก้ Neon ไม่มี Run ใหม่
+
 ## 2026-12-14 02:25:56 ICT · W2-01 #119 · PASS เฉพาะซอฟต์แวร์ในเครื่อง
 - ฐาน main 92a48b2 · แก้ 21 ไฟล์ diff 6c0aed130234 · scratch/p28-draft-rates-1213/issue119/final/receipt.json · คง QA-HARD13 rev4 5fa587a6-8454-4c0c-ba60-e9751ab42889 ตรวจ SHA 32 ไฟล์ ไม่มี Run ใหม่
 - Brief เลือกภูมิภาค ทรงหลังคา ตู้ไฟ โซลาร์ จุดชาร์จ และแอร์ได้ แก้การยกเลิกโซลาร์ให้ตรงวัสดุหลังคา คิวตรวจ 12 ค่าเฉพาะโครงการ รุ่นแบบ และรอบเดียวกัน คงล็อกเอกสารก่อสร้าง

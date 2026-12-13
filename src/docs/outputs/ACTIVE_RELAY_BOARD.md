@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-> **Updated:** 2026-12-14 02:25 ICT
+> **Updated:** 2026-12-14 02:43 ICT
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
@@ -53,7 +53,7 @@
 | **W1-05** | [**#117**](https://github.com/Pruek-Sang/scaffold/issues/117) (`Closes #117`) | Wave 1 | [x] **DONE** | ตรวจภาพ QA-HARD13 ทั้ง 5 แบบ ฐาน 16 จุด D03 ไปห้องทานข้าว ท่อหลบตู้ 3P ระยะบันได 50.2 มม. · 51 passed, Ruff 0, MyPy 0 | #01, #06, #15, #21, #25, #26, NEW-41, NEW-42 |
 | **W1-07** | [**#118**](https://github.com/Pruek-Sang/scaffold/issues/118) (`Closes #118`) | Wave 1 | [x] **DONE** | QA-HARD13 revision4 ครบ 32 ไฟล์ · 200 tests · PDF/A 19/19 · DXF 6 สะอาด · สูตร 1,243/1,243 · ราคาโซลาร์ผิดพิกัด 0 บาท | #29, #30, #32, #34, #35 |
 | **W2-01** | [**#119**](https://github.com/Pruek-Sang/scaffold/issues/119) (`Closes #119`) | Wave 2 | [x] **DONE** | เพิ่ม Interactive Choice Chips ใน Brief Mode (6 ภาคไทยดิน/ราคา, หลังคา จั่ว/ปั้นหยา/โมเดิร์น, ตู้ไฟ 1P/3P, โซลาร์/EV/แอร์) | #01, #03, #09, #10, #13 |
-| **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | ⬜ **TODO** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
+| **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | [x] **DONE** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
 | **W3-02** | [**#121**](https://github.com/Pruek-Sang/scaffold/issues/121) (`Closes #121`) | Wave 3B | ⬜ **TODO** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
 | **W3-03** | [**#122**](https://github.com/Pruek-Sang/scaffold/issues/122) (`Closes #122`) | Wave 3C | ⬜ **TODO** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
 | **W4-01** | [**#123**](https://github.com/Pruek-Sang/scaffold/issues/123) (`Closes #123`) | Wave 4 | ⬜ **TODO** | Final Wave Gate ครั้งเดียวจบ (T2Thai + QA-HARD13 32 ไฟล์, veraPDF, ezdxf, Excel, Lapin `0.1.3015` GUI FPS ≥ 30, Playwright 3D walkthrough, RBAC 200/403/409) | All |
@@ -64,16 +64,16 @@
 
 *(อัปเดตสถานะ `SW-Ready` แยกจาก `Construction Sign-Off` [13/40 คงเดิม] อย่างซื่อสัตย์: `[x]` = ปิดระดับซอฟต์แวร์ครบ, `🟡` = ปิดส่วนง่ายแล้ว เหลือส่วน Critical/DB/GUI)*
 
-### หมวด A — ทะเบียนค้างเดิมครบทั้ง 27 ข้อ (SW-Ready ปิดครบ 23 ข้อ + ปิดบางส่วน 1 ข้อ + รอทำ 3 ข้อ)
+### หมวด A — ทะเบียนค้างเดิมครบทั้ง 27 ข้อ (SW-Ready ปิดครบ 24 ข้อ + ปิดบางส่วน 2 ข้อ + รอทำ 1 ข้อ)
 
 - [x] **#01 (CRITICAL · STR · `W1-02A` DONE)** ดินและฐานราก — *ผูกค่าดิน 6 ภาคจาก `thai-preliminary-2026-q2.json` เข้า runtime/civil_v2 (คง `soil_test_required=True`)*
 - [x] **#02 (CRITICAL · ELE · `W1-02A` DONE)** RCBO กับ MCB (96+11 วงจร) — *นำเข้าราคาร่าง RCBO เข้า DB Preliminary Price Book*
 - [x] **#03 (CRITICAL · ELE · `W1-02A` DONE)** ตู้ไฟ LP-1 ขาด 6 ค่า + ผังช่องติดตั้งจริง (1P & 3P) — *ผูก `lp1_panel_profiles` (A/B + เพิ่ม 3P)*
 - [x] **#04 (CRITICAL · ELE/PLU · `W1-02A` DONE)** ความสูงติดตั้งตู้ไฟ บานเปิด และพื้นที่ซ่อมหน้าตู้ — *ผูกค่า วสท. 2001-64 (1.50ม., 1.00×0.75ม.) เป็นค่าร่าง*
-- [ ] **#05 (CRITICAL · PLU · `W3-01`)** เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด) — *คง `z_honesty` ห้ามเติม `z=0` ปลอม แสดงป้ายชัดใน 3D/PDF*
+- [x] **#05 (CRITICAL · PLU · `W3-01`)** เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด) — *คง `z_honesty` ห้ามเติม `z=0` ปลอม แสดงป้ายชัดใน 3D/PDF*
 - [x] **#06 (CRITICAL · STR/MEP · W1-05 DONE)** เคสเดิม 6 → 0 ช่วงทับหน้าตู้ รอบ 3P มี 38 ช่วงนอกพื้นที่และ 3 สัญลักษณ์ท่อดิ่ง คง 3D `NOT_VERIFIED`
 - [x] **#07 (CRITICAL · PLU/BOQ · `W1-02A` DONE)** ปั๊มน้ำ (T2 208.7W / QA-HARD13 398.9W) — *นำเข้าราคาร่างปั๊ม 200W/250W (+ เพิ่ม 400W เฮด 24ม.) เข้า DB Preliminary Price Book*
-- [ ] **#08 (MAJOR · BIM/IFC · `W3-01`)** IFC ท่อและสุขภัณฑ์ — *เรนเดอร์จริงจาก `scene_compiler.py` ใน 3D X-Ray & Web 3D Viewer*
+- [ ] **#08 (MAJOR · BIM/IFC · `W3-01` DONE + `W3-02` TODO)** IFC ท่อและสุขภัณฑ์ — *เรนเดอร์จริงจาก `scene_compiler.py` ใน 3D X-Ray & Web 3D Viewer*
 - [x] **#09 (MAJOR · ELE · `W2-01`)** ค่ากลางวิศวกรรมไฟฟ้า (1P/3P, แรงดัน, PF, ตัวนำ) — *เปิดให้เลือกและตรวจที่มาใน Brief & Engineer Review*
 - [x] **#10 (MAJOR · BIM · `W2-01`)** ที่มาค่าและการยืนยันโดยวิศวกร — *ผูกคิววิศวกรให้ครอบคลุมค่าจาก 6 ภาคและคงการล็อกชุดผู้รับเหมา*
 - [x] **#17 (MAJOR · PLU · `W1-06` DONE + `W1-02A` DONE)** จุดต่อสุขภัณฑ์ ดักกลิ่น ช่องล้างท่อ — *`W1-06` แก้ป้าย `PIPE-LAYOUT` หลบแนวท่อแล้ว (`f288143`); `W1-02A` ผูกรุ่นร่าง COTTO เข้า DB*
@@ -106,7 +106,7 @@
 
 ### หมวด C — แผน Upgrade 3D & 2D Structural Detailing (Wave 3)
 
-- [ ] **W3-01 (3D Phase A):** 3D X-Ray MEP & Arch+Subgrade 5 มุมมองสไตล์ Revit `CPY` ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5`
+- [x] **W3-01 (3D Phase A):** 3D X-Ray MEP & Arch+Subgrade 5 มุมมองสไตล์ Revit `CPY` ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5`
 - [ ] **W3-02 (3D Phase B):** Interactive Web 3D Viewer (`GET /bim/scene.json` + React Three Fiber ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, Export `.glb`, 2D Blueprint Underlay)
 - [ ] **W3-03 (2D Phase C):** DPT `S-08`/`S-16` Calculator-Owned Longitudinal Beam Elevation + 3-Section Cards + RC Slab Rebar Cut Sections ใน `C4` & `S-STRUCTURAL-PRELIM.dxf`
 
@@ -120,7 +120,7 @@
 1. รัน git pull --ff-only origin main แล้วอ่านไฟล์กลาง 2 ไฟล์นี้ก่อนเริ่ม:
    - src/docs/outputs/ACTIVE_RELAY_BOARD.json
    - src/docs/outputs/ACTIVE_RELAY_BOARD.md
-   (คิวถัดไป #117–#123)
+   (คิวถัดไป W3-02 (#121) → W3-03 (#122) → W4-01 (#123))
 2. กฎ Smart Test-Reuse (ห้ามรันเทสต์ซ้ำของงานที่ DONE แล้ว เว้นแต่ diff แตะ dependency):
    - DONE แล้ว: W0-01 (SSOT), W1-01 (โซลาร์ 140,700 บาท), W1-06 (ภาพ 2D PDF NEW-43/45/46/47), W1-02B (AC EER=10 conservative policy + ELEC-LED-12W 44/44 units), W1-04 (CAD 9-sheet triage), W1-02A (#116)
    - [x] W1-03 DONE รวมการย้ายเสาใน #117 · W2-02 ยังรอวัด GPU FPS
@@ -129,7 +129,8 @@
    - [x] W1-05 (#117) DONE · 51 passed, Ruff 0, MyPy 0 (359 files) · อ่าน PHASE28I_T2_HANDOFF_20261213.md ก่อนทำ #118
    - [x] W1-07 (#118) DONE · 2026-12-14 00:32 ICT · หลักฐานใน `scratch/p28-draft-rates-1213/issueHard13/revision4/qa118-receipt.json` · ตรวจสถานะ GitHub แยกจากผลในเครื่อง
    - [x] W2-01 (#119) DONE · 2026-12-14 02:25 ICT · pytest 177, Vitest 216, Ruff, MyPy, TypeScript, ESLint, Chromium · `scratch/p28-draft-rates-1213/issue119/final/receipt.json`
-   - ลำดับถัดไป: W3-01 (#120) → W3-02 (#121) → W3-03 (#122) → W4-01 (#123)
+   - [x] W3-01 (#120) DONE · 2026-12-14 02:43 ICT · pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม
+   - ลำดับถัดไป: W3-02 (#121) → W3-03 (#122) → W4-01 (#123)
 4. กติกาปิดจบ 1 Ticket (ห้ามจบงานเฉย ๆ ต้องทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):
    (1) รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ให้ผ่าน 100%
    (2) ติ๊ก [x] และเปลี่ยนสถานะเป็น DONE ใน src/docs/outputs/ACTIVE_RELAY_BOARD.md (หมวด 3, 4, 5)
