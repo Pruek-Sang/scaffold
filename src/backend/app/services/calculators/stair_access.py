@@ -18,6 +18,7 @@ from app.services.stair_surface_source import validate_stair_surfaces
 
 RULE = "SCAFFOLD-PUBLIC-STAIR-PASSAGE/1"
 _COMPARISON_GRID_MM = 0.0001
+STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM = 50.0
 
 
 def validate_stair_passage_drawing_sources(
@@ -109,7 +110,8 @@ def _lines(geometry: Any) -> list[LineString]:
 
 def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm: float,
         rooms: Sequence[Mapping[str, Any]], walls: Sequence[Mapping[str, Any]],
-        shafts: Sequence[Mapping[str, Any]]) -> tuple[list[StairAccessOpening], dict[str, list[tuple[float, float]]]]:
+        shafts: Sequence[Mapping[str, Any]],
+        columns: Sequence[Mapping[str, Any]] = ()) -> tuple[list[StairAccessOpening], dict[str, list[tuple[float, float]]]]:
     """Derive complete host intervals from frozen geometry, not a drawn shortcut."""
     identity = str(uuid.UUID(str(floor_id)))
     if type(floor_number) is not int or floor_number < 1:
@@ -177,6 +179,11 @@ def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm
                 if minimum > maximum:
                     continue
                 offset = min(max(round((low+high-width)*5), minimum), maximum)/10
+                if columns and maximum > minimum:
+                    offset = _best_column_clear_offset(
+                        line=line, width=width, minimum=minimum, maximum=maximum,
+                        preferred=offset, columns=columns,
+                    )
                 candidates.append((int(kind not in CIRCULATION_TYPES), -(high-low), str(room.get("name", "")),
                     tuple(line.coords), wall, offset))
         if not candidates:
@@ -260,3 +267,112 @@ def validate_stair_access_snapshot(payload: Mapping[str, Any]) -> None:
                 raise ValueError("passage is not continuously on its real landing boundary")
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ValueError(f"STAIR_ACCESS_SOURCE: {opening.get('id')}: {exc}") from exc
+
+
+def _column_boxes_mm(columns: Sequence[Mapping[str, Any]]) -> list[tuple[str, Polygon]]:
+    boxes: list[tuple[str, Polygon]] = []
+    for idx, col in enumerate(columns):
+        raw_cx = col.get("x_mm")
+        raw_cy = col.get("y_mm")
+        cx = _number(raw_cx) if raw_cx is not None else (
+            _number(col["x_m"]) * 1000.0 if col.get("x_m") is not None else None
+        )
+        cy = _number(raw_cy) if raw_cy is not None else (
+            _number(col["y_m"]) * 1000.0 if col.get("y_m") is not None else None
+        )
+        raw_w = col.get("width_mm")
+        raw_d = col.get("depth_mm")
+        w = _number(raw_w) if raw_w is not None else (
+            _number(col["section_width_m"]) * 1000.0 if col.get("section_width_m") is not None else 200.0
+        )
+        d = _number(raw_d) if raw_d is not None else (
+            _number(col["section_depth_m"]) * 1000.0 if col.get("section_depth_m") is not None else 200.0
+        )
+        if cx is None or cy is None:
+            continue
+        label = str(col.get("column_label") or col.get("label") or col.get("id") or f"COL-{idx + 1}")
+        boxes.append((label, box(cx - w / 2.0, cy - d / 2.0, cx + w / 2.0, cy + d / 2.0)))
+    return boxes
+
+
+def _best_column_clear_offset(
+    *,
+    line: LineString,
+    width: float,
+    minimum: int,
+    maximum: int,
+    preferred: float,
+    columns: Sequence[Mapping[str, Any]],
+) -> float:
+    """Shift stair passage within landing bounds to maximize column clearance (>= 50 mm when feasible)."""
+    col_boxes = _column_boxes_mm(columns)
+    if not col_boxes:
+        return preferred
+
+    def _min_col_clearance(off_mm: float) -> float:
+        aperture = LineString([line.interpolate(off_mm), line.interpolate(off_mm + width)])
+        return min(float(aperture.distance(col_box)) for _, col_box in col_boxes)
+
+    if _min_col_clearance(preferred) >= STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM:
+        return preferred
+    # Sample integer-mm candidates across [minimum/10, maximum/10] plus endpoints
+    low_mm = minimum / 10.0
+    high_mm = maximum / 10.0
+    step_mm = 10.0
+    samples = [low_mm, high_mm, preferred]
+    cur = math.ceil(low_mm / step_mm) * step_mm
+    while cur < high_mm:
+        samples.append(cur)
+        cur += step_mm
+    best_offset = preferred
+    best_key = (_min_col_clearance(preferred), -abs(preferred - preferred))
+    for candidate in samples:
+        clearance = _min_col_clearance(candidate)
+        # Prefer >= 50 mm closest to preferred center; otherwise maximize clearance.
+        if clearance >= STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM:
+            key = (STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM, -abs(candidate - preferred))
+        else:
+            key = (clearance, -abs(candidate - preferred))
+        if key > best_key:
+            best_key = key
+            best_offset = round(candidate * 10) / 10.0
+    return best_offset
+
+
+def audit_stair_approach_column_clearance(
+    *,
+    passages: Sequence[StairAccessOpening],
+    walls: Sequence[Mapping[str, Any]],
+    columns: Sequence[Mapping[str, Any]],
+    min_clearance_mm: float = STAIR_APPROACH_MIN_COLUMN_CLEARANCE_MM,
+) -> list[dict[str, Any]]:
+    """Report stair passages whose entry aperture sits closer than min_clearance_mm to a column."""
+    walls_by_id = {str(w["id"]): w for w in walls if w.get("id") is not None}
+    col_boxes = _column_boxes_mm(columns)
+    findings: list[dict[str, Any]] = []
+    if not col_boxes:
+        return findings
+    for passage in passages:
+        wall = walls_by_id.get(passage.host_wall_id)
+        if wall is None:
+            continue
+        line = LineString([
+            (_number(wall["start_x_mm"]), _number(wall["start_y_mm"])),
+            (_number(wall["end_x_mm"]), _number(wall["end_y_mm"])),
+        ])
+        aperture = LineString([
+            line.interpolate(passage.position_along_wall_mm),
+            line.interpolate(passage.position_along_wall_mm + passage.width_mm),
+        ])
+        for label, col_box in col_boxes:
+            dist = round(float(aperture.distance(col_box)), 2)
+            if dist < min_clearance_mm:
+                findings.append({
+                    "host_wall_id": passage.host_wall_id,
+                    "landing_id": (passage.properties.get("stair_access") or {}).get("landing_id"),
+                    "column_label": label,
+                    "clearance_mm": dist,
+                    "required_min_mm": float(min_clearance_mm),
+                    "status": "NEEDS_ENGINEER_REVIEW",
+                })
+    return findings

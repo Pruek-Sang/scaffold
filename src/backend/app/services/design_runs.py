@@ -926,16 +926,25 @@ async def execute_design_run(
                 ceiling_heights = [row["modeled_height_m"] for row in target_rows
                                    if row["room_id"] in parking_rooms and row["modeled_height_m"] is not None]
                 measured = [row["height_m"] for row in apertures] + ceiling_heights
+                lowest_modeled = min(measured) if measured else None
+                target_h = float(ceiling_targets["parking"])
                 runtime_snapshot["brief_parking_clearance"] = {
-                    "ceiling_target_m": ceiling_targets["parking"],
+                    "ceiling_target_m": target_h,
                     "ceiling_mode": declared_architecture.get("parking_ceiling_mode", "sheltered_ceiling"),
                     "vehicle": vehicle, "front_openings": apertures,
-                    "lowest_modeled_opening_or_ceiling_m": min(measured) if measured else None,
+                    "lowest_modeled_opening_or_ceiling_m": lowest_modeled,
+                    "ceiling_target_shortfall_m": (
+                        round(max(0.0, target_h - float(lowest_modeled)), 3)
+                        if lowest_modeled is not None else None
+                    ),
                     "opening_height_shortfall_for_vehicle": any(row["height_m"] < vehicle["height_m"]
                                                                for row in apertures),
                     "status": "NEEDS_EVIDENCE",
                     "remaining_checks": ["continuous_vehicle_path", "beams_doors_and_services"],
                 }
+        wall_basis = build_brief_wall_thickness_basis(spec.spec_json, architecture_snapshot)
+        if wall_basis is not None:
+            runtime_snapshot["brief_wall_thickness_basis"] = wall_basis
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 
         residential_inputs=resolve_residential_inputs(
@@ -1501,7 +1510,7 @@ async def execute_design_run(
         }
 
         for key in ("brief_area_basis", "brief_ceiling_targets", "brief_parking_clearance",
-                    "brief_economical_estimate"):
+                    "brief_wall_thickness_basis", "brief_economical_estimate"):
             if key in runtime_snapshot:
                 run.result_summary[key] = runtime_snapshot[key]
 
@@ -1676,3 +1685,80 @@ async def _fetch_boq_items_for_run(
     stmt = select(BOQItem).where(BOQItem.design_run_id == design_run_id)
     result = await db.execute(stmt)
     return result.scalars().all()
+
+
+def build_brief_wall_thickness_basis(
+    spec_json: dict[str, Any] | None,
+    architecture_snapshot: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Compare requested Brief wall thicknesses (e.g. 200/100 mm) against actual modeled walls.
+
+    Prevents claiming dual-thickness wall support when the geometry snapshot uses a single
+    uniform wall thickness (e.g. 150 mm) — surfaces an explicit confirmation notice instead.
+    """
+    if not isinstance(spec_json, dict) or not isinstance(architecture_snapshot, dict):
+        return None
+    walls = architecture_snapshot.get("walls")
+    if not isinstance(walls, list) or not walls:
+        return None
+
+    def _raw_mm(container: Any, key: str) -> float | None:
+        if not isinstance(container, dict) or key not in container:
+            return None
+        val = container[key]
+        if isinstance(val, dict):
+            val = val.get("value")
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        return float(val) if math.isfinite(float(val)) and float(val) > 0 else None
+
+    structure = spec_json.get("structure")
+    defaults = spec_json.get("defaults")
+    ext_mm = _raw_mm(structure, "external_wall_mm") or _raw_mm(defaults, "external_wall_mm")
+    int_mm = _raw_mm(structure, "internal_wall_mm") or _raw_mm(defaults, "internal_wall_mm")
+    if ext_mm is None and int_mm is None:
+        return None
+
+    modeled_set: set[float] = set()
+    for wall in walls:
+        if not isinstance(wall, dict):
+            continue
+        raw_t = wall.get("thickness_m")
+        if isinstance(raw_t, (int, float)) and not isinstance(raw_t, bool) and float(raw_t) > 0:
+            modeled_set.add(round(float(raw_t) * 1000.0, 1))
+        elif isinstance(wall.get("thickness_mm"), (int, float)) and not isinstance(wall.get("thickness_mm"), bool):
+            modeled_set.add(round(float(wall["thickness_mm"]), 1))
+    modeled_mm = sorted(modeled_set)
+    if not modeled_mm:
+        return None
+
+    requested_distinct = sorted({v for v in (ext_mm, int_mm) if v is not None})
+    matches = all(any(math.isclose(req, actual, abs_tol=1.0) for actual in modeled_mm) for req in requested_distinct)
+    dual_requested = ext_mm is not None and int_mm is not None and not math.isclose(ext_mm, int_mm, abs_tol=1.0)
+    modeled_str = ", ".join(f"{v:g}" for v in modeled_mm)
+    if matches:
+        status = "MODELED_MATCH"
+        notice_th = f"ความหนาผนังในแบบจำลองตรงตามคำขอ ({modeled_str} มม.)"
+    elif dual_requested:
+        status = "SINGLE_THICKNESS_FALLBACK_NEEDS_CONFIRMATION"
+        notice_th = (
+            f"ความหนาผนัง: แบบจำลองปัจจุบันใช้ผนังความหนาเดียว {modeled_str} มม. "
+            f"(ยังไม่แยกผนังภายนอก {ext_mm:g} มม. / ภายใน {int_mm:g} มม.) — "
+            "กรุณายืนยันความหนาผนังที่ใช้งานก่อนออกแบบก่อสร้าง"
+        )
+    else:
+        req_str = ", ".join(f"{v:g}" for v in requested_distinct)
+        status = "THICKNESS_MISMATCH_NEEDS_CONFIRMATION"
+        notice_th = (
+            f"ความหนาผนัง: แบบจำลองใช้ {modeled_str} มม. ต่างจากค่าคำขอ {req_str} มม. — "
+            "กรุณายืนยันก่อนออกแบบก่อสร้าง"
+        )
+    return {
+        "requested_external_mm": ext_mm,
+        "requested_internal_mm": int_mm,
+        "modeled_thicknesses_mm": modeled_mm,
+        "dual_thickness_supported": len(modeled_mm) > 1,
+        "matches_requested": matches,
+        "status": status,
+        "notice_th": notice_th,
+    }

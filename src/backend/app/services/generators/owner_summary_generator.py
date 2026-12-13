@@ -524,14 +524,27 @@ class OwnerSummaryGenerator(BaseGenerator):
         if isinstance(parking, dict):
             modeled = parking["lowest_modeled_opening_or_ceiling_m"]
             modeled_label = f"{modeled:.2f} ม." if modeled is not None else "รอข้อมูลช่องเปิดและฝ้า"
+            shortfall = parking.get("ceiling_target_shortfall_m")
+            shortfall_label = (
+                f" (ต่ำกว่าเป้า {float(shortfall):.2f} ม.)"
+                if isinstance(shortfall, (int, float)) and float(shortfall) > 0.0
+                else ""
+            )
             story.append(Spacer(1, 2 * mm))
             story.append(Paragraph(
                 f"ที่จอดรถ · เป้าฝ้า {parking['ceiling_target_m']:.2f} ม. · "
                 f"ความสูงรถอ้างอิง {parking['vehicle']['height_m']:.3f} ม. · "
-                f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label} · "
+                f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label}{shortfall_label} · "
                 "รอหลักฐานตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ",
                 styles["muted"],
             ))
+
+        wall_basis = input_data.spec_json.get("brief_wall_thickness_basis")
+        if isinstance(wall_basis, dict) and not wall_basis.get("matches_requested", True):
+            notice = str(wall_basis.get("notice_th") or "").strip()
+            if notice:
+                story.append(Spacer(1, 1.5 * mm))
+                story.append(Paragraph(notice, styles["muted"]))
 
         # ── Solar readiness / installation ───────────────────────────────
         solar_intent, solar_system_type = _solar_contract(input_data)
