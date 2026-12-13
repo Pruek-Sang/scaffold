@@ -52,7 +52,9 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
 
@@ -171,6 +173,8 @@ class FoundationPlanGenerator(BaseGenerator):
         schedule_rows = civil_v2.get("foundations", []) if isinstance(civil_v2, dict) else []
         has_schedule_page = bool(schedule_rows)
         total_sheets = 1 + math.ceil(len(schedule_rows) / FOUNDATION_SCHEDULE_ROWS_PER_PAGE)
+        details = rc_detail_pages(civil_v2) if has_schedule_page and isinstance(civil_v2, dict) else []
+        total_sheets += len(details)
 
         # Choose adaptive A3 Portrait/Landscape from actual structural foundation footprint
         all_fx = [v for f in geo.footings for v in (f.x_m, f.x_m + f.width_m)] + [col.x_m for col in geo.columns]
@@ -203,6 +207,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 c, landscape(A3), civil_v2, audit_tag, input_data, source_status, total_sheets
             )
 
+        for number, detail in enumerate(details, total_sheets - len(details) + 1):
+            self._draw_member_sheet(c, input_data, audit_tag, source_status, detail, number, total_sheets)
         c.save()
         buf.seek(0)
         content = finalize_archival_pdf(buf.getvalue())
@@ -214,6 +220,7 @@ class FoundationPlanGenerator(BaseGenerator):
             file_size_bytes=len(content),
             metadata={
                 "footing_count": len(geo.footings),
+                "detail_sheets": [page["id"] for page in details],
                 "grid_count": len(geo.structural_grids),
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
@@ -225,6 +232,50 @@ class FoundationPlanGenerator(BaseGenerator):
                 **({"grade_beam_design": draft_grade_beams} if draft_grade_beams else {}),
             },
         )
+
+    @staticmethod
+    def _draw_member_sheet(
+        c: pdf_canvas.Canvas, data: GeneratorInput, audit_tag: str, status: str,
+        page: dict[str, Any], number: int, total: int,
+    ) -> None:
+        c.showPage()
+        size = landscape(A3)
+        c.setPageSize(size)
+        beam = page["kind"] == "beam"
+        body, _, _ = draw_go_eng_hybrid_sheet_chrome(
+            c, *size, project_name=data.project_name or data.project_code or "SCAFFOLD PROJECT",
+            project_code=data.project_code or "-",
+            drawing_title_th="แบบขยายคานและหน้าตัด" if beam else "แบบขยายเหล็กเสริมพื้น",
+            drawing_title_en="Beam Reinforcement" if beam else "Slab Reinforcement",
+            scale_text="NTS", sheet_no=f"{page['id']} ({number}/{total})",
+            status_text=humanize_status_label(status)[0], short_ref=short_audit_ref(audit_tag),
+            sheet_tag="A3L", show_side_panel=False,
+        )
+        x, y, w, h = body
+        unit = min((w - 4 * mm) / WIDTH, (h - 4 * mm) / HEIGHT)
+        c.saveState()
+        c.translate(x + (w - WIDTH * unit) / 2, y + (h + HEIGHT * unit) / 2)
+        c.scale(unit, unit)
+        for ink in detail_ink(page):
+            a, b, *rest = ink.xy
+            if ink.text:
+                c.setFillColorRGB(.08, .18, .28)
+                c.setFont(_font(ink.size > 3), ink.size * 1.32)
+                c.drawString(a, -b, ink.text)
+            elif ink.role == "bar":
+                c.setFillColorRGB(.67, .19, .065)
+                c.circle(a, -b, ink.size, fill=1, stroke=0)
+            else:
+                color = {"steel": (.67, .19, .065), "link": (.02, .39, .45),
+                         "outline": (.55, .64, .7)}.get(ink.role, (.11, .23, .33))
+                c.setStrokeColorRGB(*color)
+                c.setLineWidth(.61 if ink.role == "steel" else .26)
+                path = c.beginPath()
+                path.moveTo(a, -b)
+                for i in range(0, len(rest), 2):
+                    path.lineTo(rest[i], -rest[i + 1])
+                c.drawPath(path)
+        c.restoreState()
 
     def _draw_civil_v2_footing_schedule(
         self,

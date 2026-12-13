@@ -14,6 +14,141 @@ PHI_SHEAR = 0.75
 BETA1_C240 = 0.85
 
 
+def _positive(value: Any, key: str) -> float:
+    if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"Invalid Civil V2 {key}")
+    return float(value)
+
+
+def _count(value: Any, key: str) -> int:
+    if not _positive(value, key).is_integer():
+        raise ValueError(f"Nonintegral Civil V2 {key}")
+    return int(value)
+
+
+def link_layout(row: dict[str, Any]) -> tuple[list[float], str]:
+    """Link centre fractions for an issued beam, counting shared boundaries once."""
+    span = _positive(row["clear_span_m"], "span") * 1000
+    pitch = _count(row["stirrup_pitch_mm"], "pitch")
+    if "stirrup_zones_mm" not in row:
+        steps = max(3, math.ceil(span / pitch - 1e-9))
+        return [i / steps for i in range(steps + 1)], f"@{pitch}mm"
+    zones = row["stirrup_zones_mm"]
+    if len(zones) != 3 or zones[0] != zones[2] or not all(
+        _count(v, "zone pitch") <= pitch for v in zones
+    ):
+        raise ValueError("Invalid Civil V2 link zones")
+    points = [0.0]
+    for a, b, gap in zip((0, .25, .75), (.25, .75, 1), zones, strict=True):
+        steps = max(1, math.ceil((b - a) * span / gap - 1e-9))
+        points.extend(a + (b - a) * i / steps for i in range(1, steps + 1))
+    return points, "/".join(f"@{v}mm" for v in zones)
+
+
+def bind_reinforcement_details(
+    details: Any, beams: list[dict[str, Any]], slabs: list[dict[str, Any]], covers: dict[str, Any],
+) -> None:
+    """New calculations only. Bind an explicit symmetric schedule to matching sections."""
+    from copy import deepcopy
+
+    if not isinstance(details, dict):
+        raise ValueError("Invalid reinforcement details")
+    remaining = dict(details)
+    for row in [*beams, *slabs]:
+        code = row["beam_code"] if "beam_code" in row else row["panel_id"]
+        if code in remaining:
+            if not row.get("passed"):
+                raise ValueError(f"Reinforcement for failed member {code}")
+            row["detail"] = deepcopy(remaining.pop(code))
+            rc_section_data(row, covers)
+    if remaining:
+        raise ValueError("Unknown reinforcement member")
+
+
+def _detail(row: dict[str, Any], spans: list[float], dia: int) -> dict[str, Any]:
+    """Both end legs / both support bars are symmetric. Never estimate development lengths."""
+    if "detail" not in row:
+        return {}
+    data = row["detail"]
+    beam = len(spans) == 1
+    fields = {"source_ref", "spans_mm", "dia_mm", "cut_mm"}
+    fields |= {"top_extra_per_end", "cutoff"} if beam else {"bend_per_end_mm"}
+    if (not isinstance(data, dict) or set(data) != fields
+            or not isinstance(data["source_ref"], str) or not data["source_ref"].strip()
+            or _count(data["dia_mm"], "detail diameter") != dia):
+        raise ValueError("Incomplete reinforcement source")
+    for field in ("spans_mm", "cut_mm"):
+        if not isinstance(data[field], list) or len(data[field]) != len(spans):
+            raise ValueError("Reinforcement axes mismatch")
+    for i, length in enumerate(spans):
+        if abs(_positive(data["spans_mm"][i], "detail span") - length) > 0.5:
+            raise ValueError("Reinforcement span mismatch")
+        _count(data["cut_mm"][i], "cut")
+    if beam:
+        _count(data["top_extra_per_end"], "extra")
+        if data["cutoff"] not in ("L/4", "L/3") or data["cut_mm"][0] < spans[0] / int(data["cutoff"][-1]):
+            raise ValueError("Invalid extra cut")
+    else:
+        legs = data["bend_per_end_mm"]
+        if not isinstance(legs, list) or len(legs) != 2:
+            raise ValueError("Missing slab end bend")
+        for i, leg in enumerate(legs):
+            if data["cut_mm"][i] <= 2 * _count(leg, "bend"):
+                raise ValueError("Invalid slab cut")
+    return data
+
+
+def rc_section_data(row: dict[str, Any], covers: dict[str, Any]) -> dict[str, Any]:
+    """Read the issued design. Reference stations are never bar-cut instructions."""
+    floor = _count(row["floor_number"], "floor")
+    beam = "beam_code" in row
+    code = row["beam_code" if beam else "panel_id"]
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("Missing Civil V2 member code")
+    key = ("grade_beam_formed" if floor == 1 else "beam_column") if beam else "slab"
+    cover = _positive(covers[key], "cover")
+    base = {"code": code, "floor": floor, "cover": cover, "passed": row.get("passed") is True}
+    if not base["passed"]:
+        return base
+    if beam:
+        span = 1000 * _positive(row["clear_span_m"], "span")
+        width = 1000 * _positive(row["width_m"], "width")
+        height = 1000 * _positive(row["depth_m"], "depth")
+        dia = _count(row["main_bar_diameter_mm"], "main")
+        link = _count(row["stirrup_diameter_mm"], "link")
+        top = _count(row["top_bar_count"], "top")
+        bot = _count(row["bottom_bar_count"], "bottom")
+        pitch = _count(row["stirrup_pitch_mm"], "pitch")
+        detail = _detail(row, [span], dia)
+        end_top = top + int(detail.get("top_extra_per_end", 0))
+        gap = max(25, dia)
+        if (width < 2 * (cover + link + dia) + gap
+                or height < 2 * (cover + link) + (math.ceil(end_top / 2) + math.ceil(bot / 2)) * (dia + gap) - gap):
+            raise ValueError(f"Bar arrangement outside section {code}")
+        stations, links = link_layout(row)
+        return dict(base, detail=detail, span=span, width=width, height=height, dia=dia, link=link, links=links,
+                    stations=stations, zones=row.get("stirrup_zones_mm", [pitch] * 3),
+                    top=top, bot=bot, pitch=pitch, quarter=span / 4, third=span / 3)
+    action = row["action_type"]
+    if action not in {"one_way", "two_way", "slab_on_ground"}:
+        raise ValueError("Invalid Civil V2 slab action")
+    ground = action == "slab_on_ground"
+    dia = _count(row["bar_diameter_mm"], "slab bar")
+    thickness = _positive(row["selected_thickness_mm"], "thickness")
+    if thickness <= 2 * cover + (2 if ground else 4) * dia:
+        raise ValueError("Insufficient slab section")
+    x, y = 1000 * _positive(row["lx_m"], "X"), 1000 * _positive(row["ly_m"], "Y")
+    detail = _detail(row, [x, y], dia)
+    if detail and any(
+        leg > thickness - 2 * cover - dia or cut < length - 2 * cover
+        for leg, cut, length in zip(detail["bend_per_end_mm"], detail["cut_mm"], (x, y), strict=True)
+    ):
+        raise ValueError("Slab leg or cut outside section")
+    return dict(base, x=x, y=y, detail=detail,
+                height=thickness, ground=ground, action=action, dia=dia,
+                pitch=_count(row["bar_spacing_mm"], "slab pitch"))
+
+
 def _rebar_area_mm2(diameter_mm: int) -> float:
     return math.pi * (diameter_mm ** 2) / 4.0
 
@@ -227,6 +362,11 @@ def design_rc_beam(
                     phi_vn = PHI_SHEAR * (vc_kn + min(vs_kn, vs_max_kn))
                     if phi_vn >= vu_kn and vs_kn <= vs_max_kn:
                         top_bars = max(2, n_bars // 2)
+                        # W3-03 draft detailing limits. Keep the original governing
+                        # shear result and never relax its pitch or exceed Vs,max.
+                        end, mid = min(100, pitch_mm), min(150, pitch_mm)
+                        if vs_kn * pitch_mm / end > vs_max_kn:
+                            end = mid = pitch_mm
                         chosen = {
                             "beam_id": beam["id"],
                             "beam_code": beam["beam_code"],
@@ -251,7 +391,8 @@ def design_rc_beam(
                             "main_bar_diameter_mm": bar_dia,
                             "stirrup_diameter_mm": link_dia,
                             "stirrup_pitch_mm": pitch_mm,
-                            "rebar_callout": f"Top {top_bars}-DB{bar_dia} / Bot {n_bars}-DB{bar_dia} / RB{link_dia}@{pitch_mm}",
+                            "stirrup_zones_mm": [end, mid, end],
+                            "rebar_callout": f"Top {top_bars}-DB{bar_dia} / Bot {n_bars}-DB{bar_dia} / RB{link_dia}@{end}/{mid}/{end}",
                             "passed": True,
                         }
                         break

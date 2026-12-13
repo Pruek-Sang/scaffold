@@ -25,12 +25,13 @@ from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
 
 
-def _make_v2_input() -> tuple[GeneratorInput, dict[str, Any]]:
+def _make_v2_input(details: dict[str, Any] | None = None) -> tuple[GeneratorInput, dict[str, Any]]:
     from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
 
     geom = _synthetic_two_storey_house()
     out = run_civil_v2_pipeline(
-        spec={"civil": {"parking_slab_mode": "slab_on_ground", "soil_bearing_kpa": 80.0}},
+        spec={"civil": {"parking_slab_mode": "slab_on_ground", "soil_bearing_kpa": 80.0,
+                        **({"reinforcement_details": details} if details is not None else {})}},
         architecture_geometry=geom,
         water_tank_volume_l=1000.0,
         solar_panel_count=8,
@@ -65,6 +66,107 @@ def _make_v2_input() -> tuple[GeneratorInput, dict[str, Any]]:
         boq_items=[],
     )
     return gen_in, civil_v2
+
+
+def test_civil_rebar_sections_match_frozen_quantities_and_geometry() -> None:
+    import copy
+    from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+    from app.services.calculators.civil_v2.rc_slab_and_beam import link_layout
+    from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
+
+    _, bundle = _make_v2_input()
+    frozen = copy.deepcopy(bundle)
+    pages = rc_detail_pages(bundle)
+    assert bundle == frozen
+    assert len({p["id"] for p in pages}) == len(pages)
+    cards = [c for p in pages for c in p["cards"]]
+    assert len(cards) == len(bundle["beam_designs"]) + len(bundle["slab_designs"])
+    assert all(c["sets"] == (1 if c["ground"] else 2) for c in cards if "sets" in c)
+    for page in pages:
+        ink = detail_ink(page)
+        for mark in ink:
+            assert all(0 <= x <= WIDTH for x in mark.xy[::2])
+            assert all(0 <= y <= HEIGHT for y in mark.xy[1::2])
+        for c in page["cards"]:
+            if not c["passed"] or page["kind"] != "beam":
+                continue
+            assert sum(m.role == "bar" for m in ink if m.member == c["code"]) == 3 * (c["top"] + c["bot"])
+            assert max(c["zones"]) <= c["pitch"]
+            assert len(c["stations"]) == c["link_count"]
+            assert c["stations"][0] == 0 and c["stations"][-1] == 1
+    row = {"clear_span_m": 4, "stirrup_pitch_mm": 150, "stirrup_zones_mm": [100, 150, 100]}
+    stations, note = link_layout(row)
+    assert note == "@100mm/@150mm/@100mm" and len(stations) == 35
+    assert stations.count(.25) == stations.count(.75) == 1
+    assert len(link_layout({"clear_span_m": 4, "stirrup_pitch_mm": 125})[0]) == 33
+    with pytest.raises(ValueError):
+        link_layout(dict(row, stirrup_zones_mm=[100, 175, 100]))
+
+
+@pytest.mark.parametrize("bad", ["beam", "slab", "cover", "count", "pitch", "duplicate", "nan"])
+def test_civil_rebar_detail_rejects_ambiguous_schedules(bad: str) -> None:
+    from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+
+    _, b = _make_v2_input()
+    beam = next(row for row in b["beam_designs"] if row["passed"])
+    if bad == "beam":
+        beam["bottom_bar_count"] += 1
+    elif bad == "slab":
+        next(r for r in b["rebar_takeoff"]["rebar_rows"] if r["category"] == "slab")["qty"] += 1
+    elif bad == "cover":
+        b["profile"]["covers_mm"]["slab"] = -1
+    elif bad == "count":
+        b["slab_designs"].pop()
+    elif bad == "pitch":
+        beam["stirrup_zones_mm"][0] = 9999
+    elif bad == "duplicate":
+        b["beam_designs"][1] = b["beam_designs"][0]
+    elif bad == "nan":
+        beam["clear_span_m"] = float("nan")
+    with pytest.raises(ValueError):
+        rc_detail_pages(b)
+
+
+@pytest.mark.parametrize("cutoff", ["L/4", "L/3"])
+@pytest.mark.asyncio
+async def test_civil_detail_schedule_requires_bound_source(cutoff: str) -> None:
+    from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+    from app.services.generators.structural_detail_sheets import detail_ink
+
+    _, original = _make_v2_input()
+    cards = [c for p in rc_detail_pages(original) for c in p["cards"] if c["passed"]]
+    beam = next(c for c in cards if "span" in c)
+    slab = next(c for c in cards if "sets" in c and not c["ground"])
+    details: dict[str, Any] = {
+        beam["code"]: dict(source_ref="test-beam", spans_mm=[beam["span"]], dia_mm=beam["dia"],
+                           cut_mm=[round(beam["span"] / int(cutoff[-1])) + 300],
+                           top_extra_per_end=2, cutoff=cutoff),
+        slab["code"]: dict(source_ref="test-slab", spans_mm=[slab["x"], slab["y"]], dia_mm=slab["dia"],
+                           cut_mm=[round(slab["x"]) + 60, round(slab["y"]) + 80], bend_per_end_mm=[30, 40]),
+    }
+    data, new = _make_v2_input(details)
+    pages = rc_detail_pages(new)
+    marks = [m for p in pages for m in detail_ink(p)]
+    assert sum(m.role == "bar" and m.member == beam["code"] for m in marks) == 3 * (beam["top"] + beam["bot"]) + 4
+    assert sum(m.role == "steel" and len(m.xy) == 8 and m.member == slab["code"] for m in marks) == 4
+    doc = await FoundationPlanGenerator().generate(data)
+    rendered = _extract_pdf_text(doc.content)
+    for note in [f"+2T/END {cutoff}", "END BEND 30 EACH", "END BEND 40 EACH"]:
+        assert note in rendered
+    for target, field, value in [
+        (beam, "source_ref", ""), (beam, "cutoff", "L/2"), (beam, "cut_mm", [1]),
+        (beam, "top_extra_per_end", True), (beam, "spans_mm", [1]),
+        (slab, "bend_per_end_mm", [30, 999]), (slab, "cut_mm", [0, 1]),
+        (slab, "dia_mm", 1), (slab, "bend_per_end_mm", [10]),
+    ]:
+        code = target["code"]
+        with pytest.raises(ValueError):
+            _make_v2_input({code: {**details[code], field: value}})
+    with pytest.raises(ValueError):
+        _make_v2_input({"unknown": details[beam["code"]]})
+    next(r for r in new["rebar_takeoff"]["rebar_rows"] if "Beam Top Extra" in r["element"])["qty"] += 1
+    with pytest.raises(ValueError):
+        rc_detail_pages(new)
 
 
 def _extract_pdf_text(content: bytes) -> str:

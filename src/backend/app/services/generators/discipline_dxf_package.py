@@ -524,6 +524,7 @@ _FLOOR_SCOPED_MODEL_KINDS = frozenset(
 
 _PRESENTATION_BAY_MODEL_KINDS = frozenset(
     {
+        "civil_v2_detail",
         "architecture_index",
         "electrical_basis",
         "sanitary_basis",
@@ -6654,6 +6655,37 @@ def _draw_structural_preliminary(
     return _union_bounds(bounds), entity_count, active_layers
 
 
+def _draw_member_details(
+    document: Any, modelspace: Any, sheet: CadSheetContract, source: Mapping[str, Any],
+) -> tuple[tuple[float, float, float, float], int, set[str]]:
+    from app.services.generators.structural_detail_sheets import WIDTH, HEIGHT, detail_ink
+
+    pages = [p for p in _rows(source.get("rc_details")) if p["id"] == sheet.sheet_id]
+    if len(pages) != 1:
+        raise ValueError(f"Missing or duplicate RC detail sheet {sheet.sheet_id}")
+    items = detail_ink(dict(pages[0]))
+    scale = 50.0
+    layers: set[str] = set()
+    for ink in items:
+        base = {"bar": "S-BEAM", "steel": "S-BEAM", "link": "S-COLS"}.get(ink.role, "S-ANNO")
+        layer = _direct_layer(document, base, sheet)
+        layers.add(layer)
+        extra = ("coordinate_frame=PRESENTATION", "civil_source=V2", f"member={ink.member}", f"role={ink.role}")
+        points = [(ink.xy[i] * scale, -ink.xy[i + 1] * scale) for i in range(0, len(ink.xy), 2)]
+        if ink.text:
+            _draw_text(document, modelspace, ink.text, points[0], height=scale * ink.size,
+                       base_layer=base, marker="RC_DETAIL_NOTE", sheet=sheet,
+                       discipline="structural", extra=extra)
+            continue
+        if ink.role == "bar":
+            entity = modelspace.add_circle(points[0], ink.size * scale, dxfattribs={"layer": layer})
+        else:
+            entity = modelspace.add_lwpolyline(points, dxfattribs={"layer": layer})
+        _tag_direct_entity(entity, marker="RC_DETAIL_SOURCE", sheet=sheet, discipline="structural",
+                           source_layer=base, extra=extra)
+    return (0.0, -HEIGHT * scale, WIDTH * scale, 0.0), len(items), layers
+
+
 def _draw_structural_v2(
     document: Any, modelspace: Any, *, sheet: CadSheetContract, source: Mapping[str, Any],
 ) -> tuple[tuple[float, float, float, float], int, set[str]]:
@@ -6811,6 +6843,9 @@ def _render_discipline(
                     drawing_set_payload=drawing_set_payload,
                     building_rotation_deg=package_contract.coordinate_system.building_rotation_deg,
                 )
+        if direct is None and sheet.model_kind == "civil_v2_detail":
+            structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
+            direct = _draw_member_details(document, modelspace, sheet, structural_v2)
         if direct is None and sheet.model_kind == "civil_v2_beam_plan":
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2)
@@ -6985,7 +7020,9 @@ def _render_discipline(
         is_sanitary_schedule = sanitary_presentation is not None and sheet.model_kind in {
             "fixture_schedule", "pipe_route_schedule",
         }
-        if is_panel_page or is_sanitary_schedule:
+        if sheet.model_kind == "civil_v2_detail":
+            viewport_solution = _ViewportSolution(50, 0, 1.0)
+        elif is_panel_page or is_sanitary_schedule:
             fixed_scale = PANEL_MODEL_PER_PAPER_MM if is_panel_page else SANITARY_SCHEDULE_SCALE
             viewport_solution = _ViewportSolution(int(fixed_scale), 0, 1.0)
         elif sheet_entities:

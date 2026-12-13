@@ -2184,6 +2184,15 @@ def _structural_contract(
                 )
                 for floor in upper_floors
             ),
+            *(
+                _sheet(
+                    str(page["id"]), str(page["id"]),
+                    "BEAM ELEVATIONS AND SECTIONS" if page["kind"] == "beam" else "SLAB REINFORCEMENT",
+                    "civil_v2_detail", ("rebar_sections", "bar_schedule_marks", "engineering_gaps"),
+                    status="needs_engineer_input", scale="NTS", gaps=tuple(gap.code for gap in gaps),
+                )
+                for page in _rows(civil_v2.get("rc_details"))
+            ),
         ),
         standards=authority_refs_for("structural"),
         gaps=tuple(gaps),

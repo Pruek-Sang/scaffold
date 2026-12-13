@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T04:00:49+07:00",
+  "updated_at_ict": "2026-12-14T04:18:32+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -28,13 +28,13 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01", "W3-01", "W3-02"],
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01", "W3-01", "W3-02", "W3-03"],
       "tickets_partial": ["W2-02"],
-      "tickets_todo": ["W3-03", "W4-01"],
+      "tickets_todo": ["W4-01"],
       "open_27_checklist_sw_done": 25,
       "open_27_checklist_sw_partial": 1,
       "open_27_checklist_total": 27,
-      "new_7_visual_findings_done": 6,
+      "new_7_visual_findings_done": 7,
       "new_7_visual_findings_total": 7
     }
   },
@@ -102,10 +102,13 @@
       "id": "NEW-44",
       "severity": "MAJOR",
       "area": "2D Structural Detailing Gap (DPT S-08/S-16)",
-      "done": false,
+      "done": true,
       "evidence": "QA-HARD13 revision3 C4.pdf p1-p2 vs DPT S-08/S-16 reference",
       "summary": "C4 only includes foundation plan (1:150 small) and 1 typical footing section; missing longitudinal beam elevations with bar cutoffs/stirrup zones, 3-section cards, and RC slab rebar cut sections.",
-      "assigned_ticket": "W3-03"
+      "assigned_ticket": "W3-03",
+      "sw_ready": true,
+      "sw_status": "DONE",
+      "verified_receipt": "pytest 47 ผ่าน (รวมกรณีระยะตัด L/4 และ L/3 ระยะงอ X/Y และข้อมูลผิด) · Ruff/MyPy 9 ไฟล์ · ตรวจ C4 จริง 8+20 หน้า PDF/A-2b 2/2 และ 24 ผัง DXF รวม 71 ชิ้น ezdxf 0 errors/fixes · ตรวจ hash ภาพเวกเตอร์สอง Run เดิมซ้ำตรงกัน"
     },
     {
       "id": "NEW-45",
@@ -370,7 +373,8 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/122",
       "close_keyword": "Closes #122",
       "title": "Add DPT S-08/S-16 Calculator-Owned Longitudinal Beam Elevation + 3-Section Cards + RC Slab Rebar Cut Sections in C4 PDF & S-STRUCTURAL-PRELIM.dxf",
-      "status": "TODO",
+      "status": "DONE",
+      "verified_receipt": "pytest 47 ผ่าน (รวมกรณีระยะตัด L/4 และ L/3 ระยะงอ X/Y และข้อมูลผิด) · Ruff/MyPy 9 ไฟล์ · ตรวจ C4 จริง 8+20 หน้า PDF/A-2b 2/2 และ 24 ผัง DXF รวม 71 ชิ้น ezdxf 0 errors/fixes · ตรวจ hash ภาพเวกเตอร์สอง Run เดิมซ้ำตรงกัน",
       "maps_to_issues": [15, 27, 40],
       "maps_to_new_findings": ["NEW-44"],
       "owner_files": [

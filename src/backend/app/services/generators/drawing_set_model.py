@@ -202,6 +202,8 @@ def build_drawing_set_model(
 
 def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
     """Project frozen Civil V2 framing into the drawing model's millimetre basis."""
+    from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+
     geometry = input_data.spec_json.get("architecture_geometry") or {}
     ancillary = geometry.get("ancillary_geometry") or {}
     if not ancillary.get("foundations_v2") or not ancillary.get("columns_v2"):
@@ -212,7 +214,15 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
     def convert(row: Mapping[str, Any], keys: Sequence[str]) -> dict[str, float]:
         return {f"{key}_mm": 1000.0 * float(row[f"{key}_m"]) for key in keys}
 
+    civil = ((input_data.calc_results or {}).get("civil") or {}).get("civil_v2") or {}
+    pages = rc_detail_pages(civil)
+    if pages:
+        issued = {(r["id"], r["beam_code"], r["floor_number"]) for r in ancillary.get("beams_v2", ())}
+        designs = {(r["beam_id"], r["beam_code"], r["floor_number"]) for r in civil["beam_designs"]}
+        if issued != designs:
+            raise ValueError("Beam detail and frozen framing identity mismatch")
     return {
+        **({"rc_details": pages} if pages else {}),
         "coordinate_basis": "frozen_architecture_model",
         "ground_floor": ground,
         "footings": [

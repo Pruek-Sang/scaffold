@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-> **Updated:** 2026-12-14 04:00 ICT
+> **Updated:** 2026-12-14 04:18 ICT
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
@@ -27,7 +27,7 @@
 ## 2. กติการับช่วง & 5 ขั้นตอนปิดจบ (บังคับทุก Agent / Codex ทุกบัญชี)
 
 1. **อ่านไฟล์นี้และ `ACTIVE_RELAY_BOARD.json` ก่อนเริ่ม (10 วินาที):** รัน `git pull --ff-only origin main` + ตรวจ `git status -sb` และ `git log -1 --oneline` บนสาขา **`main`**
-2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**, **`W1-07`**) และส่วนที่ปิดแล้วใน **`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
+2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**, **`W1-07`**, **`W2-01`**, **`W3-01`**, **`W3-02`**, **`W3-03`**) และส่วนที่ปิดแล้วใน **`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
 3. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ:** ใช้เฉพาะ `T2Thai` (`07aa1072-9d4b-44e0-9ff9-f91a49ed607e`) และ `QA-HARD13` (`69c93915-ef88-4187-872e-01cf1423b5a1`)
 4. **กติกาปิดจบ 1 Ticket (ทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):**
    1. ติ๊ก `[x]` และเปลี่ยนเป็น `✅ DONE` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.md` (หมวด 3, 4, 5)
@@ -55,7 +55,7 @@
 | **W2-01** | [**#119**](https://github.com/Pruek-Sang/scaffold/issues/119) (`Closes #119`) | Wave 2 | [x] **DONE** | เพิ่ม Interactive Choice Chips ใน Brief Mode (6 ภาคไทยดิน/ราคา, หลังคา จั่ว/ปั้นหยา/โมเดิร์น, ตู้ไฟ 1P/3P, โซลาร์/EV/แอร์) | #01, #03, #09, #10, #13 |
 | **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | [x] **DONE** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
 | **W3-02** | [**#121**](https://github.com/Pruek-Sang/scaffold/issues/121) (`Closes #121`) | Wave 3B | [x] **DONE** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
-| **W3-03** | [**#122**](https://github.com/Pruek-Sang/scaffold/issues/122) (`Closes #122`) | Wave 3C | ⬜ **TODO** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
+| **W3-03** | [**#122**](https://github.com/Pruek-Sang/scaffold/issues/122) (`Closes #122`) | Wave 3C | [x] **DONE** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
 | **W4-01** | [**#123**](https://github.com/Pruek-Sang/scaffold/issues/123) (`Closes #123`) | Wave 4 | ⬜ **TODO** | Final Wave Gate ครั้งเดียวจบ (T2Thai + QA-HARD13 32 ไฟล์, veraPDF, ezdxf, Excel, Lapin `0.1.3015` GUI FPS ≥ 30, Playwright 3D walkthrough, RBAC 200/403/409) | All |
 
 ---
@@ -94,12 +94,12 @@
 - [ ] 🟡 **#36 (MAJOR · 3D · `W2-02` PARTIAL + `W3-02` DONE)** โมเดล 3D & Lapin Viewer — *ยืนยัน Lapin `0.1.3015` + IFC `141/253` nodes (`≤500`) + `0.060/0.113s` (`<<5s`) แล้ว; เหลือวัด GPU FPS ใน GUI*
 - [ ] **#37 (CRITICAL · RELEASE · `W4-01`)** สิทธิ์ส่งมอบและการล็อกชุดผู้รับเหมา — *คงล็อก 409 จนลงนามครบและยืนยันใน Final Wave Gate*
 
-### หมวด B — ปัญหาใหม่ 7 ข้อจากการตรวจภาพ 2D / เอกสาร / 3D (`QA-HARD13` rev3 · ปิดแล้ว 6/7!)
+### หมวด B — ปัญหาใหม่ 7 ข้อจากการตรวจภาพ 2D / เอกสาร / 3D (`QA-HARD13` rev3 · ปิดแล้ว 7/7!)
 
 - [x] **NEW-41 (W1-05 DONE)** พื้นที่ห้องนอก R1 รวม 0 ตร.ม. ครัว ซักล้าง ห้องน้ำและพื้นที่นั่งเล่นมีหลังคา ประตู D03 เชื่อมห้องทานข้าว จุดท่อดิ่งอยู่ในพื้นที่เปียก
 - [x] **NEW-42 (W1-05 DONE)** C4 มี 16 ฐาน ครบแถว A1–E1 และ A4–C4 แยกป้ายและมิติ F3/F4 แล้ว
 - [x] **NEW-43 (MAJOR · `W1-06` DONE · `f288143`)** `FLR-PLAN-PDF` หน้า 1–2: ล็อกลูกศร `Section A` ชั้น 2 ให้อยู่ในกรอบแปลน + จัดป้าย `Hallway Floor 2`, `Utility Room`, `Bathroom 1/2/3` ไม่ทับวงสวิง/มิติ (ยืนยันด้วยภาพ PNG จริง + unit test)
-- [ ] **NEW-44 (MAJOR · `W3-03`)** `C4`: ขาดแบบขยายคานตามยาว (ระยะตัดเหล็กพิเศษ+โซนปลอก) + 3 หน้าตัด + หน้าตัดพื้น ค.ส.ล. สไตล์กรมโยธาฯ (`S-08`/`S-16`)
+- [x] **NEW-44 (MAJOR · `W3-03`)** `C4`: ขาดแบบขยายคานตามยาว (ระยะตัดเหล็กพิเศษ+โซนปลอก) + 3 หน้าตัด + หน้าตัดพื้น ค.ส.ล. สไตล์กรมโยธาฯ (`S-08`/`S-16`)
 - [x] **NEW-45 (MAJOR · `W1-06` DONE · `f288143`)** `PIPE-LAYOUT` หน้า 1: ป้ายสุขภัณฑ์/ท่อใน Bathroom 1 และ `Main Stack F1` เรียงออกพื้นที่ว่างไม่ทับท่อ/ไม่ซ้อนกัน *(พิกัดต้นทางโหนด stack นอกผนังแก้พร้อม `W1-05`)*
 - [x] **NEW-46 (MAJOR · `W1-06` DONE · `f288143`)** `SLD` หน้า 1: ป้าย `C-01..C-06` เรียง 2 บรรทัดขนาดเต็ม `10.2pt` (`C-01 6A` / `RCBO 30mA`) ไม่ชนเส้นวงจรถัดไป/กรอบขวา *(โปรไฟล์เมน 3 เฟสอยู่ใน `W1-02A`)*
 - [x] **NEW-47 (MINOR · `W1-06` DONE · `f288143`)** `A2` เพิ่มฟองกริดเสา `A–E`/`G1–G4` และ `RIDGE +X.XXX m` (`68/68` CAD truth gate PASS) · คง phrase อังกฤษ `A6/A7` ตาม CAD↔PDF parity contract
@@ -108,7 +108,7 @@
 
 - [x] **W3-01 (3D Phase A):** 3D X-Ray MEP & Arch+Subgrade 5 มุมมองสไตล์ Revit `CPY` ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5`
 - [x] **W3-02 (3D Phase B):** Interactive Web 3D Viewer (`GET /bim/scene.json` + React Three Fiber ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, Export `.glb`, 2D Blueprint Underlay)
-- [ ] **W3-03 (2D Phase C):** DPT `S-08`/`S-16` Calculator-Owned Longitudinal Beam Elevation + 3-Section Cards + RC Slab Rebar Cut Sections ใน `C4` & `S-STRUCTURAL-PRELIM.dxf`
+- [x] **W3-03 (2D Phase C):** DPT `S-08`/`S-16` Calculator-Owned Longitudinal Beam Elevation + 3-Section Cards + RC Slab Rebar Cut Sections ใน `C4` & `S-STRUCTURAL-PRELIM.dxf`
 
 ---
 
@@ -120,7 +120,7 @@
 1. รัน git pull --ff-only origin main แล้วอ่านไฟล์กลาง 2 ไฟล์นี้ก่อนเริ่ม:
    - src/docs/outputs/ACTIVE_RELAY_BOARD.json
    - src/docs/outputs/ACTIVE_RELAY_BOARD.md
-   (คิวถัดไป W3-03 (#122) → W4-01 (#123))
+   (คิวถัดไป W4-01 (#123))
 2. กฎ Smart Test-Reuse (ห้ามรันเทสต์ซ้ำของงานที่ DONE แล้ว เว้นแต่ diff แตะ dependency):
    - DONE แล้ว: W0-01 (SSOT), W1-01 (โซลาร์ 140,700 บาท), W1-06 (ภาพ 2D PDF NEW-43/45/46/47), W1-02B (AC EER=10 conservative policy + ELEC-LED-12W 44/44 units), W1-04 (CAD 9-sheet triage), W1-02A (#116)
    - [x] W1-03 DONE รวมการย้ายเสาใน #117 · W2-02 ยังรอวัด GPU FPS
@@ -131,7 +131,8 @@
    - [x] W2-01 (#119) DONE · 2026-12-14 02:25 ICT · pytest 177, Vitest 216, Ruff, MyPy, TypeScript, ESLint, Chromium · `scratch/p28-draft-rates-1213/issue119/final/receipt.json`
    - [x] W3-01 (#120) DONE · 2026-12-14 02:43 ICT · pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม
    - [x] W3-02 (#121) DONE · 2026-12-14 04:00 ICT · ASGI อ่าน DB เดิม 2 Run จำลองตัวตนเฉพาะการทดสอบ 200/404/422/404 · pytest 3, Ruff/MyPy 2 ไฟล์ · TypeScript/ESLint/Vitest 220 ผ่าน · Playwright v3 ใช้ผล API ในเครื่อง ตรวจ 13 ภาพรวมมือถือและ GLB 85/141 meshes · Google Fonts โหลดไม่ได้ ใช้ฟอนต์สำรอง
-   - ลำดับถัดไป: W3-03 (#122) → W4-01 (#123)
+   - [x] W3-03 (#122) DONE · 2026-12-14 04:18 ICT · pytest 47 ผ่าน (รวมกรณีระยะตัด L/4 และ L/3 ระยะงอ X/Y และข้อมูลผิด) · Ruff/MyPy 9 ไฟล์ · ตรวจ C4 จริง 8+20 หน้า PDF/A-2b 2/2 และ 24 ผัง DXF รวม 71 ชิ้น ezdxf 0 errors/fixes · ตรวจ hash ภาพเวกเตอร์สอง Run เดิมซ้ำตรงกัน
+   - ลำดับถัดไป: W4-01 (#123)
 4. กติกาปิดจบ 1 Ticket (ห้ามจบงานเฉย ๆ ต้องทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):
    (1) รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ให้ผ่าน 100%
    (2) ติ๊ก [x] และเปลี่ยนสถานะเป็น DONE ใน src/docs/outputs/ACTIVE_RELAY_BOARD.md (หมวด 3, 4, 5)

@@ -304,6 +304,12 @@ def run_civil_v2_pipeline(
     )
 
     # ── Canonical Rebar & Net Concrete Takeoff ────────────────────────────
+    if "reinforcement_details" in civil_spec:
+        from .rc_slab_and_beam import bind_reinforcement_details
+
+        bind_reinforcement_details(
+            civil_spec["reinforcement_details"], beam_designs, slab_designs, profile["covers_mm"]
+        )
     takeoff = build_canonical_rebar_and_concrete_takeoff(
         framing=framing,
         slab_designs=slab_designs,

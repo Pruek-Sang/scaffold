@@ -14,6 +14,92 @@ import math
 from typing import Any
 
 
+BEAM_ANCHORAGE_ALLOWANCE_M = 0.60
+
+
+def _bars_across(distance_mm: float, pitch_mm: float) -> int:
+    return max(2, math.ceil(distance_mm / pitch_mm - 1e-9) + 1)
+
+
+def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
+    """One projection for C4 and CAD. Never modify the historical design or quantities."""
+    from .rc_slab_and_beam import rc_section_data
+
+    if not bundle or not (bundle.get("beam_designs") or bundle.get("slab_designs")):
+        return []
+    covers = bundle["profile"]["covers_mm"]
+    register: dict[str, list[dict[str, Any]]] = {}
+    for item in bundle["rebar_takeoff"]["rebar_rows"]:
+        if item["category"] in {"grade_beam", "floor_beam", "slab"}:
+            register.setdefault(item["member_id"], []).append(item)
+    pages: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for kind, prefix in (("beam", "S-08"), ("slab", "S-16")):
+        rows = bundle.get(kind + "_designs", [])
+        if len(rows) != bundle["framing"][kind + ("_panel_count" if kind == "slab" else "_count")]:
+            raise ValueError(f"Incomplete Civil V2 {kind} inventory")
+        cards: list[dict[str, Any]] = []
+        for row in rows:
+            card = rc_section_data(row, covers)
+            code = card["code"]
+            if code in seen:
+                raise ValueError(f"Duplicate Civil V2 member {code}")
+            seen.add(code)
+            stock = sorted(register.pop(code, []), key=lambda r: r["no"])
+            if card["passed"]:
+                detail = card["detail"]
+                if len(stock) != 2 + int(kind == "beam" and bool(detail)):
+                    raise ValueError(f"Missing or ambiguous rebar sets for {code}")
+                first, second = stock[:2]
+                beam = kind == "beam"
+                expected = ("grade_beam" if card["floor"] == 1 else "floor_beam") if beam else "slab"
+                if (any(r["category"] != expected or type(r["qty"]) is not int or r["qty"] <= 0
+                        or not math.isfinite(r["length_m"]) or r["length_m"] <= 0 for r in stock)
+                        or first["size_mm"] != card["dia"]
+                        or second["size_mm"] != (card["link"] if beam else card["dia"])
+                        or (beam and second["remark"] != card["links"])):
+                    raise ValueError(f"Inconsistent Civil V2 rebar for {code}")
+                if beam:
+                    if (first["qty"] != card["top"] + card["bot"]
+                            or first["remark"] != f"top {card['top']} / bot {card['bot']}"
+                            or abs((first["length_m"] - BEAM_ANCHORAGE_ALLOWANCE_M) * 1000 - card["span"]) > 0.6
+                            or second["qty"] != len(card["stations"])):
+                        raise ValueError(f"Inconsistent beam schedule for {code}")
+                    if detail:
+                        extra = stock[2]
+                        if (extra["size_mm"] != card["dia"] or extra["qty"] != 2 * detail["top_extra_per_end"]
+                                or extra["remark"] != f"both ends {detail['cutoff']}"
+                                or abs(extra["length_m"] * 1000 - detail["cut_mm"][0]) > 0.001):
+                            raise ValueError(f"Inconsistent beam extras for {code}")
+                    card.update(link_count=second["qty"], cut=first["length_m"] * 1000)
+                else:
+                    layers = 1 if card["ground"] else 2
+                    revised = bundle["rebar_takeoff"].get("slab_layer_basis") == "design_faces/1"
+                    for axis, entry in zip(("x", "y"), stock, strict=True):
+                        transverse = card["y" if axis == "x" else "x"]
+                        # Historical stock counted one set using the metre-based
+                        # expression (including its floating-point ceil behaviour).
+                        qty = (_bars_across(transverse, card["pitch"]) * layers if revised
+                               else max(2, math.ceil((transverse / 1000) / (card["pitch"] / 1000)) + 1))
+                        idx = 0 if axis == "x" else 1
+                        cut_mm = detail["cut_mm"][idx] if detail else card[axis]
+                        bend = f" bend {detail['bend_per_end_mm'][idx]}mm/end" if detail else ""
+                        note = f"{card['action']} @{card['pitch']}mm" + (f" x{layers}" if revised else "") + bend
+                        if (f" {axis.upper()} (" not in entry["element"]
+                                or entry["qty"] != qty
+                                or note != entry["remark"]
+                                or abs(entry["length_m"] * 1000 - cut_mm) > 0.6):
+                            raise ValueError(f"Inconsistent slab schedule for {code}")
+                    card.update(nx=first["qty"], ny=second["qty"], sets=layers if revised else 1)
+                card["marks"] = [r["no"] for r in stock]
+            cards.append(card)
+        for i in range(0, len(cards), 3):
+            pages.append({"id": f"{prefix}-{i // 3 + 1:02d}", "kind": kind, "cards": cards[i:i + 3]})
+    if set(register) - seen:
+        raise ValueError("Unexpected Civil V2 rebar set")
+    return pages
+
+
 def _bar_kg_per_m(dia_mm: int) -> float:
     return (dia_mm ** 2) / 162.0
 
@@ -211,7 +297,7 @@ def build_canonical_rebar_and_concrete_takeoff(
         link_dia = int(bd.get("stirrup_diameter_mm", 9))
         pitch_mm = int(bd.get("stirrup_pitch_mm", 150))
 
-        main_cut_m = round(clear_l + 0.60, 3)  # anchorage into column supports
+        main_cut_m = round(clear_l + BEAM_ANCHORAGE_ALLOWANCE_M, 3)
         _add_rebar(
             member_id=bcode,
             element_label=f"{bcode} Beam Main Top+Bot (DB{bar_dia})",
@@ -223,7 +309,11 @@ def build_canonical_rebar_and_concrete_takeoff(
             remark=f"top {n_top} / bot {n_bot}",
         )
         link_perim = round(2.0 * (max(0.10, bw - 0.08) + max(0.20, bh - 0.08)) + 0.15, 3)
-        link_qty = max(4, math.ceil((clear_l * 1000.0) / max(75, pitch_mm)) + 1)
+        from .rc_slab_and_beam import link_layout
+        stations, link_note = link_layout(bd if bd.get("passed") else {
+            "clear_span_m": clear_l, "stirrup_pitch_mm": pitch_mm,
+        })
+        link_qty = len(stations)
         _add_rebar(
             member_id=bcode,
             element_label=f"{bcode} Beam Stirrup (RB{link_dia})",
@@ -232,8 +322,15 @@ def build_canonical_rebar_and_concrete_takeoff(
             cut_length_m=link_perim,
             qty=link_qty,
             grade=tie_grade,
-            remark=f"@{pitch_mm}mm",
+            remark=link_note,
         )
+
+        if detail := bd.get("detail"):
+            _add_rebar(
+                member_id=bcode, element_label=f"{bcode} Beam Top Extra (DB{bar_dia})", category=cat,
+                diameter_mm=bar_dia, cut_length_m=detail["cut_mm"][0] / 1000,
+                qty=2 * detail["top_extra_per_end"], grade=main_grade, remark=f"both ends {detail['cutoff']}",
+            )
 
     # ── 4. Floor Slabs (Suspended & Slab-on-Ground) ───────────────────────
     for sd in slab_designs:
@@ -252,29 +349,37 @@ def build_canonical_rebar_and_concrete_takeoff(
             }
         )
         dia = int(sd["bar_diameter_mm"])
-        sp_m = float(sd["bar_spacing_mm"]) / 1000.0
-        n_x = max(2, math.ceil(ly / sp_m) + 1)
-        n_y = max(2, math.ceil(lx / sp_m) + 1)
+        faces = 1 if sd["action_type"] == "slab_on_ground" else 2
+        pitch = float(sd["bar_spacing_mm"])
+        n_x = _bars_across(ly * 1000, pitch) * faces
+        n_y = _bars_across(lx * 1000, pitch) * faces
         grade = tie_grade if dia <= 9 else main_grade
+        detail = sd.get("detail")
+        lengths = [round(lx, 3), round(ly, 3)]
+        notes = [f"{sd['action_type']} @{sd['bar_spacing_mm']}mm x{faces}"] * 2
+        if detail:
+            lengths = [mm / 1000 for mm in detail["cut_mm"]]
+            for i, bend in enumerate(detail["bend_per_end_mm"]):
+                notes[i] += f" bend {bend}mm/end"
         _add_rebar(
             member_id=pid,
             element_label=f"{pid} Slab Main X ({'RB' if dia <= 9 else 'DB'}{dia})",
             category="slab",
             diameter_mm=dia,
-            cut_length_m=round(lx, 3),
+            cut_length_m=lengths[0],
             qty=n_x,
             grade=grade,
-            remark=f"{sd['action_type']} @{sd['bar_spacing_mm']}mm",
+            remark=notes[0],
         )
         _add_rebar(
             member_id=pid,
             element_label=f"{pid} Slab Dist Y ({'RB' if dia <= 9 else 'DB'}{dia})",
             category="slab",
             diameter_mm=dia,
-            cut_length_m=round(ly, 3),
+            cut_length_m=lengths[1],
             qty=n_y,
             grade=grade,
-            remark=f"{sd['action_type']} @{sd['bar_spacing_mm']}mm",
+            remark=notes[1],
         )
 
     total_rebar_kg = round(sum(r["weight_kg"] for r in rebar_rows), 2)
@@ -292,6 +397,7 @@ def build_canonical_rebar_and_concrete_takeoff(
 
     return {
         "schema": "scaffold.civil_v2_rebar_takeoff/1",
+        "slab_layer_basis": "design_faces/1",
         "rebar_rows": rebar_rows,
         "concrete_rows": concrete_rows,
         "summary": {
