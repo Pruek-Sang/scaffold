@@ -17,8 +17,8 @@ URL = os.getenv("LIVE_API_URL", "")
 YES_TH = "\u0e43\u0e0a\u0e48"
 NO_TH = "\u0e44\u0e21\u0e48"
 COMPLETE_OWNER_BRIEF = (
-    "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m "
-    "depth 16 m facing north north aligns with front budget 2.5 million "
+    "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 10 m "
+    "depth 20 m facing north north aligns with front budget 2.5 million "
     "4 people parking 1 car architecture electrical sanitary structural BOQ"
 )
 PARTIAL_OWNER_BRIEF = "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah"
@@ -89,8 +89,8 @@ async def test_brief_endpoint_converges_on_bare_engineer_yes_without_fake_correc
                 COMPLETE_OWNER_BRIEF,
             )
             assert turn1.get("unresolved") == ["engineer_default_confirmation"], turn1
-            assert _mapping_value(turn1, "site.plot_width_m") == 12.0
-            assert _mapping_value(turn1, "site.plot_depth_m") == 16.0
+            assert _mapping_value(turn1, "site.plot_width_m") == 10.0
+            assert _mapping_value(turn1, "site.plot_depth_m") == 20.0
             assert _mapping_value(turn1, "site.lot_dimension_status") == "user_provided"
 
             body = await _post_brief_turn(
@@ -230,8 +230,8 @@ def _assert_no_fake_lot_correction(body: dict[str, Any]) -> None:
     response_text = str(body.get("response_text", ""))
     forbidden = ("lot dimension status", "needs_data", "ตรวจพบการแก้ไข")
     assert not any(token in response_text for token in forbidden), response_text
-    assert _mapping_value(body, "site.plot_width_m") == 12.0
-    assert _mapping_value(body, "site.plot_depth_m") == 16.0
+    assert _mapping_value(body, "site.plot_width_m") == 10.0
+    assert _mapping_value(body, "site.plot_depth_m") == 20.0
     assert _mapping_value(body, "site.lot_dimension_status") == "user_provided"
     assert "plot_width" not in body.get("unresolved", [])
     assert "plot_depth" not in body.get("unresolved", [])

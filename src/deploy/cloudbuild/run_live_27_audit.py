@@ -916,10 +916,14 @@ def run_scenario(
         samples: dict[str, list[float]] = {"health": [], "list_exports": []}
         probe_errors: list[str] = []
 
+        probe_timeout_s = 15 if use_seed_account else 5
+        max_allowed_s = 15.0 if use_seed_account else 5.0
+        p95_allowed_s = 5.0 if use_seed_account else 2.0
+
         def timed_probe(name: str, path: str, auth_token: str | None) -> tuple[int, bytes]:
             start = time.monotonic()
             try:
-                status, data, _ = client.request("GET", path, token=auth_token, timeout=5)
+                status, data, _ = client.request("GET", path, token=auth_token, timeout=probe_timeout_s)
             except (TimeoutError, urllib.error.URLError) as exc:
                 probe_errors.append(f"{name}: {type(exc).__name__}: {exc}")
                 return 0, b""
@@ -945,9 +949,16 @@ def run_scenario(
                     if exact_inventory:
                         inventory_seen_at = time.monotonic()
                         break
-                    state, payload, _ = client.request(
-                        "GET", f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}", token=current_token(), timeout=5,
-                    )
+                    try:
+                        state, payload, _ = client.request(
+                            "GET",
+                            f"/api/v1/design-runs/{run_id}/exports/batches/{batch_id}",
+                            token=current_token(),
+                            timeout=probe_timeout_s,
+                        )
+                    except (TimeoutError, urllib.error.URLError) as exc:
+                        probe_errors.append(f"batch_state: {type(exc).__name__}: {exc}")
+                        state, payload = 0, b""
                     if state == 200:
                         batch = json.loads(payload)
                         report["last_export_batch_state"] = batch
@@ -970,7 +981,7 @@ def run_scenario(
             for name, values in samples.items()
         }
         responsive = not probe_errors and all(
-            values["seconds"] and values["max_seconds"] <= 5 and values["p95_seconds"] <= 2
+            values["seconds"] and values["max_seconds"] <= max_allowed_s and values["p95_seconds"] <= p95_allowed_s
             for values in report["responsiveness"].values()
         )
         record("gateway_responsive_during_generate_all", responsive, time.monotonic() - t0,

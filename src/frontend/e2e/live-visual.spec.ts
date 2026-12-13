@@ -32,8 +32,8 @@ const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
 const SEED_LIVE_PASSWORD = "E2eLive!2026";
 const SEED_LIVE_DISPLAY = "E2E Live Test";
 const VISUAL_GATE_BRIEF =
-  "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 12 m " +
-  "depth 16 m facing north north aligns with front budget 2.5 million " +
+  "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 10 m " +
+  "depth 20 m facing north north aligns with front budget 2.5 million " +
   "4 people parking 1 car architecture electrical sanitary structural " +
   "BOQ engineer confirm later";
 

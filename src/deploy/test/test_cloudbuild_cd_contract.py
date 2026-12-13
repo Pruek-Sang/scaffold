@@ -70,6 +70,17 @@ def test_live_pipeline_enforces_predeploy_canary_onprod_and_policy_2a_rollback()
     assert step_ids.index("migrate-canary-promote") < step_ids.index("onprod-track-L1-api-rag")
     assert step_ids.index("onprod-track-L3-browser-e2e") < step_ids.index("onprod-verdict-and-rollback")
 
+    # Enforce strict Cloud Build DAG topological order (every waitFor must appear earlier)
+    seen_ids: set[str] = set()
+    for step in parsed["steps"]:
+        for dep in step.get("waitFor") or []:
+            if dep != "-":
+                assert dep in seen_ids, (
+                    f"Step {step.get('id')} waits for '{dep}' which is not defined earlier"
+                )
+        if step.get("id"):
+            seen_ids.add(step["id"])
+
     # Anti-cheat & Policy 2A rollback guards
     assert "--max-skipped=0" in raw
     assert "release.py rollback" in raw

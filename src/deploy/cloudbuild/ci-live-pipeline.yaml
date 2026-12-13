@@ -515,46 +515,9 @@ steps:
           -v --tb=short || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L1.exit
 
-  # ── 9B. On-Production LiveTest Track L2: 32/32 Exports + veraPDF + RBAC ───
-  - name: gcr.io/cloud-builders/docker
-    id: onprod-track-L2-32docs-rbac
-    waitFor: ["migrate-canary-promote"]
-    entrypoint: bash
-    env:
-      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
-      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
-      - LIVE_API_URL=${_WEB_API_BASE_URL}
-    args:
-      - -ceu
-      - |
-        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
-          printf '0\n' > /workspace/_cb_live_report/onprod_L2.exit
-          exit 0
-        fi
-        mkdir -p /workspace/_cb_live_report/onprod_live32
-        rc=0
-        docker run --rm \
-          -v /workspace:/workspace -w /workspace \
-          -e LIVE_API_URL="$$LIVE_API_URL" \
-          -e PYTHONPATH=/workspace/src/backend:/workspace \
-          scaffold-live-auditor:local bash -ceu '
-            if [ -f /workspace/_cb_live_report/verapdf-1.30.4-installer.zip ]; then
-              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4 --archive /workspace/_cb_live_report/verapdf-1.30.4-installer.zip
-            else
-              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
-            fi
-            export SCAFFOLD_VERAPDF=/tmp/verapdf-1.30.4/installed/verapdf
-            python src/deploy/cloudbuild/run_live_27_audit.py \
-              --mode production \
-              --base-url "$$LIVE_API_URL" \
-              --out-dir /workspace/_cb_live_report/onprod_live32
-          ' || rc=$$?
-        if ! cp /workspace/_cb_live_report/onprod_live32/live_27_audit.xml /workspace/_cb_live_report/04-onprod-L2-32docs-rbac.xml; then
-          rc=1
-        fi
-        printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L2.exit
-
-  # ── 9C. On-Production LiveTest Track L3: Real Browser E2E + Visual 3-VP ───
+  # ── 9B. On-Production LiveTest Track L3: Real Browser E2E + Visual 3-VP ───
+  # Runs alongside lightweight Track L1 BEFORE heavy Track L2 32-doc export
+  # generation so interactive Playwright browser checks never contend for CPU.
   - name: mcr.microsoft.com/playwright:v1.59.1-noble
     id: onprod-track-L3-browser-e2e
     waitFor: ["migrate-canary-promote"]
@@ -593,6 +556,47 @@ steps:
           cp -f test-results/report-source.xml /workspace/_cb_live_report/05b-onprod-L3-report-source.xml 2>/dev/null || rc=1
         fi
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L3.exit
+
+  # ── 9C. On-Production LiveTest Track L2: 32/32 Exports + veraPDF + RBAC ───
+  # Runs right after Track L3 browser E2E to avoid single-worker Cloud Run
+  # export-batch CPU contention while keeping full 32-doc + RBAC coverage.
+  - name: gcr.io/cloud-builders/docker
+    id: onprod-track-L2-32docs-rbac
+    waitFor: ["onprod-track-L3-browser-e2e"]
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
+      - LIVE_API_URL=${_WEB_API_BASE_URL}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
+          printf '0\n' > /workspace/_cb_live_report/onprod_L2.exit
+          exit 0
+        fi
+        mkdir -p /workspace/_cb_live_report/onprod_live32
+        rc=0
+        docker run --rm \
+          -v /workspace:/workspace -w /workspace \
+          -e LIVE_API_URL="$$LIVE_API_URL" \
+          -e PYTHONPATH=/workspace/src/backend:/workspace \
+          scaffold-live-auditor:local bash -ceu '
+            if [ -f /workspace/_cb_live_report/verapdf-1.30.4-installer.zip ]; then
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4 --archive /workspace/_cb_live_report/verapdf-1.30.4-installer.zip
+            else
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
+            fi
+            export SCAFFOLD_VERAPDF=/tmp/verapdf-1.30.4/installed/verapdf
+            python src/deploy/cloudbuild/run_live_27_audit.py \
+              --mode production \
+              --base-url "$$LIVE_API_URL" \
+              --out-dir /workspace/_cb_live_report/onprod_live32
+          ' || rc=$$?
+        if ! cp /workspace/_cb_live_report/onprod_live32/live_27_audit.xml /workspace/_cb_live_report/04-onprod-L2-32docs-rbac.xml; then
+          rc=1
+        fi
+        printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L2.exit
 
   # ── 10. Master Single-Glance On-Production Verdict & Policy 2A Auto-Rollback
   - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim

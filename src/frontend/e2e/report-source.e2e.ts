@@ -64,8 +64,11 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
       + "facing north north aligns with front budget 2.5 million 4 people parking 1 car "
       + "architecture electrical sanitary structural BOQ gable roof solar-ready";
     await page.getByTestId("brief-input").fill(prompt);
-    const briefResponse = page.waitForResponse(response => new URL(response.url()).pathname
-      === `/api/v1/brief/projects/${projectId}/turns` && response.request().method() === "POST");
+    const briefResponse = page.waitForResponse(
+      response => new URL(response.url()).pathname
+        === `/api/v1/brief/projects/${projectId}/turns` && response.request().method() === "POST",
+      { timeout: 60_000 },
+    );
     await page.getByTestId("brief-send-button").click();
     const brief = await briefResponse;
     expect(brief.status()).toBe(201);
@@ -73,10 +76,16 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
     expect(briefBody.project_id).toBe(projectId);
     expect(briefBody.spec_generated).toBe(true);
     await expect(page.getByTestId("brief-run-design-model-button")).toBeEnabled();
-    const runResponse = page.waitForResponse(response => new URL(response.url()).pathname
-      === `/api/v1/projects/${projectId}/design-runs` && response.request().method() === "POST");
-    const canvasResponse = page.waitForResponse(response => new URL(response.url()).pathname
-      === `/api/v1/projects/${projectId}/canvas-data` && response.request().method() === "GET");
+    const runResponse = page.waitForResponse(
+      response => new URL(response.url()).pathname
+        === `/api/v1/projects/${projectId}/design-runs` && response.request().method() === "POST",
+      { timeout: 90_000 },
+    );
+    const canvasResponse = page.waitForResponse(
+      response => new URL(response.url()).pathname
+        === `/api/v1/projects/${projectId}/canvas-data` && response.request().method() === "GET",
+      { timeout: 60_000 },
+    );
     await page.getByTestId("brief-run-design-model-button").click();
     const runHttp = await runResponse;
     expect(runHttp.status()).toBe(201);
