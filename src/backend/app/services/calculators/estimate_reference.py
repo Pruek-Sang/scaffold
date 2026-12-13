@@ -367,6 +367,92 @@ async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
     return {**header, "factors": meta["factors"], "rates": rates}
 
 
+async def resolve_preliminary_book(db: Any, *, use_bundled: bool) -> tuple[dict[str, Any] | None, str]:
+    """Use the pinned regional file only when the separate DB book is absent.
+
+    Invalid or incomplete database editions must fail validation. Never use
+    this resolver for payable items or to verify a database import.
+    """
+    stored = await load_preliminary_book(db)
+    if stored is not None:
+        return stored, "database"
+    if use_bundled:
+        return preliminary_price_data(), "bundled"
+    return None, "unavailable"
+
+
+# Display text from the owner-supplied Q2 report, section 3. Matching uses codes and units.
+_PRELIMINARY_LABELS = {
+    "STR-CONC-240": ("คอนกรีตผสมเสร็จ 240 ksc (CPAC / TPI / อินทรี)", "ลบ.ม. (คิว)"),
+    "STR-RB9-SR24": ("เหล็กเส้นกลม RB9 SR24 มอก. 20-2559 (4.99 กก./เส้น 10 ม.)", "กก."),
+    "STR-DB12-SD40": ("เหล็กข้ออ้อย DB12 SD40 มอก. 24-2559 (8.88 กก./เส้น 10 ม.)", "กก."),
+    "STR-DB16-SD40": ("เหล็กข้ออ้อย DB16 SD40 มอก. 24-2559 (15.78 กก./เส้น 10 ม.)", "กก."),
+    "STR-DB20-SD40": ("เหล็กข้ออ้อย DB20 SD40 มอก. 24-2559 (24.66 กก./เส้น 10 ม.)", "กก."),
+    "STR-DB25-SD40": ("เหล็กข้ออ้อย DB25 SD40 มอก. 24-2559 (38.53 กก./เส้น 10 ม.)", "กก."),
+    "STR-FORMWORK": ("งานไม้แบบหล่อคอนกรีต (ไม้อัดดำ/ไม้ยาง + ค้ำยัน, หมุนเวียนใช้งาน)", "ตร.ม."),
+    "STR-ROOF-C100": ("เหล็กรูปพรรณโครงหลังคา C100×50×20×2.3–3.2 มม. + ทาสีกันสนิม", "กก."),
+    "ARCH-WALL-AAC-75": ("งานก่อผนัง อิฐมวลเบา Q-CON G2 หนา 7.5 ซม.", "ตร.ม."),
+    "ARCH-WALL-AAC-100": ("งานก่อผนัง อิฐมวลเบา Q-CON G2 หนา 10 ซม.", "ตร.ม."),
+    "ARCH-WALL-AAC-150": ("งานก่อผนัง อิฐมวลเบา Q-CON G2 หนา 15 ซม.", "ตร.ม."),
+    "ARCH-PLAST-EXT": ("งานฉาบปูนเรียบ (เสือ/TPI) + ทาสี TOA 4Seasons ภายนอก (รองพื้น 1 + ทับหน้า 2)", "ตร.ม."),
+    "ARCH-PLAST-INT": ("งานฉาบปูนเรียบ (เสือ/TPI) + ทาสี TOA 4Seasons ภายใน (รองพื้น 1 + ทับหน้า 2)", "ตร.ม."),
+    "ARCH-ROOF-MS40": ("มุงหลังคา เมทัลชีท BlueScope/Aluzinc 0.40 มม. บุ PU โฟม 1\" (เฉพาะแผ่น+อุปกรณ์ยึด+ค่าแรงมุง ไม่รวมโครงเหล็ก)", "ตร.ม."),
+    "ARCH-ROOF-CPAC": ("มุงหลังคา กระเบื้องคอนกรีต SCG ซีแพคโมเนีย (CPAC Monier) (10–11 แผ่น/ตร.ม., เฉพาะกระเบื้อง+ค่าแรงมุง ไม่รวมโครง)", "ตร.ม."),
+    "ARCH-FASCIA-8": ("ไม้เชิงชาย SCG Smartwood 8\" (20 ซม.) หนา 16 มม. + ทาสีเก็บงาน", "ม."),
+    "ARCH-SOFFIT-V3": ("ฝ้าชายคาระบายอากาศ SCG Smartboard ร่อง 3\" หนา 4 มม. + โครงคร่าว C-Line + ตาข่ายกันแมลง + สี", "ตร.ม."),
+    "ARCH-CEIL-GYP9": ("ฝ้าเพดานฉาบเรียบ SCG ยิปซั่ม 9 มม. (ห้องทั่วไป / รุ่นกันชื้น MoistBloc ห้องน้ำ) + โครงคร่าว C-Line", "ตร.ม."),
+    "ARCH-TILE-60": ("พื้นกระเบื้องแกรนิตโต้ 60×60 ซม. เกรดมาตรฐาน + ปูนกาว + ยาแนว", "ตร.ม."),
+    "ARCH-DOOR-D01": ("ประตูหน้าบ้าน D01 (900×2,100 มม.) ไม้เนื้อแข็ง + วงกบ + มือจับ/กลอนสแตนเลส", "ชุด"),
+    "ARCH-DOOR-D02": ("ประตูห้องนอน/ภายใน D02 (900×2,000 มม.) HDF + วงกบไม้สังเคราะห์ + ลูกบิด/บานพับ", "ชุด"),
+    "ARCH-DOOR-D03": ("ประตูห้องน้ำ D03 (900×2,000 มม.) ไม้สังเคราะห์ WPC กันน้ำ 100% (ECO-DOOR/Leowood) + วงกบ WPC + ฮาร์ดแวร์ (Option: uPVC ~4,500 บ.)", "ชุด"),
+    "ARCH-WIN-ALU": ("หน้าต่างอะลูมิเนียมอบดำ (หนา 1.2 มม.) + กระจกเขียวตัดแสง 6 มม. + มุ้งลวด (บานเลื่อน/บานกระทุ้ง)", "ตร.ม."),
+    "ELEC-LP1-STD": ("ตู้ไฟ Schneider Square D Classic+ S9HCL114 (14 ช่อง, 100A Bus) + เมน RCBO 2P 50A/63A", "ชุด"),
+    "ELEC-MCB-1P": ("เบรกเกอร์ลูกย่อย Schneider QOvs 1P (10A / 16A / 20A / 32A, 6kA–10kA)", "ตัว"),
+    "ELEC-RCBO-QOVS": ("ลูกย่อยกันดูด Plug-on Schneider QOvs RCBO 1P+N (10A/16A/20A, 30mA, 6kA)", "ตัว"),
+    "ELEC-RCBO-DIN": ("ลูกย่อยกันดูด DIN-Rail ABB DS201 / DSH201R (1P+N 6A/10A/16A 30mA 6kA)", "ตัว"),
+    "ELEC-THW-25": ("สายไฟทองแดง THW 1×2.5 ตร.มม. (Yazaki / BCC, ม้วน 100 ม.)", "ม."),
+    "ELEC-THW-40": ("สายไฟทองแดง THW 1×4 ตร.มม. (Yazaki / BCC, ม้วน 100 ม.)", "ม."),
+    "ELEC-THW-10": ("สายเมน/กราวด์ THW 1×10 ตร.มม. (Yazaki / BCC)", "ม."),
+    "ELEC-THW-16": ("สายเมน THW 1×16 ตร.มม. (Yazaki / BCC)", "ม."),
+    "ELEC-LED-12W": ("โคมไฟดาวน์ไลท์ Philips LED Recessed 9W / 12W", "ดวง"),
+    "HVAC-AC-09K": ("แอร์ Inverter 9,000 BTU · Daikin FTKQ09YV2S (9,200 BTU, 860 W, EER 10.70 / COP 3.13, SEER 19.12, เย็น 8/ร้อน 21 กก.) หรือ Mitsubishi MSY-KY09VF (9,212 BTU, 865 W, EER 10.65 / COP 3.12, SEER 18.15, เย็น 7.8/ร้อน 18.1 กก.)", "ชุด"),
+    "HVAC-AC-12K": ("แอร์ Inverter 12,000 BTU · Daikin FTKQ12YV2S / Mitsubishi MSY-KY13VF (R32, เบอร์ 5)", "ชุด"),
+    "HVAC-AC-18K": ("แอร์ Inverter 18,000 BTU · Daikin FTKQ18YV2S / Mitsubishi MSY-KY18VF (R32, เบอร์ 5)", "ชุด"),
+    "SAN-PUMP-250": ("ปั๊มน้ำอัตโนมัติแรงดันคงที่ 250 W · Mitsubishi EP-255R2 หรือ Hitachi WM-P250XX2", "ชุด"),
+    "SAN-PUMP-200": ("ปั๊มน้ำอัตโนมัติ 200 W · Mitsubishi EP-205R (เทียบ Hitachi WM-P200GX2 5,600–6,500 บ.)", "ชุด"),
+    "SAN-TANK-1000": ("ถังเก็บน้ำบนดิน DOS 1,000 ลิตร (รุ่นประหยัด ICE / รุ่นแกรนิต Granito-Natura + ลูกลอย)", "ใบ"),
+    "SAN-SEPT-1000": ("ถังบำบัดน้ำเสีย DOS HERO 1,000 ลิตร (สำหรับบ้าน 3–4 คน)", "ใบ"),
+    "SAN-SEPT-1600": ("ถังบำบัดน้ำเสีย DOS HERO 1,600 ลิตร (สำหรับบ้าน 5–6 คน / บ้าน 2 ชั้น)", "ใบ"),
+    "SAN-PVC-1": ("ท่อประปาน้ำดีแรงดัน PVC ฟ้า ท่อน้ำไทย 1\" Class 13.5 (ทางเลือก Class 8.5, ยาว 4 ม./เส้น)", "ม."),
+    "SAN-PVC-2": ("ท่อน้ำทิ้ง PVC ฟ้า ท่อน้ำไทย 2\" Class 8.5 (ยาว 4 ม./เส้น)", "ม."),
+    "SAN-PVC-4": ("ท่อโสโครก PVC ฟ้า ท่อน้ำไทย 4\" Class 8.5 (ยาว 4 ม./เส้น)", "ม."),
+    "SAN-FIXT-SET": ("ชุดสุขภัณฑ์มาตรฐาน COTTO 1 ห้องน้ำ (ชักโครก 2 ชิ้น + อ่างล้างหน้า+ก๊อก + ฝักบัว+สายชำระ)", "ห้อง"),
+    "SAN-PUMP-400": ("ปั๊มน้ำ Mitsubishi WP-405R2 400 W", "ชุด"),
+}
+
+
+def preliminary_catalog_items(
+    book: dict[str, Any], region: str, code: str | None = None,
+) -> list[dict[str, Any]]:
+    """Apply each factor once. Preserve fractional satang until the unit total is rounded."""
+    if book != preliminary_price_data() or region not in book["factors"]:
+        raise ValueError("Invalid draft catalog or region")
+    mf, lf = (Decimal(str(factor)) for factor in book["factors"][region])
+    rows = []
+    for key in [code] if code is not None else book["rates"]:
+        rate = book["rates"][key]
+        name, display_unit = _PRELIMINARY_LABELS[key]
+        material = Decimal(str(rate["material_thb"])) * mf
+        labor = Decimal(str(rate["labor_thb"])) * lf
+        rows.append({
+            "code": key, "name": name, "unit": rate["unit"], "display_unit": display_unit,
+            "source": rate["source"], "material_thb": float(material), "labor_thb": float(labor),
+            "total_thb": regional_cost_basis(key, 1, "", book)["totals"][region],
+            "addendum": key not in _regional_rates()[1],
+        })
+    return rows
+
+
 def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     """Resolve only keys supplied by the client. Values and provenance stay server-side."""
     source = _regional_document()
@@ -530,7 +616,10 @@ def regional_reference(held, source, spec, calc, comparison):
              and source.get("quantity") == quantity and source.get("unit") == held.get("unit")
              and source.get("section") == held.get("section"))
     if (bound and source.get("catalog_code") in book["rates"]
-            and not any(source.get(k) for k in ("required_rating", "required_protection", "model"))):
+            and not any(held.get(k) is not None and held[k] != source.get(k)
+                        for k in ("catalog_code", "kind", "discipline"))
+            and not any(item.get(k) for item in (held, source)
+                        for k in ("required_rating", "required_protection", "model"))):
         code, note = source["catalog_code"], "ตรงรหัสและหน่วยในบัญชีร่าง"
     elif (bound and source.get("kind") == "concrete"
           and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
@@ -569,7 +658,7 @@ def regional_reference(held, source, spec, calc, comparison):
             return None
         code, note = match
     rate = (book["rates"] if book else _regional_rates()[1])[code]
-    if held.get("unit") != {"set": "each", "ea": "each"}.get(rate["unit"], rate["unit"]):
+    if held.get("unit") not in (rate["unit"], {"set": "each", "ea": "each"}.get(rate["unit"], rate["unit"])):
         return None
     return regional_cost_basis(code, quantity, note, book)
 

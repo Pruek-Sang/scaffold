@@ -137,6 +137,25 @@ export type BriefInputPayload = {
 };
 
 export type BriefTurnResponse = {
+  draft_reference?: {
+    edition: string;
+    regions: Partial<
+      Record<
+        DraftRegion,
+        {
+          bearing_kpa: number;
+          pile: boolean;
+          material_factor: number;
+          labor_factor: number;
+        }
+      >
+    >;
+    voltage_ln: number;
+    voltage_ll: number;
+    power_factor: number;
+    branch_conductor_count_1ph: number;
+    branch_conductor_count_3ph: number;
+  } | null;
   project_id: string;
   conversation_id: string;
   user_message_id: string;
@@ -373,9 +392,11 @@ export async function fetchProjectByCode(
 
 export async function fetchCatalogEntries(
   signal?: AbortSignal,
+  code?: string,
 ): Promise<ApiPage<CatalogEntryRead>> {
+  const filter = code ? `&code=${encodeURIComponent(code)}` : "";
   return apiRequest<ApiPage<CatalogEntryRead>>(
-    "/catalog?limit=100&sort_by=name&order=asc&is_active=true",
+    `/catalog?limit=100&sort_by=name&order=asc&is_active=true${filter}`,
     { signal },
   );
 }
@@ -478,6 +499,46 @@ export const draftRegions = {
 } as const;
 export type DraftRegion = keyof typeof draftRegions;
 
+export type PreliminaryCatalog = {
+  version: string;
+  status: "PRELIMINARY";
+  origin: "bundled" | "database";
+  vat_basis: "VAT_EXCLUDED";
+  region_code: DraftRegion;
+  material_factor: number;
+  labor_factor: number;
+  items: {
+    code: string;
+    name: string;
+    unit: string;
+    display_unit: string;
+    source: string;
+    material_thb: number;
+    labor_thb: number;
+    total_thb: number;
+    addendum: boolean;
+  }[];
+};
+
+export async function fetchPreliminaryPrices(
+  region: DraftRegion,
+  signal?: AbortSignal,
+): Promise<PreliminaryCatalog> {
+  const catalog = await apiRequest<PreliminaryCatalog>(
+    `/catalog/preliminary-prices?region_code=${encodeURIComponent(region)}`,
+    { signal },
+  );
+  if (
+    catalog.region_code !== region ||
+    catalog.status !== "PRELIMINARY" ||
+    catalog.vat_basis !== "VAT_EXCLUDED" ||
+    !Array.isArray(catalog.items)
+  ) {
+    throw new Error("Invalid regional price reference");
+  }
+  return catalog;
+}
+
 export async function createDesignRun(
   projectId: string,
   specId: string,
@@ -486,10 +547,7 @@ export async function createDesignRun(
   return apiRequest<DesignRunResponse>(`/projects/${projectId}/design-runs`, {
     body: {
       spec_id: specId,
-      ...(region && {
-        region_code: region,
-        panel_profile: "full_rcbo_din_rail",
-      }),
+      ...(region && { region_code: region }),
     },
     method: "POST",
   });

@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T00:32:52+07:00",
+  "updated_at_ict": "2026-12-14T02:25:56+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -28,14 +28,13 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07"],
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01"],
       "tickets_partial": ["W2-02"],
       "tickets_todo": [
-        "W2-01",
         "W3-01", "W3-02", "W3-03",
         "W4-01"
       ],
-      "open_27_checklist_sw_done": 21,
+      "open_27_checklist_sw_done": 23,
       "open_27_checklist_sw_partial": 1,
       "open_27_checklist_total": 27,
       "new_7_visual_findings_done": 6,
@@ -51,8 +50,8 @@
     {"issue": 6, "severity": "CRITICAL", "category": "STR/MEP", "summary": "จุดชน 3D ท่อน้ำกับโครงสร้าง/พื้นที่หน้าตู้ (6 ช่วงซ้อนในแปลน)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": false, "sw_done_criteria": "ตรวจและแยกแนวท่อไม่ให้วางลอยทับพื้นที่หน้าตู้ในแปลน พร้อมคงสถานะ NOT_VERIFIED จนกว่าจะมีระดับ Z จริง", "done": true, "verified_receipt": "6 overlaps removed on both replayed panel profiles. New 3P run has 38 clear projections and 3 schematic risers. 3D NOT_VERIFIED."},
     {"issue": 7, "severity": "CRITICAL", "category": "PLU/BOQ", "summary": "ปั๊มน้ำ (T2 208.7W / QA-HARD13 398.9W รอกราฟ H-Q และราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่างปั๊ม 200W/250W (+ เพิ่มรุ่นอ้างอิง 400W เช่น Mitsubishi WP-405R2 สำหรับบ้าน 2 ชั้นเฮด 24ม.) เข้า DB Preliminary Price Book พร้อม flag ตรวจ H-Q"},
     {"issue": 8, "severity": "MAJOR", "category": "BIM/IFC", "summary": "IFC ท่อและสุขภัณฑ์ (ยืนยัน XYZ และรหัสข้าม IFC/Viewer)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "เรนเดอร์ท่อและสุขภัณฑ์จริงจาก scene_compiler ใน 3D X-Ray & Web 3D Viewer พร้อมคง z_honesty"},
-    {"issue": 9, "severity": "MAJOR", "category": "ELE", "summary": "ค่ากลางวิศวกรรมไฟฟ้า (1P/3P 230/400V, PF, ตัวนำ)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "เปิดให้เลือก 1P/3P และดูแหล่งค่ากลางไฟฟ้าได้ชัดเจนใน Brief & Engineer Review"},
-    {"issue": 10, "severity": "MAJOR", "category": "BIM", "summary": "ที่มาค่าและการยืนยันโดยวิศวกร (Engineer Sign-Off Queue)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "ผูกคิววิศวกรให้ครอบคลุมค่าจาก regional_profiles และคงการล็อกชุดผู้รับเหมาจนกว่าจะลงนาม"},
+    {"issue": 9, "severity": "MAJOR", "category": "ELE", "summary": "ค่ากลางวิศวกรรมไฟฟ้า (1P/3P 230/400V, PF, ตัวนำ)", "sw_ready": true, "done": true, "sw_status": "DONE", "verified_receipt": "scratch/p28-draft-rates-1213/issue119/final/receipt.json", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "เปิดให้เลือก 1P/3P และดูแหล่งค่ากลางไฟฟ้าได้ชัดเจนใน Brief & Engineer Review"},
+    {"issue": 10, "severity": "MAJOR", "category": "BIM", "summary": "ที่มาค่าและการยืนยันโดยวิศวกร (Engineer Sign-Off Queue)", "sw_ready": true, "done": true, "sw_status": "DONE", "verified_receipt": "scratch/p28-draft-rates-1213/issue119/final/receipt.json", "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "ผูกคิววิศวกรให้ครอบคลุมค่าจาก regional_profiles และคงการล็อกชุดผู้รับเหมาจนกว่าจะลงนาม"},
     {"issue": 17, "severity": "MAJOR", "category": "PLU", "summary": "จุดต่อสุขภัณฑ์ ดักกลิ่น ช่องล้างท่อ และพื้นที่บริการ", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-06 แก้ป้าย PIPE-LAYOUT ไม่ทับท่อ/ไม่ซ้อนแล้ว (f288143); W1-02A นำเข้าราคาร่าง COTTO เข้า DB"},
     {"issue": 18, "severity": "MAJOR", "category": "ELE/CAD", "summary": "E-SLD และข้อมูลประกอบ CAD ไฟฟ้า (panel_layout ค้าง)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-06 แก้ป้าย SLD C-01..C-06 ชนเส้นแล้ว (f288143); W1-02A เชื่อมผังตู้ร่าง A/B/3P"},
     {"issue": 19, "severity": "MAJOR", "category": "ELE", "summary": "แสงสว่างและโคมไฟ (C-01/02/03/11 & RCP-F1)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02B (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-02B ปรับหน่วย ELEC-LED-12W (ดวง/ea) ตรงกันครบ 44/44 รหัสแล้ว (83a7c5b); W1-02A นำเข้าราคาเข้า DB"},
@@ -307,7 +306,11 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/119",
       "close_keyword": "Closes #119",
       "title": "Add Brief Interactive Choices UI (6 Thai regions soil/cost, Hip/Gable/Mono roof, LP-1 1P/3P profiles, Solar/EV/AC options)",
-      "status": "TODO",
+      "status": "DONE",
+      "sw_ready": true,
+      "done": true,
+      "construction_ready": false,
+      "verified_receipt": "scratch/p28-draft-rates-1213/issue119/final/receipt.json",
       "maps_to_issues": [1, 3, 9, 10, 13],
       "owner_files": [
         "src/frontend/src/components/BriefMode/BriefChat.tsx",

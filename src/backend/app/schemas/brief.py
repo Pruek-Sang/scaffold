@@ -43,7 +43,25 @@ def _strip_none(value: Any) -> Any:
     return _walk(value)
 
 
+class BriefRegionReference(BaseModel):
+    bearing_kpa: float
+    pile: bool
+    material_factor: float
+    labor_factor: float
+
+
+class BriefDraftReference(BaseModel):
+    edition: str
+    regions: dict[str, BriefRegionReference]
+    voltage_ln: float
+    voltage_ll: float
+    power_factor: float
+    branch_conductor_count_1ph: int
+    branch_conductor_count_3ph: int
+
+
 class BriefTurnResponse(BaseModel):
+    draft_reference: BriefDraftReference | None = None
     project_id: uuid.UUID
     conversation_id: uuid.UUID
     user_message_id: uuid.UUID

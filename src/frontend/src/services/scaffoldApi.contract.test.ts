@@ -9,7 +9,9 @@ import {
   downloadExportFile,
   downloadLapin3dPackage,
   downloadProjectPackage,
+  fetchCatalogEntries,
   fetchDesignRunExports,
+  fetchPreliminaryPrices,
   fetchEngineerReview,
   fetchCanvasData,
   fetchProjectSchedule,
@@ -405,6 +407,61 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(JSON.parse(String(init.body))).toEqual({ spec_id: "spec-1" });
     expect(run.id).toBe("run-1");
     expect(run.status).toBe("completed");
+  });
+
+  it("keeps regional reference prices separate from the main catalog", async () => {
+    const data = {
+      region_code: "south",
+      status: "PRELIMINARY",
+      vat_basis: "VAT_EXCLUDED",
+      items: [],
+    };
+    const fetchMock = mockFetch(jsonResponse(data));
+    await expect(fetchPreliminaryPrices("south")).resolves.toEqual(data);
+    expect(firstRequest(fetchMock).url).toBe(
+      "/api/v1/catalog/preliminary-prices?region_code=south",
+    );
+  });
+
+  it.each([
+    { region_code: "north" },
+    { status: "APPROVED" },
+    { vat_basis: "VAT_INCLUDED" },
+  ])("rejects a conflicting regional book %j", async (conflict) => {
+    mockFetch(
+      jsonResponse({
+        region_code: "south",
+        status: "PRELIMINARY",
+        vat_basis: "VAT_EXCLUDED",
+        items: [],
+        ...conflict,
+      }),
+    );
+    await expect(fetchPreliminaryPrices("south")).rejects.toThrow(
+      "Invalid regional price reference",
+    );
+  });
+
+  it("looks up the full material code with its leading zero intact", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({ items: [], total: 0, offset: 0, limit: 100 }),
+    );
+    await fetchCatalogEntries(undefined, "0101010107200000");
+    expect(firstRequest(fetchMock).url).toBe(
+      "/api/v1/catalog?limit=100&sort_by=name&order=asc&is_active=true&code=0101010107200000",
+    );
+  });
+
+  it("sends region only so the saved Brief controls panel selection", async () => {
+    const fetchMock = mockFetch(
+      jsonResponse({ id: "run-1", status: "pending" }),
+    );
+    await createDesignRun("project-1", "spec-1", "north");
+    const { init } = firstRequest(fetchMock);
+    expect(JSON.parse(String(init.body))).toEqual({
+      spec_id: "spec-1",
+      region_code: "north",
+    });
   });
 
   it("posts brief turns to the project-scoped endpoint with structured input", async () => {

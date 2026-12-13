@@ -145,7 +145,10 @@ class ConversationState:
 
         # A new explicit selection replaces only the reversible preference.
         # Counts and individually confirmed dimensions retain their existing policy.
-        for preference in ("ac_target_rooms", "electrical_phases", "public_zone_partition_mode"):
+        if mapping.get("program", {}).get("electrical_phases") is not None:
+            self.merged_mapping["program"].pop("panel_profile", None)
+        for preference in ("ac_target_rooms", "electrical_phases", "panel_profile", "has_ev",
+                           "public_zone_partition_mode"):
             incoming = mapping.get("program", {}).get(preference)
             if incoming is not None:
                 self.merged_mapping["program"][preference] = incoming
@@ -172,10 +175,17 @@ class ConversationState:
             existing_roof["input_fields"] = sorted(existing_roof_inputs | selected)
             if "material" in selected:
                 existing_roof["material_selection_assumed"] = turn_roof["material_selection_assumed"]
-            if turn_roof.get("solar_ready"):
-                existing_roof["solar_ready"] = True
             if existing_roof["input_fields"]:
                 existing_roof["source_status"] = "user_provided"
+
+        # Solar can change in a later turn that contains no roof description.
+        intent = self.merged_mapping["solar"].get("intent")
+        if intent in {"none", "ready", "installed"} and existing_roof:
+            ready = intent != "none"
+            existing_roof["solar_ready"] = ready
+            if existing_roof.get("material") in {"metal_sheet", "metal_sheet_solar_ready"}:
+                material = "metal_sheet_solar_ready" if ready else "metal_sheet"
+                existing_roof["material"] = existing_roof["roof_material"] = material
 
         # A driveway is a reversible preference. A cancellation also clears the
         # selected side so it cannot reach the site layout in the next spec.

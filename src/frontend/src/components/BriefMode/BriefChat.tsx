@@ -1,6 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import type { FC } from "react";
 
+import { draftRegions, type DraftRegion } from "../../services/scaffoldApi";
 import { ChatBubble } from "./ChatBubble";
 import { BriefComposer } from "./BriefComposer";
 import { BriefPreviewPanel } from "./BriefPreviewPanel";
@@ -69,12 +70,21 @@ const briefPresetGroups = [
     options: [
       { label: "ไม่ติดโซลาร์", text: "ไม่ติดโซลาร์" },
       { label: "เตรียมรองรับโซลาร์", text: "เตรียมรองรับโซลาร์" },
+      { label: "ติดตั้งโซลาร์", text: "ติดตั้งโซลาร์" },
+    ],
+  },
+  {
+    label: "จุดชาร์จรถไฟฟ้า",
+    options: [
+      { label: "ไม่ติดที่ชาร์จ", text: "ไม่ติดที่ชาร์จรถไฟฟ้า" },
+      { label: "ติดตั้งที่ชาร์จ", text: "ติดตั้งที่ชาร์จรถไฟฟ้า" },
     ],
   },
   {
     label: "ระบบไฟ",
     options: [
-      { label: "1 เฟส", text: "ไฟฟ้า 1 เฟส" },
+      { label: "1 เฟส Plug-on", text: "ไฟฟ้า 1 เฟส ตู้ปลั๊กออน" },
+      { label: "1 เฟส DIN-Rail", text: "ไฟฟ้า 1 เฟส ตู้ DIN-Rail" },
       { label: "3 เฟส", text: "ไฟฟ้า 3 เฟส" },
     ],
   },
@@ -100,6 +110,7 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
     canvasHref,
     designRunError,
     region,
+    regionChosen,
     setRegion,
     handleRunDesignModel,
     handleEngineerReview,
@@ -126,6 +137,8 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         message.role === "assistant" && message.properties !== undefined,
     )?.id;
   const draftLines = inputValue.split("\n");
+  const reference = latestSpec.draftReference;
+  const regional = reference?.regions?.[region];
 
   if (!projectId) {
     return (
@@ -219,11 +232,59 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         >
           <summary>ตัวเลือกด่วนสำหรับบ้านพักอาศัย</summary>
           <div className="brief-preset-groups">
+            <div role="group" aria-label="ภูมิภาคสำหรับแบบร่าง">
+              <span className="brief-preset-label">ที่ตั้งบ้าน</span>
+              {(Object.keys(draftRegions) as DraftRegion[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  className="brief-preset-chip"
+                  aria-pressed={region === code}
+                  disabled={isPending || isRunningDesignModel}
+                  onClick={() => setRegion(code)}
+                >
+                  {draftRegions[code]}
+                </button>
+              ))}
+              <span className="brief-choice-source">
+                {regionChosen ? "ผู้ใช้เลือก" : "ค่าเริ่มต้นระบบ"}
+              </span>
+            </div>
+            <div className="brief-choice-basis" aria-live="polite">
+              <span className="brief-choice-source">ค่ากลางรายภาค</span>
+              {reference && regional ? (
+                <>
+                  <span>
+                    {draftRegions[region]} · {reference.edition} ·{" "}
+                    {regional.pile ? "ฐานเสาเข็ม" : "ฐานแผ่"} · ค่าดินสมมติ{" "}
+                    {regional.bearing_kpa} kPa · วัสดุ ×
+                    {regional.material_factor} · ค่าแรง ×{regional.labor_factor}
+                  </span>
+                  <span>
+                    ค่าเริ่มต้นระบบไฟ · {reference.voltage_ln}/
+                    {reference.voltage_ll} V · ตัวประกอบกำลัง{" "}
+                    {reference.power_factor} · ตัวนำวงจรย่อย 1 เฟส{" "}
+                    {reference.branch_conductor_count_1ph} เส้น และ 3 เฟส{" "}
+                    {reference.branch_conductor_count_3ph} เส้น
+                  </span>
+                </>
+              ) : (
+                <span>
+                  ส่งข้อความเพื่อดูค่าดิน ตัวคูณราคา และค่าไฟฟ้าเบื้องต้น
+                </span>
+              )}
+              <span className="brief-choice-source">
+                แบบร่าง · รอวิศวกรตรวจ
+              </span>
+            </div>
             {briefPresetGroups.map((group) => (
               <div key={group.label} role="group" aria-label={group.label}>
                 <span className="brief-preset-label" aria-hidden="true">
                   {group.label}
                 </span>
+                {group.options.some((option) =>
+                  draftLines.includes(option.text),
+                ) && <span className="brief-choice-source">ผู้ใช้เลือก</span>}
                 {group.options.map((preset) => (
                   <button
                     key={preset.text}

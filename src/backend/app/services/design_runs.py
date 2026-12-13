@@ -471,6 +471,27 @@ def _attach_calculation_evidence(
     return attached
 
 
+def _brief_panel_profile(spec: dict[str, Any]) -> str | None:
+    """Resolve the saved choice, never an arbitrary profile from a display label."""
+    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL
+
+    program = spec.get("program") or {}
+
+    def value(key: str) -> Any:
+        field = program.get(key)
+        return field.get("value") if isinstance(field, dict) else field
+
+    phase, panel = value("electrical_phases"), value("panel_profile")
+    if panel is None:
+        return THREE_PHASE_PANEL if phase == 3 else None
+    if type(phase) is int and (
+        (phase == 1 and panel in ("thai_standard_plugon", "full_rcbo_din_rail"))
+        or (phase == 3 and panel == THREE_PHASE_PANEL)
+    ):
+        return str(panel)
+    raise ValueError("Brief panel and phase selection disagree")
+
+
 async def create_design_run(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -492,7 +513,8 @@ async def create_design_run(
             ProjectSpec.project_id == project_id,
         )
     )
-    if spec_result.scalars().first() is None:
+    project_spec = spec_result.scalars().first()
+    if project_spec is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="ProjectSpec does not belong to the requested project",
@@ -521,7 +543,7 @@ async def create_design_run(
             ) from exc
 
     from app.services.calculators.estimate_reference import (
-        PRELIMINARY_BOOK_ID, comparison_snapshot, load_preliminary_book, preliminary_basis, regional_snapshot,
+        PRELIMINARY_BOOK_ID, comparison_snapshot, preliminary_basis, regional_snapshot, resolve_preliminary_book,
     )
 
     if resolved_price_book_id == PRELIMINARY_BOOK_ID:
@@ -529,11 +551,17 @@ async def create_design_run(
     draft: dict[str, Any] = {}
     # Explicit payable-only runs remain available for independently verified projects.
     if region_code or panel_profile or price_book_id is None:
-        price_data = await load_preliminary_book(db)
+        if panel_profile is None:
+            try:
+                panel_profile = _brief_panel_profile(project_spec.spec_json)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        price_data, origin = await resolve_preliminary_book(db, use_bundled=bool(region_code or panel_profile))
         if price_data:
             draft["preliminary_price_book"] = price_data
-            draft["auto_panel"] = panel_profile is None
+            draft["preliminary_price_origin"] = origin
     if region_code or panel_profile or draft:
+        draft["auto_panel"] = panel_profile is None
         draft["preliminary_basis"] = preliminary_basis(
             region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
         )
@@ -1450,6 +1478,8 @@ async def execute_design_run(
                 runtime_snapshot["regional_cost_reference"] = deepcopy(initial_snapshot["regional_cost_reference"])
             if initial_snapshot.get("preliminary_price_book"):
                 runtime_snapshot["preliminary_price_book"] = initial_snapshot["preliminary_price_book"]
+                if "preliminary_price_origin" in initial_snapshot:
+                    runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
         run.input_snapshot = deepcopy(runtime_snapshot)

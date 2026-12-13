@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -19,6 +22,8 @@ from app.schemas.catalog import (
     CatalogEntryCreate,
     CatalogEntryRead,
     CatalogEntryUpdate,
+    PreliminaryCatalogRead,
+    PreliminaryRateRead,
 )
 from app.schemas.filters import CatalogFilterParams, CatalogSortParams
 from app.auth.dependencies import require_role
@@ -42,12 +47,24 @@ async def create_catalog_entry(
 async def list_catalog_entries(
     filters: CatalogFilterParams = Depends(),
     sort: CatalogSortParams = Depends(),
+    code: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> PaginatedResponse[CatalogEntryRead]:
     repo = BaseRepository(CatalogEntry, db)
     filter_dict = filters.model_dump(exclude_none=True)
+    if code is not None:
+        # Codes are identifiers, including leading zeroes. Never use substring matching.
+        stmt = select(CatalogEntry).where(CatalogEntry.code == code)
+        if filter_dict:
+            stmt = repo.apply_filters(stmt, filter_dict)
+        stmt = repo.apply_sort(stmt, sort.sort_by, sort.order)
+        matches = (await db.execute(stmt)).scalars().all()
+        return PaginatedResponse(
+            items=[CatalogEntryRead.model_validate(row) for row in matches[pagination.offset:pagination.offset + pagination.limit]],
+            total=len(matches), offset=pagination.offset, limit=pagination.limit,
+        )
     items, total = await repo.get_multi_filtered(
         offset=pagination.offset,
         limit=pagination.limit,
@@ -58,6 +75,36 @@ async def list_catalog_entries(
     return PaginatedResponse(
         items=items, total=total,  # type: ignore[arg-type]
         offset=pagination.offset, limit=pagination.limit,
+    )
+
+
+@router.get("/preliminary-prices", response_model=PreliminaryCatalogRead)
+async def preliminary_prices(
+    region_code: str,
+    code: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> PreliminaryCatalogRead:
+    """Quote non-payable, ex-VAT reference rates without changing the active catalog."""
+    from app.services.calculators.estimate_reference import (
+        preliminary_catalog_items, resolve_preliminary_book,
+    )
+
+    try:
+        book, origin = await resolve_preliminary_book(db, use_bundled=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="Preliminary price book verification failed") from exc
+    if book is None:
+        raise HTTPException(status_code=503, detail="Preliminary price book unavailable")
+    if region_code not in book["factors"]:
+        raise HTTPException(status_code=422, detail="Unknown preliminary region")
+    if code is not None and code not in book["rates"]:
+        raise HTTPException(status_code=404, detail="No exact preliminary catalog code")
+    mf, lf = book["factors"][region_code]
+    return PreliminaryCatalogRead(
+        version=book["version"], status=book["status"], origin=origin, vat_basis=book["vat_basis"],
+        region_code=region_code, material_factor=mf, labor_factor=lf,
+        items=[PreliminaryRateRead(**row) for row in preliminary_catalog_items(book, region_code, code)],
     )
 
 

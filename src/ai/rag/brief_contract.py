@@ -388,6 +388,17 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
         phase_match = re.search(r"\b(1|3)\s*(?:เฟส|phase|ph)\b", text, re.I)
     if phase_match:
         program["electrical_phases"] = int(phase_match[1])
+        # Only explicit cabinet choices lock a 1P profile. Bare phases stay automatic.
+        if phase_match[1] == "1":
+            cabinet = re.match(r"\s*ตู้\s*(ปลั๊กออน|DIN(?:-Rail)?)", text[phase_match.end():], re.I)
+            if cabinet:
+                program["panel_profile"] = (
+                    "thai_standard_plugon" if cabinet[1] == "ปลั๊กออน" else "full_rcbo_din_rail"
+                )
+    # A vehicle or parking space alone is not a request for a charging circuit.
+    charger = set(re.findall(r"(?:^|\s)(ไม่ติด|ติดตั้ง)ที่ชาร์จรถไฟฟ้า(?=\s|$)", text))
+    if len(charger) == 1:
+        program["has_ev"] = "ติดตั้ง" in charger
     # BQ-7: narrow-lot priority (default extend depth)
     if re.search(r"(?:ลดขนาดห้อง|ชุด\s*compact|คงความลึก)", text, re.I):
         program["narrow_lot_priority"] = "compact_rooms"
@@ -515,11 +526,11 @@ def _parse_roof(text: str) -> dict[str, Any]:
         r"\broof\s*(?:at\s+)?(\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?\b)",
         r"(?:ปั้นหยา|จั่ว|เพิงหมาแหงน)\s*(\d+(?:\.\d+)?)\s*(?:องศา|°)",
     ])
-    solar_ready = bool(re.search(r"\bsolar\b|โซลาร์", text, re.I))
     roof_context = forms or re.search(r"หลังคา|\broof\b|เมทัล\s*ชีท|\bmetal sheet\b|มุง", text, re.I)
     if not roof_context and slope is None:
         return {**deck_update, "input_fields": []} if deck_update else {}
 
+    solar_ready = _parse_solar(text).get("intent") in {"ready", "installed"}
     inputs = []
     if forms:
         inputs.append("type")

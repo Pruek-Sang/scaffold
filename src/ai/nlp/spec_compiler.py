@@ -269,6 +269,18 @@ class SpecCompiler:
 
         self._apply_residential_brief_defaults(spec, mapping, previous_spec)
         self._apply_roof_brief_defaults(spec, mapping, previous_spec)
+        # Reconcile the derived metal-sheet variant even on a solar-only revision.
+        intent = mapping.get("solar", {}).get("intent")
+        if intent in {"none", "ready", "installed"} and spec["roof"]:
+            roof = spec["roof"]
+            ready = intent != "none"
+            roof["solar_ready"] = {"value": ready, "source": "calculation", "source_ref": "solar.intent"}
+            material = roof.get("material", roof.get("roof_material"))
+            if (isinstance(material, dict) and material.get("source") != "engineer"
+                    and material.get("value") in {"metal_sheet", "metal_sheet_solar_ready"}):
+                variant = "metal_sheet_solar_ready" if ready else "metal_sheet"
+                roof["material"] = {**material, "value": variant}
+                roof["roof_material"] = dict(roof["material"])
 
         # Unrelated revisions must not turn declared inputs back into assumptions.
         for key in ("pump_head_m", "soil_bearing_kpa"):
@@ -423,9 +435,11 @@ class SpecCompiler:
                   "bedroom_count", "bathroom_count", "occupant_count", "parking_count",
                   "parking_side", "parking_integration", "parking_included_in_target_area",
                   "parking_custom_vehicle", "parking_vehicle_height_m", "parking_ceiling_mode",
-                  "public_zone_partition_mode", "ac_target_rooms", "electrical_phases",
+                  "public_zone_partition_mode", "ac_target_rooms", "electrical_phases", "has_ev", "panel_profile",
                   "narrow_lot_priority", "stair_side", "economical_design_requested", "budget_million_thb")
         for key in fields:
+            if key == "panel_profile" and explicit.get("electrical_phases") is not None:
+                continue
             if explicit.get(key) is None and key in prior:
                 previous = prior[key]
                 program[key] = deepcopy(previous) if isinstance(previous, dict) else {"value": previous}

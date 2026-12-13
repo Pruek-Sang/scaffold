@@ -115,3 +115,26 @@ class CatalogEntryRead(BaseModel):
     @computed_field
     def display_unit(self) -> str:
         return self._labels()[1]
+
+
+class PreliminaryRateRead(BaseModel):
+    code: str
+    name: str
+    unit: str
+    display_unit: str
+    source: str
+    material_thb: float
+    labor_thb: float
+    total_thb: float
+    addendum: bool
+
+
+class PreliminaryCatalogRead(BaseModel):
+    version: str
+    status: str
+    origin: str
+    vat_basis: str
+    region_code: str
+    material_factor: float
+    labor_factor: float
+    items: list[PreliminaryRateRead]

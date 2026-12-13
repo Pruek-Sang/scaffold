@@ -105,7 +105,10 @@ class CanvasErrorBoundary extends Component<
 import {
   archiveProject,
   fetchAiQuota,
+  draftRegions,
+  type DraftRegion,
   fetchCatalogEntries,
+  fetchPreliminaryPrices,
   fetchCommandSurfaceSnapshot,
   fetchCurrentUser,
   fetchEngineerReview,
@@ -844,8 +847,8 @@ function PageHeader({
     },
     catalog: {
       eyebrow: "Type Catalog",
-      title: "ค้นหา type, material, fixture",
-      body: "แค็ตตาล็อก BIM จาก backend พร้อมค้นหาเร็วฝั่ง frontend สำหรับงานเลือกชนิดวัตถุและวัสดุ",
+      title: "วัสดุและอุปกรณ์",
+      body: "ค้นรหัสสินค้า 16 หลักจากบัญชีหลัก หรือเลือกดูราคาอ้างอิงตามภูมิภาคสำหรับแบบร่าง",
     },
     project: {
       eyebrow: "Project detail",
@@ -1312,12 +1315,121 @@ function displayCatalogDescription(entry: CatalogEntryRead): string {
   return "Description pending";
 }
 
+function PreliminaryCatalogPanel({ query }: { query: string }) {
+  const [region, setRegion] = useState<DraftRegion>("central_bkk");
+  const prices = useQuery({
+    queryFn: ({ signal }) => fetchPreliminaryPrices(region, signal),
+    queryKey: ["catalog", "preliminary", region],
+  });
+  const book = prices.data;
+  const needle = query.trim().toLowerCase();
+  const rows = book?.items.filter((row) =>
+    [row.name, row.code, row.display_unit, row.source]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle),
+  );
+  const amount = (value: number, digits = 2) =>
+    value.toLocaleString("th-TH", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: digits,
+    });
+  return (
+    <section
+      className="panel catalog-reference"
+      aria-label="ราคาอ้างอิงแบบร่าง"
+    >
+      <div className="catalog-stats">
+        <label>
+          ภูมิภาคสำหรับเทียบราคา{" "}
+          <select
+            value={region}
+            onChange={(event) => setRegion(event.target.value as DraftRegion)}
+          >
+            {(Object.keys(draftRegions) as DraftRegion[]).map((key) => (
+              <option value={key} key={key}>
+                {draftRegions[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <StatusBadge tone="warn" label="ราคาประมาณ · ไม่รวม VAT" />
+      </div>
+      {prices.isError ? (
+        <DataState label="ตรวจสอบบัญชีราคาอ้างอิงไม่สำเร็จ" tone="warn" />
+      ) : !book || !rows ? (
+        <DataState label="กำลังโหลดราคาอ้างอิง" tone="info" />
+      ) : (
+        <>
+          <p aria-live="polite">
+            {rows.length} จาก {book.items.length} รายการ · ฐานกรุงเทพฯ ไตรมาส 2
+            ปี 2569 · วัสดุ ×{book.material_factor} · ค่าแรง ×
+            {book.labor_factor}
+          </p>
+          <p>
+            ราคาเป็นบาทต่อหน่วย คูณปัจจัยรายภาคแล้ว
+            ใช้เทียบเฉพาะรายการที่ขาดราคาและตรงสเปก แยกจากยอดอนุมัติ
+          </p>
+          {rows.length === 0 ? (
+            <DataState label="ไม่พบราคาอ้างอิงที่ตรงกับคำค้น" tone="info" />
+          ) : (
+            <div
+              className="catalog-reference-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="ตารางราคาวัสดุและค่าแรง"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">รายการ</th>
+                    <th scope="col">หน่วย</th>
+                    <th scope="col">วัสดุ</th>
+                    <th scope="col">ค่าแรง</th>
+                    <th scope="col">รวม</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.code}>
+                      <th scope="row">
+                        {row.name}
+                        {row.addendum ? " · รายการเสริม" : ""}
+                        <details>
+                          <summary>ที่มาและรหัสอ้างอิง</summary>
+                          {row.source} · {row.code} · {book.version} ·{" "}
+                          {book.origin === "bundled"
+                            ? "ไฟล์อ้างอิงโครงการ"
+                            : "บัญชีร่างในฐานข้อมูล"}
+                        </details>
+                      </th>
+                      <td data-label="หน่วย">{row.display_unit}</td>
+                      <td data-label="วัสดุ">{amount(row.material_thb, 4)}</td>
+                      <td data-label="ค่าแรง">{amount(row.labor_thb, 4)}</td>
+                      <td data-label="รวม">
+                        <strong>{amount(row.total_thb)}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function CatalogPage() {
+  const [showReference, setShowReference] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
+  const code = /^\d{16}$/.test(query.trim()) ? query.trim() : undefined;
   const catalogQuery = useQuery({
-    queryFn: ({ signal }) => fetchCatalogEntries(signal),
-    queryKey: ["catalog"],
+    enabled: !showReference,
+    queryFn: ({ signal }) => fetchCatalogEntries(signal, code),
+    queryKey: ["catalog", "entries", code],
   });
   const catalogEntries = catalogQuery.data?.items;
 
@@ -1343,6 +1455,7 @@ function CatalogPage() {
     if (!needle) {
       return sortedEntries;
     }
+    if (code) return sortedEntries.filter((entry) => entry.code === code);
     return sortedEntries.filter((entry) =>
       [
         entry.display_name,
@@ -1358,7 +1471,7 @@ function CatalogPage() {
         .toLowerCase()
         .includes(needle),
     );
-  }, [sortedEntries, query]);
+  }, [sortedEntries, query, code]);
 
   const handleSearch = (value: string) => {
     if (!value) {
@@ -1376,23 +1489,49 @@ function CatalogPage() {
           <span className="sr-only">ค้นหา catalog</span>
           <input
             onChange={(event) => handleSearch(event.target.value)}
-            placeholder="ค้นหา เช่น ปูน, wall, fixture"
+            placeholder={
+              showReference
+                ? "ชื่อวัสดุ รุ่น หรือรหัสอ้างอิง"
+                : "ค้นชื่อในหน้านี้ หรือใส่รหัส 16 หลักเพื่อค้นทั้งบัญชี"
+            }
             type="search"
             value={query}
           />
         </label>
         <div className="catalog-stats">
-          <StatusBadge
-            tone="info"
-            label={`${filteredEntries.length} results`}
-          />
-          <StatusBadge tone="pass" label="API catalog" />
-          {roughCount > 0 ? (
-            <StatusBadge tone="warn" label={`${roughCount} rough`} />
-          ) : null}
+          <button
+            type="button"
+            className="brief-preset-chip"
+            aria-pressed={!showReference}
+            onClick={() => setShowReference(false)}
+          >
+            บัญชีหลัก
+          </button>
+          <button
+            type="button"
+            className="brief-preset-chip"
+            aria-pressed={showReference}
+            onClick={() => setShowReference(true)}
+          >
+            ราคาอ้างอิง 6 ภาค
+          </button>
+          {!showReference && (
+            <>
+              <StatusBadge
+                tone="info"
+                label={`${filteredEntries.length} results`}
+              />
+              <StatusBadge tone="pass" label="API catalog" />
+              {roughCount > 0 ? (
+                <StatusBadge tone="warn" label={`${roughCount} rough`} />
+              ) : null}
+            </>
+          )}
         </div>
       </section>
-      {catalogQuery.isError ? (
+      {showReference ? (
+        <PreliminaryCatalogPanel query={query} />
+      ) : catalogQuery.isError ? (
         <DataState label="โหลด Type Catalog ไม่สำเร็จ" tone="warn" />
       ) : catalogQuery.isLoading ? (
         <DataState label="กำลังโหลด Type Catalog" tone="info" />

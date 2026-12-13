@@ -45,6 +45,7 @@ const WELCOME_MESSAGE: ChatMessage = {
 };
 
 interface LatestSpec {
+  draftReference?: BriefTurnResponse["draft_reference"];
   generated: boolean;
   specId: string | null;
 }
@@ -85,6 +86,7 @@ interface PersistedBrief {
   spec: LatestSpec;
   savedAt: number;
   region?: DraftRegion;
+  regionChosen?: boolean;
 }
 
 export function parseApiResponse(response: BriefTurnResponse): {
@@ -159,6 +161,7 @@ export interface UseBriefConversationReturn {
   canvasHref: string;
   designRunError: string | null;
   region: DraftRegion;
+  regionChosen: boolean;
   setRegion: (region: DraftRegion) => void;
   handleRunDesignModel: () => void;
   handleEngineerReview: () => void;
@@ -201,6 +204,7 @@ export function useBriefConversation(
     specId: null,
   });
   const [region, setRegion] = useState<DraftRegion>("central_bkk");
+  const [regionChosen, setRegionChosen] = useState(false);
   const [designRunError, setDesignRunError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -271,7 +275,13 @@ export function useBriefConversation(
         // Drop stale unresolved placeholders from earlier turns before merging
         // the latest turn's authoritative properties and remaining unresolved items.
         for (const [key, prop] of next.entries()) {
-          if (prop.group === "unresolved") {
+          if (
+            prop.group === "unresolved" ||
+            (prop.rawPath === "program.panel_profile" &&
+              parsed.properties.some(
+                (nextProp) => nextProp.rawPath === "program.electrical_phases",
+              ))
+          ) {
             next.delete(key);
           }
         }
@@ -286,6 +296,7 @@ export function useBriefConversation(
       setLatestSpec({
         generated: data.spec_generated === true,
         specId: data.spec_id,
+        draftReference: data.draft_reference,
       });
       queryClient.invalidateQueries({ queryKey: ["project"] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
@@ -346,6 +357,9 @@ export function useBriefConversation(
         Object.prototype.hasOwnProperty.call(draftRegions, snapshot.region)
       ) {
         setRegion(snapshot.region);
+        setRegionChosen(
+          snapshot.regionChosen ?? snapshot.region !== "central_bkk",
+        );
       }
       if (snapshot.spec) {
         setLatestSpec(snapshot.spec);
@@ -374,6 +388,7 @@ export function useBriefConversation(
         unresolvedLabels: latestUnresolvedLabels,
         spec: latestSpec,
         region,
+        regionChosen,
         savedAt: Date.now(),
       };
       window.localStorage.setItem(
@@ -390,6 +405,7 @@ export function useBriefConversation(
     latestUnresolvedLabels,
     latestSpec,
     region,
+    regionChosen,
   ]);
   const isReadyForCanvas =
     stats.floorCount > 0 &&
@@ -669,7 +685,11 @@ export function useBriefConversation(
     canvasHref,
     designRunError,
     region,
-    setRegion,
+    regionChosen,
+    setRegion: (next) => {
+      setRegion(next);
+      setRegionChosen(true);
+    },
     handleRunDesignModel,
     handleEngineerReview,
     handleSubmit,

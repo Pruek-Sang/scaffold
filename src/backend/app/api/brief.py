@@ -27,7 +27,7 @@ from app.security.project_access import (
     AccessPolicy,
     require_project_access,
 )
-from app.schemas.brief import BriefTurnRequest, BriefTurnResponse
+from app.schemas.brief import BriefDraftReference, BriefRegionReference, BriefTurnRequest, BriefTurnResponse
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
 from app.services.rag import RagClient, RagClientError, RagService
@@ -469,6 +469,7 @@ async def create_brief_turn(
     await db.refresh(assistant_message)
 
     return BriefTurnResponse(
+        draft_reference=_brief_draft_reference(),
         project_id=project_id,
         conversation_id=conversation.id,
         user_message_id=user_message.id,
@@ -493,6 +494,29 @@ async def create_brief_turn(
 # ===================================================================
 # Internal helpers
 # ===================================================================
+
+
+def _brief_draft_reference() -> BriefDraftReference:
+    """Read-only defaults for the Brief. The completed run carries any overrides."""
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_factors, regional_snapshot
+    from app.services.mep_design_basis import effective_mep_rules
+
+    regions = {}
+    for code in regional_factors():
+        basis = preliminary_basis(code, "full_rcbo_din_rail")
+        region = basis["region"]
+        pile = region["foundation_mode"] == "pile_preliminary_required"
+        regions[code] = BriefRegionReference(
+            bearing_kpa=region["default_soil_bearing_kpa"] if pile else basis["spread_bearing_kpa"],
+            pile=pile, material_factor=region["material_factor"], labor_factor=region["labor_factor"],
+        )
+    rules = effective_mep_rules({}, "electrical")
+    return BriefDraftReference(
+        edition=regional_snapshot()["edition"], regions=regions,
+        voltage_ln=rules["voltage_ln"], voltage_ll=rules["voltage_ll"], power_factor=rules["power_factor"],
+        branch_conductor_count_1ph=rules["branch_conductor_count_1ph"],
+        branch_conductor_count_3ph=rules["branch_conductor_count_3ph"],
+    )
 
 
 async def _load_or_create_state(

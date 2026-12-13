@@ -839,3 +839,99 @@ def test_schematic_riser_cannot_be_a_measured_axis_or_plan_quantity():
     row, = [r for r in _scope(data, []) if r["ref"] == "R1"]
     assert row["status"] == "UNMEASURED" and row["amount"] is row["quantity"] is None
     assert "สัญลักษณ์" in row["reason"]
+
+
+@pytest.mark.asyncio
+async def test_separate_regional_catalog_when_db_book_is_absent_or_incomplete():
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import HTTPException
+
+    from app.api.catalog import preliminary_prices
+    from app.services.calculators.estimate_reference import (
+        load_preliminary_book, preliminary_price_data, resolve_preliminary_book,
+    )
+
+    result = Mock()
+    db = Mock(execute=AsyncMock(return_value=result))
+    result.mappings.return_value.all.return_value = []
+    assert await load_preliminary_book(db) is None
+    assert await resolve_preliminary_book(db, use_bundled=False) == (None, "unavailable")
+    source = preliminary_price_data()
+    for region, (mf, lf) in source["factors"].items():
+        response = await preliminary_prices(region, db=db, current_user=Mock())
+        assert response.origin == "bundled" and response.status == "PRELIMINARY"
+        assert response.vat_basis == "VAT_EXCLUDED"
+        assert len(response.items) == 45 and sum(r.addendum for r in response.items) == 1
+        assert {r.code for r in response.items} == set(source["rates"])
+        for item in response.items:
+            original = source["rates"][item.code]
+            assert item.unit == original["unit"] and item.source == original["source"]
+            assert item.display_unit and item.name and item.code not in item.name
+            mat = Decimal(str(original["material_thb"])) * Decimal(str(mf))
+            lab = Decimal(str(original["labor_thb"])) * Decimal(str(lf))
+            assert (Decimal(str(item.material_thb)), Decimal(str(item.labor_thb))) == (mat, lab)
+            assert Decimal(str(item.total_thb)) == (mat + lab).quantize(Decimal("0.01"), rounding="ROUND_HALF_UP")
+    for region, code, status in [("north", "STR-DB12", 404), ("invalid", None, 422), ("south", "", 404)]:
+        with pytest.raises(HTTPException) as caught:
+            await preliminary_prices(region, code=code, db=db, current_user=Mock())
+        assert caught.value.status_code == status
+
+    header = {key: value for key, value in source.items() if key != "rates"}
+    rows = [
+        dict(version=source["version"], is_active=False, code=code, unit=rate["unit"], currency="THB",
+             unit_price=Decimal(str(rate["material_thb"])) + Decimal(str(rate["labor_thb"])),
+             source_meta={**header, "rate": rate})
+        for code, rate in source["rates"].items()
+    ]
+    result.mappings.return_value.all.return_value = rows
+    selected = await preliminary_prices("north", code="STR-DB12-SD40", db=db, current_user=Mock())
+    assert selected.origin == "database" and len(selected.items) == 1
+    assert selected.items[0].code == "STR-DB12-SD40"
+    for invalid in (rows[:-1], rows + rows[:1], [dict(rows[0], unit="kg"), *rows[1:]],
+                    [dict(rows[0], unit_price=1), *rows[1:]], [dict(rows[0], is_active=True), *rows[1:]]):
+        result.mappings.return_value.all.return_value = invalid
+        with pytest.raises(HTTPException) as caught:
+            await preliminary_prices("north", db=db, current_user=Mock())
+        assert caught.value.status_code == 409
+    db.commit.assert_not_called()
+
+
+def test_missing_price_requires_matching_identity_unit_and_unpriced_status():
+    from app.services.calculators.estimate_reference import preliminary_price_data, regional_reference, regional_snapshot
+
+    book = preliminary_price_data()
+    spec = dict(preliminary_price_book=book, regional_cost_reference=regional_snapshot())
+    for code, rate in book["rates"].items():
+        src = dict(catalog_code=code, kind="material", section="test", unit=rate["unit"],
+                   quantity=2, quantity_evidence_id="takeoff." + code)
+        held = dict(src, unpriced=True, unit_price_thb=None)
+        assert regional_reference(held, src, spec, {}, None)["code"] == code
+        for change in (dict(unit="unknown"), dict(unpriced=False), dict(unit_price_thb=0),
+                       dict(catalog_code="another"), dict(kind="other"), dict(model="other"),
+                       dict(required_rating={"poles": 3}), dict(quantity_evidence_id="another")):
+            assert regional_reference(dict(held, **change), src, spec, {}, None) is None
+        assert held["unit_price_thb"] is None and held["unpriced"]
+
+
+@pytest.mark.asyncio
+async def test_numeric_material_code_is_not_a_substring_or_an_integer():
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.catalog import list_catalog_entries
+    from app.schemas.common import PaginationParams
+    from app.schemas.filters import CatalogFilterParams, CatalogSortParams
+
+    result = Mock()
+    result.scalars.return_value.all.return_value = []
+    db = Mock(execute=AsyncMock(return_value=result))
+    page = await list_catalog_entries(
+        filters=CatalogFilterParams(is_active=True), sort=CatalogSortParams(), code="0101010107200000",
+        pagination=PaginationParams(), db=db, current_user=Mock(),
+    )
+    statement = db.execute.call_args.args[0].compile()
+    assert "0101010107200000" in statement.params.values()
+    assert " ILIKE " not in str(statement)
+    assert "is_active" in str(db.execute.call_args.args[0].whereclause)
+    assert page.total == 0 and page.items == []
+    db.commit.assert_not_called()

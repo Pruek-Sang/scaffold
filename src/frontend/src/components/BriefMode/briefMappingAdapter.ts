@@ -61,6 +61,12 @@ export function normalizeKey(key: string): string {
 
 export function labelForKey(key: string): string {
   const labels: Record<string, string> = {
+    residential_brief_profile: "รูปแบบบ้านพักอาศัย",
+    electrical_phases: "จำนวนเฟสไฟฟ้า",
+    panel_profile: "ตู้ไฟอ้างอิง",
+    has_ev: "จุดชาร์จรถไฟฟ้า",
+    ac_target_rooms: "ห้องที่ติดแอร์",
+    intent: "การติดตั้งโซลาร์",
     bathroom_count: "ห้องน้ำ (Bathrooms)",
     bathrooms: "ห้องน้ำ (Bathrooms)",
     bedroom_count: "ห้องนอน (Bedrooms)",
@@ -118,6 +124,19 @@ export function engineerReviewText(item: MappingRecord) {
   const labels: Record<string, string> = {
     ac: "Air conditioning",
     pv: "Solar PV",
+    regional: "ค่ากลางรายภาค",
+    region: "ภูมิภาค",
+    material_factor: "ตัวคูณค่าวัสดุ",
+    labor_factor: "ตัวคูณค่าแรง",
+    foundation_mode: "ประเภทฐานรากร่าง",
+    regional_bearing_kpa: "ค่าดินสมมติสำหรับร่าง",
+    run_electrical: "ระบบไฟฟ้าในแบบร่าง",
+    phases: "จำนวนเฟสที่ระบุ",
+    voltage_ln: "แรงดันระหว่างสายเฟสกับนิวทรัล",
+    voltage_ll: "แรงดันระหว่างสายเฟส",
+    power_factor: "ตัวประกอบกำลัง",
+    branch_conductor_count_1ph: "ตัวนำวงจรย่อย 1 เฟส",
+    branch_conductor_count_3ph: "ตัวนำวงจรย่อย 3 เฟส",
     hvac: "HVAC",
     rebar: "Reinforcement",
     steel_ratio_min: "Minimum steel ratio",
@@ -133,6 +152,8 @@ export function engineerReviewText(item: MappingRecord) {
   const captions: Record<string, string> = {
     system_default: "ค่าเริ่มต้นของระบบ",
     standard_profile: "ค่าจากโปรไฟล์มาตรฐาน",
+    regional_preliminary: "ค่ากลางรายภาคสำหรับร่าง",
+    run_input: "ข้อมูลที่ใช้คำนวณรอบนี้",
     user: "ผู้ใช้ระบุ",
     engineer: "วิศวกรระบุ",
     engineer_only: "สำหรับวิศวกรตรวจ",
@@ -238,6 +259,43 @@ export function formatValue(key: string, value: unknown): string {
     return "?";
   }
   const normalized = normalizeKey(key);
+  const leaf = key.split(".").at(-1);
+  if (leaf === "residential_brief_profile" && value === "residential_brief_v1")
+    return "มาตรฐานบ้านพักอาศัย";
+  if (leaf === "electrical_phases" && (value === 1 || value === 3))
+    return `${value} เฟส`;
+  if (leaf === "has_ev" && typeof value === "boolean")
+    return value ? "ติดตั้ง" : "ไม่ติดตั้ง";
+  if (
+    leaf === "panel_profile" ||
+    leaf === "foundation_mode" ||
+    leaf === "intent"
+  ) {
+    const labels: Record<string, string> = {
+      thai_standard_plugon: "1 เฟส Plug-on",
+      full_rcbo_din_rail: "1 เฟส DIN-Rail",
+      three_phase_load_center: "3 เฟส Load Center",
+      isolated: "ฐานแผ่",
+      pile_cap: "ฐานเสาเข็ม",
+      ready: "เตรียมรองรับ",
+      installed: "ติดตั้ง",
+      none: "ไม่ติดตั้ง",
+    };
+    if (typeof value === "string" && Object.hasOwn(labels, value))
+      return labels[value]!;
+  }
+  if (leaf === "ac_target_rooms" && Array.isArray(value)) {
+    const rooms: Record<string, string> = {
+      bedroom: "ห้องนอน",
+      living_room: "ห้องรับแขก",
+      dining_room: "ห้องอาหาร",
+    };
+    return value.length
+      ? value
+          .map((room) => rooms[String(room)] ?? humanKey(String(room)))
+          .join(", ")
+      : "ไม่ติดแอร์";
+  }
   if (
     (normalized.includes("orientation") ||
       normalized.includes("direction") ||

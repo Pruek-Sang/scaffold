@@ -182,3 +182,69 @@ def test_invalid_solar_values_are_followups_instead_of_defaults() -> None:
     assert {"solar_input_panel_watt", "solar_input_ac_hours_per_day",
             "solar_input_peak_sun_hours"} <= set(result.unresolved)
     assert any("แผงโซลาร์" in x for x in result.follow_up_questions)
+
+
+def test_switch_brief_panel_and_ev_across_turns_and_revisions() -> None:
+    from uuid import uuid4
+
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.nlp.spec_compiler import SpecCompiler
+
+    compiler = SpecCompiler([])
+    state = create_initial_state(uuid4())
+    state.merge_turn(map_brief_text("บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ\nไฟฟ้า 1 เฟส ตู้ปลั๊กออน\nติดตั้งที่ชาร์จรถไฟฟ้า"))
+    first = compiler.compile(state.merged_mapping, state.confidence)
+    assert first["program"]["panel_profile"]["value"] == "thai_standard_plugon"
+    assert first["program"]["has_ev"]["value"] is True
+    state.merge_turn(map_brief_text("ไฟฟ้า 1 เฟส ตู้ DIN-Rail\nไม่ติดที่ชาร์จรถไฟฟ้า\nติดตั้งโซลาร์"))
+    second = compiler.compile(state.merged_mapping, state.confidence, previous_spec=first)
+    assert second["program"]["panel_profile"]["value"] == "full_rcbo_din_rail"
+    assert second["program"]["has_ev"]["value"] is False
+    assert state.merged_mapping["solar"]["intent"] == "installed"
+    revised = compiler.compile({"program": {"bedroom_count": 4}}, {}, previous_spec=second)
+    assert revised["program"]["panel_profile"] == second["program"]["panel_profile"]
+    assert revised["program"]["has_ev"]["value"] is False
+    state.merge_turn(map_brief_text("ไฟฟ้า 3 เฟส\nไม่ติดโซลาร์"))
+    third = compiler.compile(state.merged_mapping, state.confidence, previous_spec=second)
+    assert third["program"]["electrical_phases"]["value"] == 3
+    assert "panel_profile" not in third["program"]
+    assert state.merged_mapping["solar"]["intent"] == "none"
+    assert "has_ev" not in map_brief_text("จอดรถไฟฟ้า 1 คัน").mapping["program"]
+    assert "has_ev" not in map_brief_text("ติดตั้งที่ชาร์จรถไฟฟ้า\nไม่ติดที่ชาร์จรถไฟฟ้า").mapping["program"]
+
+
+@pytest.mark.parametrize("shape", ["หลังคาทรงจั่ว", "หลังคาปั้นหยา", "หลังคาเพิงหมาแหงน"])
+@pytest.mark.parametrize(("answer", "intent"), [
+    ("ไม่ติดโซลาร์", "none"), ("เตรียมรองรับโซลาร์", "ready"), ("ติดตั้งโซลาร์", "installed"),
+])
+def test_solar_choice_matches_roof(shape: str, answer: str, intent: str) -> None:
+    mapping = map_brief_text(f"{shape} {answer}").mapping
+    assert mapping["solar"]["intent"] == intent
+    assert mapping["roof"]["solar_ready"] is (intent != "none")
+    expected = "metal_sheet" if intent == "none" else "metal_sheet_solar_ready"
+    assert mapping["roof"]["material"] == mapping["roof"]["roof_material"] == expected
+
+
+@pytest.mark.parametrize("cover", ["", "เมทัลชีท", "กระเบื้องคอนกรีต"])
+def test_revise_solar_without_replacing_roof(cover: str) -> None:
+    from uuid import uuid4
+
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.nlp.spec_compiler import SpecCompiler
+
+    state = create_initial_state(uuid4())
+    compiler = SpecCompiler([])
+    state.merge_turn(map_brief_text(f"บ้าน 1 ชั้น หลังคาจั่ว {cover} ติดตั้งโซลาร์ 550 W panels"))
+    spec = compiler.compile(state.merged_mapping, state.confidence)
+    for answer, ready in [("ไม่ติดโซลาร์", False), ("เตรียมรองรับโซลาร์", True)]:
+        state.merge_turn(map_brief_text(answer))
+        expected = "metal_sheet_solar_ready" if ready else "metal_sheet"
+        if cover == "กระเบื้องคอนกรีต":
+            expected = "concrete_tile"
+        roof = state.merged_mapping["roof"]
+        assert roof["solar_ready"] is ready
+        assert roof["material"] == roof["roof_material"] == expected
+        spec = compiler.compile(state.merged_mapping, state.confidence, previous_spec=spec)
+        assert spec["roof"]["solar_ready"]["value"] is ready
+        assert spec["roof"]["material"]["value"] == spec["roof"]["roof_material"]["value"] == expected
+        assert "panel_watt" not in state.merged_mapping["solar"]

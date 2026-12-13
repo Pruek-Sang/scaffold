@@ -198,7 +198,10 @@ async def get_engineer_review(
         "spec_version": spec.version,
         "design_run_id": str(design_run.id) if design_run else None,
         "discipline_status": discipline_status,
-        "engineer_only_props": _engineer_only_defaults(spec.spec_json) if include_engineer_fields else [],
+        "engineer_only_props": (
+            _engineer_only_defaults(spec.spec_json) + _regional_review_fields(design_run, project_id, spec.id)
+            if include_engineer_fields else []
+        ),
         "signoff_history": [
             _serialize_signoff(signoff, discipline)
             for discipline, signoff in sorted(signoffs.items())
@@ -726,6 +729,61 @@ def _serialize_signoff(signoff: SignOff, discipline: str) -> dict[str, Any]:
         "license_number": notes.get("license_number"),
         "comment": notes.get("comment"),
     }
+
+
+def _regional_review_fields(
+    run: DesignRun | None, project_id: uuid.UUID, spec_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Show the exact draft inputs frozen on this project revision, never today's rates."""
+    if run is None or run.status != "completed" or run.spec_id != spec_id or run.project_id != project_id:
+        return []
+
+    def record(value: Any) -> dict[str, Any]:
+        return value if isinstance(value, dict) else {}
+
+    snapshot = record(run.input_snapshot)
+    basis = record(snapshot.get("preliminary_basis"))
+    region = record(basis.get("region"))
+    if not region or not basis.get("edition") or not basis.get("sha256") or basis.get("status") != "REFERENCE_ONLY":
+        return []
+    fields: list[dict[str, Any]] = []
+    civil = record(snapshot.get("civil"))
+    for name, value, unit in (
+        ("region", region.get("label_th"), ""),
+        ("material_factor", region.get("material_factor"), "×"),
+        ("labor_factor", region.get("labor_factor"), "×"),
+        ("panel_profile", basis.get("panel_profile"), ""),
+        ("foundation_mode", civil.get("foundation_mode"), ""),
+        ("regional_bearing_kpa", civil.get("regional_bearing_kpa"), "kPa"),
+    ):
+        if value is not None:
+            fields.append({
+                "key": f"regional.{name}", "value": value, "unit": unit, "status": "engineer_only",
+                "source": "regional_preliminary", "standard": basis["edition"], "source_ref": basis["sha256"],
+            })
+
+    mep = record(snapshot.get("mep_design_basis"))
+    rules = record(record(mep.get("effective_rules")).get("electrical"))
+    profile = record(mep.get("standard_profile"))
+    overrides = record(record(profile.get("rules")).get("electrical"))
+    phase = record(snapshot.get("electrical")).get("phases")
+    if isinstance(phase, dict):
+        phase = phase.get("value")
+    for field, unit in (
+        ("phases", "เฟส"), ("voltage_ln", "V"), ("voltage_ll", "V"), ("power_factor", ""),
+        ("branch_conductor_count_1ph", "เส้น"), ("branch_conductor_count_3ph", "เส้น"),
+    ):
+        number = phase if field == "phases" else rules.get(field)
+        if type(number) not in (int, float):
+            continue
+        source = "standard_profile" if field in overrides else "system_default"
+        fields.append({
+            "key": f"run_electrical.{field}", "value": number, "unit": unit, "status": "engineer_only",
+            "source": "run_input" if field == "phases" else source,
+            "standard": profile.get("name") if field in overrides else None,
+            "source_ref": mep.get("design_basis_hash"),
+        })
+    return fields
 
 
 def _engineer_only_defaults(spec_json: dict[str, Any]) -> list[dict[str, Any]]:

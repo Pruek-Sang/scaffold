@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../../services/scaffoldApi";
 import BriefChat from "../BriefChat";
+import { engineerReviewText, formatValue } from "../briefMappingAdapter";
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -271,7 +272,94 @@ describe("BriefChat", () => {
     vi.restoreAllMocks();
   });
 
-  it("replaces all 32 ordered preset pairs without losing typed text", async () => {
+  it("keeps the six region choices synchronized with the run and labels their provenance", async () => {
+    vi.spyOn(api, "submitBriefTurn").mockResolvedValue({
+      ...nestedBriefResponse,
+      draft_reference: {
+        edition: "test edition",
+        regions: {
+          north: {
+            bearing_kpa: 111,
+            pile: false,
+            material_factor: 1.03,
+            labor_factor: 0.89,
+          },
+          south: {
+            bearing_kpa: 93,
+            pile: false,
+            material_factor: 1.09,
+            labor_factor: 0.94,
+          },
+        },
+        voltage_ln: 231,
+        voltage_ll: 402,
+        power_factor: 0.87,
+        branch_conductor_count_1ph: 3,
+        branch_conductor_count_3ph: 5,
+      },
+    });
+    render(<BriefChat projectId="proj-regions" />, {
+      wrapper: createWrapper(),
+    });
+    const presets = within(screen.getByTestId("brief-quick-presets"));
+    fireEvent.click(presets.getByText("ตัวเลือกด่วนสำหรับบ้านพักอาศัย"));
+    const group = within(
+      presets.getByRole("group", { name: "ภูมิภาคสำหรับแบบร่าง" }),
+    );
+    expect(group.getByText("ค่าเริ่มต้นระบบ")).toBeVisible();
+    expect(group.getAllByRole("button")).toHaveLength(6);
+    const input = screen.getByTestId("brief-input");
+    fireEvent.change(input, { target: { value: "บ้าน 2 ชั้น" } });
+    for (const label of Object.values(api.draftRegions)) {
+      const button = group.getByRole("button", { name: label });
+      fireEvent.click(button);
+      expect(group.getAllByRole("button", { pressed: true })).toEqual([button]);
+      expect(input).toHaveValue("บ้าน 2 ชั้น");
+    }
+    expect(group.getByText("ผู้ใช้เลือก")).toBeVisible();
+    fireEvent.click(screen.getByTestId("brief-send-button"));
+    await presets.findByText(/ค่าดินสมมติ 93 kPa/);
+    expect(presets.getByText(/231\/402 V.*0.87/)).toBeVisible();
+    const select = screen.getByRole("combobox", { name: /ภูมิภาคที่ปลูกบ้าน/ });
+    expect(select).toHaveValue("south");
+    fireEvent.change(select, { target: { value: "north" } });
+    expect(group.getByRole("button", { name: "เหนือ" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(presets.getByText(/111 kPa.*1.03.*0.89/)).toBeVisible();
+    expect(presets.queryByText(/93 kPa/)).toBeNull();
+    fireEvent.click(group.getByRole("button", { name: "ตะวันตก" }));
+    expect(select).toHaveValue("west");
+    expect(presets.queryByText(/111 kPa/)).toBeNull();
+  });
+
+  it("uses readable draft labels without rounding engineering values", () => {
+    expect(formatValue("has_ev", false)).toBe("ไม่ติดตั้ง");
+    expect(formatValue("panel_profile", "thai_standard_plugon")).toBe(
+      "1 เฟส Plug-on",
+    );
+    expect(formatValue("ac_target_rooms", [])).toBe("ไม่ติดแอร์");
+    expect(
+      engineerReviewText({
+        key: "regional.panel_profile",
+        value: "three_phase_load_center",
+        source: "regional_preliminary",
+        standard: "edition",
+        status: "engineer_only",
+      }),
+    ).toMatchObject({
+      label: "ค่ากลางรายภาค · ตู้ไฟอ้างอิง",
+      value: "3 เฟส Load Center",
+      note: "ค่ากลางรายภาคสำหรับร่าง · edition · สำหรับวิศวกรตรวจ",
+    });
+    expect(
+      engineerReviewText({ key: "run_electrical.power_factor", value: 0.8333 })
+        .value,
+    ).toBe("0.8333");
+  });
+
+  it("replaces all 42 ordered preset pairs without losing typed text", async () => {
     vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
     render(<BriefChat projectId="proj-001" />, { wrapper: createWrapper() });
 
@@ -280,7 +368,11 @@ describe("BriefChat", () => {
     fireEvent.change(input, { target: { value: note } });
     fireEvent.click(screen.getByText("ตัวเลือกด่วนสำหรับบ้านพักอาศัย"));
     const presets = within(screen.getByTestId("brief-quick-presets"));
-    const groups = presets.getAllByRole("group");
+    const groups = presets
+      .getAllByRole("group")
+      .filter(
+        (group) => group.getAttribute("aria-label") !== "ภูมิภาคสำหรับแบบร่าง",
+      );
     const expected = [
       [
         "หลังคาปั้นหยา",
@@ -294,8 +386,9 @@ describe("BriefChat", () => {
       ["ปิดครัวไทย", "ครัวเปิดโล่ง"],
       ["บันไดฝั่งซ้าย", "บันไดฝั่งขวา"],
       ["ไม่ติดแอร์", "ติดแอร์เฉพาะห้องนอน", "ติดแอร์ห้องนอนและห้องรับแขก"],
-      ["ไม่ติดโซลาร์", "เตรียมรองรับโซลาร์"],
-      ["ไฟฟ้า 1 เฟส", "ไฟฟ้า 3 เฟส"],
+      ["ไม่ติดโซลาร์", "เตรียมรองรับโซลาร์", "ติดตั้งโซลาร์"],
+      ["ไม่ติดที่ชาร์จรถไฟฟ้า", "ติดตั้งที่ชาร์จรถไฟฟ้า"],
+      ["ไฟฟ้า 1 เฟส ตู้ปลั๊กออน", "ไฟฟ้า 1 เฟส ตู้ DIN-Rail", "ไฟฟ้า 3 เฟส"],
     ];
     expect(groups).toHaveLength(expected.length);
     let transitions = 0;
@@ -317,7 +410,7 @@ describe("BriefChat", () => {
         }
       }
     }
-    expect(transitions).toBe(32);
+    expect(transitions).toBe(42);
   });
 
   it("replaces a quick choice within its group while preserving other input", async () => {
