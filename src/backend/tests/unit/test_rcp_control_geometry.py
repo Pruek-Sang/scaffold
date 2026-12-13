@@ -15,6 +15,20 @@ from app.services.generators.rcp_control_geometry import (
 )
 
 
+def test_door_detour_batched_graph_preserves_scalar_tie_order_and_relocation():
+    # Reference vertices captured before batching the identical clearance predicates.
+    ring = [(0., 0.), (4800., 0.), (4800., 3200.), (0., 3200.)]
+    route = door_clear_control_vertices(
+        (220., 1600.), (2400., 1600.), ring, sweeps=[Point(2400., 1600.).buffer(710.)],
+        protected_symbols=[((1200. * i, 3200. * .23), 95.) for i in (1, 2, 3)], relocate_light=True,
+    )
+    assert route == ((220., 1600., .25), (1784., 2174., 0.))
+    assert door_clear_control_vertices(
+        (220., 450.), (550., 450.), [(0., 0.), (1100., 0.), (1100., 900.), (0., 900.)],
+        sweeps=[Point(550., 450.).buffer(198.)], protected_symbols=[((550., 207.), 95.)], relocate_light=True,
+    ) == ((220., 450., 0.), (484., 679., 0.), (679., 679., -.25), (874., 354., 0.))
+
+
 @pytest.mark.parametrize("door_y,radius", [(1125, 150), (1500, 850)])
 def test_door_detour_preserves_checked_arc_and_both_anchors(door_y, radius):
     ring = [(0., 0.), (4000., 0.), (4000., 3000.), (0., 3000.)]

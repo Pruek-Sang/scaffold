@@ -110,6 +110,11 @@ async def test_actual_sld_cad_includes_source_grounding_and_real_power(actual_sl
     assembler.doc.saveas(path)
     import ezdxf
     reopened = ezdxf.readfile(path)
+    entities = list(reopened.modelspace())
+    note, = [e for e in entities if e.dxftype() == "MTEXT"
+             and any(tag.value == "E_SLD_NOTE" for tag in e.get_xdata("SCAFFOLD"))]
+    body = bbox.extents([e for e in entities if e is not note], fast=False)
+    assert bbox.extents([note], fast=False).extmin.y > body.extmax.y, "SLD_RAW_NOTE_OVERLAP"
     text = normalized(" ".join(entity.plain_text() for entity in reopened.modelspace().query("TEXT MTEXT")))
     expected = expected_sld_summary_notes(topology)[field]
     assert normalized(expected) in text, ("SLD_SOURCE_SUMMARY_MISSING_CAD", topology.phase_count, field, expected)

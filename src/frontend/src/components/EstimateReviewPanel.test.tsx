@@ -6,7 +6,7 @@ import { EstimateReviewPanel } from "./EstimateReviewPanel";
 
 afterEach(cleanup);
 
-function setup(status = "PRELIMINARY", run = "first") {
+function setup(status = "PRELIMINARY", run = "first", showSheet = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -49,6 +49,29 @@ function setup(status = "PRELIMINARY", run = "first") {
       },
     ],
     scope: [
+      ...(showSheet
+        ? [
+            {
+              ref: "soffit.r1",
+              name: "ฝ้าชายคา",
+              quantity: 21.7,
+              unit_label: "ตร.ม.",
+              status: "REVIEW",
+              amount: null,
+              comparison: {
+                edition: "TEST",
+                source: "SCG HOME",
+                url: "https://www.scghome.com/",
+                quantity: 31,
+                amount: 1798,
+                unit: "แผ่น",
+                material: 58,
+                labour: null,
+                limit: "เฉพาะวัสดุ",
+              },
+            },
+          ]
+        : []),
       {
         ref: "GB-01:3",
         name: "แบบหล่อคานคอดิน GB-01",
@@ -93,6 +116,24 @@ function setup(status = "PRELIMINARY", run = "first") {
   const { rerender } = render(panel("first"));
   return () => rerender(panel("other"));
 }
+
+it("keeps the net area separate from sheet counts and never prints missing labour as zero", async () => {
+  setup("PRELIMINARY", "first", true);
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  await user.click(screen.getByText(/ขอบเขตและข้อยกเว้น · 3/));
+  expect(screen.getByText("21.7 ตร.ม.")).toBeTruthy();
+  expect(
+    screen.getByText(/31 แผ่น · วัสดุ 58.00 บาท\/แผ่น · ไม่รวมค่าแรง/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "SCG HOME" }).getAttribute("href"),
+  ).toBe("https://www.scghome.com/");
+  expect(screen.queryByText(/ค่าแรง 0\.00/)).toBeNull();
+  expect(screen.getByText("207.00 บาท")).toBeTruthy();
+});
 
 it("separates the held and unmeasured rows, price basis and additional VAT by run", async () => {
   const changeRun = setup();

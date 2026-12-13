@@ -293,10 +293,17 @@ def draw_canonical_section_pdf(
         status = "needs_engineer_input" if gaps or view.source_status == "needs_data" else "preliminary"
         if status == "needs_engineer_input":
             overall_status = status
-        source_notes = tuple(dict.fromkeys(
-            str(row.dxf.text) for row in entities
-            if row.dxftype() == "TEXT" and _SOURCE_NOTE_MARKERS.intersection(_tags(row))
-        ))
+        source_notes_list: list[str] = []
+        for row in entities:
+            if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row)):
+                continue
+            raw = str(row.dxf.text)
+            if "SECTION_ROOF_SOURCE_GAP" in _tags(row):
+                label = humanize_warning(raw, exact=True)
+                if label != raw:
+                    source_notes_list.append(label)
+            source_notes_list.append(raw)
+        source_notes = tuple(dict.fromkeys(source_notes_list))
         drawing_entities = [
             row for row in entities
             if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row))

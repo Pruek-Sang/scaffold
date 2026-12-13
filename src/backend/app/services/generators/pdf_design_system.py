@@ -199,7 +199,7 @@ def humanize_direction(raw: str | None) -> str:
     return str(raw or "").replace("_", " ").title()
 
 
-def humanize_warning(raw: str | None) -> str:
+def humanize_warning(raw: str | None, *, exact: bool = False) -> str:
     """Convert internal ALL-CAPS or snake_case engineering gap strings into readable Thai notes."""
     text = str(raw or "").strip()
     if not text:
@@ -207,6 +207,8 @@ def humanize_warning(raw: str | None) -> str:
     norm = re.sub(r"[^A-Z0-9]+", "_", text.upper()).strip("_")
     if norm in _WARNING_CODE_TH:
         return _WARNING_CODE_TH[norm]
+    if exact:
+        return text
     for code, th_msg in _WARNING_CODE_TH.items():
         if code in norm:
             return th_msg

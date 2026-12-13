@@ -353,6 +353,102 @@ def structural_columns_by_floor(
     return grouped
 
 
+def review_panel_space(
+    panel: dict[str, Any], architecture: dict[str, Any], choice: dict[str, Any],
+) -> dict[str, Any]:
+    """Check a draft cabinet on its own wall. Keep the CAD symbol anchor unchanged."""
+    from shapely.affinity import scale
+    from shapely.geometry import Polygon, box
+
+    result: dict[str, Any] = {
+        "status": "needs_data", "profile": choice["panel_profile"], "source_sha256": choice["sha256"],
+        "panel_id": panel["panel_id"], "floor_id": panel["floor_id"], "installation_verified": False,
+    }
+    floor_id = str(panel["floor_id"])
+    floors = [f for f in architecture.get("floors", []) if str(f.get("id")) == floor_id]
+    walls = [w for w in architecture.get("walls", []) if str(w.get("floor_id")) == floor_id]
+    hosts = [w for w in walls if str(w["id"]) == panel["host_wall_segment_id"]
+             and str(w["room_id"]) == panel["room_id"]]
+    if len(floors) != 1 or len(hosts) != 1:
+        return result
+    host = hosts[0]
+    base = floors[0].get("level_z_m")
+    thickness = host.get("thickness_m")
+    height = host.get("height_m")
+    if (not all(type(v) in (int, float) and math.isfinite(v) for v in (base, thickness, height))
+            or thickness <= 0 or height <= 0):
+        return result
+    coords = sorted(
+        (v for v in architecture.get("boundaries", []) if str(v["room_id"]) == panel["room_id"]
+         and str(v.get("floor_id", floor_id)) == floor_id), key=lambda v: v["vertex_order"],
+    )
+    if len(coords) < 3:
+        return result
+    room = Polygon([(v["x_m"], v["y_m"]) for v in coords])
+    if room.is_empty or not room.is_valid:
+        return result
+    record = choice["panel"]
+    dims = record["dimensions_mm"]
+    clear = record["working_clearance_mm"]
+    width, depth, tall = (dims[k] / 1000 for k in ("width", "depth", "height"))
+    work_width, work_depth = clear["width"] / 1000, clear["depth"] / 1000
+    centre = record["mounting_center_height_m"]
+    x, y = host["start_x_m"], host["start_y_m"]
+    dx, dy = host["end_x_m"] - x, host["end_y_m"] - y
+    length = math.hypot(dx, dy)
+    nx, ny = panel["wall_inward_normal_xy"]
+    station = panel["position_along_wall_m"]
+    if (not math.isfinite(length) or not length or not math.isfinite(station)
+            or not math.isclose(math.hypot(nx, ny), 1, abs_tol=1e-6)
+            or abs(nx * dx + ny * dy) > 1e-6 * length):
+        return result
+    tx, ty = dx / length, dy / length
+    ax = x + tx * station + nx * thickness / 2
+    ay = y + ty * station + ny * thickness / 2
+
+    def footprint(span: float, start: float, stop: float) -> list[list[float]]:
+        return [[ax + tx * u + nx * v, ay + ty * u + ny * v]
+                for u, v in ((-span / 2, start), (span / 2, start), (span / 2, stop), (-span / 2, stop))]
+
+    cabinet = footprint(width, 0, depth)
+    work = footprint(work_width, depth, depth + work_depth)
+    zone = Polygon(cabinet).union(Polygon(work))
+    hits: list[str] = []
+    if min(station, length - station) < width / 2 or centre - tall / 2 < 0 or centre + tall / 2 > height:
+        hits.append("wall_extent")
+    if not room.covers(zone):
+        hits.append("room_boundary")
+    openings = [o for o in architecture.get("openings", []) if str(o.get("floor_id")) == floor_id]
+    door_sweeps = _room_door_sweeps(walls, openings)
+    zone_mm = scale(zone, xfact=1000, yfact=1000, origin=(0, 0))
+    if any(zone_mm.intersects(sweep) for sweeps in door_sweeps.values() for sweep in sweeps):
+        hits.append("door_swing")
+    columns = (architecture.get("ancillary_geometry") or {}).get("columns_v2") or []
+    incomplete = not any(str(col.get("floor_id")) == floor_id for col in columns)
+    for col in columns:
+        if str(col.get("floor_id")) != floor_id:
+            continue
+        if architecture.get("design_run_id") and str(col.get("design_run_id")) != str(architecture["design_run_id"]):
+            raise ValueError("Panel check received a column from another run")
+        w, d = col.get("section_width_m"), col.get("section_depth_m")
+        if not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in (w, d)):
+            incomplete = True
+            continue
+        cx, cy = col["x_m"], col["y_m"]
+        if not (math.isfinite(cx) and math.isfinite(cy)):
+            incomplete = True
+            continue
+        if zone.intersects(box(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)):
+            hits.append("column:" + str(col.get("id")))
+    result.update(
+        status="review_obstruction" if hits else "needs_data" if incomplete else "plan_screened",
+        cabinet_xy_m=cabinet, working_xy_m=work, bottom_z_m=base + centre - tall / 2,
+        top_z_m=base + centre + tall / 2, mounting_center_above_floor_m=centre,
+        door_swing_deg=clear["door_swing_deg"], obstacles=hits, host_wall_segment_id=host["id"],
+    )
+    return result
+
+
 def locate_main_panel(
     *, rooms: Sequence[dict[str, Any]], architecture: dict[str, Any], panel_id: str,
     column_coords: Sequence[tuple[float, float]] = (),

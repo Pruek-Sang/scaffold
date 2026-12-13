@@ -264,6 +264,10 @@ async def house_calculation(payload: HouseSpecRequest) -> HouseCalculationRespon
     """Run all discipline calculators in parallel for a complete house."""
     try:
         spec = payload.model_dump()
+        # SolarSpec serializes an omitted EV input as zero. Preserve omission so
+        # the calculator can distinguish its fallback from an explicit zero.
+        if "ev_kwh_per_day" not in payload.solar.model_fields_set:
+            spec["solar"].pop("ev_kwh_per_day", None)
         result = await calculate_house(spec)
         return HouseCalculationResponse(**result.to_dict())
     except ValueError as exc:

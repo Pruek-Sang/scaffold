@@ -60,6 +60,46 @@ def test_bad_or_conflicting_basis_is_never_silently_substituted(override):
         _calc_electrical(spec, HouseCalculationResult())
 
 
+@pytest.mark.parametrize("minimum", [11, {"value": 11, "source": "system_default"}])
+def test_hvac_minimum_is_not_an_installed_rating(minimum):
+    spec = _house({}, {})
+    spec["hvac"] = {"ac.eer_min_default": minimum}
+    before = deepcopy(spec)
+    result = _calc_hvac(spec)
+    room, = result["ac_rooms"]
+    assert room["power"]["eer"] == 10
+    assert room["circuit_load"]["power_w"] == room["power"]["power_w"]
+    assert room["eer_basis"]["minimum"] == 11
+    assert room["eer_basis"]["calculation"] == 10
+    assert room["eer_basis"]["model_verified"] is False
+    assert "Bedroom" in result["warnings"][0] and "EER" in result["warnings"][0]
+    assert spec == before
+
+
+@pytest.mark.parametrize("minimum", [True, 0, -2, "bad", float("inf"), float("nan"), {"value": None}])
+def test_invalid_frozen_eer_minimum_cannot_be_ignored(minimum):
+    spec = _house({}, {})
+    spec["hvac"] = {"ac.eer_min_default": minimum}
+    with pytest.raises(ValueError, match="eer_min_default"):
+        _calc_hvac(spec)
+
+
+@pytest.mark.parametrize(("profile", "count", "expected"), [
+    ({}, None, "system_default"),
+    ({"branch_conductor_count_1ph": 4}, None, "standard_profile"),
+    ({"branch_conductor_count_1ph": 4}, 3, "load"),
+])
+def test_branch_conductors_retain_source(profile, count, expected):
+    load = {"name": "Outlet", "type": "power_outlets", "power_w": 150,
+            "quantity": 1, "conductor_count": count}
+    spec = _house({"loads": [load]}, profile)
+    first = HouseCalculationResult()
+    panel = _calc_electrical(spec, first)
+    branch, = [row for row in panel["circuits"] if row["type"] == "power_outlets"]
+    assert branch["conductor_count"] == (count or profile.get("branch_conductor_count_1ph", 3))
+    assert branch["conductor_count_source"] == expected
+
+
 def test_missing_profile_conductors_use_frozen_branch_rules():
     spec = _house({}, {"phase": "single", "voltage": 220, "voltage_ln": 230})
     rules = effective_mep_rules(spec, "electrical")

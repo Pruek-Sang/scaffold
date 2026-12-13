@@ -254,7 +254,11 @@ class ConversationState:
     # Internal
     # ------------------------------------------------------------------
 
-    def _check_ready(self) -> bool:
+    def can_generate_preliminary(self) -> bool:
+        """Allow an unsigned draft only when all other readiness checks hold."""
+        return self._check_ready(preliminary=True)
+
+    def _check_ready(self, *, preliminary: bool = False) -> bool:
         """Check whether all critical fields are populated.
 
         Returns:
@@ -266,7 +270,7 @@ class ConversationState:
         # A single active confirmation has a yes/no reply on the next turn.
         # Wait for it before persisting a new spec version. Optional missing
         # site facts still allow a preliminary concept draft.
-        if self.unresolved == ["engineer_default_confirmation"]:
+        if not preliminary and self.unresolved == ["engineer_default_confirmation"]:
             return False
         blocking_fields = {
             "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",

@@ -1627,8 +1627,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.drawPath(path, fill=1, stroke=1)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setFont(_pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT)
-        c.drawString(
-            bar_x,
-            bar_y - 5.2 * mm,
-            f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{drawing_scale}",
-        )
+        # Register the numerals to the actual bar. On small plots keep endpoint
+        # labels only, so adjacent digits cannot touch at 1:500.
+        baseline = bar_y - 5.2 * mm
+        for tick in range(SCALE_BAR_SEGMENTS + 1):
+            if tick not in (0, SCALE_BAR_SEGMENTS) and segment_w < 3.5 * mm:
+                continue
+            distance = tick * SCALE_BAR_MODEL_LENGTH_M / SCALE_BAR_SEGMENTS
+            c.drawCentredString(bar_x + tick * segment_w, baseline, f"{distance:g}")
+        c.drawString(bar_x + bar_w + 2 * mm, baseline, f"m   SCALE 1:{drawing_scale}")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -85,6 +86,11 @@ class ElectricalCircuitModel:
     @property
     def breaker_display_type(self) -> str:
         return branch_breaker_display_type(self.breaker_type, self.requires_rcd, self.rcd_type)
+
+    @property
+    def load_class(self) -> str:
+        """The panel, demand formulas and drawings must group a circuit identically."""
+        return _classification(self.load_type, self.description)
 
     @property
     def has_separate_rcd(self) -> bool:
@@ -1525,27 +1531,41 @@ def _load_classification(
 ) -> dict[str, float]:
     buckets: dict[str, float] = {}
     for circuit in circuits:
-        key = _classification(circuit.load_type, circuit.description)
+        key = circuit.load_class
         value = circuit.demand_load_va if use_demand else circuit.load_va
         buckets[key] = round(buckets.get(key, 0.0) + value, 2)
     return buckets
 
 
+LOAD_CLASS_THAI = {
+    "Lighting": "แสงสว่าง", "Receptacle": "เต้ารับ", "Water Heater": "เครื่องทำน้ำอุ่น",
+    "A/C": "เครื่องปรับอากาศ", "Motor/Pump": "มอเตอร์และปั๊ม", "EV": "ที่ชาร์จรถไฟฟ้า",
+    "Appliance": "โหลดอื่น ๆ",
+}
+_LOAD_CLASSES = {
+    "lighting": "Lighting", "light": "Lighting", "lights": "Lighting",
+    "receptacle": "Receptacle", "receptacles": "Receptacle", "outlet": "Receptacle",
+    "outlets": "Receptacle", "socket": "Receptacle", "power": "Receptacle",
+    "power_outlets_le10": "Receptacle", "power_outlets_gt10": "Receptacle",
+    "water_heater": "Water Heater", "heater": "Water Heater",
+    "air_conditioner": "A/C", "air_conditioning": "A/C", "ac": "A/C", "hvac": "A/C",
+    "pump": "Motor/Pump", "motor": "Motor/Pump", "water_pump": "Motor/Pump",
+    "ev": "EV", "ev_charger": "EV", "electric_vehicle_charger": "EV",
+    "cooking": "Appliance", "appliance": "Appliance",
+}
+
+
 def _classification(load_type: str, description: str) -> str:
-    text = f"{load_type} {description}".lower()
-    if "light" in text:
-        return "Lighting"
-    if "receptacle" in text or "outlet" in text or "power" in text:
-        return "Receptacle"
-    if "heater" in text:
-        return "Water Heater"
-    if "ac" in text or "air" in text or "hvac" in text:
-        return "A/C"
-    if "pump" in text or "motor" in text:
-        return "Motor/Pump"
-    if "ev" in text:
-        return "EV"
-    return "Appliance"
+    kind = re.sub(r"[\s-]+", "_", load_type.strip().casefold().replace("a/c", "ac"))
+    if kind in _LOAD_CLASSES:
+        return _LOAD_CLASSES[kind]
+    # Older runs may only supply a description. Never infer AC from "backup"
+    # or EV from "level", or let an ambiguous label select a specific class.
+    text = description.casefold().replace("a/c", "ac").replace("_", " ")
+    terms = re.findall(r"\b(?:air[ -]condition(?:er|ing)|electric vehicle charger|[a-z]+)\b", text)
+    matches = {_LOAD_CLASSES[key] for term in terms
+               if (key := re.sub(r"[ -]", "_", term)) in _LOAD_CLASSES and key != "power"}
+    return matches.pop() if len(matches) == 1 else "Appliance"
 
 
 def _wire_size(raw: dict[str, Any]) -> float | None:

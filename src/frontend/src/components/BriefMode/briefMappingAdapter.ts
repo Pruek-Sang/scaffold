@@ -110,6 +110,62 @@ export function humanKey(key: string): string {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+// Engineer review must preserve precision and distinguish equal field names in different systems.
+export function engineerReviewText(item: MappingRecord) {
+  const key = String(item.key ?? "");
+  const parts = key.split(".");
+  const field = parts.pop() ?? "";
+  const labels: Record<string, string> = {
+    ac: "Air conditioning",
+    pv: "Solar PV",
+    hvac: "HVAC",
+    rebar: "Reinforcement",
+    steel_ratio_min: "Minimum steel ratio",
+    steel_ratio_max: "Maximum steel ratio",
+    grade_default: "Default grade",
+    type_default: "Default type",
+    soil: "Soil",
+    load_calc: "Load calculation",
+    dod_max: "Maximum depth of discharge",
+    btu_per_sqm_min: "Minimum BTU per square metre",
+    btu_per_sqm_max: "Maximum BTU per square metre",
+  };
+  const captions: Record<string, string> = {
+    system_default: "ค่าเริ่มต้นของระบบ",
+    standard_profile: "ค่าจากโปรไฟล์มาตรฐาน",
+    user: "ผู้ใช้ระบุ",
+    engineer: "วิศวกรระบุ",
+    engineer_only: "สำหรับวิศวกรตรวจ",
+    calculation: "ค่าคำนวณ",
+    inferred: "ค่าอนุมาน",
+    preliminary: "เบื้องต้น",
+    missing: "ยังไม่มีข้อมูล",
+  };
+  const label = [
+    ...parts.map((part) => labels[part] ?? humanKey(part)),
+    labels[field] ?? labelForKey(field),
+  ].join(" · ");
+  const raw = item.value;
+  const value =
+    typeof raw === "number" && Number.isFinite(raw)
+      ? String(raw)
+      : typeof raw === "boolean"
+        ? raw ? "ใช่" : "ไม่ใช่"
+        : raw == null || raw === "" || typeof raw === "number"
+          ? "ยังไม่มีข้อมูล"
+          : formatValue(key, raw);
+  const unit = item.unit && item.unit !== "text" ? String(item.unit) : "";
+  const caption = (text: unknown) =>
+    text ? captions[String(text)] ?? humanKey(String(text)) : "";
+  const note = [
+    caption(item.source),
+    item.standard,
+    item.source_article,
+    caption(item.status),
+  ].filter(Boolean).join(" · ");
+  return { label, value, unit, note };
+}
+
 export function unitForKey(key: string): string {
   const units: Record<string, string> = {
     bathroom_count: "rooms",

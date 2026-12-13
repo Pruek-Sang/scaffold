@@ -150,6 +150,39 @@ def test_unconfirmed_wet_door_never_uses_generic_price():
     assert "D02" in wet["description"]
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_shared_wet_door_trace_does_not_depend_on_wall_owner(reverse):
+    rooms, openings = _sources()
+    wet = openings[1]
+    if reverse:
+        wet["room_id"], wet["connects_to_room_id"] = "wet", "dry"
+    before = dict(wet)
+    items = _calc_boq({"rooms": rooms, "openings": openings}, HouseCalculationResult())["items"]
+    dry_row, wet_row = [row for row in items if row["discipline"] == "door_window"]
+    assert dry_row["quantity_trace"] == {"dry": 1.0}
+    assert wet_row["quantity_trace"] == {"wet": 1.0}
+    assert wet_row["quantity_source_ids"] == ["d2"] and wet_row["quantity"] == 1
+    assert wet_row["pricing_hold"] and wet == before
+
+
+def test_shared_wet_door_group_counts_once_and_preserves_ambiguous_host():
+    rooms, openings = _sources()
+    rooms.append({"id": "wc2", "type": "wc", "area_m2": 4})
+    door = openings[1]
+    cases = [
+        door,
+        dict(door, id="other", connects_to_room_id="wc2"),
+        dict(door, id="both", room_id="wc2"),
+        dict(door, id="unknown", wet_room=True, connects_to_room_id="unresolved"),
+    ]
+    items = _calc_boq({"rooms": rooms, "openings": cases}, HouseCalculationResult())["items"]
+    row, = [item for item in items if item["discipline"] == "door_window"]
+    assert row["quantity_trace"] == {"wet": 1.0, "wc2": 2.0, "dry": 1.0}
+    assert row["quantity"] == sum(row["quantity_trace"].values()) == 4
+    assert row["quantity_source_ids"] == ["both", "d2", "other", "unknown"]
+    assert row["pricing_hold"]
+
+
 async def test_pending_door_export_keeps_quantity_and_excludes_price():
     item = dict(discipline="door_window", kind="door", section="doors",
                 quantity=2, unit="each", description="D02 Door ห้องน้ำ 900x2000 mm",

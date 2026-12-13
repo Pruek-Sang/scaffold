@@ -26,14 +26,21 @@ from tests.semantic.test_future_document_quality import captured_pdf_source
 
 
 @pytest.mark.parametrize("audience", ["owner", "engineer", "contractor"])
-def test_actual_project_package_cover_is_archival(audience, tmp_path):
+@pytest.mark.parametrize("dated", [False, True], ids=["generated", "design-source"])
+def test_actual_project_package_cover_is_archival(audience, dated, tmp_path):
+    from datetime import datetime, timezone
+    from uuid import uuid5
+
+    from app.services.generators.artifact_render import artifact_render_scope
     from app.services.package_bundles import _generate_cover_pdf
     fixture = Path(__file__).resolve().parents[1] / "fixtures/phase28i_floor_plate_actual_generator_input_20261106.json"
     raw = fixture.read_bytes()
     assert sha256(raw).hexdigest() == "ea95ac3657fe1c3751ea5f5d9e0f23b98598ac39f792dc4a0a413ba2e976c9df"
     source = captured_pdf_source(raw)
     before = asdict(source)
-    content = _generate_cover_pdf(source.project_name, source.project_code, audience, source.design_run_id)
+    stamp = datetime(2026, 12, 12, 17, 3, tzinfo=timezone.utc) if dated else None
+    with artifact_render_scope(stamp, uuid5(source.design_run_id, f"scaffold-package/{audience}")):
+        content = _generate_cover_pdf(source.project_name, source.project_code, audience, source.design_run_id)
     path = tmp_path / f"{audience}-cover.pdf"
     path.write_bytes(content)
     validate_pdfa_file(path)
@@ -63,6 +70,23 @@ def test_actual_project_package_cover_is_archival(audience, tmp_path):
         assert str(source.design_run_id)[:8] in text
         assert f"{audience.title()} Pack" in text and "PRELIMINARY" in text
         assert "SCAFFOLD" in text and "วิศวกร" in text
+        recipients = {"owner": "เจ้าของบ้าน", "engineer": "วิศวกร", "contractor": "ผู้รับเหมา"}
+        assert [key for key, name in recipients.items() if f"ชุดเอกสารสำหรับ{name}" in text] == [audience]
+        assert f"รหัสโครงการ {source.project_code}" in text
+        assert f"รอบออกแบบ {str(source.design_run_id)[:8]}" in text
+        assert "แบบเบื้องต้น" in text and "ห้ามใช้ก่อสร้าง" in text
+        if dated:
+            assert "เวลาอ้างอิงของแบบ 2026-12-12 17:03 UTC" in text
+            assert "เวลาสร้างเอกสาร" not in text
+        else:
+            assert "เวลาสร้างเอกสาร" in text and "เวลาอ้างอิงของแบบ" not in text
+        page = document[0]
+        watermark, = page.search_for("PRELIMINARY")
+        header_bottom = max(
+            shape["rect"].y1 for shape in page.get_drawings() if shape["rect"].width >= page.rect.width - 1
+        )
+        footer, = page.search_for("เอกสารนี้จัดทำโดยระบบ")
+        assert header_bottom < watermark.y0 < watermark.y1 < footer.y0
     assert asdict(source) == before and fixture.read_bytes() == raw
 
 
@@ -102,6 +126,22 @@ def test_review_and_cad_support_pdfs_archive_actual_source(code, tmp_path):
     with pymupdf.open(path) as document:
         text = " ".join(" ".join(page.get_text().split()) for page in document)
         if code == "CAD-ASSUMPTIONS":
+            body, separator, appendix = text.partition("Technical reference")
+            assert not any(key in body for key in (
+                "main_breaker_type", "main_breaker_poles", "bus_rating_a", "usable_ways", "module_capacity",
+            ))
+            assert separator and "รายการ" in body
+            assert all("NOT FOR CONSTRUCTION" in page.get_text() for page in document)
+            assert contract.drawing_model_hash in appendix
+            for value in model["lineage"].values():
+                assert str(value) not in body
+                assert str(value) in appendix
+            for gap in gaps["gaps"]:
+                assert gap["code"] not in body and gap["code"] in appendix
+            assert "NEEDS_ENGINEER_INPUT" not in body and "needs_data" not in body
+            for page in document:
+                for word in page.get_text("words"):
+                    assert word[0] >= 30 and word[2] <= page.rect.width - 30
             for value in model["lineage"].values():
                 assert str(value) in text
             for gap in gaps["gaps"]:

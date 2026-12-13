@@ -1,3 +1,6 @@
+import type { CanvasDataDTO } from "../src/services/scaffoldApi";
+import { readFile } from "node:fs/promises";
+import { strToU8, zipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
@@ -12,6 +15,19 @@ async function fulfillJson(route: Route, payload: unknown, status = 200): Promis
     contentType: "application/json",
     status,
   });
+}
+
+function projectZip(audience: "owner" | "engineer", designRunId = "run-e2e"): Buffer {
+  const name = `${audience}/01.pdf`;
+  const content = strToU8("%PDF-1.7");
+  const manifest = {
+    project_id: projectId,
+    design_run_id: designRunId,
+    audience,
+    document_count: 1,
+    documents: [{ filename: name, design_run_id: designRunId, bytes: content.length }],
+  };
+  return Buffer.from(zipSync({ "manifest.json": strToU8(JSON.stringify(manifest)), [name]: content }));
 }
 
 async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
@@ -195,14 +211,36 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
       request.method() === "GET"
       && url.pathname === `/api/v1/projects/${projectId}/canvas-data`
     ) {
+      const roomSource = {
+        source_spec_id: "spec-e2e",
+        design_run_id: "run-e2e",
+        source_status: "preliminary",
+        geometry_lineage_status: "run_scoped",
+        dimension_source: "persisted_room",
+      } as const;
+      const floorSource = {
+        wall_segments: [],
+        openings: [],
+        origin_x: 0,
+        origin_y: 0,
+        layout_variant: "area_rows",
+        layout_source_status: "preliminary",
+        geometry_lineage_status: "run_scoped" as const,
+        circulation_status: "needs_data" as const,
+        circulation_connected_room_count: 0,
+        circulation_component_count: 0,
+      };
       await fulfillJson(route, {
         floors: [
           {
+            ...floorSource,
+            circulation_room_count: 2,
             floor_id: "floor-1",
             floor_name: "Floor 1",
             floor_number: 1,
             rooms: [
               {
+                ...roomSource,
                 area_m2: 26,
                 length: 5.2,
                 name: "Living",
@@ -213,6 +251,7 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
                 y: 1,
               },
               {
+                ...roomSource,
                 area_m2: 10,
                 length: 4,
                 name: "Kitchen",
@@ -227,11 +266,14 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
             total_width: 10,
           },
           {
+            ...floorSource,
+            circulation_room_count: 1,
             floor_id: "floor-2",
             floor_name: "Floor 2",
             floor_number: 2,
             rooms: [
               {
+                ...roomSource,
                 area_m2: 16,
                 length: 4,
                 name: "Bedroom",
@@ -250,7 +292,7 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
         project_name: projectName,
         run_id: "run-e2e",
         spec_version: 1,
-      });
+      } satisfies CanvasDataDTO);
       return;
     }
 
@@ -345,7 +387,7 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
       && url.pathname === `/api/v1/projects/${projectId}/packages/engineer.zip`
     ) {
       await route.fulfill({
-        body: "zip-bytes",
+        body: projectZip("engineer"),
         contentType: "application/zip",
         headers: {
           "content-disposition": "attachment; filename=e2e_engineer_pack.zip",
@@ -454,6 +496,62 @@ test.describe("SCAFFOLD frontend smoke", () => {
     expect(calls).toContain("GET /api/v1/design-runs/run-e2e/exports");
     expect(calls).toContain("GET /api/v1/exports/export-owner-summary/download");
     expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
+  });
+
+  test("reports incomplete canvas geometry without treating it as an empty floor", async ({ page }) => {
+    await mockScaffoldApi(page);
+    await page.route("**/canvas-data", (route) => fulfillJson(route, {
+      project_id: projectId, project_name: projectName, spec_version: 1, run_id: "run-e2e",
+      floors: [{ floor_id: "floor-1", rooms: [], openings: [] }],
+    }));
+    await page.goto(`/projects/${projectId}/canvas?theme=day`);
+    await expect(page.getByTestId("canvas-incomplete-geometry")).toContainText("ผนัง");
+    await expect(page.getByTestId("canvas-workbench")).toHaveCount(0);
+    await page.unroute("**/canvas-data");
+    await page.getByRole("button", { name: "โหลดแปลนอีกครั้ง" }).click();
+    await expect(page.getByTestId("canvas-workbench")).toBeVisible();
+    await expect(page.getByText("Living").first()).toBeVisible();
+  });
+
+  test("downloads only the selected project and run and explains locked ZIPs", async ({ page }) => {
+    await mockScaffoldApi(page);
+    const accepted = projectZip("owner");
+    const requested: string[] = [];
+    const downloads: string[] = [];
+    page.on("download", (item) => downloads.push(item.suggestedFilename()));
+    await page.route("**/packages/*.zip", async (route) => {
+      const file = new URL(route.request().url()).pathname.split("/").pop()!;
+      requested.push(file);
+      if (file === "contractor.zip") {
+        return fulfillJson(route, { detail: { code: "contractor_pack_locked" } }, 409);
+      }
+      if (file === "engineer.zip") {
+        return fulfillJson(route, { detail: { code: "package_forbidden" } }, 403);
+      }
+      await route.fulfill({
+        contentType: "application/zip",
+        body: requested.filter((name) => name === "owner.zip").length === 1
+          ? projectZip("owner", "wrong-run") : accepted,
+      });
+    });
+    await page.goto(`/projects/${projectId}/documents?theme=day`);
+    await expect(page.getByText(/สร้างเอกสารครบ 32 รายการ/)).toBeVisible();
+    const error = page.getByTestId("package-download-error");
+    for (const [audience, message] of [["contractor", "ลงนาม"], ["owner", "ไม่ตรงกับ"]]) {
+      await page.getByRole("button", { name: audience + " zip" }).click();
+      await expect(error).toContainText(message!);
+    }
+    const ready = page.waitForEvent("download");
+    await page.getByRole("button", { name: "owner zip" }).click();
+    const file = await ready;
+    expect(file.suggestedFilename()).toBe("owner-package.zip");
+    expect(await readFile(await file.path())).toEqual(accepted);
+    await expect(error).toHaveCount(0);
+    await page.goto(`/projects/${projectId}/engineer/review?theme=day`);
+    await page.getByTestId("engineer-review-pack-button").click();
+    await expect(page.getByTestId("engineer-download-error")).toContainText("ไม่มีสิทธิ์");
+    expect(requested).toEqual(["contractor.zip", "owner.zip", "owner.zip", "engineer.zip"]);
+    expect(downloads).toEqual(["owner-package.zip"]);
   });
 
   test("filters catalog client-side fast enough for the current smoke budget", async ({ page }) => {

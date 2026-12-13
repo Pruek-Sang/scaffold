@@ -767,6 +767,20 @@ def _derive_site_aliases(site: dict[str, Any]) -> dict[str, Any]:
     return aliases
 
 
+def _soil_bearing_kpa(text: str) -> float | None:
+    # The legacy soil notation t/m² means metric tonne-force per square metre.
+    # 1 kgf = 9.80665 N (NIST SP 811, Appendix B). Store only kPa.
+    match = re.search(
+        r"(?:soil\s*bearing|bearing\s*capacity|กำลังดิน)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)\s*"
+        r"(kpa\b|tf?\s*/\s*m(?:²|2|\^2)|ตัน\s*/\s*ตร\.?ม\.?)",
+        text, flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    value = float(match[1])
+    return value if match[2].lower() == "kpa" else round(value * 9.80665, 6)
+
+
 def _parse_engineering(text: str) -> dict[str, Any]:
     """Extract engineering-level fields from structured input."""
     return {
@@ -794,9 +808,7 @@ def _parse_engineering(text: str) -> dict[str, Any]:
             r"(?:\bpump(?:\s+head)?|(?:เฮด|เฮดรวม)?ปั๊ม(?:น้ำ)?)\s*[:=]?\s*(?:ประมาณ\s*)?"
             r"([+-]?\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m(?:eters?)?\b)(?!\s*[/²³23])",
         ]),
-        "soil_bearing_kpa": _first_float(text, [
-            r"(?:soil\s*bearing|bearing\s*capacity|กำลังดิน)\s*[=:]\s*(\d+(?:\.\d+)?)\s*(?:t/m²|kpa|kPa)",
-        ]),
+        "soil_bearing_kpa": _soil_bearing_kpa(text),
     }
 
 

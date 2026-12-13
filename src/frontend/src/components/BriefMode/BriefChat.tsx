@@ -99,6 +99,8 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
     isReadyForCanvas,
     canvasHref,
     designRunError,
+    region,
+    setRegion,
     handleRunDesignModel,
     handleEngineerReview,
     handleSubmit,
@@ -279,6 +281,8 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         onColumnSelectionApply={(instruction) =>
           handleAnswerChoice(instruction)
         }
+        region={region}
+        onRegionChange={setRegion}
         onRunDesignModel={handleRunDesignModel}
         onEngineerReview={handleEngineerReview}
         isEditing={isEditingProperty}

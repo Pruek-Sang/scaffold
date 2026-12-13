@@ -17,6 +17,7 @@ class BriefInputPayload(BaseModel):
 
 
 class BriefTurnRequest(BaseModel):
+    preliminary: bool = False
     conversation_id: uuid.UUID | None = None
     input: BriefInputPayload
 

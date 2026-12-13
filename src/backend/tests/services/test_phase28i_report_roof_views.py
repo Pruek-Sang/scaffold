@@ -21,6 +21,24 @@ from tests.helpers.report_roof_views import render_actual_roof_views, roof_gap_r
 from tests.unit.test_phase28i_floor_plate_facade_datum import CASES
 
 
+@pytest.mark.parametrize(("code", "topic"), [
+    ("FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW", "ราคาต่อหน่วย"),
+    ("FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT", "การยึดติดตั้ง"),
+    ("ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT", "ระบบระบายน้ำหลังคา"),
+    ("ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT", "กรอบหลังคา"),
+    ("ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT", "โครงสร้างหลังคา"),
+    ("SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT", "ฝ้าชายคา"),
+])
+def test_roof_notice_matches_only_the_exact_source_warning(code, topic):
+    from app.services.generators.pdf_design_system import humanize_warning
+
+    text = code.replace("_", " ")
+    assert topic in humanize_warning(text, exact=True)
+    assert humanize_warning(text, exact=True) == humanize_warning(code)
+    unknown = "UNVERIFIED " + text
+    assert humanize_warning(unknown, exact=True) == unknown
+
+
 @pytest.fixture(params=CASES, ids=[case[0] for case in CASES])
 def downloaded_roof_source(request):
     case, name, expected_sha = request.param

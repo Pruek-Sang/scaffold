@@ -32,6 +32,7 @@ from app.services.generators.drawing_conventions import (
     xdata_strings,
 )
 from app.services.generators.electrical_models import ElectricalTopologyModel
+from app.services.generators.electrical_sld_presentation import position_sld_notes
 from app.services.generators.ceiling_finish_model import validate_ceiling_finishes, finish_grid_segments
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
@@ -524,7 +525,7 @@ def draw_electrical_sld_view(
             "width": max(max_x - min_x, 10_000.0),
         },
     )
-    note.set_location((min_x, max_y + 1_800.0))
+    note.set_location((min_x, max_y))
     note.set_xdata(
         APPID_SCAFFOLD,
         xdata_strings(
@@ -539,6 +540,8 @@ def draw_electrical_sld_view(
     )
     rendered_entities.append(note)
     entity_count += 1
+    # Standalone DXF views may be read before any paper-space normalization.
+    position_sld_notes(rendered_entities, gap=2.0 * note.dxf.char_height)
 
     rendered_extents = bbox.extents(rendered_entities, fast=True)
     if rendered_extents.has_data:
@@ -1939,12 +1942,14 @@ def draw_site_plan_view(
     offset_y: float,
     audit_tag: str,
     orientation: str,
+    preserve_frozen_annotations: bool = False,
 ) -> ArchitecturalSheetView | None:
     """Draw cadastral baseline from persisted lot vertices and building rooms."""
 
     layout_name = "SITE-PLAN"
     if site is None or len(site.vertices) < 3:
         return None
+    first_entity = len(msp)
     points = [(x + offset_x, y + offset_y) for x, y in site.vertices]
     min_x, min_y, max_x, max_y = _bounds(points)
     entity_count = 0
@@ -2308,11 +2313,39 @@ def draw_site_plan_view(
     )
     entity_count += 1
 
+    bounds = (min_x - 1200.0, min_y - 1300.0, max_x + 1200.0, max_y + 1800.0)
+    if not preserve_frozen_annotations:
+        # Floor layouts print independently of A-101. Use the same measurement
+        # and service lanes before fitting this viewport, in the floor frame.
+        from app.services.generators.discipline_dxf_package import _reflow_site_annotations
+
+        rows = [msp[i] for i in range(first_entity, len(msp))]
+        _reflow_site_annotations(rows, floor_sheet=True)
+        # Keep the source bearing. The shaft alone cannot distinguish N from S.
+        center = Vec2(min_x - 2500.0, max_y + 1200.0)
+        direction = Vec2.from_angle(angle)
+        tip = center + direction * 600.0
+        arrow.dxf.start = center - direction * 600.0
+        arrow.dxf.end = tip
+        base = tip - direction * 350.0
+        wing = direction.orthogonal() * 200.0
+        head = msp.add_lwpolyline(
+            [base - wing, tip, base + wing], dxfattribs={"layer": "C-TEXT"},
+        )
+        head.set_xdata(APPID_SCAFFOLD, arrow.get_xdata(APPID_SCAFFOLD))
+        north.set_placement(center + Vec2(0, 950), align=TextEntityAlignment.CENTER)
+        entity_count += 1
+        ink = bbox.extents([*rows, head], fast=False)
+        bounds = (
+            min(bounds[0], ink.extmin.x - 300.0), min(bounds[1], ink.extmin.y - 300.0),
+            max(bounds[2], ink.extmax.x + 300.0), max(bounds[3], ink.extmax.y + 300.0),
+        )
+
     return ArchitecturalSheetView(
         layout_name=layout_name,
         drawing_title="SITE PLAN",
         sheet_number="A2-01",
-        bounds=(min_x - 1200.0, min_y - 1300.0, max_x + 1200.0, max_y + 1800.0),
+        bounds=bounds,
         entity_count=entity_count,
         source_status="verified"
         if site.source_status in {"verified", "engineer_verified"}

@@ -233,6 +233,61 @@ def test_builds_shared_topology_and_panel_schedule_from_calculated_circuits() ->
     assert schedule.load_classification["Receptacle"] == 2400
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phases, columns", [(1, 14), (3, 16)])
+async def test_per_room_load_print_reserves_thai_class_width(phases: int, columns: int) -> None:
+    from tests.helpers.report_panel_cad import recompute_panel_input
+
+    source = await recompute_panel_input(phases)
+    result = await ScheduleGenerator("LOAD-SCHEDULE").generate(source)
+    book = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
+    sheet = book["PER-ROOM-LOAD"]
+    assert sheet.max_column == columns and sheet.page_setup.scale == 100
+    assert str(sheet.page_setup.paperSize) == sheet.PAPERSIZE_A3
+    assert "A/C\nเครื่องปรับอากาศ" in [row[-1] for row in sheet.values]
+    # In this native Excel profile a character spans six points on paper.
+    widths = [sheet.column_dimensions[openpyxl.utils.get_column_letter(col)].width * 6 * 25.4 / 72
+              for col in range(1, columns + 1)]
+    assert 39.5 <= widths[-1] <= 40.5
+    assert sum(widths) == pytest.approx(398, abs=0.25)
+    assert all(row[-1].alignment.wrap_text and not row[-1].alignment.shrink_to_fit
+               for row in sheet.iter_rows(min_row=4) if row[-1].value)
+
+
+@pytest.mark.asyncio
+async def test_load_classes_follow_circuit_type_across_panel_workbook_and_sld() -> None:
+    import pymupdf
+
+    cases = [
+        ("pump", "Backup pump", "Motor/Pump", "มอเตอร์และปั๊ม"),
+        ("ev_charger", "EV power", "EV", "ที่ชาร์จรถไฟฟ้า"),
+        ("water_heater", "Hot water outlet", "Water Heater", "เครื่องทำน้ำอุ่น"),
+        ("receptacle", "Lighting socket", "Receptacle", "เต้ารับ"),
+        ("general", "Storage level 2", "Appliance", "โหลดอื่น ๆ"),
+        ("general", "Stair access", "Appliance", "โหลดอื่น ๆ"),
+    ]
+    source = _input_with_electrical([
+        {"type": kind, "name": name, "power_w": 100 * i, "wire_mm2": 2.5, "mcb_a": 16}
+        for i, (kind, name, _, _) in enumerate(cases, 1)
+    ])
+    source.spec_id = uuid.uuid4()
+    _, panel = build_electrical_models(source)
+    assert panel.load_classification == {"Motor/Pump": 100, "EV": 200, "Water Heater": 300,
+                                         "Receptacle": 400, "Appliance": 1100}
+    result = await ScheduleGenerator("LOAD-SCHEDULE").generate(source)
+    book = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
+    rows = list(book["PER-ROOM-LOAD"].values)[3:3 + len(cases)]
+    totals = {r[0]: (r[1], r[3]) for r in list(book["DEMAND-CALC"].values)[3:] if r[0]}
+    assert totals["TOTAL"] == (2100, 1680)
+    pdf = await SLDGenerator().generate(source)
+    with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+        diagram = " ".join(document[0].get_text().split())
+    for row, (_, name, key, thai) in zip(rows, cases, strict=True):
+        assert row[3] == name and row[-1] == f"{key}\n{thai}"
+        assert totals[row[-1]] == (panel.load_classification[key], panel.demand_load_classification[key])
+        assert thai in diagram
+
+
 def test_three_phase_model_has_abc_phase_columns() -> None:
     gen_input = _input_with_electrical(
         [
@@ -1604,3 +1659,22 @@ def test_native_panel_glyph_metrology_reads_actual_pdf_ink(mutation: str) -> Non
         if mutation in {'glyph_left', 'glyph_top'}:
             assert any('CAD_CELL_ALIGNMENT' in error and 'C-01/main_slot_1' in error
                        for error in result['errors'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ways,modules,result", [(1, 24, "FAIL"), (6, 8, "ข้อมูลไม่ครบ")])
+async def test_way_limit_and_mounting_width_are_independent(ways: int, modules: int, result: str) -> None:
+    source = _panel_input()
+    source.spec_id = uuid.uuid4()
+    basis = _explicit_panel_basis()
+    del basis["way_layout"]
+    basis.update(usable_ways=ways, module_capacity=modules)
+    source.calc_results["electrical"]["panel_basis"] = basis
+    output = await ScheduleGenerator("LOAD-SCHEDULE").generate(source)
+    book = openpyxl.load_workbook(io.BytesIO(output.content))
+    rows = {row[0]: row for row in book["COMPLIANCE"].iter_rows(min_row=4, values_only=True)}
+    assert rows["Panel basis and physical way mapping"][1] == result
+    assert rows["พื้นที่ติดตั้งอุปกรณ์"][1] == "ข้อมูลไม่ครบ"
+    assert rows["พื้นที่ติดตั้งอุปกรณ์"][2] == modules
+    assert "ความกว้าง" in rows["พื้นที่ติดตั้งอุปกรณ์"][4]
+    assert output.metadata["panel_layout"]["circuit_slots"] == {}

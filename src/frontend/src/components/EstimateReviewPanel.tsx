@@ -59,13 +59,40 @@ function ReviewRows({ title, rows }: { title: string; rows: EstimateEntry[] }) {
                       ราคาเทียบย้อนหลัง {money.format(row.comparison.amount)}{" "}
                       บาท · ไม่รวมในยอด
                       <br />
-                      วัสดุ {money.format(row.comparison.material)} + ค่าแรง{" "}
-                      {money.format(row.comparison.labour)} บาท/
+                      {row.comparison.quantity != null &&
+                        row.comparison.unit === "แผ่น" &&
+                        `${row.comparison.quantity} แผ่น · `}
+                      วัสดุ {money.format(row.comparison.material)}
+                      {row.comparison.labour == null
+                        ? " บาท/"
+                        : ` + ค่าแรง ${money.format(row.comparison.labour)} บาท/`}
                       {row.comparison.unit}
+                      {row.comparison.labour == null && " · ไม่รวมค่าแรง"}
                       <br />
-                      {row.comparison.source} · {row.comparison.edition}
+                      {row.comparison.url?.startsWith("https://") ? (
+                        <a
+                          href={row.comparison.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {row.comparison.source}
+                        </a>
+                      ) : (
+                        row.comparison.source
+                      )}{" "}
+                      · {row.comparison.edition}
                       <br />
                       {row.comparison.limit}
+                      {row.comparison.catalog_url?.startsWith("https://") && (
+                        <a
+                          href={row.comparison.catalog_url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {" "}
+                          ดูสเปกผู้ผลิต
+                        </a>
+                      )}
                     </small>
                   )}
                   {row.rate != null && (

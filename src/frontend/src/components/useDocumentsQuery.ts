@@ -18,7 +18,7 @@ import {
 } from "../services/scaffoldApi";
 import {
   buildDocuments,
-  DOCUMENTS,
+  GENERATE_ALL_CODES,
   downloadBlob,
   hasDownloadableExport,
 } from "./documentsCatalog";
@@ -44,10 +44,7 @@ function hasEveryCanonicalExport(
       .map((item) => item.document_code),
   );
 
-  return DOCUMENTS.every(
-    (document) =>
-      document.generateAll === false || exportedCodes.has(document.code),
-  );
+  return GENERATE_ALL_CODES.every((code) => exportedCodes.has(code));
 }
 
 async function waitForCanonicalExports(
@@ -62,7 +59,7 @@ async function waitForCanonicalExports(
   const attempts = batch
     ? GENERATE_BATCH_POLL_ATTEMPTS
     : GENERATE_ALL_POLL_ATTEMPTS;
-  const targetTotal = batch?.count ?? DOCUMENTS.length;
+  const targetTotal = batch?.count ?? GENERATE_ALL_CODES.length;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     // A POST 202 means the server accepted the job, not that the Documents
     // view can already preview its output. Fetch a fresh response rather than
@@ -185,7 +182,7 @@ export function useDocumentsQuery(projectId: string) {
 
   const generateAllMutation = useMutation({
     mutationFn: async () => {
-      setGenerateAllProgress({ done: 0, total: DOCUMENTS.length });
+      setGenerateAllProgress({ done: 0, total: GENERATE_ALL_CODES.length });
       const previousExports = await queryClient.fetchQuery({
         queryFn: () => fetchDesignRunExports(designRunId!),
         queryKey: ["design-run-exports", designRunId],
@@ -197,7 +194,7 @@ export function useDocumentsQuery(projectId: string) {
         : undefined;
       setGenerateAllProgress({
         done: 0,
-        total: batchInfo?.count ?? DOCUMENTS.length,
+        total: batchInfo?.count ?? GENERATE_ALL_CODES.length,
       });
       return waitForCanonicalExports(
         queryClient,
@@ -244,7 +241,7 @@ export function useDocumentsQuery(projectId: string) {
 
   const packageMutation = useMutation({
     mutationFn: (audience: "owner" | "engineer" | "contractor") =>
-      downloadProjectPackage(activeProjectId!, audience),
+      downloadProjectPackage(activeProjectId!, audience, designRunId!),
     onSuccess: (blob, audience) => {
       downloadBlob(blob, `${audience}-package.zip`);
     },

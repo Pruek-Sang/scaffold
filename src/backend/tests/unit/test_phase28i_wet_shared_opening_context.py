@@ -138,7 +138,7 @@ def test_archived_original_retains_exact_missing_connected_parts(actual_document
 
 def test_current_truth_reader_rejects_incomplete_actual_shared_doors(actual_documents):
     from tests.helpers.archived_foundation_defects import assert_archived_foundation_defects
-    raw, _model, _contract, _documents, _sanitary = actual_documents
+    raw, _model, contract, _documents, _sanitary = actual_documents
     truth = verify_cad_package_truth(raw)
     expected = {
         "P-SANITARY.dxf:P-701:connected_opening:63cb5b21-1cd1-4b0c-9f80-292ff92c943a",
@@ -150,6 +150,29 @@ def test_current_truth_reader_rejects_incomplete_actual_shared_doors(actual_docu
     failures = {row["check"]: row for row in truth["checks"] if not row["pass"]}
     frontage = "A-ARCH.dxf:site_frontage_compass"
     assert failures[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
+    # These four archived sheets show the raw codes. Verify both the immutable
+    # paper-space text and the current human-readable expectation independently.
+    notes = (
+        ("A-ARCH.dxf", ("A-201", "A-202"), "ARCH_STAIR_DETAIL_SOURCE_GAP"),
+        ("E-ELECTRICAL.dxf", ("E-101", "E-102"), "CEILING_FINISH_SOURCE_GAP"),
+    )
+    with ZipFile(io.BytesIO(raw)) as archive:
+        for filename, sheets, code in notes:
+            doc = ezdxf.read(io.StringIO(archive.read(filename).decode("utf-8-sig")))
+            for sheet_id in sheets:
+                source, = [
+                    sheet for drawing in contract["files"] for sheet in drawing["sheets"]
+                    if sheet["sheet_id"] == sheet_id
+                ]
+                assert source["gap_codes"] == [code]
+                layout = doc.layout(sheet_id)
+                text = [e.dxf.text if e.dxftype() == "TEXT" else e.plain_text()
+                        for e in layout.query("TEXT MTEXT")]
+                text.extend(a.dxf.text for block in layout.query("INSERT") for a in block.attribs)
+                assert [line for line in text if "GAPS:" in line] == ["GAPS: " + code]
+                check = f"{filename}:{sheet_id}:visible_source_gaps"
+                assert failures[check]["evidence"] == {"expected_gap_note": "GAPS: " + code.replace("_", " ")}
+                expected.add(check)
     assert set(failures) == expected | {frontage}, truth["errors"]
     assert FIXTURE.read_bytes() == raw
 

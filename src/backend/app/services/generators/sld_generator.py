@@ -19,6 +19,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from app.services.cross_artifact_trace import build_electrical_artifact_trace
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.electrical_models import (
+    LOAD_CLASS_THAI,
     ElectricalCircuitModel,
     ElectricalDeviceModel,
     ElectricalTopologyModel,
@@ -510,6 +511,8 @@ class SLDGenerator(BaseGenerator):
                     f"{attributes.get('conduit_label', '')} | "
                     f"{attributes.get('load_va', '')} VA"
                 )
+                if circuit is not None:
+                    data_label += f" | {LOAD_CLASS_THAI[circuit.load_class]}"
                 c.saveState()
                 c.translate(x + 1.2 * mm, y - y_scale - 1.5 * mm)
                 c.rotate(-90)

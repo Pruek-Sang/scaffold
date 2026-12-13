@@ -69,9 +69,10 @@ def _numeric_format(display: str) -> tuple[float, str]:
 def format_support_sheet(sheet: Worksheet) -> None:
     """Keep calculation rows readable at actual A3 size; allow vertical pages."""
     profiles = {
-        "PER-ROOM-LOAD": ([18, 12, 60, 90, 28, 20, 23, 14, 20, 20, 20, 22, 20, 31]
+        # Reserve 40 mm for Thai load classes within the same 398 mm A3 print width.
+        "PER-ROOM-LOAD": ([18, 12, 60, 81, 28, 20, 23, 14, 20, 20, 20, 22, 20, 40]
                           if sheet.max_column == 14 else
-                          [18, 12, 40, 70, 28, 20, 23, 14, 20, 20, 20, 22, 20, 20, 20, 31]),
+                          [18, 12, 40, 61, 28, 20, 23, 14, 20, 20, 20, 22, 20, 20, 20, 40]),
         "DEMAND-CALC": [80, 50, 40, 50, 178],
         "VD-DETAIL": [18, 65, 23, 20, 20, 20, 22, 20, 24, 25, 23, 26, 16, 16, 25, 35],
         "COMPLIANCE": [72, 35, 35, 96, 160],

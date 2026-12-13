@@ -157,23 +157,47 @@ def door_clear_control_vertices(
     x0, y0, x1, y1 = room.bounds
     grid_mm = max(CONTROL_ROUTING_GRID_MM, math.sqrt((x1 - x0) * (y1 - y0) / 16000))
     inner = prep(room.buffer(-18).difference(exclusion.buffer(8)))
-    nodes = {}
-    for i in range(1, math.ceil((x1 - x0) / grid_mm)):
-        for j in range(1, math.ceil((y1 - y0) / grid_mm)):
-            point = (round(x0 + 29 + i * grid_mm, 1), round(y0 + 29 + j * grid_mm, 1))
-            if inner.covers(ShapePoint(point)):
-                nodes[i, j] = point
+    # Batch the same GEOS predicates. Keep the insertion order of the scalar
+    # traversal because NetworkX uses it to resolve equal-length paths.
+    import shapely
+
+    coordinates = {
+        (i, j): (round(x0 + 29 + i * grid_mm, 1), round(y0 + 29 + j * grid_mm, 1))
+        for i in range(1, math.ceil((x1 - x0) / grid_mm))
+        for j in range(1, math.ceil((y1 - y0) / grid_mm))
+    }
+    if not coordinates:
+        return ()
+    inside = shapely.covers(inner.context, shapely.points(list(coordinates.values())))
+    nodes = {key: pt for (key, pt), keep in zip(coordinates.items(), inside, strict=True) if keep}
     graph = nx.Graph()
     graph.add_nodes_from([start, *nodes.values()])
+    edges: list[tuple[Point, Point]] = []
+
+    def add_clear_edges() -> None:
+        if not edges:
+            return
+        lines = shapely.linestrings(edges)
+        valid = shapely.covers(allowed.context, lines)
+        for symbol, radius in symbol_points:
+            valid &= shapely.distance(lines, symbol) >= radius + CONTROL_SYMBOL_CLEARANCE_MM + CONTROL_FLATTENING_MM
+        for (a, b), keep in zip(edges, valid, strict=True):
+            if keep:
+                graph.add_edge(a, b, weight=math.dist(a, b))
+        edges.clear()
+
     for (i, j), point in nodes.items():
         for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1)):
             other = nodes.get((i + di, j + dj))
-            if other is not None and clear(LineString([point, other])):
-                graph.add_edge(point, other, weight=math.dist(point, other))
-        if point != start and clear(LineString([start, point])):
-            graph.add_edge(start, point, weight=math.dist(start, point))
-        if goal_clear and point != end and clear(LineString([end, point])):
-            graph.add_edge(end, point, weight=math.dist(end, point))
+            if other is not None:
+                edges.append((point, other))
+        if point != start:
+            edges.append((start, point))
+        if goal_clear and point != end:
+            edges.append((end, point))
+        if len(edges) >= 4096:
+            add_clear_edges()
+    add_clear_edges()
     lengths, paths = nx.single_source_dijkstra(graph, start, weight="weight")
     destination = end
     if end not in paths or not goal_clear:

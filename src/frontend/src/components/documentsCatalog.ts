@@ -300,6 +300,10 @@ export const DOCUMENTS: DocumentDefinition[] = [
   },
 ];
 
+export const GENERATE_ALL_CODES = DOCUMENTS.filter(
+  (doc) => doc.generateAll !== false,
+).map((doc) => doc.code);
+
 export const FILTERS = [
   "All",
   "Owner Pack",

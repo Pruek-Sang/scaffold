@@ -68,7 +68,7 @@ def sanitary_coordination(
         raise ValueError("Missing sanitary model hash")
     digest = register["model_hash"]
     floors = {f["floor_number"]: str(f["id"]) for f in arch["floors"]}
-    if len(floors) != len(arch["floors"]):
+    if len(floors) != len(arch["floors"]) or len(set(floors.values())) != len(floors):
         raise ValueError("Ambiguous sanitary storey numbers")
 
     def storey(n: Any) -> str:
@@ -77,8 +77,15 @@ def sanitary_coordination(
         return floors[n]
 
     rooms = {str(r["id"]): str(r["floor_id"]) for r in arch.get("rooms", [])}
+    if len(rooms) != len(arch.get("rooms", [])):
+        raise ValueError("Ambiguous sanitary room identity")
     fixtures = _keyed(calc.get("fixtures", []), "fixture_id")
     segments = _keyed(register.get("rows"), "segment_id")
+    bound = "axis_binding" in register
+    if (bound and register["axis_binding"] != "sha256/1") or (
+        not bound and any("axis_sha256" in row for row in segments.values())
+    ):
+        raise ValueError("Invalid sanitary axis binding version")
     persisted = _keyed(routes or [], "route_id")
     if set(persisted) - set(segments):
         raise ValueError("Unexpected sanitary route outside the register")
@@ -128,6 +135,10 @@ def sanitary_coordination(
         if _number(row.get("diameter_mm"), "nominal diameter") <= 0:
             raise ValueError(f"Invalid nominal diameter for {key}")
         route = persisted.get(key)
+        if basis == "source_xyz_centerline" and route is None:
+            raise ValueError(f"Missing persisted XYZ axis for {key}")
+        if bound and route is None:
+            raise ValueError(f"Missing bound sanitary axis for {key}")
         pts: list[tuple[float, float, float | None]] = []
         ref: dict[str, Any] = {}
         fid_ref = None
@@ -149,6 +160,11 @@ def sanitary_coordination(
                                         fixtures[fid_ref]["floor_number"] not in (number, first, last)):
                 raise ValueError(f"Invalid sanitary fixture reference for {key}")
             pts = _route_points(route, row)
+            if bound:
+                from app.services.mep_design_basis import sanitary_axis_digest
+
+                if row.get("axis_sha256") != sanitary_axis_digest(key, fid_ref, route["points"]):
+                    raise ValueError(f"Sanitary axis or fixture differs from the frozen register for {key}")
         if basis == "schematic_riser":
             if first == last or row.get("length_m") is not None:
                 raise ValueError(f"Invalid schematic riser {key}")

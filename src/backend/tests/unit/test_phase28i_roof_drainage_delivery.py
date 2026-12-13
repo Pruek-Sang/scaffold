@@ -652,6 +652,45 @@ def _assert_pdf_note(document, expected):
         assert all((bounds & fitz.Rect(other["bbox"])).get_area() <= .1 for other in spans if other is not span)
 
 
+def _assert_hydraulic_overview(raw, plane):
+    # The 8650 x 6150 mm fixture fits the wide A3 viewport at 1:50.
+    # Check plotted source vectors and the physical 0–5 m bar independently.
+    assert verify_pdf_drainage(raw, plane)["scale"] == 50
+    mm = 72 / 25.4
+    with fitz.open(stream=raw, filetype="pdf") as document:
+        page = document[0]
+        assert (page.rect.width / mm, page.rect.height / mm) == pytest.approx((420, 297), abs=.01)
+        bars = sorted(
+            (path["rect"] for path in page.get_drawings()
+             if len(path["items"]) == 1 and path["items"][0][0] == "re"
+             and abs(path["rect"].height / mm - 3.2) < .01),
+            key=lambda rect: rect.x0,
+        )
+        assert len(bars) == 5, "A7_SCALE_BAR_COUNT"
+        for index, rect in enumerate(bars):
+            assert page.rect.contains(rect)
+            assert rect.y0 == pytest.approx(bars[0].y0, abs=.01)
+            assert (rect.x0 - bars[0].x0) / mm == pytest.approx(20 * index, abs=.01)
+            assert rect.width / mm == pytest.approx(20, abs=.01), "A7_SCALE_BAR_WIDTH"
+
+
+def test_hydraulic_overview_rejects_shortened_scale_bar(hydraulic_drawing_pair):
+    plane, _, _, pdf, _ = hydraulic_drawing_pair
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf.read_bytes())))
+    page = writer.pages[0]
+    stream = ContentStream(page.get_contents(), writer)
+    mm = 72 / 25.4
+    segments = [args for args, op in stream.operations if op == b"re"
+                and abs(float(args[2]) / mm - 20) < .01 and abs(float(args[3]) / mm - 3.2) < .01]
+    assert len(segments) == 5
+    segments[0][2] = NumberObject(40)
+    page.replace_contents(stream)
+    target = io.BytesIO()
+    writer.write(target)
+    with pytest.raises(AssertionError, match="A7_SCALE_BAR_WIDTH"):
+        _assert_hydraulic_overview(target.getvalue(), plane)
+
+
 def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
     plane, manifest, bundle, pdf, _ = _write_hydraulic_pair(
         tmp_path_factory, conveyance=True, rated_receiver=True, physical=True,
@@ -671,7 +710,7 @@ def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
         }
         for row in raw if row["id"].startswith("OUT-")
     }
-    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 75
+    _assert_hydraulic_overview(pdf.read_bytes(), plane)
     with fitz.open(pdf) as document:
         for row in raw:
             if not row["id"].startswith("OUT-"):
@@ -729,7 +768,7 @@ def test_shared_run_shortfall_is_readable_in_saved_conveyance_cad_and_pdf(tmp_pa
         assert "gutter_grades" not in checks
         assert "vertical_drops" not in checks
     assert scorecard["marker_counts"]["ROOF_DRAINAGE_NEEDS_DATA"] == 1
-    assert verify_pdf_drainage(pdf.read_bytes(), plane)["scale"] == 75
+    _assert_hydraulic_overview(pdf.read_bytes(), plane)
     with fitz.open(pdf) as document:
         assert len(document) == 1, "A7 hydraulic notes fit the adaptive overview at the required text size"
         for text in (expected, receiver, *grade_lines, *drop_lines) if rated_receiver else (expected,):

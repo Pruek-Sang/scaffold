@@ -416,6 +416,69 @@ describe("DocumentsPage", () => {
     );
   });
 
+  it.each([
+    ["contractor", 409, "contractor_pack_locked", "ลงนาม"],
+    ["engineer", 403, "package_forbidden", "ไม่มีสิทธิ์"],
+    ["owner", 409, "package_incomplete", "เอกสารยังไม่ครบ"],
+    ["owner", 500, "unknown", "ลองใหม่"],
+  ] as const)(
+    "shows %s ZIP failure %s (%s) and clears it on retry",
+    async (audience, status, code, expected) => {
+      vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+      vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+      const zip = new Blob(
+        [zipSync({ "ok.txt": strToU8("ok") }).slice().buffer],
+        { type: "application/zip" },
+      );
+      const download = vi
+        .spyOn(api, "downloadProjectPackage")
+        .mockRejectedValueOnce(
+          new api.ApiError("internal detail", status, code),
+        )
+        .mockResolvedValueOnce(zip);
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
+      render(<DocumentsPage projectId="proj-001" />, {
+        wrapper: createWrapper(),
+      });
+      const button = screen.getByRole("button", { name: audience + " zip" });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      const alert = await screen.findByTestId("package-download-error");
+      expect(alert).toHaveAttribute("role", "alert");
+      expect(alert).toHaveTextContent(expected);
+      expect(alert).not.toHaveTextContent("internal detail");
+      expect(createObjectUrlMock).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      await userEvent.click(button);
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(download).toHaveBeenCalledWith("proj-001", audience, "run-001");
+      expect(createObjectUrlMock).toHaveBeenCalledWith(zip);
+      expect(
+        screen.queryByTestId("package-download-error"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows a Lapin ZIP error without offering a bogus download", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    vi.spyOn(api, "downloadLapin3dPackage").mockRejectedValue(
+      new Error("offline"),
+    );
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    const button = screen.getByTestId("export-lapin-3d-button");
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByTestId("lapin-download-error")).toHaveTextContent(
+      "Lapin",
+    );
+    expect(createObjectUrlMock).not.toHaveBeenCalled();
+  });
+
   it("downloads the Lapin package for the active run before document exports exist", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);

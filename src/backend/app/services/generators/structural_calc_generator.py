@@ -606,6 +606,16 @@ class StructuralCalcGenerator(BaseGenerator):
         styles: dict[str, ParagraphStyle],
         register: dict[str, Any],
     ) -> None:
+        parameter_names = {
+            "alpha_cc": "ตัวคูณกำลังอัดคอนกรีต (alpha cc)",
+            "beta_w": "ตัวประกอบรอยเชื่อม (beta w)",
+            "gamma_c": "ตัวประกอบคอนกรีต (gamma c)",
+            "gamma_s": "ตัวประกอบเหล็กเสริม (gamma s)",
+            "gamma_m0": "ตัวประกอบกำลังหน้าตัด (gamma M0)",
+            "gamma_m1": "ตัวประกอบเสถียรภาพ (gamma M1)",
+            "gamma_m2": "ตัวประกอบกำลังจุดต่อ (gamma M2)",
+            "utilization_limit": "ขีดจำกัดอัตราการใช้กำลัง",
+        }
         story.append(Paragraph("7. Roof Parameter Register", styles["h1"]))
         story.append(Paragraph(
             "PRELIMINARY / NOT FOR CONSTRUCTION / ENGINEER REVIEW REQUIRED",
@@ -634,9 +644,11 @@ class StructuralCalcGenerator(BaseGenerator):
             for row in section["rows"]:
                 value = row["value"]
                 shown_value = "Unresolved" if value is None else str(value)
+                if shown_value == "urban_suburban":
+                    shown_value = "เขตเมืองและชานเมือง"
                 shown_unit = "" if row["unit"] == "1" else f" {row['unit']}"
                 rows.append([
-                    Paragraph(escape(row["parameter"]), cell_style),
+                    Paragraph(escape(parameter_names.get(row["parameter"], row["parameter"])), cell_style),
                     Paragraph(escape(shown_value + shown_unit), cell_style),
                     Paragraph("<br/>".join(escape(row[key]) for key in ("origin", "use", "state")), cell_style),
                     Paragraph(escape(row["method"]), cell_style),

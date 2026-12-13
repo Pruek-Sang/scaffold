@@ -63,6 +63,12 @@ def build_router() -> APIRouter:
     router.include_router(exports_router)
     router.include_router(bim_lapin_router)
     router.include_router(validation_router)
+    from app.core.config import settings
+
+    if settings.MCP_READ_ONLY_ENABLED:
+        from app.api.read_only_mcp import router as read_only_mcp_router
+
+        router.include_router(read_only_mcp_router)
     return router
 
 

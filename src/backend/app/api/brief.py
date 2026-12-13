@@ -225,8 +225,23 @@ async def create_brief_turn(
     # turn's new fields — INCLUDING when a correction was just confirmed, so
     # answers carried on the confirm turn are never dropped. It also proposes a
     # new correction when this turn changes a previously-set field.
+    pending = state.pending_correction
     outcome = advance_turn(state, result, payload.input.content)
     correction_response = outcome.response_override
+
+    # A correction reply belongs to the proposed site value only. A resolved
+    # turn can also be a rejection, so check the exact value after the merge.
+    # The draft keeps the pending engineering review and its source status.
+    corrected_site_draft = (
+        pending is not None
+        and outcome.turn_intent == "correction_resolved"
+        and outcome.correction_field in {"site.land_area_sqw", "site.plot_width_m", "site.plot_depth_m"}
+        and "site_area_consistency" in outcome.unresolved_before
+        and state.unresolved == ["engineer_default_confirmation"]
+        and state.merged_mapping["site"].get(outcome.correction_field.split(".")[1]) == pending["new_value"]
+    )
+    if corrected_site_draft:
+        correction_response = "แก้ไขข้อมูลที่ดินแล้วค่ะ ค่าตั้งต้นทางวิศวกรรมยังรอวิศวกรตรวจสอบ"
 
     state.conversation_id = conversation.id
 
@@ -264,7 +279,10 @@ async def create_brief_turn(
     spec_generated = False
     spec_id: uuid.UUID | None = None
 
-    if (state.is_ready and state.pending_correction is None
+    # A draft does not accept defaults on anyone's behalf. Keep the original
+    # mapping and review status, and still require complete owner/site inputs.
+    review_later = payload.preliminary and state.can_generate_preliminary()
+    if ((state.is_ready or corrected_site_draft or review_later) and state.pending_correction is None
             and outcome.turn_intent != "ambiguous_followup_short_answer"):
         compiler = await _get_compiler(db)
         if compiler is not None:
@@ -398,6 +416,15 @@ async def create_brief_turn(
         flush=True,
     )
 
+    questions = state.unresolved
+    if payload.preliminary and spec_generated and set(state.unresolved) <= {
+        "north_direction", "engineer_default_confirmation",
+    }:
+        questions = []
+        response_text = "พร้อมคำนวณแบบร่างจากค่าตั้งต้นแล้ว ตรวจสอบข้อมูลทางวิศวกรรมภายหลังได้ก่อนนำไปก่อสร้าง"
+        if "north_direction" in state.unresolved:
+            response_text += " ทิศเหนือจริงของแปลงยังรอตรวจสอบ"
+
     # ── Step 8: Save assistant message ─────────────────────────────────
     assistant_message = Message(
         conversation_id=conversation.id,
@@ -436,8 +463,8 @@ async def create_brief_turn(
         confidence=state.confidence,
         # Bug #1B: derive follow-ups from the ACCUMULATED state, not this turn's
         # sparse result, so already-answered questions are never re-asked.
-        follow_up_questions=_follow_up_questions(state.unresolved, state.merged_mapping),
-        follow_up_choices=_follow_up_choices(state.unresolved, state.merged_mapping),
+        follow_up_questions=_follow_up_questions(questions, state.merged_mapping),
+        follow_up_choices=_follow_up_choices(questions, state.merged_mapping),
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
         spec_id=spec_id,

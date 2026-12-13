@@ -449,6 +449,32 @@ def test_invalid_frozen_head_cannot_fall_back_to_twenty(bad):
         _calc_sanitary(runtime.to_calculator_payload())
 
 
+@pytest.mark.parametrize("phrase,value", [
+    ("soil bearing: 8 t/m²", 78.4532), ("กำลังดิน 15 ตัน/ตร.ม.", 147.09975), ("กำลังดิน: 115 kPa", 115),
+])
+def test_brief_soil_units_and_explicit_value_survive_an_unrelated_revision(phrase, value):
+    from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+
+    _, spec, runtime = _brief_runtime("บ้านชั้นเดียว " + phrase)
+    assert runtime.civil["soil_bearing_kpa"] == pytest.approx(value)
+    _, _, revised = _brief_runtime("งบ 2 ล้าน", previous=spec)
+    civil = revised.to_calculator_payload()["civil"]
+    assert civil["soil_bearing_kpa"] == pytest.approx(value)
+    soil = resolve_civil_v2_profile({"civil": {**civil, "regional_bearing_kpa": 120}})["soil"]
+    assert soil["soil_test_required"] and soil["source_status"] == "user_specified"
+    assert soil["allowable_bearing_kpa"] == round(value, 3)
+    _, _, changed = _brief_runtime("soil bearing: 105 kPa", previous=spec)
+    assert changed.civil["soil_bearing_kpa"] == 105
+
+
+@pytest.mark.parametrize("entry", [True, 0, -1, float("inf"), {"value": 50, "unit": "MPa"}, 125])
+def test_ambiguous_or_invalid_soil_values_never_fall_back(entry):
+    from app.services.runtime_spec import _bind_soil_bearing
+
+    with pytest.raises(ValueError, match="soil_bearing_kpa"):
+        _bind_soil_bearing({"engineering": {"soil_bearing_kpa": entry}, "civil": {"soil_bearing_kpa": 110}}, {})
+
+
 def test_equal_priority_pump_aliases_require_agreement():
     from copy import deepcopy
 

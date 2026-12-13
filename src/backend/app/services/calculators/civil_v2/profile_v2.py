@@ -200,6 +200,14 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
             f"({'verified' if not profile['soil']['soil_test_required'] else 'confirm with boring log'})."
         )
 
+    elif (regional_qa := _finite_positive(civil_spec.get("regional_bearing_kpa"))) is not None:
+        profile["soil"].update({
+            "allowable_bearing_kpa": regional_qa,
+            "source_status": "profile_assumed",
+            "soil_test_required": True,
+            "note": f"Regional draft spread footing {regional_qa:g} kPa. Site bearing not verified.",
+        })
+
     explicit_pile_q = _finite_positive(
         civil_spec.get("pile_capacity_kn")
         if civil_spec.get("pile_capacity_kn") is not None

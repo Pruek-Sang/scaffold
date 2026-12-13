@@ -410,6 +410,15 @@ class TestEngineerPackage:
             for name in source_bundle.namelist()
         }
         source_bundle.close()
+        # A valid file checksum cannot substitute for cross-run drawing agreement.
+        cad_manifest = json.loads(entries["engineer/dxf_manifest.json"])
+        cad_manifest["design_run_id"] = "different-run"
+        mixed = BytesIO()
+        with ZipFile(mixed, mode="w") as other_run:
+            for name, data in entries.items():
+                other_run.writestr(name, json.dumps(cad_manifest) if name == "engineer/dxf_manifest.json" else data)
+        assert any("design runs differ" in error for error in verify_engineer_package_bytes(mixed.getvalue()))
+
         dxf_name = next(name for name in entries if name.lower().endswith(".dxf"))
         entries[dxf_name] += b"\n999\nTAMPERED\n"
         tampered_manifest = json.loads(entries["manifest.json"])

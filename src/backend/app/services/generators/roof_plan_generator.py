@@ -46,6 +46,7 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_panel_table,
     draw_go_eng_view_title,
     humanize_status_label,
+    humanize_warning,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -979,8 +980,15 @@ class RoofPlanGenerator(BaseGenerator):
                     notes.extend(connection_note_lines(frame_reports.get(str(roof.roof_plane_id))
                                  or validate_roof_frame_analysis(framing_plane, bearing_sources)))
             hydraulics = roof.drainage_hydraulics
-            gaps = [gap.replace("_", "\N{NO-BREAK SPACE}") for gap in effective_roof_gap_codes(
-                (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id)))]
+            gaps: list[str] = []
+            for gap in effective_roof_gap_codes(
+                (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id))
+            ):
+                label = humanize_warning(gap, exact=True)
+                if label != gap:
+                    gaps.append(label)
+                # Retain the exact visible source phrase used to compare PDF with CAD.
+                gaps.append(gap.replace("_", "\N{NO-BREAK SPACE}"))
             if hydraulics is not None:
                 if (drainage is None or hydraulics.layout_sha256 != drainage.layout_sha256
                         or hydraulics.roof_geometry_sha256 != solved["geometry_sha256"]

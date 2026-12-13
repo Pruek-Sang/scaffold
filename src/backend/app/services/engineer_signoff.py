@@ -96,6 +96,7 @@ def encode_signoff_notes(
     license_number: str,
     comment: str,
     event: str,
+    design_run_id: uuid.UUID | None = None,
 ) -> str:
     return json.dumps(
         {
@@ -103,6 +104,7 @@ def encode_signoff_notes(
             "license_number": license_number,
             "comment": comment,
             "event": event,
+            **({"design_run_id": str(design_run_id)} if design_run_id else {}),
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -127,6 +129,28 @@ def user_is_admin(role_names: set[str]) -> bool:
     return bool({"Admin", "Superuser"}.intersection(role_names))
 
 
+def _signed_for_run(
+    signoff: SignOff | None, discipline: str, run: DesignRun | None, spec_id: uuid.UUID,
+) -> bool:
+    """A spec may have multiple runs. Unbound approvals remain historical only."""
+    if (
+        run is None or run.status != "completed" or run.spec_id != spec_id
+        or signoff is None or signoff.status != "approved"
+        or signoff.project_spec_id != spec_id or not signoff.signed_by or not signoff.signed_at
+        or signoff.role_at_signing != "Design Engineer"
+        or signoff.field_path != discipline_field_path(discipline)
+    ):
+        return False
+    notes = decode_signoff_notes(signoff.notes)
+    return (
+        notes.get("design_run_id") == str(run.id)
+        and notes.get("event") == "approved"
+        and notes.get("discipline") == discipline
+        and isinstance(notes.get("license_number"), str)
+        and bool(notes["license_number"].strip())
+    )
+
+
 async def get_engineer_review(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -142,8 +166,12 @@ async def get_engineer_review(
         blockers = await _validation_blockers(db, design_run.id if design_run else None, discipline)
         missing_codes = await _missing_export_codes(db, design_run.id if design_run else None, discipline)
         existing = signoffs.get(discipline)
+        if not _signed_for_run(existing, discipline, design_run, spec.id):
+            existing = None
         notes = decode_signoff_notes(existing.notes if existing else None)
-        status = "signed" if existing and existing.status == "approved" else "ready"
+        status = "signed" if existing else "ready"
+        if design_run is None or design_run.status != "completed" or design_run.spec_id != spec.id:
+            status = "incomplete"
         if blockers:
             status = "blocked"
         elif missing_codes:
@@ -186,6 +214,7 @@ async def sign_disciplines(
     disciplines: list[str],
     license_number: str,
     comment: str,
+    design_run_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     if not user_is_engineer(role_names):
         raise SignoffServiceError(403, "signoff_forbidden", "Engineer role is required")
@@ -198,9 +227,20 @@ async def sign_disciplines(
     if design_run is None:
         raise SignoffServiceError(409, "missing_design_run", "No design run exists for latest spec")
 
+    if (
+        design_run.status != "completed" or design_run.spec_id != spec.id
+        or design_run.project_id != project_id
+        or (design_run_id is not None and design_run_id != design_run.id)
+    ):
+        raise SignoffServiceError(409, "stale_design_run", "The design has changed. Reopen the current review.")
+    if not license_number.strip() or not comment.strip():
+        raise SignoffServiceError(422, "invalid_signoff", "Enter a license number and a review comment.")
+
     signed: list[dict[str, Any]] = []
-    for raw_discipline in disciplines:
-        discipline = normalize_discipline(raw_discipline)
+    subjects = [normalize_discipline(value) for value in disciplines]
+    if not subjects or len(set(subjects)) != len(subjects):
+        raise SignoffServiceError(422, "invalid_discipline", "Select each discipline once.")
+    for discipline in subjects:
         blockers = await _validation_blockers(db, design_run.id, discipline)
         if blockers:
             raise SignoffServiceError(
@@ -219,9 +259,11 @@ async def sign_disciplines(
                 missing_codes=missing_codes,
             )
 
+    for discipline in subjects:
         signoff = await _upsert_discipline_signoff(
             db,
             spec,
+            design_run.id,
             user_id,
             discipline,
             license_number,
@@ -308,14 +350,28 @@ async def revoke_signoff(
 async def has_complete_project_signoff(
     db: AsyncSession,
     project_id: uuid.UUID,
+    design_run_id: uuid.UUID,
 ) -> bool:
     _project, spec = await _get_project_and_latest_spec(db, project_id)
+    run = await _get_latest_run_for_spec(db, project_id, spec.id)
+    if (
+        run is None or run.id != design_run_id or run.status != "completed"
+        or run.spec_id != spec.id or run.project_id != project_id
+    ):
+        return False
+    # Regional assumptions are for drafting. Reviewing them does not convert
+    # this frozen input into a construction release.
+    if "preliminary_basis" in run.input_snapshot:
+        return False
     signoffs = await _get_signoffs_for_spec(db, spec.id)
-    return all(
-        signoffs.get(discipline) is not None
-        and signoffs[discipline].status == "approved"
-        for discipline in CANONICAL_DISCIPLINES
-    )
+    for discipline in CANONICAL_DISCIPLINES:
+        if not _signed_for_run(signoffs.get(discipline), discipline, run, spec.id):
+            return False
+        if await _validation_blockers(db, run.id, discipline):
+            return False
+        if await _missing_export_codes(db, run.id, discipline):
+            return False
+    return True
 
 
 async def has_approved_signoff_for_spec(
@@ -499,7 +555,7 @@ async def _get_latest_run_for_spec(
     result = await db.execute(
         select(DesignRun)
         .where(DesignRun.project_id == project_id, DesignRun.spec_id == spec_id)
-        .order_by(DesignRun.created_at.desc())
+        .order_by(DesignRun.created_at.desc(), DesignRun.id.desc())
         .limit(1)
     )
     return result.scalars().first()
@@ -576,6 +632,7 @@ async def _missing_export_codes(
 async def _upsert_discipline_signoff(
     db: AsyncSession,
     spec: ProjectSpec,
+    design_run_id: uuid.UUID,
     user_id: uuid.UUID,
     discipline: str,
     license_number: str,
@@ -605,6 +662,7 @@ async def _upsert_discipline_signoff(
         license_number=license_number,
         comment=comment,
         event="approved",
+        design_run_id=design_run_id,
     )
     await db.flush()
     return signoff
@@ -662,6 +720,7 @@ def _serialize_signoff(signoff: SignOff, discipline: str) -> dict[str, Any]:
         "id": str(signoff.id),
         "discipline": discipline,
         "status": signoff.status,
+        "design_run_id": notes.get("design_run_id"),
         "signed_by": str(signoff.signed_by) if signoff.signed_by else None,
         "signed_at": signoff.signed_at.isoformat() if signoff.signed_at else None,
         "license_number": notes.get("license_number"),

@@ -1,13 +1,20 @@
 """Frozen Thai cost comparisons for new draft estimates. Never populate a payable rate."""
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
+from collections import Counter
+from copy import deepcopy
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
+from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Any
 
-EDITION = "TH-2026-12-12-v1"
+_LEGACY = "TH-2026-12-12-v1"
+_V2 = "TH-2026-12-13-v2"
+EDITION = "TH-2026-12-13-v3"
+_V3_DIGEST = "bb00cf6a097833d522c14a43af11acb963f2a39319f0ed44d16eb8b74a54e2ac"
+_DRAFT_DIGEST = "2e4032ba89874419ed8b111bba86728b86744ad232d5a737008121589a0d8a5d"
 _FILE = Path(__file__).resolve().parents[2] / "assets" / "boq" / "benchmark-th-v1.json"
 _DIGEST = "3acdf38f7244a8801da8a22158fab063209bfdda69012a997d096f7b564c263d"
 _STEEL = {
@@ -17,32 +24,244 @@ _STEEL = {
 }
 
 
-def comparison_snapshot() -> dict[str, Any]:
-    """Lock just the eligible source rows at creation. Do not query current prices on replay."""
+_MORE_STEEL = {
+    "CIV-REBAR-SD40-DB20": "DB20",
+    "CIV-REBAR-SD40-DB25": "DB25",
+}
+
+
+@lru_cache(maxsize=2)
+def _published_book(edition: str) -> dict[str, Any]:
+    if edition == EDITION:
+        delta = _FILE.with_name("benchmark-th-v3.json").read_bytes().replace(b"\r\n", b"\n")
+        if sha256(delta).hexdigest() != _V3_DIGEST:
+            raise ValueError("Unexpected extended comparison edition")
+        extension = json.loads(delta)
+        if (extension["status"], extension["currency"], extension["edition"], extension["extends"]) != (
+            "REFERENCE_ONLY", "THB", EDITION, _V2,
+        ):
+            raise ValueError("Invalid extended comparison")
+        result = deepcopy(_published_book(_V2))
+        result.update(edition=EDITION, sha256=_V3_DIGEST, parent_sha256=_DRAFT_DIGEST)
+        result["sources"].update(extension["sources"])
+        result["rates"].update(extension["rates"])
+        result["draft_choices"]["ROOF"]["source"] = extension["roof_source"]
+        return result
+    if edition != _V2:
+        raise ValueError("Unknown comparison edition")
     raw = _FILE.read_bytes().replace(b"\r\n", b"\n")
     if sha256(raw).hexdigest() != _DIGEST:
         raise ValueError("Unexpected benchmark edition")
     doc = json.loads(raw)
-    if (doc["status"], doc["currency"], doc["edition"]) != ("REFERENCE_ONLY", "THB", EDITION):
+    if (doc["status"], doc["currency"], doc["edition"]) != ("REFERENCE_ONLY", "THB", _LEGACY):
         raise ValueError("Invalid preliminary price reference")
+    extra = _FILE.with_name("benchmark-th-v2.json").read_bytes().replace(b"\r\n", b"\n")
+    if sha256(extra).hexdigest() != _DRAFT_DIGEST:
+        raise ValueError("Unexpected draft comparison edition")
+    choices = json.loads(extra)
+    if (choices["status"], choices["currency"], choices["edition"]) != ("REFERENCE_ONLY", "THB", _V2):
+        raise ValueError("Invalid draft comparison")
     return {
-        "edition": EDITION, "sha256": _DIGEST, "status": "REFERENCE_ONLY",
+        "edition": _V2, "sha256": _DRAFT_DIGEST, "base_sha256": _DIGEST, "status": "REFERENCE_ONLY",
+        "draft_choices": choices["draft_choices"],
         "rates": {key: doc["rates"][key] for key in (*_STEEL.values(), "WALL")},
         "sources": {key: doc["sources"][key] for key in ("S1", "S2")},
     }
+
+
+def comparison_snapshot() -> dict[str, Any]:
+    """Freeze comparisons at creation. A mutable run must not share the published reference."""
+    return deepcopy(_published_book(EDITION))
+
+
+def _valid_draft(book: dict[str, Any]) -> bool:
+    return book.get("edition") in (_V2, EDITION) and book == _published_book(book["edition"])
+
+
+def _choice(book: dict[str, Any], key: str, quantity: Decimal) -> dict[str, Any]:
+    rate = book["draft_choices"][key]
+    material = Decimal(rate["material"])
+    labour = None if rate["labour"] is None else Decimal(rate["labour"])
+    total = quantity * (material if labour is None else material + labour)
+    return {
+        **rate, "key": key, "edition": book["edition"], "status": "REFERENCE_ONLY",
+        "quantity": float(quantity), "material": float(material),
+        "labour": None if labour is None else float(labour),
+        "amount": float(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+    }
+
+
+def _single_roof(spec: dict[str, Any]) -> dict[str, Any] | None:
+    anc = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    planes = anc.get("roof_planes") or []
+    if len(planes) != 1 or not isinstance(planes[0], dict) or spec.get("engineer_overrides"):
+        return None
+    plane: dict[str, Any] = planes[0]
+    if not plane.get("id") or plane.get("status") != "preliminary" or plane.get("catalog_ref"):
+        return None
+    return plane
+
+
+def eave_comparisons(
+    spec: dict[str, Any], verified: dict[str, Any], solved: dict[str, Any], kinds: set[Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Caller has replayed the solver and checked trim, IDs and binding for this roof."""
+    from shapely.geometry import Polygon
+
+    book = spec.get("estimate_reference_book")
+    plane = _single_roof(spec)
+    if (plane is None or not book or not _valid_draft(book)
+            or verified["source_status"] not in ("profile_default", "derived_preliminary")
+            or verified["fascia_drop_mm"] != 200 or solved["inputs"]["overhang_mm"] <= 0
+            or plane.get("overhang_m") != solved["inputs"]["overhang_mm"] / 1000):
+        return None, None
+    length = verified["quantities"]["fascia_length_m"]
+    fascia = None if "fascia" in kinds else _choice(book, "FASCIA", Decimal(str(length)))
+    if "soffit" in kinds:
+        return fascia, None
+    roof = Polygon(solved["boundary_mm"])
+    inside = Polygon(solved["inputs"]["footprint_mm"])
+    if not roof.is_valid or not inside.is_valid or not roof.contains(inside):
+        return fascia, None
+    area = (Decimal(str(roof.area)) - Decimal(str(inside.area))) / 1_000_000
+    if area <= 0:
+        return fascia, None
+    count = (area / Decimal("0.72")).to_integral_value(rounding=ROUND_CEILING)
+    return fascia, {
+        "ref": "soffit." + str(plane["id"]), "name": "ฝ้าชายคาแนวราบ (สมมติ)",
+        "quantity": float(area), "unit": "m2", "amount": None, "status": "REVIEW",
+        "reason": "พื้นที่ฉายหลังคาลบพื้นที่ตัวบ้าน สมมติปิดเต็มแนวราบ ต้องตรวจช่องเว้น ระดับ โครงและผังตัด",
+        "comparison": _choice(book, "SOFFIT", count),
+    }
+
+
+def _metal_sheet(held: dict[str, Any], spec: dict[str, Any]) -> bool:
+    from app.services.calculators.roof_geometry import validate_roof_edge_trim
+
+    plane = _single_roof(spec)
+    if (not plane or plane["id"] != held.get("source_id")
+            or plane.get("material") != "metal_sheet" or held.get("material_ref") != "metal_sheet"
+            or held.get("unit") != "m2" or held.get("unpriced") is not True):
+        return False
+    try:
+        props = plane["properties"]
+        model = props["solved_geometry"]
+        validate_roof_edge_trim(props["edge_trim"], model)
+        return bool(held.get("geometry_sha256") == model["geometry_sha256"]
+                    and held.get("net_geometric_area_m2") == model["surface_area_m2"]
+                    and held.get("quantity") == round(model["surface_area_m2"], 3))
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
+def _wet_door(held: dict[str, Any], source: dict[str, Any], spec: dict[str, Any]) -> bool:
+    ids = held.get("source_ids") or []
+    if (not isinstance(ids, list) or not all(isinstance(key, str) and key for key in ids)
+            or len(ids) != held["quantity"] or len(set(ids)) != len(ids) or source.get("quantity_source_ids") != ids
+            or held.get("description") != source.get("description")
+            or "UPVC/WPC รอยืนยันชนิด" not in str(source.get("description"))):
+        return False
+    openings = (spec.get("architecture_geometry") or {}).get("openings") or []
+    matching = [o for o in openings if o.get("id") in ids]
+    if Counter(o["id"] for o in matching) != Counter(ids):
+        return False
+    # Preserve historical host-side traces. Newly measured shared doors follow
+    # the unique adjacent wet room without rewriting a frozen opening.
+    hosts = Counter(o.get("room_id") for o in matching)
+    from app.services.opening_register import wet_room_ids
+    wet = wet_room_ids(spec.get("rooms") or [])
+    mapped: Counter[str | None] = Counter()
+    for door in matching:
+        adjacent = wet.intersection((door.get("room_id"), door.get("connects_to_room_id")))
+        mapped[next(iter(adjacent)) if len(adjacent) == 1 else door.get("room_id")] += 1
+    if held.get("quantity_trace") not in (hosts, mapped):
+        return False
+    return all(_standard_door(door, spec) for door in matching)
+
+
+def _standard_door(door: dict[str, Any], spec: dict[str, Any]) -> bool:
+    profile = (door.get("properties") or {}).get("assembly_profile") or {}
+    adjacent = (door.get("room_id"), door.get("connects_to_room_id"))
+    return bool(
+        door.get("status") == "preliminary" and not door.get("catalog_ref") and not door.get("material")
+        and (door.get("opening_type"), door.get("opening_subtype")) == ("door", "single_swing")
+        and (door.get("width_m"), door.get("height_m")) == (0.9, 2)
+        and profile.get("source_status") == "derived_preliminary"
+        and profile.get("panel_count") == 1 and profile.get("glazed") is False
+        and any(r.get("id") and r["id"] in adjacent and r.get("room_type") == "bathroom"
+                for r in spec.get("rooms") or [])
+    )
+
+
+def _ac_matches(
+    held: dict[str, Any], source: dict[str, Any], spec: dict[str, Any], calc: dict[str, Any], btu: int,
+) -> bool:
+    hvac = spec.get("hvac") or {}
+    for field, value in (("ac.type_default", "split_unit"), ("ac.refrigerant_default", "R32"),
+                         ("ac.duct_type", "none")):
+        setting = hvac.get(field) or {}
+        if setting.get("source") != "system_default" or setting.get("value") != value:
+            return False
+    trace = held.get("quantity_trace") or {}
+    if (held.get("required_rating") != {"btu": btu} or source.get("required_rating") != {"btu": btu}
+            or len(trace) != 1 or source.get("model") or held.get("model")):
+        return False
+    rooms = [r for r in (calc.get("hvac") or {}).get("ac_rooms") or []
+             if r.get("room_id") and trace.get(r["room_id"]) == 1]
+    return len(rooms) == 1 and (rooms[0].get("ac_size") or {}).get("recommended_btu") == btu
+
+
+def draft_reference(
+    book: dict[str, Any] | None, held: dict[str, Any], source: dict[str, Any] | None,
+    spec: dict[str, Any], calc: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Illustrative alternative for measured, unpriced drafts only. Never choose a design."""
+    if not book or not _valid_draft(book) or spec.get("engineer_overrides"):
+        return None
+    if source is None:
+        if (held.get("section") == "plaster_paint" and held.get("standard_wall_finish") is True
+                and held.get("unit") == "m2" and held.get("unpriced") is True and held["quantity"] > 0):
+            return _choice(book, "WALL_BKK", Decimal(str(held["quantity"])))
+        if held.get("section") == "roof_covering" and _metal_sheet(held, spec) and held["quantity"] > 0:
+            return _choice(book, "ROOF", Decimal(str(held["quantity"])))
+        return None
+    if (held.get("price_status") != "UNPRICED" or held.get("status") != "PRELIMINARY"
+            or not held.get("quantity_evidence_id") or held.get("unit") != "each"
+            or type(held.get("quantity")) not in (int, float) or not held["quantity"] > 0
+            or any(held.get(k) != source.get(k) for k in (
+                "quantity_evidence_id", "discipline", "kind", "section", "quantity", "unit", "quantity_trace"
+            ))):
+        return None
+    fields = source.get("discipline"), source.get("section"), source.get("kind"), source.get("catalog_code")
+    if fields == ("door_window", "doors", "door", "REQUIREMENT-WET-DOOR-D03") and _wet_door(held, source, spec):
+        return _choice(book, "D03", Decimal(str(held["quantity"])))
+    if fields == ("electrical", "connected_equipment", "air_conditioner", "ELEC-AC-UNIT"):
+        if held["quantity"] == 1 and _ac_matches(held, source, spec, calc, 9000):
+            return _choice(book, "AC9", Decimal(1))
+    return None
 
 
 def reference_for(
     book: dict[str, Any] | None, held: dict[str, Any], source: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     """Match exact rebar codes or preliminary plaster/paint work, never substitute equipment."""
-    if not book or book.get("status") != "REFERENCE_ONLY" or book.get("edition") != EDITION:
+    if not book or book.get("status") != "REFERENCE_ONLY":
         return None
+    if book.get("edition") != _LEGACY and not _valid_draft(book):
+        return None
+    if book["edition"] != _LEGACY and "standard_wall_finish" in held:
+        return None  # Only the source-checked draft path may compare actual wall measurements.
     if source is None and held.get("section") == "plaster_paint" and held.get("unit") == "m2":
         key = "WALL"
         expected_unit = "ตร.ม."
     elif source and source.get("kind") == "rebar" and held.get("unit") == source.get("unit") == "kg":
-        key = _STEEL.get(str(source.get("catalog_code")), "")
+        code = str(source.get("catalog_code"))
+        key = _STEEL.get(code, "")
+        if code in _MORE_STEEL and book["edition"] == EDITION:
+            key = _MORE_STEEL[code]
+            if (source.get("quantity_evidence_id") != "boq.civil_v2.rebar.SD40." + key[2:]
+                    or source.get("quantity") != held.get("quantity") or type(held.get("quantity")) not in (int, float)):
+                return None
         if not key or str(source.get("quantity_evidence_id")) != str(held.get("quantity_evidence_id")):
             return None
         expected_unit = "กก."
@@ -62,3 +281,212 @@ def reference_for(
         "url": origin["url"], "key": key, "unit": unit, "material": float(material),
         "labour": float(labour), "amount": float(amount), "limit": limit,
     }
+
+
+# Frozen reference from SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md §6.
+_REGIONAL_HASH = "b4ad0530d0d73e4514cb15fea3dcdd8b5072335bca452a63360ac78568754c33"
+
+
+@lru_cache(maxsize=1)
+def _regional_document() -> dict[str, Any]:
+    raw = _FILE.with_name("thai-preliminary-2026-q2.json").read_bytes().replace(b"\r\n", b"\n")
+    if sha256(raw).hexdigest() != _REGIONAL_HASH:
+        raise ValueError("Regional reference differs from the frozen report")
+    source = json.loads(raw)
+    if not isinstance(source, dict):
+        raise ValueError("Regional reference must be an object")
+    if source["scope"] != "PRELIMINARY_DESIGN_ONLY_NOT_FOR_CONSTRUCTION":
+        raise ValueError("Invalid regional reference scope")
+    return source
+
+
+def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
+    """Resolve only keys supplied by the client. Values and provenance stay server-side."""
+    source = _regional_document()
+    region = next((row for row in source["regional_profiles"] if row["region_code"] == region_code), None)
+    panel = source["lp1_panel_profiles"].get(panel_profile)
+    if not region or not panel:
+        raise ValueError("Unknown preliminary design profile")
+    return {
+        **regional_snapshot(), "region": deepcopy(region), "panel_profile": panel_profile,
+        "panel": deepcopy(panel),
+        "spread_bearing_kpa": region.get("spread_footing_fallback_kpa") or region["default_soil_bearing_kpa"],
+    }
+
+
+@lru_cache(maxsize=1)
+def _regional_rates():
+    source = _regional_document()
+    factors = {p["region_code"]: (p["material_factor"], p["labor_factor"])
+               for p in source["regional_profiles"]}
+    prices = {r["code"]: r for r in source["midrange_unit_prices_bkk_2026q2_ex_vat"]}
+    return factors, prices
+
+
+def regional_snapshot() -> dict[str, str]:
+    """Pin the cost scenario only for new runs, independently of payable prices."""
+    _regional_rates()
+    return {"sha256": _REGIONAL_HASH, "edition": "TH-2026-Q2", "status": "REFERENCE_ONLY"}
+
+
+def regional_factors() -> dict[str, tuple[float, float]]:
+    return dict(_regional_rates()[0])
+
+
+def _electrical_alternative(held, source, spec, calc):
+    import re
+
+    if (not source or held.get("discipline") != "electrical" or held.get("unit") != "each"
+            or held.get("quantity") != 1 or held.get("status") != "PRELIMINARY"
+            or held.get("price_status") != "UNPRICED" or not held.get("quantity_evidence_id")
+            or held.get("model") or source.get("model") or any(
+                held.get(k) != source.get(k) for k in (
+                    "kind", "discipline", "section", "quantity", "unit", "quantity_evidence_id",
+                    "quantity_source_refs", "quantity_trace", "required_protection", "required_rating",
+                ))):
+        return None
+    refs = source.get("quantity_source_refs")
+    if not isinstance(refs, list) or not refs:
+        return None
+    fields = []
+    ids = set()
+    for ref in refs:
+        if not isinstance(ref, dict) or ref.get("source_table") != "bim.calc_results":
+            return None
+        match = re.fullmatch(r"electrical\.circuits\[(C-\d+)\]\.(\w+)", str(ref.get("source_field")))
+        if not match:
+            return None
+        ids.add(match[1])
+        fields.append(match[2])
+    matches = [c for c in (calc.get("electrical") or {}).get("circuits", []) if c.get("circuit_id") in ids]
+    if len(ids) != 1 or len(matches) != 1:
+        return None
+    c = matches[0]
+    if c.get("model"):
+        return None
+    code = source.get("catalog_code")
+    if (source.get("kind") == "air_conditioner" and source.get("section") == "connected_equipment"
+            and code == "ELEC-AC-UNIT" and fields == ["quantity"] and c.get("type") == "air_conditioner"
+            and type(c.get("quantity")) in (int, float) and c["quantity"] == 1):
+        rating = source.get("required_rating")
+        btu = rating.get("btu") if isinstance(rating, dict) else None
+        if type(btu) not in (int, float) or btu not in (9000, 12000, 18000):
+            return None
+        room_ids = c.get("room_ids")
+        if (not isinstance(room_ids, list) or len(room_ids) != 1 or not isinstance(room_ids[0], str)
+                or not room_ids[0] or source.get("quantity_trace") != {room_ids[0]: 1}
+                or not _ac_matches(held, source, spec, calc, btu)):
+            return None
+        rooms = [r for r in calc["hvac"]["ac_rooms"] if r.get("room_id") == room_ids[0]]
+        watts = c.get("power_w")
+        if (type(watts) not in (int, float) or not 0 < watts < float("inf")
+                or (rooms[0].get("circuit_load") or {}).get("power_w") != watts
+                or (rooms[0].get("power") or {}).get("power_w") != watts):
+            return None
+        return (f"HVAC-AC-{int(btu // 1000):02d}K",
+                f"เทียบชุด {btu:,.0f} BTU รวมติดตั้งตามขอบเขตอ้างอิง")
+    if (source.get("kind") == "pump" and source.get("section") == "connected_equipment"
+            and code == "ELEC-WATER-PUMP" and fields == ["quantity"]
+            and c.get("type") == "pump" and c.get("quantity") == 1 and c.get("power_w") == 208.7
+            and type(c.get("quantity")) in (int, float)
+            and (calc.get("sanitary") or {}).get("pump_power_w") == c["power_w"]
+            and source.get("required_rating") == {"power_w": 208.7}):
+        return "SAN-PUMP-250", "แบบ 208.7 W เทียบ 250 W เท่านั้น ต้องทวนกราฟ H-Q และโหลด"
+    if (source.get("kind") != "branch_breaker" or source.get("section") != "branch_protection"
+            or sorted(fields) != ["breaker_a", "ic_ka", "rcd_type"]):
+        return None
+    amps = c.get("breaker_a")
+    protection = source.get("required_protection")
+    if (amps not in (6, 10, 16) or code != f"REQUIREMENT-{c['circuit_id']}-1P-{amps:g}A"
+            or c.get("breaker_type", None if spec.get("preliminary_basis") else "RCBO") != "RCBO"
+            or type(c.get("poles")) is not int
+            or c.get("poles") != 1 or c.get("ic_ka") != 6 or c.get("rcd_type") != "RCBO 30mA"
+            or c.get("requires_rcd") is not True or not isinstance(protection, dict)
+            or type(protection.get("poles")) is not int or protection.get("requires_rcd") is not True
+            or protection != {"type": "RCBO 30mA", "ic_ka": 6, "poles": 1,
+                              "rating_a": amps, "requires_rcd": True}):
+        return None
+    basis = spec.get("preliminary_basis")
+    if basis is not None:
+        if not isinstance(basis, dict) or basis.get("sha256") != _REGIONAL_HASH:
+            return None
+        if basis.get("panel_profile") == "thai_standard_plugon":
+            if amps not in (10, 16):
+                return None
+            return "ELEC-RCBO-QOVS", "ตู้ปลั๊กออน เทียบ 1 ขั้วกับ 1P+N รอตรวจรุ่นและขนาดช่อง"
+        if basis.get("panel_profile") != "full_rcbo_din_rail":
+            return None
+    return "ELEC-RCBO-DIN", "Profile B เทียบ 1 ขั้วกับ 1P+N ต้องทวนตู้ก่อนเลือกใช้"
+
+
+def regional_reference(held, source, spec, calc, comparison):
+    """Separate what-if costs. Reuse the current source checks before selecting a rate."""
+    marker = spec.get("regional_cost_reference")
+    if not marker or marker != regional_snapshot() or spec.get("engineer_overrides"):
+        return None
+    if "preliminary_basis" in spec:
+        selection = spec["preliminary_basis"]
+        if not isinstance(selection, dict) or not isinstance(selection.get("region"), dict):
+            return None
+        region_code = selection["region"].get("region_code")
+        panel_code = selection.get("panel_profile")
+        if not isinstance(region_code, str) or not isinstance(panel_code, str):
+            return None
+        try:
+            original = preliminary_basis(region_code, panel_code)
+        except ValueError:
+            return None
+        if original != selection:
+            return None
+    quantity = held.get("quantity")
+    if type(quantity) not in (int, float) or not Decimal(str(quantity)).is_finite() or quantity <= 0:
+        return None
+    if held.get("unpriced") is not True or held.get("unit_price_thb") is not None:
+        return None
+    key = (comparison or {}).get("key")
+    if key == "WALL_BKK" and held.get("standard_wall_finish") is True:
+        code = {"Exterior side": "ARCH-PLAST-EXT", "Room side": "ARCH-PLAST-INT"}.get(held.get("wall_face"))
+        if not code:
+            return None
+        note = "ฉาบและทาสีตามพื้นที่สุทธิ"
+    elif key in ("DB12", "DB16", "DB20", "DB25", "RB9"):
+        grade = "SR24" if key == "RB9" else "SD40"
+        if (not source or source.get("quantity_evidence_id") != f"boq.civil_v2.rebar.{grade}.{key[2:]}"
+                or source.get("quantity") != quantity):
+            return None
+        code, note = f"STR-{key}-{grade}", "น้ำหนักสุทธิ ไม่บวกเศษ"
+    elif key in ("ROOF", "D03"):
+        if key == "ROOF" and (held.get("section") != "roof_covering" or not _metal_sheet(held, spec)):
+            return None
+        if key == "D03" and (not source or source.get("catalog_code") != "REQUIREMENT-WET-DOOR-D03"
+                             or not _wet_door(held, source, spec)):
+            return None
+        code, note = {
+            "ROOF": ("ARCH-ROOF-MS40", "แผ่น PU 0.40 มม. พร้อมมุง ไม่รวมโครง"),
+            "D03": ("ARCH-DOOR-D03", "เทียบบาน WPC พร้อมวงกบและอุปกรณ์ 1 ชุดต่อบาน"),
+        }[key]
+    else:
+        match = _electrical_alternative(held, source, spec, calc)
+        if not match:
+            return None
+        code, note = match
+    rate = _regional_rates()[1][code]
+    if held.get("unit") != {"set": "each", "ea": "each"}.get(rate["unit"], rate["unit"]):
+        return None
+    return regional_cost_basis(code, quantity, note)
+
+
+def regional_cost_basis(code: str, quantity: float, note: str) -> dict[str, Any]:
+    """Use the pinned unit rates and rounding for both the estimate and workbook cache."""
+    factors, rates = _regional_rates()
+    if (code not in rates or type(quantity) not in (int, float)
+            or not Decimal(str(quantity)).is_finite() or quantity <= 0):
+        raise ValueError("Regional price requires a known code and positive quantity")
+    rate = rates[code]
+    mat, labour = Decimal(str(rate["material_thb"])), Decimal(str(rate["labor_thb"]))
+    totals = {}
+    for region, (mf, lf) in factors.items():
+        amount = Decimal(str(quantity)) * (mat * Decimal(str(mf)) + labour * Decimal(str(lf)))
+        totals[region] = float(amount.quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+    return {"code": code, "status": "REFERENCE_ONLY", "note": note, "source": rate["source"],
+            "unit": rate["unit"], "material": float(mat), "labour": float(labour), "totals": totals}

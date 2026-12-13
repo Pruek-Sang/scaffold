@@ -235,7 +235,20 @@ def _route_sheet(wb, register):
             column = {"plan_projection_only": 6, "source_xyz_centerline": 7}[basis]
             sheet.cell(index, column, row["length_m"]).number_format = "0.000"
             status = "ระยะฉาย รอระดับ" if column == 6 else "แนวแกนจากพิกัด XYZ"
-        _write_text_cell(sheet, index, 9, status, font=BODY_FONT)
+        grade = {
+            "reverse": "แนวลาดย้อนทิศ", "below_slope": "ความลาดต่ำกว่าแบบ",
+            "needs_direction": "รอทิศไหล", "needs_slope": "รอความลาด", "needs_geometry": "ตรวจจุดซ้ำ",
+        }.get(row.get("grade_review"))
+        panel = {
+            "needs_z_over_panel": "ทับแนวตู้ไฟ รอระดับ", "axis_intersects": "แนวแกนตัดตู้ไฟ",
+            "axis_above": "แนวแกนเหนือตู้ไฟ", "axis_below": "แนวแกนใต้ตู้ไฟ",
+            "work_area_projection": "ทับเขตทำงานหน้าตู้ไฟ", "needs_panel": "รอยืนยันตำแหน่งตู้ไฟ",
+        }.get(row.get("panel_review"))
+        notes = [label for label in (status, grade, panel) if label]
+        _write_text_cell(sheet, index, 9, "\n".join(notes), font=BODY_FONT,
+                         alignment=Alignment(wrap_text=True, vertical="center"))
+        if len(notes) > 1:
+            sheet.row_dimensions[index].height = 22 * len(notes)
         _write_text_cell(meta, meta.max_row + 1, 1, f"sanitary_route_{number}")
         _write_text_cell(meta, meta.max_row, 2, row["segment_id"])
     sheet.freeze_panes = "A5"

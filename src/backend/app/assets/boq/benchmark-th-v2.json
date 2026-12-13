@@ -1,0 +1,56 @@
+{
+  "edition": "TH-2026-12-13-v2",
+  "status": "REFERENCE_ONLY",
+  "currency": "THB",
+  "draft_choices": {
+    "WALL_BKK": {
+      "source": "กทม. ปร.4 ศูนย์ฯ 36 บุคคโล 18 มี.ค. 2568 PDF 13–14",
+      "url": "https://webportal.bangkok.go.th/public/user_files_editor/62/PDF_Flile/25680319_0_1_____53.pdf#page=13",
+      "unit": "ตร.ม.",
+      "material": "116.57",
+      "labour": "125",
+      "limit": "ฉาบเรียบ 57.15+95 และสีอะคริลิก 100% 59.42+30 รองพื้น 1 ทับหน้า 2 เที่ยว ทวนเกรดและพื้นที่กรุก่อนใช้"
+    },
+    "D03": {
+      "source": "กทม. ปร.4 ศูนย์ฯ 36 บุคคโล 18 มี.ค. 2568 น.15",
+      "url": "https://webportal.bangkok.go.th/public/user_files_editor/62/PDF_Flile/25680319_0_1_____53.pdf#page=15",
+      "unit": "ชุด",
+      "material": "3580",
+      "labour": "315",
+      "limit": "ตัวอย่าง uPVC 90×200 ซม. บานลามิเนต 2,690+135 และวงกบ 890+180 ไม่รวมอุปกรณ์ ต้องวัดช่องจริง"
+    },
+    "FASCIA": {
+      "source": "กทม. ปร.4 ศูนย์ฯ 36 บุคคโล 18 มี.ค. 2568 น.18",
+      "url": "https://webportal.bangkok.go.th/public/user_files_editor/62/PDF_Flile/25680319_0_1_____53.pdf#page=18",
+      "unit": "ม.",
+      "material": "78.25",
+      "labour": "74",
+      "limit": "เชิงชายสำเร็จรูปผิวเรียบลายไม้ 20×400×1.6 ซม. ตามแนวขอบสุทธิ ยังไม่เผื่อเศษและรอยต่อ"
+    },
+    "SOFFIT": {
+      "source": "SCG HOME ราคาสมาร์ทบอร์ด ปี 2569",
+      "url": "https://www.scghome.com/living-ideas/articles/smartboard_scg_fiber_cement_price_update",
+      "unit": "แผ่น",
+      "material": "58",
+      "labour": null,
+      "limit": "SCG ระบายอากาศร่อง 3 นิ้ว 60×120×0.4 ซม. กลางช่วง 51–65 บาท ปัดขึ้นจากพื้นที่ ไม่รวมโครง สี เศษและแรง"
+    },
+    "ROOF": {
+      "source": "สตง. จ.แพร่ ปร.4 อาคารที่พัก 26 พ.ย. 2569",
+      "url": "https://www.audit.go.th/sites/default/files/files/purchase/Attach_BOQ_1_0.pdf#page=31",
+      "unit": "ตร.ม.",
+      "material": "237",
+      "labour": "72",
+      "limit": "สมมติเมทัลชีท ≥0.35 มม. พร้อมฉนวน เทียบพื้นที่ลาดสุทธิ ไม่รวมเผื่อซ้อนและเศษ ต้องยืนยันสเปก"
+    },
+    "AC9": {
+      "source": "ดูโฮม 10433847 ราคาปกติ ตรวจ 13 ธ.ค. 2569",
+      "url": "https://www.dohome.co.th/product/haier-air-conditioner-9000btu-inverter-model-hsu-09vqec05-white-10433847",
+      "catalog_url": "https://www.haier.com/th/air-conditioners/hsu-09vqec05.shtml",
+      "unit": "ชุด",
+      "material": "9490",
+      "labour": null,
+      "limit": "Haier HSU-09VQEC05 9,000 BTU/h R32 เฉพาะเครื่อง 1,010 W · SEER 18.29 ต้องทวนโหลดและ EER"
+    }
+  }
+}

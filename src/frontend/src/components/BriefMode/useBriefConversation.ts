@@ -4,12 +4,14 @@ import { useNavigate } from "react-router-dom";
 
 import {
   ApiError,
+  draftRegions,
   createDesignRun,
   reviseSpec,
   submitBriefTurn,
 } from "../../services/scaffoldApi";
 import type {
   BriefTurnResponse,
+  DraftRegion,
   ProjectSpecRead,
 } from "../../services/scaffoldApi";
 import type { ChatMessage, ExtractedProperty, PropertyStatus } from "./types";
@@ -82,6 +84,7 @@ interface PersistedBrief {
   unresolvedLabels: string[];
   spec: LatestSpec;
   savedAt: number;
+  region?: DraftRegion;
 }
 
 export function parseApiResponse(response: BriefTurnResponse): {
@@ -155,6 +158,8 @@ export interface UseBriefConversationReturn {
   isReadyForCanvas: boolean;
   canvasHref: string;
   designRunError: string | null;
+  region: DraftRegion;
+  setRegion: (region: DraftRegion) => void;
   handleRunDesignModel: () => void;
   handleEngineerReview: () => void;
   handleSubmit: () => void;
@@ -195,6 +200,7 @@ export function useBriefConversation(
     generated: false,
     specId: null,
   });
+  const [region, setRegion] = useState<DraftRegion>("central_bkk");
   const [designRunError, setDesignRunError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -215,6 +221,7 @@ export function useBriefConversation(
   const turnMutation = useMutation({
     mutationFn: (content: string) =>
       submitBriefTurn(projectId, {
+        preliminary: true,
         conversation_id: conversationIdRef.current,
         input: {
           type: "text" as const,
@@ -334,6 +341,9 @@ export function useBriefConversation(
       if (Array.isArray(snapshot.unresolvedLabels)) {
         setLatestUnresolvedLabels(snapshot.unresolvedLabels);
       }
+      if (snapshot.region && Object.prototype.hasOwnProperty.call(draftRegions, snapshot.region)) {
+        setRegion(snapshot.region);
+      }
       if (snapshot.spec) {
         setLatestSpec(snapshot.spec);
       }
@@ -360,6 +370,7 @@ export function useBriefConversation(
         properties,
         unresolvedLabels: latestUnresolvedLabels,
         spec: latestSpec,
+        region,
         savedAt: Date.now(),
       };
       window.localStorage.setItem(
@@ -369,7 +380,7 @@ export function useBriefConversation(
     } catch {
       // Storage full/disabled — non-fatal; conversation continues in memory.
     }
-  }, [projectId, messages, properties, latestUnresolvedLabels, latestSpec]);
+  }, [projectId, messages, properties, latestUnresolvedLabels, latestSpec, region]);
   const isReadyForCanvas =
     stats.floorCount > 0 &&
     stats.bedroomCount > 0 &&
@@ -379,7 +390,7 @@ export function useBriefConversation(
 
   const designRunMutation = useMutation({
     mutationFn: ({ specId }: DesignRunMutationInput) =>
-      createDesignRun(projectId, specId),
+      createDesignRun(projectId, specId, region),
     onMutate: () => {
       setDesignRunError(null);
     },
@@ -647,6 +658,8 @@ export function useBriefConversation(
     isReadyForCanvas,
     canvasHref,
     designRunError,
+    region,
+    setRegion,
     handleRunDesignModel,
     handleEngineerReview,
     handleSubmit,

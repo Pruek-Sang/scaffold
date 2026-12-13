@@ -25,6 +25,9 @@ export type ProjectRead = {
 };
 
 export type CatalogEntryRead = {
+  display_name?: string;
+  display_unit?: string;
+  display_group?: string | null;
   id: string;
   kind: string;
   code: string;
@@ -431,6 +434,7 @@ export async function submitBriefTurn(
   projectId: string,
   payload: {
     conversation_id?: string | null;
+    preliminary?: boolean;
     input: BriefInputPayload;
   },
 ): Promise<BriefTurnResponse> {
@@ -464,12 +468,26 @@ export async function fetchProjectSchedule(
   );
 }
 
+export const draftRegions = {
+  central_bkk: "กลาง / กรุงเทพฯ",
+  north: "เหนือ",
+  northeast: "อีสาน",
+  east: "ตะวันออก",
+  west: "ตะวันตก",
+  south: "ใต้",
+} as const;
+export type DraftRegion = keyof typeof draftRegions;
+
 export async function createDesignRun(
   projectId: string,
   specId: string,
+  region?: DraftRegion,
 ): Promise<DesignRunResponse> {
   return apiRequest<DesignRunResponse>(`/projects/${projectId}/design-runs`, {
-    body: { spec_id: specId },
+    body: {
+      spec_id: specId,
+      ...(region && { region_code: region, panel_profile: "full_rcbo_din_rail" }),
+    },
     method: "POST",
   });
 }
@@ -479,7 +497,10 @@ export type EstimateEntry = {
     edition: string;
     amount: number;
     material: number;
-    labour: number;
+    labour: number | null;
+    quantity?: number;
+    url?: string;
+    catalog_url?: string;
     source: string;
     limit: string;
     unit: string;
@@ -595,7 +616,12 @@ export async function fetchEngineerReview(
 
 export async function signOffDisciplines(
   projectId: string,
-  payload: { disciplines: string[]; license_number: string; comment: string },
+  payload: {
+    disciplines: string[];
+    design_run_id?: string;
+    license_number: string;
+    comment: string;
+  },
 ): Promise<EngineerSignOffResponse> {
   return apiRequest<EngineerSignOffResponse>(
     `/projects/${projectId}/engineer/signoff`,
@@ -623,14 +649,22 @@ export async function revokeSignOff(
 export async function downloadProjectPackage(
   projectId: string,
   audience: PackageAudience,
+  runId: string,
 ): Promise<Blob> {
-  return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`);
+  return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`, {
+    projectId,
+    audience,
+    runId,
+  });
 }
 
 export async function downloadLapin3dPackage(
   designRunId: string,
 ): Promise<Blob> {
-  return apiBlobRequest(`/design-runs/${designRunId}/bim/lapin-package.zip`);
+  return apiBlobRequest(`/design-runs/${designRunId}/bim/lapin-package.zip`, {
+    audience: "lapin",
+    runId: designRunId,
+  });
 }
 
 export async function downloadExportFile(
@@ -856,29 +890,121 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
+type PackageScope =
+  | { audience: PackageAudience; projectId: string; runId: string }
+  | { audience: "lapin"; runId: string };
+
+export function packageDownloadError(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "contractor_pack_locked":
+        return "ยังดาวน์โหลดชุดผู้รับเหมาไม่ได้ กรุณารอวิศวกรลงนามครบทุกสาขา";
+      case "package_incomplete":
+        return "เอกสารยังไม่ครบ กรุณาสร้างรายการที่ขาดแล้วลองใหม่";
+      case "package_scope_mismatch":
+        return "ชุดเอกสารไม่ตรงกับโครงการ รอบแบบ หรือผู้รับ กรุณาโหลดหน้าใหม่";
+      case "invalid_package_zip":
+        return "ไฟล์ ZIP ไม่สมบูรณ์ กรุณาลองดาวน์โหลดใหม่";
+    }
+    if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
+  }
+  return "ดาวน์โหลดไม่สำเร็จ กรุณาลองใหม่";
+}
+
 async function apiBlobRequest(
   path: string,
-  options: ApiRequestOptions = {},
+  scope: PackageScope,
 ): Promise<Blob> {
-  const token =
-    options.token === undefined ? authTokenProvider() : options.token;
   const headers = new Headers({ Accept: "application/zip" });
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
+  const token = authTokenProvider();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
     credentials: "include",
     headers,
-    method: options.method ?? "GET",
-    signal: options.signal,
+    method: "GET",
   });
+  if (!response.ok) throw await toApiError(response);
 
-  if (!response.ok) {
-    throw await toApiError(response);
+  const invalid = () =>
+    new ApiError("Incomplete ZIP package", 502, "invalid_package_zip");
+  const mismatch = () =>
+    new ApiError("Package scope mismatch", 409, "package_scope_mismatch");
+  if (
+    response.headers
+      .get("Content-Type")
+      ?.split(";")[0]
+      ?.trim()
+      .toLowerCase() !== "application/zip"
+  ) {
+    throw invalid();
   }
-
-  return response.blob();
+  // Only inflate the index. Preserve original package bytes for the download.
+  const bytes = await response.arrayBuffer();
+  const { unzipSync } = await import("fflate");
+  const index =
+    scope.audience === "lapin" ? "LAPIN-INTENT.json" : "manifest.json";
+  const sizes = new Map<string, number>();
+  let record: Record<string, unknown>;
+  try {
+    const files = unzipSync(new Uint8Array(bytes), {
+      filter({ name, originalSize }) {
+        if (sizes.has(name)) throw invalid();
+        sizes.set(name, originalSize);
+        return name === index;
+      },
+    });
+    const data = files[index];
+    if (!data) throw invalid();
+    record = JSON.parse(new TextDecoder().decode(data));
+    if (!record || typeof record !== "object" || Array.isArray(record))
+      throw invalid();
+  } catch {
+    throw invalid();
+  }
+  if (scope.audience === "lapin") {
+    const lineage = record.lineage;
+    if (!sizes.get("BIM-MODEL.ifc") || !sizes.get("README-LAPIN.md"))
+      throw invalid();
+    if (
+      !lineage ||
+      typeof lineage !== "object" ||
+      !("design_run_id" in lineage) ||
+      lineage.design_run_id !== scope.runId
+    )
+      throw mismatch();
+  } else {
+    if (
+      record.project_id !== scope.projectId ||
+      record.audience !== scope.audience ||
+      record.design_run_id !== scope.runId
+    )
+      throw mismatch();
+    const docs = record.documents;
+    if (
+      !Array.isArray(docs) ||
+      !docs.length ||
+      docs.length !== record.document_count
+    )
+      throw invalid();
+    const seen = new Set<string>();
+    for (const entry of docs) {
+      if (
+        !entry ||
+        typeof entry.filename !== "string" ||
+        seen.has(entry.filename) ||
+        !sizes.get(entry.filename) ||
+        sizes.get(entry.filename) !== entry.bytes
+      )
+        throw invalid();
+      if (
+        !entry.filename.startsWith(scope.audience + "/") ||
+        entry.design_run_id !== scope.runId
+      )
+        throw mismatch();
+      seen.add(entry.filename);
+    }
+  }
+  return new Blob([bytes], { type: "application/zip" });
 }
 
 async function apiBinaryRequest(

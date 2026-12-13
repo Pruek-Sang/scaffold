@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # === Server ===
     HOST: str = "0.0.0.0"
     PORT: int = 8080
+    MCP_READ_ONLY_ENABLED: bool = False
     CORS_ORIGINS: str = "*"
     ALLOWED_HOSTS: List[str] = ["*"]
 

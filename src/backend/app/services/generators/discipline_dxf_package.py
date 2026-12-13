@@ -5623,7 +5623,9 @@ def _fit_site_dimension_text(entities: Sequence[Any], parcel_center: Vec2) -> No
         label.set_placement(center + outward*offset, align=TextEntityAlignment.CENTER)
 
 
-def _reflow_site_annotations(entities: Sequence[Any], *, preserve_frozen_dimensions: bool = False) -> None:
+def _reflow_site_annotations(
+    entities: Sequence[Any], *, preserve_frozen_dimensions: bool = False, floor_sheet: bool = False,
+) -> None:
     boundaries = [
         _entity_bounds((entity,))
         for entity in entities
@@ -5718,12 +5720,14 @@ def _reflow_site_annotations(entities: Sequence[Any], *, preserve_frozen_dimensi
 
     # Service and setback labels use a deterministic external rail so they do
     # not compete with dimensions or each other after WCS rotation.
+    service_markers = {"SITE_UTILITY", "SITE_DRAINAGE", "SITE_SETBACK"}
+    if floor_sheet:
+        service_markers.add("SITE_ACCESS")
     service_notes = [
         entity
         for entity in entities
         if entity.dxftype() in {"TEXT", "MTEXT"}
-        and set(_xdata_values(entity))
-        & {"SITE_UTILITY", "SITE_DRAINAGE", "SITE_SETBACK"}
+        and set(_xdata_values(entity)) & service_markers
     ]
     service_notes.sort(
         key=lambda entity: (

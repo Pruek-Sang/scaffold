@@ -202,6 +202,41 @@ def _assert_not_fake_lot_correction(body: dict[str, Any]) -> None:
     assert _value(body, "site.lot_dimension_status") == "user_provided"
 
 
+@pytest.mark.parametrize("brief,ready", [
+    (COMPLETE_OWNER_BRIEF, True), (PARTIAL_OWNER_BRIEF, True), (CONFLICTING_OWNER_BRIEF, False),
+    ("อยากได้บ้านชั้นเดียว 2 ห้องนอน 1 ห้องน้ำ อยู่ 3 คน จอดรถ 1 คัน ที่ดิน 60 ตารางวา "
+     "กว้าง 12 เมตร ลึก 20 เมตร หันหน้าทิศใต้ งบ 1,800,000 บาท หลังคาจั่ว 25 องศา", True),
+])
+async def test_owner_draft_keeps_review_pending_and_rejects_conflicting_site(
+    async_client, auth_headers_fixture, project_factory, brief, ready,
+):
+    project = await project_factory(name="Owner draft")
+    response = await async_client.post(
+        f"/api/v1/brief/projects/{project['id']}/turns", headers=auth_headers_fixture,
+        json={"input": {"type": "text", "content": brief}, "preliminary": True},
+    )
+    assert response.status_code == 201, response.text[:500]
+    turn = response.json()
+    assert turn["spec_generated"] is ready and bool(turn["spec_id"]) is ready
+    assert "engineer_default_confirmation" in turn["unresolved"]
+    assert _value(turn, "engineering.engineer_ack") is not True
+    if ready:
+        if brief == PARTIAL_OWNER_BRIEF:
+            # Optional dimensions may be estimated. They must stay visible as missing.
+            assert {"plot_width", "plot_depth"}.issubset(turn["unresolved"])
+            assert turn["follow_up_questions"] and not turn["follow_up_choices"]
+            assert _value(turn, "site.plot_width_m") is None
+        else:
+            assert not turn["follow_up_questions"] and not turn["follow_up_choices"]
+            assert "พร้อมคำนวณแบบร่าง" in turn["response_text"]
+        saved = await async_client.get(
+            f"/api/v1/projects/{project['id']}/specs/{turn['spec_id']}", headers=auth_headers_fixture,
+        )
+        assert saved.status_code == 200 and saved.json()["status"] == "draft"
+    else:
+        assert "site_area_consistency" in turn["unresolved"] and turn["follow_up_questions"]
+
+
 async def test_complete_brief_then_bare_yes_converges_without_fake_lot_correction(
     async_client: AsyncClient,
     auth_headers_fixture: dict[str, str],

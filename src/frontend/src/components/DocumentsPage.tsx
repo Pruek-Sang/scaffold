@@ -2,6 +2,7 @@ import { Archive, Box, PackageCheck, Search } from "lucide-react";
 import type { FC } from "react";
 import { useState } from "react";
 
+import { packageDownloadError } from "../services/scaffoldApi";
 import { FILTERS } from "./documentsCatalog";
 import { DocumentCard } from "./DocumentCard";
 import {
@@ -115,6 +116,15 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
               {audience} zip
             </button>
           ))}
+          {packageMutation.isError && (
+            <p
+              className="documents-generation-error"
+              role="alert"
+              data-testid="package-download-error"
+            >
+              {packageDownloadError(packageMutation.error)}
+            </p>
+          )}
           <button
             type="button"
             data-testid="export-lapin-3d-button"
@@ -129,6 +139,15 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
             <Box aria-hidden="true" size={14} />
             Export 3D for Lapin (.zip)
           </button>
+          {lapin3dMutation.isError && (
+            <p
+              className="documents-generation-error"
+              role="alert"
+              data-testid="lapin-download-error"
+            >
+              Lapin · {packageDownloadError(lapin3dMutation.error)}
+            </p>
+          )}
         </div>
       </aside>
 

@@ -341,6 +341,44 @@ def build_engineer_package_parity(
     return _parity_result(errors, checks, documents, completeness)
 
 
+def _verify_packaged_floor_plans(bundle: ZipFile, manifest: Mapping[str, Any]) -> list[str]:
+    """Pair the standalone CAD proofs with the actual recipient PDF in memory."""
+    from app.services.generators.cross_artifact_verifier import cross_artifact_verify
+
+    names = bundle.namelist()
+    if len(set(names)) != len(names):
+        return ["Duplicate filenames in engineer package"]
+    documents = [_mapping(x) for x in _sequence(manifest.get("documents"))]
+    plans = [str(x.get("filename") or "") for x in documents if x.get("doc_code") == "FLR-PLAN-PDF"]
+    if len(plans) != 1 or not plans[0].startswith("engineer/") or not plans[0].lower().endswith(".pdf"):
+        return ["Expected one engineer floor-plan PDF"]
+    cad_manifest = json.loads(bundle.read("engineer/dxf_manifest.json"))
+    run = manifest.get("design_run_id")
+    if not run or cad_manifest.get("design_run_id") != run:
+        return ["Floor-plan CAD and package design runs differ"]
+    floors = cad_manifest.get("floors")
+    if not isinstance(floors, list) or not floors:
+        return ["Missing CAD floor records"]
+    drawings = {str(x.get("filename")) for x in documents if x.get("doc_code") == "FLR-PLAN-DXF"}
+    files = {
+        name.removeprefix("engineer/"): bundle.read(name)
+        for name in names if name.startswith("engineer/proofs/")
+    }
+    for floor in floors:
+        path = str(floor.get("dxf_file") or "")
+        if path not in drawings or not path.startswith("engineer/") or not path.lower().endswith(".dxf"):
+            return ["Floor drawing is not bound to the engineer manifest"]
+        local = path.removeprefix("engineer/")
+        floor["dxf_file"] = local
+        files[local] = bundle.read(path)
+    files["manifest.json"] = json.dumps(cad_manifest).encode()
+    files["FLR-PLAN-PDF.pdf"] = bundle.read(plans[0])
+    result = cross_artifact_verify(files)
+    if result.get("verdict") != "PASS":
+        return ["Floor-plan PDF and CAD evidence disagree", *map(str, result.get("errors", []))]
+    return []
+
+
 def verify_engineer_package_bytes(content: bytes) -> list[str]:
     """Verify hashes and parity proof from the downloaded engineer ZIP."""
 
@@ -416,7 +454,9 @@ def verify_engineer_package_bytes(content: bytes) -> list[str]:
                     errors.append(
                         f"parity export hash mismatch for {doc_code or filename}"
                     )
-    except (BadZipFile, KeyError, json.JSONDecodeError, OSError, ValueError) as exc:
+            if not errors:
+                errors.extend(_verify_packaged_floor_plans(bundle, manifest))
+    except (BadZipFile, KeyError, OSError, ValueError, TypeError, AttributeError, IndexError) as exc:
         errors.append(f"engineer package cannot be verified: {exc}")
     return errors
 

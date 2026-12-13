@@ -72,6 +72,8 @@ async def create_and_run_design(
         spec_id=payload.spec_id,
         user_id=current_user.id,
         price_book_id=payload.price_book_id,
+        region_code=payload.region_code,
+        panel_profile=payload.panel_profile,
     )
 
     # Execute (may raise; partial disciplines still saved)

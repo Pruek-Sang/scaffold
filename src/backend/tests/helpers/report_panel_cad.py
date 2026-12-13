@@ -36,7 +36,8 @@ from tests.helpers.report_rcp_cad import data
 
 
 async def recompute_panel_input(
-    phase_count: int, *, solar_intent: str | None = None, panels_per_string: int | None = 15
+    phase_count: int, *, solar_intent: str | None = None, panels_per_string: int | None = 15,
+    ac_hours_per_day: float | None = None,
 ) -> GeneratorInput:
     path = Path(__file__).resolve().parents[1] / "fixtures/phase28i_report_20261016_recorded_input.json"
     raw = path.read_bytes()
@@ -55,6 +56,8 @@ async def recompute_panel_input(
         spec["solar"].update(intent=solar_intent, system_type="on_grid", roof_area_m2=30.)
         if panels_per_string is not None:
             spec["solar"]["panels_per_string"] = panels_per_string
+        if ac_hours_per_day is not None:
+            spec["solar"]["ac_hours_per_day"] = ac_hours_per_day
     before = deepcopy(spec)
     execution = await calculate_house(spec)
     assert execution.errors == [] and all(value == "ok" for value in execution.discipline_results.values()), execution.errors
@@ -64,6 +67,11 @@ async def recompute_panel_input(
     assert calculations["electrical"]["phase_count"] == phase_count
     provenance = record["provenance"]
     variation = f"local-recomputed-panel-{phase_count}P" + (f"-solar-{solar_intent}" if solar_intent is not None else "")
+    if solar_intent is not None:
+        if panels_per_string != 15:
+            variation += f"-series-{panels_per_string}"
+        if ac_hours_per_day is not None:
+            variation += f"-ac-{ac_hours_per_day}h"
     return GeneratorInput(
         project_id=uuid.UUID(provenance["project_id"]),
         spec_id=uuid.UUID(provenance["spec_id"]),

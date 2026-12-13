@@ -17,7 +17,7 @@ from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
 from app.services.generators.archive_serialization import write_archive_member
 from app.services.generators.artifact_render import (
-    artifact_render_scope, design_run_source_time, render_source_date_label, render_source_time,
+    artifact_render_scope, current_artifact_render, design_run_source_time, render_source_time,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -182,15 +182,15 @@ def _generate_cover_pdf(
       - Project code
       - Audience type (Owner Pack / Engineer Pack / Contractor Pack)
       - Design run ID (first 8 chars)
-      - Generation timestamp
+      - Design source timestamp, or generation time if no source date exists
       - "PRELIMINARY" watermark text
     """
-    AUDIENCE_LABELS: dict[str, str] = {
-        "owner": "Owner Pack",
-        "engineer": "Engineer Pack",
-        "contractor": "Contractor Pack",
-    }
-    label = AUDIENCE_LABELS.get(audience, f"{audience.capitalize()} Pack")
+    label = {
+        "owner": "ชุดเอกสารสำหรับเจ้าของบ้าน (Owner Pack)",
+        "engineer": "ชุดเอกสารสำหรับวิศวกร (Engineer Pack)",
+        "contractor": "ชุดเอกสารสำหรับผู้รับเหมา (Contractor Pack)",
+    }[normalize_audience(audience)]
+    date_label = "เวลาอ้างอิงของแบบ" if current_artifact_render.get() is not None else "เวลาสร้างเอกสาร"
 
     buf = io.BytesIO()
     page_width, page_height = A4  # 595.27 x 841.89 pt
@@ -208,7 +208,7 @@ def _generate_cover_pdf(
     c.drawCentredString(page_width / 2, page_height - 60, project_name)
 
     c.setFont(font_normal, 14)
-    c.drawCentredString(page_width / 2, page_height - 90, f"Code: {project_code}")
+    c.drawCentredString(page_width / 2, page_height - 90, f"รหัสโครงการ {project_code}")
 
     # ── Audience label ────────────────────────────────────────────────
     c.setFillColorRGB(0.85, 0.63, 0.23)
@@ -217,24 +217,27 @@ def _generate_cover_pdf(
 
     # ── Metadata block ────────────────────────────────────────────────
     c.setFillColorRGB(0.2, 0.2, 0.3)
-    c.rect(0, page_height - 280, page_width, 140, fill=1)
+    header_height = 280
+    c.rect(0, page_height - header_height, page_width, 140, fill=1)
 
     c.setFillColorRGB(1, 1, 1)
     c.setFont(font_normal, 12)
     y = page_height - 170
     for line in (
-        f"Design Run: {str(design_run_id)[:8]}",
-        f"{render_source_date_label()}: {render_source_time().strftime('%Y-%m-%d %H:%M UTC')}",
-        f"Document Package — {label}",
+        f"รอบออกแบบ {str(design_run_id)[:8]}",
+        f"{date_label} {render_source_time():%Y-%m-%d %H:%M UTC}",
     ):
         c.drawCentredString(page_width / 2, y, line)
         y -= 20
+    c.setFont(font_name, 16)
+    c.drawCentredString(page_width / 2, page_height - 245, "แบบเบื้องต้น ห้ามใช้ก่อสร้าง")
 
     # ── PRELIMINARY watermark ────────────────────────────────────────
     c.saveState()
     c.setFillColorRGB(0.95, 0.87, 0.87)
     c.setFont(font_name, 72)
-    c.translate(page_width / 2, page_height / 2)
+    footer_height = 40
+    c.translate(page_width / 2, (page_height - header_height + footer_height) / 2)
     c.rotate(45)
     c.drawCentredString(0, 0, "PRELIMINARY")
     c.restoreState()
@@ -272,7 +275,7 @@ async def build_project_package(
 
     if normalized_audience == "contractor":
         try:
-            signed = await has_complete_project_signoff(db, project_id)
+            signed = await has_complete_project_signoff(db, project_id, design_run.id)
         except SignoffServiceError as exc:
             raise PackageBundleError(
                 exc.status_code,
@@ -284,7 +287,7 @@ async def build_project_package(
             raise PackageBundleError(
                 409,
                 "contractor_pack_locked",
-                "Contractor package is locked until all disciplines are signed off",
+                "Contractor package requires a release-eligible run with current approvals for all disciplines",
             )
 
     required_codes = PACKAGE_DOCUMENT_CODES[normalized_audience]
@@ -603,7 +606,7 @@ async def _get_latest_design_run_or_none(
         .where(DesignRun.project_id == project_id)
         .where(DesignRun.spec_id == latest_spec.id)
         .where(DesignRun.status == "completed")
-        .order_by(DesignRun.created_at.desc())
+        .order_by(DesignRun.created_at.desc(), DesignRun.id.desc())
         .limit(1)
     )
     return result.scalars().first()

@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
+from ezdxf import bbox
+from ezdxf.math import Vec2
 
 from tests.helpers.report_architectural_cad import recorded_architecture_composition
 from tests.helpers.report_orientation_cad import (
@@ -33,6 +35,33 @@ def actual_floor_plate_composition():
     assert len(composition.floors) == 2
     assert all(floor.floor_plate_source is not None for floor in composition.floors)
     return composition
+
+
+@pytest.mark.parametrize("orientation", ["north", "east", "south", "west"])
+def test_floor_site_print_clears_frontage_and_shows_north(actual_floor_plate_composition, tmp_path, orientation):
+    drawing = render_actual_orientation(actual_floor_plate_composition, orientation, tmp_path)
+    rows = [e for e in drawing.modelspace() if "sheet_layout=SITE-PLAN" in markers(e)]
+    parcel, = [e for e in rows if e.dxftype() == "LWPOLYLINE" and "SITE_BOUNDARY" in markers(e)]
+    extent = bbox.extents([parcel])
+    labels = [e for e in rows if e.dxftype() == "TEXT" and markers(e) & {
+        "SITE_DIMENSION", "SITE_UTILITY", "SITE_SETBACK", "SITE_DRAINAGE", "SITE_ACCESS", "ROAD_FRONTAGE",
+    }]
+    assert len([e for e in labels if "SITE_DIMENSION" in markers(e)]) == 2
+    for i, label in enumerate(labels):
+        ink = bbox.extents([label])
+        assert not ink.has_overlap(extent), label.dxf.text
+        for other in labels[:i] + [e for e in rows if e.dxftype() == "CIRCLE"]:
+            assert not ink.has_overlap(bbox.extents([other])), label.dxf.text
+    shaft, = [e for e in rows if e.dxftype() == "LINE" and "SITE_NORTH" in markers(e)]
+    head, = [e for e in rows if e.dxftype() == "LWPOLYLINE" and "SITE_NORTH" in markers(e)]
+    a, tip, b = map(Vec2, head.get_points("xy"))
+    assert tip.isclose(Vec2(shaft.dxf.end))
+    forward = tip - Vec2(shaft.dxf.start)
+    assert all(forward.dot(wing - tip) < 0 for wing in (a, b))
+    assert forward.det(a - tip) * forward.det(b - tip) < 0
+    assert not bbox.extents([shaft, head]).has_overlap(extent)
+    north, = [e for e in rows if e.dxftype() == "TEXT" and e.dxf.text == "N"]
+    assert not bbox.extents([shaft, head]).has_overlap(bbox.extents([north]))
 
 
 @pytest.mark.parametrize("orientation", ["north", "east", "south", "west"])

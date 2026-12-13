@@ -200,6 +200,43 @@ def test_runtime_solar_legacy_state_matrix(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("provided", "expected"), [(0.0, 0.0), (None, 14.0), (8.0, 8.0)])
+async def test_ev_energy_preserves_explicit_zero_and_missing_default(
+    provided: float | None, expected: float,
+) -> None:
+    from app.api.calculators import house_calculation
+    from app.schemas.calculator import HouseSpecRequest
+
+    spec = _house_spec(solar_intent="installed", has_ev=True)
+    spec["solar"].update(ac_hours_per_day=8.0, target_load_ids=[])
+    if provided is None:
+        del spec["solar"]["ev_kwh_per_day"]
+    else:
+        spec["solar"]["ev_kwh_per_day"] = provided
+
+    direct = await calculate_house(spec)
+    response = await house_calculation(HouseSpecRequest.model_validate(spec))
+    for result in (direct, response):
+        assert result.discipline_results["solar"] == "ok", result.errors
+        loads = result.solar["target_loads"]
+        assert [row["daily_kwh"] for row in loads if row["type"] == "ev_charger"] == [expected]
+        assert result.solar["target_daily_kwh"] == pytest.approx(14.4 + expected)
+        assert result.solar["pv_kw"] == pytest.approx((14.4 + expected) / 4)
+
+
+@pytest.mark.asyncio
+async def test_zero_ev_and_no_target_energy_require_engineer_input() -> None:
+    spec = _house_spec(has_ev=True, ev_kwh_per_day=0.0, ac_hours_per_day=0.0)
+    result = await calculate_house(spec)
+    assert result.discipline_results["solar"] != "ok"
+    assert any(
+        error["discipline"] == "solar" and error["error"].startswith("NEEDS_ENGINEER_INPUT:")
+        for error in result.errors
+    )
+    assert "panel_count" not in result.solar
+
+
+@pytest.mark.asyncio
 async def test_installed_solar_uses_actual_ac_and_ev_daily_energy() -> None:
     result = await calculate_house(_house_spec(solar_intent="installed", has_ev=True))
 

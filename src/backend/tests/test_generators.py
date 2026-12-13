@@ -1328,6 +1328,7 @@ class TestStructuralCalcGenerator:
         assert "Site data required" in text
         assert "NEEDS SITE DATA" not in text
         assert "TBC 2562" in text
+        assert not re.search(r"\b(alpha_cc|beta_w|gamma_[a-z0-9]+|utilization_limit|urban_suburban)\b", text)
         assert "240 KSC" in text
         assert re.search(r"\(Equipment mass unit\)\s+kg\s+Calculator unit convention", text)
         if with_roof_inputs:
@@ -1573,7 +1574,7 @@ class TestFloorPlanPDFGenerator:
 
         text = _pdf_text(result.content).lower()
         assert "floor plan" in text
-        assert "sheet a1-01" in text
+        assert "sheet / แผ่นที่ a1-01 (1/1)" in " ".join(text.split())
         drawing_scales = result.metadata["drawing_scales"]
         assert drawing_scales
         assert all(
@@ -1677,7 +1678,7 @@ class TestDXFGenerator:
             for dimension in dimensions
         )
 
-        assert "sheet a1-01" in pdf_text
+        assert "sheet / แผ่นที่ a1-01 (1/1)" in " ".join(pdf_text.split())
         assert "6000 mm" in pdf_text
         assert "8000 mm" in pdf_text
 
@@ -2905,9 +2906,9 @@ class TestPipeLayoutGenerator:
         for expected in ["Main Stack", "Cleanout", "Vent to roof", "DN100", "1:100"]:
             assert expected in text
         for expected in [
-            "Wet-Room Details",
-            "Route schedule",
-            "Fixtures",
+            "WET-ROOM PIPE DETAILS",
+            "ตารางแนวท่อ (Route Schedule)",
+            "สุขภัณฑ์ (Fixtures)",
             "SUPPLY DN",
             "VENT DN",
         ]:

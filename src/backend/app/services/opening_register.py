@@ -3,10 +3,14 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 
-def classify_openings(openings, rooms):
-    wet = {str(room["id"]) for room in rooms if room.get("id") and
+def wet_room_ids(rooms) -> set[str]:
+    return {str(room["id"]) for room in rooms if room.get("id") and
            str(room.get("room_type") or room.get("type") or "").strip().lower() in
            {"bathroom", "toilet", "wc", "ห้องน้ำ"}}
+
+
+def classify_openings(openings, rooms):
+    wet = wet_room_ids(rooms)
     result = []
     for op in openings:
         if not isinstance(op, dict):

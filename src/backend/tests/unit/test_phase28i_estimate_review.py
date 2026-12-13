@@ -6,6 +6,141 @@ from uuid import uuid4
 import pytest
 
 
+@pytest.mark.parametrize("region,kpa", [
+    ("central_bkk", 80), ("north", 120), ("northeast", 120), ("east", 100), ("west", 100), ("south", 90),
+])
+@pytest.mark.parametrize("panel", ["thai_standard_plugon", "full_rcbo_din_rail"])
+def test_region_and_panel_are_draft_values_only(region, kpa, panel):
+    from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_factors
+    from app.services.mep_design_basis import apply_preliminary_panel
+
+    choice = preliminary_basis(region, panel)
+    assert choice["status"] == "REFERENCE_ONLY" and choice["spread_bearing_kpa"] == kpa
+    assert (choice["region"]["material_factor"], choice["region"]["labor_factor"]) == regional_factors()[region]
+    civil = {"regional_bearing_kpa": choice["spread_bearing_kpa"], "soil_report_verified": True}
+    soil = resolve_civil_v2_profile({"civil": civil})["soil"]
+    assert soil["allowable_bearing_kpa"] == kpa
+    assert soil["soil_test_required"] and soil["source_status"] == "profile_assumed"
+    civil.update(soil_bearing_kpa=153.5, soil_report_verified=False)
+    custom = resolve_civil_v2_profile({"civil": civil})["soil"]
+    assert custom["allowable_bearing_kpa"] == 153.5 and custom["source_status"] == "user_specified"
+    branch = dict(breaker_type="RCBO", poles=1, requires_rcd=True, rcd_type="RCBO 30mA", breaker_a=6, ic_ka=6)
+    data = {"phase_count": 1, "main_breaker_a": 50, "circuits": [dict(branch) for _ in range(11)]}
+    apply_preliminary_panel(data, {"preliminary_panel": choice, "effective_rules": {"electrical": {}}})
+    assert all(row == branch for row in data["circuits"])
+    if panel == "full_rcbo_din_rail":
+        assert data["preliminary_panel"]["remaining_ways"] == 1
+        assert data["preliminary_panel"]["remaining_modules"] == 0
+        assert data["panel_basis"]["bus_rating_a"] == 100
+        assert data["service_equipment"]["main_breaker_type"] == "MCB"
+        assert data["service_equipment"]["main_breaker_poles"] == 2
+    else:
+        assert data["preliminary_panel"]["status"] == "reference_only"
+        assert "service_equipment" not in data
+
+
+@pytest.mark.parametrize("mismatch", ["custom", "over_capacity", "wrong_device", "phase", "rating"])
+def test_panel_does_not_replace_project_inputs_or_change_protection(mismatch):
+    from app.services.calculators.estimate_reference import preliminary_basis
+    from app.services.mep_design_basis import apply_preliminary_panel
+
+    choice = preliminary_basis("north", "full_rcbo_din_rail")
+    branch = dict(breaker_type="RCBO", poles=1, requires_rcd=True, rcd_type="RCBO 30mA", breaker_a=6, ic_ka=6)
+    if mismatch == "wrong_device":
+        branch["breaker_type"] = "MCB"
+    el = {"phase_count": 3 if mismatch == "phase" else 1, "main_breaker_a": 63 if mismatch == "rating" else 50,
+          "circuits": [dict(branch) for _ in range(12 if mismatch == "over_capacity" else 11)]}
+    basis = {"preliminary_panel": choice, "effective_rules": {"electrical": {}}}
+    if mismatch == "custom":
+        basis["electrical"] = {"panel_basis": {"bus_rating_a": 125}}
+    apply_preliminary_panel(el, basis)
+    assert "panel_basis" not in el and "service_equipment" not in el
+    assert el["preliminary_panel"]["reason"] and all(row == branch for row in el["circuits"])
+
+
+def test_frozen_draft_data_isolated_and_request_rejects_unknown_profile():
+    from pydantic import ValidationError
+    from app.schemas.design_runs import CreateDesignRunRequest
+    from app.services.calculators.estimate_reference import preliminary_basis
+
+    choice = preliminary_basis("central_bkk", "full_rcbo_din_rail")
+    choice["panel"]["dimensions_mm"]["width"] = 0
+    assert preliminary_basis("central_bkk", "full_rcbo_din_rail")["panel"]["dimensions_mm"]["width"] > 0
+    for field in ("region_code", "panel_profile"):
+        with pytest.raises(ValidationError):
+            CreateDesignRunRequest(spec_id=uuid4(), **{field: "invalid"})
+
+
+def _roof_review():
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+
+    solved = solve_rectangular_roof(
+        footprint_mm=[(0, 0), (8000, 0), (8000, 6000), (0, 6000)],
+        roof_type="gable", slope_deg=25, eave_elevation_mm=3000, overhang_mm=0,
+    )
+    trim = build_roof_edge_trim(solved, fascia_drop_mm=200, source_status="profile_default")
+    data = sample()
+    data.spec_json["takeoff_review_version"] = 1
+    plane = {"id": "plane-a", "plane_label": "R1",
+             "properties": {"solved_geometry": solved, "edge_trim": trim}}
+    data.spec_json["architecture_geometry"] = {"ancillary_geometry": {"roof_planes": [plane]}}
+    return data, plane
+
+
+def test_measured_fascia_is_traceable_outside_the_price_total():
+    import math
+    from app.services.generators.estimate_review import _scope
+
+    data, _ = _roof_review()
+    from copy import deepcopy
+    frozen = deepcopy(data.boq_items)
+    review = _scope(data, data.calc_results["boq"]["items"])
+    row, = [item for item in review if item["name"].startswith("เชิงชาย")]
+    assert row["ref"] == "fascia.plane-a" and row["status"] == "REVIEW"
+    assert row["quantity"] == pytest.approx(16 + 12 / math.cos(math.radians(25)))
+    assert row["amount"] is None and row["unit"] == "m"
+    del data.spec_json["takeoff_review_version"]
+    old = _scope(data, data.calc_results["boq"]["items"])
+    assert any(r["ref"] == "fascia" and r["quantity"] is None for r in old)
+    assert data.boq_items == frozen
+
+
+@pytest.mark.parametrize("change", ["missing", "modified", "duplicate", "foreign", "duplicate_geometry", "bad_trim", "bad_properties"])
+def test_fascia_unbound_or_duplicate_quantities_are_never_counted(change):
+    from app.services.generators.estimate_review import _scope
+
+    data, plane = _roof_review()
+    props = plane["properties"]
+    if change == "missing":
+        del props["edge_trim"]
+    elif change == "bad_trim":
+        props["edge_trim"] = "invalid"
+    elif change == "bad_properties":
+        plane["properties"] = ["invalid"]
+    elif change == "modified":
+        props["edge_trim"]["quantities"]["fascia_length_m"] = 10
+    elif change == "foreign":
+        props["solved_geometry"]["inputs"]["slope_deg"] = 22
+    else:
+        planes = data.spec_json["architecture_geometry"]["ancillary_geometry"]["roof_planes"]
+        planes.append({**plane, "id": "another" if change == "duplicate_geometry" else plane["id"]})
+    rows = [r for r in _scope(data, data.calc_results["boq"]["items"]) if r["name"].startswith("เชิงชาย")]
+    assert rows and all(r["quantity"] is None and r["status"] == "UNMEASURED" for r in rows)
+
+
+def test_partial_fitting_row_cannot_hide_other_routes():
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.spec_json["takeoff_review_version"] = 1
+    data.calc_results["sanitary"] = {"route_measurements": {"rows": [
+        {"segment_id": "P-1", "missing_z": 2}, {"segment_id": "P-2", "missing_z": 1}]}}
+    rows = _scope(data, [{"kind": "pipe_fitting", "quantity_source_ids": ["P-1"]}])
+    assert any(r["ref"] == "pipe_fitting" and r["quantity"] is None for r in rows)
+    assert any(r["ref"] == "pipe_support" and r["quantity"] is None for r in rows)
+
+
 def _formwork_review_data():
     data = sample()
     data.spec_json["formwork_scope_version"] = 1
@@ -123,6 +258,149 @@ def test_frozen_comparisons_stay_outside_priced_amounts():
     assert comparison_snapshot()["rates"]["DB12"][1] == "30.56"
 
 
+def test_draft_appliance_requires_matching_room_and_rating_and_keeps_the_load():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
+
+    book = comparison_snapshot()
+    spec = {"hvac": {key: {"value": value, "source": "system_default"} for key, value in [
+        ("ac.refrigerant_default", "R32"), ("ac.type_default", "split_unit"), ("ac.duct_type", "none"),
+    ]}}
+    calc = {"hvac": {"ac_rooms": [{"room_id": "B", "ac_size": {"recommended_btu": 9000},
+                                    "power": {"power_w": 900}}]}}
+    held = dict(kind="air_conditioner", unit="each", quantity=1, discipline="electrical",
+                section="connected_equipment", required_rating={"btu": 9000}, quantity_trace={"B": 1},
+                quantity_evidence_id="ac1", price_status="UNPRICED", status="PRELIMINARY")
+    source = dict(held, catalog_code="ELEC-AC-UNIT")
+    before = deepcopy((spec, calc, held, source))
+    result = draft_reference(book, held, source, spec, calc)
+    assert result["amount"] == 9490 and result["labour"] is None
+    assert "HSU-09VQEC05" in result["limit"] and "haier.com" in result["catalog_url"]
+    assert (spec, calc, held, source) == before
+    for delta in [dict(required_rating={"btu": 9300}), dict(required_rating={"btu": 9000, "eer": 11}),
+                  dict(quantity_evidence_id="a"), dict(quantity_trace={"K": 1}), dict(unit="set")]:
+        assert draft_reference(book, held, dict(source, **delta), spec, calc) is None
+    assert draft_reference(book, held, source, dict(spec, engineer_overrides={"model": "X"}), calc) is None
+    spec["hvac"]["ac.refrigerant_default"]["value"] = "R410A"
+    assert draft_reference(book, held, source, spec, calc) is None
+    assert draft_reference(book, held, source, before[0], {}) is None
+    book["draft_choices"]["AC9"]["material"] = "0"
+    assert draft_reference(book, held, source, before[0], calc) is None
+
+
+def test_wet_door_reference_requires_unique_actual_preliminary_opening():
+    from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
+
+    book = comparison_snapshot()
+    held = dict(kind="door", discipline="door_window", unit="each", quantity=1, section="doors",
+                quantity_evidence_id="door1", price_status="UNPRICED", status="PRELIMINARY",
+                description="D03 Door single_swing ห้องน้ำ บานกันชื้น UPVC/WPC รอยืนยันชนิด; 900x2000 mm (0.9 x 2 m)",
+                source_ids=["D"], quantity_trace={"B": 1})
+    source = dict(held, catalog_code="REQUIREMENT-WET-DOOR-D03", quantity_source_ids=["D"])
+    opening = dict(id="D", room_id="B", connects_to_room_id="K", width_m=0.9, height_m=2,
+                   status="preliminary", opening_type="door", opening_subtype="single_swing",
+                   properties={"assembly_profile": {"source_status": "derived_preliminary",
+                                                    "panel_count": 1, "glazed": False}})
+    spec = dict(architecture_geometry={"openings": [opening]}, rooms=[dict(id="B", room_type="bathroom")])
+    result = draft_reference(book, held, source, spec, {})
+    assert (result["material"], result["labour"], result["amount"]) == (3580, 315, 3895)
+    assert draft_reference(book, held, dict(source, quantity_source_ids=["X"]), spec, {}) is None
+    for delta in [dict(width_m=0.8), dict(height_m=2.1), dict(catalog_ref="WPC"), dict(status="approved"),
+                  dict(opening_subtype="sliding"), dict(room_id="L"), dict(properties={})]:
+        spec["architecture_geometry"]["openings"] = [dict(opening, **delta)]
+        assert draft_reference(book, held, source, spec, {}) is None
+    spec["architecture_geometry"]["openings"] = [opening, opening]
+    assert draft_reference(book, held, source, spec, {}) is None
+    pair = dict(held, quantity=2, source_ids=["D", "E"], quantity_trace={"B": 2})
+    raw = dict(source, quantity=2, quantity_source_ids=["D", "E"], quantity_trace={"B": 2})
+    assert draft_reference(book, pair, raw, spec, {}) is None
+    spec["architecture_geometry"]["openings"] = [opening, dict(opening, id="E")]
+    assert draft_reference(book, pair, raw, spec, {})["amount"] == 7790
+    spec["architecture_geometry"]["openings"][1]["width_m"] = 0.8
+    assert draft_reference(book, pair, raw, spec, {}) is None
+
+
+def test_eave_comparison_uses_net_horizontal_strip_only_for_one_verified_roof():
+    from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+    from app.services.generators.estimate_review import _scope
+    from app.services.generators.estimate_scope import pending_finishes
+
+    data, plane = _roof_review()
+    book = comparison_snapshot()
+    data.spec_json["estimate_reference_book"] = book
+    plane.update(material="metal_sheet", status="preliminary", overhang_m=0.5)
+    solved = solve_rectangular_roof(
+        footprint_mm=[(0, 0), (7700, 0), (7700, 13000), (0, 13000)],
+        roof_type="gable", slope_deg=25, eave_elevation_mm=3000, overhang_mm=500,
+    )
+    trim = build_roof_edge_trim(solved, fascia_drop_mm=200, source_status="profile_default")
+    plane["properties"] = {"solved_geometry": solved, "edge_trim": trim}
+    rows = _scope(data, [])
+    fascia, = [r for r in rows if r["ref"].startswith("fascia")]
+    soffit, = [r for r in rows if r["ref"].startswith("soffit")]
+    assert fascia["comparison"]["amount"] == round(fascia["quantity"] * 152.25, 2)
+    assert soffit["quantity"] == 21.7 and soffit["unit"] == "m2" and soffit["amount"] is None
+    assert soffit["comparison"]["quantity"] == 31 and soffit["comparison"]["unit"] == "แผ่น"
+    assert soffit["comparison"]["amount"] == 1798 and soffit["comparison"]["labour"] is None
+    finish = dict(kind="Roof covering", label="R1", source_id="plane-a", material_ref="metal_sheet",
+                  geometry_sha256=solved["geometry_sha256"], area_m2=solved["surface_area_m2"])
+    def match(row):
+        item, = pending_finishes(None, {"rows": [row]}, set())
+        return draft_reference(book, item, None, data.spec_json, {})
+    assert match(finish) is None
+    finish["net_geometric_area_m2"] = finish["area_m2"]
+    assert match(finish)["amount"] == round(round(finish["area_m2"], 3) * 309, 2)
+    assert match(dict(finish, material_ref="metal_sheet_solar_ready")) is None
+    assert match(dict(finish, geometry_sha256="tampered")) is None
+    assert not any("comparison" in r for r in _scope(data, [{"kind": "soffit"}, {"kind": "fascia"}]))
+    data.spec_json["architecture_geometry"]["ancillary_geometry"]["roof_planes"].append(dict(plane, id="b"))
+    assert not any("comparison" in r for r in _scope(data, []))
+    assert match(finish) is None
+    data.spec_json["architecture_geometry"]["ancillary_geometry"]["roof_planes"].pop()
+    del data.spec_json["estimate_reference_book"]
+    assert not any("comparison" in r for r in _scope(data, []))
+    data.spec_json["estimate_reference_book"] = book
+    solved["plan_area_m2"] = 1
+    assert not any("comparison" in r for r in _scope(data, []))
+    assert match(finish) is None
+
+
+def test_net_wall_default_never_replaces_declared_finishes_or_migrates_old_prices():
+    from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference, reference_for
+    from app.services.generators.estimate_scope import pending_finishes
+
+    face = dict(floor_number=1, face="Room side", net_area_m2=1.5,
+                source_status="preliminary", price_status="UNPRICED", finish_code=None)
+    plain, = pending_finishes({"rows": [face, face]}, None, set())
+    mixed, = pending_finishes({"rows": [face, dict(face, finish_code="tile")]}, None, set())
+    book = comparison_snapshot()
+    legacy = dict(edition="TH-2026-12-12-v1", sha256=book["base_sha256"], rates=book["rates"],
+                  sources=book["sources"], status="REFERENCE_ONLY")
+    assert reference_for(legacy, plain, None)["amount"] == 594
+    assert draft_reference(legacy, plain, None, {}, {}) is None
+    assert draft_reference(book, plain, None, {}, {})["amount"] == 724.71
+    assert draft_reference(book, mixed, None, {}, {}) is None
+    assert reference_for(book, mixed, None) is None
+    assert draft_reference(book, plain, None, {"engineer_overrides": {"paint": 0}}, {}) is None
+
+
+@pytest.mark.parametrize("size, expected", [(20, 25.29), (25, 23.02)])
+def test_extra_sd40_rates_are_per_kg_only_in_new_drafts(size, expected):
+    from app.services.calculators.estimate_reference import comparison_snapshot, reference_for
+
+    book = comparison_snapshot()
+    raw = dict(kind="rebar", catalog_code=f"CIV-REBAR-SD40-DB{size}",
+               quantity_evidence_id=f"boq.civil_v2.rebar.SD40.{size}", unit="kg", quantity=1)
+    held = dict(quantity_evidence_id=raw["quantity_evidence_id"], unit="kg", quantity=1)
+    assert reference_for(book, held, raw)["amount"] == expected
+    assert reference_for(book, held, dict(raw, unit="tonne")) is None
+    assert reference_for(book, held, dict(raw, quantity=2)) is None
+    assert reference_for(book, held, dict(raw, catalog_code=f"CIV-REBAR-SD50-DB{size}")) is None
+    assert reference_for(book, dict(held, quantity=0), raw) is None
+    assert reference_for(dict(book, edition="TH-2026-12-13-v2"), held, raw) is None
+
+
 def sample():
     return SimpleNamespace(
         design_run_id=uuid4(),
@@ -211,3 +489,273 @@ def test_cannot_mark_contradictory_lines_as_reconciled(change):
     if change == "swapped_unit":
         data.calc_results["boq"]["items"][0]["unit"] = "roll"
     assert estimate_review(data)["conflicts"]
+
+
+def test_pending_d03_comparison_follows_bathroom_across_shared_wall():
+    from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
+
+    held = dict(kind="door", discipline="door_window", unit="each", quantity=1, section="doors",
+                quantity_evidence_id="door1", price_status="UNPRICED", status="PRELIMINARY",
+                description="D03 Door single_swing ห้องน้ำ บานกันชื้น UPVC/WPC รอยืนยันชนิด",
+                source_ids=["D"], quantity_trace={"bath": 1})
+    opening = dict(id="D", room_id="kitchen", connects_to_room_id="bath", width_m=0.9, height_m=2,
+                   status="preliminary", opening_type="door", opening_subtype="single_swing",
+                   properties={"assembly_profile": {"source_status": "derived_preliminary",
+                                                    "panel_count": 1, "glazed": False}})
+    source = dict(held, catalog_code="REQUIREMENT-WET-DOOR-D03", quantity_source_ids=["D"])
+    spec = dict(architecture_geometry={"openings": [opening]}, rooms=[dict(id="bath", room_type="bathroom")])
+    book = comparison_snapshot()
+    assert draft_reference(book, held, source, spec, {})["key"] == "D03"
+    for row in (held, source):
+        row["quantity_trace"] = {"unrelated": 1}
+    assert draft_reference(book, held, source, spec, {}) is None
+
+
+def test_regional_draft_uses_separate_material_and_labour_and_never_fills_price():
+    from app.services.calculators.estimate_reference import regional_snapshot, regional_reference
+
+    spec = {"regional_cost_reference": regional_snapshot()}
+    held = dict(section="plaster_paint", standard_wall_finish=True, wall_face="Exterior side",
+                unit="m2", unpriced=True, quantity=112.47)
+    choice = regional_reference(held, None, spec, {}, {"key": "WALL_BKK"})
+    assert choice["status"] == "REFERENCE_ONLY" and choice["code"] == "ARCH-PLAST-EXT"
+    assert choice["totals"]["central_bkk"] == 47237.40
+    assert choice["totals"]["north"] == 44875.53
+    assert len(choice["totals"]) == 6
+    assert held["unpriced"] is True and "unit_price_thb" not in held
+    for changed in (dict(unit="m"), dict(quantity=True), dict(quantity=float("nan")), dict(quantity=-1),
+                    dict(wall_face="Unknown"), dict(standard_wall_finish=False), dict(unpriced=False)):
+        assert regional_reference(dict(held, **changed), None, spec, {}, {"key": "WALL_BKK"}) is None
+    assert regional_reference(held, None, {}, {}, {"key": "WALL_BKK"}) is None
+    assert regional_reference(held, None, spec, {}, None) is None
+    assert regional_reference(held, None, dict(spec, engineer_overrides={"keep": True}), {}, {"key": "WALL_BKK"}) is None
+    spec["regional_cost_reference"]["sha256"] = "altered"
+    assert regional_reference(held, None, spec, {}, {"key": "WALL_BKK"}) is None
+
+
+def test_regional_breaker_comparison_needs_matching_source_circuit_and_protection():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import regional_snapshot, regional_reference
+
+    spec = {"regional_cost_reference": regional_snapshot()}
+    circuit = dict(circuit_id="C-01", poles=1, breaker_a=6, ic_ka=6, rcd_type="RCBO 30mA", requires_rcd=True)
+    calc = {"electrical": {"circuits": [circuit]}}
+    held = dict(kind="branch_breaker", discipline="electrical", section="branch_protection",
+                status="PRELIMINARY", price_status="UNPRICED", unit="each", quantity=1, unpriced=True,
+                quantity_evidence_id="boq.electrical.branch_breaker.011",
+                required_protection=dict(type="RCBO 30mA", ic_ka=6, rating_a=6, poles=1, requires_rcd=True),
+                quantity_source_refs=[dict(source_field=f"electrical.circuits[C-01].{field}",
+                                           source_table="bim.calc_results")
+                                      for field in ("breaker_a", "ic_ka", "rcd_type")])
+    src = dict(held, catalog_code="REQUIREMENT-C-01-1P-6A")
+    before = deepcopy((src, held, spec, calc))
+    ref = regional_reference(held, src, spec, calc, None)
+    assert ref["code"] == "ELEC-RCBO-DIN" and ref["totals"]["central_bkk"] == 2050
+    assert "1P+N" in ref["note"]
+    assert (src, held, spec, calc) == before
+    for change in (dict(price_status="APPROVED"), dict(quantity=2), dict(unit="set"), dict(model="confirmed"),
+                   dict(required_protection={}), dict(quantity_source_refs=[])):
+        assert regional_reference(dict(held, **change), src, spec, calc, None) is None
+    for change in (dict(poles=2), dict(breaker_a=16), dict(ic_ka=10), dict(rcd_type="MCB"),
+                   dict(requires_rcd=False), dict(circuit_id="C-02")):
+        wrong = {"electrical": {"circuits": [dict(circuit, **change)]}}
+        assert regional_reference(held, src, spec, wrong, None) is None
+    calc["electrical"]["circuits"].append(circuit)
+    assert regional_reference(held, src, spec, calc, None) is None
+
+
+def test_regional_excel_sheet_is_optional_and_excluded_from_priced_forms():
+    import openpyxl
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+    from app.services.generators.estimate_review import _attach_regional_reference
+
+    book = openpyxl.Workbook()
+    source = dict(quantity=1, unit="m2", standard_wall_finish=True, wall_face="Room side", unpriced=True)
+    ref = regional_reference(source, None, {"regional_cost_reference": regional_snapshot()}, {}, {"key": "WALL_BKK"})
+    row = dict(name="ผนังด้านใน", quantity=1, amount=None, status="UNPRICED")
+    review = dict(pending=[row], status="PRELIMINARY", edition="test", pending_count=1, conflicts=[], unmatched_ids=[])
+    cache = {}
+    _attach_regional_reference(book, review, cache)
+    assert len(book.worksheets) == 1 and not cache
+    row["regional_reference"] = ref
+    _attach_regional_reference(book, dict(review, conflicts=["duplicate"]), cache)
+    assert len(book.worksheets) == 1 and not cache
+    _attach_regional_reference(book, review, cache)
+    sheet = book["ราคากลาง 6 ภาค"]
+    assert cache[sheet.title]["G7"] == cache[sheet.title]["G8"] == 380
+    assert len(cache[sheet.title]) == 12
+    assert "ตรวจราคา" in sheet["G8"].value and "$E7*G$5+$F7*G$6" in sheet["G7"].value
+    assert row["amount"] is None and row["status"] == "UNPRICED"
+    assert len(sheet.data_validations.dataValidation) == 2
+
+@pytest.mark.parametrize("btu,key", [(9000, "09K"), (12000, "12K"), (18000, "18K")])
+def test_regional_ac_requires_one_matching_room_circuit_wattage_and_rating(btu, key):
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+
+    spec = {"regional_cost_reference": regional_snapshot(),
+            "hvac": {k: {"value": v, "source": "system_default"} for k, v in [
+                ("ac.refrigerant_default", "R32"), ("ac.type_default", "split_unit"), ("ac.duct_type", "none"),
+            ]}}
+    ref = {"source_field": "electrical.circuits[C-01].quantity", "source_table": "bim.calc_results"}
+    held = dict(kind="air_conditioner", unit="each", quantity=1, discipline="electrical",
+                section="connected_equipment", required_rating={"btu": btu}, quantity_trace={"B": 1},
+                quantity_source_refs=[ref], quantity_evidence_id="ac1", price_status="UNPRICED",
+                status="PRELIMINARY", unpriced=True)
+    source = dict(held, catalog_code="ELEC-AC-UNIT")
+    room = {"room_id": "B", "ac_size": {"recommended_btu": btu}, "power": {"power_w": btu/10, "eer": 10},
+            "circuit_load": {"power_w": btu/10}, "eer_basis": {"minimum": 11, "calculation": 10}}
+    device = dict(quantity=1, type="air_conditioner", circuit_id="C-01", room_ids=["B"], power_w=btu/10)
+    calc = {"hvac": {"ac_rooms": [room]}, "electrical": {"circuits": [device]}}
+    old = deepcopy((held, source, spec, calc))
+    ref = regional_reference(held, source, spec, calc, None)
+    assert ref["code"] == f"HVAC-AC-{key}" and ref["status"] == "REFERENCE_ONLY"
+    assert old == (held, source, spec, calc)
+    for delta in ({"power_w": 91}, {"type": "pump"}, {"quantity": True}, {"room_ids": ["A"]}, {"circuit_id": "C-02"}):
+        calc["electrical"]["circuits"] = [dict(device, **delta)]
+        assert regional_reference(held, source, spec, calc, {"key": "AC9"}) is None
+    calc["electrical"]["circuits"] = [device]
+    room["ac_size"]["recommended_btu"] = 24000
+    assert regional_reference(held, source, spec, calc, None) is None
+
+
+def test_plug_on_does_not_substitute_din_or_promote_mcb_for_6a():
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_reference, regional_snapshot
+
+    spec = {"regional_cost_reference": regional_snapshot(),
+            "preliminary_basis": preliminary_basis("central_bkk", "thai_standard_plugon")}
+    for amps in (6, 10, 16):
+        circuit = dict(circuit_id="C-01", poles=1, breaker_type="RCBO", breaker_a=amps,
+                       ic_ka=6, rcd_type="RCBO 30mA", requires_rcd=True)
+        calc = {"electrical": {"circuits": [circuit]}}
+        held = dict(kind="branch_breaker", discipline="electrical", section="branch_protection",
+                    status="PRELIMINARY", price_status="UNPRICED", unit="each", quantity=1, unpriced=True,
+                    quantity_evidence_id="boq.electrical.branch_breaker.011",
+                    required_protection=dict(type="RCBO 30mA", ic_ka=6, rating_a=amps, poles=1, requires_rcd=True),
+                    quantity_source_refs=[dict(source_field=f"electrical.circuits[C-01].{field}",
+                                               source_table="bim.calc_results")
+                                          for field in ("breaker_a", "ic_ka", "rcd_type")])
+        source = dict(held, catalog_code=f"REQUIREMENT-C-01-1P-{amps}A")
+        result = regional_reference(held, source, spec, calc, None)
+        if amps == 6:
+            assert result is None
+        else:
+            assert result["code"] == "ELEC-RCBO-QOVS"
+            assert result["status"] == "REFERENCE_ONLY"
+        circuit["breaker_type"] = "MCB"
+        assert regional_reference(held, source, spec, calc, None) is None
+
+
+def _din_panel(loads):
+    from app.services.calculators.estimate_reference import preliminary_basis
+
+    choice = preliminary_basis("central_bkk", "full_rcbo_din_rail")
+    rows = [dict(circuit_id=f"C-{i:02}", load_type=load, phase="L1", breaker_type="RCBO", poles=1,
+                 requires_rcd=True, rcd_type="RCBO 30mA", breaker_a=6, ic_ka=6)
+            for i, load in enumerate(loads, 1)]
+    return (dict(phase_count=1, voltage_ln=230, main_breaker_a=50, circuits=rows),
+            {"preliminary_panel": choice, "effective_rules": {"electrical": {}}})
+
+
+def test_din_profile_reports_per_rail_envelope_without_assigning_physical_slots():
+    from app.services.mep_design_basis import apply_preliminary_panel
+
+    data, basis = _din_panel(["lighting"] * 2 + ["receptacle"] * 5 + ["water_heater"]
+                             + ["air_conditioner"] * 2 + ["pump"])
+    apply_preliminary_panel(data, basis)
+    info = data["preliminary_panel"]
+    check = info["rail_review"]
+    assert check["upper_modules"] == 16 and check["lower_modules"] == 6
+    assert check["unclassified"] == ["C-08"] and check["over_limit"] == ["upper"]
+    assert info["remaining_modules"] == 0 and info["remaining_ways"] == 1
+    assert "way_layout" not in data["panel_basis"]
+    assert any("16/12" in w for w in data["warnings"])
+    small, basis = _din_panel(["lighting", "pump"])
+    apply_preliminary_panel(small, basis)
+    check = small["preliminary_panel"]["rail_review"]
+    assert check["upper_modules"] == 4 and check["lower_modules"] == 2
+    assert check["over_limit"] == [] and check["unclassified"] == []
+    assert "way_layout" not in small["panel_basis"]
+
+
+@pytest.mark.parametrize("mutate", ["phase", "voltage", "branch", "duplicate", "empty", "explicit"])
+def test_din_profile_preserves_conflicts_and_project_layout(mutate):
+    from app.services.mep_design_basis import apply_preliminary_panel
+
+    data, basis = _din_panel(["lighting", "receptacle"])
+    if mutate == "phase":
+        data["phase_count"] = True
+    elif mutate == "voltage":
+        data["voltage_ln"] = 220
+    elif mutate == "branch":
+        data["circuits"][0]["poles"] = True
+    elif mutate == "duplicate":
+        data["circuits"][1]["circuit_id"] = "C-01"
+    elif mutate == "empty":
+        data["circuits"] = []
+    else:
+        data["panel_basis"] = {"way_layout": {"circuit_slots": {"C-02": [1]}}}
+    apply_preliminary_panel(data, basis)
+    assert data["preliminary_panel"]["status"] == "reference_only"
+    assert "rail_review" not in data["preliminary_panel"]
+    assert "service_equipment" not in data
+    if mutate == "explicit":
+        assert data["panel_basis"] == {"way_layout": {"circuit_slots": {"C-02": [1]}}}
+
+
+@pytest.mark.parametrize("change", ["satang", "identity", "snapshot_rate"])
+def test_frozen_price_line_matches_extended_cost_and_evidence(change):
+    from app.services.generators.estimate_review import estimate_review
+
+    data = sample()
+    row = data.boq_items[0]
+    row["price_snapshot"]["quantity_evidence_id"] = "a"
+    assert not estimate_review(data)["conflicts"]
+    if change == "satang":
+        row["total_price_thb"] = Decimal("100.01")
+    elif change == "identity":
+        row["price_snapshot"]["quantity_evidence_id"] = "other"
+    else:
+        row["price_snapshot"]["unit_price"] = 51
+    assert estimate_review(data)["conflicts"] == ["a"]
+
+
+@pytest.mark.parametrize("change", ["total", "unit", "rate", "quantity", "edition"])
+def test_reference_cache_cannot_disagree_with_regional_price_source(change):
+    import openpyxl
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_reference, regional_snapshot
+    from app.services.generators.estimate_review import _attach_regional_reference
+
+    src = dict(quantity=1, unit="m2", standard_wall_finish=True, wall_face="Room side", unpriced=True)
+    spec = {"regional_cost_reference": regional_snapshot(),
+            "preliminary_basis": preliminary_basis("north", "full_rcbo_din_rail")}
+    ref = regional_reference(src, None, spec, {}, {"key": "WALL_BKK"})
+    row = dict(name="ผนัง", quantity=1, amount=None, status="UNPRICED", regional_reference=ref)
+    review = dict(pending=[row], status="PRELIMINARY", edition="test", pending_count=1, conflicts=[], unmatched_ids=[])
+    if change == "edition":
+        spec["preliminary_basis"]["region"]["labor_factor"] = 0
+        assert regional_reference(src, None, spec, {}, {"key": "WALL_BKK"}) is None
+        return
+    if change == "total":
+        ref["totals"]["north"] += 0.01
+    if change == "unit":
+        ref["unit"] = "kg"
+    if change == "rate":
+        ref["material"] += 1
+    if change == "quantity":
+        row["quantity"] = 2
+    book, cache = openpyxl.Workbook(), {}
+    with pytest.raises(ValueError, match="Regional"):
+        _attach_regional_reference(book, review, cache)
+    assert not cache and len(book.worksheets) == 1
+
+
+def test_schematic_riser_cannot_be_a_measured_axis_or_plan_quantity():
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.calc_results["sanitary"]["route_measurements"].update(
+        axis_binding="sha256/1", rows=[dict(segment_id="R1", missing_z=3, length_basis="schematic_riser")])
+    row, = [r for r in _scope(data, []) if r["ref"] == "R1"]
+    assert row["status"] == "UNMEASURED" and row["amount"] is row["quantity"] is None
+    assert "สัญลักษณ์" in row["reason"]

@@ -159,6 +159,11 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
         points = [(float(row[0]), float(row[1])) for row in entity.get_points("xy")]
         entity.set_points(_retarget(points, start, end))
 
+    position_sld_notes(entities, gap=3.0 * model_per_paper_mm)
+
+
+def position_sld_notes(entities: Sequence[Any], *, gap: float) -> None:
+    """Clear the measured SLD body both before and after paper fitting."""
     notes = [entity for entity in entities if entity.dxftype() == "MTEXT"
              and _data(entity).get("sheet_layout") == "E-SLD"
              and any(tag.code == 1000 and tag.value == "E_SLD_NOTE"
@@ -175,5 +180,5 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
             bottom_offset = float(note.dxf.insert.y) - float(measured.extmin.y)
             if not math.isfinite(bottom_offset) or bottom_offset <= 0:
                 raise ValueError("SLD disclosure text has no measurable height")
-            top += 3.0 * model_per_paper_mm + bottom_offset
+            top += gap + bottom_offset
             note.set_location((float(note.dxf.insert.x), top), attachment_point=1)

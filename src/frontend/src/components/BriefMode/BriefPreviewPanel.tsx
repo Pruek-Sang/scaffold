@@ -1,6 +1,7 @@
 import { ArrowRight, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import type { FC } from "react";
 
+import { draftRegions, type DraftRegion } from "../../services/scaffoldApi";
 import type { ExtractedProperty } from "./types";
 import type { BriefStats } from "./briefMappingAdapter";
 import { BriefColumnPicker } from "./BriefColumnPicker";
@@ -24,6 +25,8 @@ interface BriefPreviewPanelProps {
     briefInstruction: string,
     selectedIds: ColumnGridId[],
   ) => void;
+  region?: DraftRegion;
+  onRegionChange?: (region: DraftRegion) => void;
   onRunDesignModel: () => void;
   onEngineerReview?: () => void;
   isEditing?: boolean;
@@ -44,6 +47,8 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   onFocusInput,
   onPropertyEdit,
   onColumnSelectionApply,
+  region,
+  onRegionChange,
   onRunDesignModel,
   onEngineerReview,
   isEditing = false,
@@ -109,6 +114,21 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           <SlidersHorizontal aria-hidden="true" size={15} />
           Adjust parameters
         </button>
+        {onRegionChange && (
+          <label className="brief-region">
+            ภูมิภาคที่ปลูกบ้าน
+            <select
+              value={region}
+              disabled={isRunningDesignModel || isEditing}
+              onChange={(event) => onRegionChange(event.target.value as DraftRegion)}
+            >
+              {Object.entries(draftRegions).map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </select>
+            <span>ใช้ค่าดินและราคาอ้างอิงในแบบร่าง เปลี่ยนภาคแล้วกดคำนวณใหม่ได้</span>
+          </label>
+        )}
         {!canRunDesignModel ? (
           <p id={designModelHintId} className="brief-action-hint">
             Generate a spec before running the design model or opening engineer
@@ -134,7 +154,7 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           }}
         >
           <ShieldCheck aria-hidden="true" size={15} />
-          {isRunningDesignModel ? "Running model…" : "Run design model"}
+          {isRunningDesignModel ? "กำลังคำนวณ…" : "คำนวณแบบร่าง"}
         </button>
         <button
           type="button"

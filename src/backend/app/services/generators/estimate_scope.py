@@ -51,13 +51,19 @@ def pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending=
     measured_rows = []
     if wall_takeoff:
         faces: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
+        custom_finishes = set()
         for face in wall_takeoff["rows"]:
             if face["net_area_m2"] and face["floor_number"] is not None:
                 faces[face["floor_number"], face["face"]] += Decimal(str(face["net_area_m2"]))
+                if (face.get("finish_code") is not None or face.get("source_status") != "preliminary"
+                        or face.get("price_status") != "UNPRICED"):
+                    custom_finishes.add((face["floor_number"], face["face"]))
         for (floor, face_type), area in sorted(faces.items()):
             side = "ด้านนอก" if face_type == "Exterior side" else "ด้านใน"
             measured_rows.append({
-                "section": "plaster_paint",
+                "section": "plaster_paint", "wall_face": face_type,
+                "standard_wall_finish": ((floor, face_type) not in custom_finishes
+                                         and face_type in {"Room side", "Exterior side"}),
                 "description": f"ฉาบและทาสีผนัง{side} ชั้น {floor} หักช่องเปิด",
                 "quantity": float(area.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
                 "unit": "m2", "unpriced": True,
@@ -71,6 +77,8 @@ def pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending=
                 basis = "พื้นที่ผืนลาดสุทธิ" if net_area is not None else "พื้นที่ผืนลาดก่อนหักซ้อน"
                 measured_rows.append({
                     "section": "roof_covering",
+                    "source_id": finish.get("source_id"), "material_ref": finish.get("material_ref"),
+                    "geometry_sha256": finish.get("geometry_sha256"), "net_geometric_area_m2": net_area,
                     "description": f"วัสดุมุงหลังคา {finish['label']} · {basis}",
                     "quantity": round(finish["area_m2"] if net_area is None else net_area, 3),
                     "unit": "m2", "unpriced": True,

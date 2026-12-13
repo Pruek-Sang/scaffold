@@ -660,6 +660,9 @@ def _calc_electrical(
         spec.get("electrical", {}) if isinstance(spec.get("electrical"), dict) else {}
     )
     profile = _profile_rules(spec, "electrical")
+    frozen_profile = spec.get("standard_profile")
+    frozen_rules = frozen_profile.get("rules") if isinstance(frozen_profile, dict) else None
+    electrical_rules = frozen_rules.get("electrical") if isinstance(frozen_rules, dict) else None
     supply = elec.get("supply", {}) if isinstance(elec.get("supply"), dict) else {}
     voltage_ln, pf_default = _branch_supply(spec)
 
@@ -1117,8 +1120,13 @@ def _calc_electrical(
         ground_wire = select_protective_conductor_size(wire_size)
         count_key = "branch_conductor_count_3ph" if is_three_phase else "branch_conductor_count_1ph"
         raw_count = load.get("conductor_count")
+        count_source = "load"
         if raw_count is None:
             raw_count = profile[count_key]
+            count_source = (
+                "standard_profile" if isinstance(electrical_rules, dict) and count_key in electrical_rules
+                else "system_default"
+            )
         try:
             numeric_count = float(raw_count)
         except (ValueError, TypeError, OverflowError) as exc:
@@ -1206,6 +1214,7 @@ def _calc_electrical(
                 "effective_ampacity_a": round(effective_ampacity, 3),
                 "ground_wire_mm2": ground_wire,
                 "conductor_count": conductor_count,
+                "conductor_count_source": count_source,
                 "ampacity_a": ampacity,
                 "mcb_a": breaker_a,
                 "breaker_a": breaker_a,
@@ -1703,7 +1712,7 @@ def _calc_civil(
     soil_q = float(
         civil_spec.get(
             "soil_bearing_kpa",
-            profile["soil_bearing_kpa_default"],
+            civil_spec.get("regional_bearing_kpa", profile["soil_bearing_kpa_default"]),
         )
     )
     footing = footing_area(load_per_column, soil_q)
@@ -2160,7 +2169,8 @@ def _calc_solar(
         None,
     )
     if ev_circuit is not None:
-        ev_kwh = float(solar_spec.get("ev_kwh_per_day") or 14.0)
+        ev_input = solar_spec.get("ev_kwh_per_day")
+        ev_kwh = 14.0 if ev_input is None else float(ev_input)
         if not math.isfinite(ev_kwh) or ev_kwh < 0:
             raise ValueError(f"Solar EV kWh/day is invalid: {ev_kwh}")
         target_loads.append(
@@ -2308,6 +2318,18 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     rooms = spec.get("rooms", [])
     orientation = spec.get("orientation", "")
     hvac_spec = spec.get("hvac", {})
+    # The equipment selection minimum is not the EER of an installed unit.
+    minimum_eer: float | None = None
+    if isinstance(hvac_spec, dict) and "ac.eer_min_default" in hvac_spec:
+        raw_minimum = hvac_spec["ac.eer_min_default"]
+        if isinstance(raw_minimum, dict):
+            raw_minimum = raw_minimum.get("value")
+        try:
+            minimum_eer = float(raw_minimum)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Invalid hvac.ac.eer_min_default") from exc
+        if isinstance(raw_minimum, bool) or not math.isfinite(minimum_eer) or minimum_eer <= 0:
+            raise ValueError("Invalid hvac.ac.eer_min_default")
     policy = _profile_rules(spec, "hvac").get("conditioning_policy")
     if (not isinstance(policy, dict)
             or not isinstance(policy.get("profile_id"), str)
@@ -2369,6 +2391,11 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
 
         # Power consumption — use standard AC size, not raw BTU
         power = ac_power_consumption(ac_size["recommended_btu"])
+        if minimum_eer is not None and power["eer"] < minimum_eer:
+            warnings.append(
+                f"{room.get('name') or room_id} ใช้ค่า EER เบื้องต้น {power['eer']:g} "
+                f"ต่ำกว่าเกณฑ์เลือกรุ่น {minimum_eer:g} ให้ตรวจรุ่นและกำลังไฟจริงก่อนยืนยันโหลด"
+            )
 
         # Circuit load — use standard AC size, not raw BTU
         if branch_supply is None:
@@ -2387,6 +2414,11 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
                 "btu": btu_result,
                 "ac_size": ac_size,
                 "power": power,
+                "eer_basis": {
+                    "calculation": power["eer"],
+                    "minimum": minimum_eer,
+                    "model_verified": False,
+                },
                 "circuit_load": circuit,
             }
         )
@@ -2754,9 +2786,10 @@ def _calc_boq(
         )
 
     from app.services.opening_register import (
-        OpeningScheduleType, classify_openings, opening_marks, opening_schedule_type,
+        OpeningScheduleType, classify_openings, opening_marks, opening_schedule_type, wet_room_ids,
     )
 
+    wet_rooms = wet_room_ids(rooms)
     opening_groups: dict[OpeningScheduleType, _OpeningQuantity] = {}
     for index, opening in enumerate(classify_openings(spec.get("openings", []), rooms), start=1):
         if not isinstance(opening, dict):
@@ -2781,6 +2814,14 @@ def _calc_boq(
         if opening.get("id"):
             group["ids"].append(str(opening["id"]))
         room_id = str(opening.get("room_id") or "")
+        if key.wet_room:
+            # A shared door may be hosted on either wall. Count it once for the
+            # unique wet room, retaining the host when the source is ambiguous.
+            adjacent_wet = wet_rooms.intersection(
+                (room_id, str(opening.get("connects_to_room_id") or ""))
+            )
+            if len(adjacent_wet) == 1:
+                room_id = next(iter(adjacent_wet))
         if room_id:
             group["room_trace"][room_id] = group["room_trace"].get(room_id, 0) + 1
         group["source_statuses"].add(

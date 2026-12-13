@@ -11,14 +11,14 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 import hashlib
 import io
 import json
-import textwrap
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.generators.cad_package_contract import CadPackageContract
+from app.services.generators.cad_package_contract import CadPackageContract, paper_source_status_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 
@@ -255,6 +255,34 @@ def build_cad_cross_artifact_trace(
     return payload
 
 
+_GAP_TITLES = {
+    "ARCH_ROAD_WIDTH_SOURCE_GAP": "ความกว้างถนนหน้าแปลง",
+    "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW": "ราคาและปริมาณเชิงชาย",
+    "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT": "วัสดุและการยึดเชิงชาย",
+    "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "การระบายน้ำหลังคา",
+    "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "ขอบเขตรูปหลังคา",
+    "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "โครงหลังคา",
+    "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ชุดประกอบฝ้าชายคา",
+    "ARCH_STAIR_DETAIL_SOURCE_GAP": "รายละเอียดบันได",
+    "CEILING_FINISH_SOURCE_GAP": "ผิวสำเร็จฝ้าเพดาน",
+    "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP": "ชนิดเมนเบรกเกอร์",
+    "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP": "จำนวนขั้วเมนเบรกเกอร์",
+    "ELECTRICAL_PANEL_BUS_RATING_A_GAP": "พิกัดกระแสบัสบาร์",
+    "ELECTRICAL_PANEL_USABLE_WAYS_GAP": "จำนวนช่องใช้งานในตู้ไฟ",
+    "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP": "ความจุโมดูลในตู้ไฟ",
+    "ELECTRICAL_PANEL_WAY_LAYOUT_GAP": "ผังอุปกรณ์ภายในตู้ไฟ",
+    "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP": "ปริมาณท่อจากแนวเดินจริง",
+    "SANITARY_FIXTURE_HOST_SOURCE_GAP": "จุดติดตั้งสุขภัณฑ์",
+    "SANITARY_FIXTURE_OUTLET_SOURCE_GAP": "ตำแหน่งทางออกของสุขภัณฑ์",
+    "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP": "ระยะเผื่อติดตั้งสุขภัณฑ์",
+    "STRUCTURAL_PRELIMINARY_ONLY": "โครงสร้างเบื้องต้น",
+    "stair_coordination_source_gap": "การประสานบันไดกับโครงสร้าง",
+    "STOREY_JUNCTION_UNRESOLVED": "รอยต่อระหว่างชั้น",
+    "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP": "ชุดประกอบช่องเปิดในรูปตัด",
+    "column_intersection_needs_source_geometry": "ตำแหน่งเสาตัดกับองค์ประกอบอื่น",
+}
+
+
 def build_assumptions_and_gaps_pdf(
     contract: CadPackageContract,
     engineering_gaps: Mapping[str, Any],
@@ -269,64 +297,91 @@ def build_assumptions_and_gaps_pdf(
     top = page_height - 42.0
     y = top
 
-    def draw_line(value: str, *, bold: bool = False, size: float = 9.0) -> None:
+    def begin_page() -> None:
         nonlocal y
-        wrapped = textwrap.wrap(value, width=102) or [""]
-        for line in wrapped:
+        y = top
+        canvas.setFont(get_pdf_font_name(bold=True), 13)
+        canvas.drawString(left, y, "รายการตรวจแบบและข้อมูลที่ยังขาด")
+        canvas.drawRightString(page_width - left, y, f"หน้า {canvas.getPageNumber()}")
+        y -= 19
+        canvas.setFont(get_pdf_font_name(bold=True), 10)
+        canvas.drawString(left, y, "NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED")
+        y -= 19
+
+    def draw_line(value: str, *, bold: bool = False, size: float = 10.0) -> None:
+        nonlocal y
+        font = get_pdf_font_name(bold=bold)
+        for line in simpleSplit(value, font, size, page_width - 2 * left) or [""]:
             if y < 48.0:
                 canvas.showPage()
-                y = top
-            canvas.setFont(get_pdf_font_name(bold=bold), size)
+                begin_page()
+            canvas.setFont(font, size)
             canvas.drawString(left, y, line)
-            y -= size + 3.0
+            y -= size + 5.0
 
-    draw_line("SCAFFOLD CAD ASSUMPTIONS AND ENGINEERING GAPS", bold=True, size=14.0)
-    draw_line("NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED", bold=True, size=11.0)
-    y -= 5.0
-    for key in ("project_id", "spec_id", "design_run_id", "export_id"):
-        draw_line(f"{key.upper()}: {contract.lineage[key]}")
-    draw_line(f"DRAWING MODEL HASH: {contract.drawing_model_hash}")
-    draw_line(f"SOURCE STATUS: {contract.source_status}")
+    begin_page()
+    draw_line("แบบเบื้องต้น ห้ามใช้ก่อสร้างจนกว่าวิศวกรจะตรวจและรับรอง", bold=True)
+    draw_line("สถานะข้อมูล · " + paper_source_status_label(contract.source_status))
     coordinate = contract.coordinate_system
     draw_line(
-        "WCS: X={x}, Y={y_axis}, units={units}, orientation={orientation}, "
-        "rotation={rotation:g} deg, source={source}".format(
-            x=coordinate.x_axis,
-            y_axis=coordinate.y_axis,
-            units=coordinate.units,
-            orientation=coordinate.orientation,
-            rotation=coordinate.building_rotation_deg,
-            source=coordinate.source_status,
-        )
+        f"WCS · X = {coordinate.x_axis}, Y = {coordinate.y_axis}, {coordinate.units}, "
+        f"{coordinate.orientation}, {coordinate.building_rotation_deg:g} deg"
     )
-    y -= 8.0
-    draw_line("DISCIPLINE STATUS", bold=True, size=11.0)
+    draw_line("ที่มาของพิกัด · " + paper_source_status_label(coordinate.source_status))
+    y -= 5
+    draw_line("สถานะแต่ละชุดแบบ", bold=True, size=11)
     for discipline in contract.files:
-        draw_line(
-            f"{discipline.file_name}: {discipline.final_status}; "
-            f"sheets={len(discipline.sheets)}; gaps={len(discipline.gaps)}"
-        )
+        status = discipline.final_status.replace("_", " ").lower()
+        draw_line(f"{discipline.file_name} · {len(discipline.sheets)} แผ่น · "
+                  f"รอตรวจ {len(discipline.gaps)} รายการ · {status}")
     for omission in contract.not_generated:
-        draw_line(f"{omission.discipline}: {omission.status}; {omission.reason}")
-    y -= 8.0
-    draw_line("ENGINEERING GAPS", bold=True, size=11.0)
-    gap_rows = engineering_gaps.get("gaps")
-    if isinstance(gap_rows, list) and gap_rows:
-        for gap in gap_rows:
-            if isinstance(gap, Mapping):
-                draw_line(
-                    "{file} / {code} / {severity}: {message}".format(
-                        file=gap.get("file_name") or "PACKAGE",
-                        code=gap.get("code") or "UNSPECIFIED",
-                        severity=gap.get("severity") or "needs_review",
-                        message=gap.get("message") or "No detail provided.",
-                    )
-                )
-    else:
-        draw_line("No declared engineering gaps. This does not replace engineer review.")
-    y -= 8.0
-    draw_line("UNSUPPORTED CAPABILITIES", bold=True, size=11.0)
+        draw_line(f"{omission.discipline.replace('_', ' ')} · {omission.status.replace('_', ' ')} · "
+                  f"{omission.reason}")
+    draw_line("งานที่ยังไม่ได้จัดทำ", bold=True, size=11)
     for capability in contract.unsupported_capabilities:
-        draw_line(f"{capability}: NOT GENERATED")
+        draw_line(str(capability).replace("_", " "))
+    y -= 5
+    draw_line("รายการที่ต้องตรวจเพิ่มเติม", bold=True, size=11)
+    gap_rows = engineering_gaps.get("gaps")
+    references: list[tuple[int, str]] = []
+    if isinstance(gap_rows, list) and gap_rows:
+        for index, gap in enumerate(gap_rows, 1):
+            if not isinstance(gap, Mapping):
+                raise ValueError("Invalid engineering gap record")
+            code = str(gap.get("code") or "UNSPECIFIED")
+            references.append((index, code))
+            title = _GAP_TITLES.get(code.split(":")[0], "ตรวจข้อมูลประกอบแบบ")
+            status = str(gap.get("severity") or "needs_review").replace("_", " ")
+            if gap.get("blocks_final") or status == "blocking":
+                status = "ยังออกแบบฉบับสมบูรณ์ไม่ได้"
+            if y < 82:
+                canvas.showPage()
+                begin_page()
+            draw_line(f"{index}. {title} · {gap.get('file_name') or 'ทั้งชุด'} · {status}", bold=True)
+            message = str(gap.get("message") or "รอรายละเอียดจากวิศวกร")
+            for field, label in (
+                ("main_breaker_type", "main breaker type"),
+                ("main_breaker_poles", "number of main breaker poles"),
+                ("bus_rating_a", "busbar rating (A)"),
+                ("usable_ways", "usable circuit positions"),
+                ("module_capacity", "module capacity"),
+            ):
+                message = message.replace(field, label)
+            draw_line(message.replace("_", " "))
+    else:
+        draw_line("ไม่มีรายการที่ระบุไว้ ยังต้องผ่านการตรวจของวิศวกร")
+
+    # Keep the exact, searchable evidence required by the existing CAD truth gate.
+    canvas.showPage()
+    begin_page()
+    draw_line("Technical reference · ภาคผนวกสำหรับตรวจย้อนกลับ", bold=True, size=12)
+    for key, title in (("project_id", "โครงการ"), ("spec_id", "ข้อกำหนด"),
+                       ("design_run_id", "รอบออกแบบ"), ("export_id", "ชุดส่งออก")):
+        draw_line(f"{title} · {contract.lineage[key]}")
+    draw_line(f"ลายนิ้วมือแบบ SHA-256 · {contract.drawing_model_hash}", size=9)
+    if references:
+        draw_line("เลขรายการในรายงานและรหัสสำหรับเทียบทะเบียน", bold=True)
+    for index, code in references:
+        draw_line(f"{index}. {code}", size=9)
     canvas.save()
     return finalize_archival_pdf(buffer.getvalue())

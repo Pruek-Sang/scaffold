@@ -29,8 +29,12 @@ def _remove_warning_ink(document, solar) -> None:
 async def test_automatic_strings_use_every_panel_and_keep_roof_area_warning(
     tmp_path: Path, phase_count: int, intent: str
 ) -> None:
-    source = await recompute_panel_input(phase_count, solar_intent=intent, panels_per_string=None)
+    # Exercise three strings independently of the default eight-hour usage.
+    source = await recompute_panel_input(
+        phase_count, solar_intent=intent, panels_per_string=None, ac_hours_per_day=13.5,
+    )
     solar = source.calc_results["solar"]
+    assert solar["target_daily_kwh"] == 48.6 and solar["pv_kw"] == 12.15
     strings = solar["string_panel_counts"]
     assert len(strings) == solar["string_count"]
     assert sum(strings) == solar["panel_count"] == 23
@@ -48,9 +52,36 @@ async def test_automatic_strings_use_every_panel_and_keep_roof_area_warning(
         document.close()
 
 
-async def test_explicit_short_final_string_reports_mppt_minimum() -> None:
-    source = await recompute_panel_input(3, solar_intent="installed", panels_per_string=11)
+@pytest.mark.parametrize(("phases", "intent", "series", "expected"), [
+    (1, "ready", None, [7, 7]),
+    (3, "installed", None, [7, 7]),
+    (3, "installed", 11, [11, 3]),
+])
+async def test_default_solar_demand_follows_recomputed_circuits(
+    phases: int, intent: str, series: int | None, expected: list[int], tmp_path: Path,
+) -> None:
+    source = await recompute_panel_input(phases, solar_intent=intent, panels_per_string=series)
     solar = source.calc_results["solar"]
+    loads = solar["target_loads"]
+    assert [(load["power_w"], load["hours_per_day"]) for load in loads] == [(1200, 8)] * 3
+    assert solar["target_daily_kwh"] == 28.8 and solar["pv_kw"] == 7.2
+    assert solar["panel_watt"] == 550 and solar["panel_count"] == sum(expected) == 14
+    assert solar["string_panel_counts"] == expected and solar["string_count"] == len(expected)
+    assert solar["string_voc"]["within_limit"] and solar["mppt"]["within_range"]
+    document, topology = await render_actual_sld(source, tmp_path)
+    with document:
+        solar_source_controls(document, topology, source)
+        warnings = solar_warning_visibility(document, solar)
+        assert len(warnings) == 1 and "Roof area required" in warnings[0]["message"]
+        assert warnings[0]["present_in_page_text"] and warnings[0]["readable_inside_page"]
+
+
+async def test_explicit_short_final_string_reports_mppt_minimum() -> None:
+    source = await recompute_panel_input(
+        3, solar_intent="installed", panels_per_string=11, ac_hours_per_day=13.5,
+    )
+    solar = source.calc_results["solar"]
+    assert solar["target_daily_kwh"] == 48.6 and solar["panel_count"] == 23
     assert solar["string_panel_counts"] == [11, 11, 1]
     assert solar["string_voc"]["within_limit"]
     assert not solar["mppt"]["within_range"]

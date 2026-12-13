@@ -46,9 +46,13 @@ import {
   useState,
 } from "react";
 import {
-  formatValue as formatBriefValue,
-  labelForKey as labelBriefKey,
+  engineerReviewText,
+  humanKey,
 } from "./components/BriefMode/briefMappingAdapter";
+import {
+  GENERATE_ALL_CODES,
+  downloadBlob,
+} from "./components/documentsCatalog";
 import { CreateProjectPanel } from "./components/CreateProjectPanel";
 import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
 import {
@@ -116,6 +120,7 @@ import {
   revokeSignOff,
   signOffDisciplines,
   downloadProjectPackage,
+  packageDownloadError,
   type AiQuota,
   type CatalogEntryRead,
   type CommandSurfaceSnapshot,
@@ -880,7 +885,7 @@ function PageHeader({
     documents: {
       eyebrow: "Documents",
       title: "ศูนย์รวมเอกสารและไฟล์ 3D",
-      body: "สร้างเอกสารครบ 27 รายการ ดาวน์โหลดชุดเอกสาร และส่งออกโมเดล 3D (IFC4) สำหรับ Lapin",
+      body: `สร้างเอกสารครบ ${GENERATE_ALL_CODES.length} รายการ ดาวน์โหลดชุดเอกสาร และส่งออกโมเดล 3D (IFC4) สำหรับ Lapin`,
     },
     handoff: {
       eyebrow: "Handoff",
@@ -1340,6 +1345,9 @@ function CatalogPage() {
     }
     return sortedEntries.filter((entry) =>
       [
+        entry.display_name,
+        entry.display_unit,
+        entry.display_group,
         entry.name,
         entry.code,
         entry.kind,
@@ -1651,6 +1659,7 @@ function EngineerReviewPage() {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const [activeDiscipline, setActiveDiscipline] = useState<string | null>(null);
+  const [reviewedRunId, setReviewedRunId] = useState<string | null>(null);
   const [licenseNumber, setLicenseNumber] = useState("");
   const [comment, setComment] = useState("");
   const [revokeComment, setRevokeComment] = useState("");
@@ -1665,12 +1674,17 @@ function EngineerReviewPage() {
     queryKey: ["engineer-review", projectId, canWrite],
   });
   const signMutation = useMutation({
-    mutationFn: () =>
-      signOffDisciplines(projectId, {
+    mutationFn: () => {
+      if (!reviewedRunId || reviewedRunId !== reviewQuery.data?.design_run_id) {
+        throw new Error("The design changed. Reopen the current review.");
+      }
+      return signOffDisciplines(projectId, {
         comment,
+        design_run_id: reviewedRunId,
         disciplines: activeDiscipline ? [activeDiscipline] : [],
         license_number: licenseNumber,
-      }),
+      });
+    },
     onSuccess: async () => {
       setActiveDiscipline(null);
       setComment("");
@@ -1691,17 +1705,17 @@ function EngineerReviewPage() {
     },
   });
   const packageMutation = useMutation({
-    mutationFn: () => downloadProjectPackage(projectId, "engineer"),
+    mutationFn: () =>
+      downloadProjectPackage(
+        projectId,
+        "engineer",
+        reviewQuery.data!.design_run_id!,
+      ),
     onSuccess: (blob) => {
       const safeName = (reviewQuery.data?.project_name || "scaffold-project")
         .replace(/[^a-zA-Z0-9ก-๙_-]+/g, "-")
         .replace(/^-+|-+$/g, "");
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${safeName || "scaffold"}-engineer-pack.zip`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${safeName || "scaffold"}-engineer-pack.zip`);
     },
   });
 
@@ -1767,13 +1781,25 @@ function EngineerReviewPage() {
             type="button"
             data-testid="engineer-review-pack-button"
             onClick={() => packageMutation.mutate()}
-            disabled={packageMutation.isPending}
+            disabled={
+              !reviewQuery.data.design_run_id || packageMutation.isPending
+            }
           >
             <Archive aria-hidden="true" size={17} />
             Engineer Pack
           </button>
         </div>
       </section>
+
+      {packageMutation.isError && (
+        <p
+          className="documents-generation-error"
+          role="alert"
+          data-testid="engineer-download-error"
+        >
+          {packageDownloadError(packageMutation.error)}
+        </p>
+      )}
 
       {/* Owner read-only notice */}
       {!canWrite ? (
@@ -1803,7 +1829,12 @@ function EngineerReviewPage() {
             canWrite={canWrite}
             item={item}
             key={item.discipline}
-            onSign={() => setActiveDiscipline(item.discipline)}
+            onSign={() => {
+              signMutation.reset();
+              setReviewedRunId(reviewQuery.data?.design_run_id ?? null);
+              setActiveDiscipline(item.discipline);
+              setComment("");
+            }}
             onRevoke={(signOffId) => revokeMutation.mutate(signOffId)}
             revokeComment={revokeComment}
             setRevokeComment={setRevokeComment}
@@ -1866,30 +1897,16 @@ function EngineerReviewPage() {
                 tone="info"
               />
             ) : (
-              reviewQuery.data.engineer_only_props.map((item) => (
-                <div className="engineer-prop-item" key={String(item.key)}>
-                  <strong>{labelBriefKey(String(item.key))}</strong>:{" "}
-                  <span>
-                    {formatBriefValue(String(item.key), item.value)}{" "}
-                    {String(item.unit ?? "")}
-                  </span>
-                  <small className="panel-note">
-                    {[
-                      item.source === "system_default"
-                        ? "ค่าเริ่มต้น"
-                        : item.source === "user"
-                          ? "ผู้ใช้ระบุ"
-                          : item.source,
-                      item.standard,
-                      item.source_article,
-                      item.status === "preliminary" ? "เบื้องต้น" : item.status,
-                    ]
-                      .filter(Boolean)
-                      .map(String)
-                      .join(" · ")}
-                  </small>
-                </div>
-              ))
+              reviewQuery.data.engineer_only_props.map((item) => {
+                const { label, value, unit, note } = engineerReviewText(item);
+                return (
+                  <div className="engineer-prop-item" key={String(item.key)}>
+                    <strong>{label}</strong>{" "}
+                    <span>{[value, unit].filter(Boolean).join(" ")}</span>
+                    <small className="panel-note">{note}</small>
+                  </div>
+                );
+              })
             )}
           </div>
         </section>
@@ -1974,6 +1991,11 @@ function EngineerReviewPage() {
                 onChange={(event) => setComment(event.target.value)}
               />
             </label>
+            {reviewedRunId !== reviewQuery.data?.design_run_id ? (
+              <p className="auth-error" role="alert">
+                The design changed. Cancel and open the latest review before signing.
+              </p>
+            ) : null}
             {signMutation.isError ? (
               <p className="auth-error" role="alert">
                 {signMutation.error instanceof Error
@@ -1990,8 +2012,10 @@ function EngineerReviewPage() {
                 type="button"
                 data-testid="engineer-review-submit"
                 disabled={
-                  !licenseNumber ||
-                  !comment ||
+                  !reviewedRunId ||
+                  reviewedRunId !== reviewQuery.data?.design_run_id ||
+                  !licenseNumber.trim() ||
+                  !comment.trim() ||
                   !activeStatus.can_sign ||
                   signMutation.isPending
                 }
@@ -2110,7 +2134,7 @@ function AiQuotaMeter({ quota }: { quota: AiQuota | undefined }) {
 
 function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
   const isRough = isRoughCatalogEntry(entry);
-  const displayName = sanitizeCatalogText(entry.name);
+  const displayName = sanitizeCatalogText(entry.display_name || entry.name);
   const displayDesc = displayCatalogDescription(entry);
 
   return (
@@ -2128,10 +2152,16 @@ function CatalogEntryCard({ entry }: { entry: CatalogEntryRead }) {
       <div className="catalog-entry-meta">
         <StatusBadge
           tone={entry.is_active ? "pass" : "warn"}
-          label={entry.kind}
+          label={entry.display_group || humanKey(entry.kind)}
         />
-        <span>{entry.code}</span>
-        <span>{entry.unit}</span>
+        <span>หน่วย {entry.display_unit || entry.unit}</span>
+        {entry.display_group ? (
+          <span>หมวดค้นหาจากบัญชีกลาง · ตรวจราคาก่อนใช้</span>
+        ) : null}
+        <details>
+          <summary>รหัสอ้างอิง</summary>
+          <span>{entry.code}</span>
+        </details>
       </div>
     </article>
   );
@@ -2265,7 +2295,7 @@ function CommandCenterPage() {
       detail:
         snapshot.exportCount > 0
           ? "พร้อมเปิดดูและดาวน์โหลดในหน้า Documents"
-          : "เข้าไปที่หน้า Documents เพื่อสร้างเอกสาร 27 รายการหรือส่งออก 3D",
+          : `เข้าไปที่หน้า Documents เพื่อสร้างเอกสาร ${GENERATE_ALL_CODES.length} รายการหรือส่งออก 3D`,
       tone: snapshot.exportCount > 0 ? "pass" : "info",
       Icon: FileCheck2,
     },
@@ -2296,7 +2326,7 @@ function CommandCenterPage() {
     },
     {
       title: "เปิดศูนย์รวมเอกสาร & ส่งออก 3D Lapin",
-      body: "สร้างเอกสาร 27 รายการ ดาวน์โหลด BOQ ปร.4/ปร.5 และไฟล์ 3D",
+      body: `สร้างเอกสาร ${GENERATE_ALL_CODES.length} รายการ ดาวน์โหลด BOQ ปร.4/ปร.5 และไฟล์ 3D`,
       Icon: FileText,
       to: `/projects/${snapshot.projectId}/documents`,
     },

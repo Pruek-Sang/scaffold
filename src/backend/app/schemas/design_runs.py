@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class CreateDesignRunRequest(BaseModel):
     """Payload for creating a new design run."""
 
+    region_code: Literal["central_bkk", "north", "northeast", "east", "west", "south"] | None = None
+    panel_profile: Literal["thai_standard_plugon", "full_rcbo_din_rail"] | None = None
     spec_id: uuid.UUID = Field(
         ..., description="ProjectSpec version to use for this run"
     )

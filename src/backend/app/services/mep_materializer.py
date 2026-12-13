@@ -29,6 +29,7 @@ from app.services.electrical_placement_model import (
     structural_columns_by_floor,
 )
 from app.services.generators.base import GeneratorInput
+from app.services.mep_design_basis import sanitary_axis_digest
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import SanitarySegment, build_sanitary_route_model
 
@@ -103,7 +104,11 @@ def _sanitary_segment_geometry(
     for index, (x, y) in enumerate(segment.points):
         point = {"x_m": x, "y_m": y}
         elevation = segment.elevations_m[index] if segment.elevations_m else None
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError(f"Sanitary route {segment.segment_id}: invalid coordinates")
         if elevation is not None:
+            if isinstance(elevation, bool) or not math.isfinite(elevation):
+                raise ValueError(f"Sanitary route {segment.segment_id}: invalid elevation")
             point["z_m"] = elevation
         points.append(point)
     if segment.elevations_m and all(z is not None for z in segment.elevations_m):
@@ -117,18 +122,98 @@ def _sanitary_segment_geometry(
 
 
 def _slope_percent(label: str | None) -> float | None:
-    if not label:
+    if not isinstance(label, str) or not label:
         return None
-    if ":" in label:
-        left, right = label.split(":", 1)
-        try:
-            return float(left) / float(right) * 100.0
-        except (TypeError, ValueError, ZeroDivisionError):
-            return None
     try:
-        return float(label.rstrip("%"))
-    except ValueError:
+        if ":" in label:
+            rise, run = map(float, label.split(":"))
+            if not (math.isfinite(rise) and math.isfinite(run) and rise > 0 and run > 0):
+                return None
+            value = rise / run * 100.0
+        else:
+            value = float(label.strip().removesuffix("%"))
+    except (TypeError, ValueError, ZeroDivisionError):
         return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _grade_review(segment: SanitarySegment, points: list[dict[str, float]], basis: str) -> str:
+    """Screen the stated grade on each flow leg. Never infer an invert from nominal diameter."""
+    if basis == "schematic_riser":
+        return "schematic"
+    if segment.system_class not in ("drain", "soil", "waste"):
+        return "not_applicable"
+    if len(points) < 2 or not any("z_m" in p for p in points):
+        return "needs_elevations"
+    if segment.direction_label.strip().casefold() not in {"toward stack", "toward main stack", "toward septic/tank"}:
+        return "needs_direction"
+    required = _slope_percent(segment.slope_label)
+    grades: list[float] = []
+    incomplete = False
+    for a, b in zip(points, points[1:], strict=False):
+        if "z_m" not in a or "z_m" not in b:
+            incomplete = True
+            continue
+        length = math.hypot(b["x_m"] - a["x_m"], b["y_m"] - a["y_m"])
+        drop = a["z_m"] - b["z_m"]
+        if drop < 0:
+            return "reverse"
+        if length:
+            grades.append(100 * drop / length)
+        elif not drop:
+            return "needs_geometry"
+    if grades and required is not None and min(grades) < required and not math.isclose(
+        min(grades), required, rel_tol=1e-9,
+    ):
+        return "below_slope"
+    if incomplete:
+        return "needs_elevations"
+    if not grades:
+        return "vertical"
+    return "needs_slope" if required is None else "consistent"
+
+
+def _panel_route_review(
+    points: list[dict[str, float]], basis: str, service_panel: dict[str, Any] | None,
+) -> str:
+    """Axis screening only. This does not certify a physical envelope or clearance."""
+    from shapely.geometry import LineString, Point, Polygon
+
+    if basis == "schematic_riser":
+        return "schematic"
+    placement = (service_panel or {}).get("placement_review") or {}
+    if "cabinet_xy_m" not in placement:
+        return "needs_panel"
+    if len(points) < 2:
+        return "needs_geometry"
+    cabinet = Polygon(placement["cabinet_xy_m"])
+    work = Polygon(placement["working_xy_m"])
+    hits: set[str] = set()
+    for a, b in zip(points, points[1:], strict=False):
+        start, end = (a["x_m"], a["y_m"]), (b["x_m"], b["y_m"])
+        path = Point(start) if start == end else LineString([start, end])
+        if path.intersects(work):
+            hits.add("work_area_projection")
+        clipped = path.intersection(cabinet)
+        if clipped.is_empty:
+            continue
+        if "z_m" not in a or "z_m" not in b:
+            hits.add("needs_z_over_panel")
+            continue
+        levels = [a["z_m"], b["z_m"]]
+        if start != end:
+            levels = [a["z_m"] + (b["z_m"] - a["z_m"]) * path.project(Point(x, y), normalized=True)
+                      for x, y in clipped.coords]
+        if min(levels) > placement["top_z_m"]:
+            hits.add("axis_above")
+        elif max(levels) < placement["bottom_z_m"]:
+            hits.add("axis_below")
+        else:
+            hits.add("axis_intersects")
+    for issue in ("axis_intersects", "needs_z_over_panel", "axis_above", "work_area_projection", "axis_below"):
+        if issue in hits:
+            return issue
+    return "outside_projection"
 
 
 def _lineage(
@@ -647,6 +732,9 @@ async def _materialize_mep_results(
                 "length_m": None if length_basis == "schematic_riser" else round(geometry_length_m, 3),
                 "slope": segment.slope_label,
                 "missing_z": sum("z_m" not in point for point in source_points),
+                "axis_sha256": sanitary_axis_digest(segment.segment_id, segment.fixture_id, source_points),
+                "grade_review": _grade_review(segment, source_points, length_basis),
+                "panel_review": _panel_route_review(source_points, length_basis, service_panel),
             })
             room = _room_for_record(
                 {"room_id": fixture_rooms.get(segment.fixture_id or "")},
@@ -692,7 +780,7 @@ async def _materialize_mep_results(
             )
             segment_count += 1
         sanitary["route_measurements"] = {
-            "model_hash": sanitary_model_hash, "rows": route_measurements,
+            "model_hash": sanitary_model_hash, "rows": route_measurements, "axis_binding": "sha256/1",
             "plan_only_count": sum(row["length_basis"] == "plan_projection_only" for row in route_measurements),
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),

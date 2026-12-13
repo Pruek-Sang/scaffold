@@ -229,9 +229,16 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
                 scale = result.metadata["drawing_scales"][page.number]
                 contents = serialized_pages[page.number].get_contents()
                 assert contents is not None
-                bars = [tuple(float(v) for v in args) for args, operation in contents.operations
-                        if operation == b"re" and len(args) == 4 and abs(float(args[3]) - 5. * 72. / 25.4) < 1e-7]
+                # The A1 strip is 4.5 mm high. Its five contiguous one-metre
+                # segments must still measure five metres at the declared scale.
+                bars = sorted(tuple(float(v) for v in args) for args, operation in contents.operations
+                              if operation == b"re" and len(args) == 4 and abs(float(args[3]) - 4.5 * 72. / 25.4) < 1e-7)
                 assert len(bars) == 5 and len({row[1] for row in bars}) == 1
+                for index, (left, _, segment, _) in enumerate(bars):
+                    assert segment * 25.4 / 72. * scale == pytest.approx(1000., abs=.002)
+                    if index:
+                        prior = bars[index - 1]
+                        assert left == pytest.approx(prior[0] + prior[2], abs=1e-7)
                 width = max(row[0] + row[2] for row in bars) - min(row[0] for row in bars)
                 assert width * 25.4 / 72. * scale == pytest.approx(5000., abs=.002)
                 assert f"SCALE 1:{scale}" in page.get_text()
@@ -241,8 +248,9 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
                 assert titles[row["direction"]] in page.get_text()
         else:
             unit = 72. / 25.4
-            diameter = (25. if code == "A1" else 15.) * unit
-            stem_length = (20. if code == "A1" else 11.) * unit
+            # The A1 side panel and X3 now use the same compact compass.
+            diameter = 15. * unit
+            stem_length = 11. * unit
             for page in pdf:
                 paths = page.get_drawings()
                 circles = [row["rect"] for row in paths if len(row["items"]) == 4
@@ -259,4 +267,14 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
                 length = math.dist(tuple(stem[1]), tuple(stem[2]))
                 vector = ((stem[2].x - stem[1].x) / length, -(stem[2].y - stem[1].y) / length)
                 assert vector == pytest.approx(expected_vector, abs=1e-6), (code, vector, expected_vector)
+                wings = [item[2] - item[1] for row in paths for item in row["items"]
+                         if item[0] == "l" and math.dist(item[1], stem[2]) < .02]
+                assert len(wings) == 2
+                dx, dy = vector[0], -vector[1]
+                assert all(dx * wing.x + dy * wing.y < 0 for wing in wings)
+                sides = sorted(dx * wing.y - dy * wing.x for wing in wings)
+                assert sides == pytest.approx([-1.925 * unit, 1.925 * unit], abs=.02)
+                assert any(word[4] == ("N" if code == "A1" else "North")
+                           and math.dist(((word[0] + word[2]) / 2, (word[1] + word[3]) / 2), stem[2]) < 10 * unit
+                           for word in page.get_text("words"))
         pdf[0].get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)).save(tmp_path / f"{code}-actual-frontage.png")

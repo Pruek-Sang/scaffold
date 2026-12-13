@@ -79,3 +79,137 @@ def test_signoff_notes_round_trip() -> None:
     assert decoded["license_number"] == "วส-1234"
     assert decoded["comment"] == "Reviewed and accepted"
     assert decoded["event"] == "approved"
+
+@pytest.mark.parametrize(
+    "change",
+    ["none", "wrong_run", "wrong_spec", "missing_binding", "superseded", "in_progress",
+     "revoked", "wrong_discipline", "validation_failed", "missing_export", "unsigned", "draft_only"],
+)
+@pytest.mark.asyncio
+async def test_contractor_review_is_bound_to_one_completed_run(monkeypatch, change):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.services import engineer_signoff as service
+
+    project = SimpleNamespace(id=uuid4(), name="Unit test")
+    spec = SimpleNamespace(id=uuid4(), version=1, spec_json={})
+    run = SimpleNamespace(id=uuid4(), spec_id=spec.id, project_id=project.id,
+                          status="completed", input_snapshot={})
+    if change == "draft_only":
+        run.input_snapshot["preliminary_basis"] = {"status": "REFERENCE_ONLY"}
+    if change == "in_progress":
+        run.status = "running"
+    if change == "wrong_spec":
+        run.spec_id = uuid4()
+    records = {}
+    for subject in CANONICAL_DISCIPLINES:
+        binding = run.id
+        if subject == "civil":
+            if change == "wrong_run":
+                binding = uuid4()
+            if change == "missing_binding":
+                binding = None
+        records[subject] = SimpleNamespace(
+            id=uuid4(), project_spec_id=spec.id, status="approved",
+            field_path=discipline_field_path(subject), signed_by=uuid4(),
+            signed_at=datetime.now(timezone.utc), role_at_signing="Design Engineer",
+            notes=encode_signoff_notes(
+                discipline="electrical" if change == "wrong_discipline" and subject == "civil" else subject,
+                license_number="local-test", comment="fixture", event="approved", design_run_id=binding,
+            ),
+        )
+    if change == "revoked":
+        records["civil"].status = "revoked"
+    if change == "unsigned":
+        records["civil"].signed_by = None
+    db = AsyncMock()
+    for name, result in {
+        "_get_project_and_latest_spec": (project, spec),
+        "_get_latest_run_for_spec": run,
+        "_get_signoffs_for_spec": records,
+        "_validation_blockers": [{"result": "fail"}] if change == "validation_failed" else [],
+        "_missing_export_codes": ["SLD"] if change == "missing_export" else [],
+    }.items():
+        monkeypatch.setattr(service, name, AsyncMock(return_value=result))
+    selected = uuid4() if change == "superseded" else run.id
+    assert await service.has_complete_project_signoff(db, project.id, selected) is (change == "none")
+    review = await service.get_engineer_review(db, project.id)
+    row = next(item for item in review["discipline_status"] if item["discipline"] == "civil")
+    if change in {"wrong_run", "missing_binding", "wrong_discipline", "unsigned", "wrong_spec", "in_progress"}:
+        assert row["status"] != "signed" and not row["signed_at"] and not row["license_number"]
+    if change == "none":
+        assert row["status"] == "signed"
+    assert len(review["signoff_history"]) == 4
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_discipline_signatures_cannot_be_written_or_relabelled_as_generic_fields(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.api import sign_offs
+    from app.schemas.sign_off import SignOffCreate, SignOffUpdate
+
+    monkeypatch.setattr(sign_offs, "_verify_spec_belongs_to_project", AsyncMock())
+    row = SimpleNamespace(field_path=discipline_field_path("civil"))
+    monkeypatch.setattr(sign_offs, "_get_sign_off_or_404", AsyncMock(return_value=row))
+    args = dict(spec_id=uuid4(), project=SimpleNamespace(id=uuid4()), db=AsyncMock(), current_user=SimpleNamespace(id=uuid4()))
+    with pytest.raises(HTTPException) as exc:
+        await sign_offs.create_sign_off(
+            payload=SignOffCreate(field_path=row.field_path, role_at_signing="Design Engineer"), **args,
+        )
+    assert exc.value.status_code == 409
+    with pytest.raises(HTTPException) as exc:
+        await sign_offs.update_sign_off(sign_off_id=uuid4(), payload=SignOffUpdate(notes="test"), **args)
+    assert exc.value.status_code == 409
+
+@pytest.mark.asyncio
+async def test_signing_rejects_a_changed_review_before_writing_and_pins_the_saved_run(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from app.services import engineer_signoff as service
+
+    project = SimpleNamespace(id=uuid4())
+    spec = SimpleNamespace(id=uuid4(), is_latest=True)
+    run = SimpleNamespace(id=uuid4(), status="completed", project_id=project.id, spec_id=spec.id)
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.scalars.return_value.first.return_value = None
+    for name, result in {
+        "_get_project_and_latest_spec": (project, spec),
+        "_get_latest_run_for_spec": run,
+        "_validation_blockers": [],
+        "_missing_export_codes": [],
+        "_record_signoff_events": None,
+        "generate_audit_pack_export": None,
+    }.items():
+        monkeypatch.setattr(service, name, AsyncMock(return_value=result))
+    args = dict(db=db, project_id=project.id, role_names={"Engineer"}, user_id=uuid4(),
+                license_number="test-only", comment="fixture", disciplines=["civil"])
+    for delta, code in [
+        ({"design_run_id": uuid4()}, "stale_design_run"),
+        ({"license_number": "  "}, "invalid_signoff"),
+        ({"disciplines": ["civil", "civ"]}, "invalid_discipline"),
+    ]:
+        with pytest.raises(SignoffServiceError) as exc:
+            await service.sign_disciplines(**{**args, **delta})
+        assert exc.value.code == code
+        db.add.assert_not_called()
+        db.commit.assert_not_awaited()
+    signed = await service.sign_disciplines(**args, design_run_id=run.id)
+    assert signed["signed"][0]["design_run_id"] == str(run.id)
+    row = db.add.call_args.args[0]
+    assert service._signed_for_run(row, "civil", run, spec.id)
+    run.id = uuid4()
+    assert not service._signed_for_run(row, "civil", run, spec.id)
+    db.commit.assert_awaited_once()

@@ -8,7 +8,7 @@ Reads price_catalog_seed_v2.json (output from parse_price_catalog_v2.py) and see
 
 Key improvements over v1:
 - UPSERT on catalog_entries: updates discipline/kind if existing row differs
-- UPSERT on price_book_items: updates unit_price if changed
+- Restore missing provenance without repricing an existing book or approving an item
 - Version bumps to "2026-Q2-v2" to create a separate price book version
 
 Usage:
@@ -21,7 +21,7 @@ import uuid
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import structlog
 from sqlalchemy import text
@@ -64,7 +64,10 @@ def _load_seed_items() -> list[dict[str, Any]]:
     with open(SEED_JSON_PATH, encoding="utf-8") as f:
         data = json.load(f)
     logger.info("loaded_seed_json", path=str(SEED_JSON_PATH), count=data["total_items"])
-    return data["items"]
+    items = data["items"]
+    if not isinstance(items, list) or len(items) != data["total_items"] or not all(isinstance(i, dict) for i in items):
+        raise ValueError("Invalid catalog rows or count")
+    return items
 
 
 async def _ensure_price_book(session: AsyncSession) -> uuid.UUID:
@@ -91,7 +94,7 @@ async def _ensure_price_book(session: AsyncSession) -> uuid.UUID:
     inserted = result.scalar_one_or_none()
     if inserted is not None:
         logger.info("created_price_book", name=PRICE_BOOK_DEF["name"], id=str(inserted))
-        return inserted
+        return uuid.UUID(str(inserted))
 
     lookup = await session.execute(
         text("SELECT id FROM bim.price_books WHERE name = :name AND version = :version"),
@@ -101,10 +104,19 @@ async def _ensure_price_book(session: AsyncSession) -> uuid.UUID:
     if existing is None:
         raise RuntimeError("Price book insert failed and no existing row found")
     logger.info("price_book_exists", name=PRICE_BOOK_DEF["name"], id=str(existing))
-    return existing
+    return uuid.UUID(str(existing))
 
 
-async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
+class CatalogCounts(TypedDict):
+    catalog_inserted: int
+    catalog_updated: int
+    price_book: int
+    price_items_inserted: int
+    price_items_updated: int
+    total_disciplines: dict[str, int]
+
+
+async def seed_catalog_price(session: AsyncSession) -> CatalogCounts:
     """
     Seed catalog entries, price book, and price book items (v2).
     UPSERTs catalog entries to fix discipline/kind for existing codes.
@@ -112,6 +124,8 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
     """
     items = _load_seed_items()
     total = len(items)
+    if len({item["code"] for item in items}) != total:
+        raise ValueError("Duplicate material code in the same price book")
     logger.info("seeding_start", total_items=total)
 
     # 1. Ensure price book exists
@@ -144,7 +158,6 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
 
             # Generate deterministic UUIDs
             catalog_id = uuid.uuid5(NAMESPACE_CATALOG, code)
-            price_item_id = uuid.uuid5(NAMESPACE_CATALOG, f"pbi_{catalog_id}_{price_book_id}")
 
             # ── UPSERT catalog_entry ────────────────────────────────────────
             # ON CONFLICT (code) DO UPDATE — if kind or discipline differs,
@@ -162,10 +175,9 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
                         name = EXCLUDED.name,
                         unit = EXCLUDED.unit,
                         discipline = EXCLUDED.discipline,
-                        manufacturer = EXCLUDED.manufacturer,
+                        manufacturer = COALESCE(bim.catalog_entries.manufacturer, EXCLUDED.manufacturer),
                         updated_at = now()
-                    RETURNING
-                        CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END AS action
+                    RETURNING id, CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END AS action
                 """),
                 {
                     "id": catalog_id,
@@ -177,16 +189,15 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
                     "discipline": discipline,
                 },
             )
-            action_row = cat_result.fetchone()
-            if action_row:
-                if action_row[0] == "inserted":
-                    catalog_inserted += 1
-                else:
-                    catalog_updated += 1
+            catalog_id, action = cat_result.one()
+            if action == "inserted":
+                catalog_inserted += 1
+            else:
+                catalog_updated += 1
 
-            # ── UPSERT price_book_item ──────────────────────────────────────
-            # ON CONFLICT (price_book_id, catalog_entry_id) DO UPDATE
-            # unit_price if changed
+            # An older catalog may use a different UUID for the same code.
+            price_item_id = uuid.uuid5(NAMESPACE_CATALOG, f"pbi_{catalog_id}_{price_book_id}")
+            # Existing evidence wins. Any price drift requires a new revision.
             pbi_result = await session.execute(
                 text("""
                     INSERT INTO bim.price_book_items
@@ -196,12 +207,12 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
                         (:id, :price_book_id, :catalog_entry_id, :unit_price, 'THB',
                          CAST(:source_meta AS jsonb), now())
                     ON CONFLICT (price_book_id, catalog_entry_id) DO UPDATE SET
-                        unit_price = EXCLUDED.unit_price,
-                        source_meta = CASE WHEN EXCLUDED.source_meta ? 'source_text'
-                            THEN COALESCE(bim.price_book_items.source_meta, '{}'::jsonb)
-                                || jsonb_build_object('source_text', EXCLUDED.source_meta->'source_text')
-                            ELSE bim.price_book_items.source_meta
-                        END
+                        source_meta = EXCLUDED.source_meta
+                            || COALESCE(bim.price_book_items.source_meta, '{}'::jsonb)
+                    WHERE bim.price_book_items.unit_price = EXCLUDED.unit_price
+                      AND bim.price_book_items.currency = EXCLUDED.currency
+                      AND lower(COALESCE(bim.price_book_items.source_meta->>'status', 'unverified'))
+                          = 'unverified'
                     RETURNING
                         CASE WHEN xmax = 0 THEN 'inserted' ELSE 'updated' END AS action
                 """),
@@ -214,15 +225,14 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
                 },
             )
             pbi_action = pbi_result.fetchone()
-            if pbi_action:
-                if pbi_action[0] == "inserted":
-                    price_item_inserted += 1
-                else:
-                    price_item_updated += 1
-
-        await session.commit()
+            if pbi_action is None:
+                raise ValueError(f"Protected price or currency conflict for {code}. Review the book revision.")
+            if pbi_action[0] == "inserted":
+                price_item_inserted += 1
+            else:
+                price_item_updated += 1
         logger.info(
-            "batch_committed",
+            "batch_processed",
             batch_start=batch_start,
             batch_end=min(batch_start + BATCH_SIZE, total),
             catalog_inserted=catalog_inserted,
@@ -231,6 +241,8 @@ async def seed_catalog_price(session: AsyncSession) -> dict[str, int]:
             price_item_updated=price_item_updated,
         )
 
+    # A later conflict must never leave a partially corrected book.
+    await session.commit()
     logger.info(
         "seeding_complete",
         catalog_inserted=catalog_inserted,

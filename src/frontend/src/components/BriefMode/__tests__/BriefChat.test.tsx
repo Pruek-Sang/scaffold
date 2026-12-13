@@ -153,6 +153,7 @@ describe("BriefChat", () => {
     await userEvent.click(within(plan).getByRole("button", { name: left }));
     await waitFor(() =>
       expect(submit).toHaveBeenLastCalledWith(projectId, {
+        preliminary: true,
         conversation_id: first.conversation_id,
         input: { type: "text", content: left },
       }),
@@ -260,6 +261,7 @@ describe("BriefChat", () => {
     await userEvent.click(screen.getByTestId("brief-send-button"));
     await userEvent.click(await screen.findByRole("button", { name: answer }));
     expect(submit).toHaveBeenLastCalledWith("access-choice-test", {
+      preliminary: true,
       conversation_id: nestedBriefResponse.conversation_id,
       input: { type: "text", content: answer },
     });
@@ -359,6 +361,7 @@ describe("BriefChat", () => {
     await userEvent.click(screen.getByTestId("brief-send-button"));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith("proj-001", {
+        preliminary: true,
         conversation_id: null,
         input: {
           type: "text",
@@ -383,6 +386,7 @@ describe("BriefChat", () => {
     await screen.findByText("อ่าน brief แล้วสร้างค่า BIM เบื้องต้นให้ค่ะ");
 
     expect(submitMock).toHaveBeenCalledWith("proj-001", {
+      preliminary: true,
       conversation_id: null,
       input: {
         content: "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ",
@@ -462,6 +466,10 @@ describe("BriefChat", () => {
     await userEvent.click(screen.getByTestId("brief-send-button"));
     await screen.findByText("LOD 200-300 Draft");
 
+    const region = screen.getByRole("combobox", { name: /ภูมิภาคที่ปลูกบ้าน/ });
+    expect(region).toHaveValue("central_bkk");
+    expect(within(region).getAllByRole("option")).toHaveLength(6);
+    await userEvent.selectOptions(region, "south");
     const parameterRows = screen.getAllByTestId("brief-property-row");
     const bedroomRow = parameterRows.find((row) =>
       within(row).queryByText(/Bedrooms|Bedroom Count/i),
@@ -482,7 +490,7 @@ describe("BriefChat", () => {
       });
     });
     await waitFor(() => {
-      expect(createDesignRunMock).toHaveBeenCalledWith("proj-001", "spec-002");
+      expect(createDesignRunMock).toHaveBeenCalledWith("proj-001", "spec-002", "south");
     });
   });
 });

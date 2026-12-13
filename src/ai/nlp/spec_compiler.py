@@ -270,11 +270,12 @@ class SpecCompiler:
         self._apply_residential_brief_defaults(spec, mapping, previous_spec)
         self._apply_roof_brief_defaults(spec, mapping, previous_spec)
 
-        # Retain a declared pump head across unrelated revisions, never an old assumption.
-        if mapping.get("engineering", {}).get("pump_head_m") is None:
-            prior_head = ((previous_spec or {}).get("engineering") or {}).get("pump_head_m")
-            if isinstance(prior_head, dict) and prior_head.get("source") in {"engineer", "user"}:
-                spec["engineering"]["pump_head_m"] = deepcopy(prior_head)
+        # Unrelated revisions must not turn declared inputs back into assumptions.
+        for key in ("pump_head_m", "soil_bearing_kpa"):
+            if mapping.get("engineering", {}).get(key) is None:
+                prior = ((previous_spec or {}).get("engineering") or {}).get(key)
+                if isinstance(prior, dict) and prior.get("source") in {"engineer", "user"}:
+                    spec["engineering"][key] = deepcopy(prior)
 
         # Freeze the existing preliminary height before stairs/roof use it.
         # An unrelated Brief revision retains the previous resolved choice.

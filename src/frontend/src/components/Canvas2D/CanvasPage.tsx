@@ -35,7 +35,17 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
   const floors: FloorLayoutDTO[] = canvasData?.floors ?? [];
-  const activeFloor: FloorLayoutDTO | null = floors[activeFloorIndex] ?? null;
+  const geometryIncomplete =
+    !Array.isArray(floors) ||
+    floors.some(
+      (floor) =>
+        !Array.isArray(floor?.rooms) ||
+        !Array.isArray(floor?.wall_segments) ||
+        !Array.isArray(floor?.openings),
+    );
+  const activeFloor: FloorLayoutDTO | null = geometryIncomplete
+    ? null
+    : (floors[activeFloorIndex] ?? null);
   const selectedRoom: RoomLayoutDTO | null =
     activeFloor?.rooms.find((room) => room.room_id === selectedRoomId) ?? null;
 
@@ -59,6 +69,24 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         <h2>No project is selected</h2>
         <p>Open or create a project before loading the BIM canvas.</p>
         <Link to="/brief">Start from Brief Mode</Link>
+      </section>
+    );
+  }
+
+  if (geometryIncomplete) {
+    return (
+      <section
+        className="canvas-empty-state"
+        data-testid="canvas-incomplete-geometry"
+        role="alert"
+      >
+        <h2>ข้อมูลแปลนไม่ครบ</h2>
+        <p>
+          ไม่พบรายการห้อง ผนัง หรือช่องเปิดของบางชั้น กรุณาโหลดข้อมูลอีกครั้ง
+        </p>
+        <button type="button" onClick={() => void canvasQuery.refetch()}>
+          โหลดแปลนอีกครั้ง
+        </button>
       </section>
     );
   }

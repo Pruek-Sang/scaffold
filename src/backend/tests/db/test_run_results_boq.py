@@ -359,18 +359,40 @@ class TestMigrationLiveDB:
       - psycopg2 installed (for sync Alembic)
     """
 
-    @pytest.fixture(autouse=True)
+    alembic_cfg: Any
+    sync_url: Any
+
+    @pytest.fixture(scope="class", autouse=True)
     def _setup_alembic_cfg(self) -> Any:
-        """Point Alembic to the migrations directory."""
+        """Keep the downgrade checks, then restore an initially current test schema."""
         import alembic.config
+        from alembic import command
+        from alembic.migration import MigrationContext
+        from alembic.script import ScriptDirectory
+        import sqlalchemy as sa
         alembic_cfg_path = str(MIGRATIONS_ROOT / "alembic.ini")
         assert Path(alembic_cfg_path).exists(), \
             f"alembic.ini not found at {alembic_cfg_path}"
-        self.alembic_cfg = alembic.config.Config(alembic_cfg_path)
-        self.alembic_cfg.set_main_option(
-            "script_location", str(MIGRATIONS_ROOT)
-        )
-        return self.alembic_cfg
+        cfg = alembic.config.Config(alembic_cfg_path)
+        cfg.set_main_option("script_location", str(MIGRATIONS_ROOT))
+        type(self).alembic_cfg = cfg
+        # Explicitly select the synchronous driver pinned by this project.
+        url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg2")
+        type(self).sync_url = url
+        engine = sa.create_engine(url)
+        try:
+            with engine.connect() as conn:
+                initial = MigrationContext.configure(conn).get_current_revision()
+            head = ScriptDirectory.from_config(cfg).get_current_head()
+            try:
+                yield
+            finally:
+                if initial is not None and initial == head:
+                    command.upgrade(cfg, "head")
+                    with engine.connect() as conn:
+                        assert MigrationContext.configure(conn).get_current_revision() == initial
+        finally:
+            engine.dispose()
 
     def test_upgrade_head(self) -> None:
         """Apply all migrations up to head — must succeed."""
@@ -391,15 +413,12 @@ class TestMigrationLiveDB:
 
     def test_verify_tables_after_upgrade(self) -> None:
         """After upgrade, verify all 6 Phase 5 tables exist with columns."""
-        import random
         import sqlalchemy as sa
         from alembic import command
 
         command.upgrade(self.alembic_cfg, "head")
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 # Check Phase 5 tables exist
@@ -480,9 +499,7 @@ class TestMigrationLiveDB:
 
         command.upgrade(self.alembic_cfg, "head")
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 # Check FK constraints exist
@@ -520,9 +537,7 @@ class TestMigrationLiveDB:
 
         suffix = str(random.randint(10000, 99999))
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 tx = conn.begin()
@@ -837,9 +852,7 @@ class TestMigrationLiveDB:
 
         suffix = str(random.randint(10000, 99999))
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 tx = conn.begin()
@@ -918,6 +931,7 @@ class TestMigrationLiveDB:
                     },
                 ).scalar()
 
+                assert calc_id is not None
                 # Delete design run — calc_results should cascade
                 conn.execute(
                     sa.text("DELETE FROM bim.design_runs WHERE id = :id"),
@@ -950,9 +964,7 @@ class TestMigrationLiveDB:
 
         suffix = str(random.randint(10000, 99999))
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 tx = conn.begin()
@@ -990,6 +1002,7 @@ class TestMigrationLiveDB:
                     ),
                     {"floor_id": floor_id, "proj_id": proj_id},
                 ).scalar()
+                assert room_id is not None
                 spec_id = conn.execute(
                     sa.text(
                         "INSERT INTO bim.project_specs "
@@ -1059,9 +1072,7 @@ class TestMigrationLiveDB:
 
         suffix = str(random.randint(10000, 99999))
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 tx = conn.begin()
@@ -1099,6 +1110,7 @@ class TestMigrationLiveDB:
                     ),
                     {"floor_id": floor_id, "proj_id": proj_id},
                 ).scalar()
+                assert room_id is not None
                 spec_id = conn.execute(
                     sa.text(
                         "INSERT INTO bim.project_specs "
@@ -1170,9 +1182,7 @@ class TestMigrationLiveDB:
 
         suffix = str(random.randint(10000, 99999))
 
-        url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
-        engine = sa.create_engine(sync_url)
+        engine = sa.create_engine(self.sync_url)
         try:
             with engine.connect() as conn:
                 tx = conn.begin()

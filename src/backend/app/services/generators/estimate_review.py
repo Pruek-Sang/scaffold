@@ -8,7 +8,7 @@ import json
 import math
 from typing import Any
 
-from app.core.money import sum_thb
+from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.generators.base import GeneratorInput
 from app.services.generators.estimate_scope import (
@@ -161,7 +161,45 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     for wall in walls:
         if wall.get("wall_type_code") and wall.get("thickness_m") and str(wall.get("id")) not in covered_walls:
             add(str(wall.get("id") or ""), "ผนังที่มีชนิด", "ตรวจการจับคู่แนวร่วมและปริมาณก่อสุทธิกับบัญชีงาน")
+    detailed = data.spec_json.get("takeoff_review_version") == 1
     if anc.get("roof_planes"):
+        soffit = None
+        if detailed:
+            from app.services.calculators.estimate_reference import eave_comparisons
+            from app.services.calculators.roof_geometry import validate_roof_edge_trim
+
+            def as_record(value: Any) -> dict[str, Any]:
+                return value if isinstance(value, dict) else {}
+
+            planes = [as_record(value) for value in anc["roof_planes"]]
+            ids = Counter(str(plane.get("id") or "").strip() for plane in planes)
+            hashes = Counter(
+                str(as_record(as_record(plane.get("properties")).get("edge_trim")).get("roof_geometry_sha256") or "")
+                for plane in planes
+            )
+            for plane in planes:
+                identity = str(plane.get("id") or "").strip()
+                props = as_record(plane.get("properties"))
+                trim, solved = props.get("edge_trim"), props.get("solved_geometry")
+                length = None
+                fascia = None
+                if identity and ids[identity] == 1 and isinstance(trim, dict) and isinstance(solved, dict):
+                    digest = str(trim.get("roof_geometry_sha256") or "")
+                    if digest and hashes[digest] == 1:
+                        try:
+                            verified = validate_roof_edge_trim(trim, solved)
+                            length = verified["quantities"]["fascia_length_m"]
+                            fascia, soffit = eave_comparisons(data.spec_json, verified, solved, types)
+                        except (KeyError, TypeError, ValueError, OverflowError):
+                            pass  # Missing or changed geometry remains explicitly unmeasured.
+                label = f"เชิงชาย {plane.get('plane_label') or ''}".strip()
+                if length is None:
+                    add(f"fascia.{identity}", label, "ตรวจรูปทรง รหัสซ้ำ และแนวขอบก่อนวัด")
+                else:
+                    add(f"fascia.{identity}", label, "ระยะสุทธิรายหลังคา รอตรวจขอบร่วม วัสดุ รอยต่อและเศษก่อนสั่งซื้อ",
+                        "REVIEW", length, "m")
+                    if fascia:
+                        rows[-1]["comparison"] = fascia
         for key, label, note in [
             ("fascia", "เชิงชาย", "ตรวจแนวขอบและรายละเอียดติดตั้ง"),
             ("soffit", "ฝ้าชายคา", "ต้องแยกจากฝ้าในห้อง"),
@@ -170,6 +208,11 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
             ("roof_net", "พื้นที่หลังคาสุทธิ", "ตรวจขอบเขตซ้อนทับระหว่างหลังคาหลักกับส่วนต่อเติมก่อนสั่งซื้อ"),
             ("roof_waste", "ระยะซ้อนและเศษวัสดุมุง", "พื้นที่ผืนลาดไม่ใช่ปริมาณสั่งซื้อ"),
         ]:
+            if key == "fascia" and detailed:
+                continue
+            if key == "soffit" and soffit:
+                rows.append(soffit)
+                continue
             if key not in types:
                 add(key, label, note)
     civil = (data.calc_results.get("civil") or {}).get("civil_v2") or {}
@@ -188,21 +231,30 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                 if anc.get(key) or geometry.get(key):
                     add(key, "แบบหล่อ"+label, "ตรวจพื้นที่สัมผัสและขอบเขตราคารวมรายชิ้น", "REVIEW")
     sanitary = data.calc_results.get("sanitary") or {}
-    routes = (sanitary.get("route_measurements") or {}).get("rows") or []
+    measurements = sanitary.get("route_measurements") or {}
+    routes = measurements.get("rows") or []
     if sanitary.get("fixtures") and not routes:
         add("pipes", "ท่อสุขาภิบาล", "มีสุขภัณฑ์แต่ยังไม่มีทะเบียนวัดท่อ")
     for route in routes:
         basis = route.get("length_basis")
         missing = route.get("missing_z")
-        reason = ("เส้นสัญลักษณ์ ไม่มีความยาวสำหรับสั่งซื้อ" if "symbol" in str(basis)
+        # Preserve issued descriptions for legacy snapshots. New axes identify schematic risers.
+        schematic = "symbol" in str(basis) or (basis == "schematic_riser" and "axis_binding" in measurements)
+        reason = ("เส้นสัญลักษณ์ ไม่มีความยาวสำหรับสั่งซื้อ" if schematic
                   else "ระยะฉายในแปลน ต้องตรวจระดับและความลาด" if basis == "plan_projection_only" or missing
                   else "ตรวจปริมาณติดตั้งกับรายการซื้อและข้อต่อ")
         add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason,
-            "UNMEASURED" if missing or basis == "plan_projection_only" or "symbol" in str(basis) else "REVIEW")
+            "UNMEASURED" if missing or basis != "source_xyz_centerline" else "REVIEW")
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:
                 add(kind, label, "ตรวจรายละเอียดติดตั้งรายจุด ไม่มีการประมาณจากความยาวแนวท่อ")
+            elif detailed:
+                route_ids = {str(r.get("segment_id") or "") for r in routes}
+                covered = {str(key) for row in source if row.get("kind") == kind
+                           for key in row.get("quantity_source_ids") or []}
+                if "" in route_ids or len(route_ids) != len(routes) or not route_ids <= covered:
+                    add(kind, label, "มีบางรายการในบัญชี แต่ยังผูกกับแนวท่อไม่ครบ ห้ามคิดราคาเพิ่มซ้ำ")
     if geometry.get("floors") and len(geometry["floors"]) == 1 and not anc.get("stair_shafts"):
         add("stair", "บันไดระหว่างชั้น", "บ้านชั้นเดียว ไม่มีช่องบันไดในแบบชุดนี้", "NOT_APPLICABLE")
     for opening in geometry.get("openings") or []:
@@ -234,13 +286,9 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
     expected = Counter(_identity(row) for row in source)
     observed = Counter(_identity(row) for row in [*items, *holds])
     by_id = {_identity(row): row for row in source}
-    from app.services.calculators.estimate_reference import reference_for
+    from app.services.calculators.estimate_reference import draft_reference, reference_for, regional_reference
 
     book = data.spec_json.get("estimate_reference_book")
-    for held, detail in zip([*holds, *finishes], pending, strict=True):
-        reference = reference_for(book, held, by_id.get(_identity(held)))
-        if reference:
-            detail["comparison"] = reference
     missing = sorted(set(expected) - set(observed))
     conflicts = {key for key in expected.keys() | observed.keys()
                  if not key or expected[key] > 1 or observed[key] > 1 or (source and key not in expected)}
@@ -254,6 +302,38 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
         snap = row.get("price_snapshot") or {}
         if snap.get("unit_price") is not None and Decimal(str(snap["unit_price"])) != Decimal(str(row["unit_price_thb"])):
             conflicts.add(key)
+    for item in items:
+        snapshot_id = (item.get("price_snapshot") or {}).get("quantity_evidence_id")
+        amount = line_total_thb(item["quantity"], item["unit_price_thb"])
+        if (snapshot_id is not None and snapshot_id != _identity(item)
+                or Decimal(str(item["total_price_thb"])) != Decimal(str(amount))):
+            conflicts.add(_identity(item))
+    for held, detail in zip([*holds, *finishes], pending, strict=True):
+        original = by_id.get(_identity(held))
+        reference = reference_for(book, held, original)
+        if not reference and not missing and not conflicts:
+            reference = draft_reference(book, held, original, data.spec_json, data.calc_results)
+        if reference:
+            detail["comparison"] = reference
+        if source and not missing and not conflicts and data.spec_json.get("regional_cost_reference"):
+            regional = regional_reference(held, original, data.spec_json, data.calc_results, reference)
+            if regional:
+                detail["regional_reference"] = regional
+            elif held.get("section") == "roof_covering":
+                detail["reason"] = (
+                    "รอยืนยันสเปกวัสดุมุงและพื้นที่หักซ้อนหลังคาหลักกับส่วนต่อเติม"
+                    if held.get("net_geometric_area_m2") is None
+                    else "ยังไม่มีราคาตรงกับสเปกวัสดุมุงและรูปทรงที่ตรวจสอบได้"
+                )
+            elif held.get("kind") == "pump":
+                detail["reason"] = "รอรุ่นปั๊มที่ตรงกับโหลดและกราฟอัตราการไหลเทียบกับเฮด"
+            elif held.get("kind") == "branch_breaker":
+                detail["reason"] = "ไม่มีราคาเทียบที่ตรงกับชนิดตู้ ขั้ว พิกัด และการป้องกันของวงจร"
+            elif held.get("kind") == "air_conditioner":
+                detail["reason"] = "รอขนาดและโหลดเครื่องปรับอากาศที่ตรงกับห้องและวงจร"
+    if missing or conflicts:
+        for row in scope:
+            row.pop("comparison", None)
     for key in missing:
         scope.append(dict(ref=key, name=by_id[key].get("description") or "งานที่ตกหล่น",
                           quantity=by_id[key].get("quantity"), unit=by_id[key].get("unit"),
@@ -278,9 +358,11 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
     run = str(data.design_run_id)
     edition = _digest([run, sorted(_digest(item) for item in items),
                        sorted(_digest(item) for item in source), pending, scope, book])
+    region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
     return {
+        "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
-        "comparison_count": sum("comparison" in row for row in pending),
+        "comparison_count": sum("comparison" in row for row in [*pending, *scope]),
         "priced_count": len(items), "pending_count": len(pending), "pending": pending,
         "prices": prices, "scope": scope, "unmatched_ids": missing, "conflicts": sorted(conflicts),
         "scope_open_count": sum(row["status"] not in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"} for row in scope),
@@ -288,6 +370,103 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
         "subtotal_thb": subtotal, "included_thb": included, "vat_thb": vat,
         "priced_total_thb": sum_thb((subtotal, vat)),
     }
+
+
+def _attach_regional_reference(book, review, caches):
+    """Show six independent draft subtotals without links into the priced forms."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from app.services.calculators.estimate_reference import regional_cost_basis, regional_factors
+    from app.services.generators.thai_boq_forms import _text
+
+    rows = [x for x in review["pending"] if "regional_reference" in x]
+    if not rows or review["status"] != "PRELIMINARY" or review["conflicts"] or review["unmatched_ids"]:
+        return
+    # Validate the whole cache before modifying either the workbook or its formula registry.
+    for item in rows:
+        basis = item["regional_reference"]
+        if (not isinstance(basis, dict) or item.get("status") != "UNPRICED" or item.get("amount") is not None
+                or basis != regional_cost_basis(basis.get("code"), item.get("quantity"), basis.get("note"))
+                or ("unit" in item and item["unit"] != {"set": "each", "ea": "each"}.get(basis["unit"], basis["unit"]))):
+            raise ValueError("Regional comparison differs from the pinned unit or amount")
+    factors = regional_factors()
+    names = {"central_bkk": "กลาง / กทม.", "north": "เหนือ", "northeast": "อีสาน",
+             "east": "ตะวันออก", "west": "ตะวันตก", "south": "ใต้"}
+    selected = review.get("draft_region")
+    if selected in names:
+        names[selected] += " (เลือก)"
+    sheet = book.create_sheet("ราคากลาง 6 ภาค")
+    cache: dict[str, float] = {}
+    caches[sheet.title] = cache
+    labels = [
+        f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:16].upper()}",
+        f"เทียบได้ {len(rows)} จาก {review['pending_count']} รายการรอราคา   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
+        "แก้ค่าวัสดุและค่าแรงต่อหน่วยในช่องสีฟ้าเพื่อจำลองงบ   •   เทียบตามพิกัดและประเภทตู้   •   การแก้ไขอยู่ในเล่มนี้เท่านั้น",
+    ]
+    for i, label in enumerate(labels, 1):
+        sheet.merge_cells(start_row=i, end_row=i, start_column=1, end_column=13)
+        _text(sheet, i, 1, label)
+    sheet.append(["รายการตามร่าง", "รหัสอ้างอิง", "ปริมาณ", "หน่วย", "วัสดุ", "แรง",
+                  *(names[k] for k in factors), "ขอบเขตเทียบและที่มา"])
+    for pos, label in enumerate(("ตัวคูณวัสดุ", "ตัวคูณค่าแรง")):
+        sheet.append([label, None, None, None, None, None, *(v[pos] for v in factors.values())])
+    first, end = 7, len(rows) + 6
+    for i, row in enumerate(rows, first):
+        ref = row["regional_reference"]
+        unit = {"set": "ชุด", "ea": "ตัว", "kg": "กก.", "m2": "ตร.ม."}[ref["unit"]]
+        for col, value in ((1, row["name"]), (2, ref["code"]), (4, unit),
+                           (13, ref["note"] + " · " + ref["source"])):
+            _text(sheet, i, col, value)
+        sheet.cell(i, 3, row["quantity"])
+        sheet.cell(i, 5, ref["material"])
+        sheet.cell(i, 6, ref["labour"])
+        for j, region in enumerate(factors, 7):
+            c = get_column_letter(j)
+            sheet[f"{c}{i}"] = (
+                f'=IF(AND(COUNT($C{i},$E{i},$F{i},{c}$5,{c}$6)=5,$C{i}>0,$E{i}>0,$F{i}>=0,'
+                f'{c}$5>0,{c}$6>0),ROUND($C{i}*($E{i}*{c}$5+$F{i}*{c}$6),2),"ตรวจราคา")'
+            )
+            cache[f"{c}{i}"] = ref["totals"][region]
+    total = end + 1
+    sheet.merge_cells(start_row=total, end_row=total, start_column=1, end_column=6)
+    _text(sheet, total, 1, "รวมเฉพาะแถวอ้างอิงก่อน VAT (บาท)")
+    for col in range(7, 13):
+        c = get_column_letter(col)
+        address = f"{c}{total}"
+        sheet[address] = f'=IF(COUNT({c}{first}:{c}{end})={len(rows)},ROUND(SUM({c}{first}:{c}{end}),2),"ตรวจราคา")'
+        cache[address] = sum_thb(cache[f"{c}{i}"] for i in range(first, total))
+    for col, op in (("E", "greaterThan"), ("F", "greaterThanOrEqual")):
+        validation = DataValidation(type="decimal", operator=op, formula1="0", allow_blank=False)
+        validation.showErrorMessage = True
+        validation.errorTitle = "ตรวจราคา"
+        validation.error = "ค่าวัสดุต้องมากกว่าศูนย์ ค่าแรงต้องไม่ติดลบ"
+        sheet.add_data_validation(validation)
+        validation.add(f"{col}{first}:{col}{end}")
+    for idx, width in enumerate((40, 24, 13, 9, 14, 14, 17, 17, 17, 17, 17, 17, 46), 1):
+        sheet.column_dimensions[get_column_letter(idx)].width = width
+    for idx, cells in enumerate(sheet.iter_rows(), 1):
+        sheet.row_dimensions[idx].height = 82 if first <= idx <= end else 32 if idx <= 4 or idx == total else 24
+        dark = idx in (1, 4, total)
+        for cell in cells:
+            editable = first <= idx <= end and cell.column in (5, 6)
+            fill = "193B4A" if dark else "DFF1FF" if editable else "EDF5F4" if idx % 2 else "FFFFFF"
+            if selected in names and cell.column == 7 + list(factors).index(selected) and idx >= 4:
+                fill = "116356" if dark else "D6F4E8"
+            cell.fill = PatternFill("solid", fgColor=fill)
+            cell.font = Font(name="Sarabun", size=14 if idx == 1 else 11, bold=dark or editable,
+                             color="FFFFFF" if dark else "0050AA" if editable else "153343")
+            cell.alignment = Alignment(wrap_text=True, vertical="center")
+            if idx > 4 and cell.column in (3, 5, 6, 7, 8, 9, 10, 11, 12):
+                cell.number_format = "#,##0.000" if cell.column == 3 else "#,##0.00"
+    sheet.freeze_panes = "C7"
+    sheet.print_title_rows = "1:6"
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A3
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.print_area = f"A1:M{total}"
 
 
 def attach_estimate_review(
@@ -325,11 +504,12 @@ def attach_estimate_review(
         book["metadata"].append(["estimate_" + field, review[field]])
     if not whole_house:
         return
+    _attach_regional_reference(book, review, caches)
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",
               "INCLUDED": "รวมในแถวราคาแล้ว",
               "UNMEASURED": "ยังวัดไม่ได้", "NOT_APPLICABLE": "นอกขอบเขต", "EXCLUDED": "ยกเว้น",
               "MISSING": "ไม่มีแถว", "REVIEW": "รอตรวจวิธีวัด"}
-    comparisons = [entry for entry in review["pending"] if entry.get("comparison")]
+    comparisons = [entry for entry in [*review["pending"], *review["scope"]] if entry.get("comparison")]
     if comparisons:
         sheet = book.create_sheet("ราคาเปรียบเทียบ")
         labels = (
@@ -343,8 +523,10 @@ def attach_estimate_review(
         sheet.append(["รายการ", "ปริมาณ", "หน่วย", "วัสดุ/หน่วย", "แรง/หน่วย", "เทียบ (บาท)", "เอกสารอ้างอิง", "ขอบเขต"])
         for idx, entry in enumerate(comparisons, 5):
             comparison = entry["comparison"]
-            for column, value in enumerate([entry["name"], entry["quantity"], comparison["unit"],
-                                            comparison["material"], comparison["labour"], comparison["amount"],
+            quantity = comparison.get("quantity", entry["quantity"])
+            labour = "ไม่รวม" if comparison["labour"] is None else comparison["labour"]
+            for column, value in enumerate([entry["name"], quantity, comparison["unit"],
+                                            comparison["material"], labour, comparison["amount"],
                                             comparison["source"], comparison["limit"]], 1):
                 if isinstance(value, str):
                     _text(sheet, idx, column, value)
@@ -352,11 +534,13 @@ def attach_estimate_review(
                     sheet.cell(idx, column, value).number_format = "#,##0.000" if column == 2 else "#,##0.00"
             if comparison["url"].startswith("https://"):
                 sheet.cell(idx, 7).hyperlink = comparison["url"]
+            if comparison.get("catalog_url"):
+                sheet.cell(idx, 8).hyperlink = comparison["catalog_url"]
         for k, width in enumerate([38, 12, 9, 14, 14, 16, 37, 34], 1):
             sheet.column_dimensions[get_column_letter(k)].width = width
         for row in sheet.iter_rows():
             idx = row[0].row
-            sheet.row_dimensions[idx].height = 30 if idx < 5 else 67
+            sheet.row_dimensions[idx].height = 30 if idx < 5 else 92 if row[7].hyperlink or len(str(row[7].value)) > 72 else 67
             for cell in row:
                 dark = idx in (1, 4)
                 cell.fill = PatternFill("solid", fgColor="193B4A" if dark else "EDF5F4" if idx % 2 else "FFFFFF")

@@ -211,3 +211,50 @@ def test_source_contract_fail_closed(fault):
         reg.update(missing_z_count=4, plan_only_count=2)
     with pytest.raises(ValueError):
         compile_case(spec, calc, pipes)
+
+
+def test_xyz_cannot_be_claimed_without_the_persisted_axis():
+    spec, calc, _ = sources()
+    reg = calc["route_measurements"]
+    reg.update(missing_z_count=0, plan_only_count=0)
+    reg["rows"][0].update(length_basis="source_xyz_centerline", missing_z=0)
+    with pytest.raises(ValueError, match="Missing persisted XYZ"):
+        compile_case(spec, calc, [])
+
+
+@pytest.mark.parametrize("fault", ["shift", "reverse", "fixture", "no_axis", "missing_hash", "duplicate_room"])
+def test_persisted_axis_binding_rejects_same_length_substitution(fault):
+    from app.services.mep_design_basis import sanitary_axis_digest
+
+    spec, calc, pipes = sources()
+    reg = calc["route_measurements"]
+    row = reg["rows"][0]
+    reg["axis_binding"] = "sha256/1"
+    row["axis_sha256"] = sanitary_axis_digest("DRAIN-1", "FX-1", pipes[0]["points"])
+    assert "FootPrint" in render_ifc4_step(compile_case(spec, calc, pipes))
+    if fault == "shift":
+        for point in pipes[0]["points"]:
+            point["x_m"] += 1
+    elif fault == "reverse":
+        pipes[0]["points"].reverse()
+    elif fault == "fixture":
+        calc["fixtures"].append(dict(calc["fixtures"][0], fixture_id="FX-2"))
+        pipes[0]["fixture_id"] = "FX-2"
+    elif fault == "no_axis":
+        pipes.clear()
+    elif fault == "missing_hash":
+        del row["axis_sha256"]
+    elif fault == "duplicate_room":
+        spec["architecture_geometry"]["rooms"].append(dict(spec["architecture_geometry"]["rooms"][0]))
+    with pytest.raises(ValueError):
+        compile_case(spec, calc, pipes)
+
+
+def test_axis_binding_distinguishes_missing_elevation_and_zero():
+    from app.services.mep_design_basis import sanitary_axis_digest
+
+    point = dict(x_m=0, y_m=1)
+    digest = sanitary_axis_digest("A", None, [point])
+    assert digest == sanitary_axis_digest("A", None, [dict(x_m=0.0, y_m=1.0, z_m=None)])
+    assert digest != sanitary_axis_digest("A", None, [dict(point, z_m=0)])
+    assert digest != sanitary_axis_digest("B", None, [point])

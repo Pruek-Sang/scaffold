@@ -31,6 +31,7 @@ from app.services.generators.base import (
     required_generator_lineage,
 )
 from app.services.generators.electrical_models import (
+    LOAD_CLASS_THAI,
     PanelScheduleModel,
     build_electrical_models,
 )
@@ -45,21 +46,8 @@ from app.services.generators.electrical_panel_workbook import format_support_she
 logger = logging.getLogger("scaffold.generators.schedule")
 
 
-def _load_classification_label(load_type: str, description: str) -> str:
-    text = f"{load_type} {description}".lower()
-    if "light" in text:
-        return "Lighting"
-    if "receptacle" in text or "outlet" in text:
-        return "Receptacle"
-    if "heater" in text:
-        return "Water Heater"
-    if "air" in text or "hvac" in text or "ac " in text:
-        return "A/C"
-    if "pump" in text or "motor" in text:
-        return "Motor/Pump"
-    if "ev" in text:
-        return "EV"
-    return "Appliance"
+def _load_classification_label(key: str) -> str:
+    return f"{key}\n{LOAD_CLASS_THAI[key]}"
 
 # ── Shared styles ──────────────────────────────────────────────────────────
 HEADER_FILL = PatternFill(start_color="D9E1E8", end_color="D9E1E8", fill_type="solid")
@@ -1030,10 +1018,7 @@ class ScheduleGenerator(BaseGenerator):
                     circuit.wire_size_mm2,
                     circuit.conduit_size_mm,
                     *[circuit.phase_demand_columns[phase] for phase in phases],
-                    _load_classification_label(
-                        circuit.load_type,
-                        circuit.description,
-                    ),
+                    _load_classification_label(circuit.load_class),
                 ],
             )
         total_row = len(model.circuits) + 5
@@ -1058,8 +1043,7 @@ class ScheduleGenerator(BaseGenerator):
         )
         demand_rows: dict[str, list[int]] = {}
         for source_row, circuit in enumerate(model.circuits, start=4):
-            label = _load_classification_label(circuit.load_type, circuit.description)
-            demand_rows.setdefault(label, []).append(source_row)
+            demand_rows.setdefault(circuit.load_class, []).append(source_row)
         demand_cache: dict[str, float] = {}
         for row_index, (label, rows) in enumerate(sorted(demand_rows.items()), start=4):
             connected_refs = [f"'PER-ROOM-LOAD'!$E${r}" for r in rows]
@@ -1073,11 +1057,11 @@ class ScheduleGenerator(BaseGenerator):
                 demand,
                 row_index,
                 [
-                    label,
+                    _load_classification_label(label),
                     f"=SUM({','.join(connected_refs)})",
                     f"=D{row_index}/B{row_index}",
                     f"=SUM({','.join(demand_refs)})",
-                    "Formula from PER-ROOM-LOAD",
+                    "รวมจากแถววงจรใน PER-ROOM-LOAD",
                 ],
             )
         demand_total = len(demand_rows) + 5
@@ -1253,8 +1237,17 @@ class ScheduleGenerator(BaseGenerator):
         module_capacity = model.panel_basis["module_capacity"]["value"]
         if bus_rating is not None and model.main_breaker_a > bus_rating:
             panel_conflicts.append("main breaker exceeds sourced bus rating")
-        if module_capacity is not None and sum(circuit.poles for circuit in model.circuits) > module_capacity:
-            panel_conflicts.append("branch poles exceed sourced module capacity")
+        # A pole count is not a DIN width. Physical multipole assignments are
+        # validated against their own way map by _resolve_panel_basis.
+        usable_ways = model.panel_basis["usable_ways"]["value"]
+        if usable_ways is not None and len(model.circuits) > usable_ways:
+            panel_conflicts.append("branch circuits exceed sourced usable ways")
+        # Keep a lower-bound rejection even without manufacturer widths. Use the
+        # actual assigned way inventory and one minimum position per unplaced device.
+        occupied = sum(len(slots) for slots in layout.get("circuit_slots", {}).values())
+        minimum_positions = occupied + len(layout.get("unplaced_circuit_ids", []))
+        if module_capacity is not None and minimum_positions > module_capacity:
+            panel_conflicts.append("minimum mounting positions exceed module capacity")
         panel_result = "FAIL" if panel_conflicts else "NEEDS_DATA" if missing_panel_sources else "PASS"
         panel_evidence = "; ".join(panel_conflicts + missing_panel_sources) or (
             "Source main/bus/capacity and physical branch way assignments reconcile; "
@@ -1298,6 +1291,31 @@ class ScheduleGenerator(BaseGenerator):
                 json.dumps(model.phase_demand_totals_va),
             ),
         ]
+        draft = (input_data.calc_results.get("electrical") or {}).get("preliminary_panel") or {}
+        if (draft.get("profile") == "full_rcbo_din_rail" and draft.get("status") == "derived_preliminary"
+                and not layout.get("ways") and module_capacity == 24
+                and model.panel_basis["module_capacity"]["source_ref"].get("source_sha256")
+                == draft.get("source_sha256") and draft.get("source_sha256")):
+            from app.services.mep_design_basis import preliminary_rail_review
+
+            rail = preliminary_rail_review([(c.circuit_id, c.load_type) for c in model.circuits])
+            if draft.get("rail_review", rail) != rail or draft.get("branch_count") != len(model.circuits):
+                raise ValueError("Preliminary rail review differs from the frozen panel circuits")
+            for key, label in (("upper", "แถวบนรวมเมน"), ("lower", "แถวล่าง")):
+                checks.append((
+                    f"ตู้แบบ B ร่าง{label}", "FAIL" if key in rail["over_limit"] else "NEEDS_DATA",
+                    rail[f"{key}_modules"], "12 โมดูลต่อแถว",
+                    "สมมติลูกย่อย 2 โมดูล ต้องทวนรุ่นและผังติดตั้งจริง",
+                ))
+            checks.append((
+                "ร่างจำนวนโมดูลรวม", "NEEDS_DATA", 2 + 2 * len(model.circuits), "24 โมดูลรวมเมน",
+                "ยังไม่ระบุแถว " + (", ".join(rail["unclassified"]) or "ไม่มี") + " · จำนวนช่องที่เหลือไม่ยืนยันพื้นที่สำรอง",
+            ))
+        elif module_capacity is not None:
+            checks.append((
+                "พื้นที่ติดตั้งอุปกรณ์", "NEEDS_DATA", module_capacity, "ความจุตู้ตามข้อมูลต้นทาง (โมดูล)",
+                "รอความกว้างเมนและลูกย่อยตามรุ่นจริง จำนวนขั้วไม่ระบุจำนวนโมดูล",
+            ))
         # Preserve original machine states separately from recipient-facing text.
         metadata.append(["load_check_results", json.dumps([
             {"rule": rule, "result": result, "measured": measured, "evidence": evidence}
@@ -1310,7 +1328,8 @@ class ScheduleGenerator(BaseGenerator):
             "main_ic_ka": "พิกัดตัดกระแสเมน", "upstream_panel": "ตู้ต้นทาง",
             "panel_location": "ตำแหน่งตู้", "panel_mounting": "วิธีติดตั้งตู้",
             "main breaker exceeds sourced bus rating": "เมนเกินพิกัดบัส",
-            "branch poles exceed sourced module capacity": "จำนวนขั้วเกินความจุโมดูล",
+            "branch circuits exceed sourced usable ways": "จำนวนวงจรย่อยเกินช่องใช้งาน",
+            "minimum mounting positions exceed module capacity": "ตำแหน่งติดตั้งขั้นต่ำเกินความจุโมดูล",
         }
         for row_index, (rule, result, measured, limit, evidence) in enumerate(checks, start=4):
             if rule == "Panel basis and physical way mapping" and (panel_conflicts or missing_panel_sources):

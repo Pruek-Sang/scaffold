@@ -294,6 +294,30 @@ def _solar_leaf(spec_json: dict[str, Any], key: str) -> dict[str, Any] | None:
     )
 
 
+def _bind_soil_bearing(spec: dict[str, Any], civil: dict[str, Any]) -> None:
+    """Reconcile declared kPa before any regional fallback. Do not infer a soil report."""
+    declared: set[float] = set()
+    for path in (("engineering", "soil_bearing_kpa"), ("civil", "soil_bearing_kpa"), ("soil_bearing_kpa",)):
+        leaf = _get_nested(spec, path)
+        if not leaf or leaf.get("value") is None or leaf.get("source") in {
+            "assumption", "system_default", "profile", "default", "inferred",
+        }:
+            continue
+        value = leaf["value"]
+        if (type(value) not in (int, float) or not math.isfinite(value) or value <= 0
+                or str(leaf.get("unit") or "kPa").lower() != "kpa"):
+            raise ValueError("NEEDS_CLARIFICATION: invalid soil_bearing_kpa or unit")
+        declared.add(float(value))
+    if len(declared) > 1:
+        raise ValueError("NEEDS_CLARIFICATION: conflicting soil_bearing_kpa")
+    # This internal fallback is assigned only from a hash-checked regional book.
+    civil.pop("regional_bearing_kpa", None)
+    if declared:
+        civil["soil_bearing_kpa"] = declared.pop()
+    else:
+        civil.pop("soil_bearing_kpa", None)
+
+
 def _bind_pump_head(spec: dict[str, Any], sanitary: dict[str, Any]) -> None:
     """Reconcile declared heads before hashing the runtime and before calculations."""
     paths = (
@@ -357,6 +381,7 @@ def compile_runtime_house_spec(
         "standard_profile": _unwrap_section(standard_profile or {}),
     }
 
+    _bind_soil_bearing(spec_json, kwargs["civil"])
     _bind_pump_head(spec_json, kwargs["sanitary"])
     brief_profile = _get_nested(spec_json, ("program", "residential_brief_profile"))
     residential = brief_profile is not None and brief_profile.get("value") == RESIDENTIAL_BRIEF_PROFILE

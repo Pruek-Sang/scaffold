@@ -30,6 +30,7 @@ from app.security.project_access import (
     require_project_access,
 )
 from app.services.engineer_signoff import (
+    SIGNOFF_FIELD_PREFIX,
     SignoffServiceError,
     get_engineer_review,
     revoke_signoff,
@@ -103,6 +104,8 @@ async def create_sign_off(
 ) -> SignOffRead:
     await _verify_spec_belongs_to_project(project.id, spec_id, db)
 
+    if payload.field_path.startswith(SIGNOFF_FIELD_PREFIX):
+        raise HTTPException(status_code=409, detail="Use the discipline review to sign a design run.")
     repo = BaseRepository(SignOff, db)
     sign_off = await repo.create(
         project_spec_id=spec_id,
@@ -159,6 +162,8 @@ async def update_sign_off(
     await _verify_spec_belongs_to_project(project.id, spec_id, db)
 
     sign_off = await _get_sign_off_or_404(sign_off_id, spec_id, db)
+    if sign_off.field_path.startswith(SIGNOFF_FIELD_PREFIX):
+        raise HTTPException(status_code=409, detail="Use the discipline review to change an approval.")
     update_kwargs: dict[str, str | datetime | None] = {}
     if payload.status is not None:
         valid_statuses = {"approved", "rejected"}
@@ -227,6 +232,7 @@ async def approve_project_disciplines(
             user_id=current_user.id,
             role_names=role_names,
             disciplines=payload.disciplines,
+            design_run_id=payload.design_run_id,
             license_number=payload.license_number,
             comment=payload.comment,
         )

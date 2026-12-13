@@ -2120,6 +2120,39 @@ p {
   padding: 10px;
 }
 
+.engineer-prop-item {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.engineer-prop-item > span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.engineer-prop-item .panel-note {
+  grid-column: 1 / -1;
+  white-space: normal;
+  border-radius: 6px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .engineer-prop-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .engineer-prop-item > span {
+    text-align: left;
+  }
+}
+
 .signoff-dialog {
   position: fixed;
   inset: 0;
@@ -3072,6 +3105,31 @@ p {
   border-color: rgba(216, 162, 58, 0.5);
   background: var(--gold-soft);
   color: var(--gold);
+}
+
+.brief-region {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.brief-region select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  font: inherit;
+}
+
+.brief-region span {
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
 }
 
 .brief-action-card {

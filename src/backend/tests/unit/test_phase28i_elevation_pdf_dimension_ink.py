@@ -154,7 +154,28 @@ def test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_fa
     failed = {row["check"]: row for row in truth["checks"] if not row["pass"]}
     frontage = "A-ARCH.dxf:site_frontage_compass"
     assert failed[frontage]["evidence"]["issues"] == ["road 0-1: frontage/FRONT differ 180.000000 deg"]
-    assert set(failed) == sanitary_failures | foundation_failures | {
+    # This SHA-pinned 2026-11-05 archive still prints machine keys. Each
+    # affected sheet must independently fail the readable gap-note gate.
+    archived_notes = (
+        ("A-ARCH.dxf", ("A-201", "A-202"), "ARCH_STAIR_DETAIL_SOURCE_GAP"),
+        ("E-ELECTRICAL.dxf", ("E-101", "E-102"), "CEILING_FINISH_SOURCE_GAP"),
+        ("P-SANITARY.dxf", ("P-000", "P-602", "P-602-02", "P-602-03"), "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP"),
+    )
+    note_failures = set()
+    with ZipFile(io.BytesIO(actual[0])) as archive:
+        for filename, sheets, code in archived_notes:
+            document = ezdxf.read(io.StringIO(archive.read(filename).decode("utf-8")))
+            for sheet in sheets:
+                layout = document.layout(sheet)
+                text = [e.dxf.text if e.dxftype() == "TEXT" else e.plain_text()
+                        for e in layout.query("TEXT MTEXT")]
+                text.extend(a.dxf.text for block in layout.query("INSERT") for a in block.attribs)
+                assert [line for line in text if "GAPS:" in line] == ["GAPS: " + code]
+                check = f"{filename}:{sheet}:visible_source_gaps"
+                assert failed[check]["evidence"] == {"expected_gap_note": "GAPS: " + code.replace("_", " ")}
+                note_failures.add(check)
+    assert len(note_failures) == 8
+    assert set(failed) == sanitary_failures | foundation_failures | note_failures | {
         "A-ARCH.dxf:section_joinery:B-B", "A-ARCH.dxf:elevation_joinery:SOUTH", frontage}
     assert truth["errors"][:3] == [
         "A-ARCH.dxf site frontage compass: road 0-1: frontage/FRONT differ 180.000000 deg",

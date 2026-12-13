@@ -4119,6 +4119,10 @@ class DXFGenerator(BaseGenerator):
                 offset_y=0.0,
                 audit_tag=audit_tag,
                 orientation=orientation,
+                preserve_frozen_annotations=bool(
+                    input_data.spec_json.get("architecture_geometry")
+                    and not input_data.spec_json.get("civil_method_version")
+                ),
             )
             if view is not None:
                 views.append(view)

@@ -121,3 +121,113 @@ def test_interfloor_symbol_is_not_a_takeoff_or_plan_length():
     assert sheet["G7"].value == 3 and sheet["F8"].value == 1.25
     assert rows == frozen
     assert sheet.auto_filter.ref == "A4:I8"
+
+
+def _wall_panel():
+    host = dict(id="W", room_id="R", floor_id="F", start_x_m=0, start_y_m=0,
+                end_x_m=4, end_y_m=0, thickness_m=.1, height_m=3)
+    panel = dict(panel_id="LP-1", host_wall_segment_id="W", room_id="R", floor_id="F",
+                 wall_inward_normal_xy=[0, 1], position_along_wall_m=2, mounting_height_status="needs_data")
+    column = dict(floor_id="F", x_m=3, y_m=.4, section_width_m=.2, section_depth_m=.2, id="C", design_run_id="A")
+    arch = dict(design_run_id="A", floors=[dict(id="F", level_z_m=0)], walls=[host], openings=[],
+                ancillary_geometry={"columns_v2": [column]},
+                boundaries=[dict(room_id="R", vertex_order=i, x_m=x, y_m=y) for i, (x, y) in
+                            enumerate([(0, 0), (4, 0), (4, 3), (0, 3)])])
+    from app.services.calculators.estimate_reference import preliminary_basis
+
+    return panel, arch, preliminary_basis("central_bkk", "full_rcbo_din_rail")
+
+
+def test_work_area_is_a_draft_and_keeps_the_host_floor():
+    panel, arch, choice = _wall_panel()
+    original = deepcopy((panel, arch, choice))
+    result = devices.review_panel_space(panel, arch, choice)
+    assert (panel, arch, choice) == original
+    assert result["status"] == "plan_screened" and result["installation_verified"] is False
+    assert result["bottom_z_m"] == pytest.approx(1.34)
+    assert result["top_z_m"] == pytest.approx(1.66)
+    assert panel["mounting_height_status"] == "needs_data"
+    col = arch["ancillary_geometry"]["columns_v2"][0]
+    col.update(x_m=2, floor_id="elsewhere")
+    assert devices.review_panel_space(panel, arch, choice)["status"] == "needs_data"
+    col.update(floor_id="F")
+    assert devices.review_panel_space(panel, arch, choice)["obstacles"] == ["column:C"]
+    col.update(design_run_id="foreign")
+    with pytest.raises(ValueError, match="another run"):
+        devices.review_panel_space(panel, arch, choice)
+    arch["floors"][0]["level_z_m"] = None
+    assert "top_z_m" not in devices.review_panel_space(panel, arch, choice)
+
+
+@pytest.mark.parametrize("points, verdict", [
+    ([[0, .1], [4, .1]], "needs_z_over_panel"),
+    ([[0, .1, 1.5], [4, .1, 1.5]], "axis_intersects"),
+    ([[0, .1, 0], [4, .1, 3]], "axis_intersects"),
+    ([[2, .1, 0], [2, .1, 3]], "axis_intersects"),
+    ([[0, .1, 2], [4, .1, 2]], "axis_above"),
+    ([[0, .1, 0], [4, .1, 0]], "axis_below"),
+    ([[0, .6], [4, .6]], "work_area_projection"),
+    ([[0, 2], [4, 2]], "outside_projection"),
+])
+def test_panel_projection_does_not_invent_invert_or_clearance(points, verdict):
+    from app.services.mep_materializer import _panel_route_review
+
+    panel, arch, choice = _wall_panel()
+    panel["placement_review"] = devices.review_panel_space(panel, arch, choice)
+    path, _, basis = _sanitary_segment_geometry(_pipe(points=points))
+    assert _panel_route_review(path, basis, panel) == verdict
+    assert _panel_route_review(path, "schematic_riser", panel) == "schematic"
+    assert _panel_route_review(path, basis, None) == "needs_panel"
+
+
+@pytest.mark.parametrize("levels, verdict", [
+    ([0, -.01, -.02], "consistent"), ([0, -.03, -.02], "reverse"),
+    ([0, -.005, -.02], "below_slope"), ([0, None, -.02], "needs_elevations"),
+    ([0, 0, 0], "below_slope"),
+])
+def test_gravity_checks_each_leg_in_declared_direction(levels, verdict):
+    from app.services.mep_materializer import _grade_review
+
+    pipe = _pipe(elevations_m=levels, points=[[0, 0], [1, 0], [1, 1]], direction_label="toward main stack")
+    points, _, basis = _sanitary_segment_geometry(pipe)
+    assert _grade_review(pipe, points, basis) == verdict
+    assert _grade_review(pipe, points, "schematic_riser") == "schematic"
+
+
+def test_bad_grade_and_unknown_direction_are_not_success():
+    from app.services.mep_materializer import _grade_review, _slope_percent
+
+    assert _slope_percent("nan%") is None and _slope_percent("1:inf") is None
+    pipe = _pipe(elevations_m=[0, -.01], direction_label="unknown")
+    points, _, basis = _sanitary_segment_geometry(pipe)
+    assert _grade_review(pipe, points, basis) == "needs_direction"
+
+
+def test_route_review_is_visible_but_does_not_price_a_pipe():
+    book = openpyxl.Workbook()
+    book.active.title = "metadata"
+    row = dict(segment_id="A1", floor=1, slope="1:100", system="soil", material="PVC",
+               diameter_mm=100, length_basis="source_xyz_centerline", length_m=2.1,
+               grade_review="reverse", panel_review="axis_above")
+    _route_sheet(book, {"model_hash": "r1", "rows": [row]})
+    sheet = book["แนวท่อรอตรวจ"]
+    assert "ย้อน" in sheet["I5"].value and "เหนือตู้" in sheet["I5"].value
+    assert sheet["I5"].alignment.wrap_text and sheet["F5"].value is None and sheet["G5"].value == 2.1
+
+
+def test_grade_preserves_known_faults_when_another_leg_has_no_elevations():
+    from app.services.mep_materializer import _grade_review
+
+    for levels, verdict in (([None, 0, 0.1], "reverse"), ([0, -0.001, None], "below_slope"),
+                            ([0, -0.01, None], "needs_elevations"), ([0, 0, 0.01], "reverse")):
+        pipe = _pipe(points=[[0, 0], [1, 0], [1, 1]], elevations_m=levels, direction_label="toward stack")
+        points, _, basis = _sanitary_segment_geometry(pipe)
+        assert _grade_review(pipe, points, basis) == verdict
+
+
+def test_malformed_slope_is_never_a_positive_grade():
+    from app.services.mep_materializer import _slope_percent
+
+    assert _slope_percent("1:100") == _slope_percent("1%") == 1
+    for value in (True, 1, [], {}, "1:0", "1:2:3"):
+        assert _slope_percent(value) is None

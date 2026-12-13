@@ -66,6 +66,7 @@ Discipline = Literal["architecture", "electrical", "sanitary", "civil"]
 class EngineerSignOffRequest(BaseModel):
     """Request for discipline-level engineer sign-off."""
 
+    design_run_id: uuid.UUID | None = None
     disciplines: list[str] = Field(..., min_length=1, max_length=4)
     license_number: str = Field(..., min_length=1, max_length=100)
     comment: str = Field(..., min_length=1, max_length=2000)

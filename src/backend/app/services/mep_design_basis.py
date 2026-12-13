@@ -269,8 +269,124 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
             **{name: deepcopy(spatial_source[name])
                for name in ("floors", "rooms", "boundaries", "walls", "openings")},
         }
+    if runtime_snapshot.get("preliminary_basis"):
+        choice = runtime_snapshot["preliminary_basis"]
+        basis["preliminary_panel"] = {k: deepcopy(choice[k]) for k in ("panel_profile", "panel", "sha256")}
     basis["design_basis_hash"] = hash_mep_design_basis(basis)
     return basis
+
+
+def preliminary_rail_review(loads: list[tuple[str, str]]) -> dict[str, Any]:
+    """Screen the report's two 12M rails at the upper width, without assigning ways."""
+    upper, lower = 2, 0  # 2M main on the top rail
+    unknown: list[str] = []
+    for circuit_id, load in loads:
+        if load in ("lighting", "receptacle"):
+            upper += 2
+        elif load in ("air_conditioner", "pump"):
+            lower += 2
+        else:
+            unknown.append(circuit_id)
+    return {
+        "upper_modules": upper, "lower_modules": lower, "modules_per_rail": 12,
+        "unclassified": sorted(unknown), "branch_modules_assumed": 2,
+        "over_limit": [name for name, used in (("upper", upper), ("lower", lower)) if used > 12],
+    }
+
+
+def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -> None:
+    """Project a compatible LP-1 reference without changing any circuit or a supplied panel."""
+    choice = basis["preliminary_panel"]
+    profile = choice["panel"]
+    circuits = electrical["circuits"]
+    policy_b = choice["panel_profile"] == "full_rcbo_din_rail"
+    branch_count = len(circuits)
+    # The report gives 1–2 modules per DIN RCBO. Reserve the larger envelope for
+    # the draft, independently of the way count. This is not a factory slot map.
+    modules = 2 + 2 * branch_count if policy_b else None
+    summary: dict[str, Any] = {
+        "profile": choice["panel_profile"], "status": "reference_only",
+        "branch_count": branch_count, "remaining_ways": profile["usable_ways"] - branch_count,
+        "reserved_modules": modules,
+        "remaining_modules": profile["module_capacity"] - modules if modules is not None else None,
+        "layout": profile["panel_layout"], "source_sha256": choice["sha256"],
+    }
+    electrical["preliminary_panel"] = summary
+    rules = basis["effective_rules"]["electrical"]
+    explicit = any(
+        key in owner for owner in (electrical, basis.get("electrical") or {})
+        for key in ("service_equipment", "panel_basis")
+    ) or "panel_basis" in rules or any(
+        (rules.get("service_equipment") or {}).get(key) is not None
+        for key in ("main_breaker_type", "main_breaker_poles")
+    )
+    reason = ""
+    ids = [c["circuit_id"] for c in circuits if "circuit_id" in c]
+    if explicit:
+        reason = "คงข้อมูลตู้ไฟที่ระบุไว้ในโครงการ"
+    elif not circuits or (ids and (len(ids) != branch_count or
+                                    any(not isinstance(i, str) or not i.strip() or i != i.strip() for i in ids)
+                                    or len(set(ids)) != branch_count)):
+        reason = "ตรวจรายการวงจรและรหัสที่ขาดหรือซ้ำก่อนจัดตู้"
+    elif type(electrical.get("phase_count")) is not int or electrical.get("voltage_ln", 230) != 230:
+        reason = "ตรวจจำนวนเฟสและแรงดันเทียบกับตู้ตัวอย่าง 1 เฟส 230 V"
+    elif electrical.get("phase_count") != 1 or electrical.get("main_breaker_a") != 50:
+        reason = "พิกัดเมนหรือจำนวนเฟสต่างจากตู้ตัวอย่าง"
+    elif summary["remaining_ways"] < 0 or (modules is not None and modules > profile["module_capacity"]):
+        reason = "ตู้ตัวอย่างมีพื้นที่ไม่พอสำหรับวงจรที่คำนวณได้"
+    elif not policy_b:
+        reason = "ตู้ปลั๊กออนเป็นตัวเลือกเปรียบเทียบ ต้องตรวจชนิดและขนาดลูกย่อยก่อนจัดตู้"
+    elif not all(
+        row.get("breaker_type") == "RCBO" and type(row.get("poles")) is int and row.get("poles") == 1
+        and row.get("requires_rcd") is True and row.get("rcd_type") == "RCBO 30mA"
+        and row.get("breaker_a") in (6, 10, 16) and row.get("ic_ka") == 6
+        for row in circuits
+    ):
+        reason = "อุปกรณ์ป้องกันวงจรย่อยต่างจากตู้ตัวอย่าง"
+    if reason:
+        summary["reason"] = reason
+        electrical.setdefault("warnings", []).append(reason)
+        return
+
+    summary["status"] = "derived_preliminary"
+    if ids:
+        review = preliminary_rail_review([(row["circuit_id"], row.get("load_type", "")) for row in circuits])
+        summary["rail_review"] = review
+        if review["over_limit"] or review["unclassified"]:
+            electrical.setdefault("warnings", []).append(
+                f"ร่างตู้แบบ B เมื่อลูกย่อยใช้ 2 โมดูล แถวบนรวมเมน {review['upper_modules']}/12 "
+                f"แถวล่าง {review['lower_modules']}/12 โมดูล "
+                f"ยังไม่ระบุแถว {', '.join(review['unclassified']) or 'ไม่มี'} ต้องทวนผังติดตั้ง"
+            )
+    if summary["remaining_modules"] == 0:
+        electrical.setdefault("warnings", []).append(
+            "หากลูกย่อยใช้ตัวละ 2 โมดูล ตู้จะเต็ม แม้จำนวนช่องวงจรจะยังเหลือ"
+        )
+    for section, values in (
+        ("service_equipment", {
+            "main_breaker_type": profile["main_breaker_type"].split("_")[0],
+            "main_breaker_poles": profile["main_breaker_poles"],
+        }),
+        ("panel_basis", {
+            "main_ic_ka": int(profile["main_breaker_type"].split("_")[-1].removesuffix("kA")),
+            **{k: profile[k] for k in ("bus_rating_a", "usable_ways", "module_capacity")},
+        }),
+    ):
+        electrical[section] = {
+            **values, "field_sources": {
+                key: {"source_status": "profile_default", "profile_id": choice["panel_profile"],
+                      "source_sha256": choice["sha256"]} for key in values
+            },
+        }
+
+
+def sanitary_axis_digest(segment_id: str, fixture_id: str | None, points: list[dict[str, float]]) -> str:
+    """Bind the ordered WCS centreline in metres, preserving missing Z across JSON round trips."""
+    return _hash_payload({
+        "segment_id": segment_id, "fixture_id": fixture_id or None,
+        "xyz_m": [[None if p.get(key) is None else float(p[key]) or 0.0
+                   for key in ("x_m", "y_m", "z_m")] for p in points],
+    })
 
 
 def hash_mep_design_basis(basis: dict[str, Any]) -> str:

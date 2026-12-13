@@ -161,7 +161,7 @@ describe("BriefPreviewPanel — engineer review action", () => {
       "brief-run-design-model-button",
     ) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    expect(button.textContent).toContain("Run design model");
+    expect(button.textContent).toContain("คำนวณแบบร่าง");
   });
 
   it("shows a running state while the design model request is pending", () => {
@@ -171,7 +171,7 @@ describe("BriefPreviewPanel — engineer review action", () => {
     ) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(button.textContent).toContain("Running model");
+    expect(button.textContent).toContain("กำลังคำนวณ");
   });
 
   it("renders design run errors as an alert", () => {

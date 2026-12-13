@@ -2,8 +2,8 @@
   "schema": "scaffold.docs_graph.v1",
   "root": "D:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 515,
-  "edge_count": 6492,
+  "node_count": 525,
+  "edge_count": 6635,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2846,6 +2846,21 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "kind": "document",
+      "label": "Phase 28I Batch B preliminary roof connection design, 26 November 2026",
+      "path": "src/docs/outputs/PHASE28I_BATCH_B_CONNECTION_DESIGN_20261126.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I Batch B preliminary roof connection design, 26 November 2026",
+        "Geometry and calculated results",
+        "Four column heads",
+        "Reproduction and acceptance"
+      ],
+      "bytes": 8431,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_bathroom_component_reference_register_20261025_md",
       "kind": "document",
       "label": "Phase28I Bathroom Component Reference Register",
@@ -3589,6 +3604,23 @@
       "headings": [
         "Phase28I - Document Integrity And Historical Test Promotion",
         "Current Execution",
+        "BB02 Horizontal eave seat footprint and replay — 2026-11-26",
+        "BB02 Three-dimensional section envelope fit — 2026-11-26",
+        "BB02 Directional rotation capacity at released ends — 2026-11-26",
+        "BB02 Declared physical-end bending releases — 2026-11-26",
+        "BB02 Original Batch B joint and bearing inventory — 2026-11-26",
+        "BB02 Delivered Member Search Source — 2026-11-26",
+        "BB02 Bounded Candidate Member Search — 2026-11-26",
+        "BB02 Geometric Weld Components And Native Readback — 2026-11-26",
+        "BB02 Upper Transfer Source Inventory - 2026-11-25",
+        "Release 1 Same-Source Local Gate Replay - 2026-11-25",
+        "BB02 Connected Drainage A-301 Side Report - 2026-11-25",
+        "BB02 Connected Drainage A-301 Export RED - 2026-11-25",
+        "BB02 Explicit Upper Bearings Through CAD and A7 - 2026-11-25",
+        "Batch B Frozen Roof Disclosures",
+        "Batch B Fixture Contract Recheck",
+        "BB02 Eave Drainage Draft Through Local API - 2026-11-24",
+        "BB02 Upper Support Geometry Diagnostic - 2026-11-24",
         "BB02 Automatic Framing Geometry RCA - 2026-11-24",
         "BB02 Product Frame Demands And Actual Extrema - 2026-11-24",
         "BB02 Authorized Automatic Preliminary Roof Design - 2026-11-24",
@@ -3599,26 +3631,9 @@
         "BB02 Declared Gable With a Recess",
         "BB02 Irregular Roof Projection",
         "BB02 A-301 Final Dimension Ink",
-        "BB02 Storey Roof Coverage Basis",
-        "BB02 Source-Owned Roof Eave",
-        "BB02 Frozen Roof Gap Readback",
-        "BB02 Declared Roof Bearing Geometry",
-        "BB02 Roof Conveyance Rating Evidence",
-        "Batch B: Physical Storey Junction",
-        "BB02 A6 Canonical Section PDF",
-        "BB02 Member Section And Elevation Projection",
-        "BB02 Roof Member Source",
-        "BB02 Hydraulic Drawing Readback",
-        "BB02 Hydraulic Source Binding",
-        "BB01 Batch B Declared Facade Source - 2026-11-23",
-        "HU18-HU19 Current Scoped Parking Closure - 2026-11-23",
-        "HU19 Parking Cross-View Source Decision - 2026-11-23",
-        "HU18 Parking Root Contract Before Production Edits - 2026-11-18",
-        "HU14-HU17 Scoped Closure - 2026-11-18",
-        "HU17 Actual Solar Stair Crop Root Before Edit - 2026-11-18",
-        "HU16 Revision Provenance RCA Before Repair - 2026-11-17"
+        "BB02 Storey Roof Coverage Basis"
       ],
-      "bytes": 312930,
+      "bytes": 344097,
       "extension": ".md"
     },
     {
@@ -4065,6 +4080,29 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "kind": "document",
+      "label": "Phase 28I fitted roof joints and Batch B",
+      "path": "src/docs/outputs/PHASE28I_FITTED_JOINT_REVIEW_PACKET_20261126.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I fitted roof joints and Batch B",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Rated source and remaining inputs",
+        "Reference applicability",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items"
+      ],
+      "bytes": 10119,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_fixed_paper_ink_review_20261020_md",
       "kind": "document",
       "label": "Phase28I Fixed Paper Text Admission - Self Review",
@@ -4405,6 +4443,39 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "kind": "document",
+      "label": "SCAFFOLD Phase 28I — จุดรับงานต่อ 25 พฤศจิกายน 2026",
+      "path": "src/docs/outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md",
+      "group": "outputs",
+      "headings": [
+        "SCAFFOLD Phase 28I — จุดรับงานต่อ 25 พฤศจิกายน 2026",
+        "Goal และสถานะ",
+        "เริ่มรับงานจากที่นี่",
+        "หลักฐานและจุดแก้ถัดไป",
+        "Roof overflow note fit and local release check",
+        "Current checkpoint — 26 November 2026",
+        "Implemented behavior and acceptance evidence",
+        "Verification boundary",
+        "Latest checkpoint — 26 November 2026, geometric weld components",
+        "Latest checkpoint — bounded member search, 26 November 2026",
+        "Downloaded member-search source — 26 November 2026",
+        "Bearing contact checks — 26 November 2026",
+        "Declared member-end releases — 26 November 2026",
+        "Released-end rotation checks — 26 November 2026",
+        "Section fit and bearing identity — 26 November 2026",
+        "Horizontal eave seat checkpoint — 26 November 2026",
+        "Batch B direct repair checkpoint: anchor-first framing",
+        "Narrow rollback if a regression cannot be corrected",
+        "Verified post-change receipts",
+        "Exact Batch B closure check",
+        "Declared Batch B body-fit fixture",
+        "Physical end inputs for structural closure"
+      ],
+      "bytes": 45157,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_horizontal_depth_rotation_review_20261012_md",
       "kind": "document",
       "label": "Phase28I Horizontal Depth Rotation Review",
@@ -4587,6 +4658,19 @@
         "Delivery Limits"
       ],
       "bytes": 3843,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "kind": "document",
+      "label": "Phase 28I - Lapin reference implementation adoption",
+      "path": "src/docs/outputs/PHASE28I_LAPIN_REFERENCE_20261128.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I - Lapin reference implementation adoption",
+        "Upstream copyright and permission notice"
+      ],
+      "bytes": 4630,
       "extension": ".md"
     },
     {
@@ -4775,6 +4859,48 @@
         "Final Local Checkpoint"
       ],
       "bytes": 5301,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "kind": "document",
+      "label": "Phase 28I — Delivered Member Search Source",
+      "path": "src/docs/outputs/PHASE28I_MEMBER_SEARCH_DELIVERY_REVIEW_PACKET_20261126.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I — Delivered Member Search Source",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items"
+      ],
+      "bytes": 8527,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "kind": "document",
+      "label": "Phase 28I — Bounded Member Candidate Search",
+      "path": "src/docs/outputs/PHASE28I_MEMBER_SEARCH_REVIEW_PACKET_20261126.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I — Bounded Member Candidate Search",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items"
+      ],
+      "bytes": 9656,
       "extension": ".md"
     },
     {
@@ -8190,6 +8316,30 @@
       "extension": ".md"
     },
     {
+      "id": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "kind": "document",
+      "label": "Phase 28I - V6 preliminary structural calculation review packet",
+      "path": "src/docs/outputs/PHASE28I_V6_DESIGN_REVIEW_PACKET_20261128.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I - V6 preliminary structural calculation review packet",
+        "1. Delivery contract",
+        "2. Inputs and provenance",
+        "Declared fit tolerances in V6 (not universal site tolerances)",
+        "Conditional flexible-contact model inputs",
+        "3. Loads and combinations actually solved",
+        "Independently replayed gravity balance",
+        "4. Solver and results",
+        "Same-revision bearing link numerical evidence",
+        "5. All 50 item outcomes and governing calculated checks",
+        "Remaining technical evidence (not reviewer sign-off)",
+        "6. Review and release disposition",
+        "7. Frozen evidence"
+      ],
+      "bytes": 22479,
+      "extension": ".md"
+    },
+    {
       "id": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
       "kind": "document",
       "label": "Phase28I Validation Snapshot Review",
@@ -8263,6 +8413,28 @@
         "Known Risks And Unverified Items"
       ],
       "bytes": 19804,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "kind": "document",
+      "label": "Phase 28I — Declared Fillet-Weld Component Review Packet",
+      "path": "src/docs/outputs/PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md",
+      "group": "outputs",
+      "headings": [
+        "Phase 28I — Declared Fillet-Weld Component Review Packet",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks",
+        "Unverified Items",
+        "Follow-up — declared bearing contact interaction"
+      ],
+      "bytes": 12379,
       "extension": ".md"
     },
     {
@@ -8486,6 +8658,34 @@
         "Preserved Product Work And Acceptance Limits"
       ],
       "bytes": 7100,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "kind": "document",
+      "label": "SCAFFOLD House Layout and Wastewater Handoff",
+      "path": "src/docs/outputs/SCAFFOLD_HOUSE_LAYOUT_HANDOFF_20261204.md",
+      "group": "outputs",
+      "headings": [
+        "SCAFFOLD House Layout and Wastewater Handoff",
+        "รับช่วงใน Session ใหม่ · 4 ธันวาคม 2569",
+        "รอบลงมือ 1 · Brief, New Run และหลักฐานในเครื่อง",
+        "อ่านตามลำดับนี้",
+        "ทำถึงไหนแล้วและหลักฐานอยู่ไหน",
+        "จุดเริ่มลงมือและเกณฑ์ปิดงาน",
+        "Approved work order and acceptance",
+        "ชุดทดสอบและภาพที่จะเก็บ",
+        "Earlier checkpoint records",
+        "Task Identity",
+        "Authority References",
+        "Acceptance Contract",
+        "Changed Files",
+        "Evidence Matrix",
+        "Verification Log",
+        "Visual And Runtime Evidence",
+        "Known Risks And Unverified Items"
+      ],
+      "bytes": 43303,
       "extension": ".md"
     },
     {
@@ -9157,6 +9357,26 @@
         "12. CONSTRUCTABILITY CHECKLIST (รายการตรวจสอบความพร้อมก่อสร้าง)"
       ],
       "bytes": 4951,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "kind": "document",
+      "label": "งานโยธา Level 2 ที่ควรปรับจากตัวอย่าง KAOKLA",
+      "path": "src/docs/reference/KAOKLA_CIVIL_LEVEL2_GAP_REVIEW_20261203.md",
+      "group": "reference",
+      "headings": [
+        "งานโยธา Level 2 ที่ควรปรับจากตัวอย่าง KAOKLA",
+        "1. ฐานแผ่ของบ้านมีแรงสองชุดที่ใช้คนละหน้าที่",
+        "2. ผูกมาตรฐานและสูตรกับสิ่งที่กำลังตรวจ",
+        "3. สิ่งที่เพิ่มได้ใน Level 2 และสิ่งที่รอข้อมูลโครงการ",
+        "4. รายการที่พบเพิ่มจากแบบบ้านและรายงานที่ออกจริง",
+        "5. เทียบเครื่องมือคำนวณสาธารณะทีละตัว",
+        "6. วิธีทำงานที่ยืมจากหกเดโมและเก้าคู่มือ",
+        "7. หน้า Connect ยังมีเครื่องมือเอกสารอีก 24 รายการ",
+        "8. ลำดับนำไปทำและหลักฐานรับงานในอนาคต"
+      ],
+      "bytes": 57276,
       "extension": ".md"
     },
     {
@@ -12469,6 +12689,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_bathroom_component_reference_register_20261025_md",
       "relation": "contains"
     },
@@ -12759,6 +12984,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_fixed_paper_ink_review_20261020_md",
       "relation": "contains"
     },
@@ -12844,6 +13074,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_horizontal_depth_rotation_review_20261012_md",
       "relation": "contains"
     },
@@ -12889,6 +13124,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_layout_engine_type_rca_20261029_md",
       "relation": "contains"
     },
@@ -12930,6 +13170,16 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_measurement_ink_rca_20261020_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
       "relation": "contains"
     },
     {
@@ -13759,6 +14009,11 @@
     },
     {
       "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
       "relation": "contains"
     },
@@ -13770,6 +14025,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_web_pdf_incident_20261018_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
       "relation": "contains"
     },
     {
@@ -13820,6 +14080,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
       "relation": "contains"
     },
     {
@@ -13950,6 +14215,11 @@
     {
       "source": "group_reference",
       "target": "doc_src_docs_reference_combined_edge_cases_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_reference",
+      "target": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
       "relation": "contains"
     },
     {
@@ -20573,6 +20843,51 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_batch_b_connection_design_20261126_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_bathroom_component_reference_register_20261025_md",
       "target": "topic_bim_model",
       "relation": "mentions"
@@ -23154,7 +23469,27 @@
     },
     {
       "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
       "target": "doc_src_docs_outputs_phase28i_orientation_red_20261018_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "target": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
       "relation": "references"
     },
     {
@@ -24523,6 +24858,101 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_constitution_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_skill_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_policies_third_party_2d_reference_policy_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_scaffold_bim_native_source_of_truth_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_second_brain_agent_os_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_fitted_joint_review_packet_20261126_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_fixed_paper_ink_review_20261020_md",
       "target": "topic_bim_model",
       "relation": "mentions"
@@ -25448,6 +25878,81 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_observability",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_handoff_20261125_batch_b_a6_md",
+      "target": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_horizontal_depth_rotation_review_20261012_md",
       "target": "topic_bim_model",
       "relation": "mentions"
@@ -26004,6 +26509,46 @@
     },
     {
       "source": "doc_src_docs_outputs_phase28i_joint_reservation_review_20261010_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_lapin_reference_20261128_md",
       "target": "topic_security",
       "relation": "mentions"
     },
@@ -26565,6 +27110,141 @@
     {
       "source": "doc_src_docs_outputs_phase28i_measurement_ink_rca_20261020_md",
       "target": "doc_src_docs_outputs_phase28i_measurement_domain_review_packet_20261020_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_delivery_review_packet_20261126_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_member_search_review_packet_20261126_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
       "relation": "references"
     },
     {
@@ -36703,6 +37383,51 @@
       "relation": "mentions"
     },
     {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_v6_design_review_packet_20261128_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
       "source": "doc_src_docs_outputs_phase28i_validation_snapshot_review_20261027_md",
       "target": "topic_brief",
       "relation": "mentions"
@@ -36885,6 +37610,81 @@
     {
       "source": "doc_src_docs_outputs_phase28i_web_pdf_incident_20261018_md",
       "target": "doc_src_docs_outputs_phase28i_stair_red_and_issue_coverage_20261016_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "doc_src_docs_outputs_phase28i_document_integrity_promotion_rca_20261114_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_phase28i_weld_component_review_packet_20261126_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
       "relation": "references"
     },
     {
@@ -37495,6 +38295,106 @@
     {
       "source": "doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md",
       "target": "doc_src_docs_second_brain_agent_os_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_observability",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "topic_security",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_50_llm_wiki_bim_native_context_index_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_50_llm_wiki_cad_document_skill_routing_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_50_llm_wiki_index_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_context_index_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_governance_review_packet_contract_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_readme_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_scaffold_bim_native_source_of_truth_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_second_brain_agent_os_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_scaffold_house_layout_handoff_20261204_md",
+      "target": "doc_src_docs_testing_live_acceptance_test_protocol_md",
       "relation": "references"
     },
     {
@@ -38686,6 +39586,41 @@
       "source": "doc_src_docs_reference_combined_edge_cases_md",
       "target": "topic_frontend",
       "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_brief",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_reference_kaokla_civil_level2_gap_review_20261203_md",
+      "target": "doc_src_docs_reference_civil_formulas_md",
+      "relation": "references"
     },
     {
       "source": "doc_src_docs_reference_ocr_sanitary_plumbing_txt",

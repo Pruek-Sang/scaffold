@@ -416,7 +416,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -484,10 +484,6 @@ class TestMigrationLiveDB:
             engine.dispose()
             command.downgrade(self.alembic_cfg, "001_wave_0_foundation")
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-PG-TRIGGER: PG 16-alpine trigger behavior differs from production Neon. Owner: @cipher. Ticket: TD-006. Closes when: CI PG version matches production PG version.",
-    )
     def test_insert_select_round_trip(self) -> None:
         """Insert test data into all 5 tables and verify round-trip."""
         import sqlalchemy as sa
@@ -496,7 +492,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -507,7 +503,7 @@ class TestMigrationLiveDB:
                     sa.text(
                         "INSERT INTO bim.catalog_entries "
                         "(kind, code, name, unit, discipline, data) "
-                        "VALUES (:kind, :code, :name, :unit, :discipline, :data::jsonb)"
+                        "VALUES (:kind, :code, :name, :unit, :discipline, CAST(:data AS jsonb))"
                     ),
                     {
                         "kind": "load",
@@ -538,7 +534,7 @@ class TestMigrationLiveDB:
                     sa.text(
                         "INSERT INTO bim.standard_profiles "
                         "(name, version, rules_json) "
-                        "VALUES (:name, :version, :rules_json::jsonb)"
+                        "VALUES (:name, :version, CAST(:rules_json AS jsonb))"
                     ),
                     {
                         "name": "IEC 60364",
@@ -592,7 +588,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -686,7 +682,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -724,7 +720,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -760,7 +756,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -796,7 +792,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -859,7 +855,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -917,7 +913,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -987,7 +983,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -1060,52 +1056,43 @@ class TestMigrationLiveDB:
             engine.dispose()
             command.downgrade(self.alembic_cfg, "001_wave_0_foundation")
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-PG-TRIGGER: PG 16-alpine trigger behavior differs from production Neon. Owner: @cipher. Ticket: TD-006. Closes when: CI PG version matches production PG version.",
-    )
     def test_updated_at_trigger_catalog_entries(self) -> None:
         """Verify set_updated_at trigger fires on UPDATE for catalog_entries."""
         self._assert_updated_at_trigger(
             table="catalog_entries",
             insert_sql=(
                 "INSERT INTO bim.catalog_entries "
-                "(kind, code, name, unit, discipline) "
-                "VALUES ('load', 'L-TRIGGER', 'Trigger Test Load', 'ea', 'electrical')"
+                "(kind, code, name, unit, discipline, created_at, updated_at) "
+                "VALUES ('load', 'L-TRIGGER', 'Trigger Test Load', 'ea', 'electrical', "
+                "now() - interval '1 minute', now() - interval '1 minute')"
             ),
             id_lookup=("code", "L-TRIGGER"),
             update_sql=("SET name = 'Updated Trigger Test'"),
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-PG-TRIGGER: PG 16-alpine trigger behavior differs from production Neon. Owner: @cipher. Ticket: TD-006. Closes when: CI PG version matches production PG version.",
-    )
     def test_updated_at_trigger_price_books(self) -> None:
         """Verify set_updated_at trigger fires on UPDATE for price_books."""
         self._assert_updated_at_trigger(
             table="price_books",
             insert_sql=(
                 "INSERT INTO bim.price_books "
-                "(name, version, effective_from) "
-                "VALUES ('Trigger Test Book', '1.0', '2026-01-01')"
+                "(name, version, effective_from, created_at, updated_at) "
+                "VALUES ('Trigger Test Book', '1.0', '2026-01-01', "
+                "now() - interval '1 minute', now() - interval '1 minute')"
             ),
             id_lookup=("name", "Trigger Test Book"),
             update_sql=("SET version = '2.0'"),
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="XF-PG-TRIGGER: PG 16-alpine trigger behavior differs from production Neon. Owner: @cipher. Ticket: TD-006. Closes when: CI PG version matches production PG version.",
-    )
     def test_updated_at_trigger_standard_profiles(self) -> None:
         """Verify set_updated_at trigger fires on UPDATE for standard_profiles."""
         self._assert_updated_at_trigger(
             table="standard_profiles",
             insert_sql=(
                 "INSERT INTO bim.standard_profiles "
-                "(name, version) "
-                "VALUES ('Trigger Test Std', '2025')"
+                "(name, version, created_at, updated_at) "
+                "VALUES ('Trigger Test Std', '2025', "
+                "now() - interval '1 minute', now() - interval '1 minute')"
             ),
             id_lookup=("name", "Trigger Test Std"),
             update_sql=("SET version = '2026'"),
@@ -1119,14 +1106,13 @@ class TestMigrationLiveDB:
         update_sql: str,
     ) -> None:
         """Generic helper: insert, verify timestamps, update, verify trigger fired."""
-        import time
         import sqlalchemy as sa
         from alembic import command
 
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -1147,8 +1133,9 @@ class TestMigrationLiveDB:
                 initial_updated = row.updated_at
                 row_id = row.id
 
-                # Wait to ensure time difference
-                time.sleep(0.1)
+                # NOW() is fixed for the transaction. The fixture starts one
+                # minute earlier so the trigger must actually change the value.
+                assert initial_created == initial_updated
 
                 # Update the row
                 conn.execute(

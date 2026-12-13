@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,6 +7,7 @@ import {
   createDesignRun,
   createProject,
   downloadExportFile,
+  downloadLapin3dPackage,
   downloadProjectPackage,
   fetchDesignRunExports,
   fetchEngineerReview,
@@ -26,8 +28,25 @@ function jsonResponse(payload: unknown): Response {
   });
 }
 
-function zipResponse(): Response {
-  return new Response("zip-bytes", {
+function zipResponse(change: Record<string, unknown> = {}): Response {
+  const entry = {
+    filename: "engineer/01.pdf",
+    design_run_id: "run-1",
+    bytes: 3,
+  };
+  const manifest = {
+    project_id: "project-1",
+    design_run_id: "run-1",
+    audience: "engineer",
+    document_count: 1,
+    documents: [entry],
+    ...change,
+  };
+  const bytes = zipSync({
+    "manifest.json": strToU8(JSON.stringify(manifest)),
+    "engineer/01.pdf": strToU8("pdf"),
+  });
+  return new Response(bytes.slice().buffer, {
     headers: { "Content-Type": "application/zip" },
     status: 200,
   });
@@ -224,6 +243,7 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     const fetchMock = mockFetch(jsonResponse({ signed: [] }));
     const payload = {
       comment: "อนุมัติสำหรับทดสอบ",
+      design_run_id: "4ebbcf90-7197-4848-848f-8e961d804ddb",
       disciplines: ["architecture", "electrical"],
       license_number: "ENG-1234",
     };
@@ -255,10 +275,88 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     });
   });
 
+  it.each([
+    ["text/html", "<html>error</html>"],
+    ["application/zip", ""],
+    ["application/zip", "not a package".repeat(8)],
+    ["application/zip", "PK\x03\x04" + "x".repeat(80)],
+  ])(
+    "rejects invalid package responses even on HTTP 200 (%s)",
+    async (type, body) => {
+      mockFetch(new Response(body, { headers: { "Content-Type": type } }));
+      await expect(
+        downloadProjectPackage("project-1", "owner", "run-1"),
+      ).rejects.toMatchObject({
+        code: "invalid_package_zip",
+      });
+    },
+  );
+
+  it.each([
+    [{ project_id: "other" }, "package_scope_mismatch"],
+    [{ design_run_id: "other" }, "package_scope_mismatch"],
+    [{ audience: "owner" }, "package_scope_mismatch"],
+    [
+      {
+        documents: [
+          { filename: "engineer/01.pdf", design_run_id: "other", bytes: 3 },
+        ],
+      },
+      "package_scope_mismatch",
+    ],
+    [{ document_count: 0, documents: [] }, "invalid_package_zip"],
+    [{ document_count: 2 }, "invalid_package_zip"],
+    [
+      {
+        documents: [
+          { filename: "engineer/absent.pdf", design_run_id: "run-1", bytes: 3 },
+        ],
+      },
+      "invalid_package_zip",
+    ],
+    [
+      {
+        documents: [
+          { filename: "engineer/01.pdf", design_run_id: "run-1", bytes: 4 },
+        ],
+      },
+      "invalid_package_zip",
+    ],
+  ] as const)(
+    "rejects a different or incomplete package %j",
+    async (override, code) => {
+      mockFetch(zipResponse(override));
+      await expect(
+        downloadProjectPackage("project-1", "engineer", "run-1"),
+      ).rejects.toMatchObject({ code });
+    },
+  );
+
+  it.each(["run-1", "other"])("checks the active Lapin run %s", async (run) => {
+    const bytes = zipSync({
+      "LAPIN-INTENT.json": strToU8(
+        JSON.stringify({ lineage: { design_run_id: run } }),
+      ),
+      "BIM-MODEL.ifc": strToU8("IFC"),
+      "README-LAPIN.md": strToU8("Lapin"),
+    });
+    mockFetch(
+      new Response(bytes.slice().buffer, {
+        headers: { "Content-Type": "application/zip" },
+      }),
+    );
+    const outcome = downloadLapin3dPackage("run-1");
+    if (run === "run-1") expect((await outcome).size).toBe(bytes.length);
+    else
+      await expect(outcome).rejects.toMatchObject({
+        code: "package_scope_mismatch",
+      });
+  });
+
   it("downloads package zip from the audience endpoint with zip accept header", async () => {
     const fetchMock = mockFetch(zipResponse());
 
-    const blob = await downloadProjectPackage("project-1", "engineer");
+    const blob = await downloadProjectPackage("project-1", "engineer", "run-1");
 
     const { init, url } = firstRequest(fetchMock);
     const headers = headersOf(init);

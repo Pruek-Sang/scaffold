@@ -30,6 +30,8 @@ OUTPUT_DIR = PROJECT_ROOT / "database" / "seeds"
 OUTPUT_PATH = OUTPUT_DIR / "price_catalog_seed_v2.json"
 BOQ_MATERIAL_TEXT_KINDS = frozenset({"concrete_material", "brick_block_stone"})
 TABLE_UNIT_TEXT = {
+    "อนั": "อัน", "ชด": "ชุด", "ถงั": "ถัง", "แผน่": "แผ่น",
+    "เครอื่ ง": "เครื่อง", "ชนิ้": "ชิ้น", "ลงั": "ลัง", "กลอ่ ง": "กล่อง",
     "กอ้ น": "ก้อน", "ทอ่ น": "ท่อน", "100 กอ้ น/": "100 ก้อน/ถุง",
     "ตนั": "ตัน", "มว้ น": "ม้วน", "ถง": "ถุง",
     "60 แผน่": "60 แผ่น", "100 แผน่": "100 แผ่น", "144 แผน่": "144 แผ่น",
@@ -561,35 +563,25 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
             break
         name_th = lines[i].strip()
 
-        # Handle multiline names — some names span 2 lines in raw text
-        # (e.g., brand on second line, or continuation of description)
+        # A model suffix can be numeric. Accept a price only before a unit,
+        # and never consume the next product as part of a wrapped name.
         i += 1
-        if i >= lines_len:
-            break
-        next_line = lines[i].strip()
-
-        # Check if next line is a price (numeric) or a name continuation
-        if _is_valid_price_line(next_line):
-            price_str = next_line
-            # Next: unit
-            i += 1
-            if i >= lines_len:
+        price_str = ""
+        for _ in range(3):
+            if i + 1 >= lines_len or _is_raw_text_boundary(lines[i]) or _is_valid_code_line(lines[i].strip()):
                 break
-            unit_th = lines[i].strip()
-            i += 1
-        else:
-            # Name continuation — append
-            name_th = name_th + " " + next_line
-            i += 1
-            if i >= lines_len:
+            candidate, following = lines[i].strip(), lines[i + 1].strip()
+            if (_is_valid_price_line(candidate) and following
+                    and not _is_valid_price_line(following) and not _is_raw_text_boundary(lines[i + 1])):
+                price_str, unit_th = candidate, following
+                i += 2
                 break
-            price_str = lines[i].strip()
-            # Next: unit
-            i += 1
-            if i >= lines_len:
+            if not candidate:
                 break
-            unit_th = lines[i].strip()
+            name_th += " " + candidate
             i += 1
+        if not price_str:
+            continue
 
         if unit_th == "100 ก้อน/" and i < lines_len and lines[i].strip() == "ถุง":
             unit_th = "100 ก้อน/ถุง"
@@ -626,8 +618,7 @@ def _parse_raw_text_section(lines: list[str], start_idx: int) -> tuple[dict[str,
         }
         if kind in BOQ_MATERIAL_TEXT_KINDS:
             items[code]["unit"] = BOQ_MATERIAL_UNITS.get(unit_th, unit_th)
-        if kind in BOQ_MATERIAL_TEXT_KINDS or code.startswith(("13", "15")) or unit_th in {"ตัน", "ม้วน"}:
-            items[code]["source_meta"]["raw_code_line"] = code_line
+        items[code]["source_meta"]["raw_code_line"] = code_line
 
     return items, i
 
@@ -702,8 +693,6 @@ def _reconcile_boq_material_text(table_item: dict[str, Any], raw_item: dict[str,
     raw_unit = raw_item["unit_th"]
     review_kind = table_item["code"].startswith(("13", "15"))
     material = table_item["kind"] in BOQ_MATERIAL_TEXT_KINDS
-    if not (material or review_kind or table_unit in {"ตนั", "มว้ น"}):
-        return table_item
     if (table_item["code"] != raw_item["code"] or table_item["unit_price"] != raw_item["unit_price"]
             or raw_item["kind"] != table_item["kind"] or not raw_item["name_th"]
             or TABLE_UNIT_TEXT.get(table_unit, table_unit) != raw_unit):
@@ -723,12 +712,21 @@ def _reconcile_boq_material_text(table_item: dict[str, Any], raw_item: dict[str,
         source_text["unit_state"] = "package"
     if review_kind:
         source_text["classification_review_required"] = True
+    # Keep commercial units distinct outside the established BOQ mappings.
+    unit = table_item["unit"]
+    if material:
+        unit = BOQ_MATERIAL_UNITS.get(raw_unit, raw_unit)
+    elif table_unit in {"ตนั", "มว้ น"} or review_kind:
+        unit = raw_item["unit"]
+    elif table_unit in TABLE_UNIT_TEXT:
+        unit = raw_unit
     return {
         **table_item,
         "name_th": raw_item["name_th"],
-        "manufacturer": raw_item["manufacturer"],
+        "manufacturer": (raw_item["manufacturer"] if material or review_kind or table_unit in {"ตนั", "มว้ น"}
+                         else table_item["manufacturer"]),
         "unit_th": raw_unit,
-        "unit": BOQ_MATERIAL_UNITS.get(raw_unit, raw_unit) if material else raw_item["unit"],
+        "unit": unit,
         "source": "raw_text",
         "source_meta": {**raw_item["source_meta"], "source_text": source_text},
     }
@@ -767,7 +765,7 @@ def parse_price_document() -> list[dict[str, Any]]:
             table_only -= 1
             merged[code] = _reconcile_boq_material_text(merged[code], item)
         else:
-            merged[code] = item
+            merged[code] = _reconcile_boq_material_text(item, item)
             raw_text_only += 1
 
     logger.info(

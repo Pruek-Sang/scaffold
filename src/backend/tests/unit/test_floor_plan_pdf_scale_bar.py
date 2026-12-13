@@ -31,3 +31,10 @@ def test_five_metre_bar_measures_five_thousand_model_mm_at_declared_scale(scale)
         # serialized vectors, while this separately confirms displayed ink.
         assert paper_width_mm == pytest.approx(serialized_width_mm, abs=.0001)
         assert f"SCALE 1:{scale}" in pdf[0].get_text()
+        words = pdf[0].get_text("words")
+        labels = {int(word[4]): (word[0] + word[2]) / 2 for word in words if word[4].isdigit()}
+        assert set(labels) == ({0, 5} if scale == 500 else set(range(6)))
+        start, end = min(r.x0 for r in rectangles), max(r.x1 for r in rectangles)
+        for tick, centre in labels.items():
+            assert centre == pytest.approx(start + (end - start) * tick / 5, abs=0.3)
+        assert all(0 <= word[0] < word[2] <= page_size[0] for word in words)

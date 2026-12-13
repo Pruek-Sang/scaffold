@@ -209,12 +209,72 @@ async def test_actual_conflicting_brief_correction_and_confirmation(request: pyt
     assert replies[0]["spec_generated"] is False
     final = replies[1]
     assert final["spec_generated"] is True and "site_area_consistency" not in final["unresolved"]
+    assert final["unresolved"] == ["engineer_default_confirmation"]
+    assert final["source_status"]["engineering.engineer_ack"] == "needs_data"
+    assert final["source_status"]["engineering.engineer_confirmation_status"] == "needs_data"
+    assert final["mapping"]["engineering"]["engineer_ack"] is not True
+    assert final["mapping"]["engineering"]["engineer_confirmation_status"] != "accepted"
+    stored = await client.get(f"/api/v1/projects/{project['id']}/specs/{final['spec_id']}", headers=headers)
+    assert stored.status_code == 200 and stored.json()["status"] == "draft"
     run, calculations, _boq = await _run_design(client, headers, project["id"], final["spec_id"])
     save(tmp_path, "corrected-source.json", {"project_id": project["id"], "run": run, "calculations": calculations,
         "scene": await scene(engine, project["id"])})
     assert run["input_snapshot"]["land_area_sqw"]["value"] == 48.
     assert final["mapping"]["site"]["lot_width"] == 12. and final["mapping"]["site"]["lot_depth"] == 16.
     assert final["mapping"]["site"]["lot_area"] == final["mapping"]["site"]["land_area_sqw"] == 48.
+
+
+@pytest.mark.parametrize(("original", "correction", "width", "depth"), [
+    ("width 12 m depth 16 m", "กว้าง 12.5 เมตร", 12.5, 16.0),
+    ("width 10 m depth 19 m", "ลึก 20 เมตร", 10.0, 20.0),
+])
+async def test_confirming_one_lot_dimension_preserves_area_and_engineer_review(
+        request: pytest.FixtureRequest, original: str, correction: str, width: float, depth: float):
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I correct a lot dimension")
+    url = f"/api/v1/brief/projects/{project['id']}/turns"
+    conversation = {}
+    for message in (VALID_BRIEF.replace("width 10 m depth 20 m", original), correction):
+        response = await client.post(url, headers=headers,
+                                     json={**conversation, "input": {"type": "text", "content": message}})
+        assert response.status_code == 201, response.text
+        body = response.json()
+        conversation = {"conversation_id": body["conversation_id"]}
+        assert "site_area_consistency" in body["unresolved"]
+        assert body["spec_id"] is None and not body["spec_generated"]
+    response = await client.post(url, headers=headers,
+                                 json={**conversation, "input": {"type": "text", "content": "ใช่"}})
+    assert response.status_code == 201, response.text
+    final = response.json()
+    assert final["spec_generated"] is True and final["unresolved"] == ["engineer_default_confirmation"]
+    assert final["source_status"]["engineering.engineer_ack"] == "needs_data"
+    site = final["mapping"]["site"]
+    assert site["plot_width_m"] == site["lot_width"] == width
+    assert site["plot_depth_m"] == site["lot_depth"] == depth
+    assert site["land_area_sqw"] == site["lot_area"] == width * depth / 4 == 50.0
+
+
+@pytest.mark.parametrize(("area", "reply", "kept"), [(48, "ไม่", 50), (49, "ใช่", 49)])
+async def test_area_correction_cannot_publish_a_still_conflicting_site(
+        request: pytest.FixtureRequest, area: int, reply: str, kept: int):
+    client = request.getfixturevalue("async_client")
+    headers = request.getfixturevalue("auth_headers_fixture")
+    project = await request.getfixturevalue("project_factory")(name="P28I site correction negative")
+    url = f"/api/v1/brief/projects/{project['id']}/turns"
+    prompt = VALID_BRIEF.replace("width 10 m depth 20 m", "width 12 m depth 16 m")
+    conversation = {}
+    for message in (prompt, f"land {area} sq.wah", reply):
+        response = await client.post(url, headers=headers,
+                                     json={**conversation, "input": {"type": "text", "content": message}})
+        assert response.status_code == 201, response.text
+        body = response.json()
+        conversation = {"conversation_id": body["conversation_id"]}
+        assert "site_area_consistency" in body["unresolved"]
+        assert body["spec_id"] is None and body["spec_generated"] is False
+    assert body["mapping"]["site"]["land_area_sqw"] == kept
+    after = await scene(request.getfixturevalue("test_engine"), project["id"])
+    assert all(rows == [] for rows in after.values())
 
 
 @pytest.mark.parametrize("bedrooms,bathrooms,area,width,depth", [(2, 1, 48, 12, 16), (3, 2, 50, 10, 20)])
