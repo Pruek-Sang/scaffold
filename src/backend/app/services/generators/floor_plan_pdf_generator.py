@@ -600,19 +600,25 @@ class FloorPlanPDFGenerator(BaseGenerator):
         door_clearances = tuple(swing.clearance() for swing in door_swings.values())
         wall_ink = tuple(LineString(segment) for segment in wall_faces) if door_clearances else ()
         label_obstacles: list[BaseGeometry] = [*door_clearances, *(LineString(line) for line in wall_faces)]
-        dimensioned_rooms = []
-        for room in floor_layout.rooms:
-            room_matches_overall = source_walls and all(
-                math.isclose(value, expected, abs_tol=0.001)
-                for value, expected in (
-                    (room.x, min_x_m),
-                    (room.y, min_y_m),
-                    (room.width, floor_layout.total_width),
-                    (room.length, floor_layout.total_length),
+        dimensioned_rooms = [
+            room for room in floor_layout.rooms
+            if not (
+                source_walls
+                and all(
+                    math.isclose(value, expected, abs_tol=0.001)
+                    for value, expected in (
+                        (room.x, min_x_m),
+                        (room.y, min_y_m),
+                        (room.width, floor_layout.total_width),
+                        (room.length, floor_layout.total_length),
+                    )
                 )
             )
-            if not room_matches_overall:
-                dimensioned_rooms.append(room)
+        ]
+        room_dim_obstacles = tuple(
+            self._room_dimension_boxes(c, dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale)
+        )
+        for room in floor_layout.rooms:
             self._draw_room(
                 c,
                 origin_x,
@@ -625,6 +631,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 source_walls=source_walls,
                 door_clearances=door_clearances,
                 wall_ink=wall_ink,
+                dim_obstacles=room_dim_obstacles,
                 label_obstacles=label_obstacles,
             )
         # Plot the same presentation furniture as the model under plan linework.
@@ -841,6 +848,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         source_walls: list[dict[str, Any]] | None = None,
         door_clearances: tuple[Polygon, ...] = (),
         wall_ink: tuple[LineString, ...] = (),
+        dim_obstacles: tuple[BaseGeometry, ...] = (),
         label_obstacles: list[BaseGeometry] | None = None,
     ) -> None:
         rx_mm = float(room.x - min_x_m) * 1000.0
@@ -900,30 +908,42 @@ class FloorPlanPDFGenerator(BaseGenerator):
         max_text_w = max(rw - 4.0, 12.0)
         name_size = float(ROOM_NAME_FONT_SIZE_PT)
         name_lines = [room.name]
+        words = room.name.split()
+        wrapped_lines: list[str] = [room.name]
+        if len(words) >= 2:
+            mid = max(1, len(words) // 2)
+            wrapped_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
         if c.stringWidth(room.name, name_font, name_size) > max_text_w:
-            words = room.name.split()
-            if len(words) >= 2:
-                mid = max(1, len(words) // 2)
-                name_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
-            while name_size > 7.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
-                name_size -= 0.5
+            # Prefer a slightly smaller single-line label for short indexed room names
+            # (e.g., "Bathroom 1") before breaking a trailing digit onto its own line.
+            keep_single = len(words) == 2 and len(words[1]) <= 2 and c.stringWidth(room.name, name_font, 9.5) <= max_text_w
+            if keep_single:
+                while name_size > 9.5 and c.stringWidth(room.name, name_font, name_size) > max_text_w:
+                    name_size -= 0.5
+            else:
+                name_lines = wrapped_lines
+                while name_size > 7.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
+                    name_size -= 0.5
         area_text = f"{room.area_m2:.1f} m\u00b2"
         area_size = float(ROOM_AREA_FONT_SIZE_PT)
         while area_size > 7.5 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
             area_size -= 0.5
         center = (rx + rw / 2.0, ry + rh / 2.0)
-        name_offsets: tuple[float, ...]
-        if len(name_lines) == 1:
-            name_offsets = (5.0,)
-            area_offset = -6.0
-        else:
-            line_gap = name_size + 1.5
-            name_offsets = (line_gap * 0.75, -line_gap * 0.25)
-            area_offset = -line_gap * 1.25
-        if door_clearances and room_outline.is_valid:
+
+        def _layout_offsets(lines: list[str], label_pt: float, area_pt: float) -> tuple[tuple[float, ...], float]:
+            if len(lines) == 1:
+                if label_pt < ROOM_NAME_FONT_SIZE_PT:
+                    return (label_pt * 0.38,), -area_pt * 0.52
+                return (5.0,), -6.0
+            line_gap = label_pt + (0.6 if label_pt <= 8.5 else 1.5)
+            return (line_gap * 0.72, -line_gap * 0.28), -line_gap * 1.22
+
+        name_offsets, area_offset = _layout_offsets(name_lines, name_size, area_size)
+        if room_outline.is_valid and (door_clearances or wall_ink or dim_obstacles):
             def find_caption_position(
                 lines: list[str], offsets: tuple[float, ...], label_pt: float,
                 area_baseline: float, area_pt: float,
+                *, include_dims: bool = True,
             ) -> tuple[float, float] | None:
                 half_width = max(
                     max(c.stringWidth(line, name_font, label_pt) for line in lines),
@@ -933,29 +953,46 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 area_ascent, area_descent = getAscentDescent(area_font, area_pt)
                 bottom = min(offsets[-1] + name_descent, area_baseline + area_descent)
                 top = max(offsets[0] + name_ascent, area_baseline + area_ascent)
+                extra_ink: tuple[BaseGeometry, ...] = (
+                    (*wall_ink, *dim_obstacles) if include_dims else wall_ink
+                )
                 return _caption_center(
                     center,
                     (-half_width, bottom - ROOM_CAPTION_CLEARANCE_PT,
                      half_width, top + ROOM_CAPTION_CLEARANCE_PT),
-                    room_outline, door_clearances, wall_ink,
+                    room_outline, door_clearances, extra_ink,
                 )
 
             position = find_caption_position(name_lines, name_offsets, name_size, area_offset, area_size)
             if position is not None:
                 center = position
             else:
-                # Keep the full label readable when the wrapped caption will
-                # not clear a swing in a small room.
-                for compact_name_pt, compact_area_pt in ((11.0, 9.5), (10.0, 9.0), (9.0, 8.5)):
-                    offsets = (compact_name_pt * .36,)
-                    area_baseline = -compact_area_pt * .47
-                    position = find_caption_position(
-                        [room.name], offsets, compact_name_pt, area_baseline, compact_area_pt,
-                    )
-                    if position is not None:
-                        center = position
-                        name_lines, name_offsets, name_size = [room.name], offsets, compact_name_pt
-                        area_offset, area_size = area_baseline, compact_area_pt
+                # Keep the full label readable and collision-free in compact/narrow rooms
+                # (e.g., Utility Room, Bathroom, Hallway) by testing compact single-line
+                # and wrapped sizes against door swings, walls, and room dimensions.
+                found = False
+                line_variants: tuple[list[str], ...] = (
+                    ([room.name], wrapped_lines) if len(wrapped_lines) > 1 else ([room.name],)
+                )
+                for include_dims in (True, False):
+                    for compact_name_pt, compact_area_pt in (
+                        (11.0, 9.5), (10.0, 9.0), (9.0, 8.5), (8.0, 7.5), (7.5, 7.0), (7.0, 6.5),
+                    ):
+                        for variant in line_variants:
+                            offsets, area_baseline = _layout_offsets(variant, compact_name_pt, compact_area_pt)
+                            position = find_caption_position(
+                                variant, offsets, compact_name_pt, area_baseline, compact_area_pt,
+                                include_dims=include_dims,
+                            )
+                            if position is not None:
+                                center = position
+                                name_lines, name_offsets, name_size = variant, offsets, compact_name_pt
+                                area_offset, area_size = area_baseline, compact_area_pt
+                                found = True
+                                break
+                        if found:
+                            break
+                    if found:
                         break
         cx_room, cy_room = center
         if label_obstacles is not None:
@@ -1072,7 +1109,30 @@ class FloorPlanPDFGenerator(BaseGenerator):
             y0 = origin_y + ((float(sy) - min_y_m * 1000.0) / scale) * mm
             x1 = origin_x + ((float(ex) - min_x_m * 1000.0) / scale) * mm
             y1 = origin_y + ((float(ey) - min_y_m * 1000.0) / scale) * mm
-            # Keep markers cleanly anchored just outside building edges
+            radius = 2.6 * mm
+            # Anchor section cut endpoints to the current floor's extent and strictly
+            # inside the plan viewport frame so narrower upper-floor sheets never
+            # project badges across empty margin into the right schedule panel.
+            anchor_pad = 12.0 * mm
+            clip_x0 = origin_x - anchor_pad
+            clip_y0 = origin_y - anchor_pad
+            clip_x1 = origin_x + paper_w + anchor_pad
+            clip_y1 = origin_y + paper_h + anchor_pad
+            if frame is not None:
+                fx0, fy0, fx1, fy1 = frame.bounds
+                inset = radius + 1.5 * mm
+                if fx1 - fx0 > 2 * inset and fy1 - fy0 > 2 * inset:
+                    clip_x0 = max(clip_x0, fx0 + inset)
+                    clip_y0 = max(clip_y0, fy0 + inset)
+                    clip_x1 = min(clip_x1, fx1 - inset)
+                    clip_y1 = min(clip_y1, fy1 - inset)
+            if clip_x1 > clip_x0 and clip_y1 > clip_y0:
+                clipped = LineString([(x0, y0), (x1, y1)]).intersection(
+                    box(clip_x0, clip_y0, clip_x1, clip_y1)
+                )
+                if clipped.is_empty or clipped.geom_type != "LineString" or clipped.length <= 1e-3:
+                    continue
+                (x0, y0), (x1, y1) = clipped.coords[0], clipped.coords[-1]
             c.setStrokeColor(ACCENT_NAVY)
             c.setLineWidth(0.65)
             c.setDash([6.0, 2.5, 1.5, 2.5])
@@ -1081,10 +1141,13 @@ class FloorPlanPDFGenerator(BaseGenerator):
             tag = sid.split("-")[0][:2].upper()
             for (mx, my), (other_x, other_y) in (((x0, y0), (x1, y1)), ((x1, y1), (x0, y0))):
                 original = (mx, my)
-                radius = 2.6 * mm
                 badge = box(mx - radius, my - radius, mx + radius, my + radius)
                 length = math.dist(original, (other_x, other_y))
-                if length and any(obstacle.intersects(badge) for obstacle in dimensions):
+                needs_shift = (
+                    any(obstacle.intersects(badge) for obstacle in dimensions)
+                    or (frame is not None and not frame.covers(badge))
+                )
+                if length and needs_shift:
                     for distance in (3, 5, 7, 9, 11, 13, -3, -5, -7, -9, -11, -13):
                         candidate_x = original[0] + (original[0] - other_x) / length * distance * mm
                         candidate_y = original[1] + (original[1] - other_y) / length * distance * mm
@@ -1189,6 +1252,41 @@ class FloorPlanPDFGenerator(BaseGenerator):
             else:
                 c.rect(px, py, pw, pd, fill=0, stroke=1)
         c.restoreState()
+
+    @staticmethod
+    def _room_dimension_boxes(
+        c: pdf_canvas.Canvas,
+        rooms: Sequence[Any],
+        origin_x: float,
+        origin_y: float,
+        min_x_m: float,
+        min_y_m: float,
+        scale: int,
+    ) -> list[BaseGeometry]:
+        """Precompute bounding boxes for room dimension labels so captions dodge them."""
+        font = _pdf_font_name()
+        font_size = 10.0
+        ascent, descent = getAscentDescent(font, font_size)
+        padding = 1.0
+        boxes: list[BaseGeometry] = []
+        for room in rooms:
+            width_mm, length_mm = float(room.width) * 1000, float(room.length) * 1000
+            left = origin_x + (float(room.x) - min_x_m) * 1000 / scale * mm
+            bottom = origin_y + (float(room.y) - min_y_m) * 1000 / scale * mm
+            width, height = width_mm / scale * mm, length_mm / scale * mm
+            for x, y, rotation, value in (
+                (left + width / 2, bottom + height + 2.5, 0, width_mm),
+                (left - 2.5, bottom + height / 2, 90, length_mm),
+            ):
+                label_width = c.stringWidth(f"{value:.0f} mm", font, font_size)
+                half = label_width / 2 + padding
+                d_bot, d_top = descent - padding, ascent + padding
+                boxes.append(
+                    box(x - d_top, y - half, x - d_bot, y + half)
+                    if rotation
+                    else box(x - half, y + d_bot, x + half, y + d_top)
+                )
+        return boxes
 
     @staticmethod
     def _draw_room_dimensions(

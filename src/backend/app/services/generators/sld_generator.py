@@ -493,13 +493,16 @@ class SLDGenerator(BaseGenerator):
                     else str(device.attributes.get("breaker_type") or "")
                 )
                 breaker_a = device.attributes.get("breaker_a")
-                c.drawString(
-                    x + x_scale + 0.7 * mm,
-                    y + 0.5 * mm,
-                    f"{circuit_id} {breaker} {breaker_a:g}A"
-                    if isinstance(breaker_a, (int, float))
-                    else device.label,
-                )
+                if isinstance(breaker_a, (int, float)):
+                    # Stack rating and protection type across two compact lines at full
+                    # SLD_TEXT_SIZE_PT so branch labels never clip adjacent vertical feeders
+                    # or the right graph border while keeping circuit_id prefix intact.
+                    label_x = x + x_scale + 0.7 * mm
+                    c.drawString(label_x, y + 1.8 * mm, f"{circuit_id} {breaker_a:g}A")
+                    if breaker:
+                        c.drawString(label_x, y - 3.0 * mm, breaker)
+                else:
+                    c.drawString(x + x_scale + 0.7 * mm, y + 0.5 * mm, device.label)
             elif device.semantic_type == "rcd":
                 c.drawString(x + x_scale + 0.7 * mm, y, device.label)
             else:

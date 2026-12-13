@@ -632,6 +632,21 @@ class ElevationGenerator(BaseGenerator):
                 canvas.line(cur_gx, g_y, cur_gx - 1.8 * mm, g_y - 2.0 * mm)
                 cur_gx += 3.2 * mm
             canvas.restoreState()
+        # Subtle structural grid bubbles along projected facade axis (0.11 mm slate dash + circle,
+        # distinct from CAD contour/dimension/roof strokes and >= 2.5 mm text height).
+        self._draw_elevation_grid_bubbles(canvas, source, facade, origin_x, origin_z, min_z, max_z, scale)
+        # Roof ridge datum when roof geometry extends above highest finished floor.
+        if roof and floors and max_z > max(fl.level_z_mm for fl in floors) + 100.0:
+            ridge_y = origin_z + max_z / scale
+            floor_end = origin_x + facade.width_mm / scale
+            canvas.saveState()
+            canvas.setStrokeColorRGB(0.45, 0.52, 0.62)
+            canvas.setLineWidth(0.11 * mm)
+            canvas.setDash([3.0, 2.0])
+            canvas.line(origin_x * mm, ridge_y * mm, (floor_end + 4.0) * mm, ridge_y * mm)
+            canvas.setDash()
+            canvas.restoreState()
+            self._text(canvas, floor_end + 6.0, ridge_y - 1.0, f"RIDGE {max_z / 1000:+.3f} m", size_mm=3.20)
         dimension_sources = elevation_dimension_sources(floors, facade)
         canvas.saveState()
         canvas.setStrokeGray(.05)
@@ -677,3 +692,62 @@ class ElevationGenerator(BaseGenerator):
         return {"direction": facade.direction, "scale_denominator": scale,
                 "opening_inventory": inventory,
                 "dimension_inventory": [row.proof_entry() for row in dimension_sources]}
+
+    @staticmethod
+    def _draw_elevation_grid_bubbles(
+        canvas: pdf_canvas.Canvas,
+        source: GeneratorInput,
+        facade: ElevationFacade,
+        origin_x: float,
+        origin_z: float,
+        min_z: float,
+        max_z: float,
+        scale: int,
+    ) -> None:
+        """Project structural grid lines and bubbles cleanly above the elevation silhouette."""
+        spec = source.spec_json if isinstance(source.spec_json, dict) else {}
+        anc = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+        raw_grids = anc.get("structural_grids_v2") or anc.get("structural_grids") or []
+        if not raw_grids:
+            return
+        expected_dir = "X" if facade.axis == 0 else "Y"
+        r_bub = 3.0 * mm
+        # Place bubble center above roof peak, staying inside A3 viewport header (y <= 274 mm)
+        by_mm = min(268.0, origin_z + max_z / scale + 9.0)
+        line_bot_mm = max(96.0, origin_z + min_z / scale - 2.0)
+        by = by_mm * mm
+        line_top = by - r_bub
+        line_bot = line_bot_mm * mm
+        if line_top <= line_bot:
+            return
+        font_b = get_pdf_font_name(bold=True)
+        canvas.saveState()
+        for grid in raw_grids:
+            direction = str(grid.get("axis_direction") or "").upper()
+            label = str(grid.get("axis_label") or "").strip()
+            pos_m = grid.get("position_m")
+            if direction != expected_dir or not label or pos_m is None:
+                continue
+            pos_mm = float(pos_m) * 1000.0
+            proj_mm = facade.project((pos_mm, pos_mm))
+            if proj_mm < -500.0 or proj_mm > facade.width_mm + 500.0:
+                continue
+            gx = (origin_x + proj_mm / scale) * mm
+            if gx < 18.0 * mm or gx > 395.0 * mm:
+                continue
+            canvas.setStrokeColorRGB(0.45, 0.52, 0.62)
+            canvas.setLineWidth(0.11 * mm)
+            canvas.setDash([3.5, 2.0, 0.8, 2.0])
+            canvas.line(gx, line_bot, gx, line_top)
+            canvas.setDash()
+            canvas.setFillColorRGB(1.0, 1.0, 1.0)
+            canvas.setStrokeColor(ACCENT_NAVY)
+            canvas.setLineWidth(0.55)
+            canvas.circle(gx, by, r_bub, fill=1, stroke=1)
+            # Keep numeric grid tags distinct from standalone dimension numerals (r"\d+")
+            # so CAD-PDF elevation dimension ink proofs never confuse grid bubbles with dims.
+            bubble_text = f"G{label}" if label.isdigit() else label[:3]
+            canvas.setFillColor(ACCENT_NAVY)
+            canvas.setFont(font_b, 7.5)
+            canvas.drawCentredString(gx, by - 2.4, bubble_text[:3])
+        canvas.restoreState()

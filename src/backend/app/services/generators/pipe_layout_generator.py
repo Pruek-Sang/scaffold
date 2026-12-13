@@ -622,40 +622,50 @@ class PipeLayoutGenerator(BaseGenerator):
                 anchors.append((x, y, self._display_label(node.label)[:24], 9.0, 8.0))
         occupied = list(room_labels)
         occupied.extend((x - 8, y - 8, x + 8, y + 8) for x, y, _, _, _ in anchors)
+        pipe_lines = [
+            LineString([mapper(px, py) for px, py in segment.points])
+            for segment in model.segments if len(segment.points) >= 2
+        ]
         text_zones = [box(*label) for label in room_labels]
         leaders: list[LineString] = []
         callouts = []
         left, bottom, right, top = bounds
         for x, y, text, preferred_dx, preferred_dy in anchors:
             width = self._callout_box(text, 0, 0)[2] + 1
-            x_lanes = (preferred_dx, -width - 9, left + 1 - x, right - width + 1 - x,
-                       34.0, -width - 31.0, 0.0, -width / 2)
-            offsets: tuple[float, ...] = (preferred_dy, 15, -18, 30, -33, 45, -48, 60, -63)
-            offsets += tuple(offset for distance in range(75, math.ceil(top - bottom), 15)
+            x_lanes = (preferred_dx, -width - 9, 34.0, -width - 31.0, 56.0, -width - 54.0,
+                       left + 2 - x, right - width - 2 - x, 0.0, -width / 2)
+            offsets: tuple[float, ...] = (preferred_dy, 16, -19, 32, -35, 48, -51, 64, -67)
+            offsets += tuple(offset for distance in range(80, math.ceil(top - bottom), 16)
                              for offset in (distance, -distance))
-            for dy in offsets:
-                for dx in x_lanes:
-                    label_x, label_y = x + dx, y + dy
-                    label = self._callout_box(text, label_x, label_y)
-                    if label[0] < left or label[1] < bottom or label[2] > right or label[3] > top:
-                        continue
-                    if any(self._boxes_intersect(label, other) for other in occupied):
-                        continue
-                    label_zone = box(*label)
-                    if any(label_zone.intersects(leader) for leader in leaders):
-                        continue
-                    leader = self._clear_callout_leader((x, y), label, label_y + 1.0, text_zones)
-                    if leader is None:
-                        continue
-                    occupied.append(label)
-                    text_zones.append(label_zone)
-                    leaders.append(leader)
-                    callouts.append((label_x, label_y, text, leader))
+            placed = False
+            for avoid_pipes in (True, False):
+                for dy in offsets:
+                    for dx in x_lanes:
+                        label_x, label_y = x + dx, y + dy
+                        label = self._callout_box(text, label_x, label_y)
+                        if label[0] < left or label[1] < bottom or label[2] > right or label[3] > top:
+                            continue
+                        if any(self._boxes_intersect(label, other) for other in occupied):
+                            continue
+                        label_zone = box(*label)
+                        if avoid_pipes and any(label_zone.intersects(pl) for pl in pipe_lines):
+                            continue
+                        if any(label_zone.intersects(leader) for leader in leaders):
+                            continue
+                        leader = self._clear_callout_leader((x, y), label, label_y + 1.0, text_zones)
+                        if leader is None:
+                            continue
+                        occupied.append(label)
+                        text_zones.append(label_zone)
+                        leaders.append(leader)
+                        callouts.append((label_x, label_y, text, leader))
+                        placed = True
+                        break
+                    if placed:
+                        break
+                if placed:
                     break
-                else:
-                    continue
-                break
-            else:
+            if not placed:
                 raise ValueError(f"PIPE-LAYOUT cannot fit callout {text!r} in its drawing panel")
         return callouts
 
@@ -689,7 +699,7 @@ class PipeLayoutGenerator(BaseGenerator):
     @staticmethod
     def _callout_box(text: str, x: float, y: float) -> tuple[float, float, float, float]:
         width = max(34.0, pdfmetrics.stringWidth(text, get_pdf_font_name(bold=True), 10.0) + 6)
-        return x - 1, y - 5.0, x - 1 + width, y + 8.5
+        return x - 1, y - 5.5, x - 1 + width, y + 9.5
 
     @staticmethod
     def _place_route_label(
