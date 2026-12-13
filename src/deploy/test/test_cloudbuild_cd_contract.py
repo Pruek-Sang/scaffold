@@ -1,0 +1,101 @@
+"""Static safety and lean-architecture contracts for Google Cloud Build CI/CD."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CB_DIR = REPO_ROOT / "src" / "deploy" / "cloudbuild"
+GH_DIR = REPO_ROOT / ".github" / "workflows"
+
+
+def test_all_cloudbuild_yamls_parse_cleanly_without_encoding_corruption() -> None:
+    yamls = sorted(CB_DIR.glob("*.yaml"))
+    assert {p.name for p in yamls} >= {
+        "ci-fast-verify.yaml",
+        "ci-full-audit.yaml",
+        "ci-live-pipeline.yaml",
+        "ci-rag-golden-eval.yaml",
+    }
+    for path in yamls:
+        raw = path.read_text(encoding="utf-8")
+        assert "\u00a3{" not in raw, f"Corrupted pound-sign substitution in {path.name}"
+        parsed = yaml.safe_load(raw)
+        assert isinstance(parsed, dict) and parsed.get("steps"), f"Invalid YAML steps in {path.name}"
+
+
+def test_github_actions_has_zero_automatic_push_pr_or_schedule_triggers() -> None:
+    for wf in sorted(GH_DIR.glob("*.yml")):
+        parsed = yaml.safe_load(wf.read_text(encoding="utf-8"))
+        # PyYAML parses bare `on:` as boolean True
+        triggers = parsed.get("on", parsed.get(True, {}))
+        if isinstance(triggers, list):
+            trigger_names = set(triggers)
+        elif isinstance(triggers, dict):
+            trigger_names = set(triggers.keys())
+        else:
+            trigger_names = {str(triggers)}
+        forbidden = trigger_names & {"push", "pull_request", "schedule"}
+        assert not forbidden, (
+            f"{wf.name} still has automatic GitHub Actions trigger(s) {forbidden}; "
+            "all automatic CI/CD/schedules must run on Google Cloud Build."
+        )
+
+
+def test_live_pipeline_enforces_predeploy_canary_onprod_and_policy_2a_rollback() -> None:
+    raw = (CB_DIR / "ci-live-pipeline.yaml").read_text(encoding="utf-8")
+    parsed = yaml.safe_load(raw)
+    step_ids = [step["id"] for step in parsed["steps"]]
+    required_order = [
+        "verify-source",
+        "backend-lint-and-fast-tests",
+        "frontend-verify-and-build",
+        "build-gateway-production",
+        "verify-rag-production",
+        "live-27-end-to-end-audit",
+        "master-red-ledger",
+        "verify-main-fast",
+        "publish-verified-images",
+        "migrate-canary-promote",
+        "onprod-track-L1-api-rag",
+        "onprod-track-L2-32docs-rbac",
+        "onprod-track-L3-browser-e2e",
+        "onprod-verdict-and-rollback",
+    ]
+    for step_id in required_order:
+        assert step_id in step_ids, f"Missing required step '{step_id}' in ci-live-pipeline.yaml"
+    assert step_ids.index("master-red-ledger") < step_ids.index("publish-verified-images")
+    assert step_ids.index("publish-verified-images") < step_ids.index("migrate-canary-promote")
+    assert step_ids.index("migrate-canary-promote") < step_ids.index("onprod-track-L1-api-rag")
+    assert step_ids.index("onprod-track-L3-browser-e2e") < step_ids.index("onprod-verdict-and-rollback")
+
+    # Anti-cheat & Policy 2A rollback guards
+    assert "--max-skipped=0" in raw
+    assert "release.py rollback" in raw
+    assert "test_v1_1_catalog_guard.py" in raw
+    assert "test_wave1d_smoke.py" not in raw, "Stale alembic-018 test must not run in Cloud Build"
+    assert "SCAFFOLD_LIVE_E2E=1" in raw
+    assert "--mode production" in raw
+
+
+def test_migrate_entrypoint_preserves_seed_purge_quota_safety_order() -> None:
+    raw = (CB_DIR / "migrate.py").read_text(encoding="utf-8")
+    assert "pg_try_advisory_lock" in raw
+    assert "seed_preliminary_price_book" in raw
+    seed_pos = raw.index("await seed_e2e_test_accounts(")
+    purge_pos = raw.index("await run_maintenance(")
+    quota_pos = raw.index("await reset_ci_ai_quota(")
+    assert seed_pos < purge_pos < quota_pos
+    assert "retention_hours=24" in raw
+    assert "apply=True" in raw
+
+
+def test_rag_golden_eval_uses_valid_register_and_project_schema() -> None:
+    raw = (REPO_ROOT / "src" / "ai" / "tests" / "test_golden_eval_runner.py").read_text(
+        encoding="utf-8"
+    )
+    assert '"display_name"' in raw
+    assert '"full_name"' not in raw
+    assert '"owner_id"' in raw
+    assert "/api/v1/projects/{project_id}" in raw

@@ -1,0 +1,240 @@
+"""Offline failure-injection tests for src/deploy/cloudbuild/release.py."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "cloud_run_release",
+    Path(__file__).resolve().parents[1] / "cloudbuild/release.py",
+)
+assert spec is not None and spec.loader is not None
+r = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(r)
+SHA = "a" * 40
+
+
+def green_fast() -> dict:
+    return {
+        "id": "fast",
+        "buildTriggerId": r.FAST,
+        "status": "SUCCESS",
+        "source": {"gitSource": {"revision": SHA}},
+        "substitutions": {"BRANCH_NAME": "main", "COMMIT_SHA": SHA, "_MAX_SKIPPED": "0"},
+        "steps": [{"id": name, "status": "SUCCESS"} for name in sorted(r.FAST_STEPS)],
+    }
+
+
+def green_full() -> dict:
+    return {
+        "id": "full-build-1",
+        "buildTriggerId": r.FULL,
+        "status": "WORKING",
+        "substitutions": {
+            "BRANCH_NAME": "main",
+            "COMMIT_SHA": SHA,
+            "_WEB_API_BASE_URL": r.API,
+            "_EVIDENCE_BUCKET": f"scaffold-cd-evidence-{r.PROJECT}",
+            "_PUBLISH_VERIFIED_IMAGES": "true",
+            "_DEPLOY_PRODUCTION": "true",
+            "_REQUIRE_SEPARATE_FAST_BUILD": "false",
+        },
+        "steps": [
+            {"id": name, "status": "SUCCESS"}
+            for name in sorted(r.REQUIRED_PRE_DEPLOY_STEPS)
+        ],
+    }
+
+
+def test_exact_green_main() -> None:
+    r.check_fast(green_fast(), SHA)
+
+
+def test_self_contained_main_gate_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REQUIRE_SEPARATE_FAST_BUILD", raising=False)
+    monkeypatch.setattr(r, "cloud", Mock(return_value=green_full()))
+    r.gate(SHA, "full-build-1")
+
+
+def test_self_contained_gate_rejects_missing_or_failed_predeploy_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = green_full()
+    broken["steps"][0]["status"] = "FAILURE"
+    monkeypatch.setattr(r, "cloud", Mock(return_value=broken))
+    with pytest.raises(RuntimeError, match="not cleanly green"):
+        r.gate(SHA, "full-build-1")
+
+
+@pytest.mark.parametrize("case", ["stale", "mirror", "failed", "partial", "bypass", "skips", "trigger"])
+def test_reject_wrong_ci(case: str) -> None:
+    build = green_fast()
+    if case == "stale":
+        build["source"]["gitSource"]["revision"] = "b" * 40
+    elif case == "mirror":
+        build["substitutions"]["BRANCH_NAME"] = "codex/other"
+    elif case == "failed":
+        build["status"] = "FAILURE"
+    elif case == "partial":
+        build["steps"].pop()
+    elif case == "bypass":
+        build["steps"][0]["allowFailure"] = True
+    elif case == "skips":
+        build["substitutions"]["_MAX_SKIPPED"] = "1"
+    else:
+        build["buildTriggerId"] = "other"
+    with pytest.raises(RuntimeError):
+        r.check_fast(build, SHA)
+
+
+def resource(revision: str) -> dict:
+    return {"status": {"url": r.API, "traffic": [{"revisionName": revision, "percent": 100}]}}
+
+
+def test_reject_split_traffic() -> None:
+    data = resource("old")
+    data["status"]["traffic"][0]["percent"] = 90
+    data["status"]["traffic"].append({"revisionName": "other", "percent": 10})
+    with pytest.raises(RuntimeError):
+        r.active(data)
+
+
+@pytest.mark.parametrize("failure", ["gate", "iam", "migration", "canary", "drift"])
+def test_no_traffic_before_verified(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    gate = Mock()
+    iam = Mock()
+    migration = Mock()
+    rollout = Mock()
+    ingest = Mock()
+    canary = Mock(return_value=("new", r.API))
+    failing = RuntimeError("injected")
+    if failure == "gate":
+        gate.side_effect = failing
+    if failure == "iam":
+        iam.side_effect = failing
+    if failure == "migration":
+        migration.side_effect = failing
+    if failure == "canary":
+        canary.side_effect = failing
+    if failure == "drift":
+        gate.side_effect = [None, failing]
+    monkeypatch.setattr(r, "service", lambda name: resource("old"))
+    monkeypatch.setattr(r, "images", lambda: dict.fromkeys((*r.ORDER, r.MIGRATE), "digest"))
+    monkeypatch.setattr(r, "gate", gate)
+    monkeypatch.setattr(r, "verify_rag_exclusive_iam", iam)
+    monkeypatch.setattr(r, "migrate", migration)
+    monkeypatch.setattr(r, "candidate", canary)
+    monkeypatch.setattr(r, "verify_revision", Mock())
+    monkeypatch.setattr(r, "probe", Mock())
+    monkeypatch.setattr(r, "promote", rollout)
+    monkeypatch.setattr(r, "ingest_rag", ingest)
+    monkeypatch.setattr(r, "save_state", Mock())
+    monkeypatch.setattr(r.time, "sleep", Mock())
+    with pytest.raises(RuntimeError, match="injected"):
+        r.release(SHA, "abcdef01")
+    rollout.assert_not_called()
+    ingest.assert_not_called()
+    if failure == "gate":
+        iam.assert_not_called()
+        migration.assert_not_called()
+    if failure in {"gate", "iam", "migration"}:
+        canary.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [None, "switch", "readback", "smoke"])
+def test_promote_and_reverse_rollback(monkeypatch: pytest.MonkeyPatch, failure: str | None) -> None:
+    old = {name: name + "-old" for name in r.ORDER}
+    new = {name: name + "-new" for name in r.ORDER}
+    state = old.copy()
+    calls: list[tuple[str, str]] = []
+
+    def switch(name: str, rev: str) -> None:
+        calls.append((name, rev))
+        if failure == "switch" and rev == new[r.WEB]:
+            raise RuntimeError("switch")
+        state[name] = rev
+        if failure == "readback" and rev == new[r.WEB]:
+            raise RuntimeError("readback")
+
+    def smoke(name: str, url: str) -> None:
+        if failure == "smoke" and name == r.WEB and state[name] == new[name]:
+            raise RuntimeError("smoke")
+
+    monkeypatch.setattr(r, "traffic", switch)
+    monkeypatch.setattr(r, "service", lambda name: resource(state[name]))
+    monkeypatch.setattr(r, "probe", smoke)
+    if failure:
+        with pytest.raises(RuntimeError, match=failure):
+            r.promote(old, new, old)
+        assert state == old
+        assert calls[-2:] == [(r.GATEWAY, old[r.GATEWAY]), (r.RAG, old[r.RAG])]
+    else:
+        r.promote(old, new, old)
+        assert state == new and calls == list(new.items())
+
+
+def test_post_live_rollback_from_state_reverts_in_reverse_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    old = {name: name + "-old" for name in r.ORDER}
+    new = {name: name + "-new" for name in r.ORDER}
+    urls = {name: r.API for name in r.ORDER}
+    state_file = tmp_path / "release-state.json"
+    state_file.write_text(
+        json.dumps({"sha": SHA, "build_id": "b1", "old": old, "new": new, "urls": urls}),
+        encoding="utf-8",
+    )
+    current = new.copy()
+    calls: list[tuple[str, str]] = []
+
+    def switch(name: str, rev: str) -> None:
+        calls.append((name, rev))
+        current[name] = rev
+
+    monkeypatch.setattr(r, "REPORT", tmp_path)
+    monkeypatch.setattr(r, "STATE_FILE", state_file)
+    monkeypatch.setattr(r, "traffic", switch)
+    monkeypatch.setattr(r, "service", lambda name: resource(current[name]))
+    monkeypatch.setattr(r, "probe", Mock())
+
+    r.rollback_from_state()
+    assert current == old
+    assert calls == [(r.WEB, old[r.WEB]), (r.GATEWAY, old[r.GATEWAY]), (r.RAG, old[r.RAG])]
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved["rolled_back"] is True
+
+
+def test_bad_migration_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    gateway = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "serviceAccountName": f"scaffold-gateway-sa@{r.PROJECT}.iam.gserviceaccount.com",
+                    "containers": [
+                        {
+                            "env": [
+                                {
+                                    "name": "DATABASE_URL",
+                                    "valueFrom": {
+                                        "secretKeyRef": {"name": "database", "key": "latest"}
+                                    },
+                                }
+                            ]
+                        }
+                    ],
+                }
+            }
+        }
+    }
+    cli = Mock(side_effect=[{}, [{"status": {"failedCount": 1}}]])
+    monkeypatch.setattr(r, "cloud", cli)
+    with pytest.raises(RuntimeError, match="Migration"):
+        r.migrate(gateway, "digest", "test")
+    deploy_args = cli.call_args_list[0].args
+    assert deploy_args[:4] == ("run", "jobs", "deploy", r.MIGRATE)
+    assert "--set-secrets=DATABASE_URL=database:latest" in deploy_args
+    assert "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true" in deploy_args

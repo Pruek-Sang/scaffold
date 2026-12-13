@@ -81,53 +81,59 @@ async def test_brief_endpoint_converges_on_bare_engineer_yes_without_fake_correc
         project_id = proj_resp.json()["id"]
 
         # --- Step 4: Submit complete brief, then contextual short answer ---
-        turn1 = await _post_brief_turn(
-            client,
-            headers,
-            project_id,
-            COMPLETE_OWNER_BRIEF,
-        )
-        assert turn1.get("unresolved") == ["engineer_default_confirmation"], turn1
-        assert _mapping_value(turn1, "site.plot_width_m") == 12.0
-        assert _mapping_value(turn1, "site.plot_depth_m") == 16.0
-        assert _mapping_value(turn1, "site.lot_dimension_status") == "user_provided"
+        try:
+            turn1 = await _post_brief_turn(
+                client,
+                headers,
+                project_id,
+                COMPLETE_OWNER_BRIEF,
+            )
+            assert turn1.get("unresolved") == ["engineer_default_confirmation"], turn1
+            assert _mapping_value(turn1, "site.plot_width_m") == 12.0
+            assert _mapping_value(turn1, "site.plot_depth_m") == 16.0
+            assert _mapping_value(turn1, "site.lot_dimension_status") == "user_provided"
 
-        body = await _post_brief_turn(
-            client,
-            headers,
-            project_id,
-            YES_TH,
-            conversation_id=turn1["conversation_id"],
-        )
+            body = await _post_brief_turn(
+                client,
+                headers,
+                project_id,
+                YES_TH,
+                conversation_id=turn1["conversation_id"],
+            )
 
-        # --- Step 5: Verify response shape ---
-        mapping = body.get("mapping", {})
-        assert mapping, "mapping must not be empty"
+            # --- Step 5: Verify response shape ---
+            mapping = body.get("mapping", {})
+            assert mapping, "mapping must not be empty"
 
-        # Verify no nulls in mapping (null sanitizer converts None -> {"_missing": True})
-        _assert_no_none(mapping)
+            # Verify no nulls in mapping (null sanitizer converts None -> {"_missing": True})
+            _assert_no_none(mapping)
 
-        # Assert follow_up_questions is a list (possibly empty)
-        follow_up = body.get("follow_up_questions", None)
-        assert isinstance(follow_up, list), (
-            f"follow_up_questions must be a list, got {type(follow_up)}"
-        )
+            # Assert follow_up_questions is a list (possibly empty)
+            follow_up = body.get("follow_up_questions", None)
+            assert isinstance(follow_up, list), (
+                f"follow_up_questions must be a list, got {type(follow_up)}"
+            )
 
-        response_text = body.get("response_text", "")
-        assert isinstance(response_text, str), (
-            f"response_text must be a string, got {type(response_text)}"
-        )
-        _assert_readable_response_text(response_text)
-        _assert_no_fake_lot_correction(body)
-        assert "engineer_default_confirmation" not in body.get("unresolved", []), body
-        assert _mapping_value(body, "engineering.engineer_ack") is True
-        assert _mapping_value(body, "engineering.engineer_confirmation_status") == "accepted"
-        assert body.get("spec_generated") is True, body
-        assert body.get("spec_id"), body
+            response_text = body.get("response_text", "")
+            assert isinstance(response_text, str), (
+                f"response_text must be a string, got {type(response_text)}"
+            )
+            _assert_readable_response_text(response_text)
+            _assert_no_fake_lot_correction(body)
+            assert "engineer_default_confirmation" not in body.get("unresolved", []), body
+            assert _mapping_value(body, "engineering.engineer_ack") is True
+            assert _mapping_value(body, "engineering.engineer_confirmation_status") == "accepted"
+            assert body.get("spec_generated") is True, body
+            assert body.get("spec_id"), body
 
-        # Assert correct basic fields
-        assert body.get("project_id") == project_id
-        assert body.get("mode") is not None
+            # Assert correct basic fields
+            assert body.get("project_id") == project_id
+            assert body.get("mode") is not None
+        finally:
+            del_resp = await client.delete(f"/api/v1/projects/{project_id}", headers=headers)
+            assert del_resp.status_code in (200, 204, 404), (
+                f"Project cleanup failed: {del_resp.status_code}"
+            )
 
 
 @pytest.mark.asyncio
@@ -160,24 +166,30 @@ async def test_brief_endpoint_does_not_overresolve_bare_yes_with_many_unresolved
         assert proj_resp.status_code in (200, 201), proj_resp.text[:300]
         project_id = proj_resp.json()["id"]
 
-        turn1 = await _post_brief_turn(client, headers, project_id, PARTIAL_OWNER_BRIEF)
-        assert "plot_width" in turn1.get("unresolved", []), turn1
-        assert "engineer_default_confirmation" in turn1.get("unresolved", []), turn1
+        try:
+            turn1 = await _post_brief_turn(client, headers, project_id, PARTIAL_OWNER_BRIEF)
+            assert "plot_width" in turn1.get("unresolved", []), turn1
+            assert "engineer_default_confirmation" in turn1.get("unresolved", []), turn1
 
-        turn2 = await _post_brief_turn(
-            client,
-            headers,
-            project_id,
-            YES_TH,
-            conversation_id=turn1["conversation_id"],
-        )
+            turn2 = await _post_brief_turn(
+                client,
+                headers,
+                project_id,
+                YES_TH,
+                conversation_id=turn1["conversation_id"],
+            )
 
-        assert "plot_width" in turn2.get("unresolved", []), turn2
-        assert "engineer_default_confirmation" in turn2.get("unresolved", []), turn2
-        assert _mapping_value(turn2, "engineering.engineer_ack") is not True
-        assert _mapping_value(turn2, "engineering.engineer_confirmation_status") is None
-        assert turn2.get("spec_generated") is False, turn2
-        assert "หลายข้อมูล" in turn2.get("response_text", ""), turn2.get("response_text", "")
+            assert "plot_width" in turn2.get("unresolved", []), turn2
+            assert "engineer_default_confirmation" in turn2.get("unresolved", []), turn2
+            assert _mapping_value(turn2, "engineering.engineer_ack") is not True
+            assert _mapping_value(turn2, "engineering.engineer_confirmation_status") is None
+            assert turn2.get("spec_generated") is False, turn2
+            assert "หลายข้อมูล" in turn2.get("response_text", ""), turn2.get("response_text", "")
+        finally:
+            del_resp = await client.delete(f"/api/v1/projects/{project_id}", headers=headers)
+            assert del_resp.status_code in (200, 204, 404), (
+                f"Negative project cleanup failed: {del_resp.status_code}"
+            )
 
 
 async def _post_brief_turn(

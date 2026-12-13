@@ -252,17 +252,21 @@ def check_auth_brief(api_url: str) -> list[ResultDict]:
         proj_json = _try_parse_json(proj_text)
 
         # submit brief turn
-        brief_status, brief_text, brief_ms = _request(
-            "POST", f"{api_url}/api/v1/brief/projects/{proj_json['id']}/turns",
-            headers=headers,
-            body={
-                "conversation_id": None,
-                "input": {
-                    "type": "text",
-                    "content": "House 2 floors 3 bedrooms 2 bathrooms budget 2.5 million THB land 50 sqw",
+        proj_id = proj_json["id"]
+        try:
+            brief_status, brief_text, brief_ms = _request(
+                "POST", f"{api_url}/api/v1/brief/projects/{proj_id}/turns",
+                headers=headers,
+                body={
+                    "conversation_id": None,
+                    "input": {
+                        "type": "text",
+                        "content": "House 2 floors 3 bedrooms 2 bathrooms budget 2.5 million THB land 50 sqw",
+                    },
                 },
-            },
-        )
+            )
+        finally:
+            _request("DELETE", f"{api_url}/api/v1/projects/{proj_id}", headers=headers)
 
         if brief_status not in (200, 201):
             raise RuntimeError(f"brief HTTP {brief_status}: {brief_text[:500]}")

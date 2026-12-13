@@ -1,0 +1,57 @@
+# =============================================================================
+# Cloud Build — Tier 3 Scheduled / Manual 20-Case Thai RAG Golden Eval
+# =============================================================================
+# Replaces .github/workflows/nightly-rag-eval.yml (0 GitHub Actions minutes).
+# Triggered by Cloud Scheduler (1st & 15th monthly, 03:00 Asia/Bangkok) or manual.
+# =============================================================================
+
+substitutions:
+  _GITHUB_REPO: "Pruek-Sang/scaffold"
+  _LIVE_API_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
+  _CI_USER_PREFIX: "cb-golden"
+
+steps:
+  - name: python:3.12-slim
+    id: run-rag-golden-eval
+    entrypoint: bash
+    env:
+      - LIVE_API_URL=${_LIVE_API_URL}
+      - CI_USER_PREFIX=${_CI_USER_PREFIX}
+      - PYTHONPATH=/workspace
+    args:
+      - -ceu
+      - |
+        mkdir -p /workspace/_cb_rag_eval
+        python -m pip install --no-cache-dir -q httpx pytest pytest-asyncio pyyaml
+        rc=0
+        pytest src/ai/tests/test_golden_eval_runner.py \
+          --junitxml=/workspace/_cb_rag_eval/rag-golden-eval.xml \
+          -v --tb=short || rc=1
+        printf '%s\n' "$$rc" > /workspace/_cb_rag_eval/eval.exit
+
+  - name: python:3.12-slim
+    id: summarize-rag-eval
+    waitFor: ["run-rag-golden-eval"]
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        rc=$$(cat /workspace/_cb_rag_eval/eval.exit 2>/dev/null || echo 1)
+        summary_rc=0
+        python src/deploy/cloudbuild/summarize_junit.py \
+          --junit-glob="/workspace/_cb_rag_eval/*.xml" \
+          --context="cloud-build/rag-golden-eval" \
+          --min-tests=20 \
+          --max-skipped=0 \
+          --github-repo="${_GITHUB_REPO}" \
+          --commit-sha="${COMMIT_SHA}" \
+          --build-url="https://console.cloud.google.com/cloud-build/builds;region=${LOCATION}/${BUILD_ID}?project=${PROJECT_ID}" \
+          --output-markdown="/workspace/_cb_rag_eval/summary.md" || summary_rc=$$?
+        test "$$rc" = "0"
+        exit "$$summary_rc"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+
+timeout: 1800s

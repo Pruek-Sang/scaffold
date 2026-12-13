@@ -1,0 +1,509 @@
+"""Production Canary release, RAG ingest, and post-live rollback controller.
+
+Stdlib-only Python (zero third-party dependencies) invoked by Google Cloud Build
+`src/deploy/cloudbuild/ci-live-pipeline.yaml`.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+PROJECT = "gen-lang-client-0658701327"
+REGION = "asia-southeast1"
+FAST = "22d9dc31-944c-4e16-904b-c6ec1ddd5420"
+FULL = "5fdec17b-bcf9-49f4-ae68-39bd6e44521e"
+REGISTRY = f"{REGION}-docker.pkg.dev/{PROJECT}/scaffold"
+GATEWAY, WEB, RAG = "scaffold-gateway", "scaffold-web-portal", "scaffold-rag"
+ORDER = (RAG, GATEWAY, WEB)
+API = "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
+MIGRATE = "scaffold-migrate"
+REPORT = Path("_cb_live_report")
+STATE_FILE = REPORT / "release-state.json"
+FAST_STEPS = {
+    "backend-lint-and-fast-tests",
+    "frontend-lint-and-types",
+    "gateway-docker-smoke",
+    "anti-cheat-summary",
+}
+REQUIRED_PRE_DEPLOY_STEPS = {
+    "verify-source",
+    "backend-lint-and-fast-tests",
+    "frontend-verify-and-build",
+    "build-gateway-production",
+    "verify-rag-production",
+    "live-27-end-to-end-audit",
+    "master-red-ledger",
+}
+E2E_LIVE_EMAIL = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
+E2E_LIVE_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+
+
+def require(condition: object, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def cloud(*args: str):
+    result = subprocess.run(
+        [
+            "gcloud",
+            *args,
+            f"--project={PROJECT}",
+            f"--region={REGION}",
+            "--quiet",
+            "--format=json",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+        timeout=520,
+    )
+    return json.loads(result.stdout or "null")
+
+
+def check_fast(build: dict, sha: str) -> None:
+    params = build["substitutions"]
+    require(
+        build["buildTriggerId"] == FAST
+        and build["status"] == "SUCCESS"
+        and params["BRANCH_NAME"] == "main"
+        and params["COMMIT_SHA"] == sha
+        and params["_MAX_SKIPPED"] == "0"
+        and build["source"]["gitSource"]["revision"] == sha
+        and {s["id"] for s in build["steps"]} >= FAST_STEPS
+        and all(
+            s["status"] == "SUCCESS"
+            and not s.get("allowFailure")
+            and not s.get("allowExitCodes")
+            for s in build["steps"]
+        ),
+        "Missing, superseded or failed main Fast build",
+    )
+    print("Verified main Fast", build["id"], sha, flush=True)
+
+
+def check_self_contained_steps(build: dict) -> None:
+    """Verify all mandatory pre-deploy steps in the current build passed cleanly."""
+    steps_by_id = {s.get("id"): s for s in build.get("steps") or []}
+    missing = REQUIRED_PRE_DEPLOY_STEPS - set(steps_by_id)
+    require(not missing, f"Missing required pre-deploy steps: {sorted(missing)}")
+    for step_id in sorted(REQUIRED_PRE_DEPLOY_STEPS):
+        step = steps_by_id[step_id]
+        require(
+            step.get("status") == "SUCCESS"
+            and not step.get("allowFailure")
+            and not step.get("allowExitCodes"),
+            f"Pre-deploy step not cleanly green: {step_id} ({step.get('status')})",
+        )
+
+
+def gate(sha: str, build_id: str) -> None:
+    require(re.fullmatch("[0-9a-f]{40}", sha), "Missing commit")
+    current = cloud("builds", "describe", build_id)
+    params = current["substitutions"]
+    require(
+        current["buildTriggerId"] == FULL
+        and params["COMMIT_SHA"] == sha
+        and params["BRANCH_NAME"] == "main"
+        and params["_WEB_API_BASE_URL"] == API
+        and params["_EVIDENCE_BUCKET"] == f"scaffold-cd-evidence-{PROJECT}"
+        and params["_PUBLISH_VERIFIED_IMAGES"] == params["_DEPLOY_PRODUCTION"] == "true",
+        "Production requires the main live trigger, evidence and production API",
+    )
+    check_self_contained_steps(current)
+    require_fast = (
+        os.environ.get(
+            "REQUIRE_SEPARATE_FAST_BUILD",
+            params.get("_REQUIRE_SEPARATE_FAST_BUILD", "false"),
+        ).lower()
+        == "true"
+    )
+    if require_fast:
+        latest = cloud(
+            "builds",
+            "list",
+            "--limit=1",
+            f"--filter=buildTriggerId={FAST} AND substitutions.BRANCH_NAME=main",
+        )
+        require(len(latest) == 1, "Missing main Fast build")
+        check_fast(latest[0], sha)
+    else:
+        print(
+            "Verified self-contained main release gate",
+            build_id,
+            sha,
+            flush=True,
+        )
+
+
+def service(name: str) -> dict:
+    return cloud("run", "services", "describe", name)
+
+
+def active(resource: dict) -> str:
+    live = [row for row in resource["status"]["traffic"] if row.get("percent")]
+    require(len(live) == 1 and live[0]["percent"] == 100, "Split or unknown traffic")
+    return live[0]["revisionName"]
+
+
+def images() -> dict[str, str]:
+    refs: dict[str, str] = {}
+    for name in (*ORDER, MIGRATE):
+        ref = (REPORT / f"{name}.digest").read_text(encoding="utf-8").strip()
+        require(
+            re.fullmatch(re.escape(f"{REGISTRY}/{name}") + r"@sha256:[a-f0-9]{64}", ref),
+            f"Missing exact publication digest for {name}",
+        )
+        refs[name] = ref
+    return refs
+
+
+def verify_rag_exclusive_iam() -> None:
+    """Enforce Phase 21 exclusive Gateway->RAG IAM invoker binding."""
+    env = {
+        **os.environ,
+        "CLOUDSDK_CORE_PROJECT": PROJECT,
+        "GCP_PROJECT_ID": PROJECT,
+        "GCP_REGION": REGION,
+        "SCAFFOLD_RAG_SERVICE": RAG,
+        "SCAFFOLD_GATEWAY_SERVICE": GATEWAY,
+    }
+    subprocess.run(
+        ["bash", "src/deploy/infra/configure_rag_service_auth.sh"],
+        env=env,
+        check=True,
+        timeout=180,
+    )
+    print("Verified exclusive Gateway->RAG IAM invoker policy", flush=True)
+
+
+def migrate(gateway: dict, image: str, tag: str) -> None:
+    spec = gateway["spec"]["template"]["spec"]
+    account = spec["serviceAccountName"]
+    require(
+        account == f"scaffold-gateway-sa@{PROJECT}.iam.gserviceaccount.com",
+        "Gateway identity changed",
+    )
+    (binding,) = [
+        e["valueFrom"]["secretKeyRef"]
+        for e in spec["containers"][0]["env"]
+        if e["name"] == "DATABASE_URL"
+    ]
+    # Single reusable Cloud Run Job resource; secret resolves strictly inside Cloud Run.
+    print(f"Deploying and executing migration job {MIGRATE} (tag={tag})", flush=True)
+    cloud(
+        "run",
+        "jobs",
+        "deploy",
+        MIGRATE,
+        f"--image={image}",
+        f"--service-account={account}",
+        f"--set-secrets=DATABASE_URL={binding['name']}:{binding['key']}",
+        "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true",
+        "--tasks=1",
+        "--max-retries=0",
+        "--task-timeout=300s",
+        "--execute-now",
+        "--wait",
+    )
+    result = cloud("run", "jobs", "executions", "list", f"--job={MIGRATE}", "--limit=1")
+    require(
+        len(result) == 1 and result[0]["status"].get("succeededCount") == 1,
+        "Migration or database readback did not complete",
+    )
+    print("Verified database job", result[0]["metadata"]["name"], flush=True)
+
+
+def fetch(url: str) -> bytes:
+    with urlopen(url, timeout=30) as response:
+        require(
+            response.status == 200 and response.geturl() == url,
+            "Unexpected redirect/status",
+        )
+        return response.read(12_000_000)
+
+
+def smoke(name: str, url: str) -> None:
+    require(url.startswith("https://") and url.endswith(".run.app"), "Unexpected service URL")
+    if name == RAG:
+        # Anonymous access must stay closed (401/403).
+        try:
+            fetch(url + "/health")
+        except HTTPError as exc:
+            require(exc.code in (401, 403), "Unexpected private RAG response")
+        else:
+            raise RuntimeError("RAG is publicly accessible")
+    elif name == GATEWAY:
+        for path, status in [
+            ("/health", "alive"),
+            ("/health/startup", "started"),
+            ("/health/ready", "healthy"),
+        ]:
+            result = json.loads(fetch(url + path))
+            require(result["status"] == status, f"Gateway failed {path}")
+            if path != "/health":
+                require(result["checks"]["database"]["status"] == "ok", "Database not ready")
+    else:
+        html = fetch(url + "/").decode("utf-8")
+        require("<!doctype html>" in html.lower(), "Web root missing HTML doctype")
+        require("listbucketresult" not in html.lower(), "Web root returned bucket XML")
+        paths = re.findall(r'(?:src|href)="(/assets/[A-Za-z0-9_.-]+\.js)"', html)
+        require(
+            paths and any(API.encode() in fetch(url + p) for p in dict.fromkeys(paths)),
+            "Web assets missing the production API",
+        )
+    print("HTTP verified", name, url, flush=True)
+
+
+def probe(name: str, url: str) -> None:
+    for attempt in range(5):
+        try:
+            smoke(name, url)
+            return
+        except (URLError, TimeoutError, OSError, RuntimeError, ValueError):
+            if attempt == 4:
+                raise
+            time.sleep(8)
+
+
+def ingest_rag(gateway_url: str) -> None:
+    """Trigger idempotent RAG corpus ingest via live Gateway using seeded E2E account."""
+    login_body = json.dumps(
+        {"email": E2E_LIVE_EMAIL, "password": E2E_LIVE_PASSWORD}
+    ).encode("utf-8")
+    token = ""
+    for attempt in range(4):
+        req = Request(
+            f"{gateway_url.rstrip('/')}/api/v1/auth/login",
+            data=login_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=30) as resp:
+                require(resp.status == 200, f"RAG ingest login HTTP {resp.status}")
+                token = json.loads(resp.read())["access_token"]
+                break
+        except HTTPError as exc:
+            if exc.code == 429 and attempt < 3:
+                wait_s = int(exc.headers.get("Retry-After") or "65")
+                print(f"RAG ingest login 429; retrying in {wait_s}s...", flush=True)
+                time.sleep(wait_s)
+                continue
+            raise
+    require(bool(token), "RAG ingest login returned empty token")
+
+    ingest_req = Request(
+        f"{gateway_url.rstrip('/')}/api/v1/rag/ingest",
+        data=json.dumps({"embedding_mode": "none"}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(ingest_req, timeout=120) as resp:
+        require(resp.status in (200, 201), f"RAG ingest HTTP {resp.status}")
+        payload = json.loads(resp.read())
+    sources = int(payload.get("source_count", 0))
+    chunks = int(payload.get("chunk_count", 0))
+    require(sources > 0, f"RAG ingest returned 0 sources: {payload}")
+    print(f"RAG corpus verified: sources={sources}, chunks={chunks}", flush=True)
+
+
+def verify_revision(name: str, revision: str, digest: str) -> None:
+    data = cloud("run", "revisions", "describe", revision)
+    require(
+        any(
+            row["type"] == "Ready" and row["status"] == "True"
+            for row in data["status"]["conditions"]
+        ),
+        f"Revision not ready: {revision}",
+    )
+    require(data["status"]["imageDigest"] == digest, f"Wrong digest: {revision}")
+    container = data["spec"]["containers"][0]
+    if name == GATEWAY:
+        require(
+            container["resources"]["limits"]["memory"] in {"1Gi", "1024Mi"},
+            "Unexpected Gateway memory",
+        )
+    if name == RAG:
+        require(
+            container["startupProbe"]["httpGet"]["path"] == "/health",
+            "RAG HTTP startup probe missing",
+        )
+
+
+def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]:
+    require(active(service(name)) == previous, f"Traffic changed: {name}")
+    extra: list[str] = []
+    if name == RAG:
+        extra = [
+            "--startup-probe=httpGet.path=/health,httpGet.port=8080,timeoutSeconds=5,"
+            "periodSeconds=10,failureThreshold=20"
+        ]
+    cloud(
+        "run",
+        "deploy",
+        name,
+        f"--image={image}",
+        "--no-traffic",
+        f"--tag={tag}",
+        f"--revision-suffix={tag}",
+        *extra,
+    )
+    result = service(name)
+    require(active(result) == previous, f"Canary changed live traffic: {name}")
+    (row,) = [v for v in result["status"]["traffic"] if v.get("tag") == tag]
+    revision = row["revisionName"]
+    require(revision == f"{name}-{tag}" and not row.get("percent"), "Unexpected tag assignment")
+    verify_revision(name, revision, image)
+    probe(name, row["url"])
+    return revision, row["url"]
+
+
+def traffic(name: str, revision: str) -> None:
+    cloud("run", "services", "update-traffic", name, f"--to-revisions={revision}=100")
+    require(active(service(name)) == revision, f"Traffic readback failed: {name}")
+    print("Serving 100%", revision, flush=True)
+
+
+def promote(old: dict[str, str], new: dict[str, str], urls: dict[str, str]) -> None:
+    attempted: list[str] = []
+    try:
+        for name in ORDER:
+            require(active(service(name)) == old[name], f"Traffic changed: {name}")
+            attempted.append(name)
+            traffic(name, new[name])
+            probe(name, urls[name])
+        for name in ORDER:
+            require(active(service(name)) == new[name], "Production revision drift")
+            probe(name, urls[name])
+    except BaseException:
+        failed: list[str] = []
+        for name in reversed(attempted):
+            try:
+                serving = active(service(name))
+                require(serving in (old[name], new[name]), "Concurrent traffic change")
+                if serving == new[name]:
+                    traffic(name, old[name])
+                probe(name, urls[name])
+            except Exception:
+                failed.append(name)
+        if failed:
+            raise RuntimeError(f"Rollback needs attention: {failed}") from None
+        print("Rollback verified", old, flush=True)
+        raise
+
+
+def save_state(payload: dict) -> None:
+    REPORT.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def rollback_from_state() -> None:
+    """Revert all promoted services back to pre-deploy baselines (Policy 2A)."""
+    require(STATE_FILE.is_file(), f"Missing release state file for rollback: {STATE_FILE}")
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    old: dict[str, str] = state["old"]
+    new: dict[str, str] = state["new"]
+    urls: dict[str, str] = state["urls"]
+    failed: list[str] = []
+    print("INITIATING POST-LIVE AUTO-ROLLBACK TO PRE-DEPLOY BASELINES:", old, flush=True)
+    for name in reversed(ORDER):
+        try:
+            serving = active(service(name))
+            require(serving in (old[name], new[name]), f"Concurrent traffic change on {name}")
+            if serving != old[name]:
+                traffic(name, old[name])
+            probe(name, urls[name])
+        except Exception as exc:
+            print(f"ERROR rolling back {name}: {exc}", file=sys.stderr, flush=True)
+            failed.append(name)
+    if failed:
+        raise RuntimeError(f"Post-live rollback failed for: {failed}")
+    state["rolled_back"] = True
+    save_state(state)
+    print("Post-live auto-rollback complete and verified:", old, flush=True)
+
+
+def release(sha: str, build_id: str) -> None:
+    gate(sha, build_id)
+    tag = f"cb-{build_id[:8]}"
+    refs = images()
+    baseline = {name: service(name) for name in ORDER}
+    old = {name: active(value) for name, value in baseline.items()}
+    urls = {name: value["status"]["url"] for name, value in baseline.items()}
+    require(urls[GATEWAY] == API, "API target differs from deployed service")
+    print("Rollback baseline", json.dumps(old), flush=True)
+    for name in ORDER:
+        probe(name, urls[name])
+    verify_rag_exclusive_iam()
+    migrate(baseline[GATEWAY], refs[MIGRATE], tag)
+    staged: list[str] = []
+    stabilize_seconds = int(os.environ.get("CANARY_STABILIZE_SECONDS", "20"))
+    try:
+        canaries: dict[str, tuple[str, str]] = {}
+        for name in ORDER:
+            staged.append(name)
+            canaries[name] = candidate(name, refs[name], tag, old[name])
+        if stabilize_seconds > 0:
+            time.sleep(stabilize_seconds)
+        for name, (revision, url) in canaries.items():
+            verify_revision(name, revision, refs[name])
+            probe(name, url)
+        gate(sha, build_id)
+        new = {name: item[0] for name, item in canaries.items()}
+        save_state(
+            {
+                "sha": sha,
+                "build_id": build_id,
+                "old": old,
+                "new": new,
+                "urls": urls,
+                "promoted": False,
+            }
+        )
+        promote(old, new, urls)
+        save_state(
+            {
+                "sha": sha,
+                "build_id": build_id,
+                "old": old,
+                "new": new,
+                "urls": urls,
+                "promoted": True,
+            }
+        )
+        ingest_rag(urls[GATEWAY])
+        print("Release verified", sha, json.dumps(new), flush=True)
+    finally:
+        for name in staged:
+            try:
+                if any(r.get("tag") == tag for r in service(name)["status"]["traffic"]):
+                    cloud("run", "services", "update-traffic", name, f"--remove-tags={tag}")
+            except Exception:
+                print("WARN Check temporary tag", name, tag, flush=True)
+
+
+if __name__ == "__main__":
+    action = sys.argv[1]
+    if action == "rollback":
+        rollback_from_state()
+        sys.exit(0)
+    enabled = os.environ["DEPLOY_PRODUCTION"]
+    require(enabled in {"true", "false"}, "Invalid deployment flag")
+    if enabled == "true":
+        {"gate": gate, "release": release}[action](
+            os.environ["SOURCE_SHA"],
+            os.environ["RELEASE_BUILD"],
+        )
+    else:
+        print("Verification only, production disabled")

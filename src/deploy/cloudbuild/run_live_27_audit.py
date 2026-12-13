@@ -14,6 +14,7 @@ non-zero if any real red check failed.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -559,6 +560,130 @@ def _unpriced_boq_source_ids(
     return expected_ids - price_traces
 
 
+def _login_with_retry(
+    client: HttpClient,
+    email: str,
+    password: str,
+    *,
+    max_attempts: int = 4,
+) -> tuple[int, bytes, dict[str, str]]:
+    last: tuple[int, bytes, dict[str, str]] = (0, b"", {})
+    for attempt in range(max_attempts):
+        status, body, headers = client.request(
+            "POST",
+            "/api/v1/auth/login",
+            json_body={"email": email, "password": password},
+        )
+        last = (status, body, headers)
+        if status == 429 and attempt < max_attempts - 1:
+            retry_after = next(
+                (v for k, v in headers.items() if k.lower() == "retry-after"), "65"
+            )
+            delay = max(5, min(90, int(float(retry_after))))
+            print(f"  [RateLimit] Login 429 for {email}, retrying in {delay}s...", flush=True)
+            time.sleep(delay)
+            continue
+        return last
+    return last
+
+
+def run_rbac_security_controls(
+    client: HttpClient,
+    project_id: str,
+    owner_token: str,
+    checks: list[CheckResult],
+    report: dict[str, Any],
+) -> None:
+    """On-Production RBAC & negative security checks against the live project."""
+    cls = "live27.onprod_rbac"
+
+    def record(name: str, passed: bool, elapsed: float, message: str = "") -> None:
+        checks.append(CheckResult(cls, name, passed, elapsed, message))
+        if not passed:
+            report["reds"].append({"check": f"{cls}::{name}", "message": message})
+
+    # 1. Invalid token must be rejected with 401
+    t0 = time.monotonic()
+    rc_bad, _, _ = client.request(
+        "GET", f"/api/v1/projects/{project_id}", token="invalid.jwt.token", timeout=15
+    )
+    record("rbac_invalid_token_401", rc_bad == 401, time.monotonic() - t0, f"HTTP {rc_bad}")
+
+    # 2. Nonexistent project must return 404
+    t0 = time.monotonic()
+    rc_missing, _, _ = client.request(
+        "GET",
+        "/api/v1/projects/00000000-0000-4000-8000-000000000000",
+        token=owner_token,
+        timeout=15,
+    )
+    record("rbac_nonexistent_project_404", rc_missing == 404, time.monotonic() - t0, f"HTTP {rc_missing}")
+
+    # 3. Cross-account isolation using seeded e2e-isolation account
+    t0 = time.monotonic()
+    iso_email = os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com")
+    iso_password = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
+    rc_iso_login, body_iso, _ = _login_with_retry(client, iso_email, iso_password)
+    if rc_iso_login == 200:
+        iso_token = json.loads(body_iso)["access_token"]
+        rc_iso_get, _, _ = client.request(
+            "GET", f"/api/v1/projects/{project_id}", token=iso_token, timeout=15
+        )
+        record(
+            "rbac_cross_account_isolation",
+            rc_iso_get in (403, 404),
+            time.monotonic() - t0,
+            f"isolation GET HTTP {rc_iso_get}",
+        )
+    else:
+        record(
+            "rbac_cross_account_isolation",
+            False,
+            time.monotonic() - t0,
+            f"isolation login failed HTTP {rc_iso_login}",
+        )
+
+    # 4. Owner ZIP package downloads and contains valid manifest.json
+    t0 = time.monotonic()
+    rc_own_zip, own_zip_bytes, _ = client.request(
+        "GET", f"/api/v1/projects/{project_id}/packages/owner.zip", token=owner_token, timeout=60
+    )
+    own_ok = False
+    own_msg = f"HTTP {rc_own_zip}, bytes={len(own_zip_bytes)}"
+    if rc_own_zip == 200 and len(own_zip_bytes) > 200:
+        try:
+            with zipfile.ZipFile(io.BytesIO(own_zip_bytes), "r") as zf:
+                names = set(zf.namelist())
+                own_ok = zf.testzip() is None and "manifest.json" in names
+                own_msg = f"entries={len(names)}, has_manifest={'manifest.json' in names}"
+        except zipfile.BadZipFile as exc:
+            own_msg = f"BadZipFile: {exc}"
+    record("rbac_owner_zip_200", own_ok, time.monotonic() - t0, own_msg)
+
+    # 5. Contractor ZIP package MUST be locked (HTTP 409) before engineer sign-off
+    t0 = time.monotonic()
+    rc_con_zip, con_zip_bytes, _ = client.request(
+        "GET",
+        f"/api/v1/projects/{project_id}/packages/contractor.zip",
+        token=owner_token,
+        timeout=30,
+    )
+    con_text = con_zip_bytes.decode("utf-8", errors="replace")[:240]
+    con_ok = rc_con_zip == 409 and "contractor_pack_locked" in con_text
+    record(
+        "rbac_contractor_zip_locked_409",
+        con_ok,
+        time.monotonic() - t0,
+        f"HTTP {rc_con_zip}: {con_text}",
+    )
+
+
+def _jwt_subject(token: str) -> str:
+    payload_b64 = token.split(".")[1]
+    padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+    return str(json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))["sub"])
+
+
 def run_scenario(
     client: HttpClient,
     scenario_name: str,
@@ -567,6 +692,9 @@ def run_scenario(
     verapdf_bin: str | None,
     checks: list[CheckResult],
     report: dict[str, Any],
+    *,
+    use_seed_account: bool = False,
+    run_rbac: bool = False,
 ) -> tuple[list[CheckResult], dict[str, Any]]:
     from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
 
@@ -579,30 +707,38 @@ def run_scenario(
         if not passed:
             report["reds"].append({"check": f"{cls}::{name}", "message": message})
 
-    stamp = f"{int(time.time())}-{os.getpid()}-{scenario_name}"
-    email = f"cb-{stamp}@scaffold-live.io"
-    password = secrets.token_urlsafe(20) + "Aa!9"
-
-    # 1. Register + Login
+    # 1. Authenticate (seeded E2E account on Production; ephemeral register in isolated PG16)
     t0 = time.monotonic()
-    rc_reg, body_reg, _ = client.request(
-        "POST",
-        "/api/v1/auth/register",
-        json_body={"email": email, "password": password, "display_name": f"CB Live {scenario_name}"},
-    )
-    if rc_reg != 201:
-        record("auth_register_and_login", False, time.monotonic() - t0, f"register HTTP {rc_reg}: {body_reg[:240]!r}")
-        return checks, report
-    user_id = json.loads(body_reg)["id"]
+    if use_seed_account:
+        email = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
+        password = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+        rc_login, body_login, _ = _login_with_retry(client, email, password)
+        if rc_login != 200:
+            record("auth_register_and_login", False, time.monotonic() - t0, f"seed login HTTP {rc_login}: {body_login[:240]!r}")
+            return checks, report
+        auth = json.loads(body_login)
+        token = auth["access_token"]
+        user_id = _jwt_subject(token)
+    else:
+        stamp = f"{int(time.time())}-{os.getpid()}-{scenario_name}"
+        email = f"cb-{stamp}@scaffold-live.io"
+        password = secrets.token_urlsafe(20) + "Aa!9"
+        rc_reg, body_reg, _ = client.request(
+            "POST",
+            "/api/v1/auth/register",
+            json_body={"email": email, "password": password, "display_name": f"CB Live {scenario_name}"},
+        )
+        if rc_reg != 201:
+            record("auth_register_and_login", False, time.monotonic() - t0, f"register HTTP {rc_reg}: {body_reg[:240]!r}")
+            return checks, report
+        user_id = json.loads(body_reg)["id"]
 
-    rc_login, body_login, _ = client.request(
-        "POST", "/api/v1/auth/login", json_body={"email": email, "password": password}
-    )
-    if rc_login != 200:
-        record("auth_register_and_login", False, time.monotonic() - t0, f"login HTTP {rc_login}: {body_login[:240]!r}")
-        return checks, report
-    auth = json.loads(body_login)
-    token = auth["access_token"]
+        rc_login, body_login, _ = _login_with_retry(client, email, password)
+        if rc_login != 200:
+            record("auth_register_and_login", False, time.monotonic() - t0, f"login HTTP {rc_login}: {body_login[:240]!r}")
+            return checks, report
+        auth = json.loads(body_login)
+        token = auth["access_token"]
     renew_at = time.monotonic() + max(1, auth["expires_in"] - 60)
     report["auth_renewals"] = 0
 
@@ -610,9 +746,7 @@ def run_scenario(
         nonlocal token, renew_at
         if time.monotonic() < renew_at:
             return token
-        status, content, _ = client.request(
-            "POST", "/api/v1/auth/login", json_body={"email": email, "password": password},
-        )
+        status, content, _ = _login_with_retry(client, email, password)
         if status != 200:
             raise RuntimeError(f"Audit account token renewal failed with HTTP {status}")
         payload = json.loads(content)
@@ -1060,6 +1194,10 @@ def run_scenario(
         except Exception as exc:
             record("lapin_3d_bridge_package", False, time.monotonic() - t0, f"{type(exc).__name__}: {exc}")
 
+        # 8c. On-Production RBAC & Security Controls (401/404/isolation/owner.zip/contractor 409)
+        if run_rbac:
+            run_rbac_security_controls(client, project_id, current_token(), checks, report)
+
         # 9. Gateway HTTP 5xx / OOM Gate
         record(
             "gateway_zero_5xx_under_1GiB",
@@ -1139,21 +1277,44 @@ def main() -> int:
     parser.add_argument("--base-url", required=True, help="Live gateway HTTP URL (e.g. http://gateway:8080)")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSON + JUnit XML")
     parser.add_argument("--verapdf", default=os.environ.get("SCAFFOLD_VERAPDF", ""), help="Path to veraPDF CLI")
+    parser.add_argument(
+        "--mode",
+        choices=("ephemeral", "production"),
+        default="ephemeral",
+        help="ephemeral: 2 houses on isolated PG16; production: 1 full 32-doc house + RBAC on live Cloud Run",
+    )
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     verapdf_bin = args.verapdf.strip() or None
+    is_prod = args.mode == "production"
+    selected_scenarios = SCENARIOS[:1] if is_prod else SCENARIOS
 
     all_checks: list[CheckResult] = []
-    full_report: dict[str, Any] = {"base_url": args.base_url, "scenarios": {}, "all_reds": []}
+    full_report: dict[str, Any] = {
+        "base_url": args.base_url,
+        "mode": args.mode,
+        "scenarios": {},
+        "all_reds": [],
+    }
 
-    for scenario_name, brief_text in SCENARIOS:
-        print(f"\n================ LIVE EXPORT SCENARIO: {scenario_name} ================", flush=True)
+    for scenario_name, brief_text in selected_scenarios:
+        print(f"\n================ LIVE EXPORT SCENARIO ({args.mode}): {scenario_name} ================", flush=True)
         checks: list[CheckResult] = []
         rep: dict[str, Any] = {"scenario": scenario_name, "files": {}, "reds": []}
         started = time.monotonic()
         try:
-            run_scenario(HttpClient(args.base_url), scenario_name, brief_text, args.out_dir, verapdf_bin, checks, rep)
+            run_scenario(
+                HttpClient(args.base_url),
+                scenario_name,
+                brief_text,
+                args.out_dir,
+                verapdf_bin,
+                checks,
+                rep,
+                use_seed_account=is_prod,
+                run_rbac=is_prod,
+            )
         except Exception as exc:
             failure = CheckResult(
                 f"live27.{scenario_name}", "scenario_execution", False, time.monotonic() - started,

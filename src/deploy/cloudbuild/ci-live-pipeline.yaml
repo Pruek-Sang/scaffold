@@ -1,32 +1,47 @@
 # =============================================================================
-# Cloud Build — Unified Full CI/CD + Live Export Audit Pipeline
+# Cloud Build — Unified Lean CI + Safe Canary CD + Real On-Production LiveTest
 # =============================================================================
-# Single trigger running the complete real verification stack on Google Cloud
-# Build with ZERO GitHub Actions runner minutes:
-#   0. Verify exact Git commit SHA
-#   1. Backend Ruff + Mypy + CI/Fast tests (JUnit XML)
-#   2. Frontend ESLint + Prettier + TypeScript + Cloud Run Web Docker build
-#   3. Gateway Production Docker build + 1 GiB pip check + full export catalog check
-#   4. REAL Live HTTP delivery x 2 houses (North 50 sq.w. + East 60 sq.w.)
-#      against the exact built 1 GiB Production Gateway + PostgreSQL 16 +
-#      pinned veraPDF 1.30.4 + openpyxl + ezdxf + CAD Truth Gate + A2 vs CAD +
-#      BOQ #10 source gate (fail-fast=false: collects ALL real reds in 1 run!)
-#   5. Master Anti-Cheat Summary Ledger (fails closed on ANY red or skip!)
+# Single auto-deploy pipeline on main (0 GitHub Actions runner minutes):
+#   Stage 0: Exact SHA & production target lock
+#   Stage 1: Parallel Pre-Deploy Gates (Backend Ruff/MyPy/Contracts/Golden +
+#            Frontend Lint/Format/TSC/Vitest/Web Build + Gateway 1GiB Build +
+#            RAG 512Mi Build + veraPDF 1.30.4 GCS Cache)
+#   Stage 2: Isolated PG16 Migration Dry-Run (pass 1 + idempotent pass 2 +
+#            E2E seed/24h purge/quota test) + Real 2-House 32-Doc Export Audit
+#            against Built 1GiB Gateway + cgroup Memory Ceiling Check
+#   Stage 3: Pre-Deploy Fail-Closed Verdict -> Release Gate -> Immutable Digest Push
+#   Stage 4: Safe Canary Production Deploy (Exclusive RAG IAM -> Cloud Run Job
+#            scaffold-migrate -> Tagged Zero-Traffic Canaries -> Active Smoke ->
+#            100% Promote with Reverse Auto-Rollback -> Live RAG Ingest)
+#   Stage 5: Parallel Real ON-PRODUCTION LiveTest (fail-fast=false):
+#            - Track L1: live_smoke_fast + Thai Brief Convergence + RAG Citations
+#            - Track L2: Live 32/32 Exports + veraPDF + openpyxl + ezdxf + IFC4
+#                        + RBAC (401/404/isolation/owner.zip/contractor 409)
+#            - Track L3: Single Playwright Container (Visual 3-Viewport + Report Source)
+#   Stage 6: Master Single-Glance Diagnostic Dashboard + GCS Evidence Upload
+#            + Policy 2A Auto-Rollback if Track L1 or Track L2 Fails!
 # =============================================================================
 
 substitutions:
   _GITHUB_REPO: "Pruek-Sang/scaffold"
-  _EVIDENCE_BUCKET: ""
+  _EVIDENCE_BUCKET: "scaffold-cd-evidence-gen-lang-client-0658701327"
   _USE_VERAPDF_CACHE: "true"
-  _WEB_API_BASE_URL: "https://scaffold-gateway-ci.run.app"
+  _WEB_API_BASE_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
+  _FRONTEND_URL: "https://scaffold-web-portal-rc5mtgajza-as.a.run.app"
+  _RAG_URL: "https://scaffold-rag-rc5mtgajza-as.a.run.app"
   _PUBLISH_VERIFIED_IMAGES: "false"
+  _DEPLOY_PRODUCTION: "false"
+  _RUN_ONPROD_LIVETEST: "true"
+  _REQUIRE_SEPARATE_FAST_BUILD: "false"
 
 steps:
-  # ── 0. Bind exact Git source SHA + Fail-Fast Publish URL Guard ────────────
+  # ── 0. Bind exact Git source SHA + Fail-Fast Production Target Guard ──────
   - name: gcr.io/cloud-builders/git
     id: verify-source
     entrypoint: bash
     env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RELEASE_BRANCH=${BRANCH_NAME}
       - SCAFFOLD_COMMIT=${COMMIT_SHA}
       - PUBLISH_VERIFIED_IMAGES=${_PUBLISH_VERIFIED_IMAGES}
       - WEB_API_BASE_URL=${_WEB_API_BASE_URL}
@@ -34,6 +49,11 @@ steps:
       - -ceu
       - |
         mkdir -p /workspace/_cb_live_report
+        case "$$DEPLOY_PRODUCTION" in
+          true) test "$$RELEASE_BRANCH" = "main" && test "$$PUBLISH_VERIFIED_IMAGES" = "true" || exit 1 ;;
+          false) ;;
+          *) exit 1 ;;
+        esac
         test -n "$$SCAFFOLD_COMMIT"
         test "$$(git rev-parse HEAD)" = "$$SCAFFOLD_COMMIT"
         if [ "$$PUBLISH_VERIFIED_IMAGES" = "true" ]; then
@@ -49,9 +69,9 @@ steps:
               ;;
           esac
         fi
-        echo "[OK] Verified exact commit $$SCAFFOLD_COMMIT (publish=$$PUBLISH_VERIFIED_IMAGES)"
+        echo "[OK] Verified exact commit $$SCAFFOLD_COMMIT (branch=$$RELEASE_BRANCH publish=$$PUBLISH_VERIFIED_IMAGES deploy=$$DEPLOY_PRODUCTION)"
 
-  # ── 1. Backend Lint + Fast & CI Tooling Tests (non-aborting red collector) ─
+  # ── 1. Backend & AI Lint, XFail Cap & Lean High-Signal Contract Suite ─────
   - name: python:3.12-slim
     id: backend-lint-and-fast-tests
     waitFor: ["verify-source"]
@@ -62,34 +82,66 @@ steps:
         mkdir -p /workspace/_cb_live_report
         python -m pip install --no-cache-dir -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
         rc=0
+        echo "=== [1/4] Ruff (backend + ai + cloudbuild) ==="
+        ruff check src/backend/app/ src/ai/ src/deploy/cloudbuild/ || rc=1
+        echo "=== [2/4] Mypy (backend app) ==="
+        (cd src/backend && mypy app/ --ignore-missing-imports) || rc=1
+        echo "=== [3/4] XFail Budget Guard ==="
+        python -c "
+        import pathlib, re, yaml
+        actual = sum(len(re.findall(r'@pytest\.mark\.xfail', p.read_text(encoding='utf-8', errors='ignore')))
+                     for p in pathlib.Path('src/backend/tests').rglob('*.py'))
+        data = yaml.safe_load(pathlib.Path('xfail_budget.yml').read_text(encoding='utf-8'))
+        budget = int(data['budgets'][data['current_phase']]['max_xfail'])
+        print(f'XFail markers: {actual} / budget {budget}')
+        raise SystemExit(0 if actual <= budget else 1)
+        " || rc=1
+        echo "=== [4/4] Lean High-Signal Contract & Release Suite ==="
         cd src/backend
-        echo "=== Ruff ==="
-        ruff check app/ || rc=1
-        echo "=== Mypy ==="
-        mypy app/ --ignore-missing-imports || rc=1
-        echo "=== Fast & CI Tooling Tests ==="
-        PYTHONPATH=/workspace pytest \
+        PYTHONPATH=/workspace pytest -c pytest.ini -o addopts= \
           ../../scratch/ci/test_cad_shards.py \
           ../deploy/test/test_cloudbuild_reporter.py \
           ../deploy/test/test_gcs_evidence_fallback.py \
+          ../deploy/test/test_cloud_run_release.py \
+          ../deploy/test/test_cloudbuild_cd_contract.py \
+          tests/db/test_ci_test_data_maintenance.py \
           tests/calculators/test_wall_surface_takeoff.py \
           tests/unit/test_list_exports_metadata_query.py \
           tests/unit/civil/test_civil_v2_benchmarks.py \
           tests/unit/civil/test_civil_v2_documents_readback.py \
-          tests/test_generators.py::TestStructuralCalcGenerator::test_generates_valid_pdf \
           tests/unit/bim_lapin/test_bim_lapin_bridge.py \
           tests/unit/test_phase28i_ceiling_finish_source.py \
           tests/unit/test_phase28i_elevation_pdf_contours.py \
           tests/unit/test_phase28i_measurement_ink.py \
           tests/unit/test_pdf_ingetrazo_layout_quality.py \
           tests/unit/test_phase28i_site_frontage.py \
+          tests/unit/test_phase28i_site_runtime_packaging.py \
           tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run \
           tests/unit/test_preliminary_wall_catalog.py \
+          tests/unit/test_phase28i_estimate_review.py \
+          tests/unit/test_rag_brief_contract.py \
+          tests/unit/test_phase28i_positive_brief_contract.py \
+          tests/unit/test_phase28i_sld_ci_coverage.py \
+          tests/unit/test_phase14_price_and_opening_consistency.py \
+          tests/unit/test_phase28i_coordination_closeout.py \
+          tests/unit/test_w1_03_stair_clearance_and_brief_notices.py \
+          tests/unit/test_phase1_coherence_gate.py \
+          tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias \
+          tests/unit/test_w1_06_pdf_layout_polish.py \
+          tests/unit/test_lighting_rcp_source_parity.py \
           --junitxml=/workspace/_cb_live_report/01-backend-fast.xml \
+          -v --tb=short || rc=1
+        PYTHONPATH=/workspace pytest -c pytest.ini -o addopts= --noconftest \
+          tests/semantic/test_v1_1_catalog_guard.py \
+          tests/services/test_phase28i_report_sld_pdf.py \
+          tests/services/test_phase28i_report_solar_sld.py \
+          tests/test_generators.py::TestStructuralCalcGenerator::test_generates_valid_pdf \
+          tests/test_generators.py::TestSLDGenerator \
+          --junitxml=/workspace/_cb_live_report/01c-backend-catalog-sld.xml \
           -v --tb=short || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_live_report/stage1.exit
 
-  # ── 2. Frontend Lint + Format + TS + Cloud Run Web Image Build (parallel) ─
+  # ── 2. Frontend Lint + Format + TS + Vitest + Cloud Run Web Image Build ───
   - name: gcr.io/cloud-builders/docker
     id: frontend-verify-and-build
     waitFor: ["verify-source"]
@@ -99,12 +151,14 @@ steps:
     args:
       - -ceu
       - |
+        mkdir -p /workspace/_cb_live_report
         rc=0
         docker run --rm -v /workspace:/workspace -w /workspace/src/frontend node:20-slim bash -ceu '
           npm ci --no-audit --fund=false
           npm run lint
           npm run format:check
           npx tsc --noEmit
+          npx vitest run --reporter=default --reporter=junit --outputFile=/workspace/_cb_live_report/01b-frontend-vitest.xml
         ' || rc=1
         docker build -f Docker/Dockerfile.frontend-cloudrun \
           --build-arg VITE_SCAFFOLD_API_BASE_URL="$$WEB_API_BASE_URL" \
@@ -123,6 +177,21 @@ steps:
         docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local -m pip check
         docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local \
           - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
+
+  # ── 3A. RAG Production Docker Build + 512 MiB Smoke (parallel) ────────────
+  - name: gcr.io/cloud-builders/docker
+    id: verify-rag-production
+    waitFor: ["verify-source"]
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" = "true" ]; then
+          docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
+          docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
+        fi
 
   # ── 3B. Fetch SHA-pinned veraPDF 1.30.4 archive from regional GCS cache ───
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -144,7 +213,7 @@ steps:
           "gs://scaffold-cd-evidence-${PROJECT_ID}/ci-cache/verapdf-greenfield-1.30.4-installer.zip" \
           /workspace/_cb_live_report/verapdf-1.30.4-installer.zip --quiet || true
 
-  # ── 4. REAL Live audit x 2 Houses against Built 1 GiB Gateway + PG16 ──────
+  # ── 4. Isolated PG16 Migration Dry-Run + 2-House 32-Doc Audit (1 GiB GW) ──
   - name: gcr.io/cloud-builders/docker
     id: live-27-end-to-end-audit
     waitFor: ["build-gateway-production", "fetch-verapdf-cache"]
@@ -182,26 +251,42 @@ steps:
 
         echo "=== Building auditor container (Python 3.12 + Java for veraPDF 1.30.4) ==="
         docker build --file - --tag scaffold-live-auditor:local . <<'DOCKERFILE'
-        FROM python:3.12-slim-bookworm
+        FROM scaffold-gateway-live:local
+        USER root
         RUN apt-get update && apt-get install -y --no-install-recommends \
             curl ca-certificates default-jre-headless \
             && rm -rf /var/lib/apt/lists/*
         WORKDIR /workspace
-        COPY src/backend/requirements.txt /tmp/requirements.txt
-        RUN python -m pip install --no-cache-dir -r /tmp/requirements.txt
+        RUN python -m alembic --version
         DOCKERFILE
 
-        echo "=== Running Alembic migrations + 3 reference seeds ==="
+        echo "=== Testing exact migration image (upgrade 031->head + idempotent pass 2 + live-test prep) ==="
         docker run --rm --network cloudbuild \
           -v /workspace:/workspace -w /workspace \
           -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
           -e SYNC_DB_URL="postgresql+psycopg2://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
-          -e PYTHONPATH=/workspace \
+          -e PYTHONPATH=/workspace/src/backend:/workspace \
           scaffold-live-auditor:local bash -ceu '
             cd /workspace/src/database/migrations
-            alembic -x "sqlalchemy.url=$${SYNC_DB_URL}" upgrade head
+            python -m alembic -x "sqlalchemy.url=$${SYNC_DB_URL}" upgrade 031_export_batches
             cd /workspace
             python src/database/seeds/seed_roles.py
+          '
+        docker build -f src/deploy/cloudbuild/Dockerfile.migrate -t scaffold-migrate-live:local .
+        for pass in 1 2; do
+          docker run --rm --network cloudbuild \
+            -e PGSSLMODE=disable \
+            -e SCAFFOLD_PREPARE_LIVE_TEST=true \
+            -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
+            scaffold-migrate-live:local
+        done
+        docker run --rm --network cloudbuild \
+          -v /workspace:/workspace -w /workspace \
+          -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
+          -e SYNC_DB_URL="postgresql+psycopg2://postgres:postgres@$${PG_NAME}:5432/scaffold_live" \
+          -e PYTHONPATH=/workspace/src/backend:/workspace \
+          scaffold-live-auditor:local bash -ceu '
+            cd /workspace
             python src/database/seeds/seed_standard_profiles.py
             python src/database/seeds/seed_catalog_price_v2.py
             python src/database/seeds/seed_geometry_type_catalog.py
@@ -217,11 +302,11 @@ steps:
           -e SECRET_KEY="cloudbuild-ephemeral-live-audit-secret-key-2026-phase28i" \
           scaffold-gateway-live:local
 
-        echo "=== Waiting for live Gateway /health/startup ==="
+        echo "=== Waiting for isolated Gateway /health/startup ==="
         docker run --rm --network cloudbuild -e GW_NAME="$$GW_NAME" scaffold-live-auditor:local bash -ceu '
           for _ in $$(seq 1 30); do
             if curl -sf "http://$${GW_NAME}:8080/health/startup" >/dev/null 2>&1; then
-              echo "[OK] Live 1 GiB Gateway is ready."
+              echo "[OK] Isolated 1 GiB Gateway is ready."
               exit 0
             fi
             sleep 2
@@ -230,7 +315,7 @@ steps:
           exit 1
         '
 
-        echo "=== Executing Real Live 27/27 Audit (North 50 sq.w. + East 60 sq.w.) ==="
+        echo "=== Executing 2-House 32-Doc Export Audit (North 50 sq.w. + East 60 sq.w.) ==="
         live_rc=0
         docker run --rm --network cloudbuild \
           -v /workspace:/workspace -w /workspace \
@@ -244,6 +329,7 @@ steps:
             fi
             export SCAFFOLD_VERAPDF=/tmp/verapdf-1.30.4/installed/verapdf
             python src/deploy/cloudbuild/run_live_27_audit.py \
+              --mode ephemeral \
               --base-url "http://$${GW_NAME}:8080" \
               --out-dir /workspace/_cb_live_report/live27
           ' || live_rc=$$?
@@ -266,7 +352,7 @@ steps:
         cat /workspace/_cb_live_report/gateway-memory.txt
         printf '%s\n' "$$live_rc" > /workspace/_cb_live_report/stage4.exit
 
-  # Save both red and green receipts in the existing short-retention prefix when configured.
+  # ── 4B. Retain pre-deploy isolated audit receipt in GCS ───────────────────
   - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
     id: retain-live-evidence
     waitFor: ["live-27-end-to-end-audit"]
@@ -281,14 +367,14 @@ steps:
           echo "Evidence upload disabled for this build."
           exit 0
         fi
-        test "$$EVIDENCE_BUCKET" = 'scaffold-cd-evidence-gen-lang-client-0658701327'
+        test "$$EVIDENCE_BUCKET" = "scaffold-cd-evidence-gen-lang-client-0658701327"
         archive=/tmp/live-27-evidence.tar.gz
         tar -C /workspace/_cb_live_report -czf "$$archive" live27 stage4.exit gateway-memory.txt
         test "$$(stat -c %s "$$archive")" -le 25165824
         gcloud storage cp --if-generation-match=0 "$$archive" \
           "gs://$$EVIDENCE_BUCKET/scaffold-evidence/normal/cloud-build/$$SCAFFOLD_BUILD_ID/live-27-evidence.tar.gz"
 
-  # ── 5. Master Anti-Cheat Ledger & Fail-Closed Verdict ─────────────────────
+  # ── 5. Pre-Deploy Fail-Closed Verdict (NEVER deploy if ANY pre-check red) ─
   - name: python:3.12-slim
     id: master-red-ledger
     waitFor:
@@ -296,6 +382,7 @@ steps:
       - frontend-verify-and-build
       - live-27-end-to-end-audit
       - retain-live-evidence
+      - verify-rag-production
     entrypoint: bash
     env:
       - SCAFFOLD_COMMIT=${COMMIT_SHA}
@@ -307,13 +394,14 @@ steps:
         s2=$$(cat /workspace/_cb_live_report/stage2.exit 2>/dev/null || echo 1)
         s4=$$(cat /workspace/_cb_live_report/stage4.exit 2>/dev/null || echo 1)
         echo "=================================================================="
-        echo "STAGE EXITS: stage1_backend=$$s1 | stage2_frontend=$$s2 | stage4_live27=$$s4"
+        echo "PRE-DEPLOY STAGE EXITS: stage1_backend=$$s1 | stage2_frontend=$$s2 | stage4_ephemeral32=$$s4"
         echo "=================================================================="
         report_rc=0
         python src/deploy/cloudbuild/summarize_junit.py \
-          --junit-glob="/workspace/_cb_live_report/*.xml" \
-          --context="cloud-build/full-live-pipeline" \
-          --min-tests=100 \
+          --junit-glob="/workspace/_cb_live_report/01*.xml" \
+          --junit-glob="/workspace/_cb_live_report/02-*.xml" \
+          --context="cloud-build/pre-deploy-gate" \
+          --min-tests=150 \
           --max-skipped=0 \
           --github-repo="${_GITHUB_REPO}" \
           --commit-sha="$$SCAFFOLD_COMMIT" \
@@ -324,15 +412,27 @@ steps:
         test "$$s4" = "0"
         exit "$$report_rc"
 
-  # Registry retention incurs storage usage. Publish only when the release
-  # invocation enables it, after the same build's validation has passed.
+  # ── 6. Release Gate Verification ──────────────────────────────────────────
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    id: verify-main-fast
+    waitFor: ["master-red-ledger"]
+    entrypoint: python3
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - REQUIRE_SEPARATE_FAST_BUILD=${_REQUIRE_SEPARATE_FAST_BUILD}
+      - SOURCE_SHA=${COMMIT_SHA}
+      - RELEASE_BUILD=${BUILD_ID}
+    args: ["src/deploy/cloudbuild/release.py", "gate"]
+
+  # ── 7. Publish Immutable Verified Digests to Artifact Registry ────────────
   - name: gcr.io/cloud-builders/docker
     id: publish-verified-images
-    waitFor: ["master-red-ledger"]
+    waitFor: ["verify-main-fast"]
     entrypoint: bash
     env:
       - PUBLISH_VERIFIED_IMAGES=${_PUBLISH_VERIFIED_IMAGES}
       - WEB_API_BASE_URL=${_WEB_API_BASE_URL}
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
       - RELEASE_REGISTRY=${LOCATION}-docker.pkg.dev/${PROJECT_ID}/scaffold
       - SCAFFOLD_COMMIT=${COMMIT_SHA}
     args:
@@ -348,18 +448,212 @@ steps:
           https://scaffold-gateway-*.run.app) ;;
           *) exit 1 ;;
         esac
-        for item in 'scaffold-gateway-live:local scaffold-gateway' 'scaffold-web-live:local scaffold-web-portal'; do
+        items=('scaffold-gateway-live:local scaffold-gateway' 'scaffold-web-live:local scaffold-web-portal')
+        if [ "$$DEPLOY_PRODUCTION" = "true" ]; then
+          items+=('scaffold-rag-live:local scaffold-rag' 'scaffold-migrate-live:local scaffold-migrate')
+        fi
+        for item in "$${items[@]}"; do
           read -r source service <<< "$$item"
           release_image="$$RELEASE_REGISTRY/$$service:$$SCAFFOLD_COMMIT"
           docker tag "$$source" "$$release_image"
           docker push "$$release_image"
-          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$$release_image"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$$release_image" \
+            | grep -F "$$RELEASE_REGISTRY/$$service@sha256:" > "/workspace/_cb_live_report/$$service.digest"
+          cat "/workspace/_cb_live_report/$$service.digest"
         done
+
+  # ── 8. Production DB Job + RAG IAM Lock + Tagged Canary + 100% Promote ────
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    id: migrate-canary-promote
+    waitFor: ["publish-verified-images"]
+    entrypoint: python3
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - REQUIRE_SEPARATE_FAST_BUILD=${_REQUIRE_SEPARATE_FAST_BUILD}
+      - SOURCE_SHA=${COMMIT_SHA}
+      - RELEASE_BUILD=${BUILD_ID}
+    args: ["src/deploy/cloudbuild/release.py", "release"]
+
+  # ── 9A. On-Production LiveTest Track L1: Health + RAG 403 + Brief + Citations
+  - name: python:3.12-slim
+    id: onprod-track-L1-api-rag
+    waitFor: ["migrate-canary-promote"]
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
+      - LIVE_API_URL=${_WEB_API_BASE_URL}
+      - LIVE_FRONTEND_URL=${_FRONTEND_URL}
+      - LIVE_RAG_URL=${_RAG_URL}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
+          printf '0\n' > /workspace/_cb_live_report/onprod_L1.exit
+          exit 0
+        fi
+        rc=0
+        echo "=== [L1-1/2] Live Smoke Fast (Gateway + Frontend SPA + RAG 403 + Brief) ==="
+        python scratch/live_smoke_fast.py \
+          --api-url "$$LIVE_API_URL" \
+          --frontend-url "$$LIVE_FRONTEND_URL" \
+          --rag-url "$$LIVE_RAG_URL" || rc=1
+        echo "=== [L1-2/2] Live Thai Brief Convergence + Mandatory RAG Citations ==="
+        python -m pip install --no-cache-dir -q httpx pytest pytest-asyncio
+        pytest scratch/test_post_deploy_brief.py scratch/test_post_deploy_integration.py \
+          -o asyncio_default_fixture_loop_scope=module \
+          -o asyncio_default_test_loop_scope=module \
+          --junitxml=/workspace/_cb_live_report/03-onprod-L1-api-rag.xml \
+          -v --tb=short || rc=1
+        printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L1.exit
+
+  # ── 9B. On-Production LiveTest Track L2: 32/32 Exports + veraPDF + RBAC ───
+  - name: gcr.io/cloud-builders/docker
+    id: onprod-track-L2-32docs-rbac
+    waitFor: ["migrate-canary-promote"]
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
+      - LIVE_API_URL=${_WEB_API_BASE_URL}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
+          printf '0\n' > /workspace/_cb_live_report/onprod_L2.exit
+          exit 0
+        fi
+        mkdir -p /workspace/_cb_live_report/onprod_live32
+        rc=0
+        docker run --rm \
+          -v /workspace:/workspace -w /workspace \
+          -e LIVE_API_URL="$$LIVE_API_URL" \
+          -e PYTHONPATH=/workspace/src/backend:/workspace \
+          scaffold-live-auditor:local bash -ceu '
+            if [ -f /workspace/_cb_live_report/verapdf-1.30.4-installer.zip ]; then
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4 --archive /workspace/_cb_live_report/verapdf-1.30.4-installer.zip
+            else
+              python scratch/ci/install_verapdf.py --directory /tmp/verapdf-1.30.4
+            fi
+            export SCAFFOLD_VERAPDF=/tmp/verapdf-1.30.4/installed/verapdf
+            python src/deploy/cloudbuild/run_live_27_audit.py \
+              --mode production \
+              --base-url "$$LIVE_API_URL" \
+              --out-dir /workspace/_cb_live_report/onprod_live32
+          ' || rc=$$?
+        if ! cp /workspace/_cb_live_report/onprod_live32/live_27_audit.xml /workspace/_cb_live_report/04-onprod-L2-32docs-rbac.xml; then
+          rc=1
+        fi
+        printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L2.exit
+
+  # ── 9C. On-Production LiveTest Track L3: Real Browser E2E + Visual 3-VP ───
+  - name: mcr.microsoft.com/playwright:v1.59.1-noble
+    id: onprod-track-L3-browser-e2e
+    waitFor: ["migrate-canary-promote"]
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
+      - PLAYWRIGHT_BASE_URL=${_FRONTEND_URL}
+      - LIVE_FRONTEND_URL=${_FRONTEND_URL}
+      - LIVE_API_URL=${_WEB_API_BASE_URL}
+      - SCAFFOLD_LIVE_E2E=1
+      - SCAFFOLD_VISUAL_LIVE_GATE=1
+      - SCAFFOLD_VISUAL_RUN_ID=${BUILD_ID}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
+          printf '0\n' > /workspace/_cb_live_report/onprod_L3.exit
+          exit 0
+        fi
+        rc=0
+        cd /workspace/src/frontend
+        npm ci --no-audit --fund=false || rc=1
+        if [ "$$rc" = "0" ]; then
+          echo "=== [L3-1/2] Live Visual Gate (Desktop / Tablet / Mobile) ==="
+          npx playwright test e2e/live-visual.spec.ts \
+            --project=visual-desktop \
+            --project=visual-tablet \
+            --project=visual-mobile \
+            --workers=1 || rc=1
+          cp -f test-results/visual-junit.xml /workspace/_cb_live_report/05-onprod-L3-visual.xml 2>/dev/null || rc=1
+          echo "=== [L3-2/2] Live Browser Report-Source & Download Journey ==="
+          REPORT_SOURCE_OUTPUT_DIR=test-results/report-source \
+          REPORT_SOURCE_JUNIT=test-results/report-source.xml \
+          npm run e2e:report-source || rc=1
+          cp -f test-results/report-source.xml /workspace/_cb_live_report/05b-onprod-L3-report-source.xml 2>/dev/null || rc=1
+        fi
+        printf '%s\n' "$$rc" > /workspace/_cb_live_report/onprod_L3.exit
+
+  # ── 10. Master Single-Glance On-Production Verdict & Policy 2A Auto-Rollback
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    id: onprod-verdict-and-rollback
+    waitFor:
+      - onprod-track-L1-api-rag
+      - onprod-track-L2-32docs-rbac
+      - onprod-track-L3-browser-e2e
+    entrypoint: bash
+    env:
+      - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
+      - RUN_ONPROD_LIVETEST=${_RUN_ONPROD_LIVETEST}
+      - EVIDENCE_BUCKET=${_EVIDENCE_BUCKET}
+      - SCAFFOLD_BUILD_ID=${BUILD_ID}
+      - SCAFFOLD_COMMIT=${COMMIT_SHA}
+      - SCAFFOLD_BUILD_URL=https://console.cloud.google.com/cloud-build/builds;region=${LOCATION}/${BUILD_ID}?project=${PROJECT_ID}
+    args:
+      - -ceu
+      - |
+        if [ "$$DEPLOY_PRODUCTION" != "true" ] || [ "$$RUN_ONPROD_LIVETEST" != "true" ]; then
+          echo "On-Production LiveTest skipped (deploy=$$DEPLOY_PRODUCTION live=$$RUN_ONPROD_LIVETEST)."
+          exit 0
+        fi
+        l1=$$(cat /workspace/_cb_live_report/onprod_L1.exit 2>/dev/null || echo 1)
+        l2=$$(cat /workspace/_cb_live_report/onprod_L2.exit 2>/dev/null || echo 1)
+        l3=$$(cat /workspace/_cb_live_report/onprod_L3.exit 2>/dev/null || echo 1)
+        echo "=================================================================="
+        echo "ON-PRODUCTION LIVETEST EXITS: L1_api_rag=$$l1 | L2_32docs_rbac=$$l2 | L3_browser_e2e=$$l3"
+        echo "=================================================================="
+        summary_rc=0
+        python3 src/deploy/cloudbuild/summarize_junit.py \
+          --junit-glob="/workspace/_cb_live_report/03-*.xml" \
+          --junit-glob="/workspace/_cb_live_report/04-*.xml" \
+          --junit-glob="/workspace/_cb_live_report/05*.xml" \
+          --context="cloud-build/on-production-livetest" \
+          --min-tests=40 \
+          --max-skipped=0 \
+          --github-repo="${_GITHUB_REPO}" \
+          --commit-sha="$$SCAFFOLD_COMMIT" \
+          --build-url="$$SCAFFOLD_BUILD_URL" \
+          --output-markdown="/workspace/_cb_live_report/onprod-summary.md" || summary_rc=$$?
+
+        if [ -n "$$EVIDENCE_BUCKET" ]; then
+          archive=/tmp/onprod-evidence.tar.gz
+          tar -C /workspace/_cb_live_report -czf "$$archive" \
+            onprod_live32 onprod-summary.md release-state.json \
+            onprod_L1.exit onprod_L2.exit onprod_L3.exit 2>/dev/null || true
+          if [ -f "$$archive" ] && [ "$$(stat -c %s "$$archive")" -le 25165824 ]; then
+            gcloud storage cp --if-generation-match=0 "$$archive" \
+              "gs://$$EVIDENCE_BUCKET/scaffold-evidence/normal/cloud-build/$$SCAFFOLD_BUILD_ID/onprod-evidence.tar.gz" || true
+          fi
+        fi
+
+        # Policy 2A: Auto-rollback immediately if Track L1 or Track L2 failed!
+        if [ "$$l1" != "0" ] || [ "$$l2" != "0" ]; then
+          echo "[CRITICAL] On-Production Track L1 ($$l1) or Track L2 ($$l2) FAILED -> Executing Policy 2A Auto-Rollback!"
+          python3 src/deploy/cloudbuild/release.py rollback
+          exit 1
+        fi
+        if [ "$$l3" != "0" ] || [ "$$summary_rc" != "0" ]; then
+          echo "[FAIL] Track L3 Browser E2E/Visual ($$l3) or JUnit summary ($$summary_rc) failed — Production API/32-Doc/RBAC remain live per Policy 2A."
+          exit 1
+        fi
+        echo "=== ALL PRE-DEPLOY, CANARY DEPLOY, AND ON-PRODUCTION LIVETEST TRACKS PASSED ==="
 
 options:
   logging: CLOUD_LOGGING_ONLY
-  machineType: E2_STANDARD_2
+  machineType: E2_HIGHCPU_8
   sourceProvenanceHash: [SHA256]
   substitutionOption: ALLOW_LOOSE
 
-timeout: 1800s
+timeout: 3600s

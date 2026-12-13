@@ -1,23 +1,18 @@
 # =============================================================================
-# Cloud Build — Fast CI & Anti-Cheat Gate (0 GitHub Actions minutes)
+# Cloud Build — Tier 1 Fast CI & Anti-Cheat Gate (0 GitHub Actions minutes)
 # =============================================================================
-# Runs directly on Google Cloud Build via GitHub Trigger (PR / Push) or manual
-# `gcloud builds submit`. Shows live progress/logs on Cloud Build Console and
-# GitHub Checks (plus exact passed/failed/skipped table in logs).
-#
-# Substitutions:
-#   _GITHUB_REPO : GitHub owner/repo (default: Pruek-Sang/scaffold)
-#   _MIN_TESTS   : Anti-cheat floor for executed tests (default: 30)
-#   _MAX_SKIPPED : Anti-cheat ceiling for skipped tests (default: 0)
+# Runs on PRs to main (and manual/feature trigger). Non-aborting collector
+# across Backend + Frontend + 1 GiB Gateway Docker Smoke -> single pinpointed
+# diagnostic summary table with 0-skip enforcement.
 # =============================================================================
 
 substitutions:
   _GITHUB_REPO: "Pruek-Sang/scaffold"
-  _MIN_TESTS: "30"
+  _MIN_TESTS: "100"
   _MAX_SKIPPED: "0"
 
 steps:
-  # ── 1. Backend Lint (Ruff + Mypy) & Fast Contract Tests ───────────────────
+  # ── 1. Backend & AI Lint (Ruff + Mypy), XFail Guard & High-Signal Contracts ─
   - name: python:3.12-slim
     id: backend-lint-and-fast-tests
     entrypoint: bash
@@ -25,16 +20,30 @@ steps:
       - -ceu
       - |
         mkdir -p /workspace/_cb_reports
-        python -m pip install --no-cache-dir -q -r src/backend/requirements.txt
+        python -m pip install --no-cache-dir -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+        rc=0
+        echo "=== [1/4] Ruff (backend + ai + cloudbuild) ==="
+        ruff check src/backend/app/ src/ai/ src/deploy/cloudbuild/ || rc=1
+        echo "=== [2/4] Mypy (backend app) ==="
+        (cd src/backend && mypy app/ --ignore-missing-imports) || rc=1
+        echo "=== [3/4] XFail Budget Guard ==="
+        python -c "
+        import pathlib, re, yaml
+        actual = sum(len(re.findall(r'@pytest\.mark\.xfail', p.read_text(encoding='utf-8', errors='ignore')))
+                     for p in pathlib.Path('src/backend/tests').rglob('*.py'))
+        data = yaml.safe_load(pathlib.Path('xfail_budget.yml').read_text(encoding='utf-8'))
+        budget = int(data['budgets'][data['current_phase']]['max_xfail'])
+        print(f'XFail markers: {actual} / budget {budget}')
+        raise SystemExit(0 if actual <= budget else 1)
+        " || rc=1
+        echo "=== [4/4] Lean High-Signal Contract Suite (0 skips allowed) ==="
         cd src/backend
-        echo "=== [1/3] Ruff ==="
-        ruff check app/
-        echo "=== [2/3] Mypy ==="
-        mypy app/ --ignore-missing-imports
-        echo "=== [3/3] Fast Anti-Cheat Test Gate (0 skips allowed) ==="
-        PYTHONPATH=/workspace pytest \
+        PYTHONPATH=/workspace pytest -c pytest.ini -o addopts= \
           ../deploy/test/test_cloudbuild_reporter.py \
           ../deploy/test/test_gcs_evidence_fallback.py \
+          ../deploy/test/test_cloud_run_release.py \
+          ../deploy/test/test_cloudbuild_cd_contract.py \
+          tests/db/test_ci_test_data_maintenance.py \
           tests/calculators/test_wall_surface_takeoff.py \
           tests/unit/test_list_exports_metadata_query.py \
           tests/unit/civil/test_civil_v2_benchmarks.py \
@@ -46,11 +55,21 @@ steps:
           tests/unit/test_pdf_ingetrazo_layout_quality.py \
           tests/unit/test_phase28i_site_frontage.py \
           tests/unit/test_phase28i_site_runtime_packaging.py \
+          tests/unit/test_phase28i_estimate_review.py \
+          tests/unit/test_w1_03_stair_clearance_and_brief_notices.py \
+          tests/unit/test_w1_06_pdf_layout_polish.py \
+          tests/unit/test_lighting_rcp_source_parity.py \
           tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run \
-          --junitxml=/workspace/_cb_reports/backend-fast.xml \
-          -v --tb=short
+          --junitxml=/workspace/_cb_reports/01-backend-fast.xml \
+          -v --tb=short || rc=1
+        PYTHONPATH=/workspace pytest -c pytest.ini -o addopts= --noconftest \
+          tests/semantic/test_v1_1_catalog_guard.py \
+          tests/services/test_phase28i_report_sld_pdf.py \
+          --junitxml=/workspace/_cb_reports/01b-backend-catalog-sld.xml \
+          -v --tb=short || rc=1
+        printf '%s\n' "$$rc" > /workspace/_cb_reports/stage1.exit
 
-  # ── 2. Frontend Lint + Format + TypeScript Check (parallel with backend) ──
+  # ── 2. Frontend Lint + Format + TypeScript + Vitest (parallel) ────────────
   - name: node:20-slim
     id: frontend-lint-and-types
     waitFor: ["-"]
@@ -58,14 +77,17 @@ steps:
     args:
       - -ceu
       - |
+        mkdir -p /workspace/_cb_reports
+        rc=0
         cd src/frontend
-        npm ci --no-audit --fund=false
-        npm run lint
-        npm run format:check
-        npx tsc --noEmit
-        npx vitest run
+        npm ci --no-audit --fund=false || rc=1
+        npm run lint || rc=1
+        npm run format:check || rc=1
+        npx tsc --noEmit || rc=1
+        npx vitest run --reporter=default --reporter=junit --outputFile=/workspace/_cb_reports/02-frontend-vitest.xml || rc=1
+        printf '%s\n' "$$rc" > /workspace/_cb_reports/stage2.exit
 
-  # ── 3. Gateway Production Docker Build + 1 GiB Isolated Smoke Check ───────
+  # ── 3. Gateway Production Docker Build + 1 GiB Isolated Smoke (parallel) ──
   - name: gcr.io/cloud-builders/docker
     id: gateway-docker-smoke
     waitFor: ["-"]
@@ -73,34 +95,53 @@ steps:
     args:
       - -ceu
       - |
-        docker build -f Docker/Dockerfile.backend --target production -t scaffold-gateway-ci:local .
-        docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local -m pip check
-        docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local \
-          - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
+        mkdir -p /workspace/_cb_reports
+        rc=0
+        docker build -f Docker/Dockerfile.backend --target production -t scaffold-gateway-ci:local . || rc=1
+        if [ "$$rc" = "0" ]; then
+          docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local -m pip check || rc=1
+          docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-ci:local \
+            - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py || rc=1
+        fi
+        printf '%s\n' "$$rc" > /workspace/_cb_reports/stage3.exit
 
-  # ── 4. Anti-Cheat Summary Gate (Fail if any skip, failure, or missing XML) ─
+  # ── 4. Single-Glance Anti-Cheat Summary Gate (Fail on ANY red or skip) ────
   - name: python:3.12-slim
     id: anti-cheat-summary
     waitFor:
       - backend-lint-and-fast-tests
       - frontend-lint-and-types
       - gateway-docker-smoke
-    entrypoint: python
+    entrypoint: bash
     args:
-      - src/deploy/cloudbuild/summarize_junit.py
-      - --junit-glob=/workspace/_cb_reports/*.xml
-      - --context=cloud-build/ci-fast
-      - --min-tests=${_MIN_TESTS}
-      - --max-skipped=${_MAX_SKIPPED}
-      - --github-repo=${_GITHUB_REPO}
-      - --commit-sha=${COMMIT_SHA}
-      - --pr-number=${_PR_NUMBER}
-      - --build-url=https://console.cloud.google.com/cloud-build/builds;region=${LOCATION}/${BUILD_ID}?project=${PROJECT_ID}
-      - --output-markdown=/workspace/_cb_reports/summary.md
+      - -ceu
+      - |
+        s1=$$(cat /workspace/_cb_reports/stage1.exit 2>/dev/null || echo 1)
+        s2=$$(cat /workspace/_cb_reports/stage2.exit 2>/dev/null || echo 1)
+        s3=$$(cat /workspace/_cb_reports/stage3.exit 2>/dev/null || echo 1)
+        echo "=================================================================="
+        echo "TIER-1 STAGE EXITS: backend=$$s1 | frontend=$$s2 | docker_smoke=$$s3"
+        echo "=================================================================="
+        report_rc=0
+        python src/deploy/cloudbuild/summarize_junit.py \
+          --junit-glob=/workspace/_cb_reports/*.xml \
+          --context=cloud-build/ci-fast \
+          --min-tests=${_MIN_TESTS} \
+          --max-skipped=${_MAX_SKIPPED} \
+          --github-repo=${_GITHUB_REPO} \
+          --commit-sha=${COMMIT_SHA} \
+          --pr-number=${_PR_NUMBER} \
+          --build-url=https://console.cloud.google.com/cloud-build/builds;region=${LOCATION}/${BUILD_ID}?project=${PROJECT_ID} \
+          --output-markdown=/workspace/_cb_reports/summary.md || report_rc=$$?
+        test "$$s1" = "0"
+        test "$$s2" = "0"
+        test "$$s3" = "0"
+        exit "$$report_rc"
 
 options:
   logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
   sourceProvenanceHash: [SHA256]
   substitutionOption: ALLOW_LOOSE
 
-timeout: 900s
+timeout: 1200s

@@ -16,10 +16,8 @@
 
 name: RAG Golden Eval
 
+# Scheduled execution migrated to Google Cloud Build (ci-rag-golden-eval.yaml) + Cloud Scheduler.
 on:
-  schedule:
-    # 1st and 15th of each month at 20:00 UTC = 03:00 Bangkok
-    - cron: '0 20 1,15 * *'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,10 @@
+FROM scaffold-gateway-live:local
+COPY src/database/migrations /app/src/database/migrations
+COPY src/database/seeds/seed_catalog_price_v2.py /app/src/database/seeds/seed_catalog_price_v2.py
+COPY src/database/seeds/seed_e2e_test_accounts.py /app/src/database/seeds/seed_e2e_test_accounts.py
+COPY src/database/seeds/reset_ci_ai_quota.py /app/src/database/seeds/reset_ci_ai_quota.py
+COPY src/database/maintenance/purge_ci_test_data.py /app/src/database/maintenance/purge_ci_test_data.py
+COPY src/shared /app/src/shared
+COPY src/deploy/cloudbuild/migrate.py /app/migrate.py
+ENV PYTHONPATH=/app:/app/src:/app/src/backend PGSSLMODE=require PGOPTIONS="-c lock_timeout=8000 -c statement_timeout=180000"
+ENTRYPOINT ["python","/app/migrate.py"]

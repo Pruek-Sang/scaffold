@@ -55,6 +55,12 @@ SUITES = {
         )),
     ),
     "cad": (
+        "src/backend/tests/unit/test_phase14_price_and_opening_consistency.py",
+        "src/backend/tests/unit/test_phase28i_coordination_closeout.py",
+        "src/backend/tests/unit/test_w1_03_stair_clearance_and_brief_notices.py",
+        "src/backend/tests/unit/test_phase1_coherence_gate.py",
+        "src/backend/tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias",
+        "src/backend/tests/unit/test_w1_06_pdf_layout_polish.py",
         "src/backend/tests/services/test_phase28i_archive_integrity.py",
         "src/backend/tests/semantic/test_future_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals",
         "src/backend/tests/semantic/test_future_document_quality.py::test_actual_boq_reader_rejects_single_cell_corruption",

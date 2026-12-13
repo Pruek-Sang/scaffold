@@ -51,12 +51,13 @@ async def authenticated_client() -> tuple[httpx.AsyncClient, str]:
             json={
                 "email": email,
                 "password": password,
-                "full_name": "CI Golden Eval",
+                "display_name": "CI Golden Eval",
             },
         )
         assert reg_resp.status_code in (200, 201), (
             f"Registration failed: {reg_resp.status_code} {reg_resp.text[:300]}"
         )
+        owner_id = reg_resp.json()["id"]
 
         # --- Login ---
         login_resp = await setup_client.post(
@@ -73,6 +74,7 @@ async def authenticated_client() -> tuple[httpx.AsyncClient, str]:
         proj_resp = await setup_client.post(
             "/api/v1/projects",
             json={
+                "owner_id": owner_id,
                 "name": project_name,
                 "code": f"GE-{uuid.uuid4().hex[:6].upper()}",
             },
@@ -88,6 +90,10 @@ async def authenticated_client() -> tuple[httpx.AsyncClient, str]:
     try:
         yield (client, str(project_id))
     finally:
+        del_resp = await client.delete(f"/api/v1/projects/{project_id}")
+        assert del_resp.status_code in (200, 204, 404), (
+            f"Golden eval project cleanup failed: {del_resp.status_code}"
+        )
         await client.aclose()
 
 
