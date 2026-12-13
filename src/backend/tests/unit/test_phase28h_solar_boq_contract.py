@@ -6,7 +6,7 @@ import importlib.util
 import json
 import uuid
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -47,7 +47,7 @@ def _room(code: str, room_type: str, *, floor_number: int = 1) -> Room:
     floor = MagicMock(spec=Floor)
     floor.id = uuid.uuid4()
     floor.floor_number = floor_number
-    floor.created_at = datetime.utcnow()
+    floor.created_at = datetime.now(UTC)
 
     room = MagicMock(spec=Room)
     room.id = uuid.uuid4()

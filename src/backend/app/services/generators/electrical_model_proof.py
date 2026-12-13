@@ -80,6 +80,7 @@ def check_electrical_topology_proof(
 def check_rendered_panel_source(document: Any, model: dict[str, Any]) -> list[str]:
     """Compare actual exported cell text to frozen source, not layout output."""
     cells: dict[tuple[str, str], list[tuple[Any, str]]] = {}
+    label_versions: set[str] = set()
     for entity in document.modelspace().query("MTEXT"):
         try:
             data = dict(str(tag.value).split("=", 1) for tag in entity.get_xdata("SCAFFOLD")
@@ -89,9 +90,15 @@ def check_rendered_panel_source(document: Any, model: dict[str, Any]) -> list[st
         field = data.get("schedule_field")
         if not field:
             continue
+        if field == "header_capacity":
+            label_versions.add(data.get("panel_labels", "legacy"))
         text = " ".join(entity.plain_text().split())
         cells.setdefault((data.get("circuit_id", ""), field), []).append((entity.dxf.insert.y, text))
-    return _check_panel_cell_source(cells, model) + _check_panel_cell_placement(document)
+    if len(label_versions) > 1 or not label_versions <= {"legacy", "en/1", "th/1"}:
+        return ["Inconsistent or unknown CAD panel label version"]
+    return _check_panel_cell_source(
+        cells, model, localized=label_versions == {"th/1"}, plotted=label_versions == {"en/1"},
+    ) + _check_panel_cell_placement(document)
 
 
 def _panel_centred_field(field: str) -> bool:
@@ -281,10 +288,19 @@ def check_workbook_panel_source(workbook: Any, model: dict[str, Any]) -> list[st
                     errors.append(f"Panel workbook calculation source differs: {circuit['circuit_id']}/{field}")
     except (KeyError, TypeError):
         errors.append("Panel workbook calculation source is missing")
-    return errors + _check_panel_cell_source(cells, model)
+    # Historical workbooks and CAD retain the original machine vocabulary.
+    localized = any(row[0] == "load_labels" and row[1] == "th/1"
+                    for row in workbook["metadata"].iter_rows(values_only=True))
+    return errors + _check_panel_cell_source(cells, model, localized=localized)
 
 
-def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]]], model: dict[str, Any]) -> list[str]:
+def _check_panel_cell_source(
+    cells: dict[tuple[str, str], list[tuple[float, str]]], model: dict[str, Any], *, localized: bool = False,
+    plotted: bool = False,
+) -> list[str]:
+    from app.services.generators.electrical_panel_presentation import panel_source_label
+
+    pending = "รอวิศวกรระบุ" if localized else "NEEDS ENGINEER INPUT"
     errors: list[str] = []
 
     def exact(circuit_id: str, field: str, expected: object) -> None:
@@ -330,10 +346,12 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
                     continue
                 part = part.removeprefix(prefix)
             if source.get("value") is None:
-                valid = part == "NEEDS ENGINEER INPUT"
+                valid = part == pending
             else:
                 match = re.match(r"([0-9]+) " + unit + r" \[(.+)\]$", part)
-                valid = match is not None and int(match[1]) == source["value"] and match[2] == source["source_status"]
+                status = source["source_status"]
+                label = panel_source_label(status) if localized else status.replace("_", " ").upper() if plotted else status
+                valid = match is not None and int(match[1]) == source["value"] and match[2] == label
             if not valid:
                 errors.append(f"Panel capacity header differs: {name}")
     for name in ("bus_rating_a", "main_ic_ka"):
@@ -343,7 +361,7 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
             errors.append(f"Panel basis header missing: {name}")
         for value in values:
             if source.get("value") is None:
-                valid = value == "NEEDS ENGINEER INPUT"
+                valid = value == pending
             else:
                 match = re.match(r"([-+0-9.]+)\s+", value)
                 valid = match is not None and abs(float(match[1]) - float(source["value"])) <= 0.005001
@@ -406,7 +424,7 @@ def _check_panel_cell_source(cells: dict[tuple[str, str], list[tuple[float, str]
             for phase in ("A", "B", "C"):
                 numeric(cid, "main_phase_" + phase, circuit["phase_columns"][phase])
             slots = layout.get("circuit_slots", {}).get(cid, [])
-            exact(cid, "main_way_assignment", ", ".join(str(slot) for slot in slots) or "NEEDS INPUT")
+            exact(cid, "main_way_assignment", ", ".join(str(slot) for slot in slots) or ("รอข้อมูล" if localized else "NEEDS INPUT"))
         else:
             slots = layout.get("circuit_slots", {}).get(cid, [])
             if slots:

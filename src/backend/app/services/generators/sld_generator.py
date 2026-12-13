@@ -48,6 +48,12 @@ GROUNDING_NOTE_HEIGHT = 88 * mm
 GROUNDING_NOTE_CAPACITY = math.floor((GROUNDING_NOTE_HEIGHT - 23 * mm) / SLD_TEXT_LEADING) + 1
 
 
+def _load_type_label(value: str) -> str:
+    labels = {"air_conditioner": "Air conditioner", "water_heater": "Water heater",
+              "ev_charger": "EV charger", "water_pump": "Water pump"}
+    return labels.get(value, value.replace("_", " "))
+
+
 class SLDGenerator(BaseGenerator):
     """Generate a source-driven single-line diagram PDF."""
 
@@ -498,7 +504,7 @@ class SLDGenerator(BaseGenerator):
             else:
                 attributes = device.attributes
                 data_label = (
-                    f"LOAD {attributes.get('circuit_id', '')} {attributes.get('load_type', '')} | CIRCUIT DETAIL | "
+                    f"LOAD {attributes.get('circuit_id', '')} {_load_type_label(str(attributes.get('load_type', '')))} | CIRCUIT DETAIL | "
                     f"{attributes.get('phase', '')} | "
                     f"{attributes.get('wire_label', '')} | "
                     f"{attributes.get('conduit_label', '')} | "
@@ -525,7 +531,10 @@ class SLDGenerator(BaseGenerator):
             title, separator, warning = device.label.partition(" (")
             c.drawString(x + x_scale + 1.5 * mm, y - 1.5 * mm, title)
             if separator:
-                c.drawString(x + x_scale + 1.5 * mm, y - 6.3 * mm, warning.rstrip(")"))
+                label = warning.rstrip(")")
+                if label == "TYPE NEEDS ENGINEER INPUT":
+                    label = "รอวิศวกรระบุชนิดเมน"
+                c.drawString(x + x_scale + 1.5 * mm, y - 6.3 * mm, label)
         elif device.semantic_type == "panel_bus":
             # Branch drops leave below the bus. Keep its caption above the
             # distribution line so the breaker feeds remain visibly continuous.
@@ -999,7 +1008,7 @@ class SLDGenerator(BaseGenerator):
         return [
             circuit.circuit_id,
             circuit.description,
-            circuit.load_type,
+            _load_type_label(circuit.load_type),
             circuit.phase,
             f"{circuit.poles}",
             f"{circuit.load_va:g}",

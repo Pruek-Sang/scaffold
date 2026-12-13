@@ -494,6 +494,8 @@ async def create_design_run(
                 detail=str(exc),
             ) from exc
 
+    from app.services.calculators.estimate_reference import comparison_snapshot
+
     run = DesignRun(
         project_id=project_id,
         spec_id=spec_id,
@@ -502,6 +504,7 @@ async def create_design_run(
         created_by=user_id,
         status="pending",
         input_snapshot={
+            "estimate_reference_book": comparison_snapshot(),
             "floor_plate_policy": FLOOR_PLATE_RULE,
             "foundation_policy": FOUNDATION_RULE,
             "wall_datum_policy": WALL_DATUM_RULE,
@@ -740,7 +743,10 @@ async def execute_design_run(
 
             framing_declaration = with_project_wind(framing_declaration, roof_spec["project_wind"])
         preliminary_wall_catalog = None
-        if (wall_datum_policy is not None and runtime_spec.floors.value == 2
+        # Match the declared wall family and actual thickness on new single-storey drafts too.
+        # Keep the two-storey ceiling, head-joint and grade-beam proposals separately gated.
+        two_storeys = runtime_spec.floors.value == 2
+        if (wall_datum_policy is not None and runtime_spec.floors.value in (1, 2)
                 and runtime_spec.structure_type.value == "concrete_frame"
                 and runtime_spec.wall_type.value == "brick_plaster"):
             preliminary_wall_catalog = list((await db.scalars(
@@ -826,9 +832,11 @@ async def execute_design_run(
             declared_architecture = {}
         if "ceiling_finishes" in declared_architecture:
             runtime_snapshot["architecture"] = {"ceiling_finishes": declared_architecture["ceiling_finishes"]}
-        has_level2_wall_catalog = any(row.code == "wall_brick_150_nonbearing" for row in preliminary_wall_catalog or [])
+        has_level2_wall_catalog = two_storeys and any(
+            row.code == "wall_brick_150_nonbearing" for row in preliminary_wall_catalog or []
+        )
         ceiling_targets = declared_architecture.get("ceiling_targets_m")
-        if (preliminary_wall_catalog is not None and "ceiling_height_m" in declared_architecture
+        if (two_storeys and preliminary_wall_catalog is not None and "ceiling_height_m" in declared_architecture
                 or (has_level2_wall_catalog or isinstance(ceiling_targets, dict))
                 and "ceiling_finishes" not in declared_architecture):
             from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_ceiling_finishes
@@ -922,7 +930,8 @@ async def execute_design_run(
             unresolved_heads = unresolved_wall_head_contacts(architecture_snapshot)
             has_explicit_heads = "wall_head_assemblies" in declared_architecture
             declarations = (declared_architecture["wall_head_assemblies"] if has_explicit_heads else
-                propose_preliminary_wall_heads(architecture_snapshot) if preliminary_wall_catalog is not None else [])
+                propose_preliminary_wall_heads(architecture_snapshot)
+                            if two_storeys and preliminary_wall_catalog is not None else [])
             if declarations or has_explicit_heads:
                 architecture_snapshot["wall_head_assemblies"] = derive_wall_head_assemblies(architecture_snapshot, declarations)
             heads_by_id = {row["wall_id"]: row for row in architecture_snapshot.get("wall_head_assemblies", {}).get("assemblies", [])}
@@ -1068,6 +1077,7 @@ async def execute_design_run(
                     roof_wind_pressure_kn_m2=wind_kpa,
                 )
                 runtime_snapshot["civil_method_version"] = civil_method_version
+                runtime_snapshot["formwork_scope_version"] = 1
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
         # Assign once after source coordination; nested mutations of a JSONB
@@ -1353,6 +1363,8 @@ async def execute_design_run(
                     )
                 )
 
+        if isinstance(initial_snapshot, dict) and initial_snapshot.get("estimate_reference_book"):
+            runtime_snapshot["estimate_reference_book"] = deepcopy(initial_snapshot["estimate_reference_book"])
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
             run.input_snapshot = deepcopy(runtime_snapshot)

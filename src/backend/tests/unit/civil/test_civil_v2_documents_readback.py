@@ -72,6 +72,45 @@ def _extract_pdf_text(content: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+def test_str_calc_distinguishes_frozen_v2_metadata_from_the_v1_comparison() -> None:
+    data, v2 = _make_v2_input()
+    civil = data.calc_results["civil"]
+    civil.update(
+        total_dead_load_kn=11.0, total_live_load_kn=12.0,
+        column_basis={"column_count": 4, "load_per_column_kn": 4.5},
+        load_combinations={"strength_dead_live_kn": 18.0},
+    )
+    civil["footing"].update(width_m=1.615, soil_test_required=True)
+    report = StructuralCalcGenerator()
+    old = report._load_metadata({**civil, "civil_v2": None})
+    assert old["column_count"] == 4 and old["footing_size_m"] == 1.615
+    main = report._load_metadata(civil)
+    assert main["legacy_v1_comparison"] == old
+    assert main["column_count"] == v2["framing"]["column_count_total"]
+    assert main["column_count_floor1"] == v2["framing"]["column_count_floor1"]
+    assert main["footing_count"] == len(v2["foundations"])
+    assert main["total_dl_kn"] == v2["framing"]["equilibrium"]["applied_dead_kn"]
+    assert main["total_ll_kn"] == v2["framing"]["equilibrium"]["applied_live_kn"]
+    assert main["foundation_concrete_volume_m3"] == (
+        v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]["footing"]
+    )
+    assert {"load_per_column_kn", "footing_size_m", "strength_dead_live_kn"}.isdisjoint(main)
+
+
+def test_str_calc_replays_ground_load_without_hardcoded_rate_or_room_type() -> None:
+    data, v2 = _make_v2_input()
+    civil = data.calc_results["civil"]
+    civil.update(room_loads=[], total_dead_load_kn=1, total_live_load_kn=2,
+                 additional_dead_load_kn=0, floor_count=2,
+                 load_combinations={"strength_dead_only_kn": 1, "strength_dead_live_kn": 2})
+    report = StructuralCalcGenerator()
+    v2["framing"]["slab_on_ground_totals_kn"] = {"live_kn": 17.125}
+    story: list[Any] = []
+    report._append_room_loads(story, report._build_styles(), civil)
+    text = " ".join(x.getPlainText() for x in story if hasattr(x, "getPlainText"))
+    assert "17.125 kN" in text and "2.942" not in text and "V1" in text
+
+
 def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_length() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
 
@@ -214,7 +253,8 @@ async def test_c3_c4_and_rebar_schedule_read_civil_v2_without_hardcoded_contradi
     c3_text = _extract_pdf_text(c3_res.content)
     assert "1.4D + 1.7L" in c3_text
     assert "0.9D + 1.6W(uplift)" in c3_text
-    assert "NEEDS SITE DATA" in c3_text
+    assert "Site data required" in c3_text
+    assert "NEEDS_SITE_DATA" not in c3_text
     assert c3_res.metadata["seismic_status"] == "NEEDS_SITE_DATA"
 
     # 2. C4 PDF: Displays Civil V2 grouped footings & 80 kPa basis (NOT fake 120 kPa Stiff Clay!)
@@ -257,6 +297,14 @@ async def test_c3_c4_and_rebar_schedule_read_civil_v2_without_hardcoded_contradi
     expected_row_count = len(civil_v2["rebar_takeoff"]["rebar_rows"])
     data_rows = [r for r in range(1, ws.max_row + 1) if isinstance(ws.cell(r, 1).value, int)]
     assert len(data_rows) == expected_row_count
+    expected_rows = civil_v2["rebar_takeoff"]["rebar_rows"]
+    for idx, item in zip(data_rows, expected_rows, strict=True):
+        assert ws.cell(idx, 5).value == item["qty"]
+        assert ws.cell(idx, 6).value == pytest.approx(item["weight_kg"])
+        note = str(ws.cell(idx, 8).value or "")
+        assert "two_way" not in note and "slab_on_ground" not in note
+        if "@" in str(item["remark"]):
+            assert note.partition("@")[2] == item["remark"].partition("@")[2]
 
 
 def test_thai_boq_forms_room_locations_and_project_wide_guard() -> None:

@@ -226,6 +226,17 @@ def detail_rows(page, identities: set[str]) -> list[dict[str, Any]]:
     return result
 
 
+def _printed_load_type(code: str) -> str:
+    """Approved SLD wording, independent of the generator's label formatter."""
+    labels = {
+        "air_conditioner": "Air conditioner",
+        "water_heater": "Water heater",
+        "ev_charger": "EV charger",
+        "water_pump": "Water pump",
+    }
+    return labels.get(code, code.replace("_", " "))
+
+
 def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: dict[str, Any],
                       *, paper_size_mm: tuple[float, float] = (420., 297.)) -> dict[str, Any]:
     for field, raw_field in (("connected_power_kw", "total_connected_w"), ("demand_power_kw", "total_demand_w")):
@@ -245,6 +256,8 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
         circuit = circuits[identity]
         for field in ("load_va", "demand_load_va", "breaker_a", "current_a", "phase", "poles", "conductor_count", "ground_wire_mm2"):
             assert getattr(circuit, field) == raw[field], ("R16-SLD_RAW_VALUE", identity, field)
+        source_type = str(raw.get("type") or raw.get("load_type") or "general").strip()
+        assert circuit.load_type == source_type, ("R16-SLD_RAW_VALUE", identity, "load_type")
         protection = str(raw.get("rcd_type") or "").strip()
         if raw.get("requires_rcd") and protection.upper().split()[:1] == ["RCBO"]:
             breaker_labels[identity] = protection
@@ -265,7 +278,7 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
             detail.extend(row["circuit_id"] for row in actual_rows)
             for actual in actual_rows:
                 circuit = circuits[actual["circuit_id"]]
-                expected = [circuit.circuit_id, circuit.description, circuit.load_type, circuit.phase,
+                expected = [circuit.circuit_id, circuit.description, _printed_load_type(circuit.load_type), circuit.phase,
                     str(circuit.poles), f"{circuit.load_va:g}", f"{circuit.demand_load_va:g}", f"{circuit.current_a:.2f}",
                     f"{breaker_labels[circuit.circuit_id]} {circuit.breaker_a:g}A", f"{circuit.ic_ka:g}", circuit.wire_label,
                     str(circuit.conductor_count), f"{circuit.ground_wire_mm2:g}", circuit.conduit_label,
@@ -302,7 +315,7 @@ def embedded_cap_ratios(document, page) -> dict[str, float]:
 def sld_cap_metrics(document, topology: ElectricalTopologyModel) -> list[dict[str, Any]]:
     identities = {circuit.circuit_id for circuit in topology.circuits}
     descriptions = {circuit.circuit_id: circuit.description for circuit in topology.circuits}
-    load_prefixes = {circuit.circuit_id: f"LOAD {circuit.circuit_id} {circuit.load_type} |"
+    load_prefixes = {circuit.circuit_id: f"LOAD {circuit.circuit_id} {_printed_load_type(circuit.load_type)} |"
                      for circuit in topology.circuits}
     results = []
     for index, page in enumerate(document):

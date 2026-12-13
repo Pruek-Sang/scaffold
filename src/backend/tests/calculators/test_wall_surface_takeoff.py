@@ -10,6 +10,51 @@ from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
 LINEAGE = {"project_id": "p", "spec_id": "s", "design_run_id": "run"}
 
 
+@pytest.mark.parametrize("mutation", ["valid", "door_at_overlap", "one_way", "other_material",
+                                       "missing_destination", "not_parallel", "other_height", "user_wall"])
+def test_unpierced_solid_intersection_does_not_snap_wall_axes(mutation):
+    def wall(code, room, x0, x1, y, other):
+        return dict(id=code, room_id=room, floor_id="f1", start_x_m=x0, end_x_m=x1,
+                    start_y_m=y, end_y_m=y, height_m=3.2, thickness_m=.15, source="ai",
+                    wall_type_code="wall_brick_150_nonbearing", is_structural=False,
+                    status="preliminary", adjacent_wall_segment_id=other)
+    a = wall("a", "parking", 7.775, 4.775, 8.575, "b")
+    b = wall("b", "bedroom", 6.775, 9.775, 8.5751, "a")
+    c = wall("c", "living", 3.575, 6.775, 8.575, "a")
+    door = dict(id="D", room_id="parking", floor_id="f1", wall_segment_id="a",
+                position_along_wall_m=1.55, width_m=.9, height_m=2.0, sill_height_m=0.,
+                connects_to_room_id="living")
+    if mutation == "door_at_overlap":
+        door["position_along_wall_m"] = .1
+    elif mutation == "one_way":
+        b["adjacent_wall_segment_id"] = None
+    elif mutation == "other_material":
+        b["wall_type_code"] = "another"
+    elif mutation == "missing_destination":
+        del door["connects_to_room_id"]
+    elif mutation == "not_parallel":
+        b["end_y_m"] += .01
+    elif mutation == "other_height":
+        b["height_m"] = 2.8
+    elif mutation == "user_wall":
+        b["source"] = "user"
+    geometry = {"schema": "scaffold.architecture_geometry_snapshot/2", **LINEAGE, "floors": [{"id": "f1", "floor_number": 1}],
+                "rooms": [{"id": key, "floor_id": "f1"} for key in ("parking", "bedroom", "living")],
+                "openings": [door], "walls": [a, b, c]}
+    result = wall_surface_takeoff(geometry, lineage=LINEAGE)
+    volume, = result["wall_assembly_volumes"]
+    if mutation != "valid":
+        assert volume["net_volume_m3"] is None
+        return
+    # The 1 m shared strip overlaps by 149.9 mm, not a snapped 150 mm.
+    gross = ((4.2 + 3.) * .15 - 1. * .1499) * 3.2
+    assert volume["net_volume_m3"] == pytest.approx(gross - .9 * 2 * .15)
+    assert volume["opening_volume_m3"] == pytest.approx(.27)
+    assert volume["opening_ids"] == ["D"]
+    assert result["offset_wall_unions"][0]["axis_offset_m"] == .0001
+    assert b["start_y_m"] == 8.5751
+
+
 @pytest.fixture
 def snapshot():
     return {

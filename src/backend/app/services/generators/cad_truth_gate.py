@@ -6612,7 +6612,7 @@ def _verify_sheet_contracts(
                           "scope": "source_inventory_not_manufactured_installation_approval"})
         expected_gap_note = (
             f"GAPS: {len(gaps)} - SEE ASSUMPTIONS PDF" if len(gaps) > 1
-            else "GAPS: " + (str(gaps[0]) if gaps else "NONE DECLARED")
+            else "GAPS: " + (str(gaps[0]).replace("_", " ") if gaps else "NONE DECLARED")
         )
         _record_check(
             checks, errors,

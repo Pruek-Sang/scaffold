@@ -772,13 +772,13 @@ class TestScheduleGenerator:
         assert ws["A1"].fill.fill_type == "solid"
         assert "CKT" in all_text
         assert "CAPACITY" in all_text
-        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "รอวิศวกรระบุ" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
         assert "VA" in all_text
         assert "AT A" in all_text
         assert "MAIN DEMAND CURRENT" in all_text
         assert "mm²" in all_text
         assert "SPARE" not in all_values  # No source-known installed spare device.
-        assert " ".join(panel_workbook_cells(wb, "header_bus_rating_a")[0].split()) == "NEEDS ENGINEER INPUT"
+        assert " ".join(panel_workbook_cells(wb, "header_bus_rating_a")[0].split()) == "รอวิศวกรระบุ"
         assert "MCCB" not in all_text
         assert "Lighting" in all_text
         assert "Living Power" in all_text
@@ -1005,8 +1005,8 @@ class TestScheduleGenerator:
         detail_text = " ".join(str(cell.value or "") for sheet in wb if sheet.title.startswith("E-602-D") for row in sheet for cell in row)
         assert "4x4 mm² + G 4 mm²" in detail_text
         assert not any(cell.value == "SPARE" for row in ws.iter_rows() for cell in row)
-        assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
-        assert "PHYSICAL WAY MAP NEEDS ENGINEER INPUT" in all_text
+        assert "รอวิศวกรระบุ" in " ".join(panel_workbook_cells(wb, "header_capacity")[0].split())
+        assert "ผังช่องติดตั้งรอวิศวกรระบุ" in all_text
         validate_document_semantics(result.content, "LOAD-SCHEDULE")
 
     @pytest.mark.asyncio
@@ -1325,7 +1325,8 @@ class TestStructuralCalcGenerator:
         assert result.metadata["renderer_calculation_policy"] == "display_only"
         assert result.metadata["source_model_hash"]
         text = _pdf_text(result.content)
-        assert "NEEDS SITE DATA" in text
+        assert "Site data required" in text
+        assert "NEEDS SITE DATA" not in text
         assert "TBC 2562" in text
         assert "240 KSC" in text
         assert re.search(r"\(Equipment mass unit\)\s+kg\s+Calculator unit convention", text)

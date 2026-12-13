@@ -80,7 +80,8 @@ async def test_actual_single_frontage_source_and_pdf(request, tmp_path: Path, re
             with pymupdf.open(stream=artifact["content"], filetype="pdf") as document:
                 text = document[0].get_text()
             assert "Lot Width: 10.0m" in text and "Lot Depth: 20.0m" in text, ("FRONTAGE_SITE_DIMENSION_VALUE", text)
-            assert "ROAD FRONTAGE / WIDTH NEEDS DATA" in text
+            assert "ROAD FRONTAGE / WIDTH รอข้อมูลความกว้างถนน" in text
+            assert "WIDTH NEEDS DATA" not in text
 
 
 async def test_declared_road_width_survives_brief_run_and_both_downloads(request, tmp_path):

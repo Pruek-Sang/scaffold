@@ -2255,12 +2255,12 @@ def basis_note_lines(
         f"SPEC VERSION: {package_contract.lineage.get('spec_version', 'SEE MANIFEST')}",
         "DRAWING MODEL: SOURCE-LINKED",
         f"WCS: X={coordinate.x_axis}, Y={coordinate.y_axis}, {coordinate.units}",
-        f"ORIENTATION: {coordinate.orientation} ({coordinate.source_status})",
-        f"SOURCE STATUS: {package_contract.source_status}",
-        "CALCULATION PROOF: proofs/calculation_truth_audit.json",
+        f"ORIENTATION: {coordinate.orientation.replace('_', ' ')} ({coordinate.source_status.replace('_', ' ')})",
+        f"SOURCE STATUS: {paper_source_status_label(package_contract.source_status)}",
+        "CALCULATION PROOF: SEE MANIFEST / CALCULATION AUDIT",
     ]
     lines.extend(
-        f"STANDARD: {standard.authority_id} / {standard.version} / {standard.activation_status}"
+        f"STANDARD: {standard.authority_id} / {standard.version} / {standard.activation_status.replace('_', ' ')}"
         for standard in discipline_contract.standards
     )
     lines.extend(
@@ -2281,6 +2281,9 @@ def paginate_basis_notes(package: CadPackageContract) -> CadPackageContract:
                 note.split(":", 1)[1].split("/", 1)[0].strip()
                 if note.startswith("GAP:") else None
             )
+            # Preserve the original gap key on every wrapped fragment for CAD XDATA.
+            if gap_code:
+                note = note.replace(f"GAP: {gap_code} /", f"GAP: {gap_code.replace('_', ' ')} /", 1)
             for fragment in textwrap.wrap(
                 note, width=_BASIS_ROW_CHARACTERS, expand_tabs=False,
                 replace_whitespace=False, drop_whitespace=False,
@@ -2304,6 +2307,8 @@ def paginate_basis_notes(package: CadPackageContract) -> CadPackageContract:
                     drawing_title=sheet.drawing_title + (
                         f" ({page_index}/{len(pages)})" if len(pages) > 1 else ""
                     ),
+                    # Each page belongs to the same discipline register, including continuations.
+                    gap_codes=tuple(dict.fromkeys((*sheet.gap_codes, *(gap.code for gap in discipline.gaps)))),
                     basis_note_rows=page,
                     basis_page_number=page_index,
                     basis_page_count=len(pages),

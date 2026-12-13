@@ -165,16 +165,24 @@ def run_civil_v2_pipeline(
     raw_civil_spec = spec.get("civil")
     civil_spec: dict[str, Any] = raw_civil_spec if isinstance(raw_civil_spec, dict) else {}
 
+    # The V2 model has one aggregate equipment mass. Never infer a roof support
+    # from its weight or from the legacy V1 supplemental load.
+    placement = civil_spec.get("hvac_outdoor_placement")
+    if placement is not None and placement not in ("ground_bracket", "roof_frame"):
+        raise ValueError("civil.hvac_outdoor_placement must be ground_bracket or roof_frame.")
     equipment = resolve_equipment_loads(
         water_tank_volume_l=water_tank_volume_l,
         water_tank_placement=str(civil_spec.get("water_tank_placement") or "ground_pad"),
         solar_panel_count=solar_panel_count,
         hvac_outdoor_units=(
-            [{"id": "CDU-01", "mass_kg": hvac_outdoor_unit_weight_kg, "placement": "ground_bracket"}]
+            [{"id": "CDU-01", "mass_kg": hvac_outdoor_unit_weight_kg, "placement": placement or "ground_bracket"}]
             if hvac_outdoor_unit_weight_kg > 0
             else []
         ),
     )
+
+    if equipment["hvac"]["units"]:
+        equipment["hvac"]["placement_source"] = "civil_spec" if placement is not None else "preliminary"
 
     combos = build_load_combinations_v2(
         profile=profile,

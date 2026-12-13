@@ -116,6 +116,28 @@ def _read_dxf_from_zip(zf: zipfile.ZipFile, dxf_path: str):
     return doc
 
 
+def test_scope_notes_keep_wall_finishes_and_footing_area_out_of_price_rows() -> None:
+    from dataclasses import replace
+
+    from app.services.generators.boq_generator import _scope_notes
+
+    walls = [{"wall_type_code": value} for value in (None, "  ", "WALL-A")]
+    footings = [{"footing_code": "F1", "formwork_area_m2": 1.2},
+                {"footing_code": "F2", "formwork_area_m2": 1.44}]
+    data = replace(_make_2floor_input(), spec_json={"architecture_geometry": {"walls": walls}},
+                   calc_results={"civil": {"civil_v2": {"foundations": footings}}})
+    assert "2 จาก 3 ช่วง" in _scope_notes("BOQ-ARCH", data)[0]
+    assert "2.640 ตร.ม." in _scope_notes("BOQ-CONC", data)[0]
+    assert _scope_notes("BOQ-DW", data) == ()
+    assert _scope_notes("BOQ-ELEC", data) == ()
+    footings[1]["footing_code"] = "F1"
+    assert "ข้อมูลรายฐานไม่ครบหรือซ้ำ" in _scope_notes("BOQ-CONC", data)[0]
+    footings[1]["footing_code"] = "F2"
+    for value in (True, None, -1, math.nan, math.inf):
+        footings[1]["formwork_area_m2"] = value
+        assert "ข้อมูลรายฐานไม่ครบหรือซ้ำ" in _scope_notes("BOQ-CONC", data)[0]
+
+
 class TestBOQFormulaConsistency:
     """Verify dim values match expected room dimensions for BOQ accuracy."""
 

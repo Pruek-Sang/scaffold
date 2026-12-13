@@ -315,7 +315,7 @@ class SitePlanGenerator(BaseGenerator):
                     c.setFont(_font(bold=True), 11.0)
                     c.setFillColor(DRAFTING_INK)
                     width_label = (
-                        f"{rf.road_width_m:.2f}m" if rf.road_width_m is not None else "NEEDS DATA"
+                        f"{rf.road_width_m:.2f}m" if rf.road_width_m is not None else "รอข้อมูลความกว้างถนน"
                     )
                     caption = f"{rf.road_name} / WIDTH {width_label}"
                     c.drawCentredString(cmx, cmy, caption)

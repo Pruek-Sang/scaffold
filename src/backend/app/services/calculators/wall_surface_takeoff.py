@@ -118,6 +118,61 @@ def _separate_wall_clearance(
     return clearance
 
 
+def _uncut_overlap(
+    pair: tuple[str, str],
+    walls: dict[str, dict[str, Any]],
+    bases: dict[str, WallBasis],
+    neighbours: dict[str, set[str]],
+    hosted: dict[str, list[tuple[str, tuple[float, float, float, float]]]],
+    openings: dict[str, dict[str, Any]],
+) -> float | None:
+    """Recognise a solid union at a single 0.0001 m source-grid step, never an aligned host."""
+    first, second = pair
+    a, b = walls[first], walls[second]
+    if a.get("adjacent_wall_segment_id") != second or b.get("adjacent_wall_segment_id") != first:
+        return None
+    if any(wall.get("source") != "ai" or wall.get("status") != "preliminary"
+           or wall.get("wall_type_code") != "wall_brick_150_nonbearing"
+           or wall.get("is_structural") is not False or wall.get("thickness_m") != .15
+           or wall.get("source_geometry_design_run_id") is not None for wall in (a, b)):
+        return None
+    left, right = bases[first], bases[second]
+    if left.height != right.height:
+        return None
+    # Only axis-aligned source coordinates on this exact grid are eligible.
+    from decimal import Decimal
+
+    for axis in (0, 1):
+        if left.start[axis] == left.end[axis] and right.start[axis] == right.end[axis]:
+            coords = [Decimal(str(w.start[axis])) for w in (left, right)]
+            if any(x != x.quantize(Decimal(".0001")) for x in coords) or abs(coords[0] - coords[1]) != Decimal(".0001"):
+                return None
+            break
+    else:
+        return None
+    common = left.strip(0, left.length, .15).intersection(right.strip(0, right.length, .15))
+    if common.area <= 0:
+        return None
+    # Never infer an opening across the offset. Check the whole connected cut inventory.
+    for owner in pair:
+        for host in {owner, *neighbours[owner]}:
+            basis = bases[host]
+            for opening_id, (start, _, end, _) in hosted[host]:
+                if basis.strip(start, end, .15).intersects(common):
+                    return None
+                if host == owner:
+                    destination = openings[opening_id].get("connects_to_room_id")
+                    if not destination or not any(
+                        walls[key].get("room_id") == destination
+                        and bases[key].strip(0, bases[key].length, .15).buffer(GEOMETRY_TOLERANCE_M).covers(
+                            basis.strip(start, end, .15)
+                        )
+                        for key in neighbours[host]
+                    ):
+                        return None
+    return .0001
+
+
 def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str, Any] | None:
     """Measure each declared face once and deduct the union of sourced apertures."""
     if not isinstance(geometry, dict) or geometry.get("schema") != "scaffold.architecture_geometry_snapshot/2":
@@ -136,6 +191,8 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
     hosted: dict[str, list[tuple[str, tuple[float, float, float, float]]]] = defaultdict(list)
     raw_hosted: dict[str, list[dict[str, Any]]] = defaultdict(list)
     separations: dict[tuple[str, str], float] = {}
+    offset_pairs: set[tuple[str, str]] = set()
+    unions: list[dict[str, Any]] = []
     unbound_openings: list[str] = []
 
     for wall_id, row in walls.items():
@@ -198,11 +255,18 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
                 wall_pair = (min(wall_id, adjacent), max(wall_id, adjacent))
                 separations[wall_pair] = round(clearance, 6)
                 continue
-            findings[wall_id].add("Adjacent wall alignment unresolved")
-            findings[adjacent].add("Adjacent wall alignment unresolved")
+            offset_pairs.add((min(wall_id, adjacent), max(wall_id, adjacent)))
             continue
         neighbours[wall_id].add(adjacent)
         neighbours[adjacent].add(wall_id)
+
+    for pair in sorted(offset_pairs):
+        offset = _uncut_overlap(pair, walls, bases, neighbours, hosted, openings)
+        if offset is None:
+            for member in pair:
+                findings[member].add("Adjacent wall alignment unresolved")
+        else:
+            unions.append({"wall_ids": list(pair), "axis_offset_m": offset, "basis": "uncut_prism_union"})
 
     rows = []
     floor_prisms: dict[str, list[WallPrism]] = defaultdict(list)
@@ -293,6 +357,7 @@ def wall_surface_takeoff(geometry: Any, *, lineage: dict[str, str]) -> dict[str,
         "rows": rows,
         "wall_assembly_volumes": assembly_volumes,
         "unbound_opening_ids": sorted(unbound_openings),
+        **({"offset_wall_unions": unions} if unions else {}),
         "separate_wall_links": [{"wall_ids": list(pair), "face_clearance_m": clearance}
                                 for pair, clearance in sorted(separations.items())],
     }

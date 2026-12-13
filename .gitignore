@@ -90,6 +90,12 @@ scratch/agent_context_rag/cache/
 .tmp/
 scratch/local-tools/
 scratch/tooling/
+# Local PostgreSQL clusters and transient test output. Keep checkpoints visible.
+/scratch/**/pg/
+/scratch/tmp_pg16_p234/
+/scratch/handoff-db-read-*/data/
+/scratch/p14-audit-1212/resume1212/*-tmp/
+/scratch/p14-audit-1212/resume1212/mypy-final/
 scratch/phase28i-publish-candidate*/
 src/backend/scratch/*.xml
 scratch/checkout-sync-*/

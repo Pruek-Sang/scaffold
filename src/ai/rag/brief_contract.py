@@ -402,26 +402,38 @@ def _parse_site_wide(text: str) -> dict[str, Any]:
     road_widths = {float(value) for value in _ROAD_WIDTH.findall(text)}
     lot_text = _ROAD_WIDTH.sub(" ", text)
     site = _parse_site(lot_text)
-    rectangles = re.findall(
+    rectangles = list(re.finditer(
         r"(?:ที่ดิน|แปลง|ขนาดแปลง|\b(?:lot|plot|land)\b)\s*(?:ขนาด|กว้าง)?\s*"
         r"(?:\d+(?:\.\d+)?\s*(?:ตร\.ว\.|ตารางวา)\s*)?"
-        r"(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(?:เมตร(?!\s*ยกกำลัง)|ม\.(?![²2])|m\b)",
+        r"(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*"
+        r"(?:เมตร(?!\s*ยกกำลัง)|ม\.(?![²2])|m\b|(?=(?:หรือ|\bor\b)\s*\d+(?:\.\d+)?\s*[x×*]\s*\d))",
         lot_text, re.I,
+    ))
+    shape_text = re.sub(
+        r"(?:บ้าน|อาคาร|ห้อง|หลังคา)\s*(?:เป็น)?(?:รูป|ทรง)?\s*(?:ตัว\s*(?:แอล|L)|สามเหลี่ยม|คางหมู|หลายเหลี่ยม)|"
+        r"\b(?:L[- ]shaped|triangular|trapezoidal|irregular)\s+(?:house|room|roof)\b", " ", lot_text, flags=re.I,
     )
     irregular = re.search(
         r"รูปตัว\s*(?:แอล|L)|ไม่(?:ใช่|เป็น)?\s*(?:รูป)?สี่เหลี่ยม|คางหมู|สามเหลี่ยม|หลายเหลี่ยม|"
         r"\b(?:irregular|trapezoid\w*|triang\w*|L[- ]shaped|non[- ]?rectangular|not rectangular)\b",
-        lot_text, re.I,
+        shape_text, re.I,
     )
-    if irregular or len(rectangles) > 1:
+    # Only an alternative adjacent to a lot is another lot, not room sizes later on.
+    alternative = rectangles and re.match(
+        r"\s*(?:หรือ|\bor\b)\s*(?:(?:ที่ดิน|แปลง|lot|plot|land)\s*)?\d+(?:\.\d+)?\s*[x×*]\s*\d",
+        lot_text[rectangles[0].end():], re.I,
+    )
+    multiple = len(rectangles) > 1 or alternative or re.search(
+        r"(?:หลาย|สอง|[2-9]|\d{2,})\s*แปลง|\b(?:two|multiple|[2-9]|\d{2,})\s+(?:plots|lots)\b", lot_text, re.I,
+    )
+    if irregular or multiple:
         site["explicit_lot_rectangle"] = False
-    if len(rectangles) == 1 and site["plot_width_m"] is None and site["plot_depth_m"] is None:
-        width, depth = map(float, rectangles[0])
+    elif len(rectangles) == 1 and site["plot_width_m"] is None and site["plot_depth_m"] is None:
+        width, depth = map(float, rectangles[0].groups())
         if 0 < width * depth / SQM_PER_SQWAH < float("inf"):
             site["plot_width_m"], site["plot_depth_m"] = width, depth
             # Keep declared area separate so a later survey answer always wins.
-            if not irregular and site["land_area_sqw"] is None:
-                site["explicit_lot_rectangle"] = True
+            site["explicit_lot_rectangle"] = True
     if len(road_widths) == 1:
         road_width, = road_widths
         if 0 < road_width < float("inf"):
@@ -474,10 +486,23 @@ def roof_input_fields(roof: dict[str, Any]) -> set[str]:
 
 
 def _parse_roof(text: str) -> dict[str, Any]:
-    deck_pattern = r"(?:(?:โรงรถ|โรงจอดรถ|ที่จอดรถ)\s*(?:หลังคา)?แบน|หลังคาโรงรถแบน|\bcarport\s+flat\s+deck\b)"
-    cancel_deck = "ยกเลิกหลังคาโรงรถแบน" in text
-    carport_flat_deck = not cancel_deck and bool(re.search(deck_pattern, text, re.I))
-    text = re.sub(deck_pattern, " ", text, flags=re.I)
+    # Mask carport requests before parsing the main roof. A decision can
+    # arrive in the same turn as a new roof shape or explicit slope.
+    deck_pattern = (
+        r"(?P<cancel>ยกเลิก\s*)?"
+        r"(?:(?:โรงรถ|โรงจอดรถ|ที่จอดรถ)\s*(?:หลังคา\s*)?แบน"
+        r"|หลังคา\s*(?:โรงรถ|โรงจอดรถ|ที่จอดรถ)\s*แบน|\bcarport\s+flat\s+deck\b)"
+    )
+    decks = list(re.finditer(deck_pattern, text, re.I))
+    deck_update: dict[str, Any] = {}
+    if decks:
+        last = decks[-1]
+        negated = re.search(r"(?:ไม่|อย่า)\s*(?:(?:ต้อง|ให้|ขอ|อยาก|ต้องการ)\s*)*$", text[:last.start()])
+        if last.group("cancel") and not negated:
+            deck_update["cancel_carport_deck"] = True
+        else:
+            deck_update["carport_roof_style"] = "flat_deck"
+        text = re.sub(deck_pattern, " ", text, flags=re.I)
     forms = list(_ROOF_FORM.finditer(text))
     last_group = str(forms[-1].lastgroup) if forms else ""
     roof_type = _ROOF_TYPES[last_group] if forms else "gable_roof"
@@ -493,9 +518,7 @@ def _parse_roof(text: str) -> dict[str, Any]:
     solar_ready = bool(re.search(r"\bsolar\b|โซลาร์", text, re.I))
     roof_context = forms or re.search(r"หลังคา|\broof\b|เมทัล\s*ชีท|\bmetal sheet\b|มุง", text, re.I)
     if not roof_context and slope is None:
-        if cancel_deck:
-            return {"cancel_carport_deck": True, "input_fields": []}
-        return {"carport_roof_style": "flat_deck", "input_fields": []} if carport_flat_deck else {}
+        return {**deck_update, "input_fields": []} if deck_update else {}
 
     inputs = []
     if forms:
@@ -521,7 +544,7 @@ def _parse_roof(text: str) -> dict[str, Any]:
         **{alias: values[field] for field, alias in ROOF_FIELD_ALIASES.items()},
         "solar_ready": solar_ready,
         **({"parapet": True, "roof_style": "modern_parapet"} if has_parapet else {}),
-        **({"carport_roof_style": "flat_deck"} if carport_flat_deck else {}),
+        **deck_update,
         "source_status": "user_provided" if inputs else "assumption",
         "input_fields": inputs,
         "material_selection_assumed": assumed_tile,
@@ -885,10 +908,13 @@ def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = Fals
     if (parking_count > 0 and area is not None and area > 0
             and not isinstance(program.get("parking_included_in_target_area"), bool)):
         unresolved.append("parking_area_basis")
+    if site.get("explicit_lot_rectangle") is False:
+        unresolved.append("site_shape")
     # A concept with no supplied plot can use residential draft defaults.
     # Once the user describes a site, keep its missing facts and any
     # unresolved confirmations visible even when a draft is possible.
     if (not include_optional and program.get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE
+            and site.get("explicit_lot_rectangle") is not False
             and all(site.get(k) is None for k in ("land_area_sqw", "plot_width_m", "plot_depth_m"))):
         return unresolved
     if site.get("plot_width_m") is None:
@@ -971,6 +997,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
         "parking_vehicle_height_m": "ความสูงรวมรถพร้อมอุปกรณ์บนหลังคากี่เมตรคะ? เช่น 'ความสูงรวมรถ 2.35 เมตร'",
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",
         "plot_depth": "ที่ดินลึกกี่เมตรคะ",
+        "site_shape": "เลือกที่ดินหนึ่งแปลงค่ะ ถ้าเป็นสี่เหลี่ยมผืนผ้าให้ระบุขนาดกว้าง × ลึกเป็นเมตร ถ้าเป็นรูปอื่นต้องตรวจแนวเขตก่อนออกผังค่ะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
         "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
@@ -979,6 +1006,8 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
     }
     if mapping is not None and "parking_area_basis" in unresolved:
         templates["parking_area_basis"] = _parking_area_question(mapping)
+    if "site_shape" in unresolved:
+        unresolved = [field for field in unresolved if field not in {"plot_width", "plot_depth"}]
     return [templates[field] for field in unresolved if field in templates][:5]
 
 
@@ -1095,7 +1124,7 @@ def _compute_source_status(
 
     if calculated_lot_area(site) is not None:
         source_status["site.land_area_sqw"] = "inferred"
-    if "site_area_consistency" in unresolved:
+    if "site_area_consistency" in unresolved or "site_shape" in unresolved:
         for key in ("land_area_sqw", "plot_width_m", "plot_depth_m"):
             source_status[f"site.{key}"] = "needs_data"
 
@@ -1178,8 +1207,15 @@ def _budget_million(text: str) -> float | None:
     return value
 
 
+_NORTH_BEARING = r"(?:ทิศเหนือ(?:จริง)?|(?:true\s+)?north)\s*(\d+(?:\.\d+)?)\s*(?:องศา|degrees?|deg|°)"
+
+
 def _orientation(text: str) -> str | None:
     orientations = {
+        "ตะวันออกเฉียงเหนือ": "northeast", "ตะวันออกเฉียงใต้": "southeast",
+        "ตะวันตกเฉียงเหนือ": "northwest", "ตะวันตกเฉียงใต้": "southwest",
+        "northeast": "northeast", "southeast": "southeast",
+        "northwest": "northwest", "southwest": "southwest",
         "เหนือ": "north",
         "north": "north",
         "ใต้": "south",
@@ -1189,8 +1225,20 @@ def _orientation(text: str) -> str | None:
         "ตะวันตก": "west",
         "west": "west",
     }
+    # A survey bearing can coexist with a different house-facing direction.
+    directions = re.sub(_NORTH_BEARING, " ", text.lower())
+    directions = re.sub(r"\b(north|south)[ -](east|west)\b", r"\1\2", directions)
+    directions = re.sub(r"(?:ทิศ)?เหนือ(?:จริง)?\s*ไม่\s*ตรง|(?:true\s+)?north\s+(?:does\s+)?not\b", " ", directions)
+    facing = re.search(
+        r"(?:หน้าบ้าน|บ้านหัน|หันหน้า|หันไปทาง)\s*(?:หัน)?(?:ไป)?(?:ทาง)?\s*(?:ทิศ)?\s*"
+        r"(เหนือ|ใต้|ตะวัน(?:ออก|ตก)(?:เฉียง(?:เหนือ|ใต้))?)|"
+        r"\b(?:facing|faces|front\s+is)\s+((?:north|south)(?:east|west)?|east|west)\b",
+        directions,
+    )
+    if facing:
+        return orientations[facing[1] or facing[2]]
     for key, value in orientations.items():
-        if key in text.lower():
+        if (key in directions if not key.isascii() else re.search(rf"\b{key}\b", directions)):
             return value
     return None
 
@@ -1202,9 +1250,13 @@ def _orientation(text: str) -> str | None:
 
 _ORIENTATION_DEGREES: dict[str, float] = {
     "north": 0.0,
+    "northeast": 45.0,
     "east": 90.0,
+    "southeast": 135.0,
     "south": 180.0,
+    "southwest": 225.0,
     "west": 270.0,
+    "northwest": 315.0,
 }
 
 _NORTH_ALIGN_PHRASES: tuple[str, ...] = (
@@ -1233,12 +1285,14 @@ def _parse_north_direction(text: str, site: dict[str, Any]) -> float | None:
     """
     deg = _first_float(
         text,
-        [r"(?:ทิศเหนือ|north)\s*(\d+(?:\.\d+)?)\s*(?:องศา|deg|degree|degrees|°)"],
+        [_NORTH_BEARING],
     )
     if deg is not None:
         return deg
     lower = text.lower()
-    if any(phrase in lower for phrase in _NORTH_ALIGN_PHRASES):
+    if any(phrase in lower for phrase in _NORTH_ALIGN_PHRASES) and not re.search(
+        r"ไม่\s*ตรง(?:กับ)?\s*(?:หน้า|ถนน)|\bnot\s+(?:align|match|same)", lower,
+    ):
         front = site.get("front_orientation")
         if front in _ORIENTATION_DEGREES:
             return _ORIENTATION_DEGREES[front]

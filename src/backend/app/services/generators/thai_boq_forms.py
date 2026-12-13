@@ -58,6 +58,7 @@ CATALOG_TH = {
     "ARCH-DOOR-GENERIC": "ชุดประตูสำหรับบ้านพักอาศัย",
     "ARCH-WINDOW-GENERIC": "ชุดหน้าต่างสำหรับบ้านพักอาศัย",
     "ARCH-WALL-HEAD-SLIP-JOINT-50MM": "ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน ร่อง 50 มม.",
+    "CLG-FIBRECEMENT-VENTED-4": "ฝ้าโรงรถไฟเบอร์ซีเมนต์ระบายอากาศ 4 มม.",
     "CLG-KNAUF-CONCEALED-STD-9": "ฝ้ายิปซัมฉาบเรียบ หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
     "CLG-KNAUF-CONCEALED-MOIST-9": "ฝ้ายิปซัมฉาบเรียบทนชื้น หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
     "ELEC-SOLAR-PV-MODULE": "แผงเซลล์แสงอาทิตย์ 550 W",
@@ -85,6 +86,13 @@ UNITS = {
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 MONEY = "#,##0.00"
 INPUT_FILL = PatternFill("solid", fgColor="FFF2CD")
+
+
+def pending_reason(item: dict[str, Any]) -> str:
+    finding = str(item.get("finding") or item.get("price_source") or "")
+    if finding.startswith("NEEDS_CATALOG_SOURCE"):
+        return "ยังไม่มีราคาที่ตรงชนิดและขนาดในบัญชีกลาง"
+    return finding or "รอราคาและข้อมูลวัสดุ"
 
 
 def _text(sheet: Worksheet, row: int, column: int, value: str) -> None:
@@ -216,6 +224,7 @@ def estimate_room_label(room: dict[str, Any]) -> str:
 def add_thai_boq_forms(
     book: Workbook, *, title: str, header: dict[str, Any], items: list[dict[str, Any]],
     all_items: list[dict[str, Any]], rooms: dict[str, str], measured: list[dict[str, Any]], whole_house: bool,
+    scope_notes: tuple[str, ...] = (),
 ) -> dict[str, dict[str, float]]:
     """Return evaluated formula values, keyed by worksheet and cell."""
     detail = book.create_sheet(PR4)
@@ -281,7 +290,7 @@ def add_thai_boq_forms(
                 cell.number_format = MONEY
                 cell.fill = INPUT_FILL
             if pending and item.get("finding"):
-                remark = f"{remark} · {item['finding']}"
+                remark = f"{remark} · {pending_reason(item)}"
             remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
             if not pending and includes_vat(item):
                 remark += " · รวมภาษีแล้ว"
@@ -342,6 +351,11 @@ def add_thai_boq_forms(
     )
     _text(detail, last, 2, followup_work)
     detail.row_dimensions[last].height = 30
+    for note in scope_notes:
+        last += 1
+        detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
+        _text(detail, last, 2, note)
+        detail.row_dimensions[last].height = 32
     _style(detail, (8, 55, 13, 10, 14, 15, 14, 15, 17, 44), bars)
 
     summary_rows = [

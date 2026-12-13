@@ -788,7 +788,7 @@ class LightingRCPGenerator(BaseGenerator):
                 c.setFont(bold, head_size)
                 c.drawString(left, y, "E3 · CEILING MATERIAL REGISTER")
                 c.setFont(font, size)
-                c.drawRightString(width - left, y, f"REF {short_audit_ref(audit_tag)} · หน้า {c.getPageNumber()}")
+                c.drawRightString(width - left, y, f"{short_audit_ref(audit_tag)} · หน้า {c.getPageNumber()}")
                 y -= head_size * 1.55
                 c.setFont(bold, size)
                 c.setFillColor(INK_SECONDARY)
@@ -1039,7 +1039,8 @@ class LightingRCPGenerator(BaseGenerator):
             scale_text=f"1:{drawing_scale}",
             sheet_no=f"E-03 ({sheet_index}/{sheet_count})",
             sheet_tag=sheet_tag,
-            status_text="PRELIMINARY - NOT FOR CONSTRUCTION",
+            status_text=("รอข้อมูลเพิ่มเติม · ห้ามใช้ก่อสร้าง" if source_status == "needs_data"
+                         else "PRELIMINARY - NOT FOR CONSTRUCTION"),
             short_ref=short_audit_ref(audit_tag),
             plan_width_ratio=plan_ratio,
             show_side_panel=not ultra_wide_landscape,

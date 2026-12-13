@@ -17,7 +17,6 @@ from app.services.generators.base import (
 )
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
-    BORDER_SUBTLE,
     INK_PRIMARY,
     REPORT_MARGIN,
     REPORT_PAGE_SIZE,
@@ -40,9 +39,9 @@ logger = logging.getLogger("scaffold.generators.validation_report")
 GOLD = INK_PRIMARY
 PANEL_BG = colors.white
 PANEL_BG2 = colors.white
-TEXT_COLOR = INK_PRIMARY
-TEXT_SOFT = colors.HexColor("#334155")
-LINE_COLOR = BORDER_SUBTLE
+TEXT_COLOR = colors.HexColor("#111827")
+TEXT_SOFT = colors.HexColor("#374151")
+LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
 GREEN = STATUS_PASS_FG
 RED = STATUS_WARN_FG

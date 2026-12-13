@@ -316,7 +316,62 @@ function Get-ExpectedNativePlotMedia([object[]]$Sheets) {
                 $null -eq $sheet.viewport_crop_mode -and $null -eq $sheet.viewport_crop_source_id -and $null -eq $sheet.viewport_crop_bounds_mm -and
                 ($policyNames -contains 'oversize_fallback') -and $sheet.viewport_policy.oversize_fallback -eq 'fail_closed' -and
                 $null -eq $sheet.viewport_policy.preferred_scale -and @($sheet.viewport_policy.allowed_scales).Count -eq 0
-            if (-not ($rcp -or $zone -or ($format -eq 'A2' -and ($power -or $wet -or $sld)))) {
+            # A linked plan is valid only with its complete, same-floor 1:50 room set.
+            $linkedRcp = $false
+            if ($format -eq 'A2' -and $sheet.model_kind -eq 'lighting_rcp' -and
+                ($names -contains 'rcp_annotation_mode') -and ($policyNames -contains 'oversize_fallback') -and
+                $sheet.viewport_policy.oversize_fallback -in @('rcp_linked_overview','rcp_room_detail')) {
+                $parents = @($Sheets | Where-Object {
+                    $_.model_kind -eq 'lighting_rcp' -and $_.rcp_annotation_mode -eq 'linked_overview' -and
+                    $_.floor_number -eq $sheet.floor_number
+                })
+                if ($parents.Count -eq 1) {
+                    $plan = $parents[0]
+                    $ids = @($plan.rcp_detail_sheet_ids)
+                    $rooms = @($Sheets | Where-Object {
+                        $_.model_kind -eq 'lighting_rcp' -and $_.floor_number -eq $plan.floor_number -and
+                        $_.viewport_crop_mode -eq 'source_rcp_room'
+                    })
+                    $linkedRcp = $hasCropFields -and $hasTwists -and $hasScalePolicy -and
+                        @($plan.viewport_policy.allowed_twists_deg).Count -eq 1 -and $plan.viewport_policy.allowed_twists_deg[0] -eq 0 -and
+                        $plan.viewport_policy.paper_format -eq 'A2' -and
+                        $plan.viewport_policy.oversize_fallback -eq 'rcp_linked_overview' -and
+                        $plan.viewport_policy.preferred_scale -eq 50 -and @($plan.viewport_policy.allowed_scales).Count -eq 0 -and
+                        $plan.requested_scale -eq 'AUTO_STANDARD' -and $plan.display_scale -eq '1:75' -and
+                        $plan.viewport_scale -eq $plan.display_scale -and $null -eq $plan.viewport_crop_mode -and
+                        $null -eq $plan.viewport_crop_bounds_mm -and $null -eq $plan.viewport_crop_source_id -and
+                        ($plan.floor_number -is [int] -or $plan.floor_number -is [long]) -and $plan.floor_number -gt 0 -and
+                        $ids.Count -gt 0 -and $rooms.Count -eq $ids.Count -and
+                        @($ids | Sort-Object -Unique).Count -eq $ids.Count -and
+                        @($rooms.viewport_crop_source_id | Sort-Object -Unique).Count -eq $ids.Count -and
+                        ($sheet.sheet_id -ceq $plan.sheet_id -or $sheet.sheet_id -cin $ids)
+                    foreach ($id in $ids) {
+                        $found = @($rooms | Where-Object { $_.sheet_id -ceq $id })
+                        if ($found.Count -ne 1 -or -not $id.StartsWith($plan.sheet_id + '-R')) {
+                            $linkedRcp = $false
+                            break
+                        }
+                        $detail = $found[0]
+                        $policy = $detail.viewport_policy
+                        $box = @($detail.viewport_crop_bounds_mm)
+                        $roomId = [guid]::Empty
+                        $linkedRcp = $linkedRcp -and $detail.rcp_annotation_mode -eq 'full_detail' -and
+                            $detail.requested_scale -eq '1:50' -and $detail.viewport_scale -eq '1:50' -and
+                            $detail.display_scale -eq '1:50' -and $policy.paper_format -in @('A2','A3') -and
+                            @($policy.allowed_twists_deg).Count -eq 1 -and $policy.allowed_twists_deg[0] -eq 0 -and
+                            (($policy.paper_format -eq 'A2' -and $policy.oversize_fallback -eq 'rcp_room_detail') -or
+                             ($policy.paper_format -eq 'A3' -and $policy.oversize_fallback -eq 'fail_closed')) -and
+                            $policy.preferred_scale -eq 50 -and
+                            @($policy.allowed_scales).Count -eq 1 -and $policy.allowed_scales[0] -eq 50 -and
+                            [guid]::TryParse($detail.viewport_crop_source_id, [ref]$roomId) -and $roomId -ne [guid]::Empty -and
+                            $box.Count -eq 4 -and @($box | Where-Object {
+                                ($_ -isnot [int] -and $_ -isnot [long] -and $_ -isnot [double] -and $_ -isnot [decimal]) -or
+                                [double]::IsNaN([double]$_) -or [double]::IsInfinity([double]$_)
+                            }).Count -eq 0 -and $box[0] -lt $box[2] -and $box[1] -lt $box[3]
+                    }
+                }
+            }
+            if (-not ($linkedRcp -or $rcp -or $zone -or ($format -eq 'A2' -and ($power -or $wet -or $sld)))) {
                 throw "Unapproved $format native sheet contract: $($sheet.sheet_id)"
             }
             $media = switch ($format) {

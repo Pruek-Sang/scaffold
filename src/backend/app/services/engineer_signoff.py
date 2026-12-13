@@ -130,6 +130,8 @@ def user_is_admin(role_names: set[str]) -> bool:
 async def get_engineer_review(
     db: AsyncSession,
     project_id: uuid.UUID,
+    *,
+    include_engineer_fields: bool = False,
 ) -> dict[str, Any]:
     project, spec = await _get_project_and_latest_spec(db, project_id)
     design_run = await _get_latest_run_for_spec(db, project_id, spec.id)
@@ -168,7 +170,7 @@ async def get_engineer_review(
         "spec_version": spec.version,
         "design_run_id": str(design_run.id) if design_run else None,
         "discipline_status": discipline_status,
-        "engineer_only_props": _engineer_only_defaults(spec.spec_json),
+        "engineer_only_props": _engineer_only_defaults(spec.spec_json) if include_engineer_fields else [],
         "signoff_history": [
             _serialize_signoff(signoff, discipline)
             for discipline, signoff in sorted(signoffs.items())
@@ -668,13 +670,21 @@ def _serialize_signoff(signoff: SignOff, discipline: str) -> dict[str, Any]:
 
 
 def _engineer_only_defaults(spec_json: dict[str, Any]) -> list[dict[str, Any]]:
-    engineer_defaults = spec_json.get("engineer_defaults", {})
-    if not isinstance(engineer_defaults, dict):
-        return []
-    return [
-        {"key": key, "value": value, "status": "engineer_only"}
-        for key, value in sorted(engineer_defaults.items())
-    ]
+    """Prefer the compiled field over its legacy default at the same path."""
+    legacy = spec_json.get("engineer_defaults")
+    fields = {key: {"key": key, "value": value, "status": "engineer_only"}
+              for key, value in legacy.items()} if isinstance(legacy, dict) else {}
+    for section, entries in spec_json.items():
+        if section == "engineer_defaults" or not isinstance(entries, dict):
+            continue
+        for name, entry in entries.items():
+            if not isinstance(entry, dict) or entry.get("is_engineer_only") is not True:
+                continue
+            key = f"{section}.{name}"
+            metadata = {k: entry[k] for k in ("unit", "standard", "source_article", "source", "source_ref") if k in entry}
+            fields[key] = {"key": key, "value": entry.get("value"),
+                           "status": entry.get("status") or "preliminary", **metadata}
+    return [fields[key] for key in sorted(fields)]
 
 
 def _normalize_optional_discipline(value: str) -> str | None:

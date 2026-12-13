@@ -1,0 +1,67 @@
+.estimate-review {
+  color: inherit;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid #8b9ca950;
+  border-radius: 12px;
+  margin: 0 0 1rem;
+  min-width: 0;
+}
+.estimate-review button {
+  background: #135e58;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.55rem 0.9rem;
+}
+.estimate-review strong {
+  font-size: 1.55rem;
+  font-variant-numeric: tabular-nums;
+}
+.estimate-review p {
+  font-size: 0.92rem;
+  margin: 0.55rem 0;
+  line-height: 1.6;
+}
+.estimate-review summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.8rem 0;
+  border-top: 1px solid #8b9ca940;
+}
+.estimate-scroll {
+  overflow: auto;
+  max-height: 26rem;
+}
+.estimate-review table {
+  border-collapse: collapse;
+  text-align: left;
+  width: 100%;
+  min-width: 580px;
+  font-variant-numeric: tabular-nums;
+}
+.estimate-review th,
+.estimate-review td {
+  padding: 0.65rem;
+  vertical-align: top;
+  border-bottom: 1px solid #8b9ca940;
+}
+.estimate-review thead {
+  position: sticky;
+  top: 0;
+  background: #183c46;
+  color: white;
+}
+.estimate-review small {
+  font-weight: 400;
+  display: block;
+  overflow-wrap: anywhere;
+  max-width: 24rem;
+  margin-top: 0.18rem;
+}
+.estimate-review tr > :last-child {
+  text-align: right;
+  white-space: nowrap;
+}

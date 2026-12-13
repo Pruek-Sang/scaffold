@@ -436,6 +436,36 @@ def _validated_boq_rows(
     return normalized, truth_payload, truth_hash, independent_total
 
 
+def _scope_notes(doc_code: str, data: GeneratorInput) -> tuple[str, ...]:
+    """Visible measurement boundaries only. Never add these values to priced lines."""
+    if doc_code == "BOQ-ARCH":
+        walls = (data.spec_json.get("architecture_geometry") or {}).get("walls") or []
+        missing = sum(1 for wall in walls if not isinstance(wall, dict)
+                      or not str(wall.get("wall_type_code") or "").strip())
+        if missing:
+            return (f"งานก่อผนัง · ยังไม่ระบุชนิดผนัง {missing} จาก {len(walls)} ช่วง "
+                    "ต้องตรวจแนวร่วมและช่องเปิดก่อนถอดปริมาณ ห้ามใช้พื้นที่ฉาบหรือทาสีแทนพื้นที่ก่อ",)
+    if doc_code != "BOQ-CONC":
+        return ()
+    civil = data.calc_results.get("civil") or {}
+    foundations = (civil.get("civil_v2") or {}).get("foundations") or []
+    if not foundations:
+        return ()
+    areas: dict[str, float] = {}
+    for footing in foundations:
+        code = str(footing.get("footing_code") or "").strip() if isinstance(footing, dict) else ""
+        area = footing.get("formwork_area_m2") if isinstance(footing, dict) else None
+        if (not code or code in areas or isinstance(area, bool) or not isinstance(area, (int, float))
+                or not math.isfinite(area) or area < 0):
+            return ("แบบหล่อฐานราก · ข้อมูลรายฐานไม่ครบหรือซ้ำ ต้องตรวจรายการก่อนรวมพื้นที่",)
+        areas[code] = float(area)
+    total = math.fsum(areas.values())
+    return (
+        f"แบบหล่อฐานราก {len(areas)} ฐาน · พื้นที่ตามผลคำนวณ {total:,.3f} ตร.ม. แยกจากแบบหล่อคานคอดิน "
+        "ตรวจวิธีหล่อและรายการที่รวมราคาแล้วก่อนใช้งาน ตัวเลขนี้ไม่เพิ่มยอดเงิน",
+    )
+
+
 class BOQGenerator(BaseGenerator):
     """Generate BOQ XLSX for a single discipline group."""
 
@@ -463,6 +493,9 @@ class BOQGenerator(BaseGenerator):
         )
         from app.services.generators.estimate_scope import pending_finishes, pending_items
         pending = list(unpriced_v2)
+        if self._doc_code == "BOQ-ARCH":
+            pending.extend(pending_items(input_data.spec_json, "architecture",
+                                         (input_data.calc_results.get("boq") or {}).get("items") or []))
         if self._doc_code in {"BOQ-ELEC", "BOQ-DW"}:
             pending.extend(pending_items(input_data.spec_json, self._type_info["disciplines"][0]))
         filtered_items, truth_payload, truth_hash, independent_total = (
@@ -1040,11 +1073,12 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["J"].width = 45
         ws.column_dimensions["K"].width = 45
 
-        measured_rows = [*pending, *pending_finishes(wall_takeoff, finish_takeoff, source_price_status)]
+        measured_rows = [*pending, *pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending)]
         form_caches = add_thai_boq_forms(
             wb, title=self.document_name(), header=header, items=filtered_items, all_items=input_data.boq_items,
             rooms={str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")},
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
+            scope_notes=_scope_notes(self._doc_code, input_data),
         )
         if self._doc_code == "BOQ-SAN":
             _route_sheet(wb, (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {})
@@ -1069,6 +1103,13 @@ class BOQGenerator(BaseGenerator):
                     title_rows=(1,),
                     landscape=True,
                 )
+        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
+            from app.services.generators.estimate_review import attach_estimate_review, estimate_review
+
+            review = estimate_review(input_data)
+            if review["conflicts"] or review["unmatched_ids"]:
+                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
+            attach_estimate_review(wb, review, self._doc_code == "BOQ-ARCH", form_caches)
         # Write to bytes
         buf = io.BytesIO()
         write_workbook(wb, buf)

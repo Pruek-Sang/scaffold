@@ -257,7 +257,10 @@ class OwnerSummaryGenerator(BaseGenerator):
         )
 
         pending_doors = pending_items(input_data.spec_json, "door_window")
-        pending_count = (len(unpriced_v2) + len(owner_pending_finishes(input_data)) + len(pending_doors)
+        architecture = pending_items(input_data.spec_json, "architecture",
+                                     (input_data.calc_results.get("boq") or {}).get("items") or [])
+        pending_count = (len(unpriced_v2) + len(owner_pending_finishes(input_data, architecture))
+                         + len(architecture) + len(pending_doors)
                          + len(pending_items(input_data.spec_json, "electrical")))
         unpriced_boq_count = pending_count + sum(
             1
@@ -435,6 +438,19 @@ class OwnerSummaryGenerator(BaseGenerator):
                         styles["muted"],
                     ))
 
+        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
+            from app.services.generators.estimate_review import estimate_review
+
+            review = estimate_review(input_data)
+            if review["conflicts"] or review["unmatched_ids"]:
+                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
+            story.append(Paragraph(
+                f"รุ่น {review['edition'][:16].upper()} · มีราคา {review['priced_count']} รายการ"
+                f" · รอราคา {review['pending_count']} รายการ · ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด"
+                " ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
+                styles["muted"],
+            ))
+
         for entry in pending_doors:
             from app.services.generators.thai_boq_forms import _detail_name
 
@@ -513,7 +529,7 @@ class OwnerSummaryGenerator(BaseGenerator):
                 f"ที่จอดรถ · เป้าฝ้า {parking['ceiling_target_m']:.2f} ม. · "
                 f"ความสูงรถอ้างอิง {parking['vehicle']['height_m']:.3f} ม. · "
                 f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label} · "
-                "รอตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ (NEEDS EVIDENCE)",
+                "รอหลักฐานตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ",
                 styles["muted"],
             ))
 
@@ -579,12 +595,15 @@ class OwnerSummaryGenerator(BaseGenerator):
                         )
                     else:
                         solar_rows.append(
-                            ["งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)", "รอราคาอ้างอิงจากผู้จำหน่าย (NEEDS_PRICE_SOURCE)"]
+                            ["งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)", "รอราคาอ้างอิงจากผู้จำหน่าย"]
                         )
                 solar_rows.append(
                     [
                         "การประหยัดค่าไฟและจุดคุ้มทุน (Savings / Payback)",
-                        "ยังไม่คำนวณจนกว่าจะระบุอัตราค่าไฟอ้างอิง (Not calculated without an approved tariff profile)",
+                        Paragraph(
+                            "รอยืนยันอัตราค่าไฟก่อนคำนวณ<br/>Not calculated without an approved tariff profile",
+                            styles["td_right"],
+                        ),
                     ]
                 )
                 story.append(
@@ -722,8 +741,8 @@ class OwnerSummaryGenerator(BaseGenerator):
             build_fullwidth_table(
                 ["ข้อมูลโครงการ (Project Info)", "รายละเอียด (Details)", "หัวข้ออ้างอิง (Reference)", "สถานะ (Status)"],
                 [
-                    ["ชื่อโครงการ (Project Name)", input_data.project_name or "-", "วันที่จัดทำ (Date)", generated_date],
-                    ["จัดทำโดย (Prepared By)", "SCAFFOLD Design Engine", "ผู้รับรองแบบ (Lead)", "รอวิศวกรตรวจสอบ (Review)"],
+                    [Paragraph("ชื่อโครงการ<br/>(Project Name)", styles["td"]), input_data.project_name or "-", "วันที่จัดทำ (Date)", generated_date],
+                    [Paragraph("จัดทำโดย<br/>(Prepared By)", styles["td"]), "SCAFFOLD Design Engine", Paragraph("ผู้รับรองแบบ<br/>(Project Lead)", styles["td"]), "รอวิศวกรตรวจสอบ (Review)"],
                 ],
                 col_ratios=[0.24, 0.28, 0.20, 0.28],
                 styles=styles,

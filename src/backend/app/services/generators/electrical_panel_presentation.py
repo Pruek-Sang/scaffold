@@ -439,6 +439,79 @@ def _details(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
     return pages
 
 
+_SOURCE_LABELS = {
+    "profile_default": "ค่าตั้งต้น",
+    "explicit_design_input": "ตามแบบ",
+    "calculated": "ค่าคำนวณ",
+    "user_provided": "ผู้ใช้ระบุ",
+    "engineer_verified": "วิศวกรยืนยัน",
+    "needs_data": "ข้อมูลไม่ครบ",
+    "needs_engineer_input": "รอวิศวกรระบุ",
+    "derived_preliminary": "คำนวณเบื้องต้น",
+    "preliminary": "เบื้องต้น",
+}
+
+
+def panel_source_label(status: str) -> str:
+    return _SOURCE_LABELS.get(status.lower(), "รอตรวจสอบ")
+
+
+def panel_cad_text(field: str, text: str) -> str:
+    """Keep the plotted engineering register in English and preserve entered identities."""
+    if field == "page_index":
+        return text.removesuffix(f" / {PANEL_PROFILE}")
+    if field in {
+        "header_capacity", "header_upstream_panel", "header_bus_rating_a", "header_panel_location",
+        "header_main_ic_ka", "header_panel_mounting",
+    }:
+        return re.sub(r"\[([a-z_]+)\](?=\s*(?:/|$))",
+                      lambda m: "[" + m[1].replace("_", " ").upper() + "]", text)
+    if field == "protective_detail":
+        identity, separator, body = text.rpartition("\nPhase ")
+        if separator:
+            return identity + separator + re.sub(
+                r"(?m)( / )([a-z_]+)$", lambda m: m[1] + m[2].replace("_", " ").upper(), body,
+            )
+    return text
+
+
+def panel_display_text(field: str, text: str) -> str:
+    """Localize generated fields only. Preserve project names, room names and IDs."""
+    if field == "page_index":
+        return text.removesuffix(f" / {PANEL_PROFILE}")
+    if field in {"main_wire_type", "main_conduit_type", "main_way_assignment"}:
+        return "รอข้อมูล" if " ".join(text.split()) == "NEEDS INPUT" else text
+    if field == "physical_way_gap":
+        return text.replace("LOAD REGISTER - PHYSICAL WAY MAP NEEDS ENGINEER INPUT",
+                            "ตารางโหลด · ผังช่องติดตั้งรอวิศวกรระบุ")
+    if field == "feeder":
+        return text.replace("FEEDER: NEEDS ENGINEER INPUT", "สายป้อนรอวิศวกรระบุ").replace(
+            "Protective and cable details:", "ดูอุปกรณ์ป้องกันและสายที่",
+        )
+    if field == "header_main_device":
+        return text.replace("TYPE NEEDS INPUT", "รอระบุชนิด").replace("POLES NEED INPUT", "รอจำนวนขั้ว")
+    if field in {
+        "header_capacity", "header_upstream_panel", "header_bus_rating_a", "header_panel_location",
+        "header_main_ic_ka", "header_panel_mounting",
+    }:
+        text = text.replace("NEEDS ENGINEER INPUT", "รอวิศวกรระบุ")
+        return re.sub(r"\[([a-z_]+)\](?=\s*(?:/|$))", lambda m: f"[{panel_source_label(m[1])}]", text)
+    if field == "protective_detail":
+        # Never rewrite the circuit ID or the customer's description.
+        identity, separator, body = text.rpartition("\nPhase ")
+        if not separator:
+            return text
+        body = (body.replace("ways NEEDS INPUT", "ช่องรอระบุ")
+                .replace("TYPE NEEDS INPUT", "รอชนิดสาย")
+                .replace("TYPE/SENSITIVITY NEED SOURCE", "รอชนิดและความไว")
+                .replace("Lumen, optics, mounting and illumination: NEEDS ENGINEER INPUT",
+                         "รอวิศวกรระบุข้อมูลโคม การติดตั้ง และความส่องสว่าง")
+                .replace("NEEDS ENGINEER INPUT", "รอวิศวกรระบุ"))
+        body = re.sub(r"(?m)( / )([a-z_]+)$", lambda m: m[1] + panel_source_label(m[2]), body)
+        return identity + separator + body
+    return text
+
+
 def build_panel_presentation(model: Mapping[str, Any], project_name: str) -> PanelPresentation:
     pages = _main_pages(model, project_name) + _details(model, project_name)
     count = len(pages)

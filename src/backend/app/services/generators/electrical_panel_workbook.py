@@ -13,7 +13,9 @@ from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.utils import get_column_letter
 
-from app.services.generators.electrical_panel_presentation import PanelPresentation
+from app.services.generators.electrical_panel_presentation import (
+    PanelPresentation, panel_display_text, panel_source_label,
+)
 
 
 MM_TO_POINTS = 72 / 25.4
@@ -160,7 +162,7 @@ def write_panel_workbook(
             text_left, text_right, text_top, text_bottom = left, right, top, bottom
             sheet.merge_cells(start_row=text_top, end_row=text_bottom, start_column=text_left, end_column=text_right)
             target = sheet.cell(text_top, text_left)
-            text = "\n".join(cell.lines)
+            text = panel_display_text(cell.field, "\n".join(cell.lines))
             target.value = text if text else None
             if text:
                 target.data_type = "s"  # Descriptions starting with '=' are literal source text.
@@ -193,9 +195,9 @@ def write_panel_workbook(
                     )
             records.append({"address": target.coordinate, "range": f"{target.coordinate}:{get_column_letter(text_right)}{text_bottom}",
                             "field": cell.field, "circuit_id": cell.circuit_id})
-        for offset, text in ((211, "NOT FOR CONSTRUCTION - PRELIMINARY / PENDING ENGINEER SIGN-OFF"),
-                             (217, f"SPEC V{spec_version} / MODEL SOURCE-LINKED / TRACE: metadata"),
-                             (223, f"SOURCE: {model['source_status']} / SEE COMPLIANCE FOR ENGINEERING GAPS"),
+        for offset, text in ((211, "NOT FOR CONSTRUCTION - PRELIMINARY / PENDING ENGINEER SIGN-OFF • แบบเบื้องต้น รอวิศวกรยืนยัน ห้ามใช้ก่อสร้าง"),
+                             (217, f"ข้อกำหนดรุ่น {spec_version} • ข้อมูลอ้างอิงจากแบบจำลอง"),
+                             (223, f"สถานะข้อมูล • {panel_source_label(model['source_status'])} • ดูผลตรวจใน COMPLIANCE"),
                              (229, f"{page.sheet_id} / {page.title} / NTS")):
             row = y_index[float(offset)]
             sheet.merge_cells(start_row=row, end_row=row, start_column=1, end_column=len(xs) - 1)

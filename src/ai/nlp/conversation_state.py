@@ -125,11 +125,16 @@ class ConversationState:
         turn_site = mapping.get("site", {})
         merged_site = self.merged_mapping["site"]
         # A new pair must not certify a mix of old and new dimensions.
-        if turn_site.get("explicit_lot_rectangle") is False or any(
+        if turn_site.get("explicit_lot_rectangle") is False:
+            merged_site["explicit_lot_rectangle"] = False
+        elif any(
             turn_site.get(key) is not None and turn_site[key] != merged_site.get(key)
             for key in ("plot_width_m", "plot_depth_m")
         ):
-            merged_site.pop("explicit_lot_rectangle", None)
+            if merged_site.get("explicit_lot_rectangle") is not False:
+                merged_site.pop("explicit_lot_rectangle", None)
+        elif turn_site.get("explicit_lot_rectangle") is True:
+            merged_site["explicit_lot_rectangle"] = True
 
         solar = mapping.get("solar") or {}
         if solar.get("intent") in {"none", "ready", "installed"}:
@@ -264,7 +269,7 @@ class ConversationState:
         if self.unresolved == ["engineer_default_confirmation"]:
             return False
         blocking_fields = {
-            "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
             "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }

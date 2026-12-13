@@ -9,6 +9,7 @@ import pytest
 
 from app.services.brief_materialization import _derive_lot_dimensions, _site_design_intent
 from src.ai.nlp.conversation_state import ConversationState, advance_turn
+from src.ai.nlp.pipeline import NlpPipeline
 from src.ai.nlp.spec_compiler import SpecCompiler
 from src.ai.rag.brief_contract import map_brief_text
 
@@ -136,6 +137,8 @@ def _compile_lot(mapping):
 
 @pytest.mark.parametrize(("text", "area"), [
     ("บ้านชั้นเดียว 2 ห้องนอน ที่ดิน 12x20 เมตร งบ 1.8 ล้าน", 60.0),
+    ("บ้านรูปตัวแอล ที่ดิน 12x20 เมตร ห้องนอน 3x4 หรือ 4x5 เมตร", 60.0),
+    ("ที่ดิน 12×20 เมตร บ้านทรงสามเหลี่ยม", 60.0),
     ("ที่ดิน 12.5 × 16 เมตร", 50.0),
     ("house on a lot 10 x 18 m", 45.0),
 ])
@@ -153,6 +156,38 @@ def test_rectangle_area_is_calculated_not_a_customer_statement(text, area):
     assert "land_area_sqw" not in brief_result.unresolved + state.unresolved
     assert brief_result.source_status["site.land_area_sqw"] == "inferred"
     assert _derive_lot_dimensions(compiled)[2] == "user_provided"
+
+
+@pytest.mark.parametrize("lot", [
+    "ที่ดิน 12x20 เมตร รูปตัวแอล", "ที่ดิน 12x20 เมตร หรือ 10x24 เมตร",
+    "land 12x20 m or lot 10x24 m", "ที่ดิน 2 แปลง 12x20 เมตร",
+    "ที่ดิน 12x20 หรือ 10x24 เมตร",
+])
+async def test_ambiguous_site_blocks_a_full_draft_until_one_rectangle_is_selected(lot):
+    state = ConversationState(conversation_id=None, project_id=uuid.uuid4())
+    pipeline = NlpPipeline(enable_gemini=False)
+    state.merge_turn(await pipeline.process("บ้านชั้นเดียว 2 ห้องนอน 1 ห้องน้ำ หน้าบ้านทิศใต้ ถนนกว้าง 6 เมตร " + lot))
+    assert state.merged_mapping["site"].get("plot_width_m") is None
+    assert {"site_shape", "land_area_sqw"} <= set(state.unresolved) and not state.is_ready
+    state.merge_turn(map_brief_text("ที่ดิน 60 ตารางวา"))
+    assert "site_shape" in state.unresolved and not state.is_ready
+    state.merge_turn(map_brief_text("เลือกที่ดิน 12x20 เมตร"))
+    assert "site_shape" not in state.unresolved and state.is_ready
+    assert state.merged_mapping["site"]["road_width_m"] == 6
+
+
+@pytest.mark.parametrize(("text", "front", "north"), [
+    ("หน้าบ้านหันไปทางทิศใต้ ทิศเหนือ 30 องศา", "south", 30),
+    ("facing west true north 20 degrees", "west", 20),
+    ("ทิศเหนือไม่ตรงกับหน้าบ้าน แต่หน้าบ้านหันไปทางทิศใต้", "south", None),
+    ("ทิศเหนือ 0 องศา", None, 0),
+    ("ทิศเหนือไม่ตรงกับหน้าบ้าน", None, None),
+    ("หน้าบ้านทิศตะวันออกเฉียงเหนือ", "northeast", None),
+    ("facing south-west true north 0 degrees", "southwest", 0),
+])
+def test_front_and_north_are_independent(text, front, north):
+    site = map_brief_text(text).mapping["site"]
+    assert (site["front_orientation"], site.get("north_direction")) == (front, north)
 
 
 def test_rectangle_area_does_not_override_later_explicit_site_answer():

@@ -38,6 +38,7 @@ from src.ai.nlp.thai_preprocess import extract_thai_numbers, preprocess_thai
 from src.ai.rag.brief_contract import (
     BriefMappingResult,
     RESIDENTIAL_BRIEF_PROFILE,
+    _ROAD_WIDTH,
     _compute_source_status,
     _follow_up_questions,
     _unresolved_fields,
@@ -234,10 +235,12 @@ class NlpPipeline:
             merged_unresolved = _unresolved_fields(merged_mapping, include_optional=True)
 
         needs_tier2 = _needs_escalation(merged_unresolved)
+        # Tier 1 has already recorded the road. It is not a missing plot width.
+        fallback_text = _ROAD_WIDTH.sub(" ", text)
 
         # ── Tier 2: Thai preprocess + enhanced regex ──────────────────
         if needs_tier2 or explicit_tier == "tier2":
-            tier2_mapping = await _run_tier2(text, merged_unresolved)
+            tier2_mapping = await _run_tier2(fallback_text, merged_unresolved)
             _merge_tier2(merged_mapping, merged_unresolved, tier2_mapping)
             _update_overall_confidence(
                 merged_confidence, merged_unresolved, "tier2"
@@ -263,7 +266,7 @@ class NlpPipeline:
         needs_tier3 = not residential and _needs_escalation(merged_unresolved)
         if needs_tier3 and self.enable_gemini:
             tier3_mapping = await _run_tier3(
-                self._get_gemini_extractor(), text, merged_unresolved
+                self._get_gemini_extractor(), fallback_text, merged_unresolved
             )
             _merge_tier3(merged_mapping, merged_unresolved, tier3_mapping)
             _update_overall_confidence(

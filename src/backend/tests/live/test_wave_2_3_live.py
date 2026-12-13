@@ -1,7 +1,9 @@
-"""CONTRACT-ONLY: verifies API routing, signoff, and package mechanics. Does NOT validate artifact content quality."""
+"""Exercise project access, signoff and package downloads on a single local test design."""
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import uuid
 import zipfile
@@ -9,15 +11,17 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.admin import User
 from app.models.audit import AuditEvent, LiabilityEvent
-from app.models.catalog import StandardProfile
-from app.models.drawing_export import Export
-from app.models.run_results import DesignRun
+from app.models.bim_core import ProjectMember
 from tests.conftest import auth_headers, create_test_user
+from tests.integration.test_phase28h_design_run_roundtrip import (
+    _create_brief_spec, _generate_export, _run_design, canonical_standard_profile as canonical_standard_profile,
+)
+from tests.integration.test_phase28i_site_validation import VALID_BRIEF
 
 
 RUN_LIVE_WAVE23 = os.getenv("RUN_LIVE_WAVE23") == "1" and bool(os.getenv("DATABASE_URL"))
@@ -27,7 +31,7 @@ pytestmark = [
         not RUN_LIVE_WAVE23,
         reason="Set RUN_LIVE_WAVE23=1 and DATABASE_URL to run the Wave 2/3 live guard.",
     ),
-    pytest.mark.usefixtures("auto_apply_migrations"),
+    pytest.mark.usefixtures("auto_apply_migrations", "canonical_standard_profile"),
     pytest.mark.asyncio,
 ]
 
@@ -54,23 +58,6 @@ ALL_GENERATED_EXPORT_CODES: tuple[str, ...] = (
     "E4",
 )
 
-PDF_EXPORT_CODES = {
-    "BOQ-ARCH",
-    "BOQ-ELEC",
-    "BOQ-SAN",
-    "BOQ-CONC",
-    "BOQ-DW",
-    "LOAD-SCHEDULE",
-    "FIXTURE-SCHEDULE",
-    "REBAR-SCHEDULE",
-    "OWNER-SUMMARY",
-    "STR-CALC",
-    "PUMP-CALC",
-    "SLD",
-    "FLR-PLAN-PDF",
-}
-
-
 def _session_factory(test_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(
         bind=test_engine,
@@ -80,19 +67,17 @@ def _session_factory(test_engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
     )
 
 
-def _export_format(document_code: str) -> str:
-    if document_code == "FLR-PLAN-DXF":
-        return "dxf"
-    if document_code == "AUTOLISP":
-        return "lsp"
-    if document_code == "PIPE-LAYOUT":
-        return "svg"
-    return "pdf" if document_code in PDF_EXPORT_CODES else "json"
-
-
-def _zip_names(content: bytes) -> list[str]:
-    with zipfile.ZipFile(io.BytesIO(content), mode="r") as bundle:
-        return bundle.namelist()
+def _check_package(content: bytes, audience: str, run_id: str, codes: set[str]) -> None:
+    with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+        assert bundle.testzip() is None and bundle.namelist()[0] == "cover.pdf"
+        manifest = json.loads(bundle.read("manifest.json"))
+        assert manifest["audience"] == audience and manifest["design_run_id"] == run_id
+        assert {item["doc_code"] for item in manifest["documents"]} == codes
+        for item in manifest["documents"]:
+            assert item["design_run_id"] == run_id
+            assert hashlib.sha256(bundle.read(item["filename"])).hexdigest() == item["sha256"]
+        if audience == "engineer":
+            assert manifest["cross_artifact_parity"]["verdict"] == "PASS"
 
 
 async def _create_role_headers(
@@ -111,71 +96,13 @@ async def _create_role_headers(
         return headers, user["id"]
 
 
-async def _delete_users(test_engine: AsyncEngine, user_ids: list[uuid.UUID]) -> None:
+async def _retire_test_users(test_engine: AsyncEngine, user_ids: list[uuid.UUID]) -> None:
     factory = _session_factory(test_engine)
     async with factory() as session:
-        await session.execute(delete(User).where(User.id.in_(user_ids)))
+        # Signed audit records retain the actor. A hard delete would rewrite the audit log.
+        await session.execute(delete(ProjectMember).where(ProjectMember.user_id.in_(user_ids)))
+        await session.execute(update(User).where(User.id.in_(user_ids)).values(is_active=False))
         await session.commit()
-
-
-async def _seed_design_run_with_exports(
-    test_engine: AsyncEngine,
-    *,
-    project_id: str,
-    spec_id: str,
-    actor_id: str,
-) -> uuid.UUID:
-    factory = _session_factory(test_engine)
-    async with factory() as session:
-        profile_result = await session.execute(
-            select(StandardProfile).order_by(StandardProfile.created_at.desc()).limit(1)
-        )
-        standard_profile = profile_result.scalars().first()
-        if standard_profile is None:
-            standard_profile = StandardProfile(
-                name=f"Wave 2/3 Live Profile {uuid.uuid4().hex[:8]}",
-                version="1.0",
-                rules_json={},
-            )
-            session.add(standard_profile)
-            await session.flush()
-
-        design_run = DesignRun(
-            project_id=uuid.UUID(project_id),
-            spec_id=uuid.UUID(spec_id),
-            standard_profile_id=standard_profile.id,
-            status="completed",
-            input_snapshot={"source": "wave_2_3_live_guard"},
-            result_summary={"ready_for_package_contract": True},
-            created_by=uuid.UUID(actor_id),
-        )
-        session.add(design_run)
-        await session.flush()
-
-        for document_code in ALL_GENERATED_EXPORT_CODES:
-            # NOTE: This seeds fake text content — this is a CONTRACT-ONLY test
-            # that verifies API routing/signoff/package mechanics, NOT artifact quality.
-            # Artifact quality is validated by semantic/ tests.
-            content = f"SCAFFOLD live guard export: {document_code}\n".encode()
-            export_format = _export_format(document_code)
-            session.add(
-                Export(
-                    project_id=uuid.UUID(project_id),
-                    design_run_id=design_run.id,
-                    format=export_format,
-                    file_path=f"exports/{design_run.id}/{document_code}.{export_format}",
-                    file_size_bytes=len(content),
-                    content=content,
-                    export_metadata={
-                        "document_code": document_code,
-                        "document_name": document_code,
-                        "source": "wave_2_3_live_guard",
-                    },
-                )
-            )
-
-        await session.commit()
-        return design_run.id
 
 
 async def _count_signoff_events(test_engine: AsyncEngine, project_id: str) -> tuple[int, int]:
@@ -203,47 +130,33 @@ async def _count_signoff_events(test_engine: AsyncEngine, project_id: str) -> tu
 async def test_wave_2_3_package_and_signoff_live_contract(
     async_client: AsyncClient,
     auth_headers_fixture: dict[str, str],
-    auth_user: dict[str, Any],
     project_factory: Any,
     test_engine: AsyncEngine,
 ) -> None:
     project = await project_factory(name="Wave 2/3 Live Guard", code=f"W23-{uuid.uuid4().hex[:6]}")
-    spec_response = await async_client.post(
-        f"/api/v1/projects/{project['id']}/specs",
-        headers=auth_headers_fixture,
-        json={
-            "source_type": "manual_live_guard",
-            "spec_json": {
-                "engineer_defaults": {
-                    "floor_to_floor_m": 3.0,
-                    "outside_wall_mm": 200,
-                },
-                "rooms": [
-                    {
-                        "floor": "ชั้น 1",
-                        "name": "Living",
-                        "room_id": "LIV-01",
-                    }
-                ],
-            },
-            "status": "draft",
-        },
-    )
-    assert spec_response.status_code == 201, spec_response.text
-    spec = spec_response.json()
-
-    await _seed_design_run_with_exports(
-        test_engine,
-        project_id=project["id"],
-        spec_id=spec["id"],
-        actor_id=str(auth_user["id"]),
-    )
+    project_id = project["id"]
+    brief = await _create_brief_spec(async_client, auth_headers_fixture, project_id, content=VALID_BRIEF)
+    run, _, _ = await _run_design(async_client, auth_headers_fixture, project_id, brief["spec_id"])
+    run_id = run["id"]
+    for code in ALL_GENERATED_EXPORT_CODES:
+        await _generate_export(async_client, auth_headers_fixture, run_id, code)
 
     engineer_headers, engineer_user_id = await _create_role_headers(test_engine, "Engineer")
     contractor_headers, contractor_user_id = await _create_role_headers(test_engine, "Contractor")
     created_user_ids = [engineer_user_id, contractor_user_id]
 
     try:
+        review_url = f"/api/v1/projects/{project_id}/engineer/review"
+        outsider = await async_client.get(review_url, headers=engineer_headers)
+        assert outsider.status_code in (403, 404)
+        async with _session_factory(test_engine)() as session:
+            for uid, role in ((engineer_user_id, "Engineer"), (contractor_user_id, "Contractor")):
+                session.add(ProjectMember(project_id=uuid.UUID(project_id), user_id=uid, role=role))
+            await session.commit()
+        for headers in (auth_headers_fixture, contractor_headers):
+            response = await async_client.get(review_url, headers=headers)
+            assert response.status_code == 200 and not response.json()["engineer_only_props"]
+
         schedule_response = await async_client.get(
             f"/api/v1/projects/{project['id']}/schedule",
             headers=auth_headers_fixture,
@@ -260,7 +173,8 @@ async def test_wave_2_3_package_and_signoff_live_contract(
         assert owner_pack_response.status_code == 200, owner_pack_response.text
         assert owner_pack_response.headers["content-type"] == "application/zip"
         assert "attachment;" in owner_pack_response.headers["content-disposition"]
-        assert len(_zip_names(owner_pack_response.content)) == 6
+        owner_codes = {"FLR-PLAN-PDF", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "OWNER-SUMMARY", "BOQ-DW", "A2"}
+        _check_package(owner_pack_response.content, "owner", run_id, owner_codes)
 
         owner_engineer_pack_response = await async_client.get(
             f"/api/v1/projects/{project['id']}/packages/engineer.zip",
@@ -310,17 +224,21 @@ async def test_wave_2_3_package_and_signoff_live_contract(
             headers=engineer_headers,
         )
         assert engineer_pack_response.status_code == 200, engineer_pack_response.text
-        assert len(_zip_names(engineer_pack_response.content)) == 19
+        props = review["engineer_only_props"]
+        assert props and len({row["key"] for row in props}) == len(props)
+        assert any(row.get("source") == "system_default" for row in props)
+        _check_package(engineer_pack_response.content, "engineer", run_id, set(ALL_GENERATED_EXPORT_CODES))
 
         contractor_pack_response = await async_client.get(
             f"/api/v1/projects/{project['id']}/packages/contractor.zip",
             headers=contractor_headers,
         )
         assert contractor_pack_response.status_code == 200, contractor_pack_response.text
-        assert len(_zip_names(contractor_pack_response.content)) == 10
+        contractor_codes = set(ALL_GENERATED_EXPORT_CODES) - {"OWNER-SUMMARY", "STR-CALC", "PUMP-CALC", "REBAR-SCHEDULE"}
+        _check_package(contractor_pack_response.content, "contractor", run_id, contractor_codes)
 
         audit_count, liability_count = await _count_signoff_events(test_engine, project["id"])
         assert audit_count >= 4
         assert liability_count >= 4
     finally:
-        await _delete_users(test_engine, created_user_ids)
+        await _retire_test_users(test_engine, created_user_ids)

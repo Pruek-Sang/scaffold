@@ -130,6 +130,39 @@ def compiler(sample_default_rows: list[dict[str, Any]]) -> SpecCompiler:
     return SpecCompiler(sample_default_rows)
 
 
+@pytest.mark.parametrize(("reply", "blocked", "shape"), [
+    ("เปลี่ยนหลังคาบ้านเป็นจั่ว", True, "gable_roof"),
+    ("ยกเลิกหลังคาโรงรถแบน", False, "hip_roof"),
+    ("ยกเลิกหลังคาโรงรถแบน แล้วใช้หลังคาทรงจั่ว", False, "gable_roof"),
+    ("หลังคาทรงจั่ว ยกเลิกโรงรถหลังคาแบน", False, "gable_roof"),
+    ("ไม่ยกเลิกหลังคาโรงรถแบน", True, "hip_roof"),
+    ("ไม่ต้องยกเลิก หลังคาโรงจอดรถแบน", True, "hip_roof"),
+    ("อย่ายกเลิกโรงรถหลังคาแบน แล้วใช้หลังคาทรงจั่ว", True, "gable_roof"),
+    ("ยกเลิกหลังคาโรงรถแบน แล้วขอโรงรถหลังคาแบน", True, "hip_roof"),
+])
+def test_carport_deck_decision_is_independent_of_main_roof(
+    compiler: SpecCompiler, reply: str, blocked: bool, shape: str,
+) -> None:
+    import uuid
+
+    from src.ai.nlp.conversation_state import advance_turn, create_initial_state
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    first = "two floor house 3 bedrooms 2 bathrooms หลังคาปั้นหยา ความชัน 30 องศา โรงรถหลังคาแบน"
+    advance_turn(state, map_brief_text(first), first)
+    assert "carport_roof_style" in state.unresolved
+    advance_turn(state, map_brief_text(reply), reply)
+    assert ("carport_roof_style" in state.unresolved) is blocked
+    assert ("carport_roof_style" in state.merged_mapping["roof"]) is blocked
+    assert "cancel_carport_deck" not in state.merged_mapping["roof"]
+    if blocked:
+        assert not state.is_ready
+    roof = compiler.compile(state.merged_mapping, state.confidence)["roof"]
+    assert roof["type"]["value"] == shape
+    assert roof["slope"]["value"] == 30.0
+
+
 @pytest.mark.parametrize(("first", "second", "slope", "source"), [
     ("หลังคาโมเดิร์นซ่อนหลังคา", "หลังคาทรงจั่ว", 25.0, "system_default"),
     ("หลังคาทรงจั่ว", "หลังคาโมเดิร์นซ่อนหลังคา", 5.0, "system_default"),

@@ -122,7 +122,9 @@ class LoadCombinationGenerator(BaseGenerator):
                 else "รอข้อมูลพื้นที่"
             )
         )
-        seismic_status_human = seismic_status.replace("_", " ")
+        seismic_status_human = (
+            "Site data required" if seismic_status == "NEEDS_SITE_DATA" else seismic_status.replace("_", " ")
+        )
         seismic_source_text = (
             f"มยผ. 1301/1302-61 (DPT Seismic · {seismic_status_human})"
             if combos_v2 is not None
@@ -193,7 +195,10 @@ class LoadCombinationGenerator(BaseGenerator):
             story.append(Spacer(1, 4 * mm))
 
             story.append(Paragraph("3. มาตรฐานวิศวกรรมอ้างอิง (Standards)", styles["h1"]))
-            standards = [[str(st), "ใช้ในโปรไฟล์การคำนวณรอบนี้ (Frozen Run Profile)"] for st in combos_v2.get("standards", [])]
+            standards = [
+                [str(st).replace("NEEDS_SITE_DATA", "Site data required"), "ใช้ในโปรไฟล์การคำนวณรอบนี้ (Frozen Run Profile)"]
+                for st in combos_v2.get("standards", [])
+            ]
             story.append(
                 build_fullwidth_table(
                     ["มาตรฐาน (Standard)", "บทบาทการอ้างอิง (Role)"],

@@ -100,6 +100,8 @@ def test_calculated_integral_protection_reaches_boq_without_mcb_substitution(rea
         items = [row for row in result["boq"]["items"] if row.get("item") == f"Branch breaker {circuit['circuit_id']}"]
         assert len(items) == 1
         assert items[0]["required_protection"]["type"] == circuit["rcd_type"]
+        assert items[0]["required_protection"]["ic_ka"] == circuit["ic_ka"]
+        assert any(ref["source_field"].endswith(".ic_ka") for ref in items[0]["quantity_source_refs"])
         assert items[0]["pricing_hold"] and items[0]["quantity"] == 1
 
 

@@ -201,6 +201,7 @@ def verify_panel_values(document: Any, workbook: Any, model: dict[str, Any], ele
     else:
         assert {"main_phase_A", "main_phase_B", "main_phase_C"} <= main_fields and "main_load_va" not in main_fields
         assert any("PHYSICAL WAY MAP NEEDS ENGINEER INPUT" in row.plain_text() for row in cells)
+    assert {data(row).get("panel_labels") for row in cells} == {"en/1"}
     return {"phase_count": phase_count, "circuits": len(raw), "connected_load_va": str(connected_sum),
             "demand_load_va": str(demand_sum), "phase_connected_va": {key: str(value) for key, value in totals.items()},
             "phase_demand_va": {key: str(value) for key, value in demand.items()},

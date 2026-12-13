@@ -474,6 +474,64 @@ export async function createDesignRun(
   });
 }
 
+export type EstimateEntry = {
+  comparison?: {
+    edition: string;
+    amount: number;
+    material: number;
+    labour: number;
+    source: string;
+    limit: string;
+    unit: string;
+  };
+  code?: string | null;
+  unit_label?: string | null;
+  region_label?: string | null;
+  source_unit_label?: string | null;
+  vat_label?: string | null;
+  ref: string;
+  name: string;
+  status: string;
+  quantity: number | null;
+  unit: string | null;
+  amount: number | null;
+  rate?: number;
+  supplier?: string | null;
+  region?: string | null;
+  date?: string | null;
+  book?: string | null;
+  source_unit?: string | null;
+  reason?: string;
+};
+
+export interface EstimateReview {
+  run: string;
+  edition: string;
+  status: "INCOMPLETE" | "PRELIMINARY";
+  subtotal_thb: number;
+  included_thb: number;
+  vat_thb: number;
+  priced_total_thb: number;
+  pending_count: number;
+  priced_count: number;
+  scope_open_count: number;
+  prices: EstimateEntry[];
+  pending: EstimateEntry[];
+  scope: EstimateEntry[];
+}
+
+export async function fetchEstimateReview(
+  designRunId: string,
+): Promise<EstimateReview> {
+  const result = await apiRequest<{ review?: EstimateReview | null }>(
+    `/design-runs/${encodeURIComponent(designRunId)}/boq?include_review=true`,
+  );
+  if (!result.review || result.review.run !== designRunId) {
+    throw new Error("ไม่พบประมาณการที่ตรงกับรอบแบบ");
+  }
+  return result.review;
+}
+
 export async function fetchDesignRunExports(
   designRunId: string,
   signal?: AbortSignal,

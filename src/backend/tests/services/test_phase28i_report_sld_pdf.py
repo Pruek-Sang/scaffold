@@ -236,7 +236,7 @@ async def test_actual_sld_source_printed_values_and_geometry(actual_sld, tmp_pat
 @pytest.mark.parametrize("phase_count", [3])
 @pytest.mark.parametrize("corruption,reason", [("missing_diagram", "R16-SLD_DIAGRAM_INVENTORY"),
     ("duplicate_diagram", "R16-SLD_DIAGRAM_INVENTORY"), ("wrong_detail_number", "R16-SLD_DETAIL_VALUE"),
-    ("wrong_protection", "R16-SLD_DETAIL_VALUE")])
+    ("wrong_load_type", "R16-SLD_DETAIL_VALUE"), ("wrong_protection", "R16-SLD_DETAIL_VALUE")])
 async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corruption: str, reason: str):
     source, original, topology = actual_sld
     verify_sld_values(original, topology, source.calc_results["electrical"])
@@ -259,11 +259,14 @@ async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corrupti
                 (page, row) for page in altered if "SLD Circuit Detail Schedule" in page.get_text()
                 for row in detail_rows(page, {circuit_id})
             )
-            cell = pymupdf.Rect(row["cells"][8 if corruption == "wrong_protection" else 5])
+            column = {"wrong_protection": 8, "wrong_load_type": 2, "wrong_detail_number": 5}[corruption]
+            cell = pymupdf.Rect(row["cells"][column])
             value = next(span for span in spans(page) if cell.contains(pymupdf.Point(span["origin"])))
             page.add_redact_annot(pymupdf.Rect(value["bbox"]))
             page.apply_redactions()
-            page.insert_text(tuple(value["origin"]), "MCB 10A" if corruption == "wrong_protection" else "999999", fontsize=4.8)
+            replacement = {"wrong_protection": "MCB 10A", "wrong_detail_number": "999999",
+                           "wrong_load_type": "pump" if row["values"][2] != "pump" else "lighting"}[corruption]
+            page.insert_text(tuple(value["origin"]), replacement, fontsize=4.8)
         with pytest.raises(AssertionError, match=reason):
             verify_sld_values(altered, topology, source.calc_results["electrical"])
     finally:

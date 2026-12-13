@@ -5827,21 +5827,26 @@ async def test_engineer_artifacts_share_exact_mep_trace() -> None:
     dxf = await DXFGenerator().generate(input_data)
     fixture_schedule = await ScheduleGenerator("FIXTURE-SCHEDULE").generate(input_data)
     sld_text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(sld.content)).pages)
-    assert "TYPE NEEDS ENGINEER INPUT" in sld_text
+    assert "รอวิศวกรระบุชนิดเมน" in sld_text
+    assert "TYPE NEEDS ENGINEER INPUT" not in sld_text
     route_model = build_sanitary_route_model(input_data)
     expected_aliases = {fixture.fixture_id: fixture.display_id for fixture in route_model.fixtures}
     assert len(set(expected_aliases.values())) == len(expected_aliases)
     workbook = load_workbook(io.BytesIO(fixture_schedule.content), data_only=False)
-    actual_aliases = {
-        row[1]: row[9]
-        for row in workbook.active.iter_rows(values_only=True)
-        if len(row) >= 10 and row[1] in expected_aliases
-    }
-    assert actual_aliases == expected_aliases
+    metadata = workbook["metadata"]
+    assert metadata.sheet_state == "hidden"
+    raw_map, = [row[1] for row in metadata.iter_rows(values_only=True) if row[0] == "fixture_ids_by_tag"]
+    sources = json.loads(raw_map)
+    assert sources == {tag: identity for identity, tag in expected_aliases.items()}
+    visible = [(row[1], row[9]) for row in workbook.active.iter_rows(values_only=True)
+               if isinstance(row[0], int) and len(row) >= 10]
+    assert sorted(visible) == sorted((tag, tag) for tag in sources)
+    assert {sources[tag]: ref for tag, ref in visible} == expected_aliases
     pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(pipe.content)).pages)
     assert all(alias in pdf_text for alias in expected_aliases.values())
-    assert "SOIL DN100 [DERIVED DRAFT] slope 1:100" in pdf_text
-    assert "DRAIN DN50 [DERIVED DRAFT] slope 1:50" in pdf_text
+    schedule_text = " ".join(pdf_text.split())
+    assert "Soil DN100 1:100" in schedule_text and "Drain DN50 1:50" in schedule_text
+    assert "(Preliminary)" in pdf_text and "รอวิศวกรสุขาภิบาลยืนยัน" in pdf_text
     with zipfile.ZipFile(io.BytesIO(dxf.content)) as archive:
         sanitary_dxf = ezdxf.read(io.StringIO(archive.read("P-SANITARY.dxf").decode("utf-8")))
     dxf_aliases = {
@@ -6062,7 +6067,8 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
     pdf = await LightingRCPGenerator().generate(source)
     with fitz.open(stream=pdf.content, filetype="pdf") as plotted:
         circles = [path for page in plotted for path in page.get_drawings()
-                   if path["fill"] is not None and path["fill"] == pytest.approx((.95, .85, .2), abs=.001)
+                   if path["fill"] == pytest.approx((241/255, 245/255, 249/255), abs=.001)
+                   and path["color"] == pytest.approx((30/255, 36/255, 44/255), abs=.001)
                    and path["rect"].width == pytest.approx(6 * 72 / 25.4, abs=.01)
                    and path["rect"].height == pytest.approx(6 * 72 / 25.4, abs=.01)
                    and len([item for item in path["items"] if item[0] == "c"]) == 4]
@@ -6083,8 +6089,9 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
             assert pdf_text.splitlines().count(code) == 1, "Each source device code must be visible exactly once"
         status_spans = [span for page in plotted for block in page.get_text("dict")["blocks"]
                         if "lines" in block for line in block["lines"] for span in line["spans"]
-                        if span["text"].strip() == "STATUS: NEEDS_DATA"]
+                        if "รอข้อมูลเพิ่มเติม" in span["text"]]
         assert len(status_spans) == 1
+        assert "ห้ามใช้ก่อสร้าง" in "".join(pdf_text.split())
         assert status_spans[0]["bbox"][3] < plotted[0].rect.height - 10 * 72 / 25.4
     assert not ceiling_violations, ceiling_violations
     assert "CEILING FINISH / GRID NOT SPECIFIED" in pdf_text
@@ -6105,7 +6112,8 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
                            and _xdata(entity).get("circuit_id") == lights[0]["circuit_id"])
     assert f"Connected {lights[0]['connected_load_va']} VA" in panel_text
     assert "Lumen, optics, mounting and illumination: NEEDS ENGINEER INPUT" in panel_text
-    assert any("Lumen, optics, mounting and illumination: NEEDS ENGINEER INPUT" in str(cell.value).replace("\n", " ")
+    assert "profile_default" not in panel_text and "derived_preliminary" not in panel_text
+    assert any("รอวิศวกรระบุข้อมูลโคม การติดตั้ง และความส่องสว่าง" in str(cell.value).replace("\n", " ")
                for sheet in workbook for row in sheet for cell in row)
     sld = await SLDGenerator().generate(source)
     pipe = await PipeLayoutGenerator().generate(source)

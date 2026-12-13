@@ -2667,8 +2667,14 @@ def _calc_boq(
         )
         if not is_mcb:
             items[-1]["pricing_hold"] = "รอยืนยันอุปกรณ์ให้ตรงชนิดและค่าป้องกันตามแบบ"
+            ic_ka = circuit.get("ic_ka")
+            if ic_ka is not None and type(ic_ka) in (float, int) and ic_ka > 0:
+                items[-1]["description"] += f" · พิกัดตัด {ic_ka:g} kA"
+                items[-1]["quantity_source_refs"].append({
+                    "source_table": "bim.calc_results", "source_field": f"electrical.circuits[{circuit_id}].ic_ka",
+                })
             items[-1]["required_protection"] = {"type": protection, "poles": poles, "rating_a": amps,
-                                                 "requires_rcd": circuit.get("requires_rcd")}
+                                                 "requires_rcd": circuit.get("requires_rcd"), "ic_ka": ic_ka}
             items[-1]["quantity_source_refs"].append({
                 "source_table": "bim.calc_results", "source_field": f"electrical.circuits[{circuit_id}].rcd_type",
             })

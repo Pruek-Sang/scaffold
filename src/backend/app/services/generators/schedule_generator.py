@@ -1133,6 +1133,11 @@ class ScheduleGenerator(BaseGenerator):
                 and circuit.voltage_drop_pct > circuit.voltage_drop_limit_pct
             ):
                 status = "FAIL"
+            metadata.append([f"voltage_drop_source:{circuit.circuit_id}", json.dumps({
+                "formula": circuit.voltage_drop_formula_profile,
+                "voltage_drop": status,
+                "ampacity": circuit.wire_ampacity_status,
+            }, sort_keys=True)])
             self._write_schedule_row(
                 vd,
                 row_index,
@@ -1164,6 +1169,14 @@ class ScheduleGenerator(BaseGenerator):
                 ],
             )
 
+            for vd_column in (3, 7, 9, 10, 13, 15):
+                item = vd.cell(row_index, vd_column)
+                if item.value == "NEEDS_DATA":
+                    item.value = "ข้อมูลไม่ครบ"
+            if circuit.voltage_drop_formula_profile == "schneider-eig-steady-load-rx/1":
+                vd.cell(row_index, 16).value = "Schneider EIG · R/X"
+
+        metadata.append(["load_labels", "th/1"])
         compliance = wb.create_sheet("COMPLIANCE")
         self._prepare_support_sheet(
             compliance,
@@ -1279,14 +1292,42 @@ class ScheduleGenerator(BaseGenerator):
             ("Wet/socket/EV RCD protection", "PASS" if not wet_missing else "FAIL", len(wet_missing), "0 unprotected", ", ".join(wet_missing) or "all protected"),
             (
                 "Three-phase demand balance",
-                "PASS" if model.phase_count != 3 or imbalance <= 15.0 else "FAIL",
-                imbalance,
-                "<= 15%",
+                ("PASS" if imbalance <= 15.0 else "FAIL") if model.phase_count == 3 else "N/A",
+                imbalance if model.phase_count == 3 else None,
+                "<= 15%" if model.phase_count == 3 else None,
                 json.dumps(model.phase_demand_totals_va),
             ),
         ]
+        # Preserve original machine states separately from recipient-facing text.
+        metadata.append(["load_check_results", json.dumps([
+            {"rule": rule, "result": result, "measured": measured, "evidence": evidence}
+            for rule, result, measured, _, evidence in checks
+        ], sort_keys=True)])
+        panel_fields = {
+            "bus_rating_a": "พิกัดบัส", "usable_ways": "จำนวนช่องใช้งาน",
+            "module_capacity": "ความจุโมดูล", "main_breaker_type": "ชนิดเมน",
+            "main_breaker_poles": "จำนวนขั้วเมน", "physical_way_map": "ผังช่องติดตั้ง",
+            "main_ic_ka": "พิกัดตัดกระแสเมน", "upstream_panel": "ตู้ต้นทาง",
+            "panel_location": "ตำแหน่งตู้", "panel_mounting": "วิธีติดตั้งตู้",
+            "main breaker exceeds sourced bus rating": "เมนเกินพิกัดบัส",
+            "branch poles exceed sourced module capacity": "จำนวนขั้วเกินความจุโมดูล",
+        }
         for row_index, (rule, result, measured, limit, evidence) in enumerate(checks, start=4):
-            self._write_schedule_row(compliance, row_index, [rule, result, measured, limit, evidence])
+            if rule == "Panel basis and physical way mapping" and (panel_conflicts or missing_panel_sources):
+                evidence = " · ".join(
+                    "ยังไม่จัดช่อง " + key.removeprefix("unplaced=") if key.startswith("unplaced=")
+                    else panel_fields.get(key, key) for key in panel_conflicts + missing_panel_sources
+                )
+            elif rule == "Branch voltage drop":
+                evidence = evidence.replace("over_limit=", "เกินเกณฑ์ ").replace("missing=", "ข้อมูลไม่ครบ ")
+            elif rule == "Three-phase demand balance":
+                evidence = " · ".join(f"{key} {va} VA" for key, va in model.phase_demand_totals_va.items())
+            display_result = {"NEEDS_DATA": "ข้อมูลไม่ครบ", "N/A": "ไม่เกี่ยวข้อง"}.get(result, result)
+            display_measurement = "ข้อมูลไม่ครบ" if measured == "NEEDS_DATA" else measured
+            self._write_schedule_row(compliance, row_index, [
+                rule, display_result, display_measurement if display_measurement is not None else "—",
+                limit if limit is not None else "—", evidence,
+            ])
 
         for sheet in (per_room, demand, vd, compliance):
             sheet["A1"] = f"{sheet['A1'].value} - {model.phase_count}-PHASE"
@@ -1451,11 +1492,17 @@ class ScheduleGenerator(BaseGenerator):
             _write_numeric_cell(ws, row, 5, _qty, "#,##0", font=BODY_FONT, border=THIN_BORDER)
             _write_numeric_cell(ws, row, 6, _weight, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
             _write_text_cell(ws, row, 7, _grade, font=BODY_FONT, border=THIN_BORDER)
+            # Localize only the generated slab classification, keeping spacing and user notes.
+            kind, separator, spacing = _remark.partition(" @")
+            labels = {"one_way": "พื้นทางเดียว", "two_way": "พื้นสองทาง", "slab_on_ground": "พื้นวางบนดิน"}
+            if separator and kind in labels:
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = labels[kind] + separator + spacing
             _write_text_cell(ws, row, 8, _remark, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         # Column widths
-        for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 12], 1):
+        for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 24], 1):
             ws.column_dimensions[chr(64 + i)].width = w
 
 

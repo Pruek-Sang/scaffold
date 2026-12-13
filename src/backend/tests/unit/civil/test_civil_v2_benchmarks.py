@@ -422,6 +422,45 @@ def test_no_supported_axis_requests_input_without_reinstating_floating_beams(spl
         run_civil_v2_pipeline(spec={}, architecture_geometry=house)
 
 
+def test_hvac_mass_follows_the_declared_support_once_only() -> None:
+    def result(placement: str | None) -> dict[str, Any]:
+        spec = {"civil": {} if placement is None else {"hvac_outdoor_placement": placement}}
+        return run_civil_v2_pipeline(
+            spec=spec, architecture_geometry=_synthetic_two_storey_house(),
+            hvac_outdoor_unit_weight_kg=40.0,
+        )["civil_v2"]
+
+    assumed = result(None)
+    ground = result("ground_bracket")
+    roof = result("roof_frame")
+    expected = 40.0 * 9.80665 / 1000.0
+    assert roof["equipment_loads"]["hvac"]["units"][0]["placement"] == "roof_frame"
+    assert assumed["equipment_loads"]["hvac"]["placement_source"] == "preliminary"
+    assert roof["equipment_loads"]["hvac"]["placement_source"] == "civil_spec"
+    assert ground["framing"]["equilibrium"] == assumed["framing"]["equilibrium"]
+    for field in ("applied_dead_kn", "footings_dead_kn"):
+        assert (roof["framing"]["equilibrium"][field] - ground["framing"]["equilibrium"][field]
+                == pytest.approx(expected, abs=1e-8))
+    assert roof["framing"]["equilibrium"]["balanced"]
+    assert roof["framing"]["equilibrium"]["applied_live_kn"] == ground["framing"]["equilibrium"]["applied_live_kn"]
+    with pytest.raises(ValueError, match="hvac_outdoor_placement"):
+        result("other")
+
+
+def test_slab_mass_change_reaches_supports_at_the_correct_level() -> None:
+    geom = _synthetic_two_storey_house()
+    before = run_civil_v2_pipeline(spec={}, architecture_geometry=geom)["civil_v2"]
+    geom["floors"][1]["slab_thickness_m"] += 0.01
+    after = run_civil_v2_pipeline(spec={}, architecture_geometry=geom)["civil_v2"]
+    area = sum(r["net_slab_area_m2"] for r in before["framing"]["room_loads"] if r["floor_number"] == 2)
+    delta = 0.01 * area * before["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    left, right = (v["framing"]["equilibrium"] for v in (before, after))
+    assert delta > 0 and left["balanced"] and right["balanced"]
+    assert right["footings_dead_kn"] - left["footings_dead_kn"] == pytest.approx(delta, abs=1e-5)
+    for field in ("footings_live_kn", "slab_on_ground_live_kn", "slab_on_ground_dead_kn"):
+        assert right[field] == left[field]
+
+
 def test_full_two_storey_pipeline_equilibrium_and_auto_modes() -> None:
     geom = _synthetic_two_storey_house()
 

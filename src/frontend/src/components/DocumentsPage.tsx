@@ -8,6 +8,7 @@ import {
   DocumentPreviewModal,
   type PreviewState,
 } from "./DocumentPreviewModal";
+import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
 
@@ -137,6 +138,9 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
           documents={documents}
           schedule={scheduleQuery.data ?? null}
         />
+        {designRunId && (
+          <EstimateReviewPanel key={designRunId} runId={designRunId} />
+        )}
         {scheduleQuery.isError ? (
           <div className="documents-inline-error">
             Could not load project schedule. Documents need the latest project

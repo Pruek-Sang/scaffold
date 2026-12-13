@@ -859,8 +859,8 @@ async def test_panel_workbook_does_not_print_unsourced_bus_main_or_spares(phase_
     header = " ".join(str(cell.value or "") for row in sheet.iter_rows() for cell in row)
     assert "MCCB" not in header
     assert "10 CKT" not in header and "12 CKT" not in header
-    assert " ".join(panel_workbook_cells(workbook, "header_bus_rating_a")[0].split()) == "NEEDS ENGINEER INPUT"
-    assert "NEEDS ENGINEER INPUT" in " ".join(panel_workbook_cells(workbook, "header_capacity")[0].split())
+    assert " ".join(panel_workbook_cells(workbook, "header_bus_rating_a")[0].split()) == "รอวิศวกรระบุ"
+    assert "รอวิศวกรระบุ" in " ".join(panel_workbook_cells(workbook, "header_capacity")[0].split())
     _, model = build_electrical_models(source)
     assert check_workbook_panel_source(workbook, model.to_payload()) == []
     if phase_count == 1:
@@ -872,7 +872,49 @@ async def test_panel_workbook_does_not_print_unsourced_bus_main_or_spares(phase_
         assert _conduit_type("") == "NEEDS_DATA"
     compliance = workbook["COMPLIANCE"]
     source_checks = {row[0]: row[1] for row in compliance.iter_rows(min_row=4, values_only=True)}
-    assert source_checks["Panel basis and physical way mapping"] == "NEEDS_DATA"
+    assert source_checks["Panel basis and physical way mapping"] == "ข้อมูลไม่ครบ"
+    assert workbook["metadata"].sheet_state == "hidden"
+    raw = {row[0]: row[1] for row in workbook["metadata"].values}
+    assert json.loads(raw["load_check_results"])[0]["result"] == "NEEDS_DATA"
+    assert json.loads(raw["panel_basis"])["bus_rating_a"]["value"] is None
+    balance = json.loads(raw["load_check_results"])[-1]
+    assert balance["rule"] == "Three-phase demand balance"
+    if phase_count == 1:
+        assert balance["result"] == "N/A"
+        assert balance["measured"] is None
+        assert [compliance[k].value for k in ("B9", "C9", "D9")] == ["ไม่เกี่ยวข้อง", "—", "—"]
+    else:
+        totals = list(model.phase_demand_totals_va.values())
+        mean = sum(totals) / 3
+        expected = (max(totals) - min(totals)) * 100 / mean if mean else 0.0
+        assert compliance["C9"].value == pytest.approx(expected)
+        assert compliance["D9"].value == "<= 15%"
+        assert compliance["B9"].value == balance["result"] == ("PASS" if expected <= 15.0 else "FAIL")
+    assert "พิกัดบัส" in compliance["E4"].value
+    assert "ผังช่อง" in compliance["E4"].value
+    for page in workbook:
+        if page.sheet_state != "visible":
+            continue
+        for row in page.values:
+            for value in row:
+                if isinstance(value, str):
+                    assert not any(key in value for key in (
+                        "NEEDS", "NEED INPUT", "profile_default", "needs_data", "derived_preliminary",
+                        "bus_rating_a", "physical_way_map", "main_breaker_poles", "schneider-eig-",
+                        "SCAFFOLD-PANEL-", "TRACE: metadata",
+                    )), (page.title, value)
+    assert "รอวิศวกรระบุ" in header
+    assert "ห้ามใช้ก่อสร้าง" in header
+    for circuit in model.circuits:
+        trace = json.loads(raw[f"voltage_drop_source:{circuit.circuit_id}"])
+        assert trace["formula"] == circuit.voltage_drop_formula_profile
+        assert trace["ampacity"] == circuit.wire_ampacity_status
+    assert compliance["E9"].value == " · ".join(
+        f"{phase} {va} VA" for phase, va in model.phase_demand_totals_va.items()
+    )
+    bus = next(cell for row in sheet for cell in row if cell.value == "รอวิศวกรระบุ")
+    bus.value = "ยืนยันแล้ว"
+    assert any("bus_rating_a" in err for err in check_workbook_panel_source(workbook, model.to_payload()))
     assert result.metadata["panel_layout"]["unplaced_circuit_ids"] == result.metadata["circuit_ids"]
 
 
@@ -892,7 +934,7 @@ async def test_panel_workbook_header_uses_independent_bus_rating_and_main_device
     header = " ".join(str(cell.value or "") for row in sheet.iter_rows() for cell in row)
     assert "100 A" in header and "MCB / 3P / 63 A" in header
     capacity = " ".join(panel_workbook_cells(workbook, "header_capacity")[0].split())
-    assert "6 ways [explicit_design_input] / 8 modules [explicit_design_input]" in capacity
+    assert "6 ways [ตามแบบ] / 8 modules [ตามแบบ]" in capacity
     _, model = build_electrical_models(source)
     assert check_workbook_panel_source(workbook, model.to_payload()) == []
     assert "MCCB" not in header

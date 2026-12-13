@@ -34,6 +34,7 @@ from app.services.engineer_signoff import (
     get_engineer_review,
     revoke_signoff,
     sign_disciplines,
+    user_is_engineer,
 )
 
 router = APIRouter(tags=["Sign-Offs"])
@@ -200,7 +201,8 @@ async def get_project_engineer_review(
     ),
 ) -> EngineerReviewResponse:
     try:
-        payload = await get_engineer_review(db, project.id)
+        roles = await _get_user_role_names(db, current_user)
+        payload = await get_engineer_review(db, project.id, include_engineer_fields=user_is_engineer(roles))
         return EngineerReviewResponse.model_validate(payload)
     except SignoffServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc

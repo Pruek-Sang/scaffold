@@ -2649,13 +2649,15 @@ def run_sld_render_oracle(
     )
 
     circuit_label_failures: list[str] = []
+    printed_sld = " ".join(sld_text.split())
     for circuit in circuits:
         circuit_id = str(circuit.get("circuit_id") or "")
         start = sld_text.rfind(circuit_id.upper())
         window = sld_text[start : start + 1200] if start >= 0 else ""
+        load_label = str(circuit.get("load_type") or "").replace("_", " ").upper()
         expected_tokens = {
             "description": str(circuit.get("description") or "").upper(),
-            "load_type": str(circuit.get("load_type") or "").upper(),
+            "load_type": load_label,
             "phase": str(circuit.get("phase") or "").upper(),
             "poles": str(circuit.get("poles") or ""),
             "connected_va": f"{float(circuit.get('load_va') or 0):g}",
@@ -2674,6 +2676,15 @@ def run_sld_render_oracle(
             for field, token in expected_tokens.items()
             if token and token not in window
         ]
+        # Bind the printed type to this branch in both views. Another circuit or
+        # the description alone must never supply the missing label.
+        row_prefix = " ".join(
+            f"{circuit_id} {expected_tokens['description']} {load_label} {expected_tokens['phase']}".upper().split()
+        )
+        if not load_label or f"LOAD {circuit_id.upper()} {load_label} |" not in printed_sld:
+            missing.append("diagram_load_type")
+        if not row_prefix or f"{row_prefix} " not in printed_sld:
+            missing.append("detail_load_type")
         if missing:
             circuit_label_failures.append(f"{circuit_id}: {missing}")
     _add_assertion(

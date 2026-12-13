@@ -64,7 +64,8 @@ def _humanize_section_text(raw: str) -> str:
     """Clean raw direction tokens (`looking_north`) and ALL-CAPS gap codes while preserving section IDs & levels."""
     text = str(raw or "")
     for token in ("looking_north", "looking_south", "looking_east", "looking_west"):
-        if token in text.lower():
+        if token in text.lower().replace(" ", "_"):
+            text = text.replace(token.replace("_", " "), humanize_direction(token))
             text = text.replace(token, humanize_direction(token)).replace(
                 token.upper(), humanize_direction(token)
             )
@@ -90,7 +91,7 @@ def _label(entity: Any, scale: int) -> _Label:
         raise ValueError("A6: unsupported rotated section label")
     markers = _tags(entity)
     raw_text = str(entity.dxf.text)
-    text = raw_text if "SECTION_ROOF_SOURCE_GAP" in markers else _humanize_section_text(raw_text)
+    text = _humanize_section_text(raw_text)
     font = get_pdf_font_name(bold="SECTION_TITLE" in markers)
     height = max(3.70, float(entity.dxf.height)/scale)
     width_mm = stringWidth(text, font, height*mm)/mm
@@ -378,7 +379,7 @@ def draw_canonical_section_pdf(
         note_rows = [
             "PRELIMINARY - NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม",
             "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m",
-            f"STATUS: {status.upper().replace('_', ' ')} ({status_th})",
+            f"สถานะ: {humanize_warning(status)} ({status_th})",
         ]
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
             note_rows.append("Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)")

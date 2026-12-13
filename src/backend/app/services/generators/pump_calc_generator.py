@@ -21,8 +21,6 @@ from app.services.generators.base import (
 )
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
-    BORDER_SUBTLE,
-    INK_PRIMARY,
     REPORT_MARGIN,
     REPORT_PAGE_SIZE,
     build_fullwidth_table,
@@ -39,10 +37,10 @@ from app.services.generators.pump_calculation_model import (
 )
 
 # Shared print-palette contract used by document readability tests.
-TEXT = INK_PRIMARY
-TEXT_SOFT = colors.HexColor("#334155")
+TEXT = colors.HexColor("#111827")
+TEXT_SOFT = colors.HexColor("#374151")
 HEADER_BG = colors.HexColor("#F3F4F6")
-LINE = BORDER_SUBTLE
+LINE = colors.HexColor("#D1D5DB")
 WHITE = colors.white
 TEXT_COLOR = TEXT
 LINE_COLOR = LINE

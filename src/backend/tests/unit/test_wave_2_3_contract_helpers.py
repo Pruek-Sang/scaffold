@@ -5,6 +5,7 @@ import pytest
 from app.services.engineer_signoff import (
     CANONICAL_DISCIPLINES,
     SignoffServiceError,
+    _engineer_only_defaults,
     decode_signoff_notes,
     discipline_field_path,
     encode_signoff_notes,
@@ -17,6 +18,17 @@ from app.services.package_bundles import (
     normalize_audience,
     user_can_download_package,
 )
+
+
+def test_review_uses_compiled_engineer_fields_once_with_provenance() -> None:
+    entry = {"value": 0, "is_engineer_only": True, "unit": "m", "source": "user",
+             "standard": "test", "source_article": "A", "status": "preliminary"}
+    spec = {"site": {"depth": entry, "other": {"value": 1}},
+            "engineer_defaults": {"site.depth": 2, "legacy": 3}}
+    fields = _engineer_only_defaults(spec)
+    assert [row["key"] for row in fields] == ["legacy", "site.depth"]
+    assert fields[0]["value"] == 3 and fields[1]["value"] == 0
+    assert all(fields[1][key] == entry[key] for key in ("unit", "source", "standard", "source_article", "status"))
 
 
 def test_package_bundle_counts_match_contract() -> None:

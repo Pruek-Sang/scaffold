@@ -84,7 +84,7 @@ from app.services.generators.roof_material_presentation import (
     fit_roof_covering_hatch_to_paper, transform_roof_covering_hatch,
 )
 from app.services.generators.electrical_panel_presentation import (
-    PanelPage, PanelPresentation, PANEL_MODEL_PER_PAPER_MM,
+    PanelPage, PanelPresentation, PANEL_MODEL_PER_PAPER_MM, panel_cad_text,
 )
 from app.services.generators.sanitary_schedule_presentation import (
     MODEL_PER_PAPER_MM as SANITARY_SCHEDULE_SCALE,
@@ -6310,7 +6310,7 @@ def _annotate_paper_contract(
     if len(sheet.gap_codes) > 1:
         gap_note = f"GAPS: {len(sheet.gap_codes)} - SEE ASSUMPTIONS PDF"
     else:
-        gap_note = "GAPS: " + (sheet.gap_codes[0] if sheet.gap_codes else "NONE DECLARED")
+        gap_note = "GAPS: " + (sheet.gap_codes[0].replace("_", " ") if sheet.gap_codes else "NONE DECLARED")
     notes = (
         (12.0, 60.0, sheet.watermark, 3.2, 1),
         (12.0, 54.0, f"SOURCE: {paper_source_status_label(sheet.source_status)}", 2.5, 7),
@@ -6376,7 +6376,8 @@ def _draw_panel_page(document: Any, modelspace: Any, sheet: CadSheetContract,
         count += 1
         if not any(cell.lines):
             continue
-        escaped = [line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}") for line in cell.lines]
+        lines = panel_cad_text(cell.field, "\n".join(cell.lines)).split("\n")
+        escaped = [line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}") for line in lines]
         centred = cell.alignment == "center"
         text = modelspace.add_mtext((r"\pxqc;" if centred else "") + "\\P".join(escaped), dxfattribs={
             "layer": text_layer, "style": style, "insert": (x + width / 2 if centred else x + scale, top - height / 2),
@@ -6386,6 +6387,7 @@ def _draw_panel_page(document: Any, modelspace: Any, sheet: CadSheetContract,
         _tag_direct_entity(text, marker="SCHEDULE_CELL", sheet=sheet, discipline="electrical", source_layer="E-TEXT", extra=(
             "cad_text_contract=true", "display_truncated=false", f"schedule_field={cell.field}",
             f"circuit_id={cell.circuit_id}", f"source_model_hash={presentation.source_model_hash}",
+            "panel_labels=en/1",
             f"recipe_id={presentation.profile}", f"text_zone_width_mm={width - 2 * scale}",
             f"text_zone_height_mm={height - 2 * scale}",
         ))

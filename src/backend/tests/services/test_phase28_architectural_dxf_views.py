@@ -3691,6 +3691,11 @@ async def test_basis_notes_export_without_fonts(
     for sheet in sheets:
         assert sheet["basis_page_count"] == len(sheets)
         assert len(sheet["basis_note_rows"]) <= 34
+        assert {gap["code"] for gap in structural["gaps"]} <= set(sheet["gap_codes"])
+        for discipline in contract["files"]:
+            for index_sheet in discipline["sheets"]:
+                if index_sheet["model_kind"] == "architecture_index":
+                    assert {gap["code"] for gap in discipline["gaps"]} <= set(index_sheet["gap_codes"])
         assert document.layout(sheet["sheet_id"]) is not None
         entities = _entities_with_xdata(document, "cad_sheet_id=" + sheet["sheet_id"])
         rows = [entity for entity in entities if any(
@@ -3709,11 +3714,12 @@ async def test_basis_notes_export_without_fonts(
                      if value.startswith("basis_source_note_index="))
         reconstructed[index] = reconstructed.get(index, "") + entity.dxf.text
     for gap in structural["gaps"]:
-        expected = f"GAP: {gap['code']} / {gap['message']}"
+        expected = f"GAP: {gap['code'].replace('_', ' ')} / {gap['message']}"
+        assert any("gap_code=" + gap["code"] in _xdata(entity) for entity in note_entities)
         assert expected in reconstructed.values(), "Full source warning must survive page boundaries"
     for standard in structural["standards"]:
         assert (f"STANDARD: {standard['authority_id']} / {standard['version']} / "
-                f"{standard['activation_status']}") in reconstructed.values()
+                f"{standard['activation_status'].replace('_', ' ')}") in reconstructed.values()
     assert "NOT FOR CONSTRUCTION - ENGINEER REVIEW REQUIRED" in reconstructed.values()
     # Negative control: dropping a visible continuation fragment loses source truth.
     assert len(note_entities) > 1

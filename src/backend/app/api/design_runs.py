@@ -183,9 +183,22 @@ async def get_boq(
     run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    include_review: bool = False,
 ) -> BOQSummaryResponse:
     """Get all BOQ items for a design run with totals."""
-    items = await get_boq_for_run(db, run.id)
+    review = None
+    if include_review:
+        from app.services.exports import ExportService, _build_generator_input
+        from app.services.generators.estimate_review import estimate_review
+
+        try:
+            loaded = await ExportService()._load_generation_data(db, run.id)
+            review = estimate_review(_build_generator_input(*loaded))
+            items = loaded[4]
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="ตรวจข้อมูลต้นทางของประมาณการรอบนี้ไม่ได้") from exc
+    else:
+        items = await get_boq_for_run(db, run.id)
     item_responses = [BOQItemResponse.model_validate(it) for it in items]
 
     # Compute totals
@@ -203,4 +216,5 @@ async def get_boq(
         grand_total_thb=grand_total,
         discipline_totals=discipline_totals,
         item_count=len(item_responses),
+        review=review,
     )

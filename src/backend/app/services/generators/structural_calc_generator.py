@@ -192,8 +192,6 @@ class StructuralCalcGenerator(BaseGenerator):
 
         doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         content = finalize_archival_pdf(buf.getvalue())
-        footing = resolved["footing"]
-        columns = resolved["column_basis"]
         materials = resolved["materials"]
         return GeneratorResult(
             document_code=self.document_code(),
@@ -207,15 +205,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "calculation_profile_id": resolved["calculation_profile"][
                     "profile_id"
                 ],
-                "total_dl_kn": resolved["total_dead_load_kn"],
-                "total_ll_kn": resolved["total_live_load_kn"],
-                "strength_dead_live_kn": resolved["load_combinations"][
-                    "strength_dead_live_kn"
-                ],
-                "column_count": columns["column_count"],
-                "load_per_column_kn": columns["load_per_column_kn"],
-                "footing_size_m": footing["width_m"],
-                "soil_test_required": footing["soil_test_required"],
+                **self._load_metadata(resolved),
                 "structural_system": materials["structural_system"],
                 "seismic_status": resolved["seismic_design"].get(
                     "status", "PROVIDED"
@@ -223,6 +213,39 @@ class StructuralCalcGenerator(BaseGenerator):
                 "renderer_calculation_policy": "display_only",
             },
         )
+
+    @staticmethod
+    def _load_metadata(civil: dict[str, Any]) -> dict[str, Any]:
+        """Keep the old one-size footing and average reaction out of per-member results."""
+        columns, footing = civil["column_basis"], civil["footing"]
+        baseline = {
+            "total_dl_kn": civil["total_dead_load_kn"],
+            "total_ll_kn": civil["total_live_load_kn"],
+            "strength_dead_live_kn": civil["load_combinations"]["strength_dead_live_kn"],
+            "column_count": columns["column_count"],
+            "load_per_column_kn": columns["load_per_column_kn"],
+            "footing_size_m": footing["width_m"],
+            "soil_test_required": footing["soil_test_required"],
+        }
+        v2 = civil.get("civil_v2")
+        if not isinstance(v2, dict):
+            return baseline
+        framing = v2.get("framing") or {}
+        equilibrium = framing.get("equilibrium") or {}
+        summary = (v2.get("rebar_takeoff") or {}).get("summary") or {}
+        soil = (v2.get("profile") or {}).get("soil") or {}
+        foundations = v2.get("foundations")
+        return {
+            "civil_method_version": v2.get("method_version"),
+            "column_count": framing.get("column_count_total"),
+            "column_count_floor1": framing.get("column_count_floor1"),
+            "footing_count": len(foundations) if isinstance(foundations, list) else None,
+            "foundation_concrete_volume_m3": (summary.get("concrete_by_category_m3") or {}).get("footing"),
+            "total_dl_kn": equilibrium.get("applied_dead_kn"),
+            "total_ll_kn": equilibrium.get("applied_live_kn"),
+            "soil_test_required": soil.get("soil_test_required", True),
+            "legacy_v1_comparison": baseline,
+        }
 
     def _append_title(
         self,
@@ -244,8 +267,10 @@ class StructuralCalcGenerator(BaseGenerator):
                     styles["subtitle"],
                 ),
                 Paragraph(
-                    f"หลักฐานคำนวณ (Evidence): {str(manifest['manifest_hash'])[:16]} | "
-                    f"โปรไฟล์มาตรฐาน (Profile): {escape(str(civil['calculation_profile']['profile_id']))}",
+                    "ข้อมูลคำนวณจากแบบรุ่นนี้ • "
+                    + escape(str(civil["calculation_profile"]["profile_id"]).replace(
+                        "TH_RESIDENTIAL_PRELIMINARY_STRUCTURAL/1", "เกณฑ์โครงสร้างเบื้องต้นสำหรับบ้านพักอาศัยไทย รุ่น 1",
+                    ).replace("_", " ")),
                     styles["audit"],
                 ),
                 Spacer(1, 2 * mm),
@@ -342,7 +367,10 @@ class StructuralCalcGenerator(BaseGenerator):
         styles: dict[str, ParagraphStyle],
         civil: dict[str, Any],
     ) -> None:
-        story.append(Paragraph("3. Room-by-Room Gravity Loads", styles["h1"]))
+        title = "3. Room-by-Room Gravity Loads"
+        if isinstance(civil.get("civil_v2"), dict):
+            title += " (V1 comparison only)"
+        story.append(Paragraph(title, styles["h1"]))
         rows = [["Room", "Floor", "Area", "DL", "LL", "U1", "U2"]]
         for room in civil["room_loads"]:
             rows.append(
@@ -364,7 +392,7 @@ class StructuralCalcGenerator(BaseGenerator):
 
         combo = civil["load_combinations"]
         totals = [
-            ["Building aggregate", "Value", "Unit"],
+            ["Building aggregate (V1)" if civil.get("civil_v2") else "Building aggregate", "Value", "Unit"],
             ["Dead load including equipment", f"{civil['total_dead_load_kn']:.2f}", "kN"],
             ["Additional tank/solar/HVAC dead load", f"{civil['additional_dead_load_kn']:.2f}", "kN"],
             ["Live load", f"{civil['total_live_load_kn']:.2f}", "kN"],
@@ -375,17 +403,17 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_table(story, totals, [84 * mm, 42 * mm, 36 * mm])
         civil_v2 = civil.get("civil_v2")
         if isinstance(civil_v2, dict) and civil_v2.get("foundations"):
-            fp = civil_v2.get("framing_load_path") or {}
-            sog_ll = fp.get("total_sog_live_kn")
+            framing = civil_v2.get("framing") or {}
+            sog_ll = (framing.get("slab_on_ground_totals_kn") or {}).get("live_kn")
             sog_note = (
-                f" Parking slab-on-ground live load under Thai Reg. 2566 (2.942 kN/m2) = {float(sog_ll):.3f} kN."
+                f" Slab-on-ground live load (V2) = {float(sog_ll):.3f} kN."
                 if sog_ll is not None
                 else ""
             )
             story.append(Spacer(1, 3 * mm))
             story.append(
                 Paragraph(
-                    f"Note (Civil Level 2 — {civil_v2.get('method_version', 'TH_RESIDENTIAL_RC_LEVEL2/2')}): "
+                    "Note (Civil Level 2): "
                     "Section 3 above preserves the V1 room-area baseline for audit continuity."
                     f"{sog_note} Authoritative Level 2 tributary load path, {civil['floor_count']}-storey framing, and per-pad foundation checks govern in Section 6 below.",
                     styles["notice"],
@@ -399,7 +427,10 @@ class StructuralCalcGenerator(BaseGenerator):
         civil: dict[str, Any],
         input_data: GeneratorInput,
     ) -> None:
-        story.append(Paragraph("4. Preliminary Column and Footing Basis", styles["h1"]))
+        title = "4. Preliminary Column and Footing Basis"
+        if isinstance(civil.get("civil_v2"), dict):
+            title += " (V1 comparison only)"
+        story.append(Paragraph(title, styles["h1"]))
         columns = civil["column_basis"]
         footing = civil["footing"]
         col_st = humanize_warning(columns["source_status"])
@@ -470,8 +501,8 @@ class StructuralCalcGenerator(BaseGenerator):
         if seismic.get("status") == "NEEDS_SITE_DATA":
             rows = [
                 ["Parameter", "Status"],
-                ["Seismic hazard parameters", "NEEDS SITE DATA"],
-                ["Site class / soil profile", "NEEDS SITE DATA"],
+                ["Seismic hazard parameters", "Site data required"],
+                ["Site class / soil profile", "Site data required"],
                 ["Design category and response factor", "ENGINEER SELECTION REQUIRED"],
             ]
             self._append_table(story, rows, [82 * mm, 80 * mm])
@@ -680,7 +711,7 @@ class StructuralCalcGenerator(BaseGenerator):
         story.append(Paragraph("6. Civil Level 2 Preliminary Design", styles["h1"]))
         story.append(
             Paragraph(
-                f"Method: {escape(str(civil_v2.get('method_version', '')))} | "
+                f"Method: {escape(str(civil_v2.get('method_version', '')).replace('_', ' '))} | "
                 f"Columns (F1/Total): {framing.get('column_count_floor1', 0)}/{framing.get('column_count_total', 0)} | "
                 f"Beams: {framing.get('beam_count', 0)} | "
                 f"Vertical gravity balance: {'PASS' if eq.get('balanced') else 'CHECK'} "
@@ -689,6 +720,15 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["small"],
             )
         )
+        hvac = (civil_v2.get("equipment_loads") or {}).get("hvac") or {}
+        if hvac.get("units"):
+            roof = any(item.get("placement") == "roof_frame" for item in hvac["units"])
+            location = "ถ่ายน้ำหนักผ่านโครงหลังคา" if roof else "ตั้งบนฐานแยกที่พื้น"
+            basis = "ตามข้อมูลรอบนี้" if hvac.get("placement_source") == "civil_spec" else "สมมติเบื้องต้น"
+            story.append(Paragraph(
+                f"คอยล์ร้อน V2 · {location} ({basis}) ตรวจน้ำหนักและจุดรองรับจริงก่อนใช้ "
+                "ไม่บวกน้ำหนักสมมติจาก V1 ซ้ำ", styles["small"],
+            ))
         if civil_v2.get("load_path_scope"):
             story.append(Paragraph(
                 "Gravity reactions use tributary distribution. Member-specific roof reactions, "
@@ -762,7 +802,7 @@ class StructuralCalcGenerator(BaseGenerator):
                     f"Preliminary purlin screen ({escape(str(purlin.get('section_name')))} @ L={purlin.get('span_m')}m): "
                     f"Highest screened ratio = {purlin.get('governing_utilization', 0):.3f} | "
                     f"Deflection {purlin.get('deflection', {}).get('delta_mm', 0):.2f} / {purlin.get('deflection', {}).get('limit_mm', 0):.2f} mm "
-                    f"({escape(str(purlin.get('status', 'NEEDS_EVIDENCE'))).replace('_', ' ')}).",
+                    f"({escape(str(purlin.get('status', 'NEEDS_EVIDENCE'))).replace('NEEDS_', 'Pending: ').replace('_', ' ')}).",
                     styles["small"],
                 )
             )

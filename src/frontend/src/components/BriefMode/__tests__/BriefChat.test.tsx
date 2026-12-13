@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -266,6 +267,55 @@ describe("BriefChat", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("replaces all 32 ordered preset pairs without losing typed text", async () => {
+    vi.spyOn(api, "fetchProjects").mockResolvedValue(mockProjectsPage);
+    render(<BriefChat projectId="proj-001" />, { wrapper: createWrapper() });
+
+    const input = screen.getByTestId("brief-input");
+    const note = "บ้าน 2 ชั้น";
+    fireEvent.change(input, { target: { value: note } });
+    fireEvent.click(screen.getByText("ตัวเลือกด่วนสำหรับบ้านพักอาศัย"));
+    const presets = within(screen.getByTestId("brief-quick-presets"));
+    const groups = presets.getAllByRole("group");
+    const expected = [
+      [
+        "หลังคาปั้นหยา",
+        "หลังคาเพิงหมาแหงน",
+        "หลังคาทรงจั่ว",
+        "หลังคาโมเดิร์นซ่อนหลังคา",
+      ],
+      ["ที่จอดรถนอกตัวบ้านเปิดข้าง", "ที่จอดรถใต้ชั้น 2"],
+      ["ห้องน้ำฝั่งซ้าย", "ห้องน้ำฝั่งขวา"],
+      ["ถังบำบัดฝั่งซ้าย", "ถังบำบัดฝั่งขวา"],
+      ["ปิดครัวไทย", "ครัวเปิดโล่ง"],
+      ["บันไดฝั่งซ้าย", "บันไดฝั่งขวา"],
+      ["ไม่ติดแอร์", "ติดแอร์เฉพาะห้องนอน", "ติดแอร์ห้องนอนและห้องรับแขก"],
+      ["ไม่ติดโซลาร์", "เตรียมรองรับโซลาร์"],
+      ["ไฟฟ้า 1 เฟส", "ไฟฟ้า 3 เฟส"],
+    ];
+    expect(groups).toHaveLength(expected.length);
+    let transitions = 0;
+    for (const [index, group] of groups.entries()) {
+      const buttons = within(group).getAllByRole("button");
+      const choices = expected[index]!;
+      expect(buttons).toHaveLength(choices.length);
+      for (const first of buttons) {
+        for (const [choice, last] of buttons.entries()) {
+          if (first === last) continue;
+          fireEvent.click(first);
+          fireEvent.click(last);
+          expect(input).toHaveValue(`${note}\n${choices[choice]}`);
+          expect(first).toHaveAttribute("aria-pressed", "false");
+          expect(last).toHaveAttribute("aria-pressed", "true");
+          fireEvent.click(last);
+          expect(input).toHaveValue(note);
+          transitions++;
+        }
+      }
+    }
+    expect(transitions).toBe(32);
   });
 
   it("replaces a quick choice within its group while preserving other input", async () => {

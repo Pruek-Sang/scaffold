@@ -86,3 +86,4 @@ class BOQSummaryResponse(BaseModel):
     grand_total_thb: float
     discipline_totals: dict[str, float]
     item_count: int
+    review: dict[str, Any] | None = None

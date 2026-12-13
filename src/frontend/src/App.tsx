@@ -1662,7 +1662,7 @@ function EngineerReviewPage() {
   const reviewQuery = useQuery({
     enabled: Boolean(projectId),
     queryFn: ({ signal }) => fetchEngineerReview(projectId, signal),
-    queryKey: ["engineer-review", projectId],
+    queryKey: ["engineer-review", projectId, canWrite],
   });
   const signMutation = useMutation({
     mutationFn: () =>
@@ -1851,29 +1851,49 @@ function EngineerReviewPage() {
       </section>
 
       {/* Engineer-only properties panel */}
-      <section className="panel" data-testid="engineer-only-fields">
-        <div className="panel-heading">
-          <h2>Engineer-only defaults</h2>
-          <span className="panel-note">
-            {reviewQuery.data.engineer_only_props.length} fields
-          </span>
-        </div>
-        <div className="engineer-prop-list">
-          {reviewQuery.data.engineer_only_props.length === 0 ? (
-            <DataState
-              label="ไม่มีพารามิเตอร์เฉพาะวิศวกรที่ค้างอยู่"
-              tone="info"
-            />
-          ) : (
-            reviewQuery.data.engineer_only_props.map((item) => (
-              <div className="engineer-prop-item" key={String(item.key)}>
-                <strong>{labelBriefKey(String(item.key))}</strong>:{" "}
-                <span>{formatBriefValue(String(item.key), item.value)}</span>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+      {canWrite && (
+        <section className="panel" data-testid="engineer-only-fields">
+          <div className="panel-heading">
+            <h2>ข้อมูลสำหรับวิศวกรตรวจสอบ</h2>
+            <span className="panel-note">
+              {reviewQuery.data.engineer_only_props.length} รายการ
+            </span>
+          </div>
+          <div className="engineer-prop-list">
+            {reviewQuery.data.engineer_only_props.length === 0 ? (
+              <DataState
+                label="ไม่มีพารามิเตอร์เฉพาะวิศวกรที่ค้างอยู่"
+                tone="info"
+              />
+            ) : (
+              reviewQuery.data.engineer_only_props.map((item) => (
+                <div className="engineer-prop-item" key={String(item.key)}>
+                  <strong>{labelBriefKey(String(item.key))}</strong>:{" "}
+                  <span>
+                    {formatBriefValue(String(item.key), item.value)}{" "}
+                    {String(item.unit ?? "")}
+                  </span>
+                  <small className="panel-note">
+                    {[
+                      item.source === "system_default"
+                        ? "ค่าเริ่มต้น"
+                        : item.source === "user"
+                          ? "ผู้ใช้ระบุ"
+                          : item.source,
+                      item.standard,
+                      item.source_article,
+                      item.status === "preliminary" ? "เบื้องต้น" : item.status,
+                    ]
+                      .filter(Boolean)
+                      .map(String)
+                      .join(" · ")}
+                  </small>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Signoff history panel */}
       <section className="panel">

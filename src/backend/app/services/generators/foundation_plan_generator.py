@@ -272,7 +272,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 left,
                 y,
                 f"จำนวนฐานรากทั้งหมด {len(rows)} ฐาน · กำลังรับน้ำหนักดินปลอดภัยเบื้องต้น {soil_note} · "
-                f"มาตรฐาน {civil.get('method_version', 'TH_RESIDENTIAL_RC_LEVEL2')} · ต้องเจาะสำรวจดินยืนยันก่อนก่อสร้าง",
+                f"วิธีคำนวณ {str(civil.get('method_version') or 'Civil V2').replace('_', ' ')} · ต้องเจาะสำรวจดินยืนยันก่อนก่อสร้าง",
             )
             y -= 8.0 * mm
 

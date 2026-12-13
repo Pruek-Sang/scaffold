@@ -1086,7 +1086,7 @@ def draw_section_views(
             entity_count += 2
 
         title = msp.add_text(
-            f"SECTION {section.section_id} / {section.view_direction}",
+            f"SECTION {section.section_id} / {section.view_direction.replace('_', ' ')}",
             dxfattribs={"layer": "A-ANNO", "height": 220.0},
         )
         title.set_placement(
