@@ -46,6 +46,7 @@ from app.services.calculators.layout_engine import (
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
     evaluate_public_circulation_connections,
+    is_room_passage,
 )
 from app.services.architecture_snapshot import (
     ArchitectureGeometrySnapshot,
@@ -391,7 +392,7 @@ async def get_canvas_data(
             [
                 (opening.room_id, opening.connects_to_room_id)
                 for opening in floor_openings
-                if opening.opening_type == "door"
+                if is_room_passage(opening.opening_type, opening.opening_subtype)
                 and opening.connects_to_room_id is not None
             ],
         )
@@ -399,7 +400,7 @@ async def get_canvas_data(
         public_access = evaluate_public_circulation_connections(
             {room["id"]: str(room["type"]) for room in floor_rooms},
             [(opening.room_id, opening.connects_to_room_id) for opening in floor_openings
-             if opening.opening_type == "door"], floor_number=floor.floor_number,
+             if is_room_passage(opening.opening_type, opening.opening_subtype)], floor_number=floor.floor_number,
         )
         circulation_status = public_access.status if circulation.status == "complete" else circulation.status
 

@@ -12,6 +12,8 @@ from reportlab.platypus import (
     Paragraph,
     SimpleDocTemplate,
     Spacer,
+    Table,
+    TableStyle,
 )
 
 from app.services.generators.base import (
@@ -108,12 +110,12 @@ class PumpCalcGenerator(BaseGenerator):
         self._append_pipe_basis(story, styles, model)
 
         if model.source_notes:
-            story.append(Spacer(1, 4 * mm))
+            story.append(Spacer(1, 3 * mm))
             story.append(Paragraph("หมายเหตุประกอบการคำนวณ (Calculation Notes)", styles["h2"]))
             for note in model.source_notes:
                 story.append(Paragraph(f"• {note}", styles["muted"]))
 
-        story.append(Spacer(1, 4 * mm))
+        story.append(Spacer(1, 3 * mm))
         story.append(
             Paragraph(
                 "หมายเหตุวิศวกรรมเบื้องต้น (Preliminary Basis): ค่าความสูญเสียในเส้นท่อจริง แรงดันที่จุดใช้น้ำสูงสุด "
@@ -246,6 +248,20 @@ class PumpCalcGenerator(BaseGenerator):
             )
         )
 
+    @staticmethod
+    def _compact_page2_table(tbl: Table) -> Table:
+        tbl.setStyle(
+            TableStyle(
+                [
+                    ("TOPPADDING", (0, 0), (-1, 0), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+                    ("TOPPADDING", (0, 1), (-1, -1), 2.5),
+                    ("BOTTOMPADDING", (0, 1), (-1, -1), 2.5),
+                ]
+            )
+        )
+        return tbl
+
     def _append_fixture_and_pump(
         self,
         story: list[Any],
@@ -254,38 +270,42 @@ class PumpCalcGenerator(BaseGenerator):
     ) -> None:
         story.append(Paragraph("3. หน่วยสุขภัณฑ์และอัตราการไหลสูงสุด (Fixture Units & Peak Flow)", styles["h1"]))
         story.append(
-            build_fullwidth_table(
-                ["รายการ (Parameter)", "ค่า (Value)", "หน่วย (Unit)", "แหล่งอ้างอิง (Source)"],
-                [
-                    ["จำนวนสุขภัณฑ์ทั้งหมด (Fixture count)", model.fixture_count, "จุด (fixture)", "รายการสุขภัณฑ์ของโครงการ"],
-                    ["หน่วยสุขภัณฑ์น้ำดีรวม (Total WSFU)", self._number(model.total_wsfu), "WSFU", f"มาตรฐานสุขาภิบาล ({model.fixture_profile_id})"],
-                    ["หน่วยสุขภัณฑ์น้ำทิ้งรวม (Total DFU)", self._number(model.total_dfu), "DFU", "จากตารางรายการสุขภัณฑ์ (FIXTURE-SCHEDULE)"],
-                    ["อัตราไหลสูงสุดแสดงผล (Peak flow)", self._number(model.peak_flow_lpm), "ลิตร/นาที (LPM)", f"ตาราง Hunter Curve ({model.demand_profile_id})"],
-                    ["อัตราไหลคำนวณละเอียด (Calculation flow)", f"{model.calculation_peak_flow_lpm:.6f}", "ลิตร/นาที", "ค่าแปลงจากตารางความต้องการโดยไม่ปัดเศษ"],
-                    ["อัตราไหลสูงสุด (Peak flow GPM)", self._number(model.peak_flow_gpm), "GPM", "1 US gpm = 3.78541 ลิตร/นาที"],
-                ],
-                col_ratios=[30, 18, 16, 36],
-                alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
-                styles=styles,
+            self._compact_page2_table(
+                build_fullwidth_table(
+                    ["รายการ (Parameter)", "ค่า (Value)", "หน่วย (Unit)", "แหล่งอ้างอิง (Source)"],
+                    [
+                        ["จำนวนสุขภัณฑ์ทั้งหมด (Fixture count)", model.fixture_count, "จุด (fixture)", "รายการสุขภัณฑ์ของโครงการ"],
+                        ["หน่วยสุขภัณฑ์น้ำดีรวม (Total WSFU)", self._number(model.total_wsfu), "WSFU", f"มาตรฐานสุขาภิบาล ({model.fixture_profile_id})"],
+                        ["หน่วยสุขภัณฑ์น้ำทิ้งรวม (Total DFU)", self._number(model.total_dfu), "DFU", "จากตารางรายการสุขภัณฑ์ (FIXTURE-SCHEDULE)"],
+                        ["อัตราไหลสูงสุดแสดงผล (Peak flow)", self._number(model.peak_flow_lpm), "ลิตร/นาที (LPM)", f"ตาราง Hunter Curve ({model.demand_profile_id})"],
+                        ["อัตราไหลคำนวณละเอียด (Calculation flow)", f"{model.calculation_peak_flow_lpm:.6f}", "ลิตร/นาที", "ค่าแปลงจากตารางความต้องการโดยไม่ปัดเศษ"],
+                        ["อัตราไหลสูงสุด (Peak flow GPM)", self._number(model.peak_flow_gpm), "GPM", "1 US gpm = 3.78541 ลิตร/นาที"],
+                    ],
+                    col_ratios=[35, 14, 15, 36],
+                    alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
+                    styles=styles,
+                )
             )
         )
-        story.append(Spacer(1, 5 * mm))
+        story.append(Spacer(1, 3 * mm))
         story.append(Paragraph("4. กำลังไฟฟ้าปั๊มน้ำ (Pump Hydraulic Power)", styles["h1"]))
         story.append(
-            build_fullwidth_table(
-                ["รายการ (Parameter)", "ค่า (Value)", "หน่วย (Unit)", "สูตร / เกณฑ์อ้างอิง (Formula / Basis)"],
-                [
-                    ["อัตราการไหลคำนวณ (Flow Q)", f"{model.pump_flow_m3_s:.8f}", "m³/s", "Q = (L/min) / 60,000"],
-                    ["เฮดรวมออกแบบ (Total head H)", self._number(model.pump_head_m), "เมตร (m)", "ความสูงอาคาร + แรงดันปลายทาง + สูญเสียในท่อ"],
-                    ["ประสิทธิภาพปั๊ม (Efficiency eta)", self._number(model.pump_efficiency), "สัดส่วน", "เกณฑ์ออกแบบปั๊มน้ำบ้านพักอาศัย"],
-                    ["ความหนาแน่นน้ำ (Density rho)", self._number(model.fluid_density_kg_m3), "กก./ม.³", "ค่าน้ำสะอาดมาตรฐานที่อุณหภูมิห้อง"],
-                    ["ความเร่งโน้มถ่วง (Gravity g)", self._number(model.gravity_m_s2), "ม./วินาที²", "ค่ามาตรฐานสากล"],
-                    ["กำลังไฟฟ้าปั๊มคำนวณ (Input power)", self._number(model.pump_power_w), "วัตต์ (W)", "P = (rho · g · Q · H) / eta"],
-                ],
-                col_ratios=[30, 18, 16, 36],
-                alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
-                bold_last_row=True,
-                styles=styles,
+            self._compact_page2_table(
+                build_fullwidth_table(
+                    ["รายการ (Parameter)", "ค่า (Value)", "หน่วย (Unit)", "สูตร / เกณฑ์อ้างอิง (Formula / Basis)"],
+                    [
+                        ["อัตราการไหลคำนวณ (Flow Q)", f"{model.pump_flow_m3_s:.8f}", "m³/s", "Q = (L/min) / 60,000"],
+                        ["เฮดรวมออกแบบ (Total head H)", self._number(model.pump_head_m), "เมตร (m)", "ความสูงอาคาร + แรงดันปลายทาง + สูญเสียในท่อ"],
+                        ["ประสิทธิภาพปั๊ม (Efficiency eta)", self._number(model.pump_efficiency), "สัดส่วน", "เกณฑ์ออกแบบปั๊มน้ำบ้านพักอาศัย"],
+                        ["ความหนาแน่นน้ำ (Density rho)", self._number(model.fluid_density_kg_m3), "กก./ม.³", "ค่าน้ำสะอาดมาตรฐานที่อุณหภูมิห้อง"],
+                        ["ความเร่งโน้มถ่วง (Gravity g)", self._number(model.gravity_m_s2), "ม./วินาที²", "ค่ามาตรฐานสากล"],
+                        ["กำลังไฟฟ้าปั๊มคำนวณ (Input power)", self._number(model.pump_power_w), "วัตต์ (W)", "P = (rho · g · Q · H) / eta"],
+                    ],
+                    col_ratios=[35, 14, 15, 36],
+                    alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
+                    bold_last_row=True,
+                    styles=styles,
+                )
             )
         )
 
@@ -299,22 +319,24 @@ class PumpCalcGenerator(BaseGenerator):
             value = model.pipe_sizes_mm[role]
             return self._number(value) if value is not None else "NEEDS INPUT"
 
-        story.append(Spacer(1, 5 * mm))
+        story.append(Spacer(1, 3 * mm))
         story.append(Paragraph("5. ขนาดท่อและเกณฑ์ความลาดเอียง (Pipe & Route Design Basis)", styles["h1"]))
         story.append(
-            build_fullwidth_table(
-                ["ระบบท่อ (System)", "ขนาดท่อ (Nominal)", "หน่วย", "หมายเหตุวิศวกรรม (Engineering Status)"],
-                [
-                    ["ท่อเมนน้ำดี (Main supply)", nominal("supply"), "มม. (mm)", "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
-                    ["ท่อแยกเข้าสุขภัณฑ์ (Supply branch)", nominal("branch_supply"), "มม. (mm)", "ขนาดท่อแขนงประจำจุดสุขภัณฑ์"],
-                    ["ท่อแนวดิ่งน้ำดี (Supply riser)", nominal("riser_supply"), "มม. (mm)", "ประสานช่องชาร์ปท่อและตรวจแรงดันชั้นบน"],
-                    ["ท่อน้ำทิ้ง (Waste branch)", nominal("waste"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],
-                    ["ท่อโสโครก (Soil stack)", nominal("soil"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],
-                    ["ท่ออากาศ (Vent)", nominal("vent"), "มม. (mm)", "ต่อระบายอากาศเหนือระดับหลังคาตามแบบ PIPE-LAYOUT"],
-                ],
-                col_ratios=[28, 16, 14, 42],
-                alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
-                styles=styles,
+            self._compact_page2_table(
+                build_fullwidth_table(
+                    ["ระบบท่อ (System)", "ขนาดท่อ (Nominal)", "หน่วย", "หมายเหตุวิศวกรรม (Engineering Status)"],
+                    [
+                        ["ท่อเมนน้ำดี (Main supply)", nominal("supply"), "มม. (mm)", "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
+                        ["ท่อแยกเข้าสุขภัณฑ์ (Supply branch)", nominal("branch_supply"), "มม. (mm)", "ขนาดท่อแขนงประจำจุดสุขภัณฑ์"],
+                        ["ท่อแนวดิ่งน้ำดี (Supply riser)", nominal("riser_supply"), "มม. (mm)", "ประสานช่องชาร์ปท่อและตรวจแรงดันชั้นบน"],
+                        ["ท่อน้ำทิ้ง (Waste branch)", nominal("waste"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],
+                        ["ท่อโสโครก (Soil stack)", nominal("soil"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],
+                        ["ท่ออากาศ (Vent)", nominal("vent"), "มม. (mm)", "ต่อระบายอากาศเหนือระดับหลังคาตามแบบ PIPE-LAYOUT"],
+                    ],
+                    col_ratios=[30, 14, 13, 43],
+                    alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
+                    styles=styles,
+                )
             )
         )
 

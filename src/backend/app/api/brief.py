@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_role
@@ -578,19 +579,34 @@ async def _get_or_create_conversation(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
         return conversation
 
-    max_result = await db.execute(
-        select(func.coalesce(func.max(Conversation.conversation_no), 0)).where(
-            Conversation.project_id == project_id
+    for _attempt in range(8):
+        max_result = await db.execute(
+            select(func.coalesce(func.max(Conversation.conversation_no), 0)).where(
+                Conversation.project_id == project_id
+            )
         )
+        conversation = Conversation(
+            project_id=project_id,
+            conversation_no=int(max_result.scalar_one()) + 1,
+            title="Brief mode",
+        )
+        try:
+            async with db.begin_nested():
+                db.add(conversation)
+                await db.flush()
+            return conversation
+        except IntegrityError as exc:
+            err_text = str(getattr(exc, "orig", exc))
+            if (
+                "uq_bim_conversations_project_number" not in err_text
+                and "UNIQUE constraint failed: bim.conversations" not in err_text
+                and "UNIQUE constraint failed: conversations" not in err_text
+            ):
+                raise
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Could not allocate conversation number — please retry",
     )
-    conversation = Conversation(
-        project_id=project_id,
-        conversation_no=int(max_result.scalar_one()) + 1,
-        title="Brief mode",
-    )
-    db.add(conversation)
-    await db.flush()
-    return conversation
 
 
 async def _get_next_spec_version(project_id: uuid.UUID, db: AsyncSession) -> int:

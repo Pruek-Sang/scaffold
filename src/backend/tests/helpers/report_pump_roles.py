@@ -122,8 +122,11 @@ def verify_pump_arithmetic(document, model, source) -> dict:
     else:
         page = document[1]
         headings = page.search_for("System")
+        notes_headers = page.search_for("Calculation Notes")
+        table_top = min((heading.y1 for heading in headings), default=0.0)
+        table_bottom = min((heading.y0 for heading in notes_headers), default=page.rect.height)
         labels = [rect for rect in page.search_for("Main supply")
-                  if (rect.x1 < page.rect.width * .42 if a4 else
+                  if (table_top <= rect.y0 and rect.y1 <= table_bottom and rect.x1 < page.rect.width * .42 if a4 else
                       any(abs(rect.x0 - heading.x0) < .1 for heading in headings))]
         assert len(labels) == 1, "PUMP_LEGACY_MAIN_ROW_INVENTORY"
         label = labels[0]

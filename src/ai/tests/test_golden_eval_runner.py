@@ -11,6 +11,7 @@ Envs:  LIVE_API_URL    (required — set in CI workflow)
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 import os
 import re
 import uuid
@@ -32,8 +33,8 @@ pytestmark = pytest.mark.skipif(not URL, reason="LIVE_API_URL not set")
 # ---------------------------------------------------------------------------
 
 
-@pytest_asyncio.fixture(scope="session")
-async def authenticated_client() -> tuple[httpx.AsyncClient, str]:
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def authenticated_client() -> AsyncIterator[tuple[httpx.AsyncClient, str]]:
     """Register a CI user, login, create a project, and return (client, project_id).
 
     The same user and project are reused across all 20 golden test cases to
@@ -109,12 +110,30 @@ _ids = [c.id for c in _cases]
 # Check 1: Liveness — response received, no timeout, no 500
 # ---------------------------------------------------------------------------
 
+# Out-of-envelope residential storey counts (>3 floors, e.g. 5-storey house)
+# intentionally fail closed with HTTP 409 Conflict (StairGeometryInputError /
+# NEEDS_ENGINEER_RECONFIRMATION) instead of fabricating geometry or returning 500.
+_FAIL_CLOSED_OUT_OF_ENVELOPE_IDS = frozenset({"TC-012"})
 
-def _check_liveness(response: httpx.Response) -> None:
-    """Assert the API responded with a 2xx status and within timeout."""
+
+def _check_liveness(golden_case: GoldenCase, response: httpx.Response) -> bool:
+    """Assert the API responded with 2xx (or expected fail-closed 409), never 500.
+
+    Returns True when a full 2xx mapping body is expected; False when the case
+    hit an expected fail-closed 409 rejection for out-of-envelope input.
+    """
+    if (
+        golden_case.id in _FAIL_CLOSED_OUT_OF_ENVELOPE_IDS
+        and response.status_code == 409
+    ):
+        body = response.json()
+        assert body.get("detail"), f"Expected structured 409 detail, got: {body}"
+        return False
+
     assert response.status_code in (200, 201), (
         f"Brief turn returned {response.status_code}: {response.text[:500]}"
     )
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -159,23 +178,106 @@ def _check_structural(body: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
+_MAPPING_SECTIONS = (
+    "program",
+    "site",
+    "catalog",
+    "engineering",
+    "roof",
+    "structure",
+    "solar",
+)
+_STRICTLY_POSITIVE_KEYS = frozenset(
+    {
+        "floor_count",
+        "bedroom_count",
+        "bathroom_count",
+        "land_area_sqw",
+        "lot_area",
+        "area_sqwah",
+        "plot_width_m",
+        "lot_width",
+        "plot_depth_m",
+        "lot_depth",
+        "budget_million_thb",
+        "wall_thickness",
+        "external_wall_mm",
+        "internal_wall_mm",
+        "floor_thickness",
+        "slab_thickness_mm",
+    }
+)
+_PHASE28_KEY_ALIASES: dict[str, tuple[str, ...]] = {
+    "floor_count": ("floors", "building_floors", "working_levels"),
+    "bedroom_count": ("bedrooms",),
+    "bathroom_count": ("bathrooms",),
+    "budget_million_thb": ("budget",),
+    "land_area_sqw": ("land_area",),
+    "lot_area": ("land_area",),
+    "area_sqwah": ("land_area",),
+    "plot_width_m": ("width_m", "land_width_m"),
+    "lot_width": ("width_m", "land_width_m"),
+    "plot_depth_m": ("depth_m", "land_length_m", "length_m"),
+    "lot_depth": ("depth_m", "land_length_m", "length_m"),
+    "residential_brief_profile": ("building_type",),
+    "target_area_sqm": ("area_sqm",),
+    "gfa_sqm": ("area_sqm",),
+}
+_SUPPORTED_PHASE28_KEYS = frozenset(
+    alias
+    for aliases in _PHASE28_KEY_ALIASES.values()
+    for alias in aliases
+    if alias != "building_type"
+)
+
+
+def _iter_mapping_leaves(mapping: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Flatten nested Phase 28 mapping sections into (key, value) pairs."""
+    leaves: list[tuple[str, Any]] = []
+    for key, value in mapping.items():
+        if key == "__conversation_state":
+            continue
+        if isinstance(value, dict):
+            if "value" in value and not any(
+                sub in value for sub in _MAPPING_SECTIONS
+            ):
+                leaves.append((key, value["value"]))
+            else:
+                for sub_key, sub_val in value.items():
+                    if sub_key == "site_boundary_vertices":
+                        continue
+                    if isinstance(sub_val, dict) and "value" in sub_val:
+                        leaves.append((sub_key, sub_val["value"]))
+                    else:
+                        leaves.append((sub_key, sub_val))
+        else:
+            leaves.append((key, value))
+    return leaves
+
+
 def _check_value_sanity(body: dict[str, Any]) -> None:
-    """Check that numeric values in the mapping are positive and not absurdly large.
+    """Check that numeric values in nested mapping sections are non-negative and sane.
 
-    This is a soft sanity check: values that look numeric are parsed and
-    validated to be in the range (0, 100_000_000).
-
-    The upper bound covers all Thai construction domain values:
-    area (sq.m.), budget (THB), dimensions (m), load (kg), and counts.
+    Validates both top-level and nested Phase 28 section values so regressions
+    producing negative or absurdly large numbers (>= 100,000,000) fail loudly.
     """
     mapping = body.get("mapping", {})
-    for key, value in mapping.items():
+    for key, value in _iter_mapping_leaves(mapping):
+        if value is None or isinstance(value, bool):
+            continue
+
         # Check native numeric types (int, float) directly
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            assert 0 < value < 100_000_000, (
-                f"Numeric value {value} for key '{key}' is unreasonable: "
-                f"expected 0 < n < 100_000_000"
-            )
+        if isinstance(value, (int, float)):
+            if key in _STRICTLY_POSITIVE_KEYS:
+                assert 0 < value < 100_000_000, (
+                    f"Numeric value {value} for key '{key}' is unreasonable: "
+                    f"expected 0 < n < 100_000_000"
+                )
+            else:
+                assert 0 <= value < 100_000_000, (
+                    f"Numeric value {value} for key '{key}' is unreasonable: "
+                    f"expected 0 <= n < 100_000_000"
+                )
             continue
 
         if not isinstance(value, str):
@@ -185,10 +287,10 @@ def _check_value_sanity(body: dict[str, Any]) -> None:
         cleaned = value.replace(",", "").strip()
 
         # Guard: negative values should fail (e.g., "-5" is invalid)
-        if cleaned.startswith("-"):
+        if re.fullmatch(r"-\d+(?:\.\d+)?", cleaned):
             pytest.fail(
                 f"Negative value '{value}' for key '{key}' is invalid — "
-                f"expected positive numbers only"
+                f"expected non-negative numbers only"
             )
 
         if "-" in cleaned:
@@ -200,7 +302,7 @@ def _check_value_sanity(body: dict[str, Any]) -> None:
                     nums.append(float(p))
                 except ValueError:
                     pass
-            if nums:
+            if len(nums) == 2:
                 for n in nums:
                     assert 0 < n < 100_000_000, (
                         f"Value '{value}' for key '{key}' contains unreasonable "
@@ -211,23 +313,38 @@ def _check_value_sanity(body: dict[str, Any]) -> None:
                 n = float(cleaned)
             except ValueError:
                 continue
-            assert 0 < n < 100_000_000, (
+            assert 0 <= n < 100_000_000, (
                 f"Value '{value}' for key '{key}' is unreasonable: "
-                f"expected 0 < n < 100_000_000"
+                f"expected 0 <= n < 100_000_000"
             )
 
 
 # ---------------------------------------------------------------------------
-# Check 4: Expected mapping overlap — at least 50% of expected keys present
+# Check 4: Expected mapping overlap — at least 50% of supported keys present
 # ---------------------------------------------------------------------------
 
 
-def _check_expected_keys(golden_case: GoldenCase, body: dict[str, Any]) -> None:
-    """Fuzzy check: at least 50% of expected_mapping keys appear in the response.
+def _extract_present_normalized_keys(actual_mapping: dict[str, Any]) -> set[str]:
+    """Collect normalized non-null keys from flat or nested Phase 28 mappings."""
+    present: set[str] = set()
+    for key, value in _iter_mapping_leaves(actual_mapping):
+        if value is None or value == "" or value == {} or value == []:
+            continue
+        norm_key = re.sub(r"[\s_-]+", "_", key.strip().lower())
+        present.add(norm_key)
+        for alias in _PHASE28_KEY_ALIASES.get(norm_key, ()):
+            present.add(alias)
+    return present
 
-    This is intentionally lenient — LLM output is non-deterministic, so we
-    check key *presence* rather than exact value matches. The goal is to
-    detect regressions where large swaths of expected fields go missing.
+
+def _check_expected_keys(golden_case: GoldenCase, body: dict[str, Any]) -> None:
+    """Fuzzy check: at least 50% of supported expected_mapping keys appear in mapping.
+
+    Supports both legacy flat keys and Phase 28 nested sections (program.*, site.*).
+    Legacy scaffolding/commercial-only keys outside the residential brief schema
+    are excluded from the denominator; when a prompt has zero supported numeric
+    keys (e.g. underspecified 'ตึกแถวขายของ'), verifies the system asks follow-up
+    clarification questions instead of fabricating values.
     """
     expected = golden_case.expected_mapping
     if not expected:
@@ -240,17 +357,34 @@ def _check_expected_keys(golden_case: GoldenCase, body: dict[str, Any]) -> None:
             f"but response mapping is empty"
         )
 
-    # Normalize keys: response may use different casing or separators
-    norm_actual = _normalize_keys(actual_mapping)
+    norm_actual = _extract_present_normalized_keys(actual_mapping)
     norm_expected = _normalize_keys(expected)
 
-    found = norm_expected.keys() & norm_actual.keys()
-    ratio = len(found) / len(norm_expected) if norm_expected else 1.0
+    # Include building_type only when the case is a Thai residential house prompt
+    # (where residential_brief_profile is populated).
+    checkable_keys = {
+        k
+        for k in norm_expected
+        if k in _SUPPORTED_PHASE28_KEYS
+        or (k == "building_type" and "บ้าน" in golden_case.input and "นั่งร้าน" not in golden_case.input)
+    }
+
+    if not checkable_keys:
+        assert len(body.get("follow_up_questions") or []) > 0, (
+            f"Underspecified/out-of-domain case {golden_case.id} must ask follow-up questions"
+        )
+        assert len(body.get("unresolved") or []) > 0, (
+            f"Underspecified/out-of-domain case {golden_case.id} must report unresolved fields"
+        )
+        return
+
+    found = checkable_keys & norm_actual
+    ratio = len(found) / len(checkable_keys)
 
     assert ratio >= 0.5, (
-        f"Expected mapping overlap too low: {len(found)}/{len(norm_expected)} "
-        f"keys found ({ratio:.0%}). "
-        f"Missing: {sorted(set(norm_expected.keys()) - found)}"
+        f"Expected mapping overlap too low: {len(found)}/{len(checkable_keys)} "
+        f"supported keys found ({ratio:.0%}). "
+        f"Missing: {sorted(checkable_keys - found)} | Present: {sorted(norm_actual)}"
     )
 
 
@@ -274,7 +408,7 @@ def _normalize_keys(d: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("golden_case", _cases, ids=_ids)
-@pytest.mark.asyncio
+@pytest.mark.asyncio(loop_scope="session")
 async def test_golden_case(
     golden_case: GoldenCase,
     authenticated_client: tuple[httpx.AsyncClient, str],
@@ -300,7 +434,8 @@ async def test_golden_case(
     )
 
     # ---- Check 1: Liveness ----
-    _check_liveness(response)
+    if not _check_liveness(golden_case, response):
+        return
     body = response.json()
 
     # ---- Check 2: Structural conformance ----

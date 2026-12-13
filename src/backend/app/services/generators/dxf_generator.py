@@ -20,6 +20,7 @@ from app.services.calculators.layout_engine import generate_layout
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
     evaluate_public_circulation_connections,
+    is_room_passage,
 )
 from app.services.generators.architectural_plan_geometry import (
     opening_span as _opening_span,
@@ -322,7 +323,10 @@ def _floor_circulation_evidence(floor: Any) -> dict[str, Any]:
     connections: list[tuple[uuid.UUID, uuid.UUID]] = []
     all_connections: list[tuple[uuid.UUID, uuid.UUID | None]] = []
     for opening in floor.openings:
-        if str(_item_value(opening, "opening_type", "")).lower() != "door":
+        opening_type = str(_item_value(opening, "opening_type", "")).lower()
+        opening_subtype_raw = _item_value(opening, "opening_subtype", None)
+        opening_subtype = str(opening_subtype_raw).lower() if opening_subtype_raw is not None else None
+        if not is_room_passage(opening_type, opening_subtype):
             continue
         room_id = _item_value(opening, "room_id")
         connects_to = _item_value(opening, "connects_to_room_id")

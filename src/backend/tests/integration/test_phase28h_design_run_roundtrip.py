@@ -1508,8 +1508,10 @@ async def test_phase28i_report_real_api_source_design_constraints(
             local = {key: row for key, row in source_rooms.items() if row["floor_id"] == floor["id"]}
             graph = nx.Graph()
             graph.add_nodes_from(["exterior", *local])
+            from app.services.calculators.opening_layout import is_room_passage
+
             for door in snapshot["openings"]:
-                if door["opening_type"] == "door" and door["floor_id"] == floor["id"]:
+                if is_room_passage(str(door.get("opening_type", "")), door.get("opening_subtype")) and door["floor_id"] == floor["id"]:
                     graph.add_edge(door["room_id"], door.get("connects_to_room_id") or "exterior")
             roots = ["exterior"] if floor["floor_number"] == 1 else [
                 key for key, row in local.items() if row["room_type"] in {"hallway", "corridor", "landing"}]

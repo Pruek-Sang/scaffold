@@ -3,6 +3,8 @@ from io import BytesIO
 import json
 from zipfile import ZipFile
 
+from app.services.calculators.opening_layout import is_room_passage
+
 import networkx as nx
 
 
@@ -20,7 +22,7 @@ def verify_public_circulation_export(content: bytes, source: dict) -> list[dict]
         graph = internal.copy()
         graph.add_node("exterior")
         for opening in floor["openings"]:
-            if opening["opening_type"] != "door":
+            if not is_room_passage(str(opening.get("opening_type", "")), opening.get("opening_subtype")):
                 continue
             first, second = opening["room_id"], opening["connects_to_room_id"]
             assert first in rooms and (second is None or second in rooms)

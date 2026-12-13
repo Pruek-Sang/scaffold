@@ -114,7 +114,11 @@ async def test_legacy_frozen_pump_does_not_backfill_main_from_unbound_spec(tmp_p
         assert pump_numeric_cell(rows[0], "Supply riser")["value"] == "25"
         verify_pump_arithmetic(document, model, source)
         # Preserve the disclosure but remove only its distinct table-row label.
-        label, = [rect for rect in rows[0].search_for("Main supply") if rect.x1 < rows[0].rect.width * .42]
+        notes_top = min((rect.y0 for rect in rows[0].search_for("Calculation Notes")), default=rows[0].rect.height)
+        label, = [
+            rect for rect in rows[0].search_for("Main supply")
+            if rect.y1 <= notes_top and rect.x1 < rows[0].rect.width * .42
+        ]
         rows[0].add_redact_annot(label, fill=(1, 1, 1))
         rows[0].apply_redactions()
         assert "MAIN SUPPLY NOMINAL SIZE NEEDS INPUT" in " ".join(

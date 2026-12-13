@@ -25,6 +25,8 @@ steps:
         python -m pip install --no-cache-dir -q httpx pytest pytest-asyncio pyyaml
         rc=0
         pytest src/ai/tests/test_golden_eval_runner.py \
+          -o asyncio_default_fixture_loop_scope=session \
+          -o asyncio_default_test_loop_scope=session \
           --junitxml=/workspace/_cb_rag_eval/rag-golden-eval.xml \
           -v --tb=short || rc=1
         printf '%s\n' "$$rc" > /workspace/_cb_rag_eval/eval.exit
