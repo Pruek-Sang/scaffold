@@ -1,18 +1,23 @@
 {
-  "schema": "scaffold.multi_agent_relay_board/1",
-  "updated_at_ict": "2026-12-13T20:55:00+07:00",
+  "schema": "scaffold.multi_agent_relay_board/2",
+  "updated_at_ict": "2026-12-13T21:08:00+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
-  "prior_baseline_sha": "d0e44f9",
   "github_remote": "origin (https://github.com/Pruek-Sang/scaffold.git)",
+  "authoritative_reference_inputs": {
+    "thai_regional_defaults_and_prices_md": "src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md",
+    "thai_regional_defaults_and_prices_json": "src/backend/app/assets/boq/thai-preliminary-2026-q2.json",
+    "issue_register_40_items": "src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md",
+    "owner_directive_for_prices_and_defaults": "MUST wire/ingest the 6-region soil profiles, LP-1 dual profiles (A/B + 3P extension), and 44 mid-range Thai unit prices from thai-preliminary-2026-q2.json INTO the actual application runtime and/or DB Preliminary Price Book (e.g. seed_catalog_price_v2.py / price_books / runtime_spec.py / design_runs.py / mep_design_basis.py) so the app can actively calculate preliminary designs & cost estimates nationwide out-of-the-box. Keep all preliminary values clearly labeled PRELIMINARY / Q2-2026 Reference (separate from Approved Quote and Construction Sign-Off) and editable in exported BOQ Excel."
+  },
   "relay_rules": [
     "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
-    "2. Read this file FIRST. Check git rev-parse HEAD against last_commit_sha before doing anything.",
-    "3. Smart Test-Reuse: NEVER re-run full test suites or tests for tickets already marked DONE unless git diff touches their dependencies.",
-    "4. 1 Ticket = 1 Atomic Commit. Claim ticket (IN_PROGRESS), implement, run ONLY that ticket's scoped_test_cmd + Ruff/MyPy, update this board + CHECKPOINT + STATE, then commit to main.",
+    "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
+    "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01) unless git diff touches their dependencies.",
+    "4. 1 Ticket = 1 Atomic Commit. Claim 1 TODO ticket, implement in real source/DB files, run ONLY that ticket's scoped_test_cmd + Ruff/MyPy, check off matching items in BOTH tickets[] and master_checklist_27_open_items[] / new_findings_7_items[], update CHECKPOINT.md + STATE.md, then commit to main.",
     "5. Reuse ONLY canonical local test projects: T2Thai (07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (69c93915-ef88-4187-872e-01cf1423b5a1).",
-    "6. Dual-Level Honesty: Keep Software-Ready closure separate from Construction Sign-Off. Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved totals."
+    "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
   ],
   "dual_level_closure": {
     "construction_signoff_baseline": {
@@ -23,23 +28,53 @@
     },
     "software_ready_progress": {
       "tickets_done": ["W0-01", "W1-01"],
-      "tickets_remaining": [
-        "W1-02", "W1-03", "W1-04", "W1-05", "W1-06", "W1-07",
+      "tickets_todo": [
+        "W1-02A", "W1-02B", "W1-03", "W1-04", "W1-05", "W1-06", "W1-07",
         "W2-01", "W2-02",
         "W3-01", "W3-02", "W3-03",
         "W4-01"
       ],
-      "new_visual_audit_findings_count": 7,
-      "new_visual_audit_findings_ids": [
-        "NEW-41", "NEW-42", "NEW-43", "NEW-44", "NEW-45", "NEW-46", "NEW-47"
-      ]
+      "open_27_checklist_sw_done": 0,
+      "open_27_checklist_total": 27,
+      "new_7_visual_findings_done": 0,
+      "new_7_visual_findings_total": 7
     }
   },
+  "master_checklist_27_open_items": [
+    {"issue": 1, "severity": "CRITICAL", "category": "STR", "summary": "ดินและฐานราก (ค่าดินสมมติ 80/120 kPa)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก regional_profiles (6 ภาค: กทม.เสาเข็ม + 5 ภาคฐานแผ่ร่าง) เข้า runtime_spec/civil_v2 โดยคง soil_test_required=True"},
+    {"issue": 2, "severity": "CRITICAL", "category": "ELE", "summary": "RCBO กับ MCB (96+11 วงจร รอสเปกและราคา)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่าง RCBO (ABB/Schneider/QOvs) จาก thai-preliminary-2026-q2.json เข้า Preliminary Price Book ใน DB/Runtime พร้อมป้าย PRELIMINARY"},
+    {"issue": 3, "severity": "CRITICAL", "category": "ELE", "summary": "ตู้ไฟ LP-1 ขาด 6 ค่า + ผังช่องติดตั้งจริง (1P & 3P)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก lp1_panel_profiles (Profile A Plug-on, Profile B DIN-Rail 24M + Profile C 3P สำหรับโหลดสูง) เข้า mep_design_basis & physical way mapper"},
+    {"issue": 4, "severity": "CRITICAL", "category": "ELE/PLU", "summary": "ตำแหน่งติดตั้งตู้ไฟ ความสูง บานเปิด และระยะซ่อมหน้าตู้", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูก mounting_height 1.50m + clearance 1.00x0.75m จาก lp1_panel_profiles (วสท. 2001-64) เป็นค่าร่างพร้อมป้ายตรวจหน้างาน"},
+    {"issue": 5, "severity": "CRITICAL", "category": "PLU", "summary": "เส้นทางท่อ 3D ขาดระดับ Z (636+59+160 จุด)", "sw_ready": false, "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "คงความซื่อสัตย์ z_honesty ไม่เติม z=0 ปลอม แสดงป้ายสถานะ Z ชัดใน 3D X-Ray & PDF"},
+    {"issue": 6, "severity": "CRITICAL", "category": "STR/MEP", "summary": "จุดชน 3D ท่อน้ำกับโครงสร้าง/พื้นที่หน้าตู้ (6 ช่วงซ้อนในแปลน)", "sw_ready": false, "construction_ready": false, "ticket": "W1-05", "uses_regional_json": false, "sw_done_criteria": "ตรวจและแยกแนวท่อไม่ให้วางลอยทับพื้นที่หน้าตู้ในแปลน พร้อมคงสถานะ NOT_VERIFIED จนกว่าจะมีระดับ Z จริง"},
+    {"issue": 7, "severity": "CRITICAL", "category": "PLU/BOQ", "summary": "ปั๊มน้ำ (T2 208.7W / QA-HARD13 398.9W รอกราฟ H-Q และราคา)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่างปั๊ม 200W/250W (+ เพิ่มรุ่นอ้างอิง 400W เช่น Mitsubishi EP-405R สำหรับบ้าน 2 ชั้นเฮด 24ม.) เข้า DB Preliminary Price Book พร้อม flag ตรวจ H-Q"},
+    {"issue": 8, "severity": "MAJOR", "category": "BIM/IFC", "summary": "IFC ท่อและสุขภัณฑ์ (ยืนยัน XYZ และรหัสข้าม IFC/Viewer)", "sw_ready": false, "construction_ready": false, "ticket": "W3-01", "uses_regional_json": false, "sw_done_criteria": "เรนเดอร์ท่อและสุขภัณฑ์จริงจาก scene_compiler ใน 3D X-Ray & Web 3D Viewer พร้อมคง z_honesty"},
+    {"issue": 9, "severity": "MAJOR", "category": "ELE", "summary": "ค่ากลางวิศวกรรมไฟฟ้า (1P/3P 230/400V, PF, ตัวนำ)", "sw_ready": false, "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "เปิดให้เลือก 1P/3P และดูแหล่งค่ากลางไฟฟ้าได้ชัดเจนใน Brief & Engineer Review"},
+    {"issue": 10, "severity": "MAJOR", "category": "BIM", "summary": "ที่มาค่าและการยืนยันโดยวิศวกร (Engineer Sign-Off Queue)", "sw_ready": false, "construction_ready": false, "ticket": "W2-01", "uses_regional_json": true, "sw_done_criteria": "ผูกคิววิศวกรให้ครอบคลุมค่าจาก regional_profiles และคงการล็อกชุดผู้รับเหมาจนกว่าจะลงนาม"},
+    {"issue": 17, "severity": "MAJOR", "category": "PLU", "summary": "จุดต่อสุขภัณฑ์ ดักกลิ่น ช่องล้างท่อ และพื้นที่บริการ", "sw_ready": false, "construction_ready": false, "ticket": "W1-06", "uses_regional_json": true, "sw_done_criteria": "แสดงจุดต่อสุขภัณฑ์และช่องล้างท่อไม่ทับซ้อนใน PIPE-LAYOUT พร้อมรุ่นอ้างอิง COTTO ในร่าง"},
+    {"issue": 18, "severity": "MAJOR", "category": "ELE/CAD", "summary": "E-SLD และข้อมูลประกอบ CAD ไฟฟ้า (panel_layout ค้าง)", "sw_ready": false, "construction_ready": false, "ticket": "W1-06", "uses_regional_json": true, "sw_done_criteria": "เชื่อมผังตู้ร่างจาก W1-02A เข้า SLD/E-SLD และแก้ป้าย C-01..C-06 ชนเส้น (NEW-46)"},
+    {"issue": 19, "severity": "MAJOR", "category": "ELE", "summary": "แสงสว่างและโคมไฟ (C-01/02/03/11 & RCP-F1)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02B", "uses_regional_json": true, "sw_done_criteria": "นำเข้า Philips LED Downlight 12W (แก้หน่วย ชุด/ea ตรงกัน) เป็นโคมอ้างอิงร่างและตรวจ RCP-F1"},
+    {"issue": 20, "severity": "MAJOR", "category": "ELE/HVAC", "summary": "เครื่องปรับอากาศ (EER ตั้งต้น 10 < เกณฑ์ 11 + รุ่น/ราคา)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02B", "uses_regional_json": true, "sw_done_criteria": "แก้ EER ตั้งต้นขัดกับเกณฑ์ 11 + นำเข้าราคาร่าง 9k/12k/18k BTU (Daikin/Mitsubishi) เข้า DB Preliminary Price Book"},
+    {"issue": 21, "severity": "MAJOR", "category": "STR/CAD", "summary": "หลังคา (โครงสร้าง รางน้ำ การระบายน้ำ และน้ำหนักแผงโซลาร์)", "sw_ready": false, "construction_ready": false, "ticket": "W1-05", "uses_regional_json": true, "sw_done_criteria": "แก้หลังคาเปิดฝา NEW-41 ให้คลุมทุกห้องชั้น 1/2 + ผูกสเปกร่าง SCG/BlueScope พร้อมคงคำเตือนตรวจโครงจริง"},
+    {"issue": 22, "severity": "MAJOR", "category": "STR/BOQ", "summary": "เชิงชายและฝ้าชายคา (วัสดุ การยึด และราคา BOQ)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่าง SCG Smartwood 8 นิ้ว และ Smartboard ฝ้าระบายอากาศ จาก thai-preliminary-2026-q2.json เข้า DB Preliminary Price Book"},
+    {"issue": 23, "severity": "MAJOR", "category": "CAD", "summary": "ผังบริเวณ SITE-PLAN (แนวเขต ถนน ระยะร่น ทิศจริง)", "sw_ready": false, "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "คงการแยกความกว้างถนน/หน้ากว้าง/ทิศเหนือใน SITE-PLAN และติดป้ายรอโฉนดจริง"},
+    {"issue": 24, "severity": "MAJOR", "category": "CAD", "summary": "ช่องเปิด รูปด้าน รูปตัด และบานห้องน้ำ D03 (uPVC/WPC) + ฝ้าโรงรถ 2.60 vs 3.00 ม.", "sw_ready": false, "construction_ready": false, "ticket": "W1-03", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่างประตู WPC D03 เข้า Preliminary Price Book + แจ้ง/รองรับระยะฝ้าโรงรถและผนัง 2 ความหนาชัดเจน"},
+    {"issue": 25, "severity": "MAJOR", "category": "STR/CAD", "summary": "บันไดและโถงบ้าน 2 ชั้น (ขอบทางเข้าชิดเสา 5 มม. ใน T3/T4/T6 + ระยะศีรษะ)", "sw_ready": false, "construction_ready": false, "ticket": "W1-03", "uses_regional_json": false, "sw_done_criteria": "แก้ทางเข้าบันไดชิดเสา 5 มม. ให้มีระยะสุทธิ >= 50 มม. และตรวจรับ A-12/IFC"},
+    {"issue": 27, "severity": "MAJOR", "category": "CAD", "summary": "CAD ข้อมูลรายแผ่น (T2 1/10, QA-HARD13 3/12 — ค้าง 9 แผ่น)", "sw_ready": false, "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "แยกชัดระหว่าง Software defects (แก้ให้ผ่าน) vs Site gaps 19-21 รายการ (คง NEEDS_EVIDENCE)"},
+    {"issue": 28, "severity": "MAJOR", "category": "BOQ", "summary": "BOQ ปริมาณงานขาด / ขอบเขตเปิด (86 แถว)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูกความคุ้มครองรายการงานผิว ฉาบ-ทาสี เชิงชาย ฝ้า เหล็ก และป้ายขอบเขตงานให้ครบใน ปร.4/ปร.5"},
+    {"issue": 29, "severity": "CRITICAL", "category": "BOQ", "summary": "BOQ ราคาไม่ครบ (174+21+37 แถว) + โซลาร์ผิดพิกัด 140,700 บาท", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "W1-01 ปิดโซลาร์ผิดพิกัดแล้ว; W1-02A นำเข้า 44 รหัสราคากลาง + ตัวคูณ 6 ภาคเข้า DB Preliminary Price Book เพื่อปิดรายการขาดระดับร่าง (แยกจากยอดอนุมัติ)"},
+    {"issue": 32, "severity": "MAJOR", "category": "BOQ/DB", "summary": "บัญชีราคากลาง DB/Neon (หมวด 76 รหัส + เหล็ก DB12/DB16/DB20/RB9 + โซลาร์)", "sw_ready": false, "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "Seed 44 รายการราคากลาง Q2/2569 (รวม DB12/DB16/DB20/RB9, TOA 4Seasons, SCG, WPC, RCBO, ปั๊ม, แอร์) เข้า DB Preliminary Price Book ให้โปรแกรมเรียกใช้ได้จริง"},
+    {"issue": 34, "severity": "MAJOR", "category": "DOCS", "summary": "ภาษาและรหัสในไฟล์ผู้รับ (PDF/CAD มี key อังกฤษดิบ NEW-47)", "sw_ready": false, "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "ลบข้อความ ALL-CAPS internal key ที่ซ้ำใน A6/A7 และตรวจภาษาไทยครบทุกแผ่น"},
+    {"issue": 35, "severity": "MINOR", "category": "DOCS", "summary": "Excel และงานพิมพ์ (ตรวจความทับซ้อน NEW-43/45/46 + พิมพ์สี A7)", "sw_ready": false, "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "แก้ป้ายทับใน FLR-PLAN, PIPE-LAYOUT, SLD, C4 และยืนยันสูตร Excel 100%"},
+    {"issue": 36, "severity": "MAJOR", "category": "3D", "summary": "โมเดล 3D & Lapin Viewer (รุ่น 0.1.3015 vs 0.1.2557 + วัด FPS จริง + Web 3D Viewer)", "sw_ready": false, "construction_ready": false, "ticket": "W2-02", "uses_regional_json": true, "sw_done_criteria": "วัด Lapin จริง (<=500 nodes, <=5s, >=30 FPS) ใน W2-02 + ทำ Web 3D Viewer ใน W3-02"},
+    {"issue": 37, "severity": "CRITICAL", "category": "RELEASE", "summary": "สิทธิ์ส่งมอบและการล็อกชุดผู้รับเหมา (owner 200 / engineer 403 / contractor 409)", "sw_ready": false, "construction_ready": false, "ticket": "W4-01", "uses_regional_json": false, "sw_done_criteria": "คงการล็อกชุดผู้รับเหมา 409 จนกว่าจะลงนามครบและยืนยันใน Final Wave Gate"}
+  ],
   "new_findings_from_20261213_visual_audit": [
     {
       "id": "NEW-41",
       "severity": "CRITICAL",
       "area": "2D+3D Layout & Roof Coverage",
+      "done": false,
       "evidence": "QA-HARD13 revision3 A-00.pdf, FLR-PLAN-PDF.pdf p1, A6.pdf p1, A7.pdf p1",
       "summary": "Floor 1 forms a split U/L footprint with an open central void; R1 main roof covers only Floor 2 wing while Kitchen, Utility Room, front foyer, and Bathroom 1 below are uncovered open-top walls. Bathroom 1 D03 opens directly into Parking.",
       "assigned_ticket": "W1-05"
@@ -48,6 +83,7 @@
       "id": "NEW-42",
       "severity": "CRITICAL",
       "area": "2D Structural Foundation Coverage (C4 / Civil V2)",
+      "done": false,
       "evidence": "QA-HARD13 revision3 C4.pdf p1",
       "summary": "Foundation plan only places 10 footings (F1-F10 on A2,A3,B2,B3,C1,C2,D1,D2,E1,E2), leaving Grid Row 1 (under Kitchen/Utility) and Grid Row 4 (under Stair/Bedroom 3) without footings/columns in C4; F3 and F4 dimension labels overlap.",
       "assigned_ticket": "W1-05"
@@ -56,6 +92,7 @@
       "id": "NEW-43",
       "severity": "MAJOR",
       "area": "2D Floor Plan PDF Layout & Label Overlap",
+      "done": false,
       "evidence": "QA-HARD13 revision3 FLR-PLAN-PDF.pdf p1 & p2",
       "summary": "Level 2 Section A marker overflows right panel into Opening Detail D02 card; Hallway Floor 2 label collides with 5300 mm and 2200 mm dims. Level 1 Utility Room label collides with D02 swing and 2000 mm dim; Bathroom 1 text overlaps fixture.",
       "assigned_ticket": "W1-06"
@@ -64,6 +101,7 @@
       "id": "NEW-44",
       "severity": "MAJOR",
       "area": "2D Structural Detailing Gap (DPT S-08/S-16)",
+      "done": false,
       "evidence": "QA-HARD13 revision3 C4.pdf p1-p2 vs DPT S-08/S-16 reference",
       "summary": "C4 only includes foundation plan (1:150 small) and 1 typical footing section; missing longitudinal beam elevations with bar cutoffs/stirrup zones, 3-section cards, and RC slab rebar cut sections.",
       "assigned_ticket": "W3-03"
@@ -72,6 +110,7 @@
       "id": "NEW-45",
       "severity": "MAJOR",
       "area": "2D Sanitary Pipe Layout PDF",
+      "done": false,
       "evidence": "QA-HARD13 revision3 PIPE-LAYOUT.pdf p1",
       "summary": "Bathroom 1 pipe labels (L01-LAV-01, Supply, Main Stack F1) collide densely and Main Stack F1 floats outside room wall boundary in courtyard void.",
       "assigned_ticket": "W1-06"
@@ -80,6 +119,7 @@
       "id": "NEW-46",
       "severity": "MAJOR",
       "area": "2D SLD PDF Text Clipping & 3-Phase Main Basis",
+      "done": false,
       "evidence": "QA-HARD13 revision3 SLD.pdf p1",
       "summary": "Branch breaker labels C-01..C-06 clip adjacent vertical feeder lines and right border; 3-phase main breaker still lacks preliminary 3P/4P MCCB reference profile.",
       "assigned_ticket": "W1-06"
@@ -88,6 +128,7 @@
       "id": "NEW-47",
       "severity": "MINOR",
       "area": "2D Elevation/Section/Roof Source Notes Formatting",
+      "done": false,
       "evidence": "QA-HARD13 revision3 A2.pdf, A6.pdf, A7.pdf",
       "summary": "A6 and A7 print raw ALL-CAPS English internal gap keys duplicated next to Thai notes; A2 Elevation lacks structural grid bubbles (A-E) and ridge elevation dim.",
       "assigned_ticket": "W1-06"
@@ -97,7 +138,7 @@
     {
       "id": "W0-01",
       "wave": "Wave 0",
-      "title": "Establish Multi-Agent SSOT Relay Board & Baseline Sync",
+      "title": "Establish Multi-Agent SSOT Relay Board, full 27+7 Master Checklist & GitHub Baseline Sync",
       "status": "DONE",
       "maps_to_issues": [],
       "owner_files": [
@@ -109,7 +150,7 @@
         "src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md",
         "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md"
       ],
-      "verified_receipt": "Synced main and codex/phase28-engineer-ready-cad; baseline pushed to origin/main."
+      "verified_receipt": "Synced main and codex/phase28-engineer-ready-cad on GitHub; complete 27+7 checklist and regional DB/runtime integration directive locked."
     },
     {
       "id": "W1-01",
@@ -124,14 +165,31 @@
         "src/backend/tests/unit/test_phase28h_solar_boq_contract.py"
       ],
       "scoped_test_cmd": ".\\scratch\\tooling\\phase28i-ci312\\Scripts\\python.exe -m pytest src/backend/tests/unit/test_phase28h_solar_boq_contract.py src/backend/tests/unit/test_phase14_price_and_opening_consistency.py src/backend/tests/unit/test_phase28i_estimate_review.py src/backend/tests/unit/test_phase28i_coordination_closeout.py src/backend/tests/unit/bim_lapin/test_sanitary_ifc.py -q",
-      "verified_receipt": "239 passed (7.92s), Ruff 0, MyPy 0 (3 source files), live QA-HARD13 rev3 replay verified 575W PV & 8.315kW inverter both mismatch baseline 550W/5kW catalog and defer to UNPRICED (0.00 THB mispriced)."
+      "verified_receipt": "Commit fec8d84 — 239 passed (7.92s), Ruff 0, MyPy 0, live QA-HARD13 rev3 replay verified 575W PV & 8.315kW inverter defer to UNPRICED (0.00 THB mispriced)."
     },
     {
-      "id": "W1-02",
+      "id": "W1-02A",
       "wave": "Wave 1",
-      "title": "Fix default AC EER (10 vs 11 min) contradiction and ELEC-LED-12W unit parity (ชุด/ea)",
+      "title": "INGEST & WIRE Thai Regional Defaults & 44 Mid-Range Unit Prices (thai-preliminary-2026-q2.json / SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md) into DB Preliminary Price Book + Runtime Calculators (6-region soil, LP-1 A/B/3P, RCBO, rebar DB12/16/20/RB9, paint, AC, roof, fascia, WPC door, pump 200/250/400W)",
       "status": "TODO",
-      "maps_to_issues": [11, 20, 31, 32],
+      "maps_to_issues": [1, 2, 3, 4, 7, 22, 28, 29, 32],
+      "owner_files": [
+        "src/backend/app/assets/boq/thai-preliminary-2026-q2.json",
+        "src/database/seeds/seed_catalog_price_v2.py",
+        "src/backend/app/services/calculators/estimate_reference.py",
+        "src/backend/app/services/design_runs.py",
+        "src/backend/app/services/mep_design_basis.py",
+        "src/backend/app/services/runtime_spec.py"
+      ],
+      "instructions": "MUST move thai-preliminary-2026-q2.json beyond comparison-only: ingest/seed the 44 mid-range items (+ regional multipliers) into the app's DB Preliminary Price Book / catalog lookup AND wire regional_profiles (soil) + lp1_panel_profiles (A/B + 3P) into active preliminary calculation paths so the program calculates complete preliminary estimates automatically while keeping PRELIMINARY / Q2-2026 Reference tags clearly separated from Approved Construction Quotes and editable in Excel.",
+      "scoped_test_cmd": ".\\scratch\\tooling\\phase28i-ci312\\Scripts\\python.exe -m pytest src/backend/tests/unit/test_phase28i_estimate_review.py src/backend/tests/unit/test_phase28i_catalog_units.py src/backend/tests/services/test_runtime_spec.py src/backend/tests/services/test_phase27_electrical_models.py -q"
+    },
+    {
+      "id": "W1-02B",
+      "wave": "Wave 1",
+      "title": "Fix default AC EER (10 vs 11 min) contradiction and ELEC-LED-12W unit parity (ชุด vs ea)",
+      "status": "TODO",
+      "maps_to_issues": [11, 19, 20, 31, 32],
       "owner_files": [
         "src/backend/app/services/calculators/orchestrator.py",
         "src/shared/residential_defaults.py",
@@ -143,7 +201,7 @@
     {
       "id": "W1-03",
       "wave": "Wave 1",
-      "title": "Fix 5mm stair entry column clearance (T3/T4/T6) and Brief dual-wall (200/100mm) / 3.20m / carport height contract",
+      "title": "Fix 5mm stair entry column clearance (T3/T4/T6 -> >=50mm) and Brief dual-wall (200/100mm) / 3.20m / carport 3.00m contract",
       "status": "TODO",
       "maps_to_issues": [13, 14, 24, 25],
       "owner_files": [
@@ -159,7 +217,7 @@
       "wave": "Wave 1",
       "title": "Triage 9 failing CAD sheets (software defects vs 19/21 site gaps) and formalize Dual-Level 40-item ledger",
       "status": "TODO",
-      "maps_to_issues": [27, 34, 35],
+      "maps_to_issues": [23, 27, 34, 35],
       "owner_files": [
         "src/backend/app/services/generators/cad_quality.py",
         "src/backend/app/services/generators/discipline_dxf_package.py",
@@ -172,7 +230,7 @@
       "wave": "Wave 1",
       "title": "Fix CRITICAL 2-storey layout void, uncovered L1 rooms under roof, Bathroom D03 opening to Parking, and missing Grid Row 1 & 4 footings",
       "status": "TODO",
-      "maps_to_issues": [1, 15, 21, 26],
+      "maps_to_issues": [1, 6, 15, 21, 26],
       "maps_to_new_findings": ["NEW-41", "NEW-42"],
       "owner_files": [
         "src/backend/app/services/calculators/cpsat_two_storey_solver.py",
@@ -186,9 +244,9 @@
     {
       "id": "W1-06",
       "wave": "Wave 1",
-      "title": "Fix 2D PDF visual polish bugs: Section A overflow (L2), narrow room text overlaps, SLD label clipping, Pipe stack placement, A2 grid bubbles & clean A6/A7 notes",
+      "title": "Fix 2D PDF visual polish bugs: Section A overflow (L2), narrow room overlaps, SLD label clipping, Pipe stack placement, A2 grid bubbles & clean A6/A7 notes",
       "status": "TODO",
-      "maps_to_issues": [18, 27, 34, 35],
+      "maps_to_issues": [17, 18, 27, 34, 35],
       "maps_to_new_findings": ["NEW-43", "NEW-45", "NEW-46", "NEW-47"],
       "owner_files": [
         "src/backend/app/services/generators/floor_plan_pdf_generator.py",
@@ -202,7 +260,7 @@
     {
       "id": "W1-07",
       "wave": "Wave 1",
-      "title": "Re-run QA-HARD13 revision4 end-to-end (after W1-01..W1-06) to confirm 0 mispriced solar THB, full roof/footing coverage, and clean 2D/3D PDFs",
+      "title": "Re-run QA-HARD13 revision4 end-to-end (after W1-01..W1-06) to confirm 0 mispriced solar THB, full regional price lookup, full roof/footing coverage, and clean 2D/3D PDFs",
       "status": "TODO",
       "maps_to_issues": [29, 30, 32, 34, 35],
       "owner_files": [
@@ -239,7 +297,7 @@
       "wave": "Wave 3 (3D Phase A)",
       "title": "Add Revit CPY 5-tab 3D X-Ray MEP & Arch+Subgrade modes to preview_renderer.py, scene_compiler.py, and A-12 PDF (A-12/3..A-12/5)",
       "status": "TODO",
-      "maps_to_issues": [8, 36, 40],
+      "maps_to_issues": [5, 8, 36, 40],
       "owner_files": [
         "src/backend/app/services/bim_lapin/scene_compiler.py",
         "src/backend/app/services/bim_lapin/preview_renderer.py",
