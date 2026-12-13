@@ -1,9 +1,11 @@
 # SCAFFOLD — Agent Constitution
 
-**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-13 21:40 ICT):**
+**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-13 21:55 ICT):**
 - Canonical workspace & branch: `D:/Linux_Work/SCAFFOLD_canvas_detail` on **`main`** (`codex/phase28-engineer-ready-cad` synced to match `main`; never create duplicate branches/worktrees).
 - **READ FIRST:** `src/docs/outputs/ACTIVE_RELAY_BOARD.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md` before any edit or test run.
-- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`) unless your diff touches their dependencies. Next CRITICAL tickets: `W1-02A` (DB/Runtime regional prices + 6-region soil + LP-1 A/B/3P) then `W1-05` (`NEW-41`/`NEW-42`). Execute 1 atomic ticket per commit, run only that ticket's `scoped_test_cmd` + Ruff/MyPy, update the Relay Board + `CHECKPOINT.md` + `STATE.md`, and keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline + `NEW-41/42/44` remaining of 7 visual audit findings).
+- **GitHub Issue Tracker (`label:relay-board`):** `#116` (`W1-02A`), `#117` (`W1-05`), `#118` (`W1-07`), `#119` (`W2-01`), `#120` (`W3-01`), `#121` (`W3-02`), `#122` (`W3-03`), `#123` (`W4-01`).
+- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`) unless your diff touches their dependencies. Next CRITICAL tickets: `W1-02A` (`#116`) then `W1-05` (`#117`).
+- **5-Step Mandatory Closeout per Ticket:** (1) run only that ticket's `scoped_test_cmd` + Ruff/MyPy, (2) check off `[x]`/`DONE` in `ACTIVE_RELAY_BOARD.md` & `.json`, (3) update this `AGENTS.md` SSOT header, (4) prepend receipt to `CHECKPOINT.md` + `.planning/STATE.md` + `PHASE28I_ISSUE_REGISTER_20261212.md`, (5) commit to `main` WITH **`Closes #<issue>`** in the commit message (auto-closes GitHub Issue on push), fast-forward `codex/phase28-engineer-ready-cad`, and push BOTH branches to `origin`. Keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline + `NEW-41/42/44` remaining of 7 visual audit findings).
 
 Active Phase28I context:canonical D:/Linux_Work/SCAFFOLD_canvas_detail.
 Read src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md,

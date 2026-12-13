@@ -1,9 +1,10 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-> **Updated:** 2026-12-13 21:40 ICT
+> **Updated:** 2026-12-13 21:55 ICT
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ซิงก์ตรงกับ `origin/main` และ `codex/phase28-engineer-ready-cad`)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
+> **GitHub Issue Tracker (Filter ทั้งหมดในคลิกเดียว):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+is%3Aopen+label%3Arelay-board (`#116`–`#123`)
 > **แหล่งข้อมูลราคากลาง + ค่าดิน 6 ภาค + สเปกตู้ LP-1 (ต้องนำเข้าโปรแกรม/DB จริงใน `W1-02A`):**
 > - รายงานฉบับเต็ม: [`SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md`](./SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md) *(หน่วยตรงกันครบ 44/44 รหัสแล้ว)*
 > - ไฟล์ JSON ในโปรแกรม: [`src/backend/app/assets/boq/thai-preliminary-2026-q2.json`](../../backend/app/assets/boq/thai-preliminary-2026-q2.json)
@@ -23,34 +24,39 @@
 
 ---
 
-## 2. กติการับช่วงสำหรับ Agent ทุกตัว (Codex ทุกบัญชี / Antigravity)
+## 2. กติการับช่วง & 5 ขั้นตอนปิดจบ (บังคับทุก Agent / Codex ทุกบัญชี)
 
-1. **อ่านไฟล์นี้และ `ACTIVE_RELAY_BOARD.json` ก่อนเริ่ม (10 วินาที):** ตรวจ `git status -sb` และ `git log -1 --oneline` บนสาขา **`main`**
+1. **อ่านไฟล์นี้และ `ACTIVE_RELAY_BOARD.json` ก่อนเริ่ม (10 วินาที):** รัน `git pull --ff-only origin main` + ตรวจ `git status -sb` และ `git log -1 --oneline` บนสาขา **`main`**
 2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**) และส่วนที่ปิดแล้วใน **`W1-03`**/**`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
-3. **1 Ticket = 1 Atomic Commit:** หยิบ Ticket ถัดไปที่ `TODO` (`W1-02A` → `W1-05` → `W1-07` → `W2-01` → Wave 3) → แก้ลงซอร์ส/DB จริง → รันเฉพาะ `scoped_test_cmd` + Ruff + MyPy → ติ๊ก `[x]` ใน Master Checklist ด้านล่าง + อัปเดต `ACTIVE_RELAY_BOARD.json` + `CHECKPOINT.md` + `STATE.md` → Commit ลง `main`
-4. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ:** ใช้เฉพาะ `T2Thai` (`07aa1072-9d4b-44e0-9ff9-f91a49ed607e`) และ `QA-HARD13` (`69c93915-ef88-4187-872e-01cf1423b5a1`)
+3. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ:** ใช้เฉพาะ `T2Thai` (`07aa1072-9d4b-44e0-9ff9-f91a49ed607e`) และ `QA-HARD13` (`69c93915-ef88-4187-872e-01cf1423b5a1`)
+4. **กติกาปิดจบ 1 Ticket (ทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):**
+   1. ติ๊ก `[x]` และเปลี่ยนเป็น `✅ DONE` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.md` (หมวด 3, 4, 5)
+   2. อัปเดต `status` / `sw_ready` / `done` / `verified_receipt` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+   3. อัปเดตรายชื่อ Ticket ที่ `DONE` และ Ticket ถัดไปที่หัวไฟล์ `AGENTS.md` (ย่อหน้า `ACTIVE MULTI-AGENT RELAY SSOT`)
+   4. แปะสรุป Commit + ผลเทสต์ไว้บนสุดของ `scratch/p14-audit-1212/resume1212/CHECKPOINT.md`, `.planning/STATE.md` และ `src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md`
+   5. Commit ลง `main` **โดยใส่ `Closes #<เลขIssue>` ท้าย Commit Message** (เพื่อให้ GitHub ปิด Ticket อัตโนมัติโดยไม่ต้องใช้ `gh` CLI) → ซิงก์ `git branch -f codex/phase28-engineer-ready-cad main` → `git push origin main` และ `git push origin codex/phase28-engineer-ready-cad`
 
 ---
 
 ## 3. ตารางคิวงาน Execution Tickets (Wave 0 – Wave 4)
 
-| Ticket | Wave | สถานะ | ขอบเขตงานหลัก & หลักฐานยืนยัน | เกี่ยวข้องกับข้อ |
-|---|---|---|---|---|
-| **W0-01** | Wave 0 | ✅ **DONE** | สร้างบอร์ดกลาง SSOT + Master Checklist 27+7 + ซิงก์ `main` ขึ้น GitHub (`d52ed6a`) | ระบบรับช่วง |
-| **W1-01** | Wave 1 | ✅ **DONE** | ปิดบั๊กราคาโซลาร์ผิดพิกัด 140,700 บาท (`fec8d84`, 239 passed, Ruff 0, MyPy 0, Live QA-HARD13 UNPRICED 100%) | #29, #30, #31, #32 |
-| **W1-06** | Wave 1 | ✅ **DONE** | 🟠 ปิดบั๊กภาพ 2D PDF ครบทั้ง 4 ข้อ (`f288143`, 275 passed + veraPDF 25/25 + A2 CAD truth gate `68/68` + ตรวจภาพ PNG ก่อน–หลัง 5 แผ่น) | #17, #18, #27, #34, #35, `NEW-43/45/46/47` |
-| **W1-02B** | Wave 1 | ✅ **DONE** | ยืนยัน AC EER=10 conservative load sizing แยกจากเกณฑ์เลือก ≥11 + ปรับหน่วย `ELEC-LED-12W` (`ดวง/ea`) ตรงครบ 44/44 รหัส (`83a7c5b`, 149 passed, Ruff 0, MyPy 0) | #11, #19, #20, #31, #32 |
-| **W1-04** | Wave 1 | ✅ **DONE** | Triage CAD 9 แผ่นตกบนทั้ง `QA-HARD13` และ `T2Thai` (`0` DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest `NEEDS_EVIDENCE` gates) + ตาราง Dual-Level (58 passed) | #23, #27, #34, #35 |
-| **W1-03** | Wave 1 | 🟡 **PARTIAL_SW_DONE** | เพิ่ม 50 mm stair-column clearance audit/offset + แจ้งผนังเดี่ยว 150 vs 200/100 มม. & ฝ้าโรงรถขาด 0.40 ม. ใน JSON/`OWNER-SUMMARY` (`622f4b8`, 104 passed, Ruff 0, MyPy 0); การย้ายเสา T3/T4/T6 แยกเข้า `W1-05` | #13, #14, #24, #25 |
-| **W2-02** | Wave 2 | 🟡 **PARTIAL_LOCAL_BENCHMARK** | ยืนยัน Lapin Desktop `0.1.3015` (แก้เลขรุ่น `0.1.2557`) + IFC nodes `T2Thai=141`, `QA-HARD13=253` (`≤500` PASS) + compile+IFC `0.060s/0.113s` (`<<5s` PASS); เหลือวัด GPU FPS ใน GUI | #36 |
-| **W1-02A** | Wave 1 | 🔴 **TODO (CRITICAL — หยิบทำถัดไป!)** | **นำเข้าและผูก `thai-preliminary-2026-q2.json` (44 ราคากลาง + ดิน 6 ภาค + ตู้ LP-1 A/B/3P) เข้า DB Preliminary Price Book + Runtime Calculators** เพื่อให้โปรแกรมเรียกใช้คำนวณร่างได้จริง | #01, #02, #03, #04, #07, #22, #28, #29, #32 |
-| **W1-05** | Wave 1 | 🔴 **TODO (CRITICAL)** | **แก้บั๊ก CRITICAL (`NEW-41`, `NEW-42`):** ผังชั้น 1 ช่องว่างกลางบ้าน + หลังคา `R1` ไม่คลุม Kitchen/Utility/Bathroom 1 + `D03` เปิดสู่โรงรถ + `C4` ขาดฐานรากแถวกริด 1 & 4 + แนวท่อซ้อนหน้าตู้ + ย้ายเสาบันได 5 มม. | #01, #06, #15, #21, #25, #26, `NEW-41`, `NEW-42` |
-| **W1-07** | Wave 1 | ⬜ **TODO** | รัน `QA-HARD13` revision4 เต็มระบบ 32 ไฟล์หลังปิด `W1-02A` & `W1-05` ยืนยันยอดโซลาร์ 0 บาทผิด + ราคากลางจาก DB + หลังคา/ฐานรากครบ + PDF/A + Excel | #29, #30, #32, #34, #35 |
-| **W2-01** | Wave 2 | ⬜ **TODO** | เพิ่ม Interactive Choice Chips ใน Brief Mode (6 ภาคไทยดิน/ราคา, หลังคา จั่ว/ปั้นหยา/โมเดิร์น, ตู้ไฟ 1P/3P, โซลาร์/EV/แอร์) | #01, #03, #09, #10, #13 |
-| **W3-01** | Wave 3A | ⬜ **TODO** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
-| **W3-02** | Wave 3B | ⬜ **TODO** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
-| **W3-03** | Wave 3C | ⬜ **TODO** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
-| **W4-01** | Wave 4 | ⬜ **TODO** | Final Wave Gate ครั้งเดียวจบ (T2Thai + QA-HARD13 32 ไฟล์, veraPDF, ezdxf, Excel, Lapin, Playwright 3D walkthrough) | All |
+| Ticket | GitHub Issue | Wave | สถานะ | ขอบเขตงานหลัก & หลักฐานยืนยัน | เกี่ยวข้องกับข้อ |
+|---|---|---|---|---|---|
+| **W0-01** | — | Wave 0 | ✅ **DONE** | สร้างบอร์ดกลาง SSOT + Master Checklist 27+7 + ซิงก์ `main` ขึ้น GitHub (`d52ed6a`) | ระบบรับช่วง |
+| **W1-01** | — | Wave 1 | ✅ **DONE** | ปิดบั๊กราคาโซลาร์ผิดพิกัด 140,700 บาท (`fec8d84`, 239 passed, Ruff 0, MyPy 0, Live QA-HARD13 UNPRICED 100%) | #29, #30, #31, #32 |
+| **W1-06** | — | Wave 1 | ✅ **DONE** | 🟠 ปิดบั๊กภาพ 2D PDF ครบทั้ง 4 ข้อ (`f288143`, 275 passed + veraPDF 25/25 + A2 CAD truth gate `68/68` + ตรวจภาพ PNG ก่อน–หลัง 5 แผ่น) | #17, #18, #27, #34, #35, `NEW-43/45/46/47` |
+| **W1-02B** | — | Wave 1 | ✅ **DONE** | ยืนยัน AC EER=10 conservative load sizing แยกจากเกณฑ์เลือก ≥11 + ปรับหน่วย `ELEC-LED-12W` (`ดวง/ea`) ตรงครบ 44/44 รหัส (`83a7c5b`, 149 passed, Ruff 0, MyPy 0) | #11, #19, #20, #31, #32 |
+| **W1-04** | — | Wave 1 | ✅ **DONE** | Triage CAD 9 แผ่นตกบนทั้ง `QA-HARD13` และ `T2Thai` (`0` DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest `NEEDS_EVIDENCE` gates) + ตาราง Dual-Level (58 passed) | #23, #27, #34, #35 |
+| **W1-03** | *(ส่วนย้ายเสารวมใน #117)* | Wave 1 | 🟡 **PARTIAL_SW_DONE** | เพิ่ม 50 mm stair-column clearance audit/offset + แจ้งผนังเดี่ยว 150 vs 200/100 มม. & ฝ้าโรงรถขาด 0.40 ม. ใน JSON/`OWNER-SUMMARY` (`622f4b8`, 104 passed, Ruff 0, MyPy 0); การย้ายเสา T3/T4/T6 แยกเข้า `W1-05` (`#117`) | #13, #14, #24, #25 |
+| **W2-02** | *(GUI FPS รวมใน #123)* | Wave 2 | 🟡 **PARTIAL_LOCAL_BENCHMARK** | ยืนยัน Lapin Desktop `0.1.3015` (แก้เลขรุ่น `0.1.2557`) + IFC nodes `T2Thai=141`, `QA-HARD13=253` (`≤500` PASS) + compile+IFC `0.060s/0.113s` (`<<5s` PASS); เหลือวัด GPU FPS ใน GUI (`#123`) | #36 |
+| **W1-02A** | [**#116**](https://github.com/Pruek-Sang/scaffold/issues/116) (`Closes #116`) | Wave 1 | 🔴 **TODO (CRITICAL — หยิบทำถัดไป!)** | **นำเข้าและผูก `thai-preliminary-2026-q2.json` (44 ราคากลาง + ดิน 6 ภาค + ตู้ LP-1 A/B/3P) เข้า DB Preliminary Price Book + Runtime Calculators** เพื่อให้โปรแกรมเรียกใช้คำนวณร่างได้จริง | #01, #02, #03, #04, #07, #22, #28, #29, #32 |
+| **W1-05** | [**#117**](https://github.com/Pruek-Sang/scaffold/issues/117) (`Closes #117`) | Wave 1 | 🔴 **TODO (CRITICAL)** | **แก้บั๊ก CRITICAL (`NEW-41`, `NEW-42`):** ผังชั้น 1 ช่องว่างกลางบ้าน + หลังคา `R1` ไม่คลุม Kitchen/Utility/Bathroom 1 + `D03` เปิดสู่โรงรถ + `C4` ขาดฐานรากแถวกริด 1 & 4 + แนวท่อซ้อนหน้าตู้ + ย้ายเสาบันได 5 มม. | #01, #06, #15, #21, #25, #26, `NEW-41`, `NEW-42` |
+| **W1-07** | [**#118**](https://github.com/Pruek-Sang/scaffold/issues/118) (`Closes #118`) | Wave 1 | ⬜ **TODO** | รัน `QA-HARD13` revision4 เต็มระบบ 32 ไฟล์หลังปิด `W1-02A` & `W1-05` ยืนยันยอดโซลาร์ 0 บาทผิด + ราคากลางจาก DB + หลังคา/ฐานรากครบ + PDF/A + Excel | #29, #30, #32, #34, #35 |
+| **W2-01** | [**#119**](https://github.com/Pruek-Sang/scaffold/issues/119) (`Closes #119`) | Wave 2 | ⬜ **TODO** | เพิ่ม Interactive Choice Chips ใน Brief Mode (6 ภาคไทยดิน/ราคา, หลังคา จั่ว/ปั้นหยา/โมเดิร์น, ตู้ไฟ 1P/3P, โซลาร์/EV/แอร์) | #01, #03, #09, #10, #13 |
+| **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | ⬜ **TODO** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
+| **W3-02** | [**#121**](https://github.com/Pruek-Sang/scaffold/issues/121) (`Closes #121`) | Wave 3B | ⬜ **TODO** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
+| **W3-03** | [**#122**](https://github.com/Pruek-Sang/scaffold/issues/122) (`Closes #122`) | Wave 3C | ⬜ **TODO** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
+| **W4-01** | [**#123**](https://github.com/Pruek-Sang/scaffold/issues/123) (`Closes #123`) | Wave 4 | ⬜ **TODO** | Final Wave Gate ครั้งเดียวจบ (T2Thai + QA-HARD13 32 ไฟล์, veraPDF, ezdxf, Excel, Lapin `0.1.3015` GUI FPS ≥ 30, Playwright 3D walkthrough, RBAC 200/403/409) | All |
 
 ---
 
@@ -109,16 +115,23 @@
 ## 5. ข้อความ Copy-Paste ส่งให้ Codex บัญชีถัดไปรับช่วงทันที
 
 ```text
-ทำต่อบน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main (ซิงก์ตรงกับ origin/main) เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
+ทำต่อบน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
 
-1. อ่านไฟล์เดียวก่อนเริ่ม: src/docs/outputs/ACTIVE_RELAY_BOARD.json และ src/docs/outputs/ACTIVE_RELAY_BOARD.md (รวม Master Checklist 27+7 ข้อและหลักฐานล่าสุดทั้งหมดแล้ว)
-2. ตรวจ git status -sb และ git log -1 --oneline ให้ตรงกับ origin/main
-3. กฎ Smart Test-Reuse (ห้ามรันเทสต์ซ้ำของงานที่ DONE แล้ว):
+1. รัน git pull --ff-only origin main แล้วอ่านไฟล์กลาง 2 ไฟล์นี้ก่อนเริ่ม:
+   - src/docs/outputs/ACTIVE_RELAY_BOARD.json
+   - src/docs/outputs/ACTIVE_RELAY_BOARD.md
+   (ผูก GitHub Issues #116-#123 ครบทุก Ticket ที่เหลือแล้ว)
+2. กฎ Smart Test-Reuse (ห้ามรันเทสต์ซ้ำของงานที่ DONE แล้ว เว้นแต่ diff แตะ dependency):
    - DONE แล้ว: W0-01 (SSOT), W1-01 (โซลาร์ 140,700 บาท), W1-06 (ภาพ 2D PDF NEW-43/45/46/47), W1-02B (AC EER=10 conservative policy + ELEC-LED-12W 44/44 units), W1-04 (CAD 9-sheet triage)
    - ปิดส่วนง่ายแล้ว: W1-03 (50mm stair-column guard + dual-wall/carport shortfall notices), W2-02 (Lapin 0.1.3015 + IFC 141/253 nodes <=500 + 0.060/0.113s)
-4. งาน CRITICAL 2 ข้อหลักที่เหลือและต้องหยิบทำทันทีตามลำดับ:
-   - ลำดับ 1 — W1-02A (CRITICAL): นำเข้าและผูกข้อมูลจาก src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md และ src/backend/app/assets/boq/thai-preliminary-2026-q2.json (44 ราคากลาง Q2/2569 + ค่าดิน 6 ภาค + สเปกตู้ LP-1 A/B/3P) เข้าสู่ DB Preliminary Price Book (seed_catalog_price_v2.py / price_books) และ Runtime Calculators เพื่อให้โปรแกรมเรียกใช้คำนวณแบบร่างและราคาประมาณการได้จริง (คงป้าย PRELIMINARY / แยกจากยอดอนุมัติก่อสร้าง และแก้ราคาใน Excel เองได้)
-   - ลำดับ 2 — W1-05 (CRITICAL · NEW-41 & NEW-42): แก้ผังบ้าน 2 ชั้นไม่ให้เกิดช่องว่างกลางบ้าน/หลังคาเปิดฝาคลุม Kitchen+Utility+Bathroom 1, แก้ D03 ไม่ให้เปิดเข้าโรงรถตรง ๆ, แก้ฐานราก C4 ให้ครบแถวกริด 1 & 4 + ป้าย F3/F4 ไม่ทับกัน, และย้ายเสา/ปล่องบันได 5 มม. ใน T3/T4/T6
-   - จากนั้นต่อด้วย W1-07 (QA-HARD13 rev4 end-to-end) → W2-01 (Brief Choice Chips UI) → Wave 3 (W3-01 3D X-Ray Revit CPY + W3-02 Web 3D Viewer Pascal MIT + W3-03 DPT S-08/S-16) → W4-01
-5. ทำทีละ 1 Ticket = 1 Atomic Commit ลง main รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ติ๊ก [x] ใน ACTIVE_RELAY_BOARD.md/.json อัปเดต CHECKPOINT.md + STATE.md แล้ว commit ลง main ทันที
+3. ลำดับ Ticket ที่เปิดอยู่บน GitHub (ทำทีละ 1 Ticket = 1 Atomic Commit):
+   - ลำดับ 1 — W1-02A [GitHub #116] (CRITICAL): นำเข้าและผูก src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md และ src/backend/app/assets/boq/thai-preliminary-2026-q2.json (44 ราคากลาง Q2/2569 + ค่าดิน 6 ภาค + สเปกตู้ LP-1 A/B/3P) เข้าสู่ DB Preliminary Price Book (seed_catalog_price_v2.py / price_books) และ Runtime Calculators เพื่อให้โปรแกรมคำนวณแบบร่างและประมาณราคาได้จริง (คงป้าย PRELIMINARY / แยกจากยอดอนุมัติก่อสร้าง และแก้ราคาใน Excel เองได้) → ปิดด้วย "Closes #116"
+   - ลำดับ 2 — W1-05 [GitHub #117] (CRITICAL · NEW-41 & NEW-42): แก้ผังบ้าน 2 ชั้นไม่ให้เกิดช่องว่างกลางบ้าน/หลังคาเปิดฝาคลุม Kitchen+Utility+Bathroom 1, แก้ D03 ไม่ให้เปิดเข้าโรงรถตรง ๆ, แก้ฐานราก C4 ให้ครบแถวกริด 1 & 4 + ป้าย F3/F4 ไม่ทับกัน, แยกท่อหน้าตู้ในแปลน, และย้ายเสา/ปล่องบันได 5 มม. ใน T3/T4/T6 → ปิดด้วย "Closes #117"
+   - ลำดับถัดไป: W1-07 (#118) → W2-01 (#119) → W3-01 (#120) → W3-02 (#121) → W3-03 (#122) → W4-01 (#123)
+4. กติกาปิดจบ 1 Ticket (ห้ามจบงานเฉย ๆ ต้องทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):
+   (1) รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ให้ผ่าน 100%
+   (2) ติ๊ก [x] และเปลี่ยนสถานะเป็น DONE ใน src/docs/outputs/ACTIVE_RELAY_BOARD.md (หมวด 3, 4, 5)
+   (3) อัปเดต status/sw_ready/done/verified_receipt ใน src/docs/outputs/ACTIVE_RELAY_BOARD.json
+   (4) อัปเดตรายชื่อ Ticket ที่ DONE และ Ticket ถัดไปที่หัวไฟล์ AGENTS.md + แปะสรุป Commit/ผลเทสต์ไว้บนสุดของ scratch/p14-audit-1212/resume1212/CHECKPOINT.md, .planning/STATE.md และ src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md
+   (5) Commit ลง main โดยใส่ "Closes #<เลขIssue>" ท้าย Commit Message (เพื่อให้ GitHub ปิด Ticket อัตโนมัติ) → รัน git branch -f codex/phase28-engineer-ready-cad main → git push origin main และ git push origin codex/phase28-engineer-ready-cad
 ```

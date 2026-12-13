@@ -5,7 +5,8 @@
 **เริ่มอ่านที่นี่เป็นจุดเดียว:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json) · [`ACTIVE_RELAY_BOARD.md`](./ACTIVE_RELAY_BOARD.md) บนสาขา **`main`** ของ `D:/Linux_Work/SCAFFOLD_canvas_detail`
 
 - ปิดงานง่ายและยืนยันผลแล้ว: **`W1-06`** (`f288143`, 275 passed + A2 `68/68` + 5 PNGs, ปิด `NEW-43/45/46/47`), **`W1-02B`** (`83a7c5b`, 149 passed, 44/44 unit parity + AC EER=10 conservative policy), **`W1-03` safe** (`622f4b8`, 104 passed, 50mm stair guard + dual-wall/carport shortfall notices), **`W1-04`** (58 passed, Triage 9 แผ่น CAD เป็น honest `NEEDS_EVIDENCE` gates), **`W2-02` local** (Lapin `0.1.3015`, IFC `141/253 <= 500`, `0.060/0.113s`)
-- งานรับช่วงถัดไปสำหรับ Codex บัญชีถัดไป: **ห้ามรันเทสต์ซ้ำของ `W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`** — เริ่มที่ **`W1-02A`** (CRITICAL: นำเข้า 44 ราคากลาง + ดิน 6 ภาค + ตู้ LP-1 A/B/3P เข้า DB/Runtime) แล้วต่อด้วย **`W1-05`** (CRITICAL: `NEW-41/42`) → `W1-07` → `W2-01` → Wave 3
+- **GitHub Issues (`label:relay-board`):** `#116` (`W1-02A`), `#117` (`W1-05`), `#118` (`W1-07`), `#119` (`W2-01`), `#120` (`W3-01`), `#121` (`W3-02`), `#122` (`W3-03`), `#123` (`W4-01`) · ดูบอร์ด: `https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+is%3Aopen+label%3Arelay-board`
+- งานรับช่วงถัดไปสำหรับ Codex บัญชีถัดไป: **ห้ามรันเทสต์ซ้ำของ `W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`** — เริ่มที่ **`W1-02A` (`#116`)** (CRITICAL: นำเข้า 44 ราคากลาง + ดิน 6 ภาค + ตู้ LP-1 A/B/3P เข้า DB/Runtime) แล้วต่อด้วย **`W1-05` (`#117`)** (CRITICAL: `NEW-41/42`) → `W1-07` (`#118`) → `W2-01` (`#119`) → Wave 3 (`#120`–`#122`) → `W4-01` (`#123`) และเมื่อปิดแต่ละ Ticket ให้ทำตาม **5-Step Mandatory Closeout Protocol** พร้อมใส่ `Closes #<เลข>` ใน commit message ลง `main` เพื่อให้ GitHub ปิด Issue อัตโนมัติเมื่อ push
 
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 + Deep Audit 2D/Docs/3D + บอร์ดกลาง SSOT
 

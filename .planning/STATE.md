@@ -6,7 +6,8 @@
 
 - **Smart Test-Reuse Lock:** ห้ามรันเทสต์ซ้ำของ `W0-01`, `W1-01` (`fec8d84`), `W1-06` (`f288143`), `W1-02B` (`83a7c5b`), `W1-04` เว้นแต่ diff แตะ dependency ของมัน
 - **ผลตรวจรอบนี้:** `W1-06` (`275 passed` + A2 CAD truth gate `68/68` PASS + 5 PNGs verified), `W1-02B` (`149 passed`, 44/44 unit parity), `W1-03` safe (`104 passed`, 50mm stair guard + dual-wall/carport shortfall notices), `W1-04` (`58 passed`, 9-sheet CAD triage = honest `NEEDS_EVIDENCE` gates), `W2-02` (Lapin `0.1.3015`, IFC `141/253 <= 500`, `0.060/0.113s << 5s`; GUI FPS pending manual desktop check). Ruff 0, MyPy 0 ทุกซอร์ส
-- **Ticket ถัดไป:** **`W1-02A`** (CRITICAL DB/Runtime regional prices + soil + LP-1 A/B/3P) → **`W1-05`** (CRITICAL `NEW-41`/`NEW-42` + 5mm column relocation) → `W1-07` → `W2-01` → Wave 3 ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+- **GitHub Issue Tracker (`label:relay-board`):** เปิดครบ 8 Issues (`#116` `W1-02A`, `#117` `W1-05`, `#118` `W1-07`, `#119` `W2-01`, `#120` `W3-01`, `#121` `W3-02`, `#122` `W3-03`, `#123` `W4-01`) — ทุก Agent ที่ปิดงานเสร็จต้องทำตาม **5-Step Mandatory Closeout Protocol** (อัปเดต `ACTIVE_RELAY_BOARD.json/.md` + `CHECKPOINT.md` + `STATE.md`, ใส่ `Closes #<เลข>` ใน commit message ลง `main`, sync `codex/phase28-engineer-ready-cad`, และ push ทั้ง 2 สาขาโดยห้ามใส่ `[skip ci]`)
+- **Ticket ถัดไป:** **`W1-02A` (`#116`)** (CRITICAL DB/Runtime regional prices + soil + LP-1 A/B/3P) → **`W1-05` (`#117`)** (CRITICAL `NEW-41`/`NEW-42` + 5mm column relocation) → `W1-07` (`#118`) → `W2-01` (`#119`) → Wave 3 (`#120`–`#122`) → `W4-01` (`#123`) ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
 
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
 

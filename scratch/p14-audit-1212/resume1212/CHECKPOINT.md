@@ -10,7 +10,7 @@
   - `622f4b8` (**`W1-03` PARTIAL_SW_DONE**): เพิ่ม `audit_stair_approach_column_clearance` (≥ 50 มม.) + `build_brief_wall_thickness_basis` (แจ้งผนังเดี่ยว 150 vs 200/100 มม.) + `ceiling_target_shortfall_m` (ฝ้าโรงรถขาด 0.40 ม.) ใน JSON/`OWNER-SUMMARY` — `104 passed`, Ruff 0, MyPy 0 *(การย้ายเสา T3/T4/T6 แยกเข้า Critical `W1-05`)*
   - **`W1-04` DONE:** Triage 9 แผ่น CAD ทั้ง `QA-HARD13` rev3 และ `T2Thai` (`0` DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest `NEEDS_EVIDENCE` gates) + `58 passed`
   - **`W2-02` PARTIAL_LOCAL_BENCHMARK:** ยืนยัน Lapin Desktop `0.1.3015` + IFC product nodes `T2Thai=141`, `QA-HARD13=253` (`≤ 500` PASS) + compile+IFC `0.060s/0.113s` (`<< 5s` PASS); GPU FPS ใน GUI คงสถานะ `PENDING_MANUAL_GUI_FPS_OBSERVATION`
-- **งานถัดไปสำหรับ Codex บัญชีถัดไป (ไม่ต้องรันเทสต์ซ้ำของ `W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`):** ลุย **`W1-02A`** (CRITICAL: นำเข้า 44 ราคากลาง + ดิน 6 ภาค + LP-1 A/B/3P เข้า DB/Runtime) → **`W1-05`** (CRITICAL: `NEW-41/42`) → `W1-07` → `W2-01` → Wave 3 ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+- **งานถัดไปสำหรับ Codex บัญชีถัดไป (ไม่ต้องรันเทสต์ซ้ำของ `W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`):** เปิด GitHub Issues (`label:relay-board`) ครบ 8 ใบแล้ว (`#116`–`#123`) — ลุย **`W1-02A` (`#116`)** (CRITICAL: นำเข้า 44 ราคากลาง + ดิน 6 ภาค + LP-1 A/B/3P เข้า DB/Runtime) → **`W1-05` (`#117`)** (CRITICAL: `NEW-41/42`) → `W1-07` (`#118`) → `W2-01` (`#119`) → Wave 3 (`#120`–`#122`) → `W4-01` (`#123`) โดยใส่ `Closes #<เลข>` ท้าย Commit Message และทำครบ 5 ขั้นตอนปิดจบตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.md`
 
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
 
