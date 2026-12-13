@@ -148,3 +148,37 @@ def test_golden_cases_load_from_qa_without_ingesting_as_corpus() -> None:
     assert cases[0].id
     assert cases[0].intent
     assert cases[0].input
+
+
+def test_natural_thai_brief_keeps_customer_numbers_separate_from_defaults() -> None:
+    result = map_brief_text("บ้าน 2 ชั้น 4 ห้องนอน 3 ห้องน้ำ อยู่ 6 คน งบ 6.8 ล้านบาท ที่ดิน 120 ตารางวา กว้าง 20 เมตร ลึก 24 เมตร หน้าบ้านหันทางทิศตะวันออก ถนนกว้าง 8 เมตร ทิศเหนือ 0 องศา\nจอดรถ 2 คันนอกตัวบ้านฝั่งขวา เว้นทางรถเข้าฝั่งขวา บันไดฝั่งซ้าย ครัวไทยแยกปิด ถังบำบัดด้านหลัง\nหลังคาปั้นหยา 30 องศา เมทัลชีท พื้นถึงพื้น 3.20 เมตร ฝ้าสูง 2.70 เมตร ผนังนอก 200 มม. ผนังใน 100 มม.\nระบบไฟ 3 เฟส ติดแอร์ห้องนอนและห้องรับแขก เปิดแอร์วันละ 7 ชั่วโมง ไม่ชาร์จรถไฟฟ้า\nติดตั้งโซลาร์ออนกริด แดดเต็มที่ 4.2 ชั่วโมงต่อวัน แผงละ 575 วัตต์ ประสิทธิผลระบบ 82% พื้นที่หลังคาสำหรับโซลาร์ 52 ตารางเมตร\nเฮดปั๊มน้ำ 24 เมตร ขอแบบสถาปัตย์ โครงสร้าง ไฟฟ้า ประปา และ BOQ")
+    values = result.mapping
+    assert result.unresolved == ["engineer_default_confirmation"]
+    assert values["solar"] == {
+        "intent": "installed", "system_type": "on_grid",
+        "ac_hours_per_day": 7.0, "ev_kwh_per_day": 0.0, "peak_sun_hours": 4.2,
+        "panel_watt": 575, "derate": 0.82, "roof_area_m2": 52,
+    }
+    assert values["program"]["electrical_phases"] == 3
+    assert values["program"]["public_zone_partition_mode"] == "open_living_dining_closed_kitchen"
+    assert values["site"]["north_direction"] == 0
+    assert values["site"]["land_area_sqw"] == 120
+    for field, expected in (
+        ("ceiling_height_m", 2.70), ("wall_exterior_mm", 200),
+        ("wall_interior_mm", 100), ("pump_head_m", 24), ("floor_to_floor_m", 3.2),
+    ):
+        assert values["engineering"][field] == expected
+
+
+def test_no_invented_solar_area_or_load_from_land_and_unrelated_units() -> None:
+    assert map_brief_text("ไม่ติดตั้งโซลาร์").mapping["solar"]["intent"] == "none"
+    res = map_brief_text("ติดโซลาร์ บ้าน 90 ตารางเมตร มีแอร์ 4 เครื่อง ปั๊ม 300 วัตต์")
+    assert res.mapping["solar"] == {"intent": "installed", "system_type": "on_grid"}
+    assert map_brief_text("solar derate 1%").mapping["solar"]["derate"] == 0.01
+
+
+def test_invalid_solar_values_are_followups_instead_of_defaults() -> None:
+    result = map_brief_text("โซลาร์ เปิดแอร์วันละ 25 ชั่วโมง แผงละ 0 วัตต์ แดดเต็มที่ 0 ชั่วโมง")
+    assert {"solar_input_panel_watt", "solar_input_ac_hours_per_day",
+            "solar_input_peak_sun_hours"} <= set(result.unresolved)
+    assert any("แผงโซลาร์" in x for x in result.follow_up_questions)

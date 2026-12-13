@@ -1270,3 +1270,17 @@ async def test_carport_or_fallback_area_is_not_a_civil_roof_source() -> None:
     assert result.solar["roof_area_source"] != "roof_planes"
     with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: confirm solar"):
         _raise_for_blocking_calculation_errors(result.to_dict())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("key", "value"), [
+    ("peak_sun_hours", 0), ("peak_sun_hours", 25), ("panel_watt", 0),
+    ("derate", 0), ("derate", 1.2), ("derate", float("nan")),
+    ("ac_hours_per_day", 25), ("ev_kwh_per_day", -1),
+])
+async def test_invalid_solar_parameters_block_design_instead_of_using_defaults(key, value) -> None:
+    spec = _house_spec(solar_intent="installed", has_ev=True)
+    spec["solar"][key] = value
+    result = await calculate_house(spec)
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT"):
+        _raise_for_blocking_calculation_errors(result.to_dict())

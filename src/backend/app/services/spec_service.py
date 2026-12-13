@@ -126,6 +126,19 @@ def _same_room_geometry_intent(base: dict[str, Any], revised: dict[str, Any]) ->
         if not isinstance(program, dict):
             return False
         program.pop("layout_variant", None)
+        # North is a bearing relative to the plan. The front and the site geometry
+        # remain in the comparison. Pump head is independent of corridor dimensions.
+        for section, key in (("site", "north_direction"), ("engineering", "pump_head_m")):
+            fields = view.get(section)
+            if isinstance(fields, dict):
+                fields.pop(key, None)
+        # A fresh brief turn may recalibrate confidence without changing any value
+        # or its authority. Keep all source and dimensional fields in the comparison.
+        for section_data in view.values():
+            if isinstance(section_data, dict):
+                for field in section_data.values():
+                    if isinstance(field, dict) and "value" in field and "source" in field:
+                        field.pop("confidence", None)
         views.append(view)
     return views[0] == views[1]
 
@@ -382,7 +395,7 @@ class SpecService:
                 spec_json=new_spec_json,
                 source_type="inline_edit",
             )
-            carried_hallway = await self._carry_hallway_source(spec, new_spec)
+            carried_hallway = await self.carry_hallway_source(spec, new_spec)
             materialization_summary = await materialize_brief_to_rooms(
                 db=self.db,
                 project=project,
@@ -422,7 +435,7 @@ class SpecService:
 
     # ── Internal helpers ───────────────────────────────────────────────
 
-    async def _carry_hallway_source(self, source: ProjectSpec, target: ProjectSpec) -> bool:
+    async def carry_hallway_source(self, source: ProjectSpec, target: ProjectSpec) -> bool:
         if not _same_room_geometry_intent(source.spec_json, target.spec_json):
             return False
         assumptions = list((await self.db.execute(select(Assumption).where(

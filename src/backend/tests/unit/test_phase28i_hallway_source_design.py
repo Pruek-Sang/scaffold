@@ -119,6 +119,9 @@ def test_revision_record_changes_only_verified_owner(actual_hallway_record):
 
 @pytest.mark.parametrize("edits,expected", [
     ({"electrical.phases": 3}, True),
+    ({"engineering.pump_head_m": 24., "site.north_direction": 0.}, True),
+    ({"site.front_orientation": "west"}, False),
+    ({"engineering.wall_exterior_mm": 200.}, False),
     ({"solar.intent": "installed", "ev.enabled": True}, True),
     ({"program.layout_variant": "area_rows"}, True),
     ({"program.bedroom_count": 5}, False),
@@ -179,3 +182,16 @@ def test_record_corruption_never_rewrites_the_program(actual_hallway_record, cor
     with pytest.raises(ValueError, match="invalid recorded preliminary hallway design"):
         restore_hallway_design(source, json.dumps(data), spec_id=spec_id, profile_id=selection.profile_id)
     assert source == before and original == actual_hallway_record[2]
+
+
+def test_hallway_carry_distinguishes_parser_confidence_from_a_changed_source():
+    from app.services.spec_service import _same_room_geometry_intent
+
+    leaf = {"value": 20, "source": "user", "confidence": 0.8}
+    original = {"program": {}, "site": {"plot_width_m": leaf}}
+    incoming = deepcopy(original)
+    incoming["site"]["plot_width_m"]["confidence"] = 0.86
+    assert _same_room_geometry_intent(original, incoming)
+    incoming["site"]["plot_width_m"]["source"] = "system_default"
+    assert not _same_room_geometry_intent(original, incoming)
+    assert leaf["confidence"] == 0.8 and leaf["source"] == "user"

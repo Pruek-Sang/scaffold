@@ -352,7 +352,7 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
         program["public_zone_partition_mode"] = "full_open_plan"
     elif re.search(r"(?:กั้นห้องแยกทุกห้อง|ผนังทึบทุกห้อง|กั้นผนังทุกห้อง|enclosed\s+rooms\s+all)", text, re.I):
         program["public_zone_partition_mode"] = "enclosed_rooms"
-    elif re.search(r"(?:กั้นประตูปิดครัว|ปิดครัวไทย|closed\s+kitchen)", text, re.I):
+    elif re.search(r"(?:กั้นประตูปิดครัว|ปิดครัวไทย|ครัวไทยแยกปิด|ครัวไทยแบบปิด|closed\s+kitchen)", text, re.I):
         program["public_zone_partition_mode"] = "open_living_dining_closed_kitchen"
     # BQ-6: explicit AC target room selection & 1P/3P phase lock
     # Interpret an explicit scope before looking for room names in the house brief.
@@ -561,7 +561,7 @@ def _parse_solar(text: str) -> dict[str, Any]:
     explicit_none = bool(
         re.search(
             r"\b(?:no|without)\s+solar\b|\bsolar\s+(?:none|excluded)\b|"
-            r"(?:ไม่ติด|ไม่เอา|ไม่มี)\s*(?:solar|โซลาร์|โซลาเซลล์|โซล่าเซลล์)",
+            r"(?:ไม่ติด(?:ตั้ง)?|ไม่เอา|ไม่มี)\s*(?:solar|โซลาร์|โซลาเซลล์|โซล่าเซลล์)",
             lower,
         )
     )
@@ -589,28 +589,33 @@ def _parse_solar(text: str) -> dict[str, Any]:
             (
                 (
                     r"(?:\bAC\b|air\s*condition(?:er|ing)?s?).{0,20}?"
-                    r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*/?\s*day"
+                    r"([+-]?\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*/?\s*day"
                 ),
+                r"(?:เปิด|ใช้)?แอร์\s*(?:เฉลี่ย\s*)?(?:วันละ\s*)?([+-]?\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)(?:\s*(?:ต่อ|/)\s*วัน)?",
             ),
         ),
         (
             "ev_kwh_per_day",
             (
-                r"\bEV\b.{0,20}?(\d+(?:\.\d+)?)\s*kWh\s*/?\s*day",
+                r"\bEV\b.{0,20}?([+-]?\d+(?:\.\d+)?)\s*kWh\s*/?\s*day",
+                r"(?:ชาร์จรถไฟฟ้า|EV)\s*(?:วันละ\s*)?([+-]?\d+(?:\.\d+)?)\s*(?:กิโลวัตต์ชั่วโมง|kWh|หน่วย)(?:\s*(?:ต่อ|/)\s*วัน)?",
             ),
         ),
         (
             "peak_sun_hours",
             (
-                r"peak\s*sun\s*hours?.{0,8}?(\d+(?:\.\d+)?)",
-                r"(\d+(?:\.\d+)?)\s*(?:PSH|peak\s*sun\s*hours?)",
+                r"peak\s*sun\s*hours?.{0,8}?([+-]?\d+(?:\.\d+)?)",
+                r"(?:แดดเต็มที่|แดดเทียบเท่า|ชั่วโมงแดดเทียบเท่า)\s*(?:วันละ\s*)?([+-]?\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)",
+                r"(?<![\d.])([+-]?\d+(?:\.\d+)?)\s*(?:PSH|peak\s*sun\s*hours?)",
             ),
         ),
         (
             "panel_watt",
             (
-                r"(\d+(?:\.\d+)?)\s*W(?:att)?\s*(?:PV\s*)?panels?",
-                r"panels?.{0,8}?(\d+(?:\.\d+)?)\s*W(?:att)?",
+                r"(?<![\d.])([+-]?\d+(?:\.\d+)?)\s*W(?:att)?\s*(?:PV\s*)?panels?",
+                r"แผง(?:โซลาร์)?\s*(?:ละ|ขนาด|กำลัง)?\s*([+-]?\d+(?:\.\d+)?)\s*(?:วัตต์|W\b)",
+                r"(?<![\d.])([+-]?\d+(?:\.\d+)?)\s*(?:วัตต์|W)\s*(?:ต่อ|/)\s*แผง",
+                r"panels?.{0,8}?([+-]?\d+(?:\.\d+)?)\s*W(?:att)?",
             ),
         ),
         (
@@ -618,8 +623,10 @@ def _parse_solar(text: str) -> dict[str, Any]:
             (
                 (
                     r"(?:usable\s*)?(?:solar\s*)?roof\s*area.{0,8}?"
-                    r"(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)"
+                    r"([+-]?\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)"
                 ),
+                r"พื้นที่หลังคา\s*(?:สำหรับ|ที่ใช้|ที่วาง|ติดตั้ง|วาง)\s*(?:ติดตั้ง)?(?:แผง)?โซลาร์\s*"
+                r"([+-]?\d+(?:\.\d+)?)\s*(?:ตารางเมตร|ตร\.?ม\.?|m2|m²)",
             ),
         ),
         (
@@ -634,12 +641,15 @@ def _parse_solar(text: str) -> dict[str, Any]:
         if value is not None:
             result[key] = value
 
-    derate = _first_float(
-        text,
-        [r"derate.{0,8}?(\d+(?:\.\d+)?)\s*%?"],
+    if "ev_kwh_per_day" not in result and re.search(r"ไม่ชาร์จรถไฟฟ้า|ไม่ชาร์จ\s*EV\b", text, re.I):
+        result["ev_kwh_per_day"] = 0.0
+    efficiency = re.search(
+        r"(?:\bderate|ประสิทธิผลระบบ(?:โซลาร์)?)\s*(?:[=:]|factor|เท่ากับ)?\s*"
+        r"([+-]?\d+(?:\.\d+)?)\s*(%|เปอร์เซ็นต์)?", text, re.I,
     )
-    if derate is not None:
-        result["derate"] = derate / 100.0 if derate > 1 else derate
+    if efficiency:
+        derate = float(efficiency[1])
+        result["derate"] = derate / 100.0 if efficiency[2] or derate > 1 else derate
 
     battery_kwh = _first_float(
         text,
@@ -790,13 +800,13 @@ def _parse_engineering(text: str) -> dict[str, Any]:
             r"(?:ชั้นล่างสูง|ยกสูงชั้นล่าง|พื้นถึงพื้น)\s*(?:ประมาณ|เป็น|=|:)?\s*(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)",
         ]),
         "ceiling_height_m": _first_float(text, [
-            r"(?:ฝ้า|เพดาน|ceiling)\s*[=:]\s*(\d+(?:\.\d+)?)\s*m",
+            r"(?:ฝ้า(?:เพดาน)?|เพดาน|ceiling)\s*(?:สูง|[=:])?\s*(\d+(?:\.\d+)?)\s*(?:เมตร|ม\.|m\b)(?!\s*[/²³23])",
         ]),
         "wall_exterior_mm": _first_float(text, [
-            r"(?:ผนังนอก|exterior\s*wall|wall\s*ext)\s*[=:]\s*(\d+(?:\.\d+)?)\s*mm",
+            r"(?:ผนัง(?:ภาย)?นอก|exterior\s*wall|wall\s*ext)\s*(?:หนา|[=:])?\s*(\d+(?:\.\d+)?)\s*(?:มิลลิเมตร|มม\.?|mm\b)",
         ]),
         "wall_interior_mm": _first_float(text, [
-            r"(?:ผนังใน|interior\s*wall|wall\s*int)\s*[=:]\s*(\d+(?:\.\d+)?)\s*mm",
+            r"(?:ผนัง(?:ภาย)?ใน|interior\s*wall|wall\s*int)\s*(?:หนา|[=:])?\s*(\d+(?:\.\d+)?)\s*(?:มิลลิเมตร|มม\.?|mm\b)",
         ]),
         "water_tank_l": _first_float(text, [
             r"(?:ถังน้ำ|tank)\s*[=:]\s*(\d+(?:\.\d+)?)\s*[lL]",
@@ -908,6 +918,20 @@ def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = Fals
     if (program.get("ac_target_rooms") == [] and (mapping.get("solar") or {}).get("intent") != "none"
             and not program.get("has_ev")):
         unresolved.append("solar_target_load")
+    solar = mapping.get("solar") or {}
+    if solar.get("intent") in {"installed", "ready"}:
+        for field, minimum, maximum in (
+            ("ac_hours_per_day", 0, 24), ("ev_kwh_per_day", 0, None),
+            ("peak_sun_hours", 0, 24), ("panel_watt", 0, None),
+            ("roof_area_m2", 0, None), ("derate", 0, 1),
+        ):
+            if field not in solar:
+                continue
+            number = _as_float(solar[field])
+            if (number is None or not minimum <= number < float("inf")
+                    or (maximum is not None and number > maximum)
+                    or (number == 0 and field not in {"ac_hours_per_day", "ev_kwh_per_day"})):
+                unresolved.append("solar_input_" + field)
     if "type" in roof_inputs and roof.get("type", roof.get("roof_type")) == "flat_roof":
         unresolved.append("supported_roof_type")
     slope = _as_float(roof.get("slope", roof.get("roof_slope")))
@@ -983,8 +1007,18 @@ def _parking_area_question(mapping: dict[str, Any]) -> str:
     return f"พื้นที่ {area:g} ตร.ม. นี้รวมที่จอดรถแล้วไหม?"
 
 
+_SOLAR_TARGET_QUESTION = "เมื่อไม่ติดแอร์ ยังไม่มีโหลดสำหรับกำหนดขนาดโซลาร์ ต้องการเลือกไม่ติดโซลาร์ หรือทบทวนโหลดที่ใช้คำนวณคะ"
+_CARPORT_STYLE_QUESTION = "ยังไม่รองรับหลังคาโรงรถแบนแยกจากตัวบ้าน ต้องการยกเลิกหลังคาโรงรถแบนหรือไม่คะ"
+
+
 def _follow_up_choices(unresolved: list[str], mapping: dict[str, Any]) -> dict[str, list[str]]:
     choices: dict[str, list[str]] = {}
+    if "solar_target_load" in unresolved:
+        choices[_SOLAR_TARGET_QUESTION] = [
+            "ไม่ติดโซลาร์", "ติดแอร์เฉพาะห้องนอน", "ติดแอร์ห้องนอนและห้องรับแขก",
+        ]
+    if "carport_roof_style" in unresolved:
+        choices[_CARPORT_STYLE_QUESTION] = ["ยกเลิกหลังคาโรงรถแบน"]
     if "vehicle_access_side" in unresolved:
         choices[VEHICLE_ACCESS_QUESTION] = ["เว้นทางรถเข้าฝั่งซ้าย", "เว้นทางรถเข้าฝั่งขวา"]
     if "supported_roof_type" in unresolved:
@@ -1003,8 +1037,14 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
     templates = {
         "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
         "supported_roof_type": ROOF_TYPE_QUESTION,
-        "solar_target_load": "เมื่อไม่ติดแอร์ ยังไม่มีโหลดสำหรับกำหนดขนาดโซลาร์ ต้องการเลือกไม่ติดโซลาร์ หรือทบทวนโหลดที่ใช้คำนวณคะ",
-        "carport_roof_style": "ยังไม่รองรับหลังคาโรงรถแบนแยกจากตัวบ้าน ต้องการยกเลิกหลังคาโรงรถแบนหรือไม่คะ",
+        "solar_target_load": _SOLAR_TARGET_QUESTION,
+        "solar_input_ac_hours_per_day": "เปิดแอร์วันละกี่ชั่วโมง (0 ถึง 24) โปรดระบุพร้อมคำว่าโซลาร์ค่ะ",
+        "solar_input_ev_kwh_per_day": "โปรดระบุพลังงานชาร์จรถไฟฟ้าต่อวันสำหรับโซลาร์ เป็น kWh ตั้งแต่ 0 ขึ้นไปค่ะ",
+        "solar_input_peak_sun_hours": "โปรดระบุชั่วโมงแดดเทียบเท่าสำหรับโซลาร์ มากกว่า 0 ถึง 24 ชั่วโมงต่อวันค่ะ",
+        "solar_input_panel_watt": "แผงโซลาร์มีกำลังกี่วัตต์ต่อแผง โปรดระบุค่ามากกว่า 0 ค่ะ",
+        "solar_input_roof_area_m2": "พื้นที่หลังคาสำหรับโซลาร์กี่ตารางเมตร โปรดระบุค่ามากกว่า 0 ค่ะ",
+        "solar_input_derate": "โปรดระบุประสิทธิผลระบบโซลาร์มากกว่า 0 ถึง 100 เปอร์เซ็นต์ค่ะ",
+        "carport_roof_style": _CARPORT_STYLE_QUESTION,
         "valid_roof_slope": "กรุณาระบุความชันหลังคามากกว่า 0 และน้อยกว่า 90 องศาค่ะ",
         "parking_vehicle_height_m": "ความสูงรวมรถพร้อมอุปกรณ์บนหลังคากี่เมตรคะ? เช่น 'ความสูงรวมรถ 2.35 เมตร'",
         "plot_width": "ที่ดินหน้ากว้างกี่เมตรคะ",

@@ -356,12 +356,20 @@ async def create_brief_turn(
             from app.services.calculators.stair_geometry import StairGeometryInputError
             from app.services.site_spec_fields import SiteInputError
 
+            from app.services.spec_service import SpecService
+
             try:
+                # Reuse the same validated source as an inline revision. A services-only
+                # turn must not discard the landing and hallway geometry of an existing plan.
+                carried = previous_spec is not None and await SpecService(db).carry_hallway_source(
+                    previous_spec, spec,
+                )
                 await materialize_brief_to_rooms(
                     db=db,
                     project=project,
                     project_spec=spec,
                     source_mapping_run_id=mapping_run.id,
+                    previous_hallway_spec=previous_spec if carried else None,
                 )
             except SiteInputError as exc:
                 await db.rollback()
@@ -378,6 +386,16 @@ async def create_brief_turn(
                             "message": str(exc)[len(marker):].strip(),
                             "field_path": "catalog.opening_assemblies"
                             if isinstance(exc, OpeningAssemblyInputError) else "roof"},
+                ) from exc
+            except ValueError as exc:
+                marker = "NEEDS_ENGINEER_RECONFIRMATION:"
+                if not str(exc).startswith(marker):
+                    raise
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "NEEDS_ENGINEER_RECONFIRMATION",
+                            "message": str(exc)[len(marker):].strip()},
                 ) from exc
 
     _logger.info(

@@ -277,6 +277,8 @@ class ConversationState:
             "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }
+        if any(key.startswith("solar_input_") for key in self.unresolved):
+            return False
         if blocking_fields.intersection(self.unresolved) or _site_area_conflict(self.merged_mapping) is not None:
             return False
         if self.merged_mapping.get("program", {}).get("residential_brief_profile") == RESIDENTIAL_BRIEF_PROFILE:

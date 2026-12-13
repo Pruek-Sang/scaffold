@@ -2147,7 +2147,7 @@ def _calc_solar(
         else:
             hours = float(hours_input)
         if not math.isfinite(hours) or not 0 <= hours <= 24:
-            raise ValueError(f"Solar AC hours/day is invalid: {hours}")
+            raise ValueError(f"NEEDS_ENGINEER_INPUT: Solar AC hours/day is invalid: {hours}")
         energy = float(circuit["power_w"]) * hours / 1000.0
         load_id = str(circuit.get("load_id") or circuit["circuit_id"])
         target_loads.append(
@@ -2182,7 +2182,7 @@ def _calc_solar(
         ev_input = solar_spec.get("ev_kwh_per_day")
         ev_kwh = 14.0 if ev_input is None else float(ev_input)
         if not math.isfinite(ev_kwh) or ev_kwh < 0:
-            raise ValueError(f"Solar EV kWh/day is invalid: {ev_kwh}")
+            raise ValueError(f"NEEDS_ENGINEER_INPUT: Solar EV kWh/day is invalid: {ev_kwh}")
         target_loads.append(
             {
                 "load_id": "EV-CHARGER",
@@ -2200,12 +2200,24 @@ def _calc_solar(
             "or EV daily energy."
         )
 
-    peak_sun_hours = float(solar_spec.get("peak_sun_hours") or 5.0)
-    derate = float(solar_spec.get("derate") or 0.8)
+    def positive_input(key: str, fallback: float, maximum: float | None = None) -> float:
+        raw = solar_spec.get(key)
+        if raw is None:
+            return fallback
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"NEEDS_ENGINEER_INPUT: invalid solar {key}.") from exc
+        if not math.isfinite(value) or value <= 0 or (maximum is not None and value > maximum):
+            raise ValueError(f"NEEDS_ENGINEER_INPUT: invalid solar {key}.")
+        return value
+
+    peak_sun_hours = positive_input("peak_sun_hours", 5.0, 24.0)
+    derate = positive_input("derate", 0.8, 1.0)
     pv = pv_size_kw(daily_kwh, peak_sun_hours, derate)
 
     # Panel count
-    panel_watt = float(solar_spec.get("panel_watt") or 550.0)
+    panel_watt = positive_input("panel_watt", 550.0)
     panels = panel_count(pv, panel_watt)
 
     # Roof area

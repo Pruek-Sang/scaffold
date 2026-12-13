@@ -580,3 +580,46 @@ class TestPipelineIntegration:
         assert len(result.follow_up_questions) > 0, (
             "Partial prompt must produce follow-up questions for missing fields"
         )
+
+
+@pytest.mark.asyncio
+async def test_choices_roundtrip_with_merged_state_and_keep_explicit_counts() -> None:
+    from uuid import uuid4
+    from src.ai.nlp.conversation_state import ConversationState, advance_turn
+    from src.ai.rag.brief_contract import _follow_up_choices, _follow_up_questions
+
+    pipeline = NlpPipeline(enable_gemini=False)
+    for issue, request, count in [
+        ("solar_target_load", "ติดตั้งโซลาร์ ไม่ติดแอร์", 3),
+        ("carport_roof_style", "หลังคาโรงรถแบน", 1),
+    ]:
+        for index in range(count):
+            state = ConversationState(None, uuid4())
+            text = "บ้าน 2 ชั้น 4 ห้องนอน 3 ห้องน้ำ จอดรถ 2 คัน " + request
+            advance_turn(state, await pipeline.process(text), text)
+            assert issue in state.unresolved and not state.can_generate_preliminary()
+            q = _follow_up_questions([issue], state.merged_mapping)[0]
+            answers = _follow_up_choices(state.unresolved, state.merged_mapping)[q]
+            assert len(answers) == count
+            answer = answers[index]
+            advance_turn(state, await pipeline.process(answer), answer)
+            assert issue not in state.unresolved
+            assert state.merged_mapping["program"]["bedroom_count"] == 4
+            assert q not in _follow_up_choices(state.unresolved, state.merged_mapping)
+
+
+@pytest.mark.asyncio
+async def test_bad_panel_power_holds_preliminary_until_corrected() -> None:
+    from uuid import uuid4
+    from src.ai.nlp.conversation_state import ConversationState, advance_turn
+
+    pipeline = NlpPipeline(enable_gemini=False)
+    state = ConversationState(None, uuid4())
+    text = "บ้าน 2 ชั้น 4 ห้องนอน 3 ห้องน้ำ ติดโซลาร์ แผงละ 0 วัตต์"
+    advance_turn(state, await pipeline.process(text), text)
+    assert "solar_input_panel_watt" in state.unresolved
+    assert not state.can_generate_preliminary()
+    answer = "แผงโซลาร์ 575 วัตต์"
+    advance_turn(state, await pipeline.process(answer), answer)
+    assert "solar_input_panel_watt" not in state.unresolved
+    assert state.merged_mapping["solar"]["panel_watt"] == 575
