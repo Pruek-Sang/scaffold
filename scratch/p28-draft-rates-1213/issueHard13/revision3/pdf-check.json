@@ -1,0 +1,135 @@
+{
+  "A-11.pdf": {
+    "hash": "54e9574d33b11a2f0fe4b44752aef023ddbcdf78acbc8151387a1deb5ec8626a",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A-12.pdf": {
+    "hash": "0b63af54209984d322a2d14663e1862b7902c435a82ffbaac7c5d5982d679c42",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A-24.pdf": {
+    "hash": "68849342fe038636fc3c465a0b1027ad92e00ebbe9892648fdd28020834f61fc",
+    "pages": 1,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A2.pdf": {
+    "hash": "5420a3b2533cdd1a2ecbf5f5e87f521c8ffb3be674df81d96b5dfe555b0a67c7",
+    "pages": 4,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A6.pdf": {
+    "hash": "de4ee7c400021c3bb5dce3249e31590ae75720a67925e7a7b0b7532ab7e1429b",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A7.pdf": {
+    "hash": "d2b9251830170a45b1fb270cf7b9b19b5784ee8dd187a87b9354d39af546edbb",
+    "pages": 1,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "C3.pdf": {
+    "hash": "6bbef05fa5099bc11bed2b35ed2112e53dbdc1a53f75b9962a138a48be634e4f",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "C4.pdf": {
+    "hash": "0fb2e3f58f10ba96b2b877e04b42b33574526a275ffd81b01e86892329621c1b",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "E3.pdf": {
+    "hash": "f4e8cd5895c8b931682ad79ba6e92218ac4c510c46a15a7a79f894a547c22f6f",
+    "pages": 3,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "E4.pdf": {
+    "hash": "b43ef4f5a0b0f11ef6ede985a719b5a1c498d243037946fef6d9ff564a22f51f",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "FLR-PLAN-PDF.pdf": {
+    "hash": "1f738755ad7433ac65e0e3f4ef019cfa527195a5ec1b01ef840be2b72ba87502",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "OWNER-SUMMARY.pdf": {
+    "hash": "377a6ff7a3d2377a37b2e8aac673596d445d78fddbf068f0116de224b3f7020b",
+    "pages": 5,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "PIPE-LAYOUT.pdf": {
+    "hash": "20234bcef9e43f564299bb54254fbb30e3592f6a2e2b54c627880995a4b1c236",
+    "pages": 4,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "PUMP-CALC.pdf": {
+    "hash": "142284a45ad27105d0f054981304f5d4c5c0b87698d2f8507cbca45889728a90",
+    "pages": 3,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "SLD.pdf": {
+    "hash": "e2ec99e1b5c4f9029ab8e48e272174213012f8b01a658491e2d52378c94b524d",
+    "pages": 6,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "STR-CALC.pdf": {
+    "hash": "7ab7e7035d212f274e9d1251db85122412c8321ec866ec5708d1df7ac61b28de",
+    "pages": 10,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "X2.pdf": {
+    "hash": "e948e3e6a1bfd65d588dcab357430533ea0a3c91060d2798c0cbea89cbd19e91",
+    "pages": 4,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "X3.pdf": {
+    "hash": "f4d90d43ddd90bc05e6240c16161aecba912357b90e0aeaa161135d4918901b8",
+    "pages": 1,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  },
+  "A-00.pdf": {
+    "hash": "0de315b97e19af145364d389be865df8ed540ea34d2a26f5b21b062edfb3426b",
+    "pages": 2,
+    "bad_chars": 0,
+    "ink": true,
+    "pdfa": "ok"
+  }
+}

@@ -1,0 +1,82 @@
+﻿[
+    {
+        "Name":  "A3.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  2,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "A4.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  2,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "BOQ-ARCH.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  9,
+        "Region":  "เหนือ (เลือก)",
+        "ReferenceSubtotal":  407669.49
+    },
+    {
+        "Name":  "BOQ-CONC.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  4,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "BOQ-DW.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  4,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "BOQ-ELEC.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  4,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "BOQ-SAN.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  5,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "FIXTURE-SCHEDULE.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  2,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "LOAD-SCHEDULE.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  11,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    },
+    {
+        "Name":  "REBAR-SCHEDULE.xlsx",
+        "ReadOnly":  true,
+        "ExcelVersion":  "16.0",
+        "SheetCount":  2,
+        "Region":  "",
+        "ReferenceSubtotal":  ""
+    }
+]
