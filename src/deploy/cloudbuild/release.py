@@ -110,9 +110,27 @@ def check_self_contained_steps(build: dict) -> None:
         )
 
 
+def _has_transient_pre_deploy_step(build: dict) -> bool:
+    """Return True if any required pre-deploy step is still lagging in API metadata."""
+    steps_by_id = {s.get("id"): s for s in build.get("steps") or []}
+    return any(
+        steps_by_id.get(step_id, {}).get("status") in {"QUEUED", "WORKING", None}
+        for step_id in REQUIRED_PRE_DEPLOY_STEPS
+    )
+
+
 def gate(sha: str, build_id: str) -> None:
     require(re.fullmatch("[0-9a-f]{40}", sha), "Missing commit")
+    # Cloud Build's metadata REST API can lag the build VM's step transitions by
+    # 1-5 seconds (e.g. showing the just-finished waitFor step as QUEUED/WORKING).
+    # Retry ONLY while a required step is in a transient state; terminal failures
+    # fail immediately without waiting.
     current = cloud("builds", "describe", build_id)
+    for _ in range(8):
+        if not _has_transient_pre_deploy_step(current):
+            break
+        time.sleep(3)
+        current = cloud("builds", "describe", build_id)
     params = current["substitutions"]
     require(
         current["buildTriggerId"] == FULL
@@ -219,9 +237,25 @@ def migrate(gateway: dict, image: str, tag: str) -> None:
         "--execute-now",
         "--wait",
     )
-    result = cloud("run", "jobs", "executions", "list", f"--job={MIGRATE}", "--limit=1")
+    result = None
+    for attempt in range(4):
+        result = cloud(
+            "run",
+            "jobs",
+            "executions",
+            "list",
+            f"--job={MIGRATE}",
+            "--sort-by=~creationTimestamp",
+            "--limit=1",
+        )
+        if result and len(result) == 1:
+            st = result[0].get("status") or {}
+            if st.get("succeededCount") == 1 or st.get("failedCount"):
+                break
+        if attempt < 3:
+            time.sleep(3)
     require(
-        len(result) == 1 and result[0]["status"].get("succeededCount") == 1,
+        result and len(result) == 1 and result[0]["status"].get("succeededCount") == 1,
         "Migration or database readback did not complete",
     )
     print("Verified database job", result[0]["metadata"]["name"], flush=True)
@@ -306,18 +340,32 @@ def ingest_rag(gateway_url: str) -> None:
             raise
     require(bool(token), "RAG ingest login returned empty token")
 
-    ingest_req = Request(
-        f"{gateway_url.rstrip('/')}/api/v1/rag/ingest",
-        data=json.dumps({"embedding_mode": "none"}).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urlopen(ingest_req, timeout=120) as resp:
-        require(resp.status in (200, 201), f"RAG ingest HTTP {resp.status}")
-        payload = json.loads(resp.read())
+    payload: dict = {}
+    for attempt in range(3):
+        ingest_req = Request(
+            f"{gateway_url.rstrip('/')}/api/v1/rag/ingest",
+            data=json.dumps({"embedding_mode": "none"}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(ingest_req, timeout=120) as resp:
+                require(resp.status in (200, 201), f"RAG ingest HTTP {resp.status}")
+                payload = json.loads(resp.read())
+                break
+        except HTTPError as exc:
+            if exc.code in (502, 503, 504) and attempt < 2:
+                time.sleep(5)
+                continue
+            raise
+        except URLError:
+            if attempt < 2:
+                time.sleep(5)
+                continue
+            raise
     sources = int(payload.get("source_count", 0))
     chunks = int(payload.get("chunk_count", 0))
     require(sources > 0, f"RAG ingest returned 0 sources: {payload}")

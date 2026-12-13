@@ -238,3 +238,30 @@ def test_bad_migration_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
     assert deploy_args[:4] == ("run", "jobs", "deploy", r.MIGRATE)
     assert "--set-secrets=DATABASE_URL=database:latest" in deploy_args
     assert "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true" in deploy_args
+
+
+def test_gate_retries_transient_queued_metadata_and_fails_immediately_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lagging = green_full()
+    lagging["steps"] = [
+        {"id": step_id, "status": "QUEUED" if step_id == "master-red-ledger" else "SUCCESS"}
+        for step_id in sorted(r.REQUIRED_PRE_DEPLOY_STEPS)
+    ]
+    settled = green_full()
+    cli = Mock(side_effect=[lagging, settled])
+    monkeypatch.setattr(r, "cloud", cli)
+    monkeypatch.setattr(r.time, "sleep", lambda _: None)
+    r.gate(SHA, "rel")
+    assert cli.call_count == 2
+
+    failed = green_full()
+    failed["steps"] = [
+        {"id": step_id, "status": "FAILURE" if step_id == "master-red-ledger" else "SUCCESS"}
+        for step_id in sorted(r.REQUIRED_PRE_DEPLOY_STEPS)
+    ]
+    cli_fail = Mock(return_value=failed)
+    monkeypatch.setattr(r, "cloud", cli_fail)
+    with pytest.raises(RuntimeError, match="master-red-ledger"):
+        r.gate(SHA, "rel")
+    assert cli_fail.call_count == 1
