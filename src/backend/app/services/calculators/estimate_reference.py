@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 _LEGACY = "TH-2026-12-12-v1"
 _V2 = "TH-2026-12-13-v2"
@@ -300,11 +301,77 @@ def _regional_document() -> dict[str, Any]:
     return source
 
 
+# Addenda have their own identity. Never rewrite the 44-row Q2 report or old snapshots.
+PRELIMINARY_BOOK_ID = UUID("6e60be98-307a-5d44-8b04-6612f72d7dc8")
+PRELIMINARY_VERSION = "TH-2026-Q2+LP1C-WP405R2-v1"
+THREE_PHASE_PANEL = "three_phase_load_center"
+
+
+def _load_center() -> dict[str, Any]:
+    # Schneider Square D Classic, main lug. No inferred main breaker, trip rating or factory slots.
+    return {
+        "brand": "Schneider Electric", "model": "QO3-100EZ24G/SN", "system": "3P 4W 400/230V 50Hz",
+        "usable_ways": 24, "bus_rating_a": 100, "panel_layout": "three_phase_main_lug_24_ways",
+        "dimensions_mm": {"width": 381, "height": 605, "depth": 130},
+        "source": "https://www.qualitech.co.th/wp-content/uploads/2023/09/retailer-price-list-schneider-2023_cp.pdf#page=37",
+        "standard_ref": "EIT 2001-64 (draft clearance)", "edition": PRELIMINARY_VERSION,
+        **{k: deepcopy(_regional_document()["lp1_panel_profiles"]["thai_standard_plugon"][k])
+           for k in ("mounting_center_height_m", "max_main_height_m", "working_clearance_mm")},
+    }
+
+
+def preliminary_price_data() -> dict[str, Any]:
+    """Authoritative seed and immutable replay contract for the non-payable price book."""
+    factors, prices = _regional_rates()
+    if len(factors) != 6 or len(prices) != 44:
+        raise ValueError("Incomplete Q2 price reference")
+    rates = deepcopy(prices)
+    rates["SAN-PUMP-400"] = {
+        "code": "SAN-PUMP-400", "unit": "set", "power_w": 400, "max_head_m": 24,
+        "material_thb": 14006.30, "labor_thb": prices["SAN-PUMP-250"]["labor_thb"],
+        "source": "Mitsubishi WP-405R2 · ราคาเสริมนอก Q2 ไม่รวม VAT · สมมติค่าแรงเท่า 250 W",
+        "price_url": "https://intersupply1992.co.th/plumbing/pump/mitsubishi-m151-2169",
+        "spec_url": "https://www.mitsubishi-kyw.co.th/sites/default/files/imported/2026-09/Catalog-HP-2026.pdf#page=6",
+    }
+    return {"id": str(PRELIMINARY_BOOK_ID), "version": PRELIMINARY_VERSION, "status": "PRELIMINARY",
+            "sha256": _REGIONAL_HASH, "vat_basis": "VAT_EXCLUDED",
+            "factors": {key: list(pair) for key, pair in factors.items()}, "rates": rates}
+
+
+async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
+    """Read only the dedicated draft edition. Reject partial imports and silent rate/unit changes."""
+    from sqlalchemy import text
+
+    rows = (await db.execute(text("""
+        SELECT b.version, b.is_active, e.code, e.unit, i.unit_price, i.currency, i.source_meta
+        FROM bim.price_books b LEFT JOIN bim.price_book_items i ON i.price_book_id=b.id
+        LEFT JOIN bim.catalog_entries e ON e.id=i.catalog_entry_id WHERE b.id=:book_id
+    """), {"book_id": PRELIMINARY_BOOK_ID})).mappings().all()
+    if not rows:
+        return None
+    expected = preliminary_price_data()
+    rates: dict[str, Any] = {}
+    header = {key: val for key, val in expected.items() if key != "rates"}
+    for row in rows:
+        meta = row["source_meta"] or {}
+        rate = meta.get("rate") or {}
+        code = row["code"]
+        if (row["is_active"] or row["version"] != PRELIMINARY_VERSION or row["currency"] != "THB"
+                or code in rates or not rate or rate != expected["rates"].get(code)
+                or row["unit"] != rate["unit"] or meta != {**header, "rate": rate}
+                or row["unit_price"] != Decimal(str(rate["material_thb"])) + Decimal(str(rate["labor_thb"]))):
+            raise ValueError(f"Invalid preliminary price book row: {code}")
+        rates[code] = rate
+    if rates.keys() != expected["rates"].keys():
+        raise ValueError("Incomplete preliminary price book")
+    return {**header, "factors": meta["factors"], "rates": rates}
+
+
 def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     """Resolve only keys supplied by the client. Values and provenance stay server-side."""
     source = _regional_document()
     region = next((row for row in source["regional_profiles"] if row["region_code"] == region_code), None)
-    panel = source["lp1_panel_profiles"].get(panel_profile)
+    panel = _load_center() if panel_profile == THREE_PHASE_PANEL else source["lp1_panel_profiles"].get(panel_profile)
     if not region or not panel:
         raise ValueError("Unknown preliminary design profile")
     return {
@@ -387,11 +454,24 @@ def _electrical_alternative(held, source, spec, calc):
                 f"เทียบชุด {btu:,.0f} BTU รวมติดตั้งตามขอบเขตอ้างอิง")
     if (source.get("kind") == "pump" and source.get("section") == "connected_equipment"
             and code == "ELEC-WATER-PUMP" and fields == ["quantity"]
-            and c.get("type") == "pump" and c.get("quantity") == 1 and c.get("power_w") == 208.7
-            and type(c.get("quantity")) in (int, float)
-            and (calc.get("sanitary") or {}).get("pump_power_w") == c["power_w"]
-            and source.get("required_rating") == {"power_w": 208.7}):
-        return "SAN-PUMP-250", "แบบ 208.7 W เทียบ 250 W เท่านั้น ต้องทวนกราฟ H-Q และโหลด"
+            and c.get("type") == "pump" and c.get("quantity") == 1
+            and type(c.get("quantity")) in (int, float)):
+        watts = c.get("power_w")
+        sanitary = calc.get("sanitary") or {}
+        head = (sanitary.get("pump_basis") or {}).get("head_m")
+        if (type(watts) not in (int, float) or not 0 < watts <= 400
+                or sanitary.get("pump_power_w") != watts or source.get("required_rating") != {"power_w": watts}):
+            return None
+        if not spec.get("preliminary_price_book"):
+            if watts == 208.7:
+                return "SAN-PUMP-250", "แบบ 208.7 W เทียบ 250 W เท่านั้น ต้องทวนกราฟ H-Q และโหลด"
+            return None
+        if type(head) not in (int, float) or not 0 < head <= 24:
+            return None
+        for rating in (200, 250, 400):
+            if watts <= rating and head <= (24 if rating == 400 else 20):
+                return f"SAN-PUMP-{rating}", f"แบบ {watts:g} W เฮด {head:g} ม. ต้องทวนกราฟ H-Q และโหลด"
+        return None
     if (source.get("kind") != "branch_breaker" or source.get("section") != "branch_protection"
             or sorted(fields) != ["breaker_a", "ic_ka", "rcd_type"]):
         return None
@@ -444,7 +524,25 @@ def regional_reference(held, source, spec, calc, comparison):
     if held.get("unpriced") is not True or held.get("unit_price_thb") is not None:
         return None
     key = (comparison or {}).get("key")
-    if key == "WALL_BKK" and held.get("standard_wall_finish") is True:
+    book = spec.get("preliminary_price_book")
+    bound = (book and source and source.get("quantity_evidence_id")
+             and source["quantity_evidence_id"] == held.get("quantity_evidence_id")
+             and source.get("quantity") == quantity and source.get("unit") == held.get("unit")
+             and source.get("section") == held.get("section"))
+    if (bound and source.get("catalog_code") in book["rates"]
+            and not any(source.get(k) for k in ("required_rating", "required_protection", "model"))):
+        code, note = source["catalog_code"], "ตรงรหัสและหน่วยในบัญชีร่าง"
+    elif (bound and source.get("kind") == "concrete"
+          and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
+          and source["quantity_evidence_id"].startswith("boq.civil_v2.concrete.")):
+        code, note = "STR-CONC-240", "คอนกรีต 240 ksc ตามปริมาตรสุทธิ ไม่รวมปั๊ม"
+    elif (bound and source.get("kind") == "formwork"
+          and source["quantity_evidence_id"] == "boq.civil_v2.formwork.grade_beam"):
+        code, note = "STR-FORMWORK", "แบบหล่อคานคอดินตามพื้นที่วัด"
+    elif (bound and source.get("section") == "ceiling_finish"
+          and source.get("catalog_code") in ("CLG-KNAUF-CONCEALED-STD-9", "CLG-KNAUF-CONCEALED-MOIST-9")):
+        code, note = "ARCH-CEIL-GYP9", "เทียบยิปซั่มฉาบเรียบ 9 มม. ต้องทวนรุ่นและโครงคร่าว"
+    elif key == "WALL_BKK" and held.get("standard_wall_finish") is True:
         code = {"Exterior side": "ARCH-PLAST-EXT", "Room side": "ARCH-PLAST-INT"}.get(held.get("wall_face"))
         if not code:
             return None
@@ -470,15 +568,22 @@ def regional_reference(held, source, spec, calc, comparison):
         if not match:
             return None
         code, note = match
-    rate = _regional_rates()[1][code]
+    rate = (book["rates"] if book else _regional_rates()[1])[code]
     if held.get("unit") != {"set": "each", "ea": "each"}.get(rate["unit"], rate["unit"]):
         return None
-    return regional_cost_basis(code, quantity, note)
+    return regional_cost_basis(code, quantity, note, book)
 
 
-def regional_cost_basis(code: str, quantity: float, note: str) -> dict[str, Any]:
+def regional_cost_basis(
+    code: str, quantity: float, note: str, book: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Use the pinned unit rates and rounding for both the estimate and workbook cache."""
-    factors, rates = _regional_rates()
+    if book is not None:
+        if book != preliminary_price_data():
+            raise ValueError("Draft prices differ from the frozen preliminary edition")
+        factors, rates = book["factors"], book["rates"]
+    else:
+        factors, rates = _regional_rates()
     if (code not in rates or type(quantity) not in (int, float)
             or not Decimal(str(quantity)).is_finite() or quantity <= 0):
         raise ValueError("Regional price requires a known code and positive quantity")
@@ -488,5 +593,5 @@ def regional_cost_basis(code: str, quantity: float, note: str) -> dict[str, Any]
     for region, (mf, lf) in factors.items():
         amount = Decimal(str(quantity)) * (mat * Decimal(str(mf)) + labour * Decimal(str(lf)))
         totals[region] = float(amount.quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
-    return {"code": code, "status": "REFERENCE_ONLY", "note": note, "source": rate["source"],
+    return {"code": code, "status": "PRELIMINARY" if book else "REFERENCE_ONLY", "note": note, "source": rate["source"],
             "unit": rate["unit"], "material": float(mat), "labour": float(labour), "totals": totals}

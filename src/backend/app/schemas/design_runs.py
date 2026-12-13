@@ -18,7 +18,7 @@ class CreateDesignRunRequest(BaseModel):
     """Payload for creating a new design run."""
 
     region_code: Literal["central_bkk", "north", "northeast", "east", "west", "south"] | None = None
-    panel_profile: Literal["thai_standard_plugon", "full_rcbo_din_rail"] | None = None
+    panel_profile: Literal["thai_standard_plugon", "full_rcbo_din_rail", "three_phase_load_center"] | None = None
     spec_id: uuid.UUID = Field(
         ..., description="ProjectSpec version to use for this run"
     )

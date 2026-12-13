@@ -750,6 +750,86 @@ def test_reference_cache_cannot_disagree_with_regional_price_source(change):
     assert not cache and len(book.worksheets) == 1
 
 
+@pytest.mark.parametrize("watts,head,rating", [(190, 18, 200), (208.7, 20, 250), (398.9, 24, 400)])
+def test_draft_book_to_excel_isolated_from_payable_total(watts, head, rating):
+    import openpyxl
+    from app.services.calculators.estimate_reference import preliminary_basis, preliminary_price_data, regional_snapshot
+    from app.services.generators.estimate_review import _attach_regional_reference, estimate_review
+
+    data = sample()
+    book = preliminary_price_data()
+    assert len(book["rates"]) == 45 and len(book["factors"]) == 6
+    data.spec_json.update(preliminary_price_book=book, regional_cost_reference=regional_snapshot(),
+                          preliminary_basis=preliminary_basis("south", "three_phase_load_center"))
+    item = data.spec_json["preliminary_boq_parameter_register"][0]
+    item.update(kind="pump", section="connected_equipment", catalog_code="ELEC-WATER-PUMP",
+                description="Pump", status="PRELIMINARY", required_rating={"power_w": watts},
+                quantity_source_refs=[dict(source_table="bim.calc_results", source_field="electrical.circuits[C-01].quantity")])
+    data.calc_results["boq"]["items"][1:] = [item.copy()]
+    data.calc_results.update(electrical={"circuits": [dict(circuit_id="C-01", type="pump", power_w=watts, quantity=1)]},
+                             sanitary={"pump_power_w": watts, "pump_basis": {"head_m": head}})
+    review = estimate_review(data)
+    draft = review["preliminary_estimate"]
+    assert draft["status"] == "PRELIMINARY" and draft["lines"][0]["code"] == f"SAN-PUMP-{rating}"
+    assert draft["regional_subtotals_thb"]["central_bkk"] == {200: 8500, 250: 9300, 400: 15506.30}[rating]
+    assert review["subtotal_thb"] == 100 and review["pending"][0]["amount"] is None
+    excel, cache = openpyxl.Workbook(), {}
+    _attach_regional_reference(excel, review, cache)
+    sheet = excel["ราคากลาง 6 ภาค"]
+    assert cache[sheet.title]["L8"] == draft["subtotal_thb"] and "$E7" in sheet["L7"].value
+    data.spec_json["preliminary_estimate"] = draft
+    assert estimate_review(data)["preliminary_estimate"] == draft
+    data.calc_results["sanitary"]["pump_basis"]["head_m"] = 25
+    with pytest.raises(ValueError, match="frozen design run"):
+        estimate_review(data)
+    del data.spec_json["preliminary_estimate"]
+    assert estimate_review(data)["preliminary_estimate"]["subtotal_thb"] is None
+    book["rates"]["STR-DB12-SD40"]["material_thb"] = 1
+    with pytest.raises(ValueError, match="snapshot"):
+        estimate_review(data)
+
+
+def test_draft_measured_concrete_requires_matching_grade_and_scope():
+    from app.services.calculators.estimate_reference import preliminary_price_data, regional_reference, regional_snapshot
+
+    spec = dict(preliminary_price_book=preliminary_price_data(), regional_cost_reference=regional_snapshot())
+    source = dict(quantity_evidence_id="boq.civil_v2.concrete.footing", section="footing_concrete",
+                  catalog_code="CIV-STRUCTURAL-CONCRETE-240-CYLINDER", kind="concrete", quantity=2, unit="m3")
+    row = dict(source, unpriced=True)
+    assert regional_reference(row, source, spec, {}, None)["totals"]["central_bkk"] == 5360
+    for change in (dict(quantity=3), dict(catalog_code="CIV-STRUCTURAL-CONCRETE-280-CYLINDER"), dict(unit="m2")):
+        assert regional_reference(row, dict(source, **change), spec, {}, None) is None
+
+
+def test_draft_soil_and_three_phase_do_not_invent_site_or_breaker_data():
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_factors
+    from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+    from app.services.mep_design_basis import apply_preliminary_panel
+    from app.services.runtime_spec import apply_regional_soil
+
+    for region in regional_factors():
+        choice = preliminary_basis(region, "three_phase_load_center")
+        spec = {}
+        assert apply_regional_soil(spec, choice)
+        profile = resolve_civil_v2_profile(spec)
+        assert profile["framing_policy"]["foundation_mode"] == ("pile_cap" if region == "central_bkk" else "isolated")
+        assert profile["soil"]["soil_test_required"]
+        assert profile["soil"]["allowable_bearing_kpa"] == choice["region"]["default_soil_bearing_kpa"]
+        assert apply_regional_soil({"civil": {"soil_bearing_kpa": 200}}, choice) is None
+    el = dict(phase_count=3, voltage_ll=400, voltage_ln=230, main_breaker_a=63,
+              circuits=[dict(poles=3, circuit_id="C-01"), dict(poles=1, circuit_id="C-02")])
+    basis = {"preliminary_panel": choice, "effective_rules": {"electrical": {}}}
+    apply_preliminary_panel(el, basis)
+    panel = el["preliminary_panel"]
+    assert panel["remaining_ways"] == 20 and panel["factory_layout"] == "NEEDS_EVIDENCE"
+    assert panel["mounting_center_height_m"] == 1.5 and panel["working_clearance_mm"]["depth"] == 1000
+    assert "service_equipment" not in el and el["panel_basis"]["usable_ways"] == 24
+    assert "way_layout" not in el.pop("panel_basis")
+    el["main_breaker_a"] = 125
+    apply_preliminary_panel(el, basis)
+    assert el["preliminary_panel"]["status"] == "reference_only"
+
+
 def test_schematic_riser_cannot_be_a_measured_axis_or_plan_quantity():
     from app.services.generators.estimate_review import _scope
 

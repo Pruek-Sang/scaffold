@@ -263,6 +263,43 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     return rows
 
 
+def _preliminary_estimate(
+    data: GeneratorInput, pending: list[dict[str, Any]], scope: list[dict[str, Any]], valid: bool,
+) -> dict[str, Any]:
+    """Only unresolved measurements may contribute, never mutate approved rows or totals."""
+    from app.services.calculators.estimate_reference import (
+        preliminary_basis, preliminary_price_data, regional_cost_basis, regional_snapshot,
+    )
+
+    spec = data.spec_json
+    book = spec["preliminary_price_book"]
+    selection = spec["preliminary_basis"]
+    region = selection["region"]["region_code"]
+    if (book != preliminary_price_data() or spec.get("regional_cost_reference") != regional_snapshot()
+            or selection != preliminary_basis(region, selection["panel_profile"])):
+        raise ValueError("Invalid preliminary price or design snapshot")
+    valid = valid and not bool(spec.get("engineer_overrides"))
+    if valid:
+        # Use only solver-checked dimensions. The Q2 soffit rate is per m², not per sheet.
+        for row in scope:
+            key = (row.get("comparison") or {}).get("key")
+            code = {"FASCIA": "ARCH-FASCIA-8", "SOFFIT": "ARCH-SOFFIT-V3"}.get(str(key))
+            if code and row["unit"] == book["rates"][code]["unit"] and row["quantity"] > 0:
+                row["regional_reference"] = regional_cost_basis(code, row["quantity"], row["reason"], book)
+    rows = [row for row in [*pending, *scope] if "regional_reference" in row] if valid else []
+    totals = {key: sum_thb(row["regional_reference"]["totals"][key] for row in rows)
+              for key in book["factors"]} if rows else {}
+    return {
+        "status": "PRELIMINARY" if rows else "NEEDS_EVIDENCE", "price_book_id": book["id"],
+        "version": book["version"], "region": region, "vat_basis": book["vat_basis"],
+        "matched_rows": len(rows), "unmatched_pending": sum("regional_reference" not in row for row in pending),
+        "subtotal_thb": totals.get(region), "regional_subtotals_thb": totals,
+        "lines": [{"ref": row["ref"] or row["name"], "code": row["regional_reference"]["code"],
+                   "quantity": row["quantity"], "unit": row["unit"],
+                   "amount_thb": row["regional_reference"]["totals"][region]} for row in rows],
+    }
+
+
 def estimate_review(data: GeneratorInput) -> dict[str, Any]:
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
     from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_reason
@@ -355,12 +392,20 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
     subtotal = sum_thb(row["total_price_thb"] for row in items)
     included = included_amount(items)
     vat = additional_vat(subtotal, included)
+    draft = {}
+    if "preliminary_price_book" in data.spec_json:
+        draft["preliminary_estimate"] = _preliminary_estimate(
+            data, pending, scope, bool(source) and not missing and not conflicts,
+        )
+        if ("preliminary_estimate" in data.spec_json and not data.spec_json.get("engineer_overrides")
+                and data.spec_json["preliminary_estimate"] != draft["preliminary_estimate"]):
+            raise ValueError("Preliminary workbook differs from the frozen design run")
     run = str(data.design_run_id)
     edition = _digest([run, sorted(_digest(item) for item in items),
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
     return {
-        "draft_region": region.get("region_code"),
+        **draft, "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
         "comparison_count": sum("comparison" in row for row in [*pending, *scope]),
         "priced_count": len(items), "pending_count": len(pending), "pending": pending,
@@ -377,20 +422,31 @@ def _attach_regional_reference(book, review, caches):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.datavalidation import DataValidation
-    from app.services.calculators.estimate_reference import regional_cost_basis, regional_factors
+    from app.services.calculators.estimate_reference import preliminary_price_data, regional_cost_basis, regional_factors
     from app.services.generators.thai_boq_forms import _text
 
+    draft = review.get("preliminary_estimate")
+    price_data = preliminary_price_data() if draft else None
     rows = [x for x in review["pending"] if "regional_reference" in x]
+    if draft:
+        if draft["status"] != "PRELIMINARY":
+            return
+        rows.extend(dict(x, status="UNPRICED") for x in review["scope"] if "regional_reference" in x)
     if not rows or review["status"] != "PRELIMINARY" or review["conflicts"] or review["unmatched_ids"]:
         return
     # Validate the whole cache before modifying either the workbook or its formula registry.
     for item in rows:
         basis = item["regional_reference"]
         if (not isinstance(basis, dict) or item.get("status") != "UNPRICED" or item.get("amount") is not None
-                or basis != regional_cost_basis(basis.get("code"), item.get("quantity"), basis.get("note"))
+                or basis != regional_cost_basis(basis.get("code"), item.get("quantity"), basis.get("note"), price_data)
                 or ("unit" in item and item["unit"] != {"set": "each", "ea": "each"}.get(basis["unit"], basis["unit"]))):
             raise ValueError("Regional comparison differs from the pinned unit or amount")
     factors = regional_factors()
+    if draft and (len(rows) != draft["matched_rows"] or any(
+        sum_thb(row["regional_reference"]["totals"][key] for row in rows) != draft["regional_subtotals_thb"][key]
+        for key in factors
+    )):
+        raise ValueError("Preliminary workbook differs from the runtime estimate")
     names = {"central_bkk": "กลาง / กทม.", "north": "เหนือ", "northeast": "อีสาน",
              "east": "ตะวันออก", "west": "ตะวันตก", "south": "ใต้"}
     selected = review.get("draft_region")
@@ -401,7 +457,7 @@ def _attach_regional_reference(book, review, caches):
     caches[sheet.title] = cache
     labels = [
         f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:16].upper()}",
-        f"เทียบได้ {len(rows)} จาก {review['pending_count']} รายการรอราคา   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
+        f"ทั้งโครงการ • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
         "แก้ค่าวัสดุและค่าแรงต่อหน่วยในช่องสีฟ้าเพื่อจำลองงบ   •   เทียบตามพิกัดและประเภทตู้   •   การแก้ไขอยู่ในเล่มนี้เท่านั้น",
     ]
     for i, label in enumerate(labels, 1):
@@ -414,7 +470,8 @@ def _attach_regional_reference(book, review, caches):
     first, end = 7, len(rows) + 6
     for i, row in enumerate(rows, first):
         ref = row["regional_reference"]
-        unit = {"set": "ชุด", "ea": "ตัว", "kg": "กก.", "m2": "ตร.ม."}[ref["unit"]]
+        unit = {"set": "ชุด", "ea": "ตัว", "kg": "กก.", "m2": "ตร.ม.", "m": "ม.",
+                "room": "ห้อง", "m3": "ลบ.ม."}[ref["unit"]]
         for col, value in ((1, row["name"]), (2, ref["code"]), (4, unit),
                            (13, ref["note"] + " · " + ref["source"])):
             _text(sheet, i, col, value)
@@ -502,9 +559,10 @@ def attach_estimate_review(
         tab.print_area = f"A1:E{index + 1}"
     for field in ("edition", "run", "status", "scope_open_count", "pending_count"):
         book["metadata"].append(["estimate_" + field, review[field]])
+    if whole_house or review.get("preliminary_estimate"):
+        _attach_regional_reference(book, review, caches)
     if not whole_house:
         return
-    _attach_regional_reference(book, review, caches)
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",
               "INCLUDED": "รวมในแถวราคาแล้ว",
               "UNMEASURED": "ยังวัดไม่ได้", "NOT_APPLICABLE": "นอกขอบเขต", "EXCLUDED": "ยกเว้น",

@@ -138,7 +138,7 @@ async def read_only_mcp(
     if "id" not in payload and method in {"notifications/initialized", "notifications/cancelled"}:
         return Response(status_code=202)
     request_id = payload.get("id")
-    if type(request_id) not in (str, int):
+    if type(request_id) is not str and type(request_id) is not int:
         return _error(None, -32600, "Requests require a string or integer id", 400)
 
     if method == "initialize":

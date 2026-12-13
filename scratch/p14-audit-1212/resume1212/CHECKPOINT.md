@@ -1,5 +1,16 @@
 # FAIL — ไม่ผ่าน ต้องแก้ไข · SCAFFOLD Phase 1–4 · 13 ธันวาคม 2569
 
+## 2026-12-13 22:18 ICT · W1-02A DONE · [GitHub #116](https://github.com/Pruek-Sang/scaffold/issues/116)
+
+- Commit on main from `b992c45` — `feat(boq): wire Thai preliminary price book, regional soil and LP-1 profiles (W1-02A)` (`Closes #116`). Resolve with `git log -1 --oneline --grep="^Closes #116$"`.
+- W1-02A scoped pytest 318 passed (78.16s), Ruff 0, MyPy 0 (360 files). แก้เงื่อนไขตรวจชนิด request ID ของ MCP หนึ่งบรรทัดให้ MyPy ตรวจทั้งแอปได้ ยังคงรับเฉพาะ str หรือ int และปฏิเสธ bool
+- PostgreSQL 16 ชั่วคราว นำเข้าซ้ำ 2 รอบยังมีบัญชีร่าง 1 เล่ม 45 รายการ ทดสอบราคาเพี้ยนแล้วระบบบล็อก ยืนยันแยกจากบัญชีใช้งานจริง ไม่ได้เขียนฐาน production
+- `seed_catalog_price_v2.py` ผูก 44 รายการ Q2/2569 + 6 ตัวคูณรายภาคและปั๊ม 400W เสริม รันใหม่หลัง seed โดยไม่ระบุบัญชีใช้กลาง/กทม. และเลือก LP-1 จากเฟสที่คำนวณได้ กำหนดภาคและตู้เองได้ คงค่าดินโครงการหากมี
+- `preliminary_estimate` ใช้เฉพาะงานรอราคาที่ตรวจที่มาได้ แก้วัสดุและค่าแรงในชีต ราคากลาง 6 ภาค ได้ ยอด ปร.4/ปร.5 คงเดิม อุปกรณ์และงานขาดหลักฐานยังรอยืนยัน
+- ข้อมูลเสริมนอก 44 รายการ [WP-405R2 400W](https://www.mitsubishi-kyw.co.th/sites/default/files/imported/2026-09/Catalog-HP-2026.pdf#page=6) [ราคาวัสดุ 14,006.30 บาทก่อน VAT](https://intersupply1992.co.th/plumbing/pump/mitsubishi-m151-2169) สมมติค่าแรง 1,500 บาทตาม 250W ต้องตรวจ H-Q และ [ขนาดตู้ QO3-100EZ24G/SN](https://www.qualitech.co.th/wp-content/uploads/2023/09/retailer-price-list-schneider-2023_cp.pdf#page=37) ไม่ยืนยันเลขช่องโรงงานหรือพิกัดเมน
+- SW 18/27 ปิดบางส่วน 2 รอทำ 7 · Construction sign-off 13/40 FAIL ต้องมีผลเจาะดิน หลักฐานอุปกรณ์ และวิศวกรลงนาม
+- ถัดไป W1-05 [#117](https://github.com/Pruek-Sang/scaffold/issues/117) NEW-41/42 ผัง หลังคา D03 ฐานราก ป้าย F3/F4 ท่อหน้าตู้ และระยะเสาใกล้ทางเข้าบันได แล้วจึง W1-07 #118 ตรวจ QA-HARD13 rev4
+
 ## 2026-12-13 21:40:00 ICT · Canvas Detail · main · ปิดชุดงานง่ายครบ 5 Tickets (`W1-06`, `W1-02B`, `W1-03` safe, `W1-04`, `W2-02` partial) — เหลือเฉพาะ Critical + Wave 2 UI + Wave 3
 
 **FAIL — ยังไม่ผ่านส่งก่อสร้าง (ฐาน 13/40 คงเดิม)** · **PASS — ปิดงานง่ายระดับซอฟต์แวร์เพิ่มครบตามคำสั่งเจ้าของโครงการ (`W1-06`, `W1-02B`, `W1-04` DONE + `W1-03`, `W2-02` safe/local parts DONE; ปิด `NEW-43/45/46/47` ครบ 4/7)**

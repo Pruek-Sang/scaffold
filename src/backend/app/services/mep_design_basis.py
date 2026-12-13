@@ -296,7 +296,10 @@ def preliminary_rail_review(loads: list[tuple[str, str]]) -> dict[str, Any]:
 
 def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -> None:
     """Project a compatible LP-1 reference without changing any circuit or a supplied panel."""
+    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL
+
     choice = basis["preliminary_panel"]
+    three_phase = choice["panel_profile"] == THREE_PHASE_PANEL
     profile = choice["panel"]
     circuits = electrical["circuits"]
     policy_b = choice["panel_profile"] == "full_rcbo_din_rail"
@@ -309,6 +312,9 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
         "branch_count": branch_count, "remaining_ways": profile["usable_ways"] - branch_count,
         "reserved_modules": modules,
         "remaining_modules": profile["module_capacity"] - modules if modules is not None else None,
+        "model": profile["model"], "system": profile["system"], "bus_rating_a": profile["bus_rating_a"],
+        "mounting_center_height_m": profile["mounting_center_height_m"],
+        "working_clearance_mm": deepcopy(profile["working_clearance_mm"]),
         "layout": profile["panel_layout"], "source_sha256": choice["sha256"],
     }
     electrical["preliminary_panel"] = summary
@@ -329,13 +335,46 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
                                     or len(set(ids)) != branch_count)):
         reason = "ตรวจรายการวงจรและรหัสที่ขาดหรือซ้ำก่อนจัดตู้"
     elif type(electrical.get("phase_count")) is not int or electrical.get("voltage_ln", 230) != 230:
-        reason = "ตรวจจำนวนเฟสและแรงดันเทียบกับตู้ตัวอย่าง 1 เฟส 230 V"
+        reason = "ตรวจจำนวนเฟสและแรงดันเทียบกับตู้ตัวอย่าง"
+    elif three_phase:
+        # Main-lug envelope only. Do not infer protection, pole schedule or a factory layout.
+        amps = electrical.get("main_breaker_a")
+        poles = [row.get("poles") for row in circuits]
+        if (electrical.get("phase_count") != 3 or electrical.get("voltage_ll", 400) != 400
+                or amps is None or type(amps) not in (int, float) or not 0 < amps <= profile["bus_rating_a"]):
+            reason = "ตรวจเฟส แรงดัน และกระแสเมนเทียบกับตู้ตัวอย่าง 3 เฟส"
+        elif len(ids) != branch_count or any(type(p) is not int or p not in (1, 2, 3) for p in poles):
+            reason = "รอตรวจจำนวนขั้วและรหัสวงจรของตู้ 3 เฟส"
+        else:
+            summary["remaining_ways"] = profile["usable_ways"] - sum(poles)
+            if summary["remaining_ways"] < 0:
+                reason = "จำนวนขั้วเกินพื้นที่ตู้ 3 เฟส"
+            else:
+                summary.update(status="derived_preliminary", occupied_poles=sum(poles),
+                               factory_layout="NEEDS_EVIDENCE", main_protection="NEEDS_EVIDENCE")
+                electrical["panel_basis"] = {
+                    "bus_rating_a": profile["bus_rating_a"], "usable_ways": profile["usable_ways"],
+                    "field_sources": {
+                        key: {"source_status": "derived_preliminary", "profile_id": choice["panel_profile"],
+                              "source_sha256": choice["sha256"], "edition": profile["edition"]}
+                        for key in ("bus_rating_a", "usable_ways")
+                    },
+                }
+                return
     elif electrical.get("phase_count") != 1 or electrical.get("main_breaker_a") != 50:
         reason = "พิกัดเมนหรือจำนวนเฟสต่างจากตู้ตัวอย่าง"
     elif summary["remaining_ways"] < 0 or (modules is not None and modules > profile["module_capacity"]):
         reason = "ตู้ตัวอย่างมีพื้นที่ไม่พอสำหรับวงจรที่คำนวณได้"
     elif not policy_b:
-        reason = "ตู้ปลั๊กออนเป็นตัวเลือกเปรียบเทียบ ต้องตรวจชนิดและขนาดลูกย่อยก่อนจัดตู้"
+        if len(ids) != branch_count or not all(
+            type(row.get("poles")) is int and row["poles"] == 1 and row.get("ic_ka") == 6 and (
+                (row.get("requires_rcd") is False and row.get("breaker_type") == "MCB"
+                 and row.get("breaker_a") in (10, 16, 20))
+                or (row.get("requires_rcd") is True and row.get("breaker_type") == "RCBO"
+                    and row.get("rcd_type") == "RCBO 30mA" and row.get("breaker_a") in (10, 16))
+            ) for row in circuits
+        ):
+            reason = "ตู้ปลั๊กออนเป็นตัวเลือกเปรียบเทียบ ต้องตรวจชนิดและขนาดลูกย่อยก่อนจัดตู้"
     elif not all(
         row.get("breaker_type") == "RCBO" and type(row.get("poles")) is int and row.get("poles") == 1
         and row.get("requires_rcd") is True and row.get("rcd_type") == "RCBO 30mA"
@@ -349,7 +388,7 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
         return
 
     summary["status"] = "derived_preliminary"
-    if ids:
+    if ids and policy_b:
         review = preliminary_rail_review([(row["circuit_id"], row.get("load_type", "")) for row in circuits])
         summary["rail_review"] = review
         if review["over_limit"] or review["unclassified"]:

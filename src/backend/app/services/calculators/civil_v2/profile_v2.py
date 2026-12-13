@@ -205,7 +205,7 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
             "allowable_bearing_kpa": regional_qa,
             "source_status": "profile_assumed",
             "soil_test_required": True,
-            "note": f"Regional draft spread footing {regional_qa:g} kPa. Site bearing not verified.",
+            "note": f"Regional draft soil bearing {regional_qa:g} kPa. Site bearing not verified.",
         })
 
     explicit_pile_q = _finite_positive(

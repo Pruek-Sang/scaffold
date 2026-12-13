@@ -318,6 +318,26 @@ def _bind_soil_bearing(spec: dict[str, Any], civil: dict[str, Any]) -> None:
         civil.pop("soil_bearing_kpa", None)
 
 
+def apply_regional_soil(house_spec: dict[str, Any], choice: dict[str, Any]) -> str | None:
+    """Set draft assumptions only when the project supplies no bearing value."""
+    from app.services.calculators.estimate_reference import preliminary_basis
+
+    region = choice["region"]
+    if choice != preliminary_basis(region["region_code"], choice["panel_profile"]):
+        raise ValueError("Preliminary profile does not match the frozen edition")
+    civil = dict(house_spec.get("civil") or {})
+    if civil.get("soil_bearing_kpa") is not None or house_spec.get("soil_bearing_kpa") is not None:
+        return None
+    mode = civil.get("foundation_mode") or house_spec.get("foundation_mode") or "auto"
+    if mode == "auto":
+        mode = "pile_cap" if region["foundation_mode"] == "pile_preliminary_required" else "isolated"
+    bearing = region["default_soil_bearing_kpa"] if mode == "pile_cap" else choice["spread_bearing_kpa"]
+    civil.update(regional_bearing_kpa=bearing, foundation_mode=mode, soil_test_required=True)
+    house_spec["civil"] = civil
+    label = "เสาเข็ม" if mode == "pile_cap" else "ฐานแผ่"
+    return f"{region['label_th']} {label} {bearing:g} kPa สำหรับแบบร่างเท่านั้น {region['warning_th']}"
+
+
 def _bind_pump_head(spec: dict[str, Any], sanitary: dict[str, Any]) -> None:
     """Reconcile declared heads before hashing the runtime and before calculations."""
     paths = (

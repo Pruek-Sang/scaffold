@@ -520,10 +520,20 @@ async def create_design_run(
                 detail=str(exc),
             ) from exc
 
-    from app.services.calculators.estimate_reference import comparison_snapshot, preliminary_basis, regional_snapshot
+    from app.services.calculators.estimate_reference import (
+        PRELIMINARY_BOOK_ID, comparison_snapshot, load_preliminary_book, preliminary_basis, regional_snapshot,
+    )
 
-    draft = {}
-    if region_code or panel_profile:
+    if resolved_price_book_id == PRELIMINARY_BOOK_ID:
+        raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
+    draft: dict[str, Any] = {}
+    # Explicit payable-only runs remain available for independently verified projects.
+    if region_code or panel_profile or price_book_id is None:
+        price_data = await load_preliminary_book(db)
+        if price_data:
+            draft["preliminary_price_book"] = price_data
+            draft["auto_panel"] = panel_profile is None
+    if region_code or panel_profile or draft:
         draft["preliminary_basis"] = preliminary_basis(
             region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
         )
@@ -1007,22 +1017,13 @@ async def execute_design_run(
             runtime_snapshot["derived_floor_assumptions"] = floor_assumptions
         selected = (initial_snapshot or {}).get("preliminary_basis")
         if selected:
-            from app.services.calculators.estimate_reference import preliminary_basis
+            from app.services.runtime_spec import apply_regional_soil
 
-            region = selected["region"]
-            if selected != preliminary_basis(region["region_code"], selected["panel_profile"]):
-                raise ValueError("Preliminary profile does not match the frozen edition")
+            note = apply_regional_soil(house_spec, selected)
             runtime_snapshot["preliminary_basis"] = deepcopy(selected)
-            civil_inputs = dict(house_spec.get("civil") or {})
-            if civil_inputs.get("soil_bearing_kpa") is None and house_spec.get("soil_bearing_kpa") is None:
-                civil_inputs.pop("soil_bearing_kpa", None)
-                civil_inputs["regional_bearing_kpa"] = selected["spread_bearing_kpa"]
-                house_spec["civil"] = civil_inputs
-                runtime_snapshot["civil"] = deepcopy(civil_inputs)
-                wall_assumptions.append(
-                    f"{region['label_th']} ใช้ฐานแผ่เปรียบเทียบ {selected['spread_bearing_kpa']:g} kPa "
-                    f"สำหรับแบบร่างเท่านั้น {region['warning_th']}"
-                )
+            if note:
+                runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
+                wall_assumptions.append(note)
         runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
         house_spec["electrical_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]
@@ -1172,12 +1173,17 @@ async def execute_design_run(
 
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
+        if selected and isinstance(electrical, dict) and electrical.get("circuits"):
+            from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+            from app.services.mep_design_basis import apply_preliminary_panel
+
+            if (initial_snapshot or {}).get("auto_panel") and electrical.get("phase_count") == 3:
+                selected = preliminary_basis(selected["region"]["region_code"], THREE_PHASE_PANEL)
+                runtime_snapshot["preliminary_basis"] = selected
+                runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+            apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])
         rules = runtime_snapshot["mep_design_basis"]["effective_rules"]["electrical"]
         if isinstance(electrical, dict) and electrical.get("circuits") and architecture:
-            if selected:
-                from app.services.mep_design_basis import apply_preliminary_panel
-
-                apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
             panel = locate_main_panel(
@@ -1186,7 +1192,7 @@ async def execute_design_run(
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
             if panel is not None:
-                if selected and (electrical.get("preliminary_panel") or {}).get("status") == "derived_preliminary":
+                if selected and electrical.get("preliminary_panel"):
                     from app.services.electrical_placement_model import review_panel_space
 
                     panel["placement_review"] = review_panel_space(panel, architecture, selected)
@@ -1442,6 +1448,8 @@ async def execute_design_run(
             runtime_snapshot["estimate_reference_book"] = deepcopy(initial_snapshot["estimate_reference_book"])
             if initial_snapshot.get("regional_cost_reference"):
                 runtime_snapshot["regional_cost_reference"] = deepcopy(initial_snapshot["regional_cost_reference"])
+            if initial_snapshot.get("preliminary_price_book"):
+                runtime_snapshot["preliminary_price_book"] = initial_snapshot["preliminary_price_book"]
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
         run.input_snapshot = deepcopy(runtime_snapshot)
@@ -1464,6 +1472,43 @@ async def execute_design_run(
         # ── 8. Build result_summary ───────────────────────────────────────
         priced_rows = await _fetch_boq_items_for_run(db, run.id)
         total_boq_price = sum_thb(row.total_price_thb for row in priced_rows)
+        if "preliminary_price_book" in runtime_snapshot:
+            from app.services.architecture_snapshot import load_architecture_geometry_snapshot
+            from app.services.exports import _map_dxf_composition
+            from app.services.generators.base import GeneratorInput
+            from app.services.generators.estimate_review import estimate_review
+
+            frozen = load_architecture_geometry_snapshot(
+                runtime_snapshot, project_id=run.project_id, spec_id=run.spec_id, design_run_id=run.id,
+            )
+            if frozen is None:
+                raise ValueError("Missing geometry for preliminary takeoff")
+            takeoff_rooms = [
+                {**payload, "id": room.id, "floor_id": room.floor_id, "room_type": room.room_type,
+                 "source_spec_id": room.source_spec_id, "floor_source_spec_id": room.floor.source_spec_id,
+                 "_floor_level_z_m": room.floor.level_z_m, "_floor_slab_thickness_m": room.floor.slab_thickness_m}
+                for room, payload in zip(rooms, room_payload, strict=True) if room.floor is not None
+            ]
+            composition = _map_dxf_composition(run, project, takeoff_rooms, {
+                "room_boundary_vertices": frozen.boundaries, "wall_segments": frozen.walls,
+                "openings": frozen.openings, **frozen.ancillary_geometry,
+            }, runtime_snapshot)
+
+            # Use the workbook's quantity and conflict checks before freezing a separate draft subtotal.
+            review = estimate_review(GeneratorInput(
+                project_id=run.project_id, project_name=project.name, project_code=project.code,
+                design_run_id=run.id, spec_id=run.spec_id, spec_version=int(runtime_snapshot.get("version", 1)),
+                rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
+                boq_items=[{
+                    "discipline": row.discipline, "section": row.section, "description": row.description,
+                    "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
+                    "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
+                    "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
+                    "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
+                } for row in priced_rows],
+            ))
+            runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
+            run.input_snapshot = deepcopy(runtime_snapshot)
         economy_requested = program.get("economical_design_requested") or {}
         if (runtime_spec.floors.value == 1 and isinstance(economy_requested, dict)
                 and economy_requested.get("value") is True):
@@ -1510,7 +1555,7 @@ async def execute_design_run(
         }
 
         for key in ("brief_area_basis", "brief_ceiling_targets", "brief_parking_clearance",
-                    "brief_wall_thickness_basis", "brief_economical_estimate"):
+                    "brief_wall_thickness_basis", "brief_economical_estimate", "preliminary_estimate"):
             if key in runtime_snapshot:
                 run.result_summary[key] = runtime_snapshot[key]
 

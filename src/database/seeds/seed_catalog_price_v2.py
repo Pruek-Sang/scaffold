@@ -20,6 +20,7 @@ import os
 import uuid
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -114,6 +115,49 @@ class CatalogCounts(TypedDict):
     price_items_inserted: int
     price_items_updated: int
     total_disciplines: dict[str, int]
+
+
+async def seed_preliminary_price_book(session: AsyncSession) -> int:
+    """Seed in the caller's transaction. Inactive book and catalog rows are draft-only."""
+    from app.services.calculators.estimate_reference import load_preliminary_book, preliminary_price_data
+
+    book = preliminary_price_data()
+    rates = book.pop("rates")
+    book_id = uuid.UUID(book["id"])
+    await session.execute(text("""
+        INSERT INTO bim.price_books (id, name, version, effective_from, is_active, created_at, updated_at)
+        VALUES (:id, :name, :version, :start, false, now(), now())
+        ON CONFLICT (id) DO NOTHING
+    """), {"id": book_id, "name": "PRELIMINARY / ราคากลางอ้างอิง Q2/2569 + WP-405R2",
+           "version": book["version"], "start": date(2026, 4, 1)})
+    disciplines = {"STR": "civil", "ARCH": "architecture", "ELEC": "electrical",
+                   "HVAC": "hvac", "SAN": "sanitary"}
+    entries = []
+    prices = []
+    for code, rate in rates.items():
+        entries.append({
+            "id": uuid.uuid5(NAMESPACE_CATALOG, code), "code": code, "name": rate["source"],
+            "unit": rate["unit"], "discipline": disciplines[code.split("-")[0]],
+        })
+        prices.append({
+            "id": uuid.uuid5(book_id, code), "book_id": book_id, "code": code,
+            "price": Decimal(str(rate["material_thb"])) + Decimal(str(rate["labor_thb"])),
+            "meta": json.dumps({**book, "rate": rate}, ensure_ascii=False),
+        })
+    await session.execute(text("""
+        INSERT INTO bim.catalog_entries (id, kind, code, name, unit, discipline, data, is_active, created_at, updated_at)
+        VALUES (:id, 'preliminary', :code, :name, :unit, :discipline, '{}'::jsonb, false, now(), now())
+        ON CONFLICT (code) DO NOTHING
+    """), entries)
+    await session.execute(text("""
+        INSERT INTO bim.price_book_items (id, price_book_id, catalog_entry_id, unit_price, currency, source_meta, created_at)
+        SELECT :id, :book_id, id, :price, 'THB', CAST(:meta AS jsonb), now()
+        FROM bim.catalog_entries WHERE code=:code
+        ON CONFLICT (price_book_id, catalog_entry_id) DO NOTHING
+    """), prices)
+    if await load_preliminary_book(session) is None:
+        raise ValueError("Missing preliminary price book")
+    return len(prices)
 
 
 async def seed_catalog_price(session: AsyncSession) -> CatalogCounts:
@@ -241,10 +285,12 @@ async def seed_catalog_price(session: AsyncSession) -> CatalogCounts:
             price_item_updated=price_item_updated,
         )
 
+    preliminary_count = await seed_preliminary_price_book(session)
     # A later conflict must never leave a partially corrected book.
     await session.commit()
     logger.info(
         "seeding_complete",
+        preliminary_items=preliminary_count,
         catalog_inserted=catalog_inserted,
         catalog_updated=catalog_updated,
         price_book=price_book_count,
@@ -264,6 +310,9 @@ async def seed_catalog_price(session: AsyncSession) -> CatalogCounts:
 
 async def main() -> None:
     """Standalone runner."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
     structlog.configure(
         processors=[
             structlog.stdlib.add_log_level,
