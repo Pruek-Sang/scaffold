@@ -71,9 +71,38 @@ def test_hvac_minimum_is_not_an_installed_rating(minimum):
     assert room["circuit_load"]["power_w"] == room["power"]["power_w"]
     assert room["eer_basis"]["minimum"] == 11
     assert room["eer_basis"]["calculation"] == 10
+    assert room["eer_basis"]["calculation_policy"] == "conservative_electrical_sizing"
     assert room["eer_basis"]["model_verified"] is False
     assert "Bedroom" in result["warnings"][0] and "EER" in result["warnings"][0]
+    assert "เผื่อความปลอดภัย" in result["warnings"][0]
     assert spec == before
+
+
+def test_regional_price_table_and_json_units_agree_for_all_44_codes():
+    import json
+    import re
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[4]
+    json_path = repo / "src/backend/app/assets/boq/thai-preliminary-2026-q2.json"
+    md_path = repo / "src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md"
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    jmap = {row["code"]: row["unit"] for row in data["midrange_unit_prices_bkk_2026q2_ex_vat"]}
+    unit_map = {
+        "ตร.ม.": "m2", "ลบ.ม.": "m3", "ลบ.ม. (คิว)": "m3", "กก.": "kg",
+        "ม.": "m", "ต้น": "ea", "ชุด": "set", "ตัว": "ea", "ใบ": "ea",
+        "ห้อง": "room", "ดวง": "ea", "ดวง (ea)": "ea",
+    }
+    md_text = md_path.read_text(encoding="utf-8")
+    rows = re.findall(r"\|\s*`([A-Z0-9-]+)`\s*\|[^|]+\|\s*([^|]+?)\s*\|", md_text)
+    assert len(rows) == len(jmap) == 44
+    mismatches = [
+        (code, unit_th, unit_map.get(unit_th), jmap[code])
+        for code, unit_th in rows
+        if code in jmap and unit_map.get(unit_th) != jmap[code]
+    ]
+    assert mismatches == [], f"Unit mismatch between regional MD and JSON: {mismatches}"
+    assert jmap["ELEC-LED-12W"] == "ea"
 
 
 @pytest.mark.parametrize("minimum", [True, 0, -2, "bad", float("inf"), float("nan"), {"value": None}])

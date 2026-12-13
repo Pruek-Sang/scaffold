@@ -2442,8 +2442,9 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
         power = ac_power_consumption(ac_size["recommended_btu"])
         if minimum_eer is not None and power["eer"] < minimum_eer:
             warnings.append(
-                f"{room.get('name') or room_id} ใช้ค่า EER เบื้องต้น {power['eer']:g} "
-                f"ต่ำกว่าเกณฑ์เลือกรุ่น {minimum_eer:g} ให้ตรวจรุ่นและกำลังไฟจริงก่อนยืนยันโหลด"
+                f"{room.get('name') or room_id} คำนวณโหลดไฟฟ้าเผื่อความปลอดภัยที่ EER {power['eer']:g} "
+                f"(เกณฑ์เลือกรุ่นประหยัดไฟ >= {minimum_eer:g}) "
+                f"ให้ยืนยันรุ่นและกำลังไฟจริงจากแค็ตตาล็อกก่อนสั่งซื้อ"
             )
 
         # Circuit load — use standard AC size, not raw BTU
@@ -2466,6 +2467,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
                 "eer_basis": {
                     "calculation": power["eer"],
                     "minimum": minimum_eer,
+                    "calculation_policy": "conservative_electrical_sizing",
                     "model_verified": False,
                 },
                 "circuit_load": circuit,
