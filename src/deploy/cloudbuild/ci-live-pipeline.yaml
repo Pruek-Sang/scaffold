@@ -416,13 +416,17 @@ steps:
   - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
     id: verify-main-fast
     waitFor: ["master-red-ledger"]
-    entrypoint: python3
+    entrypoint: bash
     env:
       - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
       - REQUIRE_SEPARATE_FAST_BUILD=${_REQUIRE_SEPARATE_FAST_BUILD}
       - SOURCE_SHA=${COMMIT_SHA}
       - RELEASE_BUILD=${BUILD_ID}
-    args: ["src/deploy/cloudbuild/release.py", "gate"]
+    args:
+      - -ceu
+      - |
+        PY="$$(command -v python3 || gcloud info --format='value(basic.python_location)')"
+        "$$PY" src/deploy/cloudbuild/release.py gate
 
   # ── 7. Publish Immutable Verified Digests to Artifact Registry ────────────
   - name: gcr.io/cloud-builders/docker
@@ -466,13 +470,17 @@ steps:
   - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
     id: migrate-canary-promote
     waitFor: ["publish-verified-images"]
-    entrypoint: python3
+    entrypoint: bash
     env:
       - DEPLOY_PRODUCTION=${_DEPLOY_PRODUCTION}
       - REQUIRE_SEPARATE_FAST_BUILD=${_REQUIRE_SEPARATE_FAST_BUILD}
       - SOURCE_SHA=${COMMIT_SHA}
       - RELEASE_BUILD=${BUILD_ID}
-    args: ["src/deploy/cloudbuild/release.py", "release"]
+    args:
+      - -ceu
+      - |
+        PY="$$(command -v python3 || gcloud info --format='value(basic.python_location)')"
+        "$$PY" src/deploy/cloudbuild/release.py release
 
   # ── 9A. On-Production LiveTest Track L1: Health + RAG 403 + Brief + Citations
   - name: python:3.12-slim
@@ -614,8 +622,9 @@ steps:
         echo "=================================================================="
         echo "ON-PRODUCTION LIVETEST EXITS: L1_api_rag=$$l1 | L2_32docs_rbac=$$l2 | L3_browser_e2e=$$l3"
         echo "=================================================================="
+        PY="$$(command -v python3 || gcloud info --format='value(basic.python_location)')"
         summary_rc=0
-        python3 src/deploy/cloudbuild/summarize_junit.py \
+        "$$PY" src/deploy/cloudbuild/summarize_junit.py \
           --junit-glob="/workspace/_cb_live_report/03-*.xml" \
           --junit-glob="/workspace/_cb_live_report/04-*.xml" \
           --junit-glob="/workspace/_cb_live_report/05*.xml" \
@@ -641,7 +650,7 @@ steps:
         # Policy 2A: Auto-rollback immediately if Track L1 or Track L2 failed!
         if [ "$$l1" != "0" ] || [ "$$l2" != "0" ]; then
           echo "[CRITICAL] On-Production Track L1 ($$l1) or Track L2 ($$l2) FAILED -> Executing Policy 2A Auto-Rollback!"
-          python3 src/deploy/cloudbuild/release.py rollback
+          "$$PY" src/deploy/cloudbuild/release.py rollback
           exit 1
         fi
         if [ "$$l3" != "0" ] || [ "$$summary_rc" != "0" ]; then

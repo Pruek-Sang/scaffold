@@ -65,7 +65,13 @@ def cloud(*args: str):
         check=True,
         timeout=520,
     )
-    return json.loads(result.stdout or "null")
+    raw = (result.stdout or "").strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return None
 
 
 def check_fast(build: dict, sha: str) -> None:

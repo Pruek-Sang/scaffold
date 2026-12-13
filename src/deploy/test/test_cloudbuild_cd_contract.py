@@ -78,6 +78,19 @@ def test_live_pipeline_enforces_predeploy_canary_onprod_and_policy_2a_rollback()
     assert "SCAFFOLD_LIVE_E2E=1" in raw
     assert "--mode production" in raw
 
+    # google-cloud-cli:slim does not expose python3 on $PATH; every step running
+    # Python inside google-cloud-cli:slim must resolve gcloud's bundled python.
+    for step in parsed["steps"]:
+        if "google-cloud-cli:slim" in str(step.get("name", "")):
+            assert step.get("entrypoint") != "python3", (
+                f"Step {step.get('id')} must not use entrypoint: python3 on google-cloud-cli:slim"
+            )
+            body = " ".join(str(a) for a in (step.get("args") or []))
+            if "release.py" in body or "summarize_junit.py" in body:
+                assert "basic.python_location" in body, (
+                    f"Step {step.get('id')} must resolve bundled python via gcloud info"
+                )
+
 
 def test_migrate_entrypoint_preserves_seed_purge_quota_safety_order() -> None:
     raw = (CB_DIR / "migrate.py").read_text(encoding="utf-8")
