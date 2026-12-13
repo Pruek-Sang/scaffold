@@ -935,3 +935,117 @@ async def test_numeric_material_code_is_not_a_substring_or_an_integer():
     assert "is_active" in str(db.execute.call_args.args[0].whereclause)
     assert page.total == 0 and page.items == []
     db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_boq_elec_groups_interleaved_pending_items_without_duplicate_section_headers():
+    import io
+    import openpyxl
+
+    from app.services.generators.base import GeneratorInput
+    from app.services.generators.boq_generator import BOQGenerator
+
+    boq_items = [
+        {
+            "description": "Cable C-01 - Lighting",
+            "discipline": "electrical",
+            "section": "wiring",
+            "quantity": 20.0,
+            "unit": "m",
+            "unit_price_thb": 15.0,
+            "total_price_thb": 300.0,
+            "price_source_status": "VERIFIED",
+            "price_snapshot": {
+                "price_source_status": "VERIFIED",
+                "unit_price": 15.0,
+                "quantity_source_ids": ["c-01"],
+            },
+            "quantity_evidence_id": "boq.elec.c01",
+            "quantity_trace": "c-01: 20.0",
+        },
+        {
+            "description": "Water Heater Bathroom 1",
+            "discipline": "electrical",
+            "section": "connected_equipment",
+            "quantity": 1.0,
+            "unit": "each",
+            "unit_price_thb": 3290.0,
+            "total_price_thb": 3290.0,
+            "price_source_status": "VERIFIED",
+            "price_snapshot": {
+                "price_source_status": "VERIFIED",
+                "unit_price": 3290.0,
+                "quantity_source_ids": ["wh-1"],
+            },
+            "quantity_evidence_id": "boq.elec.wh1",
+            "quantity_trace": "wh-1: 1.0",
+        },
+    ]
+    interleaved_pending = [
+        {
+            "discipline": "electrical",
+            "section": "branch_protection",
+            "description": "RCBO 6A C-01",
+            "quantity": 1.0,
+            "unit": "each",
+            "price_status": "UNPRICED",
+            "finding": "Pending catalog confirmation",
+            "quantity_evidence_id": "boq.elec.rcbo.c01",
+        },
+        {
+            "discipline": "electrical",
+            "section": "connected_equipment",
+            "description": "AC 9000 BTU C-14",
+            "quantity": 1.0,
+            "unit": "each",
+            "price_status": "UNPRICED",
+            "finding": "Pending catalog confirmation",
+            "quantity_evidence_id": "boq.elec.ac.c14",
+        },
+        {
+            "discipline": "electrical",
+            "section": "branch_protection",
+            "description": "RCBO 6A C-15",
+            "quantity": 1.0,
+            "unit": "each",
+            "price_status": "UNPRICED",
+            "finding": "Pending catalog confirmation",
+            "quantity_evidence_id": "boq.elec.rcbo.c15",
+        },
+        {
+            "discipline": "electrical",
+            "section": "connected_equipment",
+            "description": "Water Pump C-17",
+            "quantity": 1.0,
+            "unit": "each",
+            "price_status": "UNPRICED",
+            "finding": "Pending catalog confirmation",
+            "quantity_evidence_id": "boq.elec.pump.c17",
+        },
+    ]
+    gen_input = GeneratorInput(
+        project_id=uuid4(),
+        project_name="Section Grouping Guard",
+        project_code="SG-01",
+        spec_id=uuid4(),
+        spec_version=1,
+        design_run_id=uuid4(),
+        spec_json={
+            "lod_level": 200,
+            "preliminary_boq_parameter_register": interleaved_pending,
+        },
+        rooms=[],
+        calc_results={"boq": {"items": boq_items}},
+        boq_items=boq_items,
+    )
+    result = await BOQGenerator("BOQ-ELEC").generate(gen_input)
+    wb = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
+    ws = wb["BOQ-ELEC"]
+    headers = [
+        str(row[0] or "").strip()
+        for row in ws.iter_rows(values_only=True)
+        if row and str(row[0] or "").strip().startswith("---") and str(row[0] or "").strip().endswith("---")
+    ]
+    assert headers == ["--- wiring ---", "--- connected_equipment ---", "--- branch_protection ---"]
+    assert len(headers) == len(set(headers))
+    assert result.metadata["grand_total_thb"] == pytest.approx(3590.0)

@@ -662,7 +662,18 @@ class BOQGenerator(BaseGenerator):
         section_subtotals: dict[str, float] = {}
         current_section = ""
 
-        for idx, item in enumerate((*filtered_items, *pending), 1):
+        # Group priced and pending items stably by section so each section
+        # banner appears once (never interleaved when pending rows span sections).
+        grouped_sections: dict[str, list[dict[str, Any]]] = {}
+        for item in (*filtered_items, *pending):
+            grouped_sections.setdefault(str(item["section"]), []).append(item)
+        ordered_items = [
+            item
+            for section_rows in grouped_sections.values()
+            for item in section_rows
+        ]
+
+        for idx, item in enumerate(ordered_items, 1):
             desc = item["description"]
             section = item["section"]
             # S2: Ensure minimum quantity of 1 for items that appear in the BOQ.

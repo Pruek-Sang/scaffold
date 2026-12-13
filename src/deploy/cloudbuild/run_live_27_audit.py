@@ -289,6 +289,8 @@ def verify_market_boq_total(files: dict[str, bytes]) -> str:
 
     total = Decimal(0)
     unpriced_count = 0
+    raw_unpriced_count = 0
+    scope_pending_count: int | None = None
     for code in ("BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN"):
         book = openpyxl.load_workbook(io.BytesIO(files[code]), data_only=True, read_only=True)
         try:
@@ -296,15 +298,36 @@ def verify_market_boq_total(files: dict[str, bytes]) -> str:
                 row[1] for row in book["metadata"].values if row[0] == "boq_truth_independent_total_thb"
             )
             total += Decimal(str(direct))
-            unpriced_count += sum(
+            raw_unpriced_count += sum(
                 type(row[0]) is int and row[8] == "UNPRICED" for row in book[code].values
             )
+            if "แบบ ปร.4" in book.sheetnames:
+                unpriced_count += sum(
+                    type(row[0]) is int and row[4] is None and row[6] is None
+                    for row in book["แบบ ปร.4"].values
+                )
+            else:
+                unpriced_count += sum(
+                    type(row[0]) is int and row[8] == "UNPRICED" for row in book[code].values
+                )
             if code == "BOQ-ARCH":
                 house_total, = (
                     row[4] for row in book["ปร.5 รวมทั้งบ้าน"].values if row[1] == "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"
                 )
+                if "ขอบเขตงาน" in book.sheetnames:
+                    scope_pending_count = sum(
+                        1 for row in book["ขอบเขตงาน"].values if row and len(row) > 1 and row[1] == "รอราคา"
+                    )
         finally:
             book.close()
+    if unpriced_count < raw_unpriced_count:
+        raise ValueError(
+            f"แบบ ปร.4 unpriced count ({unpriced_count}) is less than hidden BOQ sheet UNPRICED rows ({raw_unpriced_count})"
+        )
+    if scope_pending_count is not None and scope_pending_count != unpriced_count:
+        raise ValueError(
+            f"BOQ-ARCH ขอบเขตงาน pending count ({scope_pending_count}) differs from แบบ ปร.4 unpriced rows ({unpriced_count})"
+        )
     with pymupdf.open(stream=files["OWNER-SUMMARY"], filetype="pdf") as pdf:
         printed = " ".join(" ".join(page.get_text().split()) for page in pdf)
     priced_label = "Priced BOQ Subtotal"
@@ -382,9 +405,44 @@ def _e4_outlet_centers(page: Any) -> list[Any]:
     return centers
 
 
-def _e4_room_subtitles(page: Any, floor: Any) -> dict[str, str]:
+def _e4_room_subtitles(page: Any, floor: Any) -> tuple[dict[str, str], dict[str, int]]:
+    from app.services.generators.receptacle_plan_generator import _short_room_caption
+
     lines = [line.strip() for line in page.get_text().splitlines()]
-    return {room["name"]: lines[lines.index(room["name"]) + 1] for room in floor.rooms}
+    # Separate plan viewport captions from the receptacle schedule table so
+    # narrow-room compact captions (e.g. "Utility" / "Bath 1") never collide
+    # with full room names in the schedule, and tiny rooms that intentionally
+    # omit overlapping plan captions are still verified by schedule row counts.
+    schedule_idx = next(
+        (
+            idx
+            for idx, line in enumerate(lines)
+            if "RECEPTACLE SCHEDULE" in line or "ตารางรายการเต้ารับ" in line
+        ),
+        len(lines),
+    )
+    legend_idx = next(
+        (
+            idx
+            for idx in range(schedule_idx, len(lines))
+            if "LEGEND & NOTES" in lines[idx] or "สัญลักษณ์และข้อกำหนดติดตั้ง" in lines[idx]
+        ),
+        len(lines),
+    )
+    plan_lines = lines[:schedule_idx]
+    schedule_lines = lines[schedule_idx:legend_idx]
+    subtitles: dict[str, str] = {}
+    schedule_counts: dict[str, int] = {}
+    for room in floor.rooms:
+        name = room["name"]
+        schedule_counts[name] = sum(1 for line in schedule_lines if line == name)
+        for candidate in dict.fromkeys((name, _short_room_caption(name))):
+            if candidate in plan_lines:
+                pos = plan_lines.index(candidate)
+                if pos + 1 < len(plan_lines):
+                    subtitles[name] = plan_lines[pos + 1]
+                    break
+    return subtitles, schedule_counts
 
 
 def _verify_e4_source_coordinates(page: Any, floor: Any, devices: list[Any]) -> float:
@@ -468,11 +526,15 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
                 schedule_value = " / ".join(part for part in (device.label, protection, circuit) if part)
                 if schedule_value not in collapsed:
                     raise ValueError(f"E4 schedule differs from CAD circuit or protection for {device.label}")
-            subtitles = _e4_room_subtitles(page, floor)
+            subtitles, schedule_counts = _e4_room_subtitles(page, floor)
             for room in floor.rooms:
                 count = sum(device.room_id == room["id"] for device in devices)
-                if subtitles.get(room["name"]) != f"{count} {'outlet' if count == 1 else 'outlets'}":
-                    raise ValueError(f"E4 outlet count differs from CAD in room {room['id']}")
+                expected_note = f"{count} {'outlet' if count == 1 else 'outlets'}" if count else "Outlets pending"
+                if room["name"] in subtitles:
+                    if subtitles[room["name"]] != expected_note:
+                        raise ValueError(f"E4 outlet count differs from CAD in room {room['id']}")
+                if schedule_counts.get(room["name"], 0) != count:
+                    raise ValueError(f"E4 schedule count differs from CAD in room {room['id']}")
             offsets.append(_verify_e4_source_coordinates(page, floor, devices))
 
     c3, structural = pdf_text("C3"), pdf_text("STR-CALC")
@@ -1119,15 +1181,22 @@ def run_scenario(
         bearing = geo.get("grade_beam_bearing_screen") or {}
         pads = bearing.get("rows") or []
         allowable = bearing.get("assumed_allowable_bearing_kpa")
+        prelim_region = (snapshot.get("preliminary_basis") or {}).get("region") or {}
+        civil_spec = snapshot.get("civil") or {}
+        expected_allowable = float(
+            civil_spec.get("regional_bearing_kpa")
+            or prelim_region.get("default_soil_bearing_kpa")
+            or 80.0
+        )
         coordination = (snapshot.get("derived_foundation_assumption") or {}).get("grade_beam_coordination_findings") or []
         record(
             "preliminary_footing_bearing",
-            not coordination and allowable == 80.0 and len(pads) == 4 and all(
-                row["average_service_pressure_kpa"] <= 80 and row["exceeds_assumed_bearing"] is False
+            not coordination and allowable == expected_allowable and len(pads) == 4 and all(
+                row["average_service_pressure_kpa"] <= expected_allowable and row["exceeds_assumed_bearing"] is False
                 for row in pads
             ),
             0.0,
-            f"assumed allowable={allowable} kPa; average pressures="
+            f"assumed allowable={allowable} kPa (expected={expected_allowable} kPa); average pressures="
             + ", ".join(f"{row['average_service_pressure_kpa']:.3f}" for row in pads)
             + f"; coordination findings={len(coordination)}",
         )
