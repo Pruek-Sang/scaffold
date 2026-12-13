@@ -29,6 +29,7 @@ from app.services.generators.electrical_symbol_registry import (
 from app.services.calculators.orchestrator import calculate_house
 from app.services.design_runs import (
     _raise_for_blocking_calculation_errors,
+    _require_foundation_basis,
     _resolve_boq_catalog_price,
     _validated_price_snapshot,
 )
@@ -1218,3 +1219,54 @@ def test_phase28h_catalog_covers_authoritative_calculator_codes() -> None:
             "vat_basis",
         ):
             assert item["source_meta"][field]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit, expected", [(None, 55.0), (41.0, 41.0)])
+async def test_installed_solar_civil_uses_same_run_roof(explicit, expected) -> None:
+    spec = _house_spec(solar_intent="installed", has_ev=True)
+    spec["solar"]["roof_area_m2"] = explicit
+    spec["architecture_geometry"] = {"floors": [{"id": "F1"}], "ancillary_geometry": {"roof_planes": [
+        {"solved_geometry": {"surface_area_m2": 25.0}},
+        {"properties": {"open_sided_canopy": True, "solved_geometry": {"surface_area_m2": 45.0}}},
+        {"properties": {"solved_geometry": {"surface_area_m2": 30.0}}},
+    ]}}
+    result = await calculate_house(spec)
+    assert result.solar["available_roof_m2"] == expected, result.errors
+    assert result.discipline_results["civil"] == "ok", result.errors
+    from app.services.calculators.orchestrator import _calc_civil
+    copy = dict(spec, solar=dict(spec["solar"], roof_area_m2=expected))
+    check = _calc_civil(copy, result)["solar_roof_load"]
+    load = result.civil["solar_roof_load"]
+    assert load["total_dead_kn"] > 0 and all(load[key] == value for key, value in check.items())
+    if explicit is None:
+        assert load["roof_area_source"] == "roof_planes" and load["roof_area_m2"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [0, -5, float("nan"), float("inf"), "unknown"])
+async def test_invalid_explicit_roof_is_not_a_default(invalid) -> None:
+    spec = _house_spec(solar_intent="installed", has_ev=True, roof_area_m2=invalid)
+    result = await calculate_house(spec)
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: invalid solar"):
+        _raise_for_blocking_calculation_errors(result.to_dict())
+
+
+def test_failed_civil_cannot_mask_input_error_with_column_key_error() -> None:
+    for civil in [None, {}, {"footing": {"id": 1}}]:
+        with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: civil"):
+            _require_foundation_basis({"civil": civil})
+
+
+@pytest.mark.asyncio
+async def test_carport_or_fallback_area_is_not_a_civil_roof_source() -> None:
+    spec = _house_spec(solar_intent="installed", has_ev=True)
+    del spec["solar"]["roof_area_m2"]
+    spec["architecture_geometry"] = {
+        "floors": [{"id": "F1"}],
+        "roof_planes": [{"open_sided_canopy": True, "solved_geometry": {"surface_area_m2": 85}}],
+    }
+    result = await calculate_house(spec)
+    assert result.solar["roof_area_source"] != "roof_planes"
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: confirm solar"):
+        _raise_for_blocking_calculation_errors(result.to_dict())

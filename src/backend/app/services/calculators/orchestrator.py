@@ -1662,11 +1662,21 @@ def _calc_civil(
         panel_count_val = solar_result.get("panel_count")
         if panel_count_val is None:
             raise ValueError("Civil calculation requires calculated solar panel_count.")
-        solar_info = spec.get("solar", {})
-        roof_area = solar_info.get("roof_area_m2")
+        roof_area = spec.get("solar", {}).get("roof_area_m2")
+        area_source = "explicit"
         if roof_area is None:
-            raise ValueError("Civil calculation requires solar roof_area_m2.")
-        solar_load = solar_roof_load(panel_count_val, roof_area_m2=roof_area)
+            area_source = solar_result.get("roof_area_source")
+            if area_source == "roof_planes":
+                roof_area = solar_result.get("available_roof_m2")
+        if roof_area is None or not math.isfinite(float(roof_area)) or float(roof_area) <= 0:
+            raise ValueError("NEEDS_ENGINEER_INPUT: confirm solar roof_area_m2 for civil loads.")
+        solar_load = solar_roof_load(panel_count_val, roof_area_m2=float(roof_area))
+        if area_source != "explicit":
+            solar_load.update(roof_area_source=area_source, roof_area_m2=float(roof_area))
+            warnings.append(
+                f"Preliminary solar load uses gross roof area ({area_source}). "
+                "Verify usable area, mounting reactions and local roof capacity."
+            )
 
     # HVAC outdoor unit roof load — read from Pass 1 hvac
     hvac_result = pass1_result.hvac
@@ -2204,18 +2214,40 @@ def _calc_solar(
     # Check against available roof: prefer explicit solar_spec input, otherwise
     # derive from solved roof planes or building footprint before falling back.
     explicit_roof_area = solar_spec.get("roof_area_m2")
-    if explicit_roof_area is not None and float(explicit_roof_area) > 0:
-        available_roof = float(explicit_roof_area)
+    if explicit_roof_area is not None:
+        try:
+            available_roof = float(explicit_roof_area)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("NEEDS_ENGINEER_INPUT: invalid solar roof_area_m2.") from exc
+        if not math.isfinite(available_roof) or available_roof <= 0:
+            raise ValueError("NEEDS_ENGINEER_INPUT: invalid solar roof_area_m2.")
+        roof_area_source = "explicit"
     else:
+        roof_area_source = "roof_planes"
         derived_roof_area = 0.0
         arch_geo = spec.get("architecture_geometry")
         if isinstance(arch_geo, dict):
             roof_planes = arch_geo.get("roof_planes") or (arch_geo.get("ancillary_geometry") or {}).get("roof_planes") or []
             for rp in roof_planes:
-                if isinstance(rp, dict):
-                    solved = rp.get("solved_geometry") or (rp.get("properties") or {}).get("solved_geometry")
-                    if isinstance(solved, dict):
-                        derived_roof_area += float(solved.get("surface_area_m2") or solved.get("plan_area_m2") or 0.0)
+                if not isinstance(rp, dict):
+                    continue
+                properties = rp.get("properties") or {}
+                # A separately supported carport is not part of the house roof load basis.
+                if rp.get("open_sided_canopy") or properties.get("open_sided_canopy"):
+                    continue
+                solved = rp.get("solved_geometry") or properties.get("solved_geometry")
+                if isinstance(solved, dict):
+                    value = solved.get("surface_area_m2")
+                    if value is None:
+                        value = solved.get("plan_area_m2")
+                    if value is not None:
+                        try:
+                            area = float(value)
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError("NEEDS_ENGINEER_INPUT: invalid roof plane area.") from exc
+                        if not math.isfinite(area) or area <= 0:
+                            raise ValueError("NEEDS_ENGINEER_INPUT: invalid roof plane area.")
+                        derived_roof_area += area
         if derived_roof_area <= 0:
             arch_res = calculation_result.architecture if isinstance(calculation_result.architecture, dict) else {}
             footprint_m2 = float(arch_res.get("footprint_m2") or 0.0)
@@ -2227,6 +2259,9 @@ def _calc_solar(
             if footprint_m2 > 0:
                 # Include typical 15% eave overhang / slope allowance
                 derived_roof_area = round(footprint_m2 * 1.15, 2)
+                roof_area_source = "estimated_footprint"
+            else:
+                roof_area_source = "fallback"
         available_roof = derived_roof_area if derived_roof_area > 0 else 30.0
     if roof_req["required_m2"] > available_roof:
         warnings.append(
@@ -2284,6 +2319,7 @@ def _calc_solar(
         "string_panel_counts": string_panels,
         "panels_per_string": longest,
         "available_roof_m2": round(available_roof, 2),
+        "roof_area_source": roof_area_source,
         "roof_area": roof_req,
         "inverter": inv,
         "string_voc": voc,

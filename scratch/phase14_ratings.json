@@ -1,0 +1,13 @@
+{
+  "ELEC-AC-UNIT": {
+    "btu": 12000,
+    "price_status": "PROVISIONAL",
+    "power_profile": "air_conditioner_residential",
+    "selection_status": "engineer_baseline"
+  },
+  "ELEC-WATER-PUMP": {
+    "power_w": 180,
+    "price_status": "PROVISIONAL",
+    "selection_status": "engineer_baseline"
+  }
+}

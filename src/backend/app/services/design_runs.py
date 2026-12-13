@@ -76,6 +76,15 @@ def _architecture_openings_need_repair(openings: Sequence[Any]) -> bool:
     )
 
 
+def _require_foundation_basis(results: dict[str, Any]) -> None:
+    """Never align footings with an empty or failed civil result."""
+    civil = results.get("civil")
+    if not isinstance(civil, dict) or not civil.get("column_basis") or not civil.get("footing"):
+        raise ValueError(
+            "NEEDS_ENGINEER_INPUT: civil calculation did not produce column and footing data."
+        )
+
+
 def _raise_for_blocking_calculation_errors(calc_results: dict[str, Any]) -> None:
     """Fail the design run before persistence when an engineer decision is required."""
 
@@ -1022,6 +1031,7 @@ async def execute_design_run(
         calc_dict = calc_result.to_dict()
         _raise_for_blocking_calculation_errors(calc_dict)
         if foundation_policy is not None:
+            _require_foundation_basis(calc_dict)
             aligned_geometry, foundation_assumption = align_preliminary_foundations(
                 architecture_snapshot, calc_dict["civil"], foundation_policy)
             if has_level2_wall_catalog and not aligned_geometry["ancillary_geometry"]["grade_beams"]:
