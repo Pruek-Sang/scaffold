@@ -61,8 +61,8 @@ CATALOG_TH = {
     "CLG-FIBRECEMENT-VENTED-4": "ฝ้าโรงรถไฟเบอร์ซีเมนต์ระบายอากาศ 4 มม.",
     "CLG-KNAUF-CONCEALED-STD-9": "ฝ้ายิปซัมฉาบเรียบ หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
     "CLG-KNAUF-CONCEALED-MOIST-9": "ฝ้ายิปซัมฉาบเรียบทนชื้น หนา 9 มม. โครงคร่าวเหล็กชุบสังกะสี",
-    "ELEC-SOLAR-PV-MODULE": "แผงเซลล์แสงอาทิตย์ 550 W",
-    "ELEC-SOLAR-INVERTER-ON-GRID": "อินเวอร์เตอร์เชื่อมต่อโครงข่าย 5 kW",
+    "ELEC-SOLAR-PV-MODULE": "แผงเซลล์แสงอาทิตย์",
+    "ELEC-SOLAR-INVERTER-ON-GRID": "อินเวอร์เตอร์เชื่อมต่อโครงข่าย",
     "ELEC-SOLAR-PROTECTION-SET": "ชุดป้องกันไฟฟ้ากระแสตรงและกระแสสลับสำหรับโซลาร์",
     "ELEC-SOLAR-MOUNTING-SET": "ชุดยึดแผงเซลล์แสงอาทิตย์กับหลังคา",
 }
@@ -167,6 +167,18 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
         generic = f"สายไฟฟ้าทองแดง THW ขนาด {data['wire_mm2']:g} ตร.มม."
     if isinstance(data.get("rating_a"), (int, float)) and data.get("poles") and code.startswith("ELEC-MCB-"):
         generic = f"เซอร์กิตเบรกเกอร์ {data['poles']} ขั้ว {data['rating_a']:g} A"
+    if (
+        code == "ELEC-SOLAR-PV-MODULE"
+        and not isinstance(data.get("panel_watt"), bool)
+        and isinstance(data.get("panel_watt"), (int, float))
+    ):
+        generic = f"แผงเซลล์แสงอาทิตย์ {data['panel_watt']:g} W"
+    if (
+        code == "ELEC-SOLAR-INVERTER-ON-GRID"
+        and not isinstance(data.get("rated_power_kw"), bool)
+        and isinstance(data.get("rated_power_kw"), (int, float))
+    ):
+        generic = f"อินเวอร์เตอร์เชื่อมต่อโครงข่าย {data['rated_power_kw']:g} kW"
     name = str(data.get("generic_name_th") or generic or catalog.get("name") or description)
     if brand:
         name = re.sub(re.escape(str(brand)), "", name, flags=re.IGNORECASE)

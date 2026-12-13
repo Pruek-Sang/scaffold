@@ -1663,9 +1663,10 @@ def _calc_civil(
         if panel_count_val is None:
             raise ValueError("Civil calculation requires calculated solar panel_count.")
         roof_area = spec.get("solar", {}).get("roof_area_m2")
-        area_source = "explicit"
+        area_source: str | None = "explicit"
         if roof_area is None:
-            area_source = solar_result.get("roof_area_source")
+            raw_source = solar_result.get("roof_area_source")
+            area_source = str(raw_source) if raw_source is not None else None
             if area_source == "roof_planes":
                 roof_area = solar_result.get("available_roof_m2")
         if roof_area is None or not math.isfinite(float(roof_area)) or float(roof_area) <= 0:
@@ -2923,9 +2924,23 @@ def _calc_boq(
         solar.get("installed") is True
         and solar.get("calculation_status") == "calculated"
     ):
+        raw_panel_watt = solar.get("panel_watt")
+        panel_watt_val: float | None = (
+            float(raw_panel_watt)
+            if not isinstance(raw_panel_watt, bool)
+            and isinstance(raw_panel_watt, (int, float))
+            and math.isfinite(raw_panel_watt)
+            and raw_panel_watt > 0
+            else None
+        )
+        pv_desc = (
+            f"แผงเซลล์แสงอาทิตย์ {panel_watt_val:g} W"
+            if panel_watt_val is not None
+            else "แผงเซลล์แสงอาทิตย์"
+        )
         add_item(
             item="PV module",
-            description=f"PV module {float(solar['panel_watt']):g} W",
+            description=pv_desc,
             quantity=float(solar["panel_count"]),
             unit="each",
             discipline="electrical",
@@ -2935,6 +2950,13 @@ def _calc_boq(
             source_field="solar.panel_count",
             system="solar_installed",
         )
+        if panel_watt_val is not None:
+            items[-1]["required_rating"] = {
+                "panel_watt": panel_watt_val,
+                "selection_scope": "installed_on_grid",
+            }
+        else:
+            items[-1]["pricing_hold"] = "รอยืนยันขนาดแผงโซลาร์จากผลคำนวณ"
         for item, description, kind, catalog_code, source_field in (
             (
                 "PV DC/AC protection set",
@@ -2964,9 +2986,29 @@ def _calc_boq(
                 source_status="derived_preliminary",
                 system="solar_installed",
             )
+        raw_inv_kw = (solar.get("inverter") or {}).get("inverter_kw")
+        inv_kw_val: float | None = (
+            float(raw_inv_kw)
+            if not isinstance(raw_inv_kw, bool)
+            and isinstance(raw_inv_kw, (int, float))
+            and math.isfinite(raw_inv_kw)
+            and raw_inv_kw > 0
+            else None
+        )
+        solar_sys = str(solar.get("system_type") or "").strip()
+        inv_prefix = (
+            "อินเวอร์เตอร์เชื่อมต่อโครงข่าย"
+            if solar_sys in {"", "on_grid"}
+            else f"อินเวอร์เตอร์ระบบ {solar_sys}"
+        )
+        inv_desc = (
+            f"{inv_prefix} {inv_kw_val:g} kW"
+            if inv_kw_val is not None
+            else inv_prefix
+        )
         add_item(
             item="On-grid inverter",
-            description="Preliminary on-grid inverter",
+            description=inv_desc,
             quantity=1.0,
             unit="each",
             discipline="electrical",
@@ -2977,5 +3019,12 @@ def _calc_boq(
             source_status="derived_preliminary",
             system="solar_installed",
         )
+        if inv_kw_val is not None and solar_sys:
+            items[-1]["required_rating"] = {
+                "rated_power_kw": inv_kw_val,
+                "system_type": solar_sys,
+            }
+        else:
+            items[-1]["pricing_hold"] = "รอยืนยันขนาดและชนิดอินเวอร์เตอร์จากผลคำนวณ"
 
     return {"items": items, "item_count": len(items), "warnings": warnings}

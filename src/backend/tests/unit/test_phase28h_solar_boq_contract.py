@@ -1284,3 +1284,109 @@ async def test_invalid_solar_parameters_block_design_instead_of_using_defaults(k
     result = await calculate_house(spec)
     with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT"):
         _raise_for_blocking_calculation_errors(result.to_dict())
+
+
+@pytest.mark.asyncio
+async def test_solar_boq_items_carry_required_rating_and_reject_mismatched_catalog_prices() -> None:
+    """W1-01: prevent 550W/5kW catalog prices from pricing 575W/8.315kW solar runs."""
+    from app.services.calculators.quantity_evidence import resolve_quantity_evidence
+    from app.services.design_runs import _pending_electrical, _rating_mismatch
+    from app.services.generators.thai_boq_forms import PR4, add_thai_boq_forms
+    import openpyxl
+
+    spec = _house_spec(solar_intent="installed", has_ev=False, ac_count=2, ac_hours_per_day=8.0, roof_area_m2=60.0)
+    spec["solar"].update(panel_watt=575.0, peak_sun_hours=4.2, derate=0.82)
+    result = await calculate_house(spec)
+    assert result.discipline_results["solar"] == "ok", result.errors
+
+    resolved_boq = resolve_quantity_evidence(result.to_dict(), spec)
+    by_code = {row["catalog_code"]: row for row in resolved_boq["items"] if row.get("section") == "solar"}
+    pv = by_code["ELEC-SOLAR-PV-MODULE"]
+    inv = by_code["ELEC-SOLAR-INVERTER-ON-GRID"]
+
+    assert pv["quantity_evidence_id"]
+    assert inv["quantity_evidence_id"]
+    assert pv["required_rating"] == {"panel_watt": 575.0, "selection_scope": "installed_on_grid"}
+    assert "575 W" in pv["description"]
+    expected_inv_kw = float(result.solar["inverter"]["inverter_kw"])
+    assert inv["required_rating"] == {"rated_power_kw": expected_inv_kw, "system_type": "on_grid"}
+    assert f"{expected_inv_kw:g} kW" in inv["description"]
+
+    # Baseline provisional catalog snapshots (550 W module & 5.0 kW inverter)
+    pv_snap_550 = {"catalog_presentation": {"code": "ELEC-SOLAR-PV-MODULE", "data": {"panel_watt": 550, "selection_scope": "installed_on_grid"}}}
+    inv_snap_5kw = {"catalog_presentation": {"code": "ELEC-SOLAR-INVERTER-ON-GRID", "data": {"rated_power_kw": 5.0, "system_type": "on_grid"}}}
+    pv_snap_575 = {"catalog_presentation": {"code": "ELEC-SOLAR-PV-MODULE", "data": {"panel_watt": 575.0, "selection_scope": "installed_on_grid"}}}
+    inv_snap_exact = {"catalog_presentation": {"code": "ELEC-SOLAR-INVERTER-ON-GRID", "data": {"rated_power_kw": expected_inv_kw, "system_type": "on_grid"}}}
+    empty_snap = {"catalog_presentation": {"code": "ELEC-SOLAR-PV-MODULE", "data": {}}}
+    wrong_sys_snap = {"catalog_presentation": {"code": "ELEC-SOLAR-INVERTER-ON-GRID", "data": {"rated_power_kw": expected_inv_kw, "system_type": "hybrid"}}}
+
+    # Mismatch & missing data must fail closed (both direct and repeated cached checks)
+    for _ in range(2):
+        assert _rating_mismatch(pv, pv_snap_550) is True
+        assert _rating_mismatch(inv, inv_snap_5kw) is True
+        assert _rating_mismatch(pv, empty_snap) is True
+        assert _rating_mismatch(inv, wrong_sys_snap) is True
+        assert _rating_mismatch(pv, pv_snap_575) is False
+        assert _rating_mismatch(inv, inv_snap_exact) is False
+
+    # Deferred pending entries keep quantity/evidence and render true calculated rating in PR4 (not 550W/5kW)
+    pending_pv = _pending_electrical(pv, "ขนาดในบัญชีกลางไม่ตรงกับผลคำนวณ")
+    pending_inv = _pending_electrical(inv, "ขนาดในบัญชีกลางไม่ตรงกับผลคำนวณ")
+    assert pending_pv["price_status"] == "UNPRICED" and pending_pv["quantity"] == pv["quantity"]
+    assert pending_inv["price_status"] == "UNPRICED" and pending_inv["quantity"] == 1.0
+
+    measured = [
+        {**pending_pv, "unpriced": True, "unit_price_thb": None, "total_price_thb": 0},
+        {**pending_inv, "unpriced": True, "unit_price_thb": None, "total_price_thb": 0},
+    ]
+    priced_exact = [
+        {
+            **pv,
+            "unit_price_thb": 6800.0,
+            "total_price_thb": 6800.0 * pv["quantity"],
+            "price_snapshot": {**pv_snap_575, "source_meta": {"vat_basis": "VAT_EXCLUDED"}},
+        },
+        {
+            **inv,
+            "unit_price_thb": 52000.0,
+            "total_price_thb": 52000.0,
+            "price_snapshot": {**inv_snap_exact, "source_meta": {"vat_basis": "VAT_EXCLUDED"}},
+        },
+    ]
+
+    from app.services.generators.xlsx_formula_cache import cache_formula_results
+
+    wb_pending = openpyxl.Workbook()
+    wb_pending.remove(wb_pending.active)
+    pending_cache = add_thai_boq_forms(
+        wb_pending, title="ตรวจโซลาร์รอราคา", items=[], all_items=[], rooms={}, measured=measured,
+        header=dict(project_name="QA", project_code="QA", generated_at="2026-12-13"), whole_house=True,
+    )
+    buf_pending = io.BytesIO()
+    wb_pending.save(buf_pending)
+    wb_pending_vals = openpyxl.load_workbook(
+        io.BytesIO(cache_formula_results(buf_pending.getvalue(), pending_cache)), data_only=True
+    )
+    pending_rows = [r for r in wb_pending_vals[PR4].values if isinstance(r[0], int)]
+    assert len(pending_rows) == 2
+    labels_pending = [str(r[1]) for r in pending_rows]
+    assert any("575 W" in lbl and "550 W" not in lbl for lbl in labels_pending)
+    assert any(f"{expected_inv_kw:g} kW" in lbl and "5 kW" not in lbl for lbl in labels_pending)
+    assert all(r[4] is None and r[6] is None and r[8] == 0 for r in pending_rows)
+
+    wb_exact = openpyxl.Workbook()
+    wb_exact.remove(wb_exact.active)
+    exact_cache = add_thai_boq_forms(
+        wb_exact, title="ตรวจโซลาร์ตรงรุ่น", items=priced_exact, all_items=priced_exact, rooms={}, measured=[],
+        header=dict(project_name="QA", project_code="QA", generated_at="2026-12-13"), whole_house=True,
+    )
+    buf_exact = io.BytesIO()
+    wb_exact.save(buf_exact)
+    wb_exact_vals = openpyxl.load_workbook(
+        io.BytesIO(cache_formula_results(buf_exact.getvalue(), exact_cache)), data_only=True
+    )
+    exact_rows = [r for r in wb_exact_vals[PR4].values if isinstance(r[0], int)]
+    labels_exact = [str(r[1]) for r in exact_rows]
+    assert any("575 W" in lbl and "550 W" not in lbl for lbl in labels_exact)
+    assert any(f"{expected_inv_kw:g} kW" in lbl and "5 kW" not in lbl for lbl in labels_exact)
+    assert sum(float(r[8]) for r in exact_rows) == pytest.approx(6800.0 * pv["quantity"] + 52000.0)

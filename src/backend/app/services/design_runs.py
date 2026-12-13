@@ -261,13 +261,28 @@ async def _ensure_provisional_insulation_price(
         await db.flush()
 
 
+def _rating_value_matches(actual: Any, expected: Any) -> bool:
+    """Compare catalog rating metadata against a required engineering rating."""
+    if actual is None or expected is None:
+        return False
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return type(actual) is bool and type(expected) is bool and actual is expected
+    if isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
+        return (
+            math.isfinite(actual)
+            and math.isfinite(expected)
+            and math.isclose(float(actual), float(expected), rel_tol=0.0, abs_tol=1e-6)
+        )
+    return bool(actual == expected)
+
+
 def _rating_mismatch(entry: dict[str, Any], snapshot: dict[str, Any]) -> bool:
     """Check each occurrence even when several circuits share a cached SKU."""
     rating = entry.get("required_rating")
     if not rating:
         return False
     data = (snapshot.get("catalog_presentation") or {}).get("data") or {}
-    return any(data.get(key) != value for key, value in rating.items())
+    return any(not _rating_value_matches(data.get(key), value) for key, value in rating.items())
 
 
 def _pending_electrical(entry: dict[str, Any], reason: str) -> dict[str, Any]:
