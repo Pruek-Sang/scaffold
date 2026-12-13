@@ -82,8 +82,9 @@ def _program_for_house_area(
 
     for room in adjustable:
         width, depth = dimensions(room, upper)
-        room.update(width_m=round(width, 2), length_m=round(depth, 2),
-                    dimension_rule="SCAFFOLD-PRELIMINARY-BRIEF-AREA-TARGET/1")
+        room["width_m"] = round(width, 2)
+        room["length_m"] = round(depth, 2)
+        room["dimension_rule"] = "SCAFFOLD-PRELIMINARY-BRIEF-AREA-TARGET/1"
     return program
 
 

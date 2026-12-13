@@ -444,8 +444,9 @@ async def build_project_package(
                 db, design_run.id, index_export.id, files,
             )
             write_archive_member(zip_file, str(index_entry["filename"]), index_pdf)
+            # Preserve the digest of the validated original before recording the audience copy.
+            index_entry["source_export_sha256"] = index_entry["sha256"]
             index_entry.update(_manifest_export_fields(index_export, index_pdf))
-            index_entry["source_export_sha256"] = hashlib.sha256(bytes(index_export.content)).hexdigest()
             index_entry["index_scope"] = normalized_audience
 
         # ── Step 3: Write top-level manifest.json ───────────────────
