@@ -1,5 +1,17 @@
 # FAIL — ไม่ผ่าน ต้องแก้ไข · SCAFFOLD Phase 1–4 · 13 ธันวาคม 2569
 
+## 2026-12-13 21:40:00 ICT · Canvas Detail · main · ปิดชุดงานง่ายครบ 5 Tickets (`W1-06`, `W1-02B`, `W1-03` safe, `W1-04`, `W2-02` partial) — เหลือเฉพาะ Critical + Wave 2 UI + Wave 3
+
+**FAIL — ยังไม่ผ่านส่งก่อสร้าง (ฐาน 13/40 คงเดิม)** · **PASS — ปิดงานง่ายระดับซอฟต์แวร์เพิ่มครบตามคำสั่งเจ้าของโครงการ (`W1-06`, `W1-02B`, `W1-04` DONE + `W1-03`, `W2-02` safe/local parts DONE; ปิด `NEW-43/45/46/47` ครบ 4/7)**
+
+- **Commits ใหม่บน `main` (1 Ticket = 1 Atomic Commit):**
+  - `f288143` (**`W1-06` DONE**): แก้ 2D PDF (`floor_plan_pdf_generator.py`, `sld_generator.py`, `pipe_layout_generator.py`, `elevation_generator.py` + `test_w1_06_pdf_layout_polish.py`) — `275 passed` (รวม veraPDF 25/25) + `verify_elevation_pdf_against_cad` `68/68` PASS (`0` failed) + ตรวจภาพ PNG จริงก่อน–หลังครบ 5 แผ่น (Ruff 0, MyPy 0)
+  - `83a7c5b` (**`W1-02B` DONE**): ยืนยัน `EER = 10` เป็น `conservative_electrical_sizing` แยกจากเกณฑ์เลือก ≥ 11 ชัดเจน + ปรับหน่วย `ELEC-LED-12W` (`ดวง (ea)`) ตรงครบ 44/44 รหัสโดยไม่กระทบ `_REGIONAL_HASH` — `149 passed`, Ruff 0, MyPy 0
+  - `622f4b8` (**`W1-03` PARTIAL_SW_DONE**): เพิ่ม `audit_stair_approach_column_clearance` (≥ 50 มม.) + `build_brief_wall_thickness_basis` (แจ้งผนังเดี่ยว 150 vs 200/100 มม.) + `ceiling_target_shortfall_m` (ฝ้าโรงรถขาด 0.40 ม.) ใน JSON/`OWNER-SUMMARY` — `104 passed`, Ruff 0, MyPy 0 *(การย้ายเสา T3/T4/T6 แยกเข้า Critical `W1-05`)*
+  - **`W1-04` DONE:** Triage 9 แผ่น CAD ทั้ง `QA-HARD13` rev3 และ `T2Thai` (`0` DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest `NEEDS_EVIDENCE` gates) + `58 passed`
+  - **`W2-02` PARTIAL_LOCAL_BENCHMARK:** ยืนยัน Lapin Desktop `0.1.3015` + IFC product nodes `T2Thai=141`, `QA-HARD13=253` (`≤ 500` PASS) + compile+IFC `0.060s/0.113s` (`<< 5s` PASS); GPU FPS ใน GUI คงสถานะ `PENDING_MANUAL_GUI_FPS_OBSERVATION`
+- **งานถัดไปสำหรับ Codex บัญชีถัดไป (ไม่ต้องรันเทสต์ซ้ำของ `W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`):** ลุย **`W1-02A`** (CRITICAL: นำเข้า 44 ราคากลาง + ดิน 6 ภาค + LP-1 A/B/3P เข้า DB/Runtime) → **`W1-05`** (CRITICAL: `NEW-41/42`) → `W1-07` → `W2-01` → Wave 3 ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
 
 **FAIL — ยังไม่ผ่านส่งก่อสร้าง (13/40 คงเดิม + พบปัญหาภาพ 2D/3D ใหม่ 7 ข้อ `NEW-41`..`NEW-47`)** · **PASS — ปิดบั๊กราคาโซลาร์ผิดพิกัด 140,700 บาท (`W1-01`) และตั้งบอร์ดรับช่วงกลาง `ACTIVE_RELAY_BOARD.json`**

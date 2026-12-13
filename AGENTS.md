@@ -1,9 +1,9 @@
 # SCAFFOLD — Agent Constitution
 
-**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-13 20:55 ICT):**
+**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-13 21:40 ICT):**
 - Canonical workspace & branch: `D:/Linux_Work/SCAFFOLD_canvas_detail` on **`main`** (`codex/phase28-engineer-ready-cad` synced to match `main`; never create duplicate branches/worktrees).
 - **READ FIRST:** `src/docs/outputs/ACTIVE_RELAY_BOARD.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md` before any edit or test run.
-- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`) unless your diff touches their dependencies. Execute 1 atomic ticket per commit, run only that ticket's `scoped_test_cmd` + Ruff/MyPy, update the Relay Board + `CHECKPOINT.md` + `STATE.md`, and keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline + 7 visual audit findings `NEW-41`..`NEW-47`).
+- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`) unless your diff touches their dependencies. Next CRITICAL tickets: `W1-02A` (DB/Runtime regional prices + 6-region soil + LP-1 A/B/3P) then `W1-05` (`NEW-41`/`NEW-42`). Execute 1 atomic ticket per commit, run only that ticket's `scoped_test_cmd` + Ruff/MyPy, update the Relay Board + `CHECKPOINT.md` + `STATE.md`, and keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline + `NEW-41/42/44` remaining of 7 visual audit findings).
 
 Active Phase28I context:canonical D:/Linux_Work/SCAFFOLD_canvas_detail.
 Read src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md,

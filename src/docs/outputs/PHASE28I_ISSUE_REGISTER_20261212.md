@@ -1,5 +1,48 @@
 # FAIL — ไม่ผ่านเกณฑ์ส่งก่อสร้าง · ทะเบียนปัญหา SCAFFOLD BIM
 
+## 2026-12-13 21:40:00 ICT · Canvas Detail · main · ปิดชุดง่ายครบ 5 Tickets (`W1-06`, `W1-02B`, `W1-03` safe, `W1-04`, `W2-02` partial) — คง Critical ไว้รอบถัดไป
+
+**FAIL — ยังไม่ผ่านเกณฑ์ส่งก่อสร้าง (ฐาน 40 ข้อก่อสร้างคง 13/40 · แยกความคืบหน้าระดับซอฟต์แวร์ชัดเจนตามตาราง Dual-Level ด้านล่าง)**
+
+### สรุปงานที่ปิดและยืนยันผลแล้วในรอบนี้ (Non-Critical / Easy Pass)
+
+1. **`W1-06` (DONE — Commit `f288143`, ปิด `NEW-43`, `NEW-45`, `NEW-46`, `NEW-47`):**
+   - `floor_plan_pdf_generator.py`: ล็อกขอบเส้นตัด `Section A/B` ให้อยู่ในกรอบแปลนของชั้นนั้น (แก้ลูกศรชั้น 2 ล้นทับการ์ด `D02` ในแผงขวา), precompute กรอบมิติห้อง + ปรับการจัดวางชื่อห้องแคบ (`Hallway Floor 2`, `Utility Room`, `Bathroom 1/2/3`) ให้หลบวงสวิงประตูและเลขมิติ
+   - `sld_generator.py`: แยกป้ายเบรกเกอร์ย่อยเป็น 2 บรรทัดขนาดเต็ม `10.2pt` (`C-01 6A` / `RCBO 30mA`) ไม่ชนเส้นวงจรถัดไปและไม่ล้นกรอบขวา
+   - `pipe_layout_generator.py`: เพิ่มรอบจัดวางป้ายหลบแนวท่อ (pipe-clear first pass) + ขยายช่องว่างป้าย ทำให้ป้าย `Bathroom 1` และ `Main Stack F1` เรียงออกพื้นที่ว่างรอบนอกไม่ทับท่อ/ไม่ซ้อนกัน *(ตำแหน่งโหนด `Main Stack F1` คงตามต้นทาง ไม่ปลอมพิกัด)*
+   - `elevation_generator.py`: เพิ่มเส้นกริดเสา + ฟองกริด `A–E` / `G1–G4` และค่าระดับสันหลังคา `RIDGE +X.XXX m` โดยคง `A6/A7` English CAD↔PDF parity gap phrases ไว้ครบ
+   - **หลักฐานตรวจ:** `275 passed` (94 unit PDF + 152 SLD/Pipe service + 25 veraPDF PDF/A-2b + 4 new regression tests `test_w1_06_pdf_layout_polish.py`), `verify_elevation_pdf_against_cad` บน `QA-HARD13` rev3 `A2.pdf` ผ่าน **`68/68` (`0` failed)**, Ruff 0, MyPy 0, และตรวจภาพ PNG จริงก่อน–หลังครบทั้ง 5 แผ่น
+2. **`W1-02B` (DONE — Commit `83a7c5b`, ข้อ #19/#20/#31):**
+   - `orchestrator.py`: คงสูตรคำนวณโหลดไฟฟ้าเผื่อความปลอดภัยที่ `EER = 10` (`calculation_policy = "conservative_electrical_sizing"`) เพื่อไม่ลดขนาดสาย/เบรกเกอร์อย่างไม่ปลอดภัย และปรับข้อความเตือนภาษาไทยให้แยกชัดเจนระหว่าง "คำนวณโหลดเผื่อความปลอดภัยที่ EER 10" vs "เกณฑ์เลือกรุ่นประหยัดไฟ ≥ 11"
+   - `SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md`: ปรับหน่วย `ELEC-LED-12W` จาก `ชุด` → `ดวง (ea)` ให้ตรงกับ `thai-preliminary-2026-q2.json` ครบ **44/44 รหัส** โดยไม่กระทบ `_REGIONAL_HASH` ของรอบที่ล็อกไว้แล้ว
+   - **หลักฐานตรวจ:** `149 passed` (`test_phase28i_ac_conditioning_policy.py`, `test_phase28i_estimate_review.py`, `test_phase28i_catalog_units.py`, `test_phase28i_supply_consistency.py`), Ruff 0, MyPy 0
+3. **`W1-03` (PARTIAL_SW_DONE — Commit `622f4b8`, ข้อ #24/#25 ส่วนที่ไม่กระทบ Critical Solver):**
+   - `stair_access.py`: เพิ่ม `audit_stair_approach_column_clearance(..., min_clearance_mm=50.0)` ตรวจจับระยะขอบทางเข้าบันไดชิดเสา `< 50 มม.` (เช่น T3 `C-C3` และ T4/T6 `C-A2` ที่ `5.0 มม.`) และเพิ่มตัวเลือก `columns=()` ให้ `derive_stair_access_openings` ขยับช่องทางเข้าหลบเสาอัตโนมัติเมื่อขอบชานพักมีระยะเหลือ *(การย้ายเสาโครงสร้าง/ขยายปล่องบันไดจริงใน T3/T4/T6 แยกไว้คู่ Critical `W1-05`)*
+   - `design_runs.py` & `owner_summary_generator.py`: เพิ่ม `build_brief_wall_thickness_basis` และ `ceiling_target_shortfall_m` แจ้งเตือนตรงไปตรงมาทั้งใน JSON และ `OWNER-SUMMARY` เมื่อ Brief ขอผนัง 2 ความหนา (`200/100 มม.`) แต่โมเดลใช้ความหนาเดียว `150 มม.` หรือเมื่อฝ้าโรงจอดรถต่ำกว่าเป้า (`2.60 vs 3.00 ม.` ขาด `0.40 ม.`)
+   - **หลักฐานตรวจ:** `104 passed` (scoped W1-03 suite + `test_w1_03_stair_clearance_and_brief_notices.py`), Ruff 0, MyPy 0
+4. **`W1-04` (DONE — CAD 9-Sheet Triage & Dual-Level Ledger, ข้อ #23/#27/#34/#35):**
+   - ตรวจ `proofs/drawing_sheet_scorecards.json` จาก ZIP จริงทั้ง `QA-HARD13` rev3 (3/12 ผ่าน, 9 แผ่นตก) และ `T2Thai` (1/10 ผ่าน, 9 แผ่นตก):
+
+| แผ่น CAD ที่ตก | `QA-HARD13` rev3 | `T2Thai` | ประเภทสาเหตุ (Triage) | แนวทางรับผิดชอบ |
+|---|---|---|---|---|
+| `E-SLD` | `needs_data` (ขาด 6 ค่าตู้ 3P + `panel_layout`) | `needs_data` (ขาด `panel_layout`) | **SW Prelim Input Gap + PE Spec** | `W1-02A` ผูก LP-1 A/B/3P + PE รับรองรุ่นจริง |
+| `RCP-F1` | `needs_data` (`RCP_NOTE` โคม/ฝ้า) | *(ผ่าน)* | **Site/Spec Evidence Gap** | ข้อ #19 ยืนยันรุ่นโคม/ฝ้าจริง |
+| `SITE-PLAN` | *(ผ่าน)* | `preliminary` (`unresolved_entity_source_status`) | **Site Survey Gap** | ข้อ #23 รอโฉนด/หมุดรังวัดจริง |
+| `SECTION-A-A` | `SECTION_OPENING_ASSEMBLY_GAP`, `SECTION_ROOF_SOURCE_GAP` | เหมือนกัน | **Site/PE Evidence Gap** | ข้อ #21/#24 รอแบบขยายวงกบ + โครงหลังคา PE |
+| `SECTION-B-B` | เพิ่ม `SECTION_STAIR_COORDINATION_GAP` | เหมือน A-A | **Site/PE Evidence Gap** | ข้อ #21/#24/#25 รอท้องบันได/ราว + โครงหลังคา PE |
+| `ELEV-SOUTH/NORTH/WEST/EAST` (4 แผ่น) | `ELEVATION_ROOF_SOURCE_GAP` (+ `ELEVATION_DETAIL_GAP` 3 ด้าน) | `ELEVATION_ROOF_SOURCE_GAP` ทั้ง 4 ด้าน | **Site/PE Evidence Gap** | ข้อ #21/#24 รอวงกบ/หลังคา PE |
+| `ROOF-PLAN` | `ROOF_DRAINAGE_NEEDS_DATA`, `ROOF_STRUCTURE_NEEDS_DATA` | เหมือนกัน | **Site/PE Evidence Gap** | ข้อ #21 รอรางน้ำ/ท่อลง + โครงถัก PE |
+
+   - **สรุป `W1-04`:** DXF ทั้ง 6 ไฟล์มี **`0` AutoCAD audit errors / `0` fixes / หน่วย mm (4)** · แผ่นที่ตกทั้ง 9 แผ่นในทั้งสองโครงการเป็น **Honest `NEEDS_EVIDENCE` Gates** (ห้ามลดเกณฑ์) ไม่ใช่ไฟล์ DXF เสียหาย · คงการแยก **Software-Ready** ออกจาก **Construction Sign-Off (13/40)** อย่างเคร่งครัด
+5. **`W2-02` (PARTIAL_LOCAL_BENCHMARK — ข้อ #36 Lapin `0.1.3015`):**
+   - **รุ่นที่ติดตั้งจริงบนเครื่อง:** `C:\Users\Welcome\AppData\Local\Lapin\lapin-desktop.exe` = **`0.1.3015`** (`lapin-host.exe` = `0.1.3015+269397355865690abdcc09fdbc23f19901ba4117`) — ปิดความคลาดเคลื่อนรุ่นเก่า `0.1.2557`
+   - **จำนวนโหนด IFC & เวลาสร้างโมเดลจริง (เกณฑ์ `≤ 500 nodes`, `≤ 5.0 s`):**
+     - `T2Thai`: **`141` product nodes** (`<= 500` **PASS**, 304.1 KB, 5,046 IFC lines), compile + IFC write = **`0.060 s`** (`0.053s + 0.007s` << `5.0 s` **PASS**)
+     - `QA-HARD13` rev3: **`253` product nodes** (`<= 500` **PASS**, 562.4 KB, 9,427 IFC lines), compile + IFC write = **`0.113 s`** (`0.099s + 0.014s` << `5.0 s` **PASS**)
+   - **ส่วนที่ยังไม่เมคผล (`PENDING_MANUAL_GUI_FPS_OBSERVATION`):** อัตราเฟรมหมุนกล้องจริงบน GPU (`≥ 30 FPS`) ต้องเปิดวัดด้วยตาในหน้าต่าง GUI ของ Lapin Desktop `0.1.3015`
+
+---
+
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + บันทึกปัญหาใหม่ NEW-41..47 + บอร์ดกลาง SSOT
 
 **FAIL — ยังไม่ผ่านส่งก่อสร้าง (ฐาน 40 ข้อปิดเดิม 13/40 คงเดิม · เพิ่มรายการตรวจพบด้วยตาจริงจาก 2D/Docs/3D ใหม่ 7 ข้อ `NEW-41`..`NEW-47`)** · **PASS — ปิดงานโค้ด `W1-01` กันราคาโซลาร์ผิดพิกัด 140,700 บาท**

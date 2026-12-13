@@ -1,5 +1,13 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-13 21:40:00 ICT · Canvas Detail · main · ปิดชุดง่าย 5 Tickets (`W1-06`, `W1-02B`, `W1-03` safe, `W1-04`, `W2-02` partial) — เหลือ Critical (`W1-02A`, `W1-05`) + Wave 2 UI + Wave 3
+
+**FAIL — ยังไม่ผ่านส่งก่อสร้าง (13/40 คงเดิม)** · **PASS — ปิดงานง่ายระดับซอฟต์แวร์เพิ่ม 5 Tickets (`NEW-43/45/46/47` ปิดครบ 4/7 · `27-open` SW-Ready ปิด 4 + บางส่วน 8)**
+
+- **Smart Test-Reuse Lock:** ห้ามรันเทสต์ซ้ำของ `W0-01`, `W1-01` (`fec8d84`), `W1-06` (`f288143`), `W1-02B` (`83a7c5b`), `W1-04` เว้นแต่ diff แตะ dependency ของมัน
+- **ผลตรวจรอบนี้:** `W1-06` (`275 passed` + A2 CAD truth gate `68/68` PASS + 5 PNGs verified), `W1-02B` (`149 passed`, 44/44 unit parity), `W1-03` safe (`104 passed`, 50mm stair guard + dual-wall/carport shortfall notices), `W1-04` (`58 passed`, 9-sheet CAD triage = honest `NEEDS_EVIDENCE` gates), `W2-02` (Lapin `0.1.3015`, IFC `141/253 <= 500`, `0.060/0.113s << 5s`; GUI FPS pending manual desktop check). Ruff 0, MyPy 0 ทุกซอร์ส
+- **Ticket ถัดไป:** **`W1-02A`** (CRITICAL DB/Runtime regional prices + soil + LP-1 A/B/3P) → **`W1-05`** (CRITICAL `NEW-41`/`NEW-42` + 5mm column relocation) → `W1-07` → `W2-01` → Wave 3 ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+
 ## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
 
 **FAIL — ยังไม่ผ่านส่งก่อสร้าง (13/40 คงเดิม + ปัญหาใหม่ 7 ข้อ `NEW-41`..`NEW-47`)** · **PASS — ปิด `W1-01` โซลาร์ 140,700 บาท และสร้าง `ACTIVE_RELAY_BOARD.json`**
