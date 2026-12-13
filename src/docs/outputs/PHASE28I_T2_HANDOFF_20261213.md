@@ -1,5 +1,13 @@
 # SCAFFOLD Phase 28I · ส่งต่องานค้าง 27 ข้อใน Canvas เดิม
 
+## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 + Deep Audit 2D/Docs/3D + บอร์ดกลาง SSOT
+
+**เริ่มอ่านที่นี่เป็นจุดเดียว:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json) · [`ACTIVE_RELAY_BOARD.md`](./ACTIVE_RELAY_BOARD.md) บนสาขา **`main`** ของ `D:/Linux_Work/SCAFFOLD_canvas_detail`
+
+- ปิด `W1-01` (กันราคาโซลาร์ผิดพิกัด 140,700 บาท) เรียบร้อยแล้ว (`pytest` 239/239 PASS, Ruff 0, MyPy 0, Live QA-HARD13 rev3 replay ย้าย PV 575W & Inverter 8.315kW เป็น `UNPRICED` สำเร็จ)
+- ตรวจภาพจริง 2D + เอกสาร + 3D (`QA-HARD13` rev3) พบปัญหาใหม่ 7 ข้อ (`NEW-41`..`NEW-47`) บันทึกลงบอร์ดกลางและทะเบียนปัญหาแล้ว
+- งานรับช่วงถัดไปสำหรับ Codex บัญชีถัดไป: หยิบ **`W1-02`** (และต่อด้วย `W1-03` → `W1-05` `NEW-41/42` → `W1-06` → Wave 2–3) โดย **ห้ามรันเทสต์ของ `W1-01` ซ้ำ** และ commit ทีละ Ticket ลง `main`
+
 ## 2026-12-13 20:13:22 ICT · Canvas Detail · main · ตรวจรับ QA-HARD13 รุ่น 3 และบัญชี 40 ข้อ
 
 **FAIL — ไม่ผ่านตรวจรับและจัดซื้อ** สถานะ 13/40 ค้าง 27 ข้อ ไม่เพิ่มจำนวนเพราะทดสอบกรณีจำลอง ข้อมูลล่าสุดแทนที่รอบเก่าในรายงานนี้

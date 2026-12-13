@@ -1,5 +1,14 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
+
+**FAIL — ยังไม่ผ่านส่งก่อสร้าง (13/40 คงเดิม + ปัญหาใหม่ 7 ข้อ `NEW-41`..`NEW-47`)** · **PASS — ปิด `W1-01` โซลาร์ 140,700 บาท และสร้าง `ACTIVE_RELAY_BOARD.json`**
+
+- **SSOT เดียวสำหรับทุก Agent:** อ่าน `src/docs/outputs/ACTIVE_RELAY_BOARD.json` และ `src/docs/outputs/ACTIVE_RELAY_BOARD.md` บนสาขา **`main`** ของ `D:/Linux_Work/SCAFFOLD_canvas_detail` ก่อนเริ่มทุกครั้ง ห้ามสร้างสาขาซ้ำหรือรันเทสต์ของ Ticket ที่ `DONE` ซ้ำ (`W0-01`, `W1-01`)
+- **`W1-01` (DONE):** แก้ `orchestrator.py`, `design_runs.py`, `thai_boq_forms.py`, `test_phase28h_solar_boq_contract.py` — ผลตรวจ `pytest` 239/239 PASS, `ruff` 0, `mypy` 0, Live QA-HARD13 rev3 replay ยืนยัน 575W PV & 8.315kW inverter ย้ายเข้า `UNPRICED` (กันยอดผิด 140,700 บาท → `0.00 บาท`)
+- **ปัญหาใหม่ 7 ข้อจากตรวจภาพจริง 2D/Docs/3D (`QA-HARD13` rev3):** `NEW-41` (ช่องว่างกลางบ้าน + หลังคาไม่คลุม Kitchen/Utility/Bathroom 1 + `D03` เปิดเข้าโรงรถ), `NEW-42` (`C4` ขาดฐานรากแถวกริด 1 & 4 + ป้ายทับ), `NEW-43` (`FLR-PLAN` Section A ล้นกรอบ + ข้อความทับ), `NEW-44` (ขาดแบบขยายคานตามยาว/พื้น `S-08/S-16`), `NEW-45` (`PIPE-LAYOUT` ป้ายซ้อน + Main Stack ลอย), `NEW-46` (`SLD` ป้ายชนเส้น), `NEW-47` (`A6/A7` มี key อังกฤษดิบ, `A2` ขาดกริด `A–E`)
+- **Ticket ถัดไป:** `W1-02` → `W1-03` → `W1-04` → `W1-05` (`NEW-41/42`) → `W1-06` → `W1-07` → Wave 2–3 ตาม `ACTIVE_RELAY_BOARD.json`
+
 ## 2026-12-13 20:13:22 ICT · Canvas Detail · main · ตรวจรับ QA-HARD13 รุ่น 3 และบัญชี 40 ข้อ
 
 **FAIL — ไม่ผ่านตรวจรับและจัดซื้อ** สถานะ 13/40 ค้าง 27 ข้อ ไม่เพิ่มจำนวนเพราะทดสอบกรณีจำลอง ข้อมูลล่าสุดแทนที่รอบเก่าในรายงานนี้

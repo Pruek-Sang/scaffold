@@ -1,5 +1,10 @@
 # SCAFFOLD — Agent Constitution
 
+**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-13 20:55 ICT):**
+- Canonical workspace & branch: `D:/Linux_Work/SCAFFOLD_canvas_detail` on **`main`** (`codex/phase28-engineer-ready-cad` synced to match `main`; never create duplicate branches/worktrees).
+- **READ FIRST:** `src/docs/outputs/ACTIVE_RELAY_BOARD.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md` before any edit or test run.
+- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`) unless your diff touches their dependencies. Execute 1 atomic ticket per commit, run only that ticket's `scoped_test_cmd` + Ruff/MyPy, update the Relay Board + `CHECKPOINT.md` + `STATE.md`, and keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline + 7 visual audit findings `NEW-41`..`NEW-47`).
+
 Active Phase28I context:canonical D:/Linux_Work/SCAFFOLD_canvas_detail.
 Read src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md,
 the linked routing/class-order RCAs,and the active28I-PLAN/Goal attachment.

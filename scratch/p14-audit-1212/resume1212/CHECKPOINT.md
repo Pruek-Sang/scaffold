@@ -1,5 +1,19 @@
 # FAIL — ไม่ผ่าน ต้องแก้ไข · SCAFFOLD Phase 1–4 · 13 ธันวาคม 2569
 
+## 2026-12-13 20:55:00 ICT · Canvas Detail · main · ปิด W1-01 โซลาร์ 140,700 บาท + Deep Audit 2D/Docs/3D + สร้างบอร์ดกลาง SSOT (นับ 1)
+
+**FAIL — ยังไม่ผ่านส่งก่อสร้าง (13/40 คงเดิม + พบปัญหาภาพ 2D/3D ใหม่ 7 ข้อ `NEW-41`..`NEW-47`)** · **PASS — ปิดบั๊กราคาโซลาร์ผิดพิกัด 140,700 บาท (`W1-01`) และตั้งบอร์ดรับช่วงกลาง `ACTIVE_RELAY_BOARD.json`**
+
+- ใช้เฉพาะ `D:/Linux_Work/SCAFFOLD_canvas_detail` บนสาขา **`main`** (ปรับ `codex/phase28-engineer-ready-cad` ให้ตรงกับ `main` และเตรียม Push นับ 1 ขึ้น `origin/main` ตามคำสั่งนายท่าน) · อ่านบอร์ดกลาง `src/docs/outputs/ACTIVE_RELAY_BOARD.json` และ `src/docs/outputs/ACTIVE_RELAY_BOARD.md` ก่อนเริ่มทุกครั้ง ห้ามรันเทสต์ซ้ำของ Ticket ที่ `DONE` แล้ว
+- **`W1-01` (DONE — ข้อ 29/30/31/32):** แก้ `orchestrator.py` (ส่ง `required_rating` สำหรับ `ELEC-SOLAR-PV-MODULE` และ `ELEC-SOLAR-INVERTER-ON-GRID` พร้อมคำอธิบายไทยตามพิกัดจริง), `design_runs.py` (ปรับ `_rating_mismatch` ให้ float-safe และ fail-closed เมื่อข้อมูลว่าง/bool), `thai_boq_forms.py` (ลบ 550W/5kW hardcode และแสดงพิกัดจริงทั้งกรณี priced/unpriced), และเพิ่มเทสต์ใน `test_phase28h_solar_boq_contract.py`
+- **ผลตรวจ `W1-01`:** `pytest` 239/239 PASS (7.92s), `ruff` PASS (0 errors), `mypy` PASS (0 errors ใน 3 ซอร์ส), และ Live Replay บน `QA-HARD13` rev3 ยืนยันแผง `16 × 575 W` และอินเวอร์เตอร์ `8.315 kW` ถูกดัก mismatch เทียบฐาน 550W/5kW และย้ายไป `UNPRICED` (ยอดผิด 140,700 บาท → `0.00 บาท`)
+- **ผล Deep Visual Audit 2D + เอกสาร + 3D (`QA-HARD13` rev3 ด้วยตาจริง 12 หน้า):** พบปัญหาใหม่ 7 ข้อ (`NEW-41`..`NEW-47`) ที่ต้องปิดต่อใน Wave 1 & Wave 3:
+  - 🔴 `NEW-41`: ผังชั้น 1 เกิดช่องว่างกลางบ้าน + หลังคา `R1` คลุมเฉพาะชั้น 2 ทำให้ Kitchen/Utility/โถงหน้าบ้าน/Bathroom 1 ด้านล่างเปิดฝาโล่งรับฝน + ประตู `D03` เปิดเข้าโรงรถตรง ๆ
+  - 🔴 `NEW-42`: ผังฐานราก `C4` ขาดฐานรากแถวกริด 1 (ใต้ครัว/ซักล้าง) และแถวกริด 4 (ใต้บันได/ห้องนอน 3) + ป้าย `F3/F4` ทับกัน
+  - 🟠 `NEW-43`, `NEW-45`, `NEW-46`, `NEW-47`: ลูกศร `Section A` ชั้น 2 ล้นทับกรอบ `D02`, ข้อความ `Hallway/Utility/Bathroom` และ `PIPE-LAYOUT` ซ้อนทับกัน, ป้าย `SLD` `C-01..C-06` ชนเส้นวงจร, `A6/A7` พิมพ์ key ภาษาอังกฤษดิบซ้ำ, `A2` ขาดกริด `A–E`
+  - 🟠 `NEW-44`: `C4` ขาดแบบขยายคานตามยาว 3 หน้าตัด + หน้าตัดพื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`) — เข้าคิว `W3-03`
+- **งานถัดไปสำหรับผู้รับช่วง:** เริ่มที่ `W1-02` (EER 10 vs 11 & หน่วย `ELEC-LED-12W`) → `W1-03` → `W1-05` (`NEW-41/42`) → `W1-06` → Wave 2 → Wave 3 (`W3-01` 3D X-Ray Revit CPY, `W3-02` Web 3D Viewer Pascal MIT, `W3-03` DPT `S-08/S-16`) ตาม `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
+
 ## 2026-12-13 20:13:22 ICT · Canvas Detail · main · ตรวจรับ QA-HARD13 รุ่น 3 และบัญชี 40 ข้อ
 
 **FAIL — ไม่ผ่านตรวจรับและจัดซื้อ** สถานะ 13/40 ค้าง 27 ข้อ ไม่เพิ่มจำนวนเพราะทดสอบกรณีจำลอง ข้อมูลล่าสุดแทนที่รอบเก่าในรายงานนี้
