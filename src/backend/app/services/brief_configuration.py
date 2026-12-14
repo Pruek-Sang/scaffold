@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.schemas.brief import CardEdits, HouseReference
-from app.services.archetype_catalog import load_reference_catalog
+from app.services.archetype_catalog import load_reference_catalog, pilot_interior_review
 from src.ai.nlp.conversation_state import ConversationState
 from src.ai.rag.brief_contract import (
     ROOF_FIELD_ALIASES,
@@ -26,8 +26,10 @@ def resolve_reference(reference: HouseReference) -> dict[str, Any]:
     row = load_reference_catalog().get(reference.archetype_id)
     if row is None or row["version"] != reference.catalog_version:
         raise HTTPException(status_code=422, detail="ไม่พบภาพหรือรุ่นคลังไม่ตรงกับร่าง")
+    interior = pilot_interior_review(row)
     return {
         **reference.model_dump(),
+        **({"interior_review": interior} if interior is not None else {}),
         "source": "user_gallery_selection",
         "status": row["visual_reference_status"],
         "image_sha256": row["image_sha256"],

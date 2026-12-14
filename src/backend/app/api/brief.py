@@ -186,11 +186,13 @@ async def preview_configuration(
     """Read-only, deterministic field suggestions. Never call the LLM or persist a draft."""
     from src.ai.rag.brief_contract import map_brief_text
 
-    if payload.reference:
-        resolve_reference(payload.reference)
+    reference = resolve_reference(payload.reference) if payload.reference else None
     state = (await _load_or_create_state(project.id, payload.conversation_id, db)
              if payload.conversation_id else create_initial_state(project.id))
-    return configure_turn(state, map_brief_text(payload.content), payload, preview=True)
+    preview = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
+    if reference and "interior_review" in reference:
+        preview["review"]["interior"] = reference["interior_review"]
+    return preview
 
 
 @router.post("/projects/{project_id}/turns", response_model=BriefTurnResponse, status_code=201)

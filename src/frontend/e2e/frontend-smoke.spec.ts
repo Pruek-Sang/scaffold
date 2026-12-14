@@ -536,6 +536,24 @@ test.describe("SCAFFOLD frontend smoke", () => {
     });
     await page.reload();
     await expect(draft).toContainText("SC-1F-MUJI");
+    await page.route("**/configuration-preview", async route => {
+      expect(route.request().postDataJSON().reference.archetype_id).toBe("SC-1F-MUJI");
+      await fulfillJson(route, {
+        rows: [], conflicts: [], unresolved: [], area: null,
+        review: { required: 0, confirmed: [], draft: [], missing: [], questions: [],
+          effects: [], preliminary: false, interior: {
+            archetype_id: "SC-1F-MUJI", basis: "CATALOG_INTERIOR_BEFORE_WALLS",
+            catalog_target_m2: 105, carport_m2: 16.5, assumed_open_terrace_m2: 0,
+            interior_ceiling_m2: 93.75, minimum_shortfall_m2: 11.25, requires_plan_measurement: true,
+          } },
+      });
+    });
+    await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
+    const area = page.getByRole("group", { name: "ตรวจพื้นที่แบบอ้างอิง" });
+    await expect(area).toContainText("ไม่เกิน 93.75");
+    await expect(area).toContainText("ขาดอย่างน้อย 11.25");
+    await expect(area).not.toContainText("ระเบียง");
+    await page.getByRole("button", { name: "ยกเลิก" }).click();
     await page.getByTestId("brief-input").fill("เก็บข้อความเดิม");
     await draft.getByLabel("เปลี่ยนภาพแนวคิด").selectOption("SC-2F-HIP");
     await expect(draft).toContainText("SC-2F-HIP");

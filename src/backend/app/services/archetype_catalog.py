@@ -67,6 +67,30 @@ class ReferenceDefaults(BaseModel):
         }
 
 
+def pilot_interior_review(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Screen the catalogue target only. Never substitute this ceiling for a floor polygon."""
+    key = row["archetype_id"]
+    if row["version"] != "1.0.1" or key not in {"SC-1F-MUJI", "SC-2F-HIP"}:
+        return None
+    defaults = ReferenceDefaults.model_validate(row["inferred_engineering_defaults"])
+    bay = defaults.carport_clear_m.area
+    # The ground bay is already excluded. HIP assumes an open terrace of
+    # the same size one level above, pending the measured 2D boundaries.
+    terrace = bay if key == "SC-2F-HIP" else 0.0
+    ceiling = round(float(row["area_review"]["nonparking_ceiling_m2"]) - terrace, 4)
+    target = defaults.target_usable_area_m2
+    return {
+        "archetype_id": key,
+        "basis": "CATALOG_INTERIOR_BEFORE_WALLS",
+        "catalog_target_m2": target,
+        "carport_m2": round(bay, 4),
+        "assumed_open_terrace_m2": round(terrace, 4),
+        "interior_ceiling_m2": ceiling,
+        "minimum_shortfall_m2": round(max(0.0, target - ceiling), 4),
+        "requires_plan_measurement": True,
+    }
+
+
 def load_reference_catalog(path: Path = REGISTRY) -> dict[str, dict[str, Any]]:
     """Index only pictured references. Reject stale derived values before use."""
     data = json.loads(path.read_bytes())

@@ -9,6 +9,7 @@ from app.services.archetype_catalog import (
     REGISTRY,
     ReferenceDefaults,
     load_reference_catalog,
+    pilot_interior_review,
 )
 
 SRC = Path(__file__).resolve().parents[3]
@@ -56,6 +57,24 @@ def test_bounds_do_not_become_measured_area() -> None:
     split = rows["SC-2F-SPLIT"]
     assert split["observed_visual_traits"]["carport_visible_bays"] is None
     assert split["inferred_engineering_defaults"]["parking_count"] == 2
+
+
+def test_pilot_targets_exclude_the_ground_bay_once_and_only_hip_has_an_open_terrace() -> None:
+    rows = load_reference_catalog()
+    reviews = {key: pilot_interior_review(row) for key, row in rows.items()}
+    assert {key for key, check in reviews.items() if check} == {"SC-1F-MUJI", "SC-2F-HIP"}
+    for key, target, bay, terrace, ceiling, gap in (
+        ("SC-1F-MUJI", 105, 16.5, 0, 93.75, 11.25),
+        ("SC-2F-HIP", 192, 30.25, 30.25, 170.5, 21.5),
+    ):
+        check = reviews[key]
+        assert check and check["requires_plan_measurement"]
+        assert check["catalog_target_m2"] == target
+        assert (check["carport_m2"], check["assumed_open_terrace_m2"]) == (bay, terrace)
+        assert (check["interior_ceiling_m2"], check["minimum_shortfall_m2"]) == (ceiling, gap)
+        assert ceiling + bay + terrace == rows[key]["area_review"]["gross_ceiling_m2"]
+        assert pilot_interior_review({**rows[key], "version": "2.0.0"}) is None
+    assert rows == load_reference_catalog()
 
 
 def test_reject_double_parking_in_single_bay() -> None:

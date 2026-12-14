@@ -362,7 +362,8 @@ function Editor({
 }
 
 function Readiness({ data }: { data: CardPreview }) {
-  const { required, confirmed, draft, missing, questions } = data.review;
+  const { required, confirmed, draft, missing, questions, interior } =
+    data.review;
   const conflicted = data.rows.filter((row) => row.required && row.conflict);
   const otherConflicts = data.conflicts.length - conflicted.length;
   return (
@@ -374,6 +375,24 @@ function Readiness({ data }: { data: CardPreview }) {
       </p>
       {otherConflicts > 0 && <p>ข้อขัดแย้งอื่นอีก {otherConflicts} รายการ</p>}
       {missing.length > 0 && <small>ยังขาด {missing.join(" · ")}</small>}
+      {interior && (
+        <div aria-label="ตรวจพื้นที่แบบอ้างอิง" role="group">
+          <strong>{interior.archetype_id} · พื้นที่ตามภาพอ้างอิง</strong>
+          <p>
+            ถ้าเป้า {interior.catalog_target_m2} ตร.ม. นับเฉพาะภายใน
+            เมื่อหักโรงรถ {interior.carport_m2} ตร.ม.
+            {interior.assumed_open_terrace_m2 > 0 &&
+              ` และสมมติว่าระเบียงเปิดเต็มพื้นที่เหนือโรงรถ ${interior.assumed_open_terrace_m2} ตร.ม.`}{" "}
+            จะเหลือไม่เกิน {interior.interior_ceiling_m2} ตร.ม. ก่อนหักผนัง
+            {interior.minimum_shortfall_m2 > 0 &&
+              ` ขาดอย่างน้อย ${interior.minimum_shortfall_m2} ตร.ม.`}
+          </p>
+          <small>
+            เลือกลดเป้าหรือทบทวนขนาดบ้านก่อนยืนยันผัง ระบบไม่ขยายบ้านเอง
+            ต้องวัดจากแปลนก่อนใช้คิดราคา
+          </small>
+        </div>
+      )}
       {questions.map((question) => (
         <p key={question}>{question}</p>
       ))}

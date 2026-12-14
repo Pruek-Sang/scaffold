@@ -476,6 +476,16 @@ export type CardRow = {
 export type CardPreview = {
   rows: CardRow[];
   review: {
+    interior?: {
+      archetype_id: string;
+      basis: "CATALOG_INTERIOR_BEFORE_WALLS";
+      catalog_target_m2: number;
+      carport_m2: number;
+      assumed_open_terrace_m2: number;
+      interior_ceiling_m2: number;
+      minimum_shortfall_m2: number;
+      requires_plan_measurement: true;
+    };
     required: number;
     confirmed: string[];
     draft: string[];
