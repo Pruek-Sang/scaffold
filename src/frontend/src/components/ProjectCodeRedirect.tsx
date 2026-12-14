@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 
 import { fetchProjectByCode } from "../services/scaffoldApi";
 
@@ -12,6 +12,7 @@ import { fetchProjectByCode } from "../services/scaffoldApi";
  * additive, shareable entry point.
  */
 export default function ProjectCodeRedirect() {
+  const { search, hash } = useLocation();
   const { projectCode } = useParams<{ projectCode: string }>();
 
   const query = useQuery({
@@ -34,7 +35,12 @@ export default function ProjectCodeRedirect() {
     );
   }
   if (query.data) {
-    return <Navigate to={`/projects/${query.data.id}/canvas`} replace />;
+    return (
+      <Navigate
+        to={{ pathname: `/projects/${query.data.id}/canvas`, search, hash }}
+        replace
+      />
+    );
   }
   return <Navigate to="/" replace />;
 }

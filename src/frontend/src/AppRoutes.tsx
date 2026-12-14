@@ -2,7 +2,15 @@ import { KeyRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
-import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import {
   fetchCurrentUser,
   loginUser,
@@ -43,10 +51,7 @@ export default function AppRoutes() {
         <Route path="/command" element={<WorkspaceShell />} />
         <Route path="/brief" element={<WorkspaceShell />} />
         <Route path="/canvas" element={<WorkspaceShell />} />
-        <Route
-          path="/architecture"
-          element={<Navigate to="/canvas" replace />}
-        />
+        <Route path="/architecture" element={<LegacyCanvasRedirect />} />
         <Route path="/handoff" element={<WorkspaceShell />} />
         <Route path="/validation" element={<WorkspaceShell />} />
         <Route path="/documents" element={<WorkspaceShell />} />
@@ -55,6 +60,11 @@ export default function AppRoutes() {
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+function LegacyCanvasRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/canvas", search, hash }} replace />;
 }
 
 function RequireAuth() {
@@ -109,7 +119,7 @@ function RequireAuth() {
     return <Navigate to="/login" replace />;
   }
 
-  return <WorkspaceShell />;
+  return <Outlet />;
 }
 
 function AuthPage({ mode }: { mode: "login" | "register" }) {
