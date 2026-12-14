@@ -119,8 +119,40 @@ def _has_transient_pre_deploy_step(build: dict) -> bool:
     )
 
 
+def _circleci_gate(sha: str, build_id: str) -> None:
+    """Fail-closed release gate when executing the parity pipeline on CircleCI."""
+    require(
+        os.environ.get("CIRCLECI") == "true"
+        and os.environ.get("CIRCLE_BRANCH") == "main"
+        and os.environ.get("CIRCLE_SHA1") == sha
+        and os.environ.get("CIRCLE_PROJECT_USERNAME") == "Pruek-Sang"
+        and os.environ.get("CIRCLE_PROJECT_REPONAME") == "scaffold"
+        and os.environ.get("WEB_API_BASE_URL") == API
+        and os.environ.get("PUBLISH_VERIFIED_IMAGES") == "true"
+        and os.environ.get("DEPLOY_PRODUCTION") == "true",
+        "CircleCI production release requires main branch, exact SHA, and production API",
+    )
+    for receipt in ("stage1.exit", "stage2.exit", "stage4.exit"):
+        path = REPORT / receipt
+        require(
+            path.is_file() and path.read_text(encoding="utf-8").strip() == "0",
+            f"CircleCI pre-deploy receipt missing or non-zero: {receipt}",
+        )
+    summary_path = REPORT / "master-summary.md"
+    require(
+        summary_path.is_file() and summary_path.stat().st_size > 0,
+        "CircleCI master-red-ledger summary missing",
+    )
+    print("Verified CircleCI main release gate", build_id, sha, flush=True)
+
+
 def gate(sha: str, build_id: str) -> None:
     require(re.fullmatch("[0-9a-f]{40}", sha), "Missing commit")
+    provider = os.environ.get("RELEASE_PROVIDER", "cloudbuild").strip().lower()
+    if provider == "circleci":
+        _circleci_gate(sha, build_id)
+        return
+    require(provider == "cloudbuild", f"Unsupported release provider: {provider}")
     # Cloud Build's metadata REST API can lag the build VM's step transitions by
     # 1-5 seconds (e.g. showing the just-finished waitFor step as QUEUED/WORKING).
     # Retry ONLY while a required step is in a transient state; terminal failures
@@ -490,7 +522,9 @@ def rollback_from_state() -> None:
 
 def release(sha: str, build_id: str) -> None:
     gate(sha, build_id)
-    tag = f"cb-{build_id[:8]}"
+    provider = os.environ.get("RELEASE_PROVIDER", "cloudbuild").strip().lower()
+    clean_id = re.sub(r"[^a-z0-9]", "", build_id.lower())[:8] or "release0"
+    tag = f"{'cc' if provider == 'circleci' else 'cb'}-{clean_id}"
     refs = images()
     baseline = {name: service(name) for name in ORDER}
     old = {name: active(value) for name, value in baseline.items()}

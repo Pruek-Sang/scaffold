@@ -123,3 +123,53 @@ def test_rag_golden_eval_uses_valid_register_and_project_schema() -> None:
     assert '"full_name"' not in raw
     assert '"owner_id"' in raw
     assert "/api/v1/projects/{project_id}" in raw
+
+
+def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> None:
+    cfg_path = REPO_ROOT / ".circleci" / "config.yml"
+    assert cfg_path.is_file(), "Missing .circleci/config.yml failover pipeline"
+    raw = cfg_path.read_text(encoding="utf-8")
+    parsed = yaml.safe_load(raw)
+    assert parsed["version"] == 2.1
+    jobs = parsed["jobs"]
+    workflow_jobs = parsed["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
+
+    required_jobs = [
+        "verify-source",
+        "backend-lint-and-fast-tests",
+        "frontend-verify-and-build",
+        "gateway-docker-and-ephemeral-audit",
+        "master-red-ledger",
+        "cd-publish-and-deploy-cloudrun",
+        "onprod-track-L1-api-rag",
+        "onprod-track-L3-browser-e2e",
+        "onprod-track-L2-32docs-rbac",
+        "onprod-verdict-and-rollback",
+    ]
+    for job_name in required_jobs:
+        assert job_name in jobs, f"Missing CircleCI job '{job_name}'"
+
+    # Every workflow entry must reference an existing job and valid requires
+    declared_in_workflow: list[str] = []
+    for entry in workflow_jobs:
+        name = entry if isinstance(entry, str) else next(iter(entry.keys()))
+        assert name in jobs, f"Workflow references undefined CircleCI job '{name}'"
+        if isinstance(entry, dict):
+            for req in entry[name].get("requires") or []:
+                assert req in declared_in_workflow, (
+                    f"CircleCI job '{name}' requires '{req}' which is not defined earlier"
+                )
+        declared_in_workflow.append(name)
+
+    # Full parity checks against Cloud Build ci-live-pipeline.yaml
+    assert "--max-skipped=0" in raw
+    assert "--min-tests=150" in raw
+    assert "--min-tests=40" in raw
+    assert "release.py gate" in raw
+    assert "release.py release" in raw
+    assert "release.py rollback" in raw
+    assert "run_live_27_audit.py" in raw
+    assert "--mode ephemeral" in raw
+    assert "--mode production" in raw
+    assert "SCAFFOLD_LIVE_E2E=1" in raw or 'SCAFFOLD_LIVE_E2E: "1"' in raw
+    assert "test_v1_1_catalog_guard.py" in raw

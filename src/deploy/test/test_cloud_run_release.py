@@ -265,3 +265,42 @@ def test_gate_retries_transient_queued_metadata_and_fails_immediately_on_failure
     with pytest.raises(RuntimeError, match="master-red-ledger"):
         r.gate(SHA, "rel")
     assert cli_fail.call_count == 1
+
+
+def test_circleci_release_gate_requires_exact_main_sha_and_zero_receipts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(r, "REPORT", tmp_path)
+    monkeypatch.setenv("RELEASE_PROVIDER", "circleci")
+    monkeypatch.setenv("CIRCLECI", "true")
+    monkeypatch.setenv("CIRCLE_BRANCH", "main")
+    monkeypatch.setenv("CIRCLE_SHA1", SHA)
+    monkeypatch.setenv("CIRCLE_PROJECT_USERNAME", "Pruek-Sang")
+    monkeypatch.setenv("CIRCLE_PROJECT_REPONAME", "scaffold")
+    monkeypatch.setenv("WEB_API_BASE_URL", r.API)
+    monkeypatch.setenv("PUBLISH_VERIFIED_IMAGES", "true")
+    monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
+
+    # Missing receipts must fail closed
+    with pytest.raises(RuntimeError, match="pre-deploy receipt missing"):
+        r.gate(SHA, "5fdec17b-bcf9-49f4-ae68-39bd6e44521e")
+
+    for name in ("stage1.exit", "stage2.exit", "stage4.exit"):
+        (tmp_path / name).write_text("0\n", encoding="utf-8")
+    (tmp_path / "master-summary.md").write_text("# PASS\n", encoding="utf-8")
+
+    # Valid CircleCI gate passes without calling Cloud Build builds describe
+    cli = Mock(side_effect=AssertionError("gcloud builds describe must not run for circleci gate"))
+    monkeypatch.setattr(r, "cloud", cli)
+    r.gate(SHA, "5fdec17b-bcf9-49f4-ae68-39bd6e44521e")
+
+    # Non-zero receipt must fail closed
+    (tmp_path / "stage4.exit").write_text("1\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="stage4.exit"):
+        r.gate(SHA, "5fdec17b-bcf9-49f4-ae68-39bd6e44521e")
+
+    # Non-main branch must fail closed
+    (tmp_path / "stage4.exit").write_text("0\n", encoding="utf-8")
+    monkeypatch.setenv("CIRCLE_BRANCH", "feature/test")
+    with pytest.raises(RuntimeError, match="main branch"):
+        r.gate(SHA, "5fdec17b-bcf9-49f4-ae68-39bd6e44521e")
