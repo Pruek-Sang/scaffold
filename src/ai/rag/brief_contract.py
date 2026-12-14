@@ -396,9 +396,16 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
                     "thai_standard_plugon" if cabinet[1] == "ปลั๊กออน" else "full_rcbo_din_rail"
                 )
     # A vehicle or parking space alone is not a request for a charging circuit.
-    charger = set(re.findall(r"(?:^|\s)(ไม่ติด|ติดตั้ง)ที่ชาร์จรถไฟฟ้า(?=\s|$)", text))
+    charger = {
+        not match[1].startswith("ไม่") for match in re.finditer(
+            r"(?:^|[\s,;])(ไม่ติด(?:ตั้ง)?|ไม่มี|ติด(?:ตั้ง)?|มี)\s*"
+            r"(?:(?:จุด|ที่)ชาร์จ\s*(?:รถไฟฟ้า|EV\b)|EV\b)", text, re.I,
+        )
+    }
     if len(charger) == 1:
-        program["has_ev"] = "ติดตั้ง" in charger
+        program["has_ev"] = charger.pop()
+    elif charger:
+        program["ev_conflict"] = True
     # BQ-7: narrow-lot priority (default extend depth)
     if re.search(r"(?:ลดขนาดห้อง|ชุด\s*compact|คงความลึก)", text, re.I):
         program["narrow_lot_priority"] = "compact_rooms"
@@ -936,6 +943,8 @@ def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = Fals
         unresolved.append("vehicle_access_side")
     program = mapping.get("program", {})
     roof = mapping.get("roof", {})
+    if program.get("ev_conflict"):
+        unresolved.append("ev_conflict")
     roof_inputs = roof_input_fields(roof)
     if roof.get("carport_roof_style") == "flat_deck":
         unresolved.append("carport_roof_style")
@@ -1076,6 +1085,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
         "site_shape": "เลือกที่ดินหนึ่งแปลงค่ะ ถ้าเป็นสี่เหลี่ยมผืนผ้าให้ระบุขนาดกว้าง × ลึกเป็นเมตร ถ้าเป็นรูปอื่นต้องตรวจแนวเขตก่อนออกผังค่ะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
         "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
+        "ev_conflict": "ต้องการติดตั้งจุดชาร์จ EV หรือไม่คะ",
         "direction_conflict": "ทิศหน้าบ้านกับทิศเหนือขัดกัน โปรดยืนยันทั้งสองทิศอีกครั้งค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",

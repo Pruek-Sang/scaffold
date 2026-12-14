@@ -158,6 +158,10 @@ class ConversationState:
             incoming = mapping.get("program", {}).get(preference)
             if incoming is not None:
                 self.merged_mapping["program"][preference] = incoming
+        if mapping.get("program", {}).get("ev_conflict"):
+            self.merged_mapping["program"]["ev_conflict"] = True
+        elif mapping.get("program", {}).get("has_ev") is not None:
+            self.merged_mapping["program"].pop("ev_conflict", None)
         variant = mapping.get("program", {}).get("layout_variant")
         if variant in ("wet_core_left", "wet_core_right"):
             self.merged_mapping["program"]["layout_variant"] = variant
@@ -289,7 +293,7 @@ class ConversationState:
         if not preliminary and self.unresolved == ["engineer_default_confirmation"]:
             return False
         blocking_fields = {
-            "direction_conflict", "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "ev_conflict", "direction_conflict", "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
             "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }

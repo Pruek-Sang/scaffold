@@ -277,3 +277,12 @@ def test_rear_north_is_not_a_parking_level_or_province() -> None:
 def test_bedrooms_only_is_not_whole_house(scope: str) -> None:
     text = "บ้านมีห้องนั่งเล่น ห้องกินข้าว 3 ห้องนอน ติดแอร์" + scope
     assert map_brief_text(text).mapping["program"]["ac_target_rooms"] == ["bedroom"]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("มีจุดชาร์จ EV", True), ("ไม่ติด EV", False), ("มีรถ EV", None),
+    ("จอดรถ 0 คัน", None), ("ติดตั้งที่ชาร์จรถไฟฟ้า", True), ("ไม่มีจุดชาร์จ EV", False),
+])
+def test_ev_is_explicit_or_absent(text: str, expected: bool | None) -> None:
+    assert map_brief_text(text).mapping["program"].get("has_ev") is expected
+    assert "ev_conflict" in map_brief_text("มีจุดชาร์จ EV ไม่ติด EV").unresolved
