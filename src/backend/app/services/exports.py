@@ -2225,6 +2225,8 @@ class ExportService:
         loop = asyncio.get_running_loop()
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
+        issued_index_files: list[tuple[str, str]] = []
+        export_summaries: list[dict[str, Any]] = []
         # Render fast, owner/engineer-first documents before heavy CAD/DXF so
         # streaming per-file commits make exports usable within seconds.
         priority_order = (
@@ -2287,10 +2289,7 @@ class ExportService:
                     cancelled = True
                     break
             if doc_code == "A-00":
-                source.drawing_index_files = tuple(
-                    (row.export_metadata["document_code"], row.file_path.rsplit("/", 1)[-1])
-                    for row in exports
-                ) + (("A-00", "A-00.pdf"),)
+                source.drawing_index_files = tuple(issued_index_files) + (("A-00", "A-00.pdf"),)
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2302,17 +2301,32 @@ class ExportService:
                 errors.append({"document_code": doc_code, "status": "error", "error": str(exc)})
                 continue
             logger.info("Render %s batch=%s elapsed=%.3fs", doc_code, batch_id, loop.time() - started)
+            file_name = f"{doc_code}.{result.file_format}"
+            export_metadata = {**metadata, "batch_id": str(batch_id)}
             export_row = Export(
                 id=export_id,
                 project_id=project_id,
                 design_run_id=design_run_id,
                 format=result.file_format,
-                file_path=f"exports/{design_run_id}/{doc_code}.{result.file_format}",
+                file_path=f"exports/{design_run_id}/{file_name}",
                 file_size_bytes=len(content),
                 content=content,
-                export_metadata={**metadata, "batch_id": str(batch_id)},
+                export_metadata=export_metadata,
             )
             exports.append(export_row)
+            if doc_code != "A-00":
+                issued_index_files.append((str(export_metadata["document_code"]), file_name))
+            export_summaries.append(
+                {
+                    "id": str(export_id),
+                    "document_code": export_metadata["document_code"],
+                    "document_name": export_metadata["document_name"],
+                    "file_format": result.file_format,
+                    "file_size_bytes": len(content),
+                    "metadata": export_metadata,
+                    "status": "ok",
+                }
+            )
             if release_read_transaction:
                 db.add(export_row)
                 await db.commit()
@@ -2336,18 +2350,7 @@ class ExportService:
             len(exports), len(DOCUMENT_GENERATORS), design_run_id, batch_id, load_seconds,
             loop.time() - started,
         )
-        return errors + [
-            {
-                "id": str(export.id),
-                "document_code": export.export_metadata["document_code"],
-                "document_name": export.export_metadata["document_name"],
-                "file_format": export.format,
-                "file_size_bytes": export.file_size_bytes,
-                "metadata": export.export_metadata,
-                "status": "ok",
-            }
-            for export in exports
-        ]
+        return errors + export_summaries
 
     async def render_package_index(
         self, db: AsyncSession, run_id: uuid.UUID, export_id: uuid.UUID,

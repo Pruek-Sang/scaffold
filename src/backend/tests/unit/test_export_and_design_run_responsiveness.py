@@ -157,3 +157,119 @@ async def test_calculate_house_offloads_sync_calculators_from_event_loop(
     assert calc.discipline_results["architecture"] == "ok"
     assert calc.discipline_results["hvac"] == "error"
     assert calc.discipline_count == 8
+
+
+class _ExpiringExport:
+    """Export row double that forbids column reads once expired by rollback/commit."""
+
+    _COLUMN_ATTRS = frozenset(
+        {"id", "project_id", "design_run_id", "format", "file_path", "file_size_bytes", "content", "export_metadata"}
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        object.__setattr__(self, "_expired", False)
+        for k, v in kwargs.items():
+            object.__setattr__(self, k, v)
+
+    def _expire(self) -> None:
+        object.__setattr__(self, "_expired", True)
+
+    def __getattribute__(self, name: str) -> Any:
+        if name in _ExpiringExport._COLUMN_ATTRS and object.__getattribute__(self, "_expired"):
+            raise RuntimeError(f"MissingGreenlet: accessed expired Export.{name} after rollback/commit")
+        return object.__getattribute__(self, name)
+
+
+class _ExpiringBackgroundExportSession(_FakeBackgroundExportSession):
+    """Session double that expires added ORM rows on rollback/commit like real AsyncSession."""
+
+    def _expire_added_rows(self) -> None:
+        for obj in self.added:
+            if isinstance(obj, _ExpiringExport):
+                obj._expire()
+
+    async def rollback(self) -> None:
+        await super().rollback()
+        self._expire_added_rows()
+
+    async def commit(self) -> None:
+        await super().commit()
+        self._expire_added_rows()
+
+
+@pytest.mark.asyncio
+async def test_background_generate_all_renders_a00_and_returns_after_rollback_expires_orm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RF-RED-01 regression: A-00 and return summary must not read expired ORM Export rows."""
+    service = ExportService()
+    project_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    batch_id = uuid.uuid4()
+
+    async def _fake_load(_self: ExportService, _db: Any, _run_id: uuid.UUID) -> tuple[Any, ...]:
+        return (SimpleNamespace(id=run_id, project_id=project_id),)
+
+    def _fake_build_input(*_args: Any) -> Any:
+        return SimpleNamespace(drawing_index_files=())
+
+    observed_a00_index: list[tuple[str, str]] = []
+    rendered_codes: list[str] = []
+
+    def _fake_render(source: Any, doc_code: str, _export_id: uuid.UUID) -> tuple[Any, bytes, dict[str, Any]]:
+        rendered_codes.append(doc_code)
+        if doc_code == "A-00":
+            observed_a00_index.extend(source.drawing_index_files)
+        fmt = "xlsx" if doc_code.startswith("BOQ-") else "pdf"
+        return (
+            SimpleNamespace(file_format=fmt, document_name=f"Doc {doc_code}"),
+            b"%PDF-1.4\n" + b"0" * 200,
+            {"document_code": doc_code, "document_name": f"Doc {doc_code}"},
+        )
+
+    finish_calls: list[tuple[str, list[str]]] = []
+
+    async def _fake_finish(
+        _self: ExportService,
+        _db: Any,
+        _run_id: uuid.UUID,
+        _batch_id: uuid.UUID,
+        *,
+        status: str,
+        failed_codes: list[str],
+    ) -> bool:
+        finish_calls.append((status, list(failed_codes)))
+        return True
+
+    monkeypatch.setattr(exports_module, "Export", _ExpiringExport)
+    monkeypatch.setattr(
+        exports_module,
+        "DOCUMENT_GENERATORS",
+        {"OWNER-SUMMARY": object(), "BOQ-ARCH": object(), "A-00": object()},
+    )
+    monkeypatch.setattr(ExportService, "_load_generation_data", _fake_load)
+    monkeypatch.setattr(exports_module, "_build_generator_input", _fake_build_input)
+    monkeypatch.setattr(exports_module, "_render_export", _fake_render)
+    monkeypatch.setattr(ExportService, "_finish_batch", _fake_finish)
+
+    db = _ExpiringBackgroundExportSession(statuses=["active", "active", "active"])
+
+    result = await service.generate_all(
+        db,  # type: ignore[arg-type]
+        run_id,
+        batch_id=batch_id,
+        release_read_transaction=True,
+    )
+
+    assert rendered_codes == ["OWNER-SUMMARY", "BOQ-ARCH", "A-00"]
+    assert observed_a00_index == [
+        ("OWNER-SUMMARY", "OWNER-SUMMARY.pdf"),
+        ("BOQ-ARCH", "BOQ-ARCH.xlsx"),
+        ("A-00", "A-00.pdf"),
+    ]
+    assert finish_calls == [("completed", [])]
+    assert [row["document_code"] for row in result] == ["OWNER-SUMMARY", "BOQ-ARCH", "A-00"]
+    assert all(row["status"] == "ok" for row in result)
+    # Prove the test double really raises if any expired ORM column is touched post-rollback.
+    with pytest.raises(RuntimeError, match="MissingGreenlet"):
+        _ = db.added[0].export_metadata
