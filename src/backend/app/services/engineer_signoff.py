@@ -350,6 +350,11 @@ async def revoke_signoff(
     return {"revoked": _serialize_signoff(signoff, discipline)}
 
 
+def has_preliminary_basis(run: DesignRun) -> bool:
+    """A frozen draft stays preliminary even when its assumptions have been reviewed."""
+    return "preliminary_basis" in run.input_snapshot
+
+
 async def has_complete_project_signoff(
     db: AsyncSession,
     project_id: uuid.UUID,
@@ -362,9 +367,7 @@ async def has_complete_project_signoff(
         or run.spec_id != spec.id or run.project_id != project_id
     ):
         return False
-    # Regional assumptions are for drafting. Reviewing them does not convert
-    # this frozen input into a construction release.
-    if "preliminary_basis" in run.input_snapshot:
+    if has_preliminary_basis(run):
         return False
     signoffs = await _get_signoffs_for_spec(db, spec.id)
     for discipline in CANONICAL_DISCIPLINES:

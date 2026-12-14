@@ -278,7 +278,12 @@ export class ApiError extends Error {
   status: number;
   code: string | null;
 
-  constructor(message: string, status: number, code: string | null = null) {
+  constructor(
+    message: string,
+    status: number,
+    code: string | null = null,
+    readonly lockReason?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -957,9 +962,13 @@ type PackageScope =
 
 export function packageDownloadError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
     switch (error.code) {
       case "contractor_pack_locked":
-        return "ยังดาวน์โหลดชุดผู้รับเหมาไม่ได้ กรุณารอวิศวกรลงนามครบทุกสาขา";
+        if (error.status === 409 && error.lockReason === "preliminary_basis") {
+          return "รอบนี้ใช้ค่าร่าง จึงออกชุดผู้รับเหมาไม่ได้แม้ลงนามครบแล้ว กรุณาใช้ข้อมูลที่ยืนยันแล้วคำนวณรอบใหม่ในโครงการเดิม แล้วให้วิศวกรตรวจและลงนามครบทุกสาขา";
+        }
+        return "ยังดาวน์โหลดชุดผู้รับเหมาไม่ได้ กรุณาตรวจผลและเอกสารรอบล่าสุดให้ครบ แล้วให้วิศวกรลงนามครบทุกสาขา";
       case "package_incomplete":
         return "เอกสารยังไม่ครบ กรุณาสร้างรายการที่ขาดแล้วลองใหม่";
       case "package_scope_mismatch":
@@ -967,7 +976,6 @@ export function packageDownloadError(error: unknown): string {
       case "invalid_package_zip":
         return "ไฟล์ ZIP ไม่สมบูรณ์ กรุณาลองดาวน์โหลดใหม่";
     }
-    if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
   }
   return "ดาวน์โหลดไม่สำเร็จ กรุณาลองใหม่";
 }
@@ -1125,7 +1133,9 @@ function parseContentDispositionFilename(value: string | null): string | null {
 async function toApiError(response: Response): Promise<ApiError> {
   try {
     const payload = (await response.json()) as {
-      detail?: string | { code?: string; message?: string };
+      detail?:
+        | string
+        | { code?: string; message?: string; lock_reason?: string };
     };
     if (typeof payload.detail === "object" && payload.detail !== null) {
       return new ApiError(
@@ -1133,6 +1143,7 @@ async function toApiError(response: Response): Promise<ApiError> {
           `SCAFFOLD API request failed: ${response.status}`,
         response.status,
         payload.detail.code ?? null,
+        payload.detail.lock_reason,
       );
     }
     if (typeof payload.detail === "string") {

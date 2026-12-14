@@ -17,6 +17,7 @@ import {
   fetchProjectSchedule,
   submitBriefTurn,
   generateDesignRunExport,
+  packageDownloadError,
   revokeSignOff,
   signOffDisciplines,
 } from "./scaffoldApi";
@@ -276,6 +277,40 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
       comment: "แก้ไขหลัง review",
     });
   });
+
+  it.each([
+    [409, "preliminary_basis", "คำนวณรอบใหม่"],
+    [403, "preliminary_basis", "ไม่มีสิทธิ์"],
+    [409, undefined, "ลงนามครบทุกสาขา"],
+    [409, "unknown", "ลงนามครบทุกสาขา"],
+  ] as const)(
+    "explains contractor response %i for %s",
+    async (status, reason, expected) => {
+      mockFetch(
+        new Response(
+          JSON.stringify({
+            detail: {
+              code: "contractor_pack_locked",
+              message: "internal detail",
+              lock_reason: reason,
+            },
+          }),
+          { status },
+        ),
+      );
+      const result = downloadProjectPackage("project-1", "contractor", "run-1");
+      await expect(result).rejects.toMatchObject({
+        status,
+        code: "contractor_pack_locked",
+      });
+      const message = await result.catch(packageDownloadError);
+      expect(message).toContain(expected);
+      expect(message).not.toContain("internal detail");
+      if (status !== 409 || reason !== "preliminary_basis") {
+        expect(message).not.toContain("คำนวณรอบใหม่");
+      }
+    },
+  );
 
   it.each([
     ["text/html", "<html>error</html>"],

@@ -136,6 +136,25 @@ async def test_contractor_review_is_bound_to_one_completed_run(monkeypatch, chan
         monkeypatch.setattr(service, name, AsyncMock(return_value=result))
     selected = uuid4() if change == "superseded" else run.id
     assert await service.has_complete_project_signoff(db, project.id, selected) is (change == "none")
+    if change in {"draft_only", "unsigned", "validation_failed", "missing_export"}:
+        from app.services import package_bundles as bundles
+
+        monkeypatch.setattr(bundles, "_get_project_or_error", AsyncMock(return_value=project))
+        monkeypatch.setattr(bundles, "_get_latest_design_run_or_error", AsyncMock(return_value=run))
+        with pytest.raises(bundles.PackageBundleError) as locked:
+            await bundles.build_project_package(db, project.id, "contractor", {"Project Owner"})
+        assert locked.value.status_code == 409
+        detail = locked.value.to_detail()
+        assert detail["code"] == "contractor_pack_locked"
+        if change == "draft_only":
+            assert detail["lock_reason"] == "preliminary_basis"
+            assert "new run" in str(detail["message"])
+        else:
+            assert "lock_reason" not in detail
+        with pytest.raises(bundles.PackageBundleError) as forbidden:
+            await bundles.build_project_package(db, project.id, "contractor", set())
+        assert forbidden.value.status_code == 403
+        assert "lock_reason" not in forbidden.value.to_detail()
     review = await service.get_engineer_review(db, project.id)
     row = next(item for item in review["discipline_status"] if item["discipline"] == "civil")
     if change in {"wrong_run", "missing_binding", "wrong_discipline", "unsigned", "wrong_spec", "in_progress"}:

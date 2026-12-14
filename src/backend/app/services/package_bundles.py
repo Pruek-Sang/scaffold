@@ -14,7 +14,7 @@ from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
 from app.models.run_results import DesignRun
 from app.services.cross_artifact_trace import build_engineer_package_parity
-from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff
+from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff, has_preliminary_basis
 from app.services.generators.archive_serialization import write_archive_member
 from app.services.generators.artifact_render import (
     artifact_render_scope, current_artifact_render, design_run_source_time, render_source_time,
@@ -139,18 +139,22 @@ class PackageBundleError(Exception):
         code: str,
         message: str,
         missing_codes: list[str] | None = None,
+        *,
+        lock_reason: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.missing_codes = missing_codes or []
+        self.lock_reason = lock_reason
 
     def to_detail(self) -> dict[str, object]:
         return {
             "code": self.code,
             "message": self.message,
             "missing_codes": self.missing_codes,
+            **({"lock_reason": self.lock_reason} if self.lock_reason else {}),
         }
 
 
@@ -284,6 +288,14 @@ async def build_project_package(
                 missing_codes=exc.missing_codes,
             ) from exc
         if not signed:
+            if has_preliminary_basis(design_run):
+                raise PackageBundleError(
+                    409,
+                    "contractor_pack_locked",
+                    "This draft cannot be released. Use verified inputs for a new run "
+                    "and obtain current approvals for all disciplines.",
+                    lock_reason="preliminary_basis",
+                )
             raise PackageBundleError(
                 409,
                 "contractor_pack_locked",
