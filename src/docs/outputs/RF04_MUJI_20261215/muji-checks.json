@@ -1,0 +1,656 @@
+{
+  "scope": "SC-1F-MUJI 1.0.1, frozen local input replay. Joint timing excludes rail measurement, drawing and archive validation.",
+  "sheet_limit_seconds": 64,
+  "expansion_limit": 3800000,
+  "router_sha256_lf": "5898dedefe9141bd0c692b7278626c7c3a96bebe83386db766fb48afee2ac821",
+  "results": {
+    "left": {
+      "design_run_id": "bcd4b857-a391-4ff7-bb1e-4c076db53292",
+      "spec_id": "6204ef3f-710d-437b-9d4a-1f5be8a5aadc",
+      "spec_version": 1,
+      "frozen_input_sha256": "2ea5e093b430ed83393a727b20cde3fe376dd4e3b47d1cf8f92f1d0f00709e39",
+      "zip_sha256": "d61f106e62b00418202e4dce4b74be3f78d7524629a25acd7e8cd7e7bc7a698c",
+      "zip_members": 30,
+      "e201_joint_sources": 51,
+      "e201_joint_seconds": 13.25,
+      "local_scorecard": "FAIL",
+      "gates": {
+        "semantic_presence": "FAIL",
+        "truth": "PASS",
+        "drafting": "NEEDS_EVIDENCE",
+        "native": "NEEDS_EVIDENCE",
+        "human": "NEEDS_EVIDENCE"
+      },
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "failed_sheets": {
+        "E-SLD": [
+          "electrical_source_unresolved:service_equipment.main_breaker_type",
+          "electrical_source_unresolved:service_equipment.main_breaker_poles",
+          "electrical_source_unresolved:panel_basis.bus_rating_a",
+          "electrical_source_unresolved:panel_basis.usable_ways",
+          "electrical_source_unresolved:panel_basis.module_capacity",
+          "electrical_source_unresolved:panel_layout",
+          "unresolved_source_status:needs_data",
+          "unresolved_entity_source_status"
+        ],
+        "RCP-F1": [
+          "unresolved_source_status:needs_data",
+          "unresolved_entity_source_status"
+        ],
+        "ROOF-PLAN": [
+          "unresolved_source_markers"
+        ],
+        "SITE-PLAN": [
+          "unresolved_entity_source_status"
+        ],
+        "SECTION-A-A": [
+          "unresolved_source_status:needs_data",
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "SECTION-B-B": [
+          "unresolved_source_status:needs_data",
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-SOUTH": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-NORTH": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-WEST": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-EAST": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ]
+      },
+      "gaps": [
+        {
+          "code": "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "source_path": "drawing_set.composition.site_boundary.road_frontages"
+        },
+        {
+          "code": "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "source_path": "drawing_set.composition.floors[*].openings[*].properties.section_assembly_profile"
+        },
+        {
+          "code": "CEILING_FINISH_SOURCE_GAP",
+          "source_path": "dxf_composition.floors[*].rooms"
+        },
+        {
+          "code": "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "source_path": "mep_design_basis.effective_rules.electrical.service_equipment.main_breaker_type"
+        },
+        {
+          "code": "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "source_path": "mep_design_basis.effective_rules.electrical.service_equipment.main_breaker_poles"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "source_path": "electrical_topology.panel_basis.bus_rating_a"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "source_path": "electrical_topology.panel_basis.usable_ways"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "source_path": "electrical_topology.panel_basis.module_capacity"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "source_path": "electrical_topology.panel_layout"
+        },
+        {
+          "code": "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "source_path": "drawing_set.composition.routes.vertices/source_ref"
+        },
+        {
+          "code": "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation.host_status"
+        },
+        {
+          "code": "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation.port_status"
+        },
+        {
+          "code": "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation"
+        },
+        {
+          "code": "STRUCTURAL_PRELIMINARY_ONLY",
+          "source_path": null
+        }
+      ],
+      "drawing_counts": {
+        "devices": 68,
+        "expected_electrical_circuits": 12,
+        "expected_electrical_topology_devices": 1,
+        "expected_sanitary_fixtures": 9,
+        "expected_sanitary_routes": 26,
+        "fixtures": 9,
+        "floors": 1,
+        "footings": 10,
+        "mapped_electrical_circuits": 12,
+        "mapped_electrical_topology_devices": 1,
+        "mapped_sanitary_fixtures": 9,
+        "mapped_sanitary_routes": 26,
+        "openings": 20,
+        "roof_planes": 2,
+        "rooms": 10,
+        "routes": 26,
+        "section_lines": 2,
+        "stair_shafts": 0,
+        "walls": 40
+      },
+      "sections": {
+        "A-A": [
+          {
+            "id": "f1720038-232d-47bd-a182-02e4c323bab2",
+            "room": "BED-02",
+            "kind": "sliding",
+            "width_m": 1.2,
+            "height_m": 1.2,
+            "section_profile": false
+          }
+        ],
+        "B-B": [
+          {
+            "id": "297efd87-3e89-4100-8b6d-a708428de7ce",
+            "room": "DIN-01",
+            "kind": "single_swing",
+            "width_m": 0.9,
+            "height_m": 2.0,
+            "section_profile": false
+          },
+          {
+            "id": "37fee55c-a3ff-4892-abc8-cd8a5ed1bfea",
+            "room": "KIT-01",
+            "kind": "sliding",
+            "width_m": 1.8,
+            "height_m": 1.2,
+            "section_profile": false
+          },
+          {
+            "id": "39745697-4bf5-40fc-8fa1-5db53ca408a1",
+            "room": "LIV-01",
+            "kind": "single_swing",
+            "width_m": 0.9,
+            "height_m": 2.0,
+            "section_profile": false
+          },
+          {
+            "id": "de9234f3-24d7-4257-9a1a-ed1a7870efe6",
+            "room": "LIV-01",
+            "kind": "sliding",
+            "width_m": 1.8,
+            "height_m": 1.8,
+            "section_profile": false
+          }
+        ]
+      },
+      "rooms": [
+        "BATH-01",
+        "BATH-02",
+        "BED-01",
+        "BED-02",
+        "DIN-01",
+        "HALL-01",
+        "KIT-01",
+        "LIV-01",
+        "PARK-01",
+        "UTL-01"
+      ],
+      "missing_z": {
+        "DRAIN-01": 4,
+        "SUPPLY-01": 4,
+        "VENT-01": 4,
+        "SOIL-02": 3,
+        "SUPPLY-02": 4,
+        "VENT-02": 3,
+        "DRAIN-03": 3,
+        "SUPPLY-03": 4,
+        "VENT-03": 3,
+        "DRAIN-04": 3,
+        "SUPPLY-04": 4,
+        "VENT-04": 3,
+        "DRAIN-05": 3,
+        "VENT-05": 3,
+        "SOIL-06": 4,
+        "SUPPLY-06": 4,
+        "VENT-06": 4,
+        "DRAIN-07": 4,
+        "SUPPLY-07": 4,
+        "VENT-07": 4,
+        "DRAIN-08": 4,
+        "SUPPLY-08": 4,
+        "VENT-08": 4,
+        "DRAIN-09": 4,
+        "VENT-09": 4,
+        "STACK-OUT-01": 3
+      },
+      "fixtures": [
+        {
+          "room": "KIT-01",
+          "kind": "kitchen_sink"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "water_closet"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "lavatory"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "shower"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "floor_drain"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "water_closet"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "lavatory"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "shower"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "floor_drain"
+        }
+      ],
+      "circuits": {
+        "C-01": "Lighting Floor 1-1",
+        "C-02": "Lighting Floor 1-2",
+        "C-03": "Receptacles Floor 1-1",
+        "C-04": "Receptacles Floor 1-2",
+        "C-05": "Receptacles Floor 1-3",
+        "C-06": "Receptacles Floor 1-4",
+        "C-07": "Receptacles Floor 1-5",
+        "C-08": "Water Heater Bathroom 1",
+        "C-09": "Water Heater Bathroom 2",
+        "C-10": "AC Bedroom 1",
+        "C-11": "AC Bedroom 2",
+        "C-12": "Water Pump"
+      },
+      "roof_faces": {
+        "R1": [
+          "F1",
+          "F2"
+        ],
+        "R2-CARPORT": [
+          "F1"
+        ]
+      },
+      "edge_trim_count": {
+        "R1": 6,
+        "R2-CARPORT": 4
+      },
+      "road_width_m": null,
+      "interior_m2": 63.21,
+      "gross_m2": 93.075
+    },
+    "right": {
+      "design_run_id": "710ceb40-6f65-48d1-bee0-4a39f00b69c3",
+      "spec_id": "0d109d09-46ce-40dd-83d5-520793a20cca",
+      "spec_version": 1,
+      "frozen_input_sha256": "4ad7febe1e759aba712b8597cd550262f61427b550605cfa9b00d4b8e9ea64b7",
+      "zip_sha256": "959714bd8408ef13d4bf84bacf1f53abc037f24647691864f88ba3a3523889da",
+      "zip_members": 30,
+      "e201_joint_sources": 47,
+      "e201_joint_seconds": 8.8,
+      "local_scorecard": "FAIL",
+      "gates": {
+        "semantic_presence": "FAIL",
+        "truth": "PASS",
+        "drafting": "NEEDS_EVIDENCE",
+        "native": "NEEDS_EVIDENCE",
+        "human": "NEEDS_EVIDENCE"
+      },
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "failed_sheets": {
+        "E-SLD": [
+          "electrical_source_unresolved:service_equipment.main_breaker_type",
+          "electrical_source_unresolved:service_equipment.main_breaker_poles",
+          "electrical_source_unresolved:panel_basis.bus_rating_a",
+          "electrical_source_unresolved:panel_basis.usable_ways",
+          "electrical_source_unresolved:panel_basis.module_capacity",
+          "electrical_source_unresolved:panel_layout",
+          "unresolved_source_status:needs_data",
+          "unresolved_entity_source_status"
+        ],
+        "RCP-F1": [
+          "unresolved_source_status:needs_data",
+          "unresolved_entity_source_status"
+        ],
+        "ROOF-PLAN": [
+          "unresolved_source_markers"
+        ],
+        "SITE-PLAN": [
+          "unresolved_entity_source_status"
+        ],
+        "SECTION-A-A": [
+          "unresolved_source_status:needs_data",
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "SECTION-B-B": [
+          "unresolved_source_status:needs_data",
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-SOUTH": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-NORTH": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-WEST": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ],
+        "ELEV-EAST": [
+          "unresolved_source_markers",
+          "unresolved_entity_source_status"
+        ]
+      },
+      "gaps": [
+        {
+          "code": "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "source_path": "drawing_set.composition.site_boundary.road_frontages"
+        },
+        {
+          "code": "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "source_path": "drawing_set.composition.roof.planes[*].properties"
+        },
+        {
+          "code": "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "source_path": "drawing_set.composition.floors[*].openings[*].properties.section_assembly_profile"
+        },
+        {
+          "code": "CEILING_FINISH_SOURCE_GAP",
+          "source_path": "dxf_composition.floors[*].rooms"
+        },
+        {
+          "code": "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "source_path": "mep_design_basis.effective_rules.electrical.service_equipment.main_breaker_type"
+        },
+        {
+          "code": "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "source_path": "mep_design_basis.effective_rules.electrical.service_equipment.main_breaker_poles"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "source_path": "electrical_topology.panel_basis.bus_rating_a"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "source_path": "electrical_topology.panel_basis.usable_ways"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "source_path": "electrical_topology.panel_basis.module_capacity"
+        },
+        {
+          "code": "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "source_path": "electrical_topology.panel_layout"
+        },
+        {
+          "code": "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "source_path": "drawing_set.composition.routes.vertices/source_ref"
+        },
+        {
+          "code": "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation.host_status"
+        },
+        {
+          "code": "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation.port_status"
+        },
+        {
+          "code": "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "source_path": "drawing_set.composition.fixtures[*].presentation"
+        },
+        {
+          "code": "STRUCTURAL_PRELIMINARY_ONLY",
+          "source_path": null
+        }
+      ],
+      "drawing_counts": {
+        "devices": 68,
+        "expected_electrical_circuits": 12,
+        "expected_electrical_topology_devices": 1,
+        "expected_sanitary_fixtures": 9,
+        "expected_sanitary_routes": 26,
+        "fixtures": 9,
+        "floors": 1,
+        "footings": 10,
+        "mapped_electrical_circuits": 12,
+        "mapped_electrical_topology_devices": 1,
+        "mapped_sanitary_fixtures": 9,
+        "mapped_sanitary_routes": 26,
+        "openings": 20,
+        "roof_planes": 2,
+        "rooms": 10,
+        "routes": 26,
+        "section_lines": 2,
+        "stair_shafts": 0,
+        "walls": 40
+      },
+      "sections": {
+        "A-A": [
+          {
+            "id": "26b75566-f4c7-46f1-adfe-69437d9040a6",
+            "room": "BED-02",
+            "kind": "sliding",
+            "width_m": 1.2,
+            "height_m": 1.2,
+            "section_profile": false
+          }
+        ],
+        "B-B": [
+          {
+            "id": "66e87746-724a-489a-b5e2-e1fbbf8e3318",
+            "room": "DIN-01",
+            "kind": "single_swing",
+            "width_m": 0.9,
+            "height_m": 2.0,
+            "section_profile": false
+          },
+          {
+            "id": "c5ecc69b-96aa-44aa-8c7a-61b339c47f90",
+            "room": "KIT-01",
+            "kind": "sliding",
+            "width_m": 1.8,
+            "height_m": 1.2,
+            "section_profile": false
+          },
+          {
+            "id": "3775135b-a118-442e-9dbd-3ae47c0cb74a",
+            "room": "LIV-01",
+            "kind": "single_swing",
+            "width_m": 0.9,
+            "height_m": 2.0,
+            "section_profile": false
+          },
+          {
+            "id": "ca29a064-e995-47a8-a999-6c73c55ee597",
+            "room": "LIV-01",
+            "kind": "sliding",
+            "width_m": 1.8,
+            "height_m": 1.8,
+            "section_profile": false
+          }
+        ]
+      },
+      "rooms": [
+        "BATH-01",
+        "BATH-02",
+        "BED-01",
+        "BED-02",
+        "DIN-01",
+        "HALL-01",
+        "KIT-01",
+        "LIV-01",
+        "PARK-01",
+        "UTL-01"
+      ],
+      "missing_z": {
+        "DRAIN-01": 4,
+        "SUPPLY-01": 4,
+        "VENT-01": 4,
+        "SOIL-02": 4,
+        "SUPPLY-02": 4,
+        "VENT-02": 4,
+        "DRAIN-03": 4,
+        "SUPPLY-03": 4,
+        "VENT-03": 4,
+        "DRAIN-04": 4,
+        "SUPPLY-04": 4,
+        "VENT-04": 4,
+        "DRAIN-05": 4,
+        "VENT-05": 4,
+        "SOIL-06": 3,
+        "SUPPLY-06": 4,
+        "VENT-06": 3,
+        "DRAIN-07": 3,
+        "SUPPLY-07": 4,
+        "VENT-07": 3,
+        "DRAIN-08": 3,
+        "SUPPLY-08": 4,
+        "VENT-08": 3,
+        "DRAIN-09": 3,
+        "VENT-09": 3,
+        "STACK-OUT-01": 3
+      },
+      "fixtures": [
+        {
+          "room": "KIT-01",
+          "kind": "kitchen_sink"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "water_closet"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "lavatory"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "shower"
+        },
+        {
+          "room": "BATH-01",
+          "kind": "floor_drain"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "water_closet"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "lavatory"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "shower"
+        },
+        {
+          "room": "BATH-02",
+          "kind": "floor_drain"
+        }
+      ],
+      "circuits": {
+        "C-01": "Lighting Floor 1-1",
+        "C-02": "Lighting Floor 1-2",
+        "C-03": "Receptacles Floor 1-1",
+        "C-04": "Receptacles Floor 1-2",
+        "C-05": "Receptacles Floor 1-3",
+        "C-06": "Receptacles Floor 1-4",
+        "C-07": "Receptacles Floor 1-5",
+        "C-08": "Water Heater Bathroom 1",
+        "C-09": "Water Heater Bathroom 2",
+        "C-10": "AC Bedroom 1",
+        "C-11": "AC Bedroom 2",
+        "C-12": "Water Pump"
+      },
+      "roof_faces": {
+        "R1": [
+          "F1",
+          "F2"
+        ],
+        "R2-CARPORT": [
+          "F1"
+        ]
+      },
+      "edge_trim_count": {
+        "R1": 6,
+        "R2-CARPORT": 4
+      },
+      "road_width_m": null,
+      "interior_m2": 63.21,
+      "gross_m2": 93.075
+    }
+  }
+}

@@ -2,7 +2,43 @@
 
 **#130 remains open.** This is an opt-in preliminary design in the existing Brief → ProjectSpec → design run → Canvas Detail workflow. Selecting a gallery image alone does not generate geometry. The default is reference only. Consent applies to one turn. No release for construction.
 
-## Reproduction
+## สถานะหลังใช้ค่าร่าง • 15 ธันวาคม 2569
+
+อ่าน [ข้อกำหนดที่รากโครงการ](../../../SCAFFOLD_RF04_MUJI_PRELIMINARY.md) และ [ใบตรวจหลังใช้ค่ากลาง](preliminary-checks.json) ก่อนใช้ผลเดิมด้านล่าง
+
+| หัวข้อตรวจ | จอดซ้ายและจอดขวา |
+|---|---|
+| Canvas 2D | พื้นที่สุทธิภายใน 63.21 ตร.ม. ขาดจาก 105 ตร.ม. อยู่ 41.79 ตร.ม. ตรวจ run, spec, floor, room และ polygon ก่อนแสดงผล |
+| E-201 | ส่งออก FLR-PLAN-DXF และเปิด ZIP ได้ทั้งคู่หลังแก้ลำดับค้นหาเส้นกำกับและดัชนีตรวจเส้นขนาน คงข้อจำกัด 64 วินาทีและการตรวจการชนเดิม |
+| ถนนและฝ้า | SITE-PLAN และ RCP-F1 ผ่านใบตรวจในเครื่อง พื้น +0.50 ม. ใต้ฝ้า +3.30 ม. ตั้งเป้าระยะ 2.80 ม. บนพื้นอ้างอิงเดียวกันทั้ง 10 พื้นที่ ระดับจอด +0.15 ม. ยังเป็นค่าเป้าหมายแยก ไม่ได้สร้างพื้นต่างระดับ |
+| ช่องเปิด | ผูกรหัส D01 × 1, D02 × 7, D03 × 2, ALU × 7 กับ ID จริง แยกช่องผ่านรถ 3 ช่องออกจากรายการซื้อ |
+| LP-1 | คง 12 วงจร RCBO 30 mA โปรไฟล์ 50 A ใช้เทียบเท่านั้น ผลคำนวณ 64.59 A เลือก 80 A จึงยังไม่ผูกผังช่องติดตั้งกับวงจร |
+| BOQ | 87 แถวต่อรอบ มีราคา 50 รอราคา 37 ค่ากลางแยกจากยอดจ่ายจริง |
+| ประตูตรวจที่ยังไม่ผ่าน | E-SLD, ROOF-PLAN, รูปตัด A-A และ B-B, รูปด้านทั้ง 4 ทิศ รวม 8 จาก 10 แผ่นต่อด้าน ยังมี 18 รหัสช่องว่างต่อด้าน |
+
+ผล truth ผ่านเฉพาะความตรงกับข้อมูลต้นทาง การตรวจรูปแบบจริง AutoCAD และผู้ตรวจแบบยังขาดหลักฐาน คง #130 เปิดและล็อก HIP ห้ามเปิดใช้ Cloud Build, Live หรือเปลี่ยนสถานะก่อสร้าง
+
+- [แปลนจอดซ้าย](canvas-left.png) และ [จอดขวา](canvas-right.png) จาก Canvas หลังแก้ตำแหน่งป้าย ก่อนเพิ่มระดับและวัสดุร่าง
+- [ผลก่อนค่ากลาง](muji-checks.json) · [รายการหลักฐานเฉพาะงานที่ยังต้องยืนยัน](MUJI_INPUTS.md)
+
+## ราคาตรวจทานเชิงชายรายหลังคา
+
+| หลังคา | ความยาวที่ตัวแก้รูปทรงวัด (ม.) | อัตรา ARCH-FASCIA-8 (บาท/ม.) | จำนวนเงินร่าง (บาท) |
+|---|---:|---:|---:|
+| R1 | 41.151105 | 165 | 6,789.93 |
+| R2-CARPORT | 19.876930 | 165 | 3,279.69 |
+
+ทั้งสองด้านให้ความยาวตรงกันที่ทศนิยม 6 ตำแหน่ง คำนวณจากความยาวเต็มก่อนปัดเศษ ราคานี้ใช้ตรวจทานรายผืน ยังไม่ได้ตัดขอบติดผนังและตรวจแนวซ้อนระหว่างหลังคา ห้ามรวมเป็นยอดจัดซื้อหรือบวกซ้ำกับรายการเดิม รหัส FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW จึงยังเปิดอยู่
+
+## Regression evidence for 428b52da
+
+- Loopback PostgreSQL 16 database scaffold_ci. Isolated Fast 284/284, Vitest 246/246, Chromium 16/16. Brief API 55/55, routing 377/377, downloaded API ZIPs 2/2. Counts overlap. Ruff and MyPy (380 source files) passed. Canvas multi-module tests and lint preceded the draft defaults.
+- The earlier arc9 run spanned changes to the export producer. 1,100 passed, nine failed and two errored. Four results had producer fingerprint changes. Check cadRepeat.xml before interpreting them. Seven existing non-MUJI framing integration cases failed actual column clearance. At one support the surface was 3234.973 mm above datum and the support 3200 mm. A 100 mm analytic member plus 50 mm clearance cannot fit. A temporary isolated 3000 mm support calibration reached the PDF line check, which failed. No altered support geometry or relaxed assertions are included.
+- Local receipts are under scratch/rf04-1215. Keep this as progress only. The Full closeout, HIP and construction verification are outstanding.
+
+## Historical records before the drawing fixes
+
+### Reproduction
 
 Use the catalog v1.0.1 MUJI reference, 16 × 22 m lot, 88 sq.wah, south frontage, one floor, two bedrooms, two bathrooms, four occupants, one car and preliminary mode. Accept measured preliminary area and select left or right parking. The test fixture specifies a THB 3 million budget. The supported pilot footprint is deliberately narrow. Bounds come from the trial layout and room spans, not a code minimum.
 

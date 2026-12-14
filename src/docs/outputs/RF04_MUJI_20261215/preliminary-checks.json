@@ -1,0 +1,500 @@
+{
+  "scope": "#130 RF04 | SC-1F-MUJI 1.0.1 PRELIMINARY | loopback only | no construction release",
+  "run_type": "API to DB readback and FLR-PLAN-DXF download",
+  "results": {
+    "left": {
+      "design_run_id": "b5d92d27-6181-401f-a85d-6a3213016e86",
+      "spec_id": "1de4f421-223a-4eac-a5a5-70f4e5c25a25",
+      "zip_sha256": "d785ab15e6299a3545c1974f3d676ae470c1a96cff5a6b494c7ffa88932dc44f",
+      "zip_members": 30,
+      "calculation_truth": "PASS",
+      "cad_truth": "PASS",
+      "gates": {
+        "semantic_presence": "FAIL",
+        "truth": "PASS",
+        "drafting": "NEEDS_EVIDENCE",
+        "native": "NEEDS_EVIDENCE",
+        "human": "NEEDS_EVIDENCE"
+      },
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "sheets": {
+        "E-SLD": {
+          "local": "FAIL",
+          "reasons": [
+            "electrical_source_unresolved:service_equipment.main_breaker_type",
+            "electrical_source_unresolved:service_equipment.main_breaker_poles",
+            "electrical_source_unresolved:panel_basis.bus_rating_a",
+            "electrical_source_unresolved:panel_basis.usable_ways",
+            "electrical_source_unresolved:panel_basis.module_capacity",
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "RCP-F1": {
+          "local": "PASS",
+          "reasons": []
+        },
+        "ROOF-PLAN": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers"
+          ]
+        },
+        "SITE-PLAN": {
+          "local": "PASS",
+          "reasons": []
+        },
+        "SECTION-A-A": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "SECTION-B-B": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-SOUTH": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-NORTH": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-WEST": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-EAST": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        }
+      },
+      "gap_codes": [
+        "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+        "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+        "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+        "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+        "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+        "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+        "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+        "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+        "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+        "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+        "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+        "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+        "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+        "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+        "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+        "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+        "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+        "STRUCTURAL_PRELIMINARY_ONLY"
+      ],
+      "draft_sha256": "a5b5bb8697031fc0c78a7dafb26cb403efe2da927b17e863ab554dfd333e07f4",
+      "ffl_m": 0.5,
+      "site": {
+        "id": "edge-0-1",
+        "road_name": "PRELIMINARY ROAD - SURVEY PENDING",
+        "source_path": "brief_configuration.muji_preliminary.site.road_width_m",
+        "road_width_m": 6.0,
+        "source_status": "derived_preliminary",
+        "end_vertex_index": 1,
+        "start_vertex_index": 0
+      },
+      "height_by_finish_mm": {
+        "2800.0": 10
+      },
+      "finishes": {
+        "ARCH-CEIL-GYP9": 9,
+        "ARCH-SOFFIT-V3": 1
+      },
+      "opening_refs": {
+        "ARCH-WIN-ALU": 7,
+        "ARCH-DOOR-D02": 7,
+        "ARCH-DOOR-D01": 1,
+        "ARCH-DOOR-D03": 2
+      },
+      "panel": {
+        "selection": "thai_standard_plugon",
+        "status": "reference_only",
+        "reason": "พิกัดเมนหรือจำนวนเฟสต่างจากตู้ตัวอย่าง",
+        "main_calculated_a": 80.0,
+        "current_a": 64.59,
+        "demand_va": 14856.7,
+        "circuits": [
+          [
+            "C-01",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-02",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-03",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-04",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-05",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-06",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-07",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-08",
+            "L1",
+            "RCBO 30mA",
+            16.0
+          ],
+          [
+            "C-09",
+            "L1",
+            "RCBO 30mA",
+            16.0
+          ],
+          [
+            "C-10",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-11",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-12",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ]
+        ]
+      },
+      "area": {
+        "shortfall_m2": 41.79,
+        "net_interior_m2": 63.21,
+        "catalog_target_m2": 105.0
+      },
+      "boq": {
+        "boq_item_count": 87,
+        "boq_priced_row_count": 50,
+        "boq_pending_rate_count": 37
+      },
+      "fascia_review": [
+        {
+          "roof_plane_id": "c4b33a88-f3a4-4261-aaba-281e94d5092e",
+          "label": "R1",
+          "length_m": 41.15110482497687,
+          "code": "ARCH-FASCIA-8",
+          "thb_per_m": 165.0,
+          "draft_thb": 6789.93,
+          "payable": false,
+          "edge_overlap_review": "NEEDS_EVIDENCE"
+        },
+        {
+          "roof_plane_id": "2b959351-6b3f-4dbc-b15a-b0be05da455c",
+          "label": "R2-CARPORT",
+          "length_m": 19.8769298546806,
+          "code": "ARCH-FASCIA-8",
+          "thb_per_m": 165.0,
+          "draft_thb": 3279.69,
+          "payable": false,
+          "edge_overlap_review": "NEEDS_EVIDENCE"
+        }
+      ]
+    },
+    "right": {
+      "design_run_id": "c287d6ee-2ff2-4e53-a688-c6ba554006f1",
+      "spec_id": "5cfad57f-fa74-4443-a673-3842c29f016b",
+      "zip_sha256": "d94e1695cb8e38a299c9d7d8399cd4b32cb84efeece3a795a805fd539ebde155",
+      "zip_members": 30,
+      "calculation_truth": "PASS",
+      "cad_truth": "PASS",
+      "gates": {
+        "semantic_presence": "FAIL",
+        "truth": "PASS",
+        "drafting": "NEEDS_EVIDENCE",
+        "native": "NEEDS_EVIDENCE",
+        "human": "NEEDS_EVIDENCE"
+      },
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "sheets": {
+        "E-SLD": {
+          "local": "FAIL",
+          "reasons": [
+            "electrical_source_unresolved:service_equipment.main_breaker_type",
+            "electrical_source_unresolved:service_equipment.main_breaker_poles",
+            "electrical_source_unresolved:panel_basis.bus_rating_a",
+            "electrical_source_unresolved:panel_basis.usable_ways",
+            "electrical_source_unresolved:panel_basis.module_capacity",
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "RCP-F1": {
+          "local": "PASS",
+          "reasons": []
+        },
+        "ROOF-PLAN": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers"
+          ]
+        },
+        "SITE-PLAN": {
+          "local": "PASS",
+          "reasons": []
+        },
+        "SECTION-A-A": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "SECTION-B-B": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-SOUTH": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-NORTH": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-WEST": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        },
+        "ELEV-EAST": {
+          "local": "FAIL",
+          "reasons": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ]
+        }
+      },
+      "gap_codes": [
+        "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+        "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+        "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+        "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+        "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+        "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+        "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+        "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+        "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+        "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+        "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+        "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+        "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+        "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+        "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+        "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+        "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+        "STRUCTURAL_PRELIMINARY_ONLY"
+      ],
+      "draft_sha256": "a5b5bb8697031fc0c78a7dafb26cb403efe2da927b17e863ab554dfd333e07f4",
+      "ffl_m": 0.5,
+      "site": {
+        "id": "edge-0-1",
+        "road_name": "PRELIMINARY ROAD - SURVEY PENDING",
+        "source_path": "brief_configuration.muji_preliminary.site.road_width_m",
+        "road_width_m": 6.0,
+        "source_status": "derived_preliminary",
+        "end_vertex_index": 1,
+        "start_vertex_index": 0
+      },
+      "height_by_finish_mm": {
+        "2800.0": 10
+      },
+      "finishes": {
+        "ARCH-CEIL-GYP9": 9,
+        "ARCH-SOFFIT-V3": 1
+      },
+      "opening_refs": {
+        "ARCH-DOOR-D02": 7,
+        "ARCH-WIN-ALU": 7,
+        "ARCH-DOOR-D01": 1,
+        "ARCH-DOOR-D03": 2
+      },
+      "panel": {
+        "selection": "thai_standard_plugon",
+        "status": "reference_only",
+        "reason": "พิกัดเมนหรือจำนวนเฟสต่างจากตู้ตัวอย่าง",
+        "main_calculated_a": 80.0,
+        "current_a": 64.59,
+        "demand_va": 14856.7,
+        "circuits": [
+          [
+            "C-01",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-02",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-03",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-04",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-05",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-06",
+            "L1",
+            "RCBO 30mA",
+            10.0
+          ],
+          [
+            "C-07",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-08",
+            "L1",
+            "RCBO 30mA",
+            16.0
+          ],
+          [
+            "C-09",
+            "L1",
+            "RCBO 30mA",
+            16.0
+          ],
+          [
+            "C-10",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-11",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ],
+          [
+            "C-12",
+            "L1",
+            "RCBO 30mA",
+            6.0
+          ]
+        ]
+      },
+      "area": {
+        "shortfall_m2": 41.79,
+        "net_interior_m2": 63.21,
+        "catalog_target_m2": 105.0
+      },
+      "boq": {
+        "boq_item_count": 87,
+        "boq_priced_row_count": 50,
+        "boq_pending_rate_count": 37
+      },
+      "fascia_review": [
+        {
+          "roof_plane_id": "6bbf4b0f-cde2-4350-89a2-fa9bd2c2c3a6",
+          "label": "R1",
+          "length_m": 41.15110482497687,
+          "code": "ARCH-FASCIA-8",
+          "thb_per_m": 165.0,
+          "draft_thb": 6789.93,
+          "payable": false,
+          "edge_overlap_review": "NEEDS_EVIDENCE"
+        },
+        {
+          "roof_plane_id": "cb052d0a-4474-431a-b5f9-3d7d0705505b",
+          "label": "R2-CARPORT",
+          "length_m": 19.876929854680604,
+          "code": "ARCH-FASCIA-8",
+          "thb_per_m": 165.0,
+          "draft_thb": 3279.69,
+          "payable": false,
+          "edge_overlap_review": "NEEDS_EVIDENCE"
+        }
+      ]
+    }
+  }
+}

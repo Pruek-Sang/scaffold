@@ -1,5 +1,41 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## 2026-12-15 01:51 ICT | #130 RF04 · MUJI · IN PROGRESS
+
+RF04 #130 open. SC-1F-MUJI measured 63.21 m2, both hands. Root SCAFFOLD_RF04_MUJI_PRELIMINARY.md records approved draft-only assumptions. Local 55/55 brief tests, 377/377 routing checks. E-201 original timeout fixed within budget. Two API ZIP exports PASS truth. SITE-PLAN + RCP-F1 pass local scorecards, eight sheets still fail per hand. LP-1 reference 50 A conflicts with calculated 80 A. Keep HIP locked. No production, no construction release. See src/docs/outputs/RF04_MUJI_20261215/preliminary-checks.json. Code 428b52da. Fast 284/284, Vitest 246/246, smoke 16/16. See RF04_MUJI_20261215/README.md and scratch/rf04-1215/{fast-rev,rev1.xml,newtests.xml,routing2.xml,arc9.xml,cadRepeat.log}. Verify CircleCI by SHA. No Full closeout.
+
+## 2026-12-15 01:48 ICT | #130 RF04 · MUJI · IN PROGRESS
+
+RF04 #130 open. SC-1F-MUJI measured 63.21 m2, both hands. Root SCAFFOLD_RF04_MUJI_PRELIMINARY.md records approved draft-only assumptions. Local 55/55 brief tests, 377/377 routing checks. E-201 original timeout fixed within budget. Two API ZIP exports PASS truth. SITE-PLAN + RCP-F1 pass local scorecards, eight sheets still fail per hand. LP-1 reference 50 A conflicts with calculated 80 A. Keep HIP locked. No production, no construction release. See src/docs/outputs/RF04_MUJI_20261215/preliminary-checks.json.
+
+## RF04 #130 · 89cb2ab0 · 2026-12-15 01:45 ICT
+
+RF04 #130 open. Remote main and codex at 7f48976f, both include CI seed and replay fix. Exact CLI type check passed for 379 modules. New Canvas changes bind net measurements to run/spec/floor/room and move schematic objects off door sweeps. Re-check local diff and CI before commit. CAD E-201 timed out on both hands. Real frozen inputs, failure context and saved DXF in scratch/rf04-1215/capture-{left,right}/. No production, Google or live tests. Do not bypass the drawing gate or activate HIP. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## 2026-12-15 01:41 ICT | #130 RF04 · MUJI · IN PROGRESS
+
+Main ad83a628 + 89cb2ab0 local. Canvas and E-201 export verified both hands, no gate relaxed. Owner authorizes existing PRELIMINARY defaults for draft software on SC-1F-MUJI. See SCAFFOLD_RF04_MUJI_PRELIMINARY.md in root. Implementing opt-in snapshot. Keep LP-1 50 A reference separate from calculated 80 A and retain 12 RCBO branches. Keep HIP locked, no live run, no construction release. Baseline receipts in scratch/rf04-1215/verified-{left,right} and fast-final.
+
+## RF04 #130 · ad83a628 · 2026-12-15 01:31 ICT
+
+RF04 #130 open. Remote main and codex at 7f48976f, both include CI seed and replay fix. Exact CLI type check passed for 379 modules. New Canvas changes bind net measurements to run/spec/floor/room and move schematic objects off door sweeps. Re-check local diff and CI before commit. CAD E-201 timed out on both hands. Real frozen inputs, failure context and saved DXF in scratch/rf04-1215/capture-{left,right}/. No production, Google or live tests. Do not bypass the drawing gate or activate HIP. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · ad83a628 · 2026-12-15 01:28 ICT
+
+CircleCI only, base 7f48976f both workflows 5/5. Canvas net area and world +Y to screen projection checked on both MUJI plans. API 54 passed, scoped Vitest 36 passed, TS, ESLint, Prettier, Ruff and MyPy (379 app files) passed for Canvas. Offline fresh Chromium shows both 10 complete rooms and 0 invalid openings. E-201 original 64s budget unchanged. Mixed port first pass and parallel ink index under test. Frozen conflict cases now return 51 and 47 paths. Recheck whole packages separately. Original left and new left exports contain unresolved joins, roof, road, RCP, LP-1 data. User requests MUJI evidence only. Keep needs_data and do not enable HIP. No Live/Prod, no closure. Legacy arc9 log pending at 84%, keep local PG for active worker.
+
+## RF04 #130 · 7f48976f · 2026-12-15 01:17 ICT
+
+RF04 #130 open. Remote main and codex at 7f48976f, both include CI seed and replay fix. Exact CLI type check passed for 379 modules. New Canvas changes bind net measurements to run/spec/floor/room and move schematic objects off door sweeps. Re-check local diff and CI before commit. CAD E-201 timed out on both hands. Real frozen inputs, failure context and saved DXF in scratch/rf04-1215/capture-{left,right}/. No production, Google or live tests. Do not bypass the drawing gate or activate HIP. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · 7f48976f · 2026-12-15 01:16 ICT
+
+CircleCI only. GitHub commit statuses for 7f48976f show 30fe5291 and 5d2aea4c each 5/5 including gateway and ledger. Original arc9 process 23788 still running at 84%. Keep local 55826 open for active workers. Canvas diff under review. Frozen E-201 reached 64s on candidate_conflicts (left 2255996 expansions) and path_expansion (right 1515877). Replay both before accepting drawings. HIP and #130 closure remain gated. Two history files stay unstaged. No live tests or deploy.
+
+## RF04 #130 · 7f48976f · 2026-12-15 01:02 ICT
+
+RF04 #130 open. Remote main and codex at 7f48976f, both include CI seed and replay fix. Exact CLI type check passed for 379 modules. New Canvas changes bind net measurements to run/spec/floor/room and move schematic objects off door sweeps. Re-check local diff and CI before commit. CAD E-201 timed out on both hands. Real frozen inputs, failure context and saved DXF in scratch/rf04-1215/capture-{left,right}/. No production, Google or live tests. Do not bypass the drawing gate or activate HIP. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
 ## RF04 #130 · ff8c09f6 · 2026-12-15 00:55 ICT
 
 RF04 #130 OPEN. ff8c09f6 includes bbba9334 and fa8b75cb. CircleCI job #109 found 8 MyPy errors. Fix checked locally using exact CI Ruff and MyPy 379 files; Fast 272/272; warning-strict two-hand replay 2/2. DXF E-201 timed out at 64s for both hands. Legacy roof geometry clearance reproduced on 377c19e7. See src/docs/outputs/RF04_MUJI_20261215/README.md. Do not bypass either check. Check subsequent SHA on both workflows. Keep HIP gated. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 2 successful, 1 pending, 1 failed, 2 successful, 1 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
