@@ -417,6 +417,7 @@ describe("DocumentsPage", () => {
   });
 
   it.each([
+    ["preview", 409, "preview_empty", "Generate all"],
     ["contractor", 409, "contractor_pack_locked", "ลงนาม"],
     ["engineer", 403, "package_forbidden", "ไม่มีสิทธิ์"],
     ["owner", 409, "package_incomplete", "เอกสารยังไม่ครบ"],
@@ -442,7 +443,17 @@ describe("DocumentsPage", () => {
       render(<DocumentsPage projectId="proj-001" />, {
         wrapper: createWrapper(),
       });
-      const button = screen.getByRole("button", { name: audience + " zip" });
+      const button = screen.getByRole("button", {
+        name:
+          audience === "preview"
+            ? "ดาวน์โหลดแบบตัวอย่าง (ZIP)"
+            : audience + " zip",
+      });
+      if (audience === "preview") {
+        expect(button).toHaveAccessibleDescription(
+          /ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง/,
+        );
+      }
       await waitFor(() => expect(button).toBeEnabled());
       await userEvent.click(button);
       const alert = await screen.findByTestId("package-download-error");
@@ -453,6 +464,12 @@ describe("DocumentsPage", () => {
       expect(click).not.toHaveBeenCalled();
       await userEvent.click(button);
       await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      if (audience === "preview") {
+        expect(click.mock.instances[0]).toHaveProperty(
+          "download",
+          "PRELIMINARY-preview-run-001.zip",
+        );
+      }
       expect(download).toHaveBeenCalledWith("proj-001", audience, "run-001");
       expect(createObjectUrlMock).toHaveBeenCalledWith(zip);
       expect(

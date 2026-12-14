@@ -38,11 +38,52 @@ def test_package_bundle_counts_match_contract() -> None:
 
 
 def test_package_role_visibility_contract() -> None:
+    assert user_can_download_package("preview", {"Project Owner"})
+    assert not user_can_download_package("preview", {"Contractor"})
     assert user_can_download_package("owner", {"Project Owner"})
     assert user_can_download_package("engineer", {"Engineer"})
     assert user_can_download_package("contractor", {"Contractor"})
     assert not user_can_download_package("engineer", {"Project Owner"})
     assert user_can_download_package("contractor", {"Project Owner"})
+
+
+@pytest.mark.asyncio
+async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_package(monkeypatch):
+    import io
+    import json
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    from zipfile import ZipFile
+
+    from app.services import package_bundles as bundles
+
+    project = SimpleNamespace(id=uuid4(), code="DRAFT", name="Example")
+    run = SimpleNamespace(id=uuid4(), created_at=datetime.now(timezone.utc), input_snapshot={"preliminary_basis": {}})
+    monkeypatch.setattr(bundles, "_get_project_or_error", AsyncMock(return_value=project))
+    monkeypatch.setattr(bundles, "_get_latest_design_run_or_error", AsyncMock(return_value=run))
+    exports = {}
+    monkeypatch.setattr(bundles, "_load_export_map", AsyncMock(return_value=exports))
+    args = (AsyncMock(), project.id, "preview", {"Project Owner"})
+    with pytest.raises(bundles.PackageBundleError) as empty:
+        await bundles.build_project_package(*args)
+    assert empty.value.code == "preview_empty"
+    for code, fmt in [("BOQ-ARCH", "xlsx"), ("AUTOLISP", "lsp"), ("BIM-MODEL", "ifc")]:
+        exports[code] = SimpleNamespace(id=uuid4(), format=fmt, content=b"x" * 200, export_metadata={},
+                                        design_run_id=run.id, file_size_bytes=199 if fmt == "ifc" else 200)
+    package = await bundles.build_project_package(*args)
+    assert package.filename.startswith("PRELIMINARY_")
+    with ZipFile(io.BytesIO(package.content)) as archive:
+        assert archive.read("cover.pdf").startswith(b"%PDF")
+        assert bundles.PREVIEW_WARNING in archive.read("README-PRELIMINARY.txt").decode("utf-8-sig")
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["status"] == "PRELIMINARY" and manifest["construction_release"] is False
+        assert manifest["design_run_id"] == str(run.id)
+        assert "BIM-MODEL" in manifest["unavailable_codes"]
+        (entry,) = manifest["documents"]
+        assert entry["filename"] == "preview/PRELIMINARY_01_BOQ-ARCH.xlsx"
+        assert archive.read(entry["filename"]) == exports["BOQ-ARCH"].content
 
 
 def test_normalize_audience_accepts_zip_suffix() -> None:

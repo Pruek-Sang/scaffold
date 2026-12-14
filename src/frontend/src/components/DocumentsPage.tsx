@@ -98,6 +98,25 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
                 : "Document generation did not complete. Try again or inspect the design run."}
             </p>
           ) : null}
+          <div className="documents-preview-pack">
+            <button
+              type="button"
+              disabled={!designRunId || packageMutation.isPending}
+              aria-describedby="preview-pack-notice"
+              onClick={() => packageMutation.mutate("preview")}
+            >
+              <Archive aria-hidden="true" size={14} />
+              {packageMutation.isPending &&
+              packageMutation.variables === "preview"
+                ? "กำลังจัดชุดตัวอย่าง…"
+                : "ดาวน์โหลดแบบตัวอย่าง (ZIP)"}
+            </button>
+            <p id="preview-pack-notice">
+              รวมเฉพาะไฟล์ที่พร้อมในรอบนี้ ดูแบบด้วย PDF หรือแก้ต่อด้วย CAD, IFC
+              และ Excel
+              <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
+            </p>
+          </div>
           {(["owner", "engineer", "contractor"] as const).map((audience) => (
             <button
               key={audience}

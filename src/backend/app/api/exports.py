@@ -213,7 +213,7 @@ async def export_batch_status(
 @router.get(
     "/projects/{project_id}/packages/{audience}.zip",
     summary="Download an audience package",
-    description="Downloads an owner, engineer, or contractor ZIP assembled from bim.exports.content.",
+    description="Downloads a preliminary preview of available files, or an owner, engineer, or contractor ZIP.",
 )
 async def download_project_package(
     audience: str,

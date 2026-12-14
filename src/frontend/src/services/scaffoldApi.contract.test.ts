@@ -32,8 +32,9 @@ function jsonResponse(payload: unknown): Response {
 }
 
 function zipResponse(change: Record<string, unknown> = {}): Response {
+  const preview = change.audience === "preview";
   const entry = {
-    filename: "engineer/01.pdf",
+    filename: preview ? "preview/PRELIMINARY_01.pdf" : "engineer/01.pdf",
     design_run_id: "run-1",
     bytes: 3,
   };
@@ -47,7 +48,13 @@ function zipResponse(change: Record<string, unknown> = {}): Response {
   };
   const bytes = zipSync({
     "manifest.json": strToU8(JSON.stringify(manifest)),
-    "engineer/01.pdf": strToU8("pdf"),
+    [entry.filename]: strToU8("pdf"),
+    ...(preview
+      ? {
+          "cover.pdf": strToU8("pdf"),
+          "README-PRELIMINARY.txt": strToU8("PRELIMINARY"),
+        }
+      : {}),
   });
   return new Response(bytes.slice().buffer, {
     headers: { "Content-Type": "application/zip" },
@@ -388,6 +395,23 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
       await expect(outcome).rejects.toMatchObject({
         code: "package_scope_mismatch",
       });
+  });
+
+  it("accepts only explicitly preliminary preview ZIPs", async () => {
+    const draft = {
+      audience: "preview",
+      status: "PRELIMINARY",
+      construction_release: false,
+    };
+    mockFetch(zipResponse({ ...draft, construction_release: true }));
+    await expect(
+      downloadProjectPackage("project-1", "preview", "run-1"),
+    ).rejects.toMatchObject({
+      code: "invalid_package_zip",
+    });
+    mockFetch(zipResponse(draft));
+    const blob = await downloadProjectPackage("project-1", "preview", "run-1");
+    expect(blob.size).toBeGreaterThan(0);
   });
 
   it("downloads package zip from the audience endpoint with zip accept header", async () => {

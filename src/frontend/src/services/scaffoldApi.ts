@@ -177,7 +177,7 @@ export type BriefTurnResponse = {
   >;
 };
 
-export type PackageAudience = "owner" | "engineer" | "contractor";
+export type PackageAudience = "preview" | "owner" | "engineer" | "contractor";
 
 export type ProjectScheduleRow = {
   room_id: string;
@@ -969,6 +969,8 @@ export function packageDownloadError(error: unknown): string {
           return "รอบนี้ใช้ค่าร่าง จึงออกชุดผู้รับเหมาไม่ได้แม้ลงนามครบแล้ว กรุณาใช้ข้อมูลที่ยืนยันแล้วคำนวณรอบใหม่ในโครงการเดิม แล้วให้วิศวกรตรวจและลงนามครบทุกสาขา";
         }
         return "ยังดาวน์โหลดชุดผู้รับเหมาไม่ได้ กรุณาตรวจผลและเอกสารรอบล่าสุดให้ครบ แล้วให้วิศวกรลงนามครบทุกสาขา";
+      case "preview_empty":
+        return "ยังไม่มีไฟล์ตัวอย่าง กด Generate all หรือสร้างแปลน PDF ก่อน แล้วดาวน์โหลดได้ทันทีเมื่อมีไฟล์พร้อม";
       case "package_incomplete":
         return "เอกสารยังไม่ครบ กรุณาสร้างรายการที่ขาดแล้วลองใหม่";
       case "package_scope_mismatch":
@@ -1048,6 +1050,14 @@ async function apiBlobRequest(
       record.design_run_id !== scope.runId
     )
       throw mismatch();
+    if (
+      scope.audience === "preview" &&
+      (record.status !== "PRELIMINARY" ||
+        record.construction_release !== false ||
+        !sizes.get("README-PRELIMINARY.txt") ||
+        !sizes.get("cover.pdf"))
+    )
+      throw invalid();
     const docs = record.documents;
     if (
       !Array.isArray(docs) ||

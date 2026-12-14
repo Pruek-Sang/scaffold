@@ -15,6 +15,7 @@ import {
   generateAllDesignRunExports,
   generateDesignRunExport,
   type ExportRead,
+  type PackageAudience,
 } from "../services/scaffoldApi";
 import {
   buildDocuments,
@@ -240,10 +241,15 @@ export function useDocumentsQuery(projectId: string) {
   });
 
   const packageMutation = useMutation({
-    mutationFn: (audience: "owner" | "engineer" | "contractor") =>
+    mutationFn: (audience: PackageAudience) =>
       downloadProjectPackage(activeProjectId!, audience, designRunId!),
     onSuccess: (blob, audience) => {
-      downloadBlob(blob, `${audience}-package.zip`);
+      downloadBlob(
+        blob,
+        audience === "preview"
+          ? `PRELIMINARY-preview-${designRunId?.slice(0, 8)}.zip`
+          : `${audience}-package.zip`,
+      );
     },
   });
 

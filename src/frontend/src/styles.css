@@ -3484,6 +3484,29 @@ p {
   margin-top: 10px;
 }
 
+.documents-preview-pack {
+  display: grid;
+  gap: 6px;
+  padding-block: 6px;
+}
+
+.documents-preview-pack button {
+  border-color: var(--gold);
+  color: var(--text);
+}
+
+.documents-preview-pack p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.documents-preview-pack strong {
+  display: block;
+  color: var(--gold);
+}
+
 .documents-generation-status,
 .documents-generation-error {
   margin: 0;

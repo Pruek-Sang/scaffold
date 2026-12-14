@@ -27,6 +27,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as pdf_canvas
 
 MIN_PACKAGE_EXPORT_CONTENT_BYTES = 100
+PREVIEW_WARNING = "แบบตัวอย่างสำหรับดูและแก้ไขต่อเท่านั้น ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง"
 
 
 DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
@@ -49,6 +50,7 @@ DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
 )
 
 PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
+    "preview": (),  # Include only finished exports, even while the full batch is running.
     "owner": (
         "FLR-PLAN-PDF",
         "BOQ-ARCH",
@@ -75,12 +77,19 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
 # Supplemental documents automatically bundled when present in run exports
 # without changing the required PACKAGE_DOCUMENT_CODES contract (P2-05).
 OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
+    "preview": (
+        "FLR-PLAN-PDF", "FLR-PLAN-DXF", "BIM-MODEL", "OWNER-SUMMARY",
+        "A2", "A3", "A4", "A6", "A7", "A-11", "A-12", "A-24", "C4", "E3", "E4",
+        "PIPE-LAYOUT", "SLD", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC",
+        "BOQ-DW", "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
+    ),
     "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
     "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
     "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
 }
 
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
+    "preview": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
     "owner": {"Project Owner", "Engineer", "Design Engineer", "Admin", "Superuser"},
     "engineer": {"Engineer", "Design Engineer", "Admin", "Superuser"},
     "contractor": {"Project Owner", "Contractor", "Engineer", "Design Engineer", "Admin", "Superuser"},
@@ -190,6 +199,7 @@ def _generate_cover_pdf(
       - "PRELIMINARY" watermark text
     """
     label = {
+        "preview": "ชุดแบบตัวอย่างสำหรับแก้ไขต่อ (Preview)",
         "owner": "ชุดเอกสารสำหรับเจ้าของบ้าน (Owner Pack)",
         "engineer": "ชุดเอกสารสำหรับวิศวกร (Engineer Pack)",
         "contractor": "ชุดเอกสารสำหรับผู้รับเหมา (Contractor Pack)",
@@ -234,7 +244,11 @@ def _generate_cover_pdf(
         c.drawCentredString(page_width / 2, y, line)
         y -= 20
     c.setFont(font_name, 16)
-    c.drawCentredString(page_width / 2, page_height - 245, "แบบเบื้องต้น ห้ามใช้ก่อสร้าง")
+    if audience == "preview":
+        c.setFont(font_name, 14)
+        c.drawCentredString(page_width / 2, page_height - 245, PREVIEW_WARNING)
+    else:
+        c.drawCentredString(page_width / 2, page_height - 245, "แบบเบื้องต้น ห้ามใช้ก่อสร้าง")
 
     # ── PRELIMINARY watermark ────────────────────────────────────────
     c.saveState()
@@ -304,6 +318,17 @@ async def build_project_package(
 
     required_codes = PACKAGE_DOCUMENT_CODES[normalized_audience]
     export_map = await _load_export_map(db, design_run.id)
+    preview = normalized_audience == "preview"
+    optional_codes = tuple(
+        code
+        for code in OPTIONAL_PACKAGE_DOCUMENT_CODES.get(normalized_audience, ())
+        if code not in required_codes
+        and code in export_map
+        and _valid_export_content(export_map[code]) is not None
+        and (not preview or export_map[code].format in {"pdf", "xlsx", "dxf", "zip", "ifc"})
+    )
+    if preview and not optional_codes:
+        raise PackageBundleError(409, "preview_empty", "Generate at least one preview document first")
     missing_codes = [
         code
         for code in required_codes
@@ -356,13 +381,6 @@ async def build_project_package(
         write_archive_member(zip_file, "cover.pdf", cover_pdf_bytes)
 
         # ── Step 2: Write document entries ──────────────────────────
-        optional_codes = tuple(
-            code
-            for code in OPTIONAL_PACKAGE_DOCUMENT_CODES.get(normalized_audience, ())
-            if code not in required_codes
-            and code in export_map
-            and _valid_export_content(export_map[code]) is not None
-        )
         bundled_codes = tuple(required_codes) + optional_codes
         document_manifest_entries: list[dict[str, object]] = []
         for index, doc_code in enumerate(bundled_codes, start=1):
@@ -375,7 +393,8 @@ async def build_project_package(
                     f"{normalized_audience} package has an invalid export",
                     missing_codes=[doc_code],
                 )
-            if doc_code == "FLR-PLAN-DXF" and export_content.startswith(b"PK\x03\x04"):
+            # Preserve the original CAD ZIP in previews so its proofs, fonts and relative paths stay intact.
+            if not preview and doc_code == "FLR-PLAN-DXF" and export_content.startswith(b"PK\x03\x04"):
                 dxf_files: list[tuple[str, str, bytes]] = []
                 with ZipFile(io.BytesIO(export_content)) as sub_zip:
                     for sub_name in sub_zip.namelist():
@@ -431,9 +450,10 @@ async def build_project_package(
                     pass
             else:
                 extension = export.format or "bin"
+                prefix = "PRELIMINARY_" if preview else ""
                 entry_name = (
                     f"{normalized_audience}/"
-                    f"{index:02d}_{doc_code}.{extension}"
+                    f"{prefix}{index:02d}_{doc_code}.{extension}"
                 )
                 if doc_code != "A-00":
                     write_archive_member(zip_file, entry_name, export_content)
@@ -475,6 +495,27 @@ async def build_project_package(
         }
         if cross_artifact_parity is not None:
             manifest["cross_artifact_parity"] = cross_artifact_parity
+        if preview:
+            unavailable = [code for code in OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"] if code not in bundled_codes]
+            manifest.update({
+                "status": "PRELIMINARY",
+                "construction_release": False,
+                "warning": PREVIEW_WARNING,
+                "unavailable_codes": unavailable,
+            })
+            instructions = (
+                f"PRELIMINARY — {PREVIEW_WARNING}\n"
+                "FOR REVIEW AND EDITING ONLY. NOT FOR PERMIT OR CONSTRUCTION.\n\n"
+                f"โครงการ {project.code} · รอบ {design_run.id}\n"
+                "ชุดนี้รวมเฉพาะไฟล์ที่สร้างเสร็จแล้วในรอบเดียวกัน อาจยังมีข้อมูลสมมติและเอกสารไม่ครบ\n"
+                "เปิด PDF เพื่อดูแบบ แตกไฟล์ FLR-PLAN-DXF.zip ก่อนแก้แบบ CAD "
+                "นำเข้า IFC ในโปรแกรม BIM หรือแก้ปริมาณและราคาใน Excel ตามไฟล์ที่มี\n"
+                "ก่อนนำไปใช้งานจริง ให้ตรวจสภาพพื้นที่ ผลดิน แนวเขต ระดับท่อ และสเปกอุปกรณ์ "
+                "แล้วให้ผู้ออกแบบและวิศวกรตรวจและลงนามในแบบที่แก้ไขแล้ว\n\n"
+                "ไฟล์ที่แนบ\n" + "\n".join(str(entry["filename"]) for entry in document_manifest_entries)
+                + "\n\nรายการที่ไม่ได้แนบ\n" + (", ".join(unavailable) or "ไม่มี") + "\n"
+            )
+            write_archive_member(zip_file, "README-PRELIMINARY.txt", instructions.encode("utf-8-sig"))
         write_archive_member(zip_file, "manifest.json", json.dumps(manifest, indent=2))
 
         # Write lineage as ZIP comment (uncompressed, always visible in raw bytes).
@@ -486,7 +527,7 @@ async def build_project_package(
         })
         zip_file.comment = lineage_comment.encode("utf-8")
 
-    filename = (
+    filename = ("PRELIMINARY_" if preview else "") + (
         f"{project.code}_{normalized_audience}_pack_"
         f"run-{str(design_run.id)[:8]}.zip"
     )
