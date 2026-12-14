@@ -357,7 +357,7 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
     # BQ-6: explicit AC target room selection & 1P/3P phase lock
     # Interpret an explicit scope before looking for room names in the house brief.
     ac_choices = re.findall(
-        r"((?:ไม่(?:ต้อง|ต้องการ)?ติด|ไม่เอา)แอร์|(?:ติด)?แอร์[ \t]*(?:เฉพาะ(?:ห้องนอน|ห้องครัว|ครัว)|ห้องนอนและห้องรับแขก))(?!และ|กับ|รวม|[ \t]*[+&])",
+        r"((?:ไม่(?:ต้อง|ต้องการ)?ติด|ไม่เอา)แอร์|(?:ติด)?แอร์[ \t]*(?:เฉพาะ(?:ห้องนอน|ห้องครัว|ครัว)|ห้องนอนและห้องรับแขก|ห้องนอน\s*ทุกห้อง|ทุกห้องนอน))(?!และ|กับ|รวม|[ \t]*[+&])",
         text,
         re.MULTILINE,
     )

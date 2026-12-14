@@ -271,3 +271,9 @@ def test_rear_north_is_not_a_parking_level_or_province() -> None:
     assert (site["front_orientation"], site["north_direction"]) == ("south", 0)
     assert "direction_conflict" in map_brief_text("หน้าบ้านหันทิศเหนือ ทิศเหนืออยู่หลังบ้าน").unresolved
     assert "direction_conflict" in map_brief_text("หน้าบ้านหันทิศเหนือ หน้าบ้านหันทิศใต้").unresolved
+
+
+@pytest.mark.parametrize("scope", ["ห้องนอนทุกห้อง", "ทุกห้องนอน", "เฉพาะห้องนอนทุกห้อง"])
+def test_bedrooms_only_is_not_whole_house(scope: str) -> None:
+    text = "บ้านมีห้องนั่งเล่น ห้องกินข้าว 3 ห้องนอน ติดแอร์" + scope
+    assert map_brief_text(text).mapping["program"]["ac_target_rooms"] == ["bedroom"]
