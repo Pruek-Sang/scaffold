@@ -1,5 +1,10 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## CircleCI e27c09fd · Fast verified · 2026-12-14 23:46 ICT
+
+- Read [SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md](../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md). Fast 268/268 (27.259 s), Vitest 242/242, Chromium 16/16, regression/CI contracts 26/26, Ruff + MyPy 4 files. Shell 18, branch guards 8, mode flags 8, legacy flags 4. RF01 replay 11 known/0 new, RF03 first run 11 known/1 new as expected.
+- Full extra tests in progress on local scaffold_ci port 55826 PID 27372. No ticket closure or production request. #130 stays at C032a 8214fb1e, resume polygon and net area checks. No Google builds. Do not stage the historical issue register or T2 handoff changes.
+
 ## RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT
 
 RF03 #129 ปิดแล้วที่ 16f3a3cf · CircleCI main 10/10 + codex 5/5 · ยืนยันจาก GitHub ตาม workflow จริง ดู src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md · 6/12 Tickets · 31/61 ใบงานย่อย · ประเด็น ROUND เดิม 11 เคสคงอยู่และแฮช two-floor-solar ผิดครั้งแรก ผ่านเมื่อทวน 2 ครั้ง เก็บให้ #133 ตรวจซ้ำ

@@ -1,6 +1,15 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T23:16:00+07:00",
+  "updated_at_ict": "2026-12-14T23:46:00+07:00",
+  "regression_checks": {
+    "provider": "CircleCI",
+    "code_commit": "e27c09fd",
+    "fast": "every_push",
+    "before_closing": "local_full_with_tree_receipt",
+    "push_command": "python scratch/ci/ticket_gate.py push",
+    "production": "explicit_main_request_only",
+    "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md"
+  },
   "system_refactor": {
     "status": "IN_PROGRESS",
     "delivery": "RF03_DONE_RF04_01_IN_PROGRESS",

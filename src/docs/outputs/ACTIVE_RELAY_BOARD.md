@@ -4,7 +4,8 @@
 >
 > ไม่มีงานค้างในชุดนี้ ห้ามเปิด 27 ข้อเดิมซ้ำจากยอด 13/40 ซึ่งใช้ติดตามหลักฐานก่อสร้างจริงเท่านั้น แบบตัวอย่างใช้ดูและแก้ต่อได้ ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง
 >
-> อัปเดต 2026-12-14 23:16 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · **RF01 #127 DONE 8/8** · **RF02 #128 DONE 4/4** · [x] RF03 #129 DONE 8/8 · กำลังทำ #130 RF04.01
+> อัปเดต 2026-12-14 23:46 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · **RF01 #127 DONE 8/8** · **RF02 #128 DONE 4/4** · [x] RF03 #129 DONE 8/8 · กำลังทำ #130 RF04.01
+> **CircleCI** · ตรวจ Fast ทุก Push และ Full ก่อนปิด Ticket ใช้ [คำสั่งส่งงานและตรวจใบรับผล](../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md) · ตรวจ Production เฉพาะคำสั่งแยกบน main
 > **GitHub Issue Tracker — แผน Refactor RF00–RF08 (`label:refactor-rf`):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf (`#124`–`#135`)
 > **สถานะ Git** · [RF01.01–04 บน main แล้ว](./SCAFFOLD_RF01_01_04_20261214.md) · [RF01.05–08 ตรวจแล้ว](./SCAFFOLD_RF01_05_08_20261214.md) · [RF02.01–04 ตรวจแล้ว](./SCAFFOLD_RF02_01_04_20261214.md) · [RF03.01–08 ตรวจแล้ว](./SCAFFOLD_RF03_01_08_20261214.md) · กำลังทำ RF04.01
 > **แหล่งบันทึก Handoff หลัก:** ไฟล์ใน Repo (`CHECKPOINT.md`, `.planning/STATE.md`, `PHASE28I_T2_HANDOFF_20261213.md`, `ACTIVE_RELAY_BOARD.json`) *(การซิงก์เข้า Obsidian เป็นทางเลือกเมื่อกำหนดพาธ Vault เท่านั้น)*
