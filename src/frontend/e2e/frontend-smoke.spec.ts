@@ -472,11 +472,15 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const calls = await mockScaffoldApi(page);
 
     await page.goto(`/projects/${projectId}/brief?theme=day`);
-    await page.getByTestId("brief-input").fill(
-      "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน",
-    );
+    await page
+      .getByTestId("brief-input")
+      .fill(
+        "บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ ที่ดิน 50 ตร.ว. หันหน้าทิศเหนือ งบ 2.5 ล้าน",
+      );
     await page.getByTestId("brief-send-button").click();
-    await expect(page.getByText("Brief mapped into BIM parameters.")).toBeVisible();
+    await expect(
+      page.getByText("Brief mapped into BIM parameters."),
+    ).toBeVisible();
     await expect(page.getByText("50 sq.wah")).toBeVisible();
     await expect(page.getByText("2.5M THB").first()).toBeVisible();
     await expect(page.getByText("AI service spec")).toBeVisible();
@@ -488,13 +492,20 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await page.goto(`/projects/${projectId}/documents?theme=day`);
     await expect(page.getByTestId("documents-browser")).toBeVisible();
     await expect(page.getByText("Owner Summary")).toBeVisible();
+    // Opening the modal precedes the asynchronous preview download.
+    const preview = page.waitForResponse(
+      "**/api/v1/exports/export-owner-summary/download",
+    );
     await page.getByRole("button", { name: "Preview" }).first().click();
+    expect((await preview).status()).toBe(200);
     await expect(page.getByRole("dialog")).toBeVisible();
 
     expect(calls).toContain(`POST /api/v1/brief/projects/${projectId}/turns`);
     expect(calls).toContain(`GET /api/v1/projects/${projectId}/canvas-data`);
     expect(calls).toContain("GET /api/v1/design-runs/run-e2e/exports");
-    expect(calls).toContain("GET /api/v1/exports/export-owner-summary/download");
+    expect(calls).toContain(
+      "GET /api/v1/exports/export-owner-summary/download",
+    );
     expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
   });
 
