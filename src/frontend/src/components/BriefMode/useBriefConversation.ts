@@ -16,6 +16,7 @@ import {
 import type {
   BriefTurnResponse,
   CardEdits,
+  PilotLayoutRequest,
   CardPreview,
   DraftRegion,
   ProjectSpecRead,
@@ -164,6 +165,7 @@ export interface UseBriefConversationReturn {
     cards: CardEdits,
     done: () => void,
     failed: () => void,
+    pilot?: PilotLayoutRequest,
   ) => void;
   messages: ChatMessage[];
   inputValue: string;
@@ -265,7 +267,13 @@ export function useBriefConversation(
   );
   const turnMutation = useMutation({
     mutationFn: (
-      turn: string | { content: string; configuration: CardEdits },
+      turn:
+        | string
+        | {
+            content: string;
+            configuration: CardEdits;
+            pilot?: PilotLayoutRequest;
+          },
     ) =>
       guard.send(async () => {
         const reference = selectedReference(
@@ -273,6 +281,14 @@ export function useBriefConversation(
           projectId,
         );
         const content = typeof turn === "string" ? turn : turn.content;
+        const pilot = typeof turn === "string" ? undefined : turn.pilot;
+        if (
+          pilot &&
+          (pilot.archetype_id !== reference?.archetype_id ||
+            pilot.catalog_version !== reference?.catalog_version)
+        ) {
+          throw new Error("ภาพอ้างอิงเปลี่ยน กรุณาทวนแบบร่างอีกครั้ง");
+        }
         // A legacy server would silently discard unknown fields. Check support
         // only on the optional path before sending a selected reference.
         if (reference && typeof turn === "string") {
@@ -289,6 +305,7 @@ export function useBriefConversation(
             ? {}
             : { configuration: turn.configuration }),
           ...(reference || referenceSent.current ? { reference } : {}),
+          ...(pilot ? { pilot_layout: pilot } : {}),
           ...(assistantId.current
             ? { previous_assistant_id: assistantId.current }
             : {}),
@@ -627,6 +644,7 @@ export function useBriefConversation(
       cards?: CardEdits,
       done?: () => void,
       failed?: () => void,
+      pilot?: PilotLayoutRequest,
     ) => {
       const trimmed = answer.trim();
       if (
@@ -649,7 +667,7 @@ export function useBriefConversation(
       ]);
       if (cards) {
         turnMutation.mutate(
-          { content: trimmed, configuration: cards },
+          { content: trimmed, configuration: cards, pilot },
           {
             onSuccess: done,
             onError: failed,
@@ -898,7 +916,7 @@ export function useBriefConversation(
     handleFollowUpClick,
     handleAnswerChoice: (answer) => sendAnswer(answer),
     previewCards,
-    submitCards: (text, cards, done, failed) => {
+    submitCards: (text, cards, done, failed, pilot) => {
       if (
         !sendAnswer(
           text.trim() || "บันทึกร่างจากการ์ด",
@@ -908,6 +926,7 @@ export function useBriefConversation(
             done();
           },
           failed,
+          pilot,
         )
       )
         failed();

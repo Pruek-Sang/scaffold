@@ -60,6 +60,9 @@ function Editor({
   const [error, setError] = useState("");
   const [group, setGroup] = useState("");
   const [review, setReview] = useState(false);
+  const [pilotChoice, setPilotChoice] = useState<"off" | "original" | "mirror">(
+    "off",
+  );
   const data = result?.data;
   const current = result?.cards === cards && result.text === text;
   const groups = [...new Set(data?.rows.map((row) => row.group))];
@@ -169,7 +172,40 @@ function Editor({
         )}
         {error && <p role="alert">{error}</p>}
         {review && data ? (
-          <Review data={data} />
+          <>
+            <Review data={data} />
+            {current && data.review.pilot && (
+              <fieldset disabled={isPending}>
+                <legend>ผังทดลอง {data.review.pilot.archetype_id}</legend>
+                <p>
+                  ผังชั้นเดียว 2 ห้องนอน 2 ห้องน้ำ 1 ที่จอดรถ ใช้กรอบ 10.5 ×
+                  10.5 ม. โปรดระบุขนาดแปลงจริงและตรวจแนวร่น
+                </p>
+                <p>
+                  เมื่อเลือกผัง ระบบจะแสดงพื้นที่ภายในสุทธิจากรูปห้อง
+                  แยกที่จอดและผนัง โดยไม่ขยายให้ครบตามเป้า
+                  การยืนยันนี้ใช้กับร่างครั้งนี้เท่านั้น
+                </p>
+                {(
+                  [
+                    ["off", "ใช้ภาพอ้างอิงเท่านั้น"],
+                    ["original", "ใช้ผังทดลอง จอดซ้าย"],
+                    ["mirror", "กลับผังซ้ายขวา จอดขวา"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="pilot-layout"
+                      checked={pilotChoice === value}
+                      onChange={() => setPilotChoice(value)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
         ) : (
           <>
             <nav aria-label="หมวดข้อมูล">
@@ -327,6 +363,7 @@ function Editor({
             disabled={isPending}
             onClick={() => {
               setReview(false);
+              setPilotChoice("off");
               setError("");
             }}
           >
@@ -348,8 +385,21 @@ function Editor({
             type="button"
             disabled={!canSend}
             onClick={() =>
-              submitCards(text, cards, close, () =>
-                setError("ส่งไม่สำเร็จ โปรดทวนค่าอีกครั้ง"),
+              submitCards(
+                text,
+                cards,
+                close,
+                () => {
+                  setPilotChoice("off");
+                  setError("ส่งไม่สำเร็จ โปรดทวนค่าอีกครั้ง");
+                },
+                current && data?.review.pilot && pilotChoice !== "off"
+                  ? {
+                      ...data.review.pilot,
+                      area_policy: "measured_preliminary",
+                      mirror_x: pilotChoice === "mirror",
+                    }
+                  : undefined,
               )
             }
           >

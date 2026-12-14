@@ -1,5 +1,21 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## RF04 #130 · bbba9334 · 2026-12-15 00:45 ICT
+
+#130 RF04 in progress. e8ba7a89 fixed fresh DB seeding. CircleCI main passed, codex failed BriefReplay timing on that SHA. fa8b75cb fixes the race. MUJI explicit measured pilot, grid, roof and geometry through Brief. Net 63.21 m² on 16 × 22 m lot. No 105 m² promise. Preliminary only. Confirmed geometry stays locked. Frontend 243/243 and smoke 16/16. Local scaffold_ci only. Open HIP, CAD/sections, full gate and CircleCI verification. No construction approval. Backend bbba9334. See src/docs/outputs/RF04_MUJI_20261215/README.md. Price coverage 50/77 in fixture. Check arc9 XML when finished, earlier in-progress source reported failures. No live/deploy. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · fa8b75cb · 2026-12-15 00:34 ICT
+
+RF04 #130 open. e8ba7a89 seed fix landed on both branches. fa8b75cb replay timing fix on main. MUJI two-handed pilot in final checks with measured 63.21 m2 interior, 10 columns and 20 openings, attached roof seam, offline Viewer fixture GLB. HIP gated; no construction approval. Local PG 55826 reserved until regression exits. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · fa8b75cb · 2026-12-15 00:20 ICT
+
+C032 MUJI pilot in canonical Canvas Detail (main). PostgreSQL localhost:55826/scaffold_ci only. RF04 rehearsal 4/4 including mirror, replay, opt-in API; 65.37 m² net versus 105 target on 16x22 m. CircleCI e8ba7a89 main 5 passed, codex #16 job 99 failed. fa8b75cb fixes BriefReplay locally. Frontend 243 Vitest, tsc fixed. Check scratch/rf04-1215/arc9.xml before rerunning. Verify ridge direction, structural grid and frozen scene next. No construction clearance or closure. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · e8ba7a89 · 2026-12-15 00:06 ICT
+
+Fresh DB fix e8ba7a89 pushed through ticket_gate to both refs. No report from previous full worker. Local test PG restarted for RF04 on loopback 55826. C032 polygon and room-layout integration in progress. No ticket closure. circle-e8ba7a89: 1 successful, 3 pending, 0 failed, 1 successful, 3 pending, 0 failed. CircleCI only. Protected historical diffs excluded.
+
 ## CircleCI · Fresh DB repair · 2026-12-14 23:56 ICT
 
 - `377c19e7` both workflows caught a missing active StandardProfile in the replay case. Fresh local DB reproduced 267/268. Reuse the official profile seed after migration. Two bootstraps produce one active profile, 268/268 passed, contracts 26/26 + Ruff and MyPy green. Temporary scaffold_test removed.

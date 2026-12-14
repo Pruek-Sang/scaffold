@@ -1,5 +1,12 @@
 # SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
 
+## 2026-12-15 ICT · #130 ยังเปิด
+
+- ส่งการเติม StandardProfile หลัง migration แล้วที่ `e8ba7a89` ทั้งสองสาขา รอบนี้รวมการแก้ BriefReplay ที่ `fa8b75cb` และการทดสอบผัง MUJI ที่ `bbba9334` บน Canvas Detail
+- [หลักฐานผัง รหัสรายการที่ยังไม่มีราคา และผลทดสอบ](src/docs/outputs/RF04_MUJI_20261215/README.md) ใช้รหัสภาพพร้อมยืนยันนโยบายพื้นที่ใน Brief เท่านั้น ตรวจ CircleCI ทั้งสอง workflow ตาม SHA ล่าสุดก่อนสรุป
+- ตรวจรายงาน `scratch/rf04-1215/arc9.xml` เมื่อจบ ชุดใหญ่เริ่มก่อนแก้ผังเสร็จและมีผลไม่ผ่าน ตรวจแปลนและรูปตัด MUJI ก่อนเปิด HIP ยังไม่มีใบรับผล Full สำหรับ #130
+- สถานะด้านล่างเป็นประวัติก่อนรอบนี้ คงการพัก Google Cloud Build และงดทดสอบกับระบบจริง
+
 อัปเดต 2026-12-14 23:56 ICT · `main` · โค้ด CI `e27c09fd` · ฐานก่อนปรับ `6cc7e911` · [CircleCI](https://app.circleci.com/pipelines/github/Pruek-Sang/scaffold)
 
 ## สถานะรับช่วง

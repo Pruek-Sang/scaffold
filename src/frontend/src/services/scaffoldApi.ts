@@ -457,6 +457,12 @@ export async function runRagGoldenEval(
 }
 
 export type CardValue = number | boolean | string | string[] | null;
+export type PilotLayoutRequest = {
+  archetype_id: "SC-1F-MUJI";
+  catalog_version: "1.0.1";
+  area_policy: "measured_preliminary";
+  mirror_x: boolean;
+};
 export type CardEdits = {
   fields: Record<string, CardValue>;
   resolved: string[];
@@ -476,6 +482,7 @@ export type CardRow = {
 export type CardPreview = {
   rows: CardRow[];
   review: {
+    pilot?: Pick<PilotLayoutRequest, "archetype_id" | "catalog_version">;
     interior?: {
       archetype_id: string;
       basis: "CATALOG_INTERIOR_BEFORE_WALLS";
@@ -525,6 +532,7 @@ export async function submitBriefTurn(
     preliminary?: boolean;
     input: BriefInputPayload;
     configuration?: CardEdits;
+    pilot_layout?: PilotLayoutRequest;
     reference?: { archetype_id: string; catalog_version: string } | null;
   },
 ): Promise<BriefTurnResponse> {
