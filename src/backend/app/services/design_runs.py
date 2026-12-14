@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -131,7 +131,7 @@ async def _resolve_active_price_book_id(db: AsyncSession) -> uuid.UUID:
         raise ValueError(
             "NO_PRICE_BOOK_SELECTED: no effective active BOQ price book exists."
         )
-    return price_book.id
+    return cast(uuid.UUID, price_book.id)
 
 
 def _normalized_boq_unit(value: str) -> str:
@@ -874,7 +874,7 @@ async def execute_design_run(
 
                 def _build_level2_roof_draft(snapshot: dict[str, Any]) -> dict[str, Any]:
                     level2_profile = build_level2_preliminary_roof_profile(snapshot)
-                    return propose_roof_framing(snapshot, level2_profile)
+                    return cast(dict[str, Any], propose_roof_framing(snapshot, level2_profile))
 
                 architecture_snapshot = await asyncio.to_thread(
                     _build_level2_roof_draft, architecture_snapshot,
@@ -1124,10 +1124,11 @@ async def execute_design_run(
                             reactions_by_pad=grade_beam_service_reactions(beam_design["beams"]),
                             concrete_weight_kn_m3=profile["reinforced_concrete_unit_weight_kn_m3"],
                         )
-                        return grade_beam_bearing_screen(
+                        screen: dict[str, Any] = grade_beam_bearing_screen(
                             aligned_geometry, beam_design["beams"], profile, civil["total_dead_load_kn"],
                             civil["total_live_load_kn"], civil["footing"]["soil_bearing_kpa"],
                         )
+                        return screen
 
                     bearing = await asyncio.to_thread(_screen_grade_beams)
                     aligned_geometry["grade_beam_bearing_screen"] = bearing

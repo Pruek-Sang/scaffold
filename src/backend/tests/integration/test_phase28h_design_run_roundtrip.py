@@ -18,7 +18,7 @@ from copy import deepcopy
 from dataclasses import asdict
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, cast
 
 import pytest
 import pytest_asyncio
@@ -192,7 +192,7 @@ async def _create_brief_spec(
         headers=headers,
     )
     assert first.status_code == 201, first.text[:500]
-    body = first.json()
+    body: dict[str, Any] = first.json()
     if body.get("spec_generated"):
         assert body.get("spec_id"), body
         return body
@@ -206,7 +206,7 @@ async def _create_brief_spec(
         headers=headers,
     )
     assert confirmation.status_code == 201, confirmation.text[:500]
-    confirmed = confirmation.json()
+    confirmed: dict[str, Any] = confirmation.json()
     assert confirmed.get("spec_generated") is True, confirmed
     assert confirmed.get("spec_id"), confirmed
     return confirmed
@@ -225,7 +225,7 @@ async def _revise_spec(
         headers=headers,
     )
     assert response.status_code == 200, response.text[:1000]
-    body = response.json()
+    body: dict[str, Any] = response.json()
     assert body["project_id"] == project_id
     assert body["is_latest"] is True
     return body
@@ -1578,17 +1578,17 @@ async def test_phase28i_report_real_api_source_design_constraints(
             key for key, row in rooms.items() if row["room_type"] in {"hallway", "corridor", "landing"}
         ]
         assert len(roots) > 0
-        blocked = []
+        blocked_rooms: list[dict[str, Any]] = []
         for target in targets:
             allowed = {"exterior", target, *(key for key, row in rooms.items()
                 if row["room_type"] not in {"bedroom", "bathroom"})}
             public_graph = graph.subgraph(allowed)
             if not any(nx.has_path(public_graph, root, target) for root in roots):
-                blocked.append({"room_id": target, "room_name": rooms[target]["name"],
+                blocked_rooms.append({"room_id": target, "room_name": rooms[target]["name"],
                     "existing_paths": [nx.shortest_path(graph, root, target)
                         for root in roots if nx.has_path(graph, root, target)]})
         issue_id = "R16-A201-2" if floor_number == 1 else "R16-A202-1"
-        assert blocked == [], f"{issue_id}: real persisted {issue} requires private transit: {blocked}"
+        assert blocked_rooms == [], f"{issue_id}: real persisted {issue} requires private transit: {blocked_rooms}"
 
 
 @pytest.mark.usefixtures("canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")
@@ -1769,7 +1769,7 @@ async def test_phase28i_actual_site_alias_revision_roundtrip(
         "facing north north aligns with front budget 2.5 million 4 people parking 1 car "
         "architecture electrical sanitary structural BOQ gable roof solar-ready"))
     leaf = {"value": number, "source": "user", "confidence": .96, "source_ref": "explicit-site-revision"}
-    edits = {f"site.{aliases[0]}": leaf}
+    edits: dict[str, Any] = {f"site.{aliases[0]}": leaf}
     if field == "land_area_sqw":
         edits["site.plot_depth_m"] = 22.
     engine = request.getfixturevalue("test_engine")
@@ -1937,7 +1937,8 @@ async def test_phase28i_report_actual_stair_lighting_inventory(
                 assert entity.dxf.height > 0 and entity.dxf.invisible == 0
             else:
                 assert entity.dxftype() == "LWPOLYLINE"
-                points = list(entity.get_points("xyb"))
+                from ezdxf.entities import LWPolyline
+                points = list(cast(LWPolyline, entity).get_points("xyb"))
                 assert len(points) >= 2 and any(abs(point[2]) > 0 for point in points)
                 assert points[0][:2] == pytest.approx((switch["x_m"] * 1000, switch["y_m"] * 1000), abs=.001)
                 assert points[-1][:2] == pytest.approx((target.x_mm, target.y_mm), abs=.001)
@@ -2056,7 +2057,7 @@ async def test_phase28i_report_actual_sanitary_plan_component(
         project["id"], brief["spec_id"], run["id"])
     document, record = render_actual_sanitary_plan_component(source, tmp_path / "component")
     fixture_inventory = verify_sanitary_component_inventory(source.dxf_composition, document, record)
-    errors = []
+    errors: list[dict[str, Any]] = []
     measurements = []
     for row in record["sheets"]:
         sid = row["sheet_id"]
@@ -2860,7 +2861,8 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
         for corruption in ("missing_jamb", "wrong_jamb", "wrong_source_width"):
             damaged = ezdxf.readfile(tmp_path / "partial-architecture-floor-1.dxf")
             damaged_floor = deepcopy(floor)
-            jamb = damaged.entitydb[record["vehicle_portal_source_ink"][0]["jamb_handles"][0]]
+            from ezdxf.entities import DXFGraphic
+            jamb = cast(DXFGraphic, damaged.entitydb[record["vehicle_portal_source_ink"][0]["jamb_handles"][0]])
             if corruption == "missing_jamb":
                 damaged.modelspace().delete_entity(jamb)
             elif corruption == "wrong_jamb":
