@@ -840,6 +840,7 @@ class RoofPlanGenerator(BaseGenerator):
             c.restoreState()
         panel_x, panel_y, panel_w, panel_h = panel
         note_groups: list[tuple[str, ...]] = []
+        check_groups: list[tuple[str, ...]] = []
         note_size = typo.min_label
         note_leading = 5.3 * mm
 
@@ -968,17 +969,18 @@ class RoofPlanGenerator(BaseGenerator):
                 notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")
                 notes.extend(f"{outlet.id}: DIA {outlet.diameter_mm:g} mm"
                              for outlet in drainage.outlets)
+            checks: list[str] = []
             framing_plane = framing_planes.get(str(roof.roof_plane_id))
             if framing_plane is not None:
                 structure = validate_roof_structure_layout(framing_plane)
                 if structure is None or structure.roof_geometry_sha256 != solved["geometry_sha256"]:
                     raise ValueError(f"ROOF_STRUCTURE_SOURCE:{roof.roof_plane_id}: stale PDF layout binding")
                 bearings = validate_roof_bearings(framing_plane, structure, bearing_sources)
-                notes.append(
+                checks.append(
                     f"FRAMING GEOMETRY: {len(structure.members)} MEMBERS / "
                     f"{len(bearings)} COLUMN-HEAD BEARINGS"
                 )
-                notes.append("PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED")
+                checks.append("PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED")
                 frame_input = framing_plane["properties"].get("frame_analysis")
                 from app.services.calculators.roof_connection_welds import (
                     connection_note_lines,
@@ -990,7 +992,7 @@ class RoofPlanGenerator(BaseGenerator):
                         validate_roof_frame_analysis,
                     )
 
-                    notes.extend(connection_note_lines(frame_reports.get(str(roof.roof_plane_id))
+                    checks.extend(connection_note_lines(frame_reports.get(str(roof.roof_plane_id))
                                  or validate_roof_frame_analysis(framing_plane, bearing_sources)))
             hydraulics = roof.drainage_hydraulics
             gaps: list[str] = []
@@ -1007,15 +1009,23 @@ class RoofPlanGenerator(BaseGenerator):
                         or hydraulics.roof_geometry_sha256 != solved["geometry_sha256"]
                         or hydraulics.roof_plane_id != roof.roof_plane_id):
                     raise ValueError(f"ROOF_HYDRAULIC_SOURCE:{roof.roof_plane_id}: stale PDF layout binding")
-                note_groups.extend(wrap_notes(
-                    [f"{roof.plane_label}: " + (
-                        "OUTLET AND CONVEYANCE RATINGS" if hydraulics.conveyance is not None else "OUTLET RATINGS ONLY"
-                    ), *outlet_capacity_note_lines(hydraulics), *gaps],
-                    panel_w - 2 * mm,
+                rating = "OUTLET AND CONVEYANCE RATINGS" if hydraulics.conveyance is not None else "OUTLET RATINGS ONLY"
+                checks.extend([f"{roof.plane_label}: {rating}", *outlet_capacity_note_lines(hydraulics)])
+            # Framing and its companion checks are compared line by line with A-301.
+            # Use the full-width notes sheet for a wide table, keeping the warning
+            # on the plan. Drainage-only overviews can wrap in the existing panel.
+            if framing_plane is not None and any(width(line) > panel_w - 2 * mm for line in checks):
+                warning = "SHORTFALL / " if any("SHORTFALL" in line for line in checks) else ""
+                note_groups.extend(wrap_notes([
+                    f"{roof.plane_label}: {warning}SEE A7 FRAMING CHECKS",
+                    "PRELIMINARY / ENGINEER REVIEW REQUIRED",
+                ], panel_w - 2 * mm))
+                check_groups.extend(wrap_notes(
+                    [f"{roof.plane_label} / FRAMING CHECKS", *checks], page_w - 26 * mm,
                 ))
-            else:
-                notes.extend(gaps)
-            note_groups.extend(wrap_notes(notes, panel_w - 2 * mm))
+                checks = []
+            schedule = [*checks, *gaps, *notes] if hydraulics is not None else [*notes, *checks, *gaps]
+            note_groups.extend(wrap_notes(schedule, panel_w - 2 * mm))
         note_lines: list[str] = []
         breakpoints = {0}
         for group in note_groups:
@@ -1033,6 +1043,10 @@ class RoofPlanGenerator(BaseGenerator):
         y -= note_leading * 1.4
         first_page_capacity = max(0, math.floor((y - panel_y - 8 * mm) / note_leading) + 1)
         first_page_count = page_end(0, first_page_capacity)
+        # Wide rows must never flow back into the narrow side panel.
+        for group in check_groups:
+            note_lines.extend(group)
+            breakpoints.add(len(note_lines))
         c.setFont(_font(), note_size)
         for note in note_lines[:first_page_count]:
             c.drawString(panel_x, y, note.replace("\N{NO-BREAK SPACE}", " "))

@@ -1,0 +1,262 @@
+{
+  "scope": "RF04 preliminary MUJI. Source reads only, no supplier or engineering certification.",
+  "cases": {
+    "left": {
+      "run_id": "2737fd20-0b71-4f4c-807a-549f2442acf8",
+      "electrical": {
+        "model_hash": "783c823e0c5c0f07af9823f4c488e1020f58f57a47a427da6bb59c32fee4e110",
+        "demand_va": 14856.7,
+        "current_a": 64.59,
+        "calculated_main_a": 80.0,
+        "needs_service_fields": [
+          "main_breaker_poles",
+          "main_breaker_type"
+        ],
+        "needs_panel_fields": [
+          "bus_rating_a",
+          "module_capacity",
+          "usable_ways"
+        ],
+        "unplaced_circuit_ids": [
+          "C-01",
+          "C-02",
+          "C-03",
+          "C-04",
+          "C-05",
+          "C-06",
+          "C-07",
+          "C-08",
+          "C-09",
+          "C-10",
+          "C-11",
+          "C-12"
+        ]
+      },
+      "has_roof_inputs": {
+        "R1": {
+          "drainage_layout": true,
+          "drainage_hydraulics": false,
+          "structure_layout": false,
+          "structure_bearings": false,
+          "frame_analysis": false
+        },
+        "R2-CARPORT": {
+          "drainage_layout": true,
+          "drainage_hydraulics": false,
+          "structure_layout": false,
+          "structure_bearings": false,
+          "frame_analysis": false
+        }
+      }
+    },
+    "right": {
+      "run_id": "2a85b908-403e-45b8-bc2f-fb3a29577f21",
+      "electrical": {
+        "model_hash": "490c61ab4cd052c6100645b87701eaab0957a2274f2abc275efca4a7a7060654",
+        "demand_va": 14856.7,
+        "current_a": 64.59,
+        "calculated_main_a": 80.0,
+        "needs_service_fields": [
+          "main_breaker_poles",
+          "main_breaker_type"
+        ],
+        "needs_panel_fields": [
+          "bus_rating_a",
+          "module_capacity",
+          "usable_ways"
+        ],
+        "unplaced_circuit_ids": [
+          "C-01",
+          "C-02",
+          "C-03",
+          "C-04",
+          "C-05",
+          "C-06",
+          "C-07",
+          "C-08",
+          "C-09",
+          "C-10",
+          "C-11",
+          "C-12"
+        ]
+      },
+      "has_roof_inputs": {
+        "R1": {
+          "drainage_layout": true,
+          "drainage_hydraulics": false,
+          "structure_layout": false,
+          "structure_bearings": false,
+          "frame_analysis": false
+        },
+        "R2-CARPORT": {
+          "drainage_layout": true,
+          "drainage_hydraulics": false,
+          "structure_layout": false,
+          "structure_bearings": false,
+          "frame_analysis": false
+        }
+      }
+    }
+  },
+  "minimum_canvas": {
+    "width_m": 10.4,
+    "depth_m": 10.45,
+    "results": [
+      {
+        "run_id": "fece6266-805e-488b-b7bd-cfebbc9d3f00",
+        "spec_id": "538b1d4f-3b5b-4442-9ea7-ea32c8e314b7",
+        "mirror_x": false,
+        "areas_m2": {
+          "void": 0.0,
+          "walls": 8.835,
+          "stairs": 0.0,
+          "carport": 17.7975,
+          "terrace": 0.0,
+          "interior": 61.9775,
+          "courtyard": 0.0,
+          "thresholds": 3.12
+        },
+        "net_m2": 61.9775,
+        "gross_m2": 91.73,
+        "shortfall_m2": 43.0225,
+        "checked_bay_bounds_m": [
+          2.225,
+          3.15,
+          5.225,
+          8.65
+        ]
+      },
+      {
+        "run_id": "17c28cbe-ab31-4cf8-b704-51f3120acca7",
+        "spec_id": "dd684af9-b58f-4676-9139-883a6cbd1f81",
+        "mirror_x": true,
+        "areas_m2": {
+          "void": 0.0,
+          "walls": 8.835,
+          "stairs": 0.0,
+          "carport": 17.7975,
+          "terrace": 0.0,
+          "interior": 61.9775,
+          "courtyard": 0.0,
+          "thresholds": 3.12
+        },
+        "net_m2": 61.9775,
+        "gross_m2": 91.73,
+        "shortfall_m2": 43.0225,
+        "checked_bay_bounds_m": [
+          9.175,
+          3.15,
+          12.175,
+          8.65
+        ]
+      }
+    ],
+    "mirrored": [
+      "axis_rings",
+      "measured_rooms",
+      "room_adjacency",
+      "walls",
+      "columns",
+      "openings",
+      "outlets",
+      "site",
+      "orientation"
+    ]
+  },
+  "protected_mirror": [
+    {
+      "original_mirror": false,
+      "requested_mirror": true,
+      "original_spec": "725a6e2d-f408-46a5-900e-4a36584ed8ee",
+      "status": 409,
+      "code": "NEEDS_ENGINEER_RECONFIRMATION",
+      "confirmed_room_code": "BATH-01",
+      "identical_vertices": 4,
+      "spec_ids_unchanged": true
+    },
+    {
+      "original_mirror": true,
+      "requested_mirror": false,
+      "original_spec": "b4d86013-6e3e-4b46-8529-1640de10c5d2",
+      "status": 409,
+      "code": "NEEDS_ENGINEER_RECONFIRMATION",
+      "confirmed_room_code": "BATH-01",
+      "identical_vertices": 4,
+      "spec_ids_unchanged": true
+    }
+  ],
+  "a7_overviews": [
+    {
+      "run_id": "377a9a27-252e-41a0-a3f5-49430a16e2f5",
+      "spec_id": "d321f075-8499-47b7-9f82-238457d05d81",
+      "mirror_x": false,
+      "pages": 1,
+      "sha256": "0ac016eb36b870813fef9edc585900e11e58e0f582d9045f102543d20018192d",
+      "outlets": 3,
+      "drainage_gaps": 2,
+      "framing_gaps": 2
+    },
+    {
+      "run_id": "14f9baec-4f93-41a8-9b46-825760636c86",
+      "spec_id": "16d565ef-4397-46cc-8190-53394888f174",
+      "mirror_x": true,
+      "pages": 1,
+      "sha256": "48d946c11986a9234e5227f9c8b3943565a54facd6131f86e365fe551b01fb0d",
+      "outlets": 3,
+      "drainage_gaps": 2,
+      "framing_gaps": 2
+    }
+  ],
+  "verification": {
+    "miniSite": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "rf04finalRoof": {
+      "passed": 53,
+      "failed": 0,
+      "skipped": 0,
+      "framing_delivery": [
+        "test_new_run_does_not_silently_ignore_project_wind_without_framing",
+        "test_actual_new_run_proposes_and_downloads_source_bound_framing[geometry]",
+        "test_actual_new_run_proposes_and_downloads_source_bound_framing[infeasible_clearance]",
+        "test_actual_new_run_proposes_and_downloads_source_bound_framing[physical_drainage]",
+        "test_actual_new_run_proposes_and_downloads_source_bound_framing[infeasible_slope]",
+        "test_actual_new_run_proposes_and_downloads_source_bound_framing[gravity]",
+        "test_new_run_recovers_after_explicit_upper_roof_bearings_are_supplied[direct]",
+        "test_new_run_recovers_after_explicit_upper_roof_bearings_are_supplied[transfer]",
+        "test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_checks[legacy]",
+        "test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_checks[fitted]",
+        "test_actual_new_run_selects_member_candidate_and_downloads_unchanged_source",
+        "test_foundation_refresh_does_not_use_upper_roof_columns"
+      ]
+    },
+    "roofUnitCheck": {
+      "passed": 171,
+      "failed": 0,
+      "skipped": 0
+    },
+    "roofVectors": {
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    },
+    "pilotOverview": {
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    "protectedPilot": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "fast": {
+      "passed": 285,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "verification_note": "Local loopback only. Analytical test fixture uses 3000 mm. Unmodified 3200 mm fixture still rejected (409, shortfall 115.027 mm). No production geometry changed. Fast backend only. No Full closure receipt."
+}

@@ -1,5 +1,21 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF04 #130 · 82a1307d · 2026-12-15 03:54 ICT
+
+RF04 #130 · A7 / measured bounds · parent 82a1307d (CircleCI 5/5 + 5/5). See src/docs/outputs/RF04_MUJI_20261215/roof-review.json and README.md. Framing 53/53 including 7 legacy cases, drainage + analysis 171/171, vector checks 10/10, MUJI A7 2/2, minimum 1/1, protected mirror 1/1, backend Fast 285/285. Ruff clean, MyPy 380. Test-only 3 m heads with the unmodified 3.2 m negative 409 preserved. PG 55826 stopped cleanly. Verify the A7 commit SHA on both CircleCI workflows. OPEN: 2/10 CAD per hand, 17 gap codes. Need panel/main evidence plus R1/R2 structural and hydraulic inputs. HIP locked. No Full until closure. No deployment. Do not stage the two historical files or write to the retired vault.
+
+## RF04 #130 · 82a1307d · 2026-12-15 03:50 ICT
+
+RF04 #130 OPEN at 82a1307d, 10/10 CircleCI confirmed. Roof diagnostics, analytical test fixture and A7 wide checks pending commit. 171/171 drainage + analysis, 10/10 vectors + Batch B passed. First 10 framing delivery cases passed including the two upper-roof and two weld cases. Wait for scratch/rf04-1215/rf04finalRoof.xml, then pilotOverview, protectedPilot and roofFast in sequence on PG 55826. Keep HIP gated, local drawings still 2/10 per hand. Do not push closure, use ticket_gate for progress. Historical docs excluded. Vault points at retired tree.
+
+## RF04 #130 · 82a1307d · 2026-12-15 03:38 ICT
+
+82a1307d verified CircleCI 5/5 on 49a40710 and 5/5 on fe364838. Local minimum 10.40 × 10.45 m both hands through Canvas, net 61.9775 m². #130 OPEN, HIP locked. Uncommitted roof clearance diagnostics, negative 409 control, explicit synthetic support heads for analytical tests only, A7 wide framing table. Ruff and MyPy 380 clean. Roof vectors + Batch B 10/10. Check scratch/rf04-1215/{rf04finalRoof,roofUnitCheck,pilotOverview,protectedPilot,roofFast} logs before resuming. Local PG 55826 in use. Never stage the two historical docs. No live changes.
+
+## RF04 #130 · 82a1307d · 2026-12-15 03:26 ICT
+
+82a1307d pushed on both branches. Section exports completed after changes. See section-pair.json, 17 gaps per hand, 2/10. Do not repeat the stale 03:09 instructions. Follow both CircleCI workflows 49a40710 / fe364838. Investigating prior analytical roof calibration failures. Preserve real 409 when clearance is inadequate. HIP locked. No live changes.
+
 ## RF04 #130 · section-pair · 2026-12-15 03:21 ICT
 
 - Reviewed section exports produced after source edits on b128ea25. See src/docs/outputs/RF04_MUJI_20261215/section-pair.json. Mirror 9/9, planArc 544 incl. 56 Brief API, Fast 285, Vitest 246, Chromium 16, paired exports 2/2, Ruff + MyPy 380 clean. Preliminary section profiles 10 doors / 6 windows. Eave graphics 5/5.

@@ -541,7 +541,15 @@ def _build(snapshot: dict[str, Any], roof: dict[str, Any], profile: dict[str, An
     axis_level = supports[0][3]+depth/2+lift
     offset = surface(left)-axis_level
     if offset < depth/2+profile["roof_clearance_mm"]-EPS_MM:
-        _fail(owner+".clearance", "actual column heads/candidate depth leave insufficient roof clearance")
+        available = surface(left) - supports[0][3]
+        required = depth + lift + profile["roof_clearance_mm"]
+        _fail(
+            owner + ".clearance",
+            "actual column heads/candidate depth leave insufficient roof clearance "
+            f"(roof {surface(left):.3f} mm, head {supports[0][3]:.3f} mm, "
+            f"available {available:.3f} mm, required {required:.3f} mm, "
+            f"shortfall {required - available:.3f} mm)",
+        )
     stations = _stations_between_anchors if profile.get("station_layout") == "subdivide_between_anchors" else _stations
     inset = profile.get("edge_axis_inset_mm", 0.)
     if inset and (u0+inset >= u1-inset or not v0+inset < left < right < v1-inset

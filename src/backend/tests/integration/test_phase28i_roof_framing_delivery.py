@@ -30,6 +30,31 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("auto_apply_migration
     "canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")]
 
 
+async def _declare_calibration_heads(session, spec):
+    """Declare four analytical supports, independently of the roof solution and candidate.
+
+    The delivery control uses a 3 m head from the project datum. The wall-contact
+    materializer otherwise supplies 3.20 m wall-height placeholders. Never adjust
+    the real producer, the roof, or the clearance to fit this test assembly.
+    """
+    from decimal import Decimal
+
+    from app.models.geometry_runtime import StructuralColumn
+
+    columns = (await session.scalars(select(StructuralColumn).where(
+        StructuralColumn.project_id == spec.project_id,
+        StructuralColumn.source_spec_id == spec.id,
+        StructuralColumn.design_run_id.is_(None),
+    ))).all()
+    assert {row.column_label for row in columns} == {"C-A1", "C-A2", "C-B1", "C-B2"}
+    assert len(columns) == 4
+    for row in columns:
+        assert row.source == "ai" and row.status == "preliminary"
+        assert row.properties["source_rule"] == "brief_materialization.foundation_column_from_grid"
+        row.height_m = Decimal("3.000")
+        row.properties = {**row.properties, "source_rule": "explicit_analytical_head_calibration"}
+
+
 def _analytical_gravity_profile():
     return {
         "basis_ref": "Analytical API gravity case", "material_basis_ref": "Analytical material",
@@ -156,6 +181,17 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
         spec.spec_json = {**spec.spec_json, "roof": {**(spec.spec_json.get("roof") or {}),
             "framing_draft": profile, "eave_drainage_draft": {str(roof_id): selection}}}
         await session.commit()
+        if not any((invalid_clearance, invalid_slope, physical_drainage, with_gravity)):
+            # Keep the original unmodified source as a negative API control.
+            blocked = await client.post(f"/api/v1/projects/{project['id']}/design-runs",
+                                        headers=headers, json={"spec_id": brief["spec_id"]})
+            assert blocked.status_code == 409
+            detail = blocked.json()["detail"]
+            assert detail["code"] == "NEEDS_ENGINEER_INPUT"
+            assert "available 34.973 mm, required 150.000 mm" in detail["message"]
+            assert "shortfall 115.027 mm" in detail["message"]
+        await _declare_calibration_heads(session, spec)
+        await session.commit()
     if invalid_clearance or invalid_slope:
         rejected = await client.post(f"/api/v1/projects/{project['id']}/design-runs",
                                      headers=headers, json={"spec_id": brief["spec_id"]})
@@ -173,6 +209,7 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
         return
     run, calculations, _boq = await _run_design(client, headers, project["id"], brief["spec_id"])
     geometry = run["input_snapshot"]["architecture_geometry"]
+    assert {column["height_m"] for column in geometry["ancillary_geometry"]["columns"]} == {3.0}
     assert "roof_framing_draft_basis" in geometry, "NEW_RUN_DID_NOT_PROPOSE_REQUESTED_ROOF_FRAMING"
     basis = read_roof_framing_basis(geometry)
     assert basis["declaration"] == profile and basis["capacity_approval"] is False
@@ -643,6 +680,7 @@ async def test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_che
         spec = await session.get(ProjectSpec, uuid.UUID(brief["spec_id"]))
         parent = (await session.scalars(select(RoofPlane).where(RoofPlane.project_id == uuid.UUID(project["id"])))).one()
         parent_id, parent_properties = parent.id, deepcopy(parent.properties)
+        await _declare_calibration_heads(session, spec)
         spec.spec_json = {**spec.spec_json, "roof": {**(spec.spec_json.get("roof") or {}), "framing_draft": profile}}
         await session.commit()
     first, first_calculations, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
@@ -869,6 +907,7 @@ async def test_actual_new_run_selects_member_candidate_and_downloads_unchanged_s
         spec = await session.get(ProjectSpec, uuid.UUID(brief["spec_id"]))
         parent = (await session.scalars(select(RoofPlane).where(RoofPlane.project_id == uuid.UUID(project["id"])))).one()
         parent_id, parent_properties = parent.id, deepcopy(parent.properties)
+        await _declare_calibration_heads(session, spec)
         spec.spec_json = {**spec.spec_json, "roof": {**(spec.spec_json.get("roof") or {}), "framing_draft": seed}}
         await session.commit()
     first, _, _ = await _run_design(client, headers, project["id"], brief["spec_id"])
