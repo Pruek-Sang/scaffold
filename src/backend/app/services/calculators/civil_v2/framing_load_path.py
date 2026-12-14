@@ -360,12 +360,22 @@ def build_framing_grid(
     if not wall_xs or not wall_ys:
         raise ValueError("Framing V2 requires room boundary or wall coordinates.")
 
+    # The greedy selector walks from the low coordinate. Choose bays in
+    # template space, then map axes back to world X without reflecting the site.
+    pilot = architecture_geometry.get("pilot_layout") or {}
+    reflect = (pilot.get("archetype_id") == "SC-1F-MUJI" and pilot.get("mirror_x") is True)
+    axis_sum = min(wall_xs) + max(wall_xs)
+    if reflect:
+        wall_xs = [round(axis_sum - x, 4) for x in wall_xs]
+        protected_xs = [round(axis_sum - x, 4) for x in protected_xs]
     x_axes = _subdivide_axis_coords(
         wall_xs,
         priority_coords=protected_xs,
         min_span_m=float(framing_policy["target_min_span_m"]),
         max_span_m=float(framing_policy["target_max_span_m"]),
     )
+    if reflect:
+        x_axes = [round(axis_sum-x,4) for x in reversed(x_axes)]
     y_axes = _subdivide_axis_coords(
         wall_ys,
         priority_coords=protected_ys,

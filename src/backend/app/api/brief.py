@@ -189,9 +189,11 @@ async def preview_configuration(
     reference = resolve_reference(payload.reference) if payload.reference else None
     state = (await _load_or_create_state(project.id, payload.conversation_id, db)
              if payload.conversation_id else create_initial_state(project.id))
-    preview = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
+    preview: dict[str, Any] = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
     if reference and "interior_review" in reference:
         preview["review"]["interior"] = reference["interior_review"]
+        if payload.reference and payload.reference.archetype_id == "SC-1F-MUJI":
+            preview["review"]["pilot"] = payload.reference.model_dump()
     return preview
 
 
@@ -225,6 +227,12 @@ async def create_brief_turn(
 
     # Preserve permission and quota decisions before resolving any catalog data.
     reference = resolve_reference(payload.reference) if payload.reference else None
+    if payload.pilot_layout is not None and (
+        reference is None or payload.pilot_layout.archetype_id != reference["archetype_id"]
+        or payload.pilot_layout.catalog_version != reference["catalog_version"]
+        or payload.pilot_layout.archetype_id != "SC-1F-MUJI"
+    ):
+        raise HTTPException(status_code=422, detail="Choose the matching pilot and review its area policy.")
     claim = None
     if payload.previous_assistant_id is not None:
         if payload.conversation_id is None:
@@ -384,6 +392,13 @@ async def create_brief_turn(
                 state.merged_mapping, state.confidence, previous_spec=prior_for_cards(previous_json, state.configuration),
             )
             freeze_configuration(spec_json, state.configuration)
+            # The previous turn's consent and derived geometry cannot authorize a new design.
+            frozen = spec_json.get("brief_configuration")
+            if isinstance(frozen, dict):
+                frozen.pop("pilot_layout", None)
+                frozen.pop("pilot_area_ledger", None)
+                if payload.pilot_layout is not None:
+                    frozen["pilot_layout"] = payload.pilot_layout.model_dump(exclude_none=True)
 
             # ── Clear is_latest on existing specs for this project ──
             # This enforces ADR-002's "single latest spec" semantics.
@@ -511,6 +526,14 @@ async def create_brief_turn(
         response_text = "พร้อมคำนวณแบบร่างจากค่าตั้งต้นแล้ว ตรวจสอบข้อมูลทางวิศวกรรมภายหลังได้ก่อนนำไปก่อสร้าง"
         if "north_direction" in state.unresolved:
             response_text += " ทิศเหนือจริงของแปลงยังรอตรวจสอบ"
+
+    if payload.pilot_layout is not None and spec_generated:
+        measured = spec.spec_json["brief_configuration"]["pilot_area_ledger"]
+        response_text += (
+            f" ผังทดลอง {measured['archetype_id']} มีพื้นที่ภายในสุทธิ {measured['net_interior_m2']:.2f} ตร.ม."
+            f" ต่ำกว่าเป้าตามภาพ {measured['catalog_target_m2']:g} ตร.ม. อยู่ {measured['shortfall_m2']:.2f} ตร.ม."
+            " แยกพื้นที่จอดรถ ผนัง และแนวธรณีประตู ยังต้องตรวจแบบก่อนก่อสร้าง"
+        )
 
     # ── Step 8: Save assistant message ─────────────────────────────────
     assistant_message = Message(

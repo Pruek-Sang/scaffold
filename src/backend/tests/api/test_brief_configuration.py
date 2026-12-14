@@ -58,6 +58,7 @@ async def test_reference_contract(async_client: AsyncClient, auth_headers_fixtur
     spec = (await test_session.get(ProjectSpec, UUID(data["spec_id"]))).spec_json
     assert spec["brief_configuration"]["reference"]["archetype_id"] == "SC-1F-MUJI"
     assert spec["program"]["floor_count"]["value"] == 2
+    assert "pilot_area_ledger" not in spec["brief_configuration"]
 
 
 # Verbatim master brief inputs. These are owner targets, not model identifiers.
@@ -227,6 +228,7 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})
         assert preview.status_code == 200, preview.text
         data = preview.json()
+        assert data["review"]["pilot"] == REFERENCE
         assert data["area"] == 60 and not data["conflicts"]
         assert ("กำลังต่อแผง" in data["review"]["missing"]) is (intent == "installed")
         assert "นับที่จอดในพื้นที่" not in data["review"]["missing"]
@@ -267,3 +269,241 @@ def test_review_removes_inactive_draft_and_stale_solar_values() -> None:
     review = out["review"]
     assert review["required"] == sum(len(review[key]) for key in ("confirmed", "draft", "missing"))
     assert "กำลังต่อแผง" not in review["missing"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("mirror", [False, True])
+async def test_muji_review_is_explicit_and_records_measured_area(
+    mirror,
+    async_client: AsyncClient,
+    auth_headers_fixture,
+    project_factory,
+    test_session,
+):
+    from app.models.bim_core import ProjectSpec
+
+    project = await project_factory(name="MUJI plan pilot")
+    root = f"/api/v1/brief/projects/{project['id']}"
+    text = (
+        "1 floor house 2 bedrooms 2 bathrooms land 88 sq.wah width 16 m "
+        "depth 22 m facing south north aligns with front budget 3 million "
+        "4 people parking 1 car architecture electrical sanitary structural BOQ"
+    )
+    consent = {**REFERENCE, "area_policy": "measured_preliminary", "mirror_x": mirror}
+    payload = {
+        "input": {"content": text},
+        "configuration": {"fields": {"program.parking_count": 1}},
+        "pilot_layout": consent,
+        "preliminary": True,
+    }
+    for ref in (None, {**REFERENCE, "archetype_id": "SC-2F-HIP"}):
+        response = await async_client.post(
+            root + "/turns",
+            headers=auth_headers_fixture,
+            json={**payload, "reference": ref},
+        )
+        assert response.status_code == 422
+    response = await async_client.post(
+        root + "/turns",
+        headers=auth_headers_fixture,
+        json={**payload, "reference": REFERENCE},
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["spec_generated"], data["unresolved"]
+    spec = (await test_session.get(ProjectSpec, UUID(data["spec_id"]))).spec_json
+    ledger = spec["brief_configuration"]["pilot_area_ledger"]
+    assert ledger["net_interior_m2"] == 63.21
+    assert ledger["shortfall_m2"] == 41.79
+    assert "63.21" in data["response_text"] and "41.79" in data["response_text"]
+
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from tests.integration.test_phase28h_design_run_roundtrip import (
+        _assert_boq_truth,
+        _run_design,
+    )
+
+    await seed_standard_profiles(test_session)
+    run, calculations, boq = await _run_design(
+        async_client, auth_headers_fixture, project["id"], data["spec_id"]
+    )
+    from app.services.architecture_snapshot import ARCHITECTURE_SNAPSHOT_KEY
+    from app.services.calculators.calculation_truth_audit import build_calculation_truth_audit
+
+    frozen = run["input_snapshot"]
+    source = frozen[ARCHITECTURE_SNAPSHOT_KEY]
+    assert source["pilot_layout"]["mirror_x"] is mirror
+    assert source["design_run_id"] == run["id"]
+    assert source["spec_id"] == data["spec_id"]
+    assert frozen["brief_configuration"]["pilot_area_ledger"] == ledger
+    ids = {room["room_id"] for room in ledger["floors"][0]["rooms"]}
+    assert {room["id"] for room in source["rooms"]} == ids
+    assert len(source["openings"]) == 20
+    _assert_boq_truth(boq)
+    # Every measured line must survive either as a priced row or a pending rate.
+    takeoff = calculations["boq"]["items"]
+    quantities = {row["quantity_evidence_id"]: row for row in takeoff}
+    priced = {row["price_snapshot"]["quantity_evidence_id"]: row for row in boq["items"]}
+    assert len(quantities) == len(takeoff) == run["result_summary"]["boq_item_count"]
+    assert len(priced) == len(boq["items"]) == run["result_summary"]["boq_priced_row_count"]
+    assert priced.keys() <= quantities.keys()
+    assert len(quantities.keys() - priced.keys()) == run["result_summary"]["boq_pending_rate_count"]
+    assert any(row["discipline"] == "civil" for row in takeoff)
+    for key, row in priced.items():
+        assert row["unit"] == quantities[key]["unit"]
+        assert row["quantity"] == pytest.approx(quantities[key]["quantity"])
+    audit = build_calculation_truth_audit(calculations)
+    assert audit["truth_status"] == "PASS", audit["errors"]
+    response = await async_client.get(
+        f"/api/v1/projects/{project['id']}/canvas-data",
+        params={"run_id": run["id"]},
+        headers=auth_headers_fixture,
+    )
+    assert response.status_code == 200, response.text[:500]
+    canvas = response.json()
+    assert canvas["run_id"] == run["id"]
+    assert canvas["spec_version"] == frozen["version"]
+    assert {row["room_id"] for floor in canvas["floors"] for row in floor["rooms"]} == ids
+
+
+def test_muji_dimensions_are_limited_by_program_and_site() -> None:
+    from app.schemas.brief import PilotLayoutRequest
+    from app.services.calculators.room_program import build_residential_room_program
+    from app.services.pilot_layout import pilot_selection, reflect_span, requested_pilot
+    from app.services.site_spec_fields import SiteInputError
+
+    ref = resolve_reference(HouseReference(**REFERENCE))
+    request = PilotLayoutRequest(**REFERENCE, area_policy="measured_preliminary")
+    assert requested_pilot({"brief_configuration": {"reference": ref}}) is None
+    frozen = {"reference": ref, "pilot_layout": request.model_dump()}
+    assert requested_pilot({"brief_configuration": frozen}) == request
+    for stale in (
+        {"image_sha256": "other"},
+        {"catalog_version": "0"},
+        {"archetype_id": "SC-2F-HIP"},
+    ):
+        with pytest.raises(SiteInputError):
+            requested_pilot(
+                {"brief_configuration": {**frozen, "reference": {**ref, **stale}}}
+            )
+    program = build_residential_room_program(
+        floor_count=1, bedroom_count=2, bathroom_count=2, car_count=1
+    )
+
+    def layout(width, depth, mirror=False, bounds=(12.0, 15.0), side=None):
+        pilot = request.model_copy(
+            update={
+                "mirror_x": mirror,
+                "footprint_width_m": width,
+                "footprint_depth_m": depth,
+            }
+        )
+        return pilot_selection(
+            pilot, program, bounds, (16.0, 22.0), 0.15, (1, 2, 2, 1), side
+        ).layouts[0]
+
+    for width, depth in ((10.4, 10.45), (10.5, 10.5)):
+        base = layout(width, depth)
+        reflected = layout(width, depth, True)
+        for first, last in zip(base.rooms, reflected.rooms, strict=True):
+            assert (
+                first.name == last.name
+                and first.y == last.y
+                and first.width == last.width
+            )
+            assert first.x + last.x + first.width == pytest.approx(base.total_width)
+            assert reflect_span(base.total_width, last.x, last.x + last.width) == (
+                first.x,
+                round(first.x + first.width, 4),
+            )
+    for width, depth in (
+        (10.399, 10.45),
+        (10.5, 10.449),
+        (10.501, 10.5),
+        (10.5, 10.501),
+    ):
+        with pytest.raises(SiteInputError):
+            layout(width, depth)
+    with pytest.raises(SiteInputError):
+        layout(10.5, 10.5, bounds=(8.85, 11.85))
+    with pytest.raises(SiteInputError):
+        layout(10.5, 10.5, side="right")
+
+
+def test_pilot_floor_measures_concave_boundaries_and_real_apertures() -> None:
+    from types import SimpleNamespace as Row
+
+    from app.services.pilot_area_ledger import measure_pilot_floor
+    from app.services.site_spec_fields import SiteInputError
+
+    floor = Row(
+        id=UUID(int=1),
+        floor_number=1,
+        level_z_m=3.2,
+        z_top_m=3.15,
+        slab_thickness_m=0.15,
+    )
+    room = Row(id=UUID(int=2), room_code="R", room_type="living_room")
+    # L-shaped centreline polygon: 12 m² bounding box less 2 m² notch.
+    points = [(0, 0), (4, 0), (4, 2), (2, 2), (2, 3), (0, 3)]
+    vertices = [
+        Row(room_id=room.id, vertex_order=i, x_m=x, y_m=y)
+        for i, (x, y) in enumerate(points)
+    ]
+    walls = [
+        Row(
+            room_id=room.id,
+            id=i,
+            start_x_m=x,
+            start_y_m=y,
+            end_x_m=u,
+            end_y_m=v,
+            thickness_m=0.2 if i else 0.3,
+            height_m=2.8,
+        )
+        for i, ((x, y), (u, v)) in enumerate(
+            zip(points, points[1:] + points[:1], strict=True)
+        )
+    ]
+    entry = Row(
+        id=1,
+        room_id=room.id,
+        wall_segment_id=0,
+        opening_type="door",
+        opening_subtype="entry_single_swing",
+        position_along_wall_m=0.5,
+        width_m=1.0,
+        height_m=2.1,
+        sill_height_m=0.0,
+        connects_to_room_id=None,
+    )
+    window = Row(
+        **{
+            **vars(entry),
+            "id": 2,
+            "opening_type": "window",
+            "opening_subtype": "fixed",
+            "position_along_wall_m": 2.0,
+            "height_m": 1.2,
+            "sill_height_m": 0.9,
+        }
+    )
+
+    def measure():
+        return measure_pilot_floor(floor, [room], vertices, walls, [entry, window])
+
+    measured = measure()
+    assert measured["rooms"][0]["axis_area_m2"] == 10
+    assert measured["areas_m2"]["interior"] == pytest.approx(3.8 * 1.75 + 1.8)
+    assert measured["areas_m2"]["thresholds"] == pytest.approx(0.3)
+    assert measured["soffit_m"] == 3.0
+    assert measured["cuts"][1]["sill_wcs_m"] == 4.1
+    assert measured["cuts"][1]["head_wcs_m"] == 5.3
+    entry.position_along_wall_m = 3.5
+    with pytest.raises(SiteInputError):
+        measure()
+    entry.position_along_wall_m = 0.5
+    walls.pop()
+    with pytest.raises(SiteInputError):
+        measure()

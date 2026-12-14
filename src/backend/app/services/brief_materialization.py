@@ -37,6 +37,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Sequence, TypedDict
 
 if TYPE_CHECKING:
+    from app.services.calculators.civil_v2.framing_load_path import FramingGrid
     from app.services.calculators.stair_access import StairAccessOpening
 
 from pydantic import BaseModel, Field
@@ -107,6 +108,7 @@ from app.services.calculators.stair_geometry import (
 )
 from app.models.catalog import CatalogEntry
 from app.services.protected_layout_source import ProtectedIncomingAperture, is_protected, load_protected_program_source
+from app.services.pilot_layout import pilot_selection, reject, requested_pilot
 from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
 from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
@@ -677,11 +679,15 @@ async def _project_wall_extent(
     source_spec_id: uuid.UUID,
     *,
     floor_id: uuid.UUID | None = None,
+    interior_only: bool = False,
 ) -> tuple[float, float, float, float] | None:
     stmt = select(WallSegment).where(
         WallSegment.project_id == project_id,
         WallSegment.source_spec_id == source_spec_id,
     )
+    if interior_only:
+        stmt = stmt.join(Room, Room.id == WallSegment.room_id).where(
+            Room.room_type.not_in(("parking", "terrace", "balcony")), WallSegment.design_run_id.is_(None))
     if floor_id is not None:
         stmt = stmt.where(WallSegment.floor_id == floor_id)
     result = await db.execute(stmt)
@@ -1095,6 +1101,19 @@ async def _ensure_roof_plane(
     overhang = roof_input("overhang_m", 0.0 if is_parapet_roof else 0.5)
     direction = roof_input("slope_direction_deg", 90.0)
     footprint = roof_input("footprint_mm", None)
+    pilot = requested_pilot(spec_json)
+    if pilot:
+        if (footprint is not None or (provenance["type"]["status"] == "explicit_design_input"
+                and roof_type not in ("gable","gable_roof")) or float(direction)%180 != 90):
+            raise reject("Reconcile the roof footprint and parallel gable with the selected pilot.")
+        roof_type = "gable_roof"
+        if provenance["slope"]["status"] == "profile_default":
+            slope = 26.0
+        if provenance["overhang_m"]["status"] == "profile_default":
+            overhang = 0.6
+        for key in ("type", "slope", "overhang_m"):
+            if provenance[key]["status"] == "profile_default":
+                provenance[key]["profile_id"] = pilot.archetype_id
     fascia_drop = roof_input("fascia_drop_mm", EDGE_TRIM_DEFAULT_DROP_MM)
     if provenance["fascia_drop_mm"]["status"] == "profile_default":
         provenance["fascia_drop_mm"]["profile_id"] = EDGE_TRIM_PROFILE_ID
@@ -1143,6 +1162,9 @@ async def _ensure_roof_plane(
             if top_floor is not None and floor_count >= 2
             else None
         )
+        if pilot and top_floor is not None:
+            top_extent = await _project_wall_extent(db, project.id, project_spec.id,
+                floor_id=top_floor.id, interior_only=True)
         # If Floor 1 has an attached open-side carport projecting beyond Floor 2's walls,
         # keep main roof R1 over top_floor and add a dedicated Floor-1 mono-pitch R2-CARPORT.
         if (
@@ -1194,7 +1216,21 @@ async def _ensure_roof_plane(
         footprint_gaps = ["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"]
         provenance["footprint_mm"] = {"status": "derived_preliminary", "basis": extent_source,
                                      "source_spec_id": str(project_spec.id)}
-    solver = solve_rectangular_roof
+    from functools import partial
+
+    if pilot:
+        if extent is None or attached_carport_box is None or not anchor_walls:
+            raise reject("Cannot tie the carport roof to an exterior gable face.")
+        right_bay = attached_carport_box[2] > extent[2]
+        attachment_x = extent[2] if right_bay else extent[0]
+        host_thicknesses = [float(w.thickness_m) for w in anchor_walls
+            if abs(float(w.start_x_m)-attachment_x)<1e-7 and abs(float(w.end_x_m)-attachment_x)<1e-7]
+        if not host_thicknesses:
+            raise reject("No attachment wall at the carport.")
+        verge = attachment_x + (1 if right_bay else -1)*max(host_thicknesses)/2
+        solver = partial(solve_rectangular_roof, gable_ridge_axis="X", attached_verge_x_mm=verge*1000)
+    else:
+        solver = solve_rectangular_roof
     if provenance["footprint_mm"]["status"] == "explicit_design_input":
         if roof_type in {"mono_pitch","mono_pitch_roof"}:
             solver = solve_declared_mono_roof
@@ -1367,6 +1403,14 @@ async def _ensure_roof_plane(
                 cp_host = {"source_wall_ids": sorted(str(wall.id) for wall in attached_walls),
                            "exterior_face_x_mm": face_x*1000., "free_edge_overhang_mm": 300.,
                            "parking_outline_mm": cp_fp}
+            if pilot:
+                if not cp_host or f1_floor is None or f1_floor.level_z_m is None:
+                    raise reject("The secondary roof needs a host wall and floor datum.")
+                # Keep the existing secondary pitch. Set the low edge by the
+                # outer wall contact, rather than a nominal floor-to-floor level.
+                cp_eave_mm = (float(anchor_walls[0].height_m)*1000
+                    + float(f1_floor.level_z_m)*1000 - (300-clearance_m*1000)*math.tan(math.radians(5)))
+                cp_host["basis"] = "preliminary_carport_wall_contact"
             cp_solved = cp_solve(
                 footprint_mm=cp_roof_fp,
                 roof_type="mono_pitch_roof",
@@ -1457,6 +1501,7 @@ async def _ensure_foundation_sources(
     project: Project,
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None,
+    pilot_grid: FramingGrid | None = None,
 ) -> None:
     """Create preliminary C4 source rows from the same runtime extent.
 
@@ -1482,11 +1527,21 @@ async def _ensure_foundation_sources(
         ("2", "Y", max_y),
     ]
 
+    if pilot_grid is not None:
+        # Grid tags follow the template so the same support and footing keep
+        # their UUIDs when mirrored. World axes and road direction stay fixed.
+        pilot_x = tuple(pilot_grid.x_axes)
+        if project_spec.spec_json["brief_configuration"]["pilot_layout"].get("mirror_x", False):
+            pilot_x = pilot_x[::-1]
+        grid_specs = [(chr(65+i), "X", x) for i,x in enumerate(pilot_x)]
+        grid_specs.extend((str(i+1), "Y", y) for i,y in enumerate(pilot_grid.y_axes))
     grid_by_key: dict[tuple[str, str], StructuralGrid] = {}
     existing_grid_result = await db.execute(
         select(StructuralGrid).where(StructuralGrid.project_id == project.id)
     )
     for grid in existing_grid_result.scalars().all():
+        if pilot_grid is not None and grid.design_run_id is not None:
+            continue
         grid_by_key[(grid.axis_label, grid.axis_direction)] = grid
 
     for label, direction, position in grid_specs:
@@ -1534,6 +1589,23 @@ async def _ensure_foundation_sources(
         ("C-B1", max_x, min_y, ("B", "X"), ("1", "Y")),
         ("C-B2", max_x, max_y, ("B", "X"), ("2", "Y")),
     ]
+    section = Decimal("0.200")
+    if pilot_grid is not None:
+        from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+
+        policy = resolve_civil_v2_profile(project_spec.spec_json)["framing_policy"]
+        section = Decimal(str(policy["default_column_section_m"]))
+        column_specs = [
+            (f"C-{chr(65+i)}{j+1}", x, y, (chr(65+i),"X"), (str(j+1),"Y"))
+            for i,x in enumerate(pilot_x) for j,y in enumerate(pilot_grid.y_axes)
+            if pilot_grid.supports(x,y,1)
+        ]
+        columns = [row for row in columns if row.design_run_id is None]
+        labels = {label for label, *_ in column_specs}
+        if (len({row.column_label for row in columns}) != len(columns)
+                or any(row.column_label not in labels or row.source != "ai" or row.status != "preliminary"
+                       for row in columns)):
+            raise reject("Reconcile existing column sources before replacing the structural grid.")
     columns_by_label = {column.column_label: column for column in columns}
     for label, x_m, y_m, grid_x_key, grid_y_key in column_specs:
         existing_column = columns_by_label.get(label)
@@ -1550,6 +1622,8 @@ async def _ensure_foundation_sources(
                 existing_column.x_m = Decimal(str(round(x_m, 4)))
                 existing_column.y_m = Decimal(str(round(y_m, 4)))
                 existing_column.source_spec_id = project_spec.id
+                if pilot_grid is not None:
+                    existing_column.section_width_m = existing_column.section_depth_m = section
             continue
 
         grid_x = grid_by_key.get(grid_x_key)
@@ -1562,8 +1636,8 @@ async def _ensure_foundation_sources(
             x_m=Decimal(str(round(x_m, 4))),
             y_m=Decimal(str(round(y_m, 4))),
             column_label=label,
-            section_width_m=Decimal("0.200"),
-            section_depth_m=Decimal("0.200"),
+            section_width_m=section,
+            section_depth_m=section,
             section_type="rectangular",
             height_m=_preliminary_wall_height_m(project_spec.spec_json),
             material="reinforced_concrete",
@@ -1584,6 +1658,8 @@ async def _ensure_foundation_sources(
         select(Footing).where(Footing.project_id == project.id)
     )
     existing_footings = list(existing_footing_result.scalars().all())
+    if pilot_grid is not None:
+        existing_footings = [row for row in existing_footings if row.design_run_id is None]
     footing_by_column_id = {
         footing.column_id: footing
         for footing in existing_footings
@@ -1636,13 +1712,14 @@ async def _materialize_brief_geometry(
     *,
     top_floor: Floor,
     stairs: Sequence[StairShaft],
+    pilot_grid: FramingGrid | None = None,
 ) -> None:
     await _ensure_site_boundary(db, project, project_spec, source_mapping_run_id)
     await _ensure_roof_plane(
         db, project, project_spec, floor_count, source_mapping_run_id, top_floor=top_floor,
     )
     await _ensure_section_lines(db, project, project_spec, source_mapping_run_id, stairs)
-    await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id)
+    await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id, pilot_grid)
 
 
 async def _upsert_rectangular_room_geometry(
@@ -2401,17 +2478,28 @@ async def _refresh_preliminary_floor_openings(
             if (enclosed_storeys or _field_exists(project_spec.spec_json or {}, ["program", "public_zone_partition_mode"]))
             else None
         )
-        proposed = apply_opening_assembly_selections([
-            opening for opening in derive_preliminary_openings(layouts, reserved_wall_spans=merged_reserved,
-                retained_openings=retained, noneditable_room_ids=frozenset(protected_room_ids),
-                vehicle_front_y_m=vehicle_front_y_m,
-                allow_exterior_entry=not enclosed_storeys or floor.floor_number == 1,
-                open_carport_sides=open_carport_sides,
-                vehicle_opening_height_m=veh_opening_h,
-                public_zone_partition_mode=effective_partition_mode,
-                ac_target_room_types=ac_target_types)
-            if opening.room_id not in protected_room_ids
-        ], selections)
+        selected_pilot = requested_pilot(project_spec.spec_json or {})
+        if selected_pilot:
+            from app.services.pilot_layout import pilot_openings
+
+            if retained or protected_room_ids or stair_sources:
+                raise reject("Review existing openings before applying the pilot.")
+            proposed = apply_opening_assembly_selections(pilot_openings(
+                layouts, col_coords, framing_column_section_m, selected_pilot.mirror_x,
+                vehicle_front_y_m, veh_opening_h, effective_partition_mode, ac_target_types,
+            ), selections)
+        else:
+            proposed = apply_opening_assembly_selections([
+                opening for opening in derive_preliminary_openings(layouts, reserved_wall_spans=merged_reserved,
+                    retained_openings=retained, noneditable_room_ids=frozenset(protected_room_ids),
+                    vehicle_front_y_m=vehicle_front_y_m,
+                    allow_exterior_entry=not enclosed_storeys or floor.floor_number == 1,
+                    open_carport_sides=open_carport_sides,
+                    vehicle_opening_height_m=veh_opening_h,
+                    public_zone_partition_mode=effective_partition_mode,
+                    ac_target_room_types=ac_target_types)
+                if opening.room_id not in protected_room_ids
+            ], selections)
         if stair_sources and not keep_interior_column_clearance:
             from app.services.calculators.opening_layout import evaluate_public_circulation_connections
 
@@ -2753,6 +2841,9 @@ async def materialize_brief_to_rooms(
     """
     spec_json: dict[str, Any] = project_spec.spec_json or {}
     lot_width, lot_depth, _lot_status = _derive_lot_dimensions(spec_json)
+    pilot = requested_pilot(spec_json)
+    if pilot and _lot_status != "user_provided":
+        raise reject("Provide the actual plot width and depth before using a pilot.")
     site_bounds = None
     if lot_width is not None and lot_depth is not None:
         rules = _site_design_intent(spec_json, lot_width, lot_depth)["setback_rules"]
@@ -2935,7 +3026,7 @@ async def materialize_brief_to_rooms(
         elif select_layout_variant(previous_hallway_spec.spec_json, project.id) == layout_variant:
             hallway_replay_spec_id = previous_hallway_spec.id
     enclosed_replay = None
-    if (site_bounds is not None and hallway_assumption is None and len(stair_plans) == 1
+    if (pilot is None and site_bounds is not None and hallway_assumption is None and len(stair_plans) == 1
             and not _stair_design_is_explicit(spec_json) and not dimension_overrides
             and any(row.source_spec_id == project_spec.id
                     and (row.properties or {}).get("input_provenance", {}).get("placement_rule") == ENCLOSED_STOREYS_RULE
@@ -2949,7 +3040,8 @@ async def materialize_brief_to_rooms(
     protected_source = await load_protected_program_source(db, project_id=project.id,
         program=enclosed_replay.program if enclosed_replay is not None else per_floor_rooms,
         world_origin_m=site_bounds.origin if site_bounds is not None else (0., 0.),
-        stairs=existing_stairs, replay_spec_id=hallway_replay_spec_id)
+        stairs=existing_stairs, replay_spec_id=hallway_replay_spec_id,
+        require_unlocked=pilot is not None)
     if enclosed_replay is not None and protected_source is None:
         site_selection = enclosed_replay
     elif enclosed_replay is not None and protected_source is not None and site_bounds is not None:
@@ -2966,6 +3058,17 @@ async def materialize_brief_to_rooms(
                 program=per_floor_rooms, world_origin_m=site_bounds.origin, stairs=existing_stairs)
     protected_room_ids = protected_source.room_ids if protected_source is not None else frozenset()
     has_protected_source = protected_source is not None
+    if pilot is not None:
+        if (has_protected_source or hallway_assumption or dimension_overrides or explicit_wet_core
+                or stair_side or _stair_design_is_explicit(spec_json)
+                or _extract_scalar(spec_json, "program", "parking_integration", default=None) not in (None,"external")
+                or site_bounds is None):
+            raise reject("Retain the original plan or reconcile protected geometry and explicit layout choices.")
+        site_selection = pilot_selection(pilot, per_floor_rooms, site_bounds.size,
+            (site_bounds.lot_width, site_bounds.lot_depth), float(BRIEF_WALL_THICKNESS_M),
+            (floor_count, bedroom_count, bathroom_count, car_count),
+            _extract_scalar(spec_json, "program", "parking_side", default=None))
+        open_carport_sides = True
     if protected_source is not None:
         per_floor_rooms = protected_source.program
         if stair_plans and not _stair_design_is_explicit(spec_json):
@@ -3405,7 +3508,6 @@ async def materialize_brief_to_rooms(
         )
     from app.services.calculators.civil_v2.framing_load_path import (
         OPENING_GRID_SOURCE,
-        FramingGrid,
         build_framing_grid,
         opening_clearance_grid_candidates,
     )
@@ -3423,7 +3525,7 @@ async def materialize_brief_to_rooms(
         {"id": room.id, "floor_id": room.floor_id, "room_type": room.room_type}
         for room in framing_rooms
     ]
-    framing_geometry = {
+    framing_geometry: dict[str, Any] = {
         "floors": [{"id": floor.id, "floor_number": number} for number, floor in source_floors.items()],
         "rooms": room_rows,
         "boundaries": [{"room_id": vertex.room_id, "vertex_order": vertex.vertex_order,
@@ -3437,9 +3539,11 @@ async def materialize_brief_to_rooms(
         ]},
     }
     policy = resolve_civil_v2_profile(project_spec.spec_json or {})["framing_policy"]
+    if pilot:
+        framing_geometry["pilot_layout"] = pilot.model_dump()
     base_grid = build_framing_grid(framing_geometry, policy)
     enclosed = site_selection is not None and site_selection.enclosed_storeys
-    coordinate_openings = enclosed and not has_protected_source and len(persisted_stairs) == 1
+    coordinate_openings = pilot is not None or (enclosed and not has_protected_source and len(persisted_stairs) == 1)
     if coordinate_openings:
         authored_grids = (await db.scalars(select(StructuralGrid).where(
             StructuralGrid.project_id == project.id, StructuralGrid.design_run_id.is_(None),
@@ -3448,6 +3552,12 @@ async def materialize_brief_to_rooms(
             StructuralColumn.project_id == project.id, StructuralColumn.design_run_id.is_(None),
         ))).all()
         coordinate_openings = not any(is_protected(row) for row in [*authored_grids, *authored_columns])
+        if pilot:
+            footings = (await db.scalars(select(Footing).where(
+                Footing.project_id == project.id, Footing.design_run_id.is_(None),
+            ))).all()
+            if not coordinate_openings or any(is_protected(row) for row in footings):
+                raise reject("Existing grid, columns or footings must remain protected.")
 
     async def refresh_openings(candidate: FramingGrid, *, validate_only: bool) -> None:
         for floor in source_floors.values():
@@ -3509,10 +3619,34 @@ async def materialize_brief_to_rooms(
         source_mapping_run_id,
         top_floor=source_floors[floor_count],
         stairs=persisted_stairs,
+        pilot_grid=selected_grid if pilot else None,
     )
     if site_bounds is not None:
         await _assert_site_source_containment(db, project.id, site_bounds)
     await db.flush()
+    if pilot is not None:
+        from app.services.pilot_area_ledger import measure_pilot_floor
+
+        openings = (await db.scalars(select(Opening).where(
+            Opening.floor_id.in_(floor_ids), Opening.design_run_id.is_(None)))).all()
+        measurement = measure_pilot_floor(source_floors[1], framing_rooms, vertices, walls, openings)
+        config = spec_json["brief_configuration"]
+        review = config["reference"]["interior_review"]
+        measured_net = measurement["areas_m2"]["interior"]
+        ledger = {
+            "source_spec_id": str(project_spec.id),
+            "status": "derived_preliminary",
+            "basis": pilot.area_policy,
+            "archetype_id": pilot.archetype_id,
+            "catalog_version": pilot.catalog_version,
+            "catalog_target_m2": review["catalog_target_m2"],
+            "net_interior_m2": measured_net,
+            "shortfall_m2": round(max(0.0,review["catalog_target_m2"]-measured_net),8),
+            "floors": [measurement],
+        }
+        project_spec.spec_json = {**spec_json,
+            "brief_configuration": {**config, "pilot_area_ledger": ledger}}
+        await db.flush()
     return MaterializationSummary(
         floors_created=floors_created,
         floors_updated=floors_updated,

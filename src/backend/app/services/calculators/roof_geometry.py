@@ -116,12 +116,14 @@ def solve_rectangular_roof(
     eave_elevation_mm: float,
     overhang_mm: float,
     slope_direction_deg: float = 90.0,
+    gable_ridge_axis: str | None = None,
+    attached_verge_x_mm: float | None = None,
 ) -> dict[str, Any]:
     """Resolve equal-pitch gable/hip or cardinal mono-pitch roof faces in WCS.
 
     The input is an ordered, axis-aligned rectangle, not its arbitrary bbox.
     Eave elevation is the low roof edge; pitch run includes the overhang.
-    Gable/hip ridges follow the longer plan axis (X on a square).
+    By default ridges follow the longer axis. A reviewed gable may specify X or Y.
     Angles are mathematical degrees: 0=+X, 90=+Y, increasing CCW.
     """
     families = {
@@ -135,6 +137,8 @@ def solve_rectangular_roof(
     if roof_type not in families:
         raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported roof family")
     family = families[roof_type]
+    if gable_ridge_axis is not None and (family != "gable" or gable_ridge_axis not in ("X", "Y")):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: invalid gable ridge axis")
     pitch = _finite(slope_deg, "slope_deg")
     eave = _finite(eave_elevation_mm, "eave_elevation_mm")
     overhang = _finite(overhang_mm, "overhang_mm")
@@ -179,6 +183,14 @@ def solve_rectangular_roof(
             "NEEDS_ENGINEER_INPUT: unsupported non-rectangular footprint"
         )
     x0, y0, x1, y1 = x0 - overhang, y0 - overhang, x1 + overhang, y1 + overhang
+    if attached_verge_x_mm is not None:
+        face = _finite(attached_verge_x_mm, "attached_verge_x_mm")
+        if gable_ridge_axis != "X" or not (x0 <= face <= min(xs) or max(xs) <= face <= x1):
+            raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported gable attachment face")
+        if face <= min(xs):
+            x0 = face
+        else:
+            x1 = face
     a, b, c, d = (x0, y0, eave), (x1, y0, eave), (x1, y1, eave), (x0, y1, eave)
     width, depth = x1 - x0, y1 - y0
     tangent = math.tan(math.radians(pitch))
@@ -202,7 +214,7 @@ def solve_rectangular_roof(
         eaves = [edge for edge in edges if all(point[2] == eave for point in edge)]
         verges = [edge for edge in edges if edge not in eaves]
     else:
-        along_x = width >= depth
+        along_x = width >= depth if gable_ridge_axis is None else gable_ridge_axis == "X"
         short = depth if along_x else width
         ridge_z = eave + short / 2 * tangent
         inset = short / 2 if family == "hip" else 0.0
@@ -261,6 +273,8 @@ def solve_rectangular_roof(
             "eave_elevation_mm": eave,
             "overhang_mm": overhang,
             "slope_direction_deg": direction,
+            **({"gable_ridge_axis": gable_ridge_axis} if gable_ridge_axis is not None else {}),
+            **({"attached_verge_x_mm": face} if attached_verge_x_mm is not None else {}),
         },
         "faces": faces,
         "boundary_mm": [list(point) for point in boundary],

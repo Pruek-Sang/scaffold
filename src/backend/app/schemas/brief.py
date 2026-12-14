@@ -21,6 +21,15 @@ class HouseReference(BaseModel, extra="forbid", strict=True):
     catalog_version: str = Field(max_length=24)
 
 
+class PilotLayoutRequest(HouseReference):
+    """Explicit one-turn acceptance of a measured, preliminary floor plan."""
+
+    area_policy: Literal["measured_preliminary"]
+    mirror_x: bool = False
+    footprint_width_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    footprint_depth_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
 class CardEdits(BaseModel, extra="forbid"):
     fields: dict[str, Any] = Field(default_factory=dict, max_length=64)
     resolved: list[str] = Field(default_factory=list, max_length=64)
@@ -33,6 +42,7 @@ class ConfigurationPreview(CardEdits):
 
 
 class BriefTurnRequest(BaseModel):
+    pilot_layout: PilotLayoutRequest | None = None
     configuration: CardEdits | None = None
     reference: HouseReference | None = None
     previous_assistant_id: uuid.UUID | None = None

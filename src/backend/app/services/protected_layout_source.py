@@ -45,7 +45,8 @@ class ProtectedProgramSource:
 
 async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UUID,
         program: list[list[RoomProgramDefinition]], world_origin_m: tuple[float, float],
-        stairs: Sequence[StairShaft], replay_spec_id: uuid.UUID | None = None) -> ProtectedProgramSource | None:
+        stairs: Sequence[StairShaft], replay_spec_id: uuid.UUID | None = None,
+        require_unlocked: bool = False) -> ProtectedProgramSource | None:
     room_query = select(Room.id).where(Room.project_id == project_id,
         Room.status.in_(("confirmed", "verified")) | Room.source.in_(("user", "engineer")))
     protected_ids: set[uuid.UUID] = set((await db.execute(room_query)).scalars().all())
@@ -55,6 +56,8 @@ async def load_protected_program_source(db: AsyncSession, *, project_id: uuid.UU
         query = query.where(model.design_run_id.is_(None))
         protected_ids.update((await db.execute(query)).scalars().all())
     locked_stairs = [row for row in stairs if is_protected(row)]
+    if require_unlocked and (protected_ids or locked_stairs):
+        raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: cannot replace protected geometry with a new template")
     if not protected_ids and not locked_stairs and replay_spec_id is None:
         return None
     room_rows = (await db.execute(select(Room, Floor.floor_number).join(Floor, Floor.id == Room.floor_id)

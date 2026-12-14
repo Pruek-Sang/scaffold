@@ -856,6 +856,9 @@ async def execute_design_run(
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
+        pilot_config = spec.spec_json.get("brief_configuration") or {}
+        if isinstance(pilot_config,dict) and pilot_config.get("pilot_layout"):
+            architecture_snapshot["pilot_layout"] = deepcopy(pilot_config["pilot_layout"])
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}

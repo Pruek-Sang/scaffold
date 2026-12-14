@@ -2062,3 +2062,288 @@ class TestBriefMaterialization:
         res_mi = await test_session.execute(stmt_mi)
         missing_inputs = res_mi.scalars().all()
         assert len(missing_inputs) == 4
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirror):
+    from app.schemas.brief import HouseReference
+    from app.services.brief_configuration import resolve_reference
+
+    spec = test_spec_1floor
+    ref = HouseReference(archetype_id="SC-1F-MUJI", catalog_version="1.0.1")
+
+    def leaf(n):
+        return {"value": n, "source": "user", "confidence": 1.0}
+
+    spec.spec_json = {
+        "program": {
+            k: leaf(v)
+            for k, v in dict(
+                floor_count=1, bedroom_count=2, bathroom_count=2, parking_count=1
+            ).items()
+        },
+        "site": {
+            "plot_width_m": leaf(16),
+            "plot_depth_m": leaf(22),
+            "front_orientation": leaf("south"),
+        },
+        "brief_configuration": {
+            "reference": resolve_reference(ref),
+            "pilot_layout": {
+                **ref.model_dump(),
+                "area_policy": "measured_preliminary",
+                "mirror_x": mirror,
+            },
+        },
+    }
+    await test_session.flush()
+    await materialize_brief_to_rooms(
+        db=test_session, project=test_project, project_spec=spec
+    )
+    rows = (
+        await test_session.scalars(
+            select(Room).where(Room.project_id == test_project.id)
+        )
+    ).all()
+
+    ledger = spec.spec_json["brief_configuration"]["pilot_area_ledger"]
+    floor = ledger["floors"][0]
+    assert ledger["net_interior_m2"] == 63.21
+    assert len(rows) == 10
+    assert set(str(r.id) for r in rows) == {r["room_id"] for r in floor["rooms"]}
+    assert sum(floor["areas_m2"].values()) == pytest.approx(floor["gross_m2"])
+    assert floor["areas_m2"]["carport"] == 17.7975
+    assert floor["circulation"] == "complete"
+    assert [
+        (cut["subtype"], cut["width_m"])
+        for cut in floor["cuts"]
+        if cut["subtype"] == "vehicle_open_front"
+    ] == [("vehicle_open_front", 3.1)]
+    roofs = (
+        await test_session.scalars(
+            select(RoofPlane).where(RoofPlane.project_id == test_project.id)
+        )
+    ).all()
+    assert {q.plane_label: q.roof_type_code for q in roofs} == {
+        "R1": "gable_roof",
+        "R2-CARPORT": "mono_pitch_roof",
+    }
+    await materialize_brief_to_rooms(
+        db=test_session, project=test_project, project_spec=spec
+    )
+    after = spec.spec_json["brief_configuration"]["pilot_area_ledger"]
+    assert after["floors"][0]["rooms"] == floor["rooms"]
+    assert after["floors"][0]["areas_m2"] == floor["areas_m2"]
+    from app.services.architecture_snapshot import (
+        ARCHITECTURE_SNAPSHOT_KEY,
+        build_architecture_geometry_snapshot,
+        load_architecture_geometry_snapshot,
+        load_architecture_ancillary_geometry,
+    )
+    from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+    from app.api.bim_lapin import _viewer_response
+    from sqlalchemy.orm import selectinload
+
+    gable = next(q for q in roofs if q.plane_label == "R1")
+    start, end = gable.properties["solved_geometry"]["ridges"][0]
+    assert start[0] != end[0] and start[1] == end[1]
+    from shapely.geometry import Point, Polygon
+
+    outlines = [
+        Polygon([(x, y) for x, y, _ in q.properties["solved_geometry"]["boundary_mm"]])
+        for q in roofs
+    ]
+    assert outlines[0].intersection(outlines[1]).area == pytest.approx(0.0, abs=1e-6)
+    assert outlines[0].distance(outlines[1]) < 1e-6
+    rooms = list(
+        (
+            await test_session.scalars(
+                select(Room)
+                .options(selectinload(Room.floor))
+                .where(Room.project_id == test_project.id)
+            )
+        ).all()
+    )
+    geometry = {}
+    for name, model in (
+        ("boundaries", RoomBoundaryVertex),
+        ("walls", WallSegment),
+        ("openings", Opening),
+    ):
+        geometry[name] = list(
+            (
+                await test_session.scalars(
+                    select(model).where(
+                        model.project_id == test_project.id,
+                        model.design_run_id.is_(None),
+                    )
+                )
+            ).all()
+        )
+    run_id = uuid.uuid4()
+    ancillary = await load_architecture_ancillary_geometry(
+        test_session, project_id=test_project.id, spec_id=spec.id
+    )
+    from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
+    from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
+
+    snapshot = build_architecture_geometry_snapshot(
+        project_id=test_project.id,
+        spec_id=spec.id,
+        floor_plate_policy=FLOOR_PLATE_RULE,
+        wall_datum_policy=WALL_DATUM_RULE,
+        design_run_id=run_id,
+        rooms=rooms,
+        **geometry,
+        ancillary_geometry=ancillary,
+        lineage_by_room={room.id: "baseline_room_unit" for room in rooms},
+    )
+    snapshot["pilot_layout"] = spec.spec_json["brief_configuration"]["pilot_layout"]
+    frozen = json.loads(
+        json.dumps({**spec.spec_json, ARCHITECTURE_SNAPSHOT_KEY: snapshot})
+    )
+    restored = load_architecture_geometry_snapshot(
+        frozen, project_id=test_project.id, spec_id=spec.id, design_run_id=run_id
+    )
+    assert restored is not None
+    assert {str(o.id) for o in restored.openings} == {
+        c["opening_id"] for c in after["floors"][0]["cuts"]
+    }
+    scene = compile_bim_3d_scene(
+        design_run_id=str(run_id),
+        project_name=test_project.name,
+        project_code=test_project.code,
+        spec_id=str(spec.id),
+        input_snapshot=frozen,
+    )
+    assert len(scene["openings"]) == len(restored.openings)
+    body = json.loads(_viewer_response(scene, test_project.id).body)
+    assert "wall_ext" in body["surfaces"] and any(
+        k.startswith("roof/") for k in body["surfaces"]
+    )
+    assert all(math.isfinite(n) for coords in body["surfaces"].values() for n in coords)
+    from app.services.calculators.civil_v2.framing_load_path import build_framing_grid
+    from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+    from app.services.calculators.opening_layout import validate_opening_assembly
+    from app.services.bim_lapin.preview_renderer import _round_infill
+
+    grid = build_framing_grid(
+        snapshot, resolve_civil_v2_profile(spec.spec_json)["framing_policy"]
+    )
+    expected = {
+        (x, y) for x in grid.x_axes for y in grid.y_axes if grid.supports(x, y, 1)
+    }
+    assert {(c["x_m"], c["y_m"]) for c in scene["columns"]} == expected
+    assert len(expected) == 10
+    assert len(scene["openings"]) == 20
+    assert spec.spec_json["site"]["front_orientation"]["value"] == "south"
+    fixed = next(
+        o for o in scene["openings"] if o["opening_subtype"] == "fixed_circular_infill"
+    )
+    assert fixed["center_m"][0] == pytest.approx(3.225 if mirror else 10.275)
+    entry = next(
+        o for o in scene["openings"] if o["opening_subtype"] == "entry_single_swing"
+    )
+    assert entry["center_m"][1] == pytest.approx(3.675)
+    assert entry["center_m"][0] == pytest.approx(5.925 if mirror else 7.575)
+    assert entry["swing_side"] == ("left" if mirror else "right")
+    assert {style for tris, style, _ in _round_infill(fixed, None) if tris} == {
+        "wall_ext",
+        "frame",
+        "glass",
+    }
+    for tris, _, _ in _round_infill(fixed, 1.35):
+        assert all(p[2] <= 1.350001 for tri in tris for p in tri)
+    for op in restored.openings:
+        if op.opening_type == "window":
+            validate_opening_assembly(op.properties["assembly_profile"], "window")
+    # A rectangular envelope would charge the back of the carport a second time.
+    assert not any(
+        Polygon(sl["exterior_m"], sl["holes_m"]).covers(
+            Point(10.275 if mirror else 3.225, 12.0)
+        )
+        for sl in scene["slabs"]
+    )
+
+    from copy import deepcopy
+
+    async def coordinates():
+        return sorted(
+            (
+                await test_session.execute(
+                    select(
+                        RoomBoundaryVertex.room_id,
+                        RoomBoundaryVertex.vertex_order,
+                        RoomBoundaryVertex.x_m,
+                        RoomBoundaryVertex.y_m,
+                    ).where(
+                        RoomBoundaryVertex.project_id == test_project.id,
+                        RoomBoundaryVertex.design_run_id.is_(None),
+                    )
+                )
+            ).all()
+        )
+
+    async def choose_hand(hand):
+        change = deepcopy(spec.spec_json)
+        config = change["brief_configuration"]
+        config["pilot_layout"]["mirror_x"] = hand
+        config.pop("pilot_area_ledger", None)
+        spec.is_latest = False
+        await test_session.flush()
+        revision = ProjectSpec(
+            id=uuid.uuid4(), project_id=test_project.id,
+            version=spec.version + 1, status="draft", lod_level=100,
+            spec_json=change, source_type="brief_mode",
+            created_by=test_project.owner_id, is_latest=True,
+        )
+        test_session.add(revision)
+        await test_session.flush()
+        return revision
+
+    async def supports():
+        return {
+            (c.id, c.column_label, f.id): (float(c.x_m), float(c.y_m), float(f.x_m), float(f.y_m))
+            for c, f in (
+                await test_session.execute(
+                    select(StructuralColumn, Footing)
+                    .join(Footing, Footing.column_id == StructuralColumn.id)
+                    .where(
+                        StructuralColumn.project_id == test_project.id,
+                        StructuralColumn.design_run_id.is_(None),
+                        Footing.design_run_id.is_(None),
+                    )
+                )
+            ).all()
+        }
+
+    originals = await supports()
+    assert len(originals) == 10
+    before = await coordinates()
+    assert before
+    for hand in (not mirror, mirror):
+        spec = await choose_hand(hand)
+        await materialize_brief_to_rooms(
+            db=test_session, project=test_project, project_spec=spec
+        )
+        assert spec.spec_json["site"]["front_orientation"]["value"] == "south"
+        assert spec.spec_json["brief_configuration"]["pilot_area_ledger"]["net_interior_m2"] == 63.21
+        assert (await coordinates() == before) == (hand == mirror)
+        moved = await supports()
+        assert moved.keys() == originals.keys()
+        for key, (x, y, fx, fy) in originals.items():
+            target = (x, y, fx, fy) if hand == mirror else (13.5 - x, y, 13.5 - fx - 1.2, fy)
+            assert moved[key] == pytest.approx(target)
+
+    locked = rooms[0]
+    locked.status = "confirmed"
+    await test_session.flush()
+    spec = await choose_hand(not mirror)
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_RECONFIRMATION: cannot replace protected geometry"):
+        await materialize_brief_to_rooms(
+            db=test_session, project=test_project, project_spec=spec
+        )
+    assert await coordinates() == before
+    assert await supports() == originals
+    await test_session.refresh(locked)
+    assert locked.status == "confirmed"

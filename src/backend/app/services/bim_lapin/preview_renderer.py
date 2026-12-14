@@ -238,6 +238,42 @@ def _clipped_profile_sz_triangles(
     return triangles
 
 
+def _round_infill(
+    op: dict[str, Any], cut_z: float | None,
+) -> list[tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray]], str, float]]:
+    """A round fixed light, frame and four opaque reveals inside the rough opening."""
+    width, height = float(op["width_m"]),float(op["height_m"])
+    radius = width/2
+    inner = radius - float(op["frame_face_m"])
+    if not math.isclose(width,height,abs_tol=1e-6) or not 0 < inner < radius:
+        raise ValueError("Invalid circular infill dimensions")
+    angle = math.radians(float(op["angle_deg"]))
+    ux,uy = math.cos(angle),math.sin(angle)
+    cx,cy = op["center_m"][:2]
+    cz = float(op["z_bottom_m"])+radius
+    pieces = []
+
+    def solid(points: list[list[float]], depth: float, style: str, alpha: float=1.) -> None:
+        origin=(cx-uy*depth/2,cy+ux*depth/2,cz)
+        tris = _clipped_profile_sz_triangles(points,origin,(ux,uy),depth,cut_z)
+        pieces.append((tris,style,alpha))
+
+    # Split on the four square corners and clip in the same local plane as stairs.
+    unit = [(math.cos(i*math.pi/32),math.sin(i*math.pi/32)) for i in range(64)]
+    rim = [[radius*x,radius*z] for x,z in unit]
+    glass = [[inner*x,inner*z] for x,z in unit]
+    solid(glass,.015,"glass",.55)
+    for i in range(64):
+        j=(i+1)%64
+        solid([rim[i],rim[j],glass[j],glass[i]],.10,"frame")
+    for quadrant in range(4):
+        start=quadrant*16
+        corner=[math.copysign(radius,v) for v in unit[start+8]]
+        arc=[rim[i%64] for i in range(start+16,start-1,-1)]
+        solid([corner,*arc],float(op["wall_thickness_m"]),"wall_ext")
+    return pieces
+
+
 def _build_scene_mesh(
     scene: dict[str, Any],
     *,
@@ -470,7 +506,10 @@ def _build_scene_mesh(
         rad = math.radians(float(op.get("angle_deg", 0.0)))
         ux, uy = math.cos(rad), math.sin(rad)
         f = float(op.get("frame_face_m", 0.045))
-        if kind == "window":
+        if kind == "window" and op.get("opening_subtype") == "fixed_circular_infill":
+            for triangles, style, opacity in _round_infill(op,cut_z_m):
+                _emit(triangles,style,opacity)
+        elif kind == "window":
             # Frame bars + sill + center mullion
             _emit(_box_triangles(cx, cy, oz0, ow, 0.09, f, ux, uy), "frame")
             if oh > f * 2.0:
