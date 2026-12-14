@@ -1,5 +1,18 @@
 # SCAFFOLD Phase 28I · ส่งต่องานแบบตัวอย่าง
 
+## Handoff · Canvas Detail · 40/40 DONE · ถัดไป #128 RF02.01 · 2026-12-14 19:57 ICT
+
+- ซอฟต์แวร์และแบบตัวอย่างปิดครบ 40/40 ค้าง 0 ข้อ (13 เดิม + 27 ที่ปิดแล้ว) งาน Relay 15/15 และงานภาพ 7/7 ปิดแล้ว ห้ามเปิด 27 ข้อซ้ำ ยอด 13/40 ใช้ติดตามหลักฐานอนุมัติก่อสร้างเท่านั้น แบบตัวอย่างใช้ทบทวนและแก้ไข
+- ใช้ D:/Linux_Work/SCAFFOLD_canvas_detail บน main เดิม ตรวจ git status และอ่าน AGENTS.md กับ src/docs/outputs/ACTIVE_RELAY_BOARD.md และ .json ก่อนทำงาน ห้ามสร้างโครงการ สาขา หรือ worktree ซ้ำ
+- Refactor ปิด #124–127 รวม 4/12 tickets และ RF00–RF01 รวม 19/61 ใบงานย่อย เหลือ 8 tickets และ 42 ใบงานย่อย #127 จบ 8/8 ที่ 7e3824a8 ห้ามทำซ้ำ
+- ที่ 7e3824a8 ผล Cloud Build ebba7ab7-95e4-4845-9117-65026bde60d1 ผ่าน 16/16 และ live 65/65 รวม L3 visual 6/6 เมื่อ 14 ธ.ค. 2026 เวลา 19:43 ICT ผลนี้แทนสถานะรอผลของรุ่นดังกล่าว
+- ผลในเครื่องจาก RF01 ผ่าน pytest 983/994, CAD 586/586, Vitest 179/179, smoke 6/6 ข้อผิดเดิม 11 เคสอยู่ใน #130/#131/#133 ตาม SCAFFOLD_RF01_05_08_20261214.md เก็บ W4 เดิม PostgreSQL 55826 ปิดแล้ว
+- หลัง RF01 มีการปรับ CI/CD ที่ 616f4670 และ 70edd105 ชุด CI/CD แบบออฟไลน์ผ่าน 30/30 ที่ 70edd105 ต่อมามี 80cda17b แก้ไวยากรณ์ CircleCI ตรวจ HEAD ก่อนเริ่มเสมอ แยกผล Cloud ตาม SHA
+- เริ่ม #128 RF02.01 ตาม SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md เพิ่มทางเลือก /houses ใน AppRoutes.tsx และ ProjectPickerPage.tsx ใช้ WorkspaceShell.tsx กับ public/archetypes/v1/manifest.json ที่มี 12 ภาพ ข้ามไป Brief ได้ คง /catalog และ Night CAD การเปิดดูหรือย้อนกลับต้องไม่สร้าง Project ทดสอบ UI + SMOKE + GALLERY ในเครื่องก่อน push
+- อัปเดต CHECKPOINT.md และ .planning/STATE.md ทุกประมาณ 15 นาทีระหว่างพัฒนา แยก diff ประวัติเดิมของ PHASE28I_ISSUE_REGISTER และ PHASE28I_T2_HANDOFF ออกจากงานใหม่
+
+### ประวัติรอบก่อนหน้า · ใช้สถานะด้านบนเป็นหลัก
+
 ## RF01 #127 · 4/8 · next RF01.05 · 2026-12-14 17:11 ICT
 
 [x] RF01.01–04 · MVC, ST03, EL02, Brief and House Catalog V1 (12 JPEGs) on main. See src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md. [ ] RF01.05–08 still open. Keep legacy URLs, rights, formulas and history. H13 QA02 remains 3 vs 1. Construction 13/40. No deployment.
