@@ -415,6 +415,69 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  test("only submitting the existing form creates a project, even if reference storage fails", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    const submitted: unknown[] = [];
+    await page.route("**/api/v1/projects", async route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const body = route.request().postDataJSON();
+      submitted.push(body);
+      await fulfillJson(route, { ...body, id: projectId, status: "draft" }, 201);
+    });
+    await page.goto("/houses");
+    await page.getByRole("button", { name: /เลือกภาพนี้/ }).first().click();
+    await page.getByTestId("picker-create-button").click();
+    await page.getByTestId("project-name-input").fill("My garden");
+    await page.getByTestId("project-code-input").fill("GARDEN-1");
+    expect(submitted).toHaveLength(0);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "sessionStorage", { get() { throw new Error("blocked"); } });
+    });
+    await page.getByTestId("create-project-submit").click();
+    await expect(page.getByRole("alert")).toContainText("บันทึกภาพในแท็บนี้ไม่ได้");
+    await page.getByRole("link", { name: "ไป Brief โดยไม่แนบภาพ" }).click();
+    await expect(page.getByTestId("brief-input")).toBeVisible();
+    expect(submitted).toEqual([{ name: "My garden", code: "GARDEN-1", owner_id: "user-e2e", status: "draft" }]);
+    expect(calls.filter(call => call.startsWith("POST") && !call.endsWith("/auth/refresh"))).toEqual([]);
+  });
+
+  test("gallery opens every choice without creating a project and saves only a scoped reference", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.goto("/houses");
+    const cards = page.locator("[data-house]");
+    await expect(cards).toHaveCount(12);
+    const dialog = page.getByRole("dialog");
+    for (const card of await cards.all()) {
+      await card.scrollIntoViewIfNeeded();
+      const id = await card.getAttribute("data-house");
+      await card.getByRole("button", { name: /เลือกภาพนี้/ }).click();
+      await expect(dialog).toContainText(id!);
+      await expect(dialog.getByTestId(`project-picker-item-${projectId}`)).toBeVisible();
+      await dialog.getByRole("button", { name: "กลับไปเลือกภาพ" }).click();
+    }
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith("scaffold.house.")))).toEqual([]);
+    await cards.first().getByRole("button", { name: /เลือกภาพนี้/ }).click();
+    await dialog.getByText(projectName, { exact: true }).click();
+    await expect(page).toHaveURL(/\/projects\/e2e-project\/brief$/);
+    const draft = page.getByRole("group", { name: "ภาพแนวคิดในร่าง" });
+    await expect(draft).toContainText("SC-1F-MUJI");
+    await expect(draft).toContainText("CONCEPT_REFERENCE_ONLY");
+    const key = 'scaffold.house.v1.["user-e2e","e2e-project"]';
+    expect(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!), key)).toEqual({
+      archetype_id: "SC-1F-MUJI", catalog_version: "1.0.1", visual_reference_status: "CONCEPT_REFERENCE_ONLY",
+    });
+    await page.reload();
+    await expect(draft).toContainText("SC-1F-MUJI");
+    await page.getByTestId("brief-input").fill("เก็บข้อความเดิม");
+    await draft.getByLabel("เปลี่ยนภาพแนวคิด").selectOption("SC-2F-HIP");
+    await expect(draft).toContainText("SC-2F-HIP");
+    await draft.getByRole("button", { name: "ล้างภาพ" }).click();
+    await expect(draft).toHaveCount(0);
+    await expect(page.getByTestId("brief-input")).toHaveValue("เก็บข้อความเดิม");
+    expect(await page.evaluate(k => sessionStorage.getItem(k), key)).toBeNull();
+    expect(calls.filter(call => !call.startsWith("GET") && !call.endsWith("/auth/refresh"))).toEqual([]);
+  });
+
   for (const [width, height, columns] of [[1440, 900, 3], [768, 1024, 2], [390, 844, 1]] as const) {
     test(`gallery at ${width}px keeps both themes scoped and legible`, async ({ page }, info) => {
       await mockScaffoldApi(page);
@@ -514,8 +577,10 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await page.goto("/houses", { waitUntil: "domcontentloaded" });
     const first = page.locator("[data-house]").first();
     await expect(first.getByText("กำลังโหลดภาพ…")).toBeVisible();
+    await expect(first.getByRole("button", { name: /เลือกภาพนี้/ })).toBeDisabled();
     release();
     await expect(first.getByText("ภาพไม่พร้อมใช้งาน")).toBeVisible();
+    await expect(first.getByRole("button", { name: /เลือกภาพนี้/ })).toBeDisabled();
     await expect(page.locator("[data-house]")).toHaveCount(12);
     await page.route("**/archetypes/v1/manifest.json", route => fulfillJson(route, { catalog_version: "0" }));
     await page.reload();

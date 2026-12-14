@@ -8,8 +8,16 @@ import {
   SlidersHorizontal,
   Sun,
 } from "lucide-react";
-import { useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
+import { useAuthStore } from "../../stores/authStore";
+import { ProjectPickerPage } from "../ProjectPickerPage";
+import { houseDraftKey, storeHouse } from "./draft";
 import { filters, matches, roof, useHouseCatalog, type House } from "./catalog";
 import { HousePhoto, HousePreview } from "./HousePreview";
 import "./houseGallery.css";
@@ -45,6 +53,7 @@ export default function HouseGallery() {
     setParams(url, { replace: true, state, preventScrollReset: true });
   }
   const catalog = useHouseCatalog();
+  const session = useAuthStore((state) => state.session);
   return (
     <main className="house-gallery" data-theme={theme}>
       <header>
@@ -78,7 +87,7 @@ export default function HouseGallery() {
             <button onClick={() => void catalog.refetch()}>ลองใหม่</button>
           </div>
         ) : (
-          <Collection houses={catalog.data.archetypes} />
+          <Collection key={session} houses={catalog.data.archetypes} />
         )}
       </section>
     </main>
@@ -86,6 +95,9 @@ export default function HouseGallery() {
 }
 
 function Collection({ houses }: { houses: House[] }) {
+  const [selected, setSelected] = useState<House | null>(null);
+  const [ready, setReady] = useState<Set<string>>(() => new Set());
+  const owner = useAuthStore((state) => state.user?.id);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -153,7 +165,12 @@ function Collection({ houses }: { houses: House[] }) {
                 aria-label={`ดูภาพ ${house.name_th}`}
                 onClick={() => setPreview(i)}
               >
-                <HousePhoto house={house} />
+                <HousePhoto
+                  house={house}
+                  onReady={() =>
+                    setReady((prev) => new Set(prev).add(house.archetype_id))
+                  }
+                />
               </button>
               <div className="house-info">
                 <div className="house-row">
@@ -185,11 +202,26 @@ function Collection({ houses }: { houses: House[] }) {
                     ? "พื้นที่เป้าหมายเกินกรอบเบื้องต้น"
                     : "รอตรวจพื้นที่จากผัง"}
                 </small>
+                <button
+                  className="choose-house"
+                  disabled={!owner || !ready.has(house.archetype_id)}
+                  onClick={() => setSelected(house)}
+                >
+                  เลือกภาพนี้สำหรับ Brief{" "}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
               </div>
             </article>
           );
         })}
       </div>
+      {selected && owner && (
+        <ChooseProject
+          owner={owner}
+          house={selected}
+          onClose={() => setSelected(null)}
+        />
+      )}
       {preview !== null && (
         <HousePreview
           houses={results}
@@ -198,5 +230,76 @@ function Collection({ houses }: { houses: House[] }) {
         />
       )}
     </>
+  );
+}
+
+function ChooseProject({
+  owner,
+  house,
+  onClose,
+}: {
+  owner: string;
+  house: House;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const session = useAuthStore((state) => state.session);
+  const navigate = useNavigate();
+  const [unsavedProject, setUnsavedProject] = useState("");
+  useEffect(() => {
+    const el = dialog.current!;
+    const opener = document.activeElement;
+    el.showModal();
+    return () => {
+      el.close();
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, []);
+  function choose(projectId: string) {
+    const current = useAuthStore.getState();
+    if (
+      !dialog.current?.open ||
+      current.session !== session ||
+      current.user?.id !== owner
+    )
+      return;
+    try {
+      storeHouse(houseDraftKey(owner, projectId), house);
+    } catch {
+      setUnsavedProject(projectId);
+      return;
+    }
+    navigate(`/projects/${encodeURIComponent(projectId)}/brief`);
+  }
+  return (
+    <dialog
+      className="house-choose"
+      ref={dialog}
+      onCancel={onClose}
+      aria-labelledby="selected-house"
+    >
+      <div className="house-row">
+        <strong id="selected-house">
+          {house.archetype_id} · ภาพแนวคิดเท่านั้น
+        </strong>
+        <button onClick={onClose}>กลับไปเลือกภาพ</button>
+      </div>
+      <p>
+        {house.name_th} · <small>{house.visual_reference_status}</small>
+      </p>
+      <p>เลือกโปรเจกต์เพื่อเก็บภาพในร่างของแท็บนี้ ข้อความ Brief จะคงเดิม</p>
+      {unsavedProject ? (
+        <div>
+          <p role="alert">
+            บันทึกภาพในแท็บนี้ไม่ได้ โปรเจกต์ยังอยู่และเปิด Brief ได้ตามปกติ
+          </p>
+          <Link to={`/projects/${encodeURIComponent(unsavedProject)}/brief`}>
+            ไป Brief โดยไม่แนบภาพ
+          </Link>
+        </div>
+      ) : (
+        <ProjectPickerPage target="brief" accountId={owner} onChoose={choose} />
+      )}
+    </dialog>
   );
 }

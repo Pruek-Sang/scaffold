@@ -9,6 +9,7 @@ import { useAuthStore } from "../stores/authStore";
 interface CreateProjectPanelProps {
   /** After successful creation, navigate to this target route under `/projects/:id/`. */
   targetRoute?: string;
+  onCreated?: (projectId: string) => void;
   /** Called when the user closes/cancels the form without creating. */
   onClose?: () => void;
 }
@@ -22,6 +23,7 @@ interface CreateProjectPanelProps {
  */
 export const CreateProjectPanel: FC<CreateProjectPanelProps> = ({
   targetRoute = "brief",
+  onCreated,
   onClose,
 }) => {
   const navigate = useNavigate();
@@ -46,7 +48,8 @@ export const CreateProjectPanel: FC<CreateProjectPanelProps> = ({
       await queryClient.invalidateQueries({
         queryKey: ["projects", "picker"],
       });
-      navigate(`/projects/${project.id}/${targetRoute}`);
+      if (onCreated) onCreated(project.id);
+      else navigate(`/projects/${project.id}/${targetRoute}`);
     },
   });
 

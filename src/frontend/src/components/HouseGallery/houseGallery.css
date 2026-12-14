@@ -202,6 +202,51 @@
   font-size: 13px;
   margin-top: 4px;
 }
+.house-gallery .choose-house {
+  margin-top: 16px;
+  color: var(--panel);
+  background: var(--text);
+  border-color: transparent;
+}
+.house-gallery .choose-house:disabled {
+  opacity: 0.55;
+}
+.house-choose {
+  width: min(95vw, 620px);
+  max-height: 90dvh;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+.house-choose::backdrop {
+  background: #050912a8;
+}
+.house-choose > p {
+  margin-block: 10px;
+}
+.house-choose .panel {
+  box-shadow: none;
+  min-height: 0;
+  padding: 12px;
+}
+.house-choose .project-card {
+  display: block;
+}
+.house-choose .project-card-main {
+  width: 100%;
+}
+.house-choose .house-row {
+  flex-wrap: wrap;
+}
+.house-choose :is(.panel-note, .eyebrow) {
+  color: var(--text-soft);
+}
+.house-choose input {
+  background: var(--panel);
+  color: var(--text);
+}
 .house-preview {
   padding: 14px;
   border: 1px solid var(--line);

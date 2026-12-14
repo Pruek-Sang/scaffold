@@ -13,9 +13,11 @@ import type { House } from "./catalog";
 export function HousePhoto({
   house,
   full = false,
+  onReady,
 }: {
   house: House;
   full?: boolean;
+  onReady?: () => void;
 }) {
   const [state, setState] = useState<"loading" | "loaded" | "broken">(
     "loading",
@@ -27,7 +29,10 @@ export function HousePhoto({
           alt={house.name_th}
           loading={full ? "eager" : "lazy"}
           src={house.image_public_url}
-          onLoad={() => setState("loaded")}
+          onLoad={() => {
+            setState("loaded");
+            onReady?.();
+          }}
           onError={() => setState("broken")}
         />
       )}

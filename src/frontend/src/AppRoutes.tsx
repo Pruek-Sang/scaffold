@@ -20,7 +20,9 @@ import {
 import { useAuthStore } from "./stores/authStore";
 import { WorkspaceShell, FullPageStatus } from "./WorkspaceShell";
 
-const HouseGallery = lazy(() => import("./components/HouseGallery/HouseGallery"));
+const HouseGallery = lazy(
+  () => import("./components/HouseGallery/HouseGallery"),
+);
 
 export default function AppRoutes() {
   return (
@@ -33,7 +35,9 @@ export default function AppRoutes() {
         <Route
           path="/houses"
           element={
-            <Suspense fallback={<FullPageStatus label="กำลังเปิดคลังแบบบ้าน" />}>
+            <Suspense
+              fallback={<FullPageStatus label="กำลังเปิดคลังแบบบ้าน" />}
+            >
               <HouseGallery />
             </Suspense>
           }

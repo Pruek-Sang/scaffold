@@ -1,0 +1,42 @@
+.house-draft small {
+  color: var(--text-soft);
+  font: 11px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.house-draft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.house-draft img {
+  width: 80px;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.house-draft > div {
+  min-width: 0;
+  flex: 1 1 150px;
+  display: grid;
+  gap: 4px;
+}
+.house-draft [role="alert"] {
+  color: var(--orange);
+}
+.house-draft :is(button, select) {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  padding: 6px;
+}
+.house-draft select:focus-visible {
+  outline: 2px solid var(--blue);
+}

@@ -8,6 +8,7 @@ import { BriefComposer } from "./BriefComposer";
 import { BriefPreviewPanel } from "./BriefPreviewPanel";
 import { useAuthStore } from "../../stores/authStore";
 import { useBriefConversation } from "./useBriefConversation";
+import { HouseDraft } from "../HouseGallery/HouseDraft";
 
 interface BriefChatProps {
   projectId: string;
@@ -92,6 +93,7 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
           <div>
             <p className="eyebrow">Brief conversation</p>
             <h2>Natural language to BIM draft</h2>
+            <HouseDraft projectId={projectId} />
           </div>
           <button
             type="button"

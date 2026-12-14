@@ -12,6 +12,8 @@ import { CreateProjectPanel } from "./CreateProjectPanel";
 
 interface ProjectPickerPageProps {
   target: "brief" | "canvas" | "documents";
+  onChoose?: (projectId: string) => void;
+  accountId?: string;
 }
 
 const TARGET_LABELS: Record<ProjectPickerPageProps["target"], string> = {
@@ -20,7 +22,11 @@ const TARGET_LABELS: Record<ProjectPickerPageProps["target"], string> = {
   documents: "Documents",
 };
 
-export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
+export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({
+  target,
+  onChoose,
+  accountId,
+}) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -28,10 +34,13 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
 
   const projectsQuery = useQuery({
     queryFn: ({ signal }) => fetchProjects(signal),
-    queryKey: ["projects", "picker", target],
+    queryKey: accountId
+      ? ["projects", "picker", target, accountId]
+      : ["projects", "picker", target],
   });
 
   const handleProjectClick = (project: ProjectRead) => {
+    if (onChoose) return onChoose(project.id);
     navigate(`/projects/${project.id}/${target}`);
   };
 
@@ -84,7 +93,7 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
   }
 
   const projects = projectsQuery.data?.items ?? [];
-  const gallery = target === "brief" && (
+  const gallery = target === "brief" && !onChoose && (
     <Link className="secondary-action" to="/houses" state={{ from: "/brief" }}>
       เลือกภาพจากคลังแบบบ้าน
     </Link>
@@ -124,6 +133,7 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
       >
         <CreateProjectPanel
           targetRoute={target}
+          onCreated={onChoose}
           onClose={() => setShowCreateForm(false)}
         />
       </section>
@@ -177,17 +187,19 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
                 </small>
               </span>
             </button>
-            <button
-              type="button"
-              className="project-archive-button"
-              data-testid={`project-archive-button-${project.id}`}
-              aria-label={`Archive project ${project.name}`}
-              disabled={archiveMutation.isPending}
-              onClick={() => handleArchiveProject(project)}
-            >
-              <Archive aria-hidden="true" size={15} />
-              <span>Archive</span>
-            </button>
+            {!onChoose && (
+              <button
+                type="button"
+                className="project-archive-button"
+                data-testid={`project-archive-button-${project.id}`}
+                aria-label={`Archive project ${project.name}`}
+                disabled={archiveMutation.isPending}
+                onClick={() => handleArchiveProject(project)}
+              >
+                <Archive aria-hidden="true" size={15} />
+                <span>Archive</span>
+              </button>
+            )}
           </article>
         ))}
       </div>

@@ -1,4 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { useAuthStore } from "../../../stores/authStore";
+import { houseDraftKey, storeHouse } from "../../HouseGallery/draft";
+import { parseCatalog } from "../../HouseGallery/catalog";
 import {
   cleanup,
   fireEvent,
@@ -95,6 +99,77 @@ const nestedBriefResponse: api.BriefTurnResponse = {
 };
 
 describe("BriefChat", () => {
+  it("isolates the reference by account and project, keeps Brief text and rejects stale drafts", async () => {
+    const saved = useAuthStore.getState();
+    const owner = "gallery-owner";
+    const project = "gallery-project";
+    const key = houseDraftKey(owner, project);
+    const catalog = parseCatalog(
+      JSON.parse(readFileSync("public/archetypes/v1/manifest.json", "utf8")),
+    );
+    const send = vi.spyOn(api, "submitBriefTurn");
+    const run = vi.spyOn(api, "createDesignRun");
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json(catalog));
+    const wrapper = createWrapper();
+    const name = "ภาพแนวคิดในร่าง";
+    try {
+      storeHouse(key, catalog.archetypes[0]!);
+      useAuthStore.getState().setUser({ id: "other" } as api.CurrentUser);
+      const other = render(<BriefChat projectId={project} />, { wrapper });
+      expect(screen.queryByRole("group", { name })).toBeNull();
+      other.unmount();
+      useAuthStore.getState().setUser({ id: owner } as api.CurrentUser);
+      const same = render(<BriefChat projectId="unrelated" />, { wrapper });
+      expect(screen.queryByRole("group", { name })).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      same.rerender(<BriefChat projectId={project} />);
+      const group = screen.getByRole("group", { name });
+      await within(group).findByText(/SC-1F-MUJI/);
+      const input = screen.getByTestId("brief-input");
+      fireEvent.change(input, { target: { value: "บ้านในสวน" } });
+      const select = within(group).getByRole("combobox");
+      for (const house of catalog.archetypes) {
+        fireEvent.change(select, { target: { value: house.archetype_id } });
+        expect(group).toHaveTextContent(house.archetype_id);
+        expect(input).toHaveValue("บ้านในสวน");
+      }
+      fireEvent.error(within(group).getByRole("img"));
+      expect(within(group).getByRole("alert")).toHaveTextContent(
+        "ภาพไม่พร้อมใช้งาน",
+      );
+      fireEvent.click(within(group).getByText("ล้างภาพ"));
+      expect(input).toHaveValue("บ้านในสวน");
+      expect(sessionStorage.getItem(key)).toBeNull();
+      same.unmount();
+      for (const raw of [
+        "{",
+        "{}",
+        '{"archetype_id":"SC-1F-MUJI","catalog_version":"0","visual_reference_status":"CONCEPT_REFERENCE_ONLY"}',
+        '{"archetype_id":"SC-2F-COMPACT","catalog_version":"1.0.1","visual_reference_status":"CONCEPT_REFERENCE_ONLY"}',
+      ]) {
+        sessionStorage.setItem(key, raw);
+        const view = render(<BriefChat projectId={project} />, { wrapper });
+        expect(
+          await screen.findByText("ไม่พบภาพหรือรุ่นคลังไม่ตรงกับร่าง"),
+        ).toBeVisible();
+        view.unmount();
+      }
+      expect(
+        request.mock.calls.every(
+          ([url]) => url === "/archetypes/v1/manifest.json",
+        ),
+      ).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      sessionStorage.removeItem(key);
+      useAuthStore.setState(saved);
+    }
+  });
+
   it("selects a declared site region in the same brief and restores the selection", async () => {
     const question = "เมื่อมองจากถนนเข้าหาบ้าน ต้องเว้นทางรถเข้าฝั่งไหนคะ";
     const left = "เว้นทางรถเข้าฝั่งซ้าย";
