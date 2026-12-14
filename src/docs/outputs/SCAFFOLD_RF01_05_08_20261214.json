@@ -1,0 +1,1298 @@
+{
+  "ticket": 127,
+  "scope": "RF01.05–08",
+  "time_ict": "2026-12-14T18:56:13+07:00",
+  "code_base": "e1f6ba3ca89ec7e69ea2a166540a54b133f4c46d",
+  "code_head": "d32276cd1bf0d91ea033f6e7b03dcdd123c3cd5d",
+  "diff": "30 files changed, 4092 insertions(+), 3099 deletions(-)",
+  "commits": [
+    {
+      "sha": "037d05e482a1710b64cd97478eca5ed8782f8010",
+      "title": "refactor(shell): isolate original routes, workspace, pages and theme (RF01.05 C016)",
+      "diff": "5 files changed, 3021 insertions(+), 2983 deletions(-)"
+    },
+    {
+      "sha": "cbd57fad91c263a79cc1f2b97398a7439f669107",
+      "title": "fix(routes): reach protected redirects and preserve query and hash (RF01.05)",
+      "diff": "3 files changed, 117 insertions(+), 8 deletions(-)"
+    },
+    {
+      "sha": "94788bfd775b214de43464eccc90cc6b1e4d4b32",
+      "title": "refactor(api): share scoped export paths and query keys (RF01.06 C017)",
+      "diff": "5 files changed, 51 insertions(+), 30 deletions(-)"
+    },
+    {
+      "sha": "07d41c4d29354dc2de9b88c2b77278a6d357aabc",
+      "title": "fix(exports): bind run and CAD metadata to the exact ProjectSpec version (RF01.07 QA02)",
+      "diff": "6 files changed, 75 insertions(+), 5 deletions(-)"
+    },
+    {
+      "sha": "309ef86c70fe27c791314142d1a971b2a5bb795a",
+      "title": "chore(types): clarify existing run and roundtrip types without changing gates (RF01.07)",
+      "diff": "2 files changed, 18 insertions(+), 15 deletions(-)"
+    },
+    {
+      "sha": "4a2b1e511b0107873de04be0943e6faae2f37161",
+      "title": "fix(brief): guard concurrent turns, sessions and committed run retries (RF01.08 C019)",
+      "diff": "15 files changed, 793 insertions(+), 51 deletions(-)"
+    },
+    {
+      "sha": "7637812daae91abccd561f7e868c40f31134504d",
+      "title": "test(preview): wait for the actual PDF response before checking download calls (RF01.08)",
+      "diff": "1 file changed, 16 insertions(+), 5 deletions(-)"
+    },
+    {
+      "sha": "d32276cd1bf0d91ea033f6e7b03dcdd123c3cd5d",
+      "title": "test(live): allow a slow single design-run response within the six-minute visual gate",
+      "diff": "1 file changed, 7 insertions(+), 8 deletions(-)"
+    }
+  ],
+  "verdict": "RF01_DONE",
+  "overall": "FAIL",
+  "construction": "13/40",
+  "pytest": {
+    "unique": 994,
+    "passed": 983,
+    "per_group": {
+      "AUTH+IA+NLP+TURN+LOCK": {
+        "passed": 309
+      },
+      "CAD+SHEET+EXPORT": {
+        "passed": 586
+      },
+      "PIN7": {
+        "passed": 31
+      },
+      "CLAIM": {
+        "passed": 2
+      },
+      "ROUND": {
+        "failed": 11,
+        "passed": 54
+      },
+      "VERSION3": {
+        "passed": 1
+      }
+    },
+    "evidence": {
+      "AUTH+IA+NLP+TURN+LOCK": {
+        "xml_sha256": "c235d44815dd451e1e17f78db6554119aaf521a60abda65cb0f374c8d9994dfe",
+        "deselected": 0
+      },
+      "CAD+SHEET+EXPORT": {
+        "first_478_sha256": "3d97172f9f4351dc8bfbdd2f4807de19c6f81d4ff7407816c47247474b516cd7",
+        "first_478_type": "pytest_runtest_logreport, not JUnit",
+        "first_478_nodeids": [
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[False-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[False-90]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[False-180]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[False-270]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[True-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[True-90]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[True-180]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_draws_actual_surface_cuts_and_proposed_slab_void[True-270]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_never_treats_legacy_reservation_as_declared_slab_void[False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_never_treats_legacy_reservation_as_declared_slab_void[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_finite_oblique_coplanar_and_off_cut_ink[start0-end0-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_finite_oblique_coplanar_and_off_cut_ink[start1-end1-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_finite_oblique_coplanar_and_off_cut_ink[start2-end2-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_finite_oblique_coplanar_and_off_cut_ink[start3-end3-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_stair_section_finite_oblique_coplanar_and_off_cut_ink[start4-end4-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_renderer_uses_frozen_faces_edges_and_area_not_bbox_recipe[gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_renderer_uses_frozen_faces_edges_and_area_not_bbox_recipe[hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_renderer_uses_frozen_faces_edges_and_area_not_bbox_recipe[mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_renderer_does_not_fall_back_when_frozen_geometry_is_corrupt",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_covering_has_editable_clipped_material_pattern_at_actual_paper_scale[metal_sheet-50]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_covering_has_editable_clipped_material_pattern_at_actual_paper_scale[concrete_tile-100]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_covering_has_editable_clipped_material_pattern_at_actual_paper_scale[metal_sheet_solar_ready-50]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_unknown_roof_material_does_not_borrow_a_plausible_tile_or_metal_pattern",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_package_fits_physical_plan_and_notes[compact-roof-fits]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_package_fits_physical_plan_and_notes[larger-roof-needs-room-for-ink]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pattern_transforms_with_boundary_without_changing_paper_recipe[0-metal_sheet]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pattern_transforms_with_boundary_without_changing_paper_recipe[0-concrete_tile]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pattern_transforms_with_boundary_without_changing_paper_recipe[37-metal_sheet]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pattern_transforms_with_boundary_without_changing_paper_recipe[37-concrete_tile]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_material_tag[metal_sheet]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_material_tag[concrete_tile]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_covering_is_actual_clipped_vector_geometry_not_a_material_tag[metal_sheet_solar_ready]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_projects_same_frozen_edges_at_declared_physical_scale[gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_projects_same_frozen_edges_at_declared_physical_scale[hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_projects_same_frozen_edges_at_declared_physical_scale[mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_note_rails_survive_discipline_package_reflow",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_notes_wrap_without_shrinking_or_losing_source[50]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_notes_wrap_without_shrinking_or_losing_source[100]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[concrete_tile-gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[concrete_tile-hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[concrete_tile-mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet-gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet-hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet-mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet_solar_ready-gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet_solar_ready-hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_covering_uses_only_visible_source_faces_and_clipped_editable_pattern[metal_sheet_solar_ready-mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_roofs_project_frozen_3d_edges_not_four_identical_triangles[gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_roofs_project_frozen_3d_edges_not_four_identical_triangles[hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_roofs_project_frozen_3d_edges_not_four_identical_triangles[mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_roof_cut_passes_through_frozen_faces_at_actual_cut_location[gable_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_roof_cut_passes_through_frozen_faces_at_actual_cut_location[hip_roof]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_roof_cut_passes_through_frozen_faces_at_actual_cut_location[mono_pitch]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_notched_roof_finite_section_does_not_bridge_gaps[-1000-9000-expected0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_notched_roof_finite_section_does_not_bridge_gaps[7000-1000-expected1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_notched_roof_elevation_does_not_close_the_recess[SOUTH]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_notched_roof_elevation_does_not_close_the_recess[NORTH]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_declared_irregular_mono_roof_rejects_self_crossing_or_rehashed_wrong_face",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_declared_gable_does_not_mark_one_sided_high_edge_as_shared_ridge",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[rectangle--1000-9000-3000-spans0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[rectangle-3000-6000-3000-spans1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[rectangle--1000-9000-7000-spans2]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[courtyard--1000-9000-3000-spans3]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[recess--1000-9000-3000-spans4]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_slabs_are_clipped_to_source_footprint_not_cut_length[recess-9000--1000-3000-spans5]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[None]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[-1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_never_supplies_a_missing_wall_height[inf]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_wall_cut_respects_source_thickness_start_offset_and_void[normal]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_wall_cut_respects_source_thickness_start_offset_and_void[reverse]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_wall_cut_respects_source_thickness_start_offset_and_void[oblique]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_wall_cut_respects_source_thickness_start_offset_and_void[parallel]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[thickness_mm-None]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[thickness_mm-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[thickness_mm--1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[thickness_mm-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[thickness_mm-nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[position_along_wall_mm--1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[position_along_wall_mm-7900]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[sill_height_mm--1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_invalid_host_geometry_fails_before_emitting_entities[height_mm-9000]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[normal-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[normal-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[reverse-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[reverse-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[oblique-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[oblique-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[collinear-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_requires_owned_depth_and_draws_actual_component_cuts[collinear-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[frame_depth_mm-200]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[sash_depth_mm-120]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[infill_depth_mm-80]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[center_offset_mm-40]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[center_offset_mm-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[frame_depth_mm-nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_joinery_rejects_invalid_owned_depth_before_partial_entities[checksum-0000000000000000000000000000000000000000000000000000000000000000]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[None]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[-1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_missing_or_invalid_slab_source_is_not_fabricated[inf]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_outside_frozen_roof_does_not_invent_a_profile",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_projection_rejects_corruption_even_if_legacy_levels_exist[elevation]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_frozen_roof_projection_rejects_corruption_even_if_legacy_levels_exist[section]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_rejects_broken_binding_instead_of_old_renderer[checksum]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_rejects_broken_binding_instead_of_old_renderer[units]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_roof_pdf_rejects_broken_binding_instead_of_old_renderer[boundary]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_door_without_source_proven_swing_does_not_draw_invented_leaf_or_arc[swing_fields0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_door_without_source_proven_swing_does_not_draw_invented_leaf_or_arc[swing_fields1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_projects_actual_host_spans_on_four_faces_and_two_levels[north]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_projects_actual_host_spans_on_four_faces_and_two_levels[east]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_never_repeats_openings_on_unrelated_faces_or_invents_legacy_hosts",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_openings_use_host_start_end_not_center[1250.0-900.0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_openings_use_host_start_end_not_center[2000.0-1600.0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[position_along_wall_mm--100]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[position_along_wall_mm-7500]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[position_along_wall_mm-nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[width_mm-inf]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[width_mm-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[height_mm-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[sill_height_mm--100]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_invalid_opening_before_emitting_partial_facades[height_mm-2500]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_rejects_opening_assigned_to_a_host_on_another_floor",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_source_joinery_reaches_real_cad_pdf_and_rejects_erased_details",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_visibility_coalesces_numerically_identical_grid_cuts",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_delivered_elevation_truth_rejects_geometric_tampering_without_new_exports",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_slabs_use_source_footprints_and_do_not_hide_storey_gaps[False-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_slabs_use_source_footprints_and_do_not_hide_storey_gaps[False-250]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_slabs_use_source_footprints_and_do_not_hide_storey_gaps[True-0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_slabs_use_source_footprints_and_do_not_hide_storey_gaps[True-250]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_storey_junction_requires_physical_slab_contact[300.0-False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_storey_junction_requires_physical_slab_contact[25.0-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_storey_junction_requires_physical_slab_contact[0.0-True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[None]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[-1]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[nan]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_wall_height_never_becomes_a_renderer_default[inf]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_slab_is_an_explicit_cad_and_pdf_gap[None]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_missing_slab_is_an_explicit_cad_and_pdf_gap[0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevations_retain_recessed_storey_on_each_source_facade",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[north-NORTH-SOUTH-EAST-WEST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[northeast-NORTHEAST-SOUTHWEST-SOUTHEAST-NORTHWEST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[east-EAST-WEST-SOUTH-NORTH]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[southeast-SOUTHEAST-NORTHWEST-SOUTHWEST-NORTHEAST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[south-SOUTH-NORTH-WEST-EAST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[southwest-SOUTHWEST-NORTHEAST-NORTHWEST-SOUTHEAST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[west-WEST-EAST-NORTH-SOUTH]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_headings_follow_frontage_not_fixed_south[northwest-NORTHWEST-SOUTHEAST-NORTHEAST-SOUTHWEST]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_floor_levels_have_readable_source_values_not_unlabelled_lines",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_frontage_rejects_unknown_bearing_without_fabricating_north",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_compound_source_notes_keep_separate_measured_rows[False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_compound_source_notes_keep_separate_measured_rows[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_compound_source_warnings_keep_separate_measured_rows[False]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_elevation_compound_source_warnings_keep_separate_measured_rows[True]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_packaged_elevation_level_text_never_overlaps_another_facade",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_persisted_floor_pdf_plots_source_wall_gap_instead_of_room_rectangle",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_floor_pdf_door_arc_requires_persisted_swing",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_floor_pdf_room_caption_clears_swing_and_wall_faces",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_floor_pdf_marks_source_room_partition_without_crossing_exterior_opening",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_line_is_canonical_source_and_changes_model_hash",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_zero_length_section_fails_before_dxf_render",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_and_elevation_sheets_are_editable_and_source_linked",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_source_proven_footing_emits_truthful_structural_preliminary_file",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_projects_nearest_source_opening_and_footing_when_cut_misses",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_section_and_elevation_geometry_changes_with_source_values",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_generator_does_not_invent_section_without_section_source",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_unassigned_floor_uses_room_lineage_not_same_coordinates_on_every_floor",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[wrong_floor-RCP_DEVICE_FLOOR]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[unknown_room-RCP_DEVICE_ROOM]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[wrong_anchor-RCP_DEVICE_ANCHOR]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[duplicate_id-RCP_DEVICE_ID]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[missing_control-RCP_CONTROL_DEVICE]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[cross_floor_control-RCP_CONTROL_FLOOR]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_cad_rejects_contradictory_device_source_before_drawing[invalid_controls-RCP_CONTROL_SOURCE]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_rcp_roof_and_site_features_are_source_linked",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_missing_site_services_are_reported_not_invented",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_auxiliary_source_gaps_cannot_be_averaged_or_declared_away",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_scorecard_proof_is_recomputed_instead_of_trusted",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_basis_notes_export_without_fonts[0]",
+          "tests/services/test_phase28_architectural_dxf_views.py::test_basis_notes_export_without_fonts[75]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_host_underlay_keeps_floor_wcs_separate_from_legacy_view_offset",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_projection_layers_are_source_scoped[F1-POWER-Z01-A-GRID-F1-PWRZONE01]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_projection_layers_are_source_scoped[F1-POWER-Z02-A-GRID-F1-PWRZONE02]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_projection_layers_are_source_scoped[F1-POWER-Z0-None]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_projection_layers_are_source_scoped[F2-POWER-Z01-None]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_projection_layers_are_source_scoped[unbound-zone-None]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_source_zone_keeps_complete_devices_and_requires_explicit_crop[None]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_source_zone_keeps_complete_devices_and_requires_explicit_crop[missing_mode]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_source_zone_keeps_complete_devices_and_requires_explicit_crop[reversed_bounds]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_does_not_borrow_dimension_from_a_clipped_source_room[False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_zone_does_not_borrow_dimension_from_a_clipped_source_room[True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_zone_keeps_complete_room_inventory_and_physical_wall_context",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_leader_avoids_dimension_at_preferred_boundary_anchor",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_allocation_preserves_actual_two_line_canonical_ink_and_routing[Lighting fixture-L-C-01-16]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_allocation_preserves_actual_two_line_canonical_ink_and_routing[Switch-SW-C-05-1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_dense_contract_has_deterministic_source_room_details[2]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_dense_contract_has_deterministic_source_room_details[10]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_rail_routing_is_geometric_not_device_uuid_order",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_fixture_has_distinct_editable_shape_not_a_box_and_dot[water_closet]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_fixture_has_distinct_editable_shape_not_a_box_and_dot[lavatory]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_fixture_has_distinct_editable_shape_not_a_box_and_dot[shower]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_fixture_has_distinct_editable_shape_not_a_box_and_dot[floor_drain]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[0.0-water_closet]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[0.0-lavatory]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[0.0-shower]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[0.0-floor_drain]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[90.0-water_closet]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[90.0-lavatory]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[90.0-shower]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[90.0-floor_drain]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[37.0-water_closet]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[37.0-lavatory]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[37.0-shower]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_shape_oracle_rejects_geometry_tamper[37.0-floor_drain]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[delete-water_closet-flush_mark-0.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[delete-lavatory-tap_handle-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[delete-kitchen_sink-sink_rim_mark-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[delete-shower-spray_notation-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[delete-floor_drain-grating-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[move-water_closet-flush_mark-0.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[move-lavatory-tap_handle-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[move-kitchen_sink-sink_rim_mark-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[move-shower-spray_notation-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[move-floor_drain-grating-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[duplicate-water_closet-flush_mark-0.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[duplicate-lavatory-tap_handle-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[duplicate-kitchen_sink-sink_rim_mark-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[duplicate-shower-spray_notation-90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_oracle_identifies_missing_or_displaced_native_part[duplicate-floor_drain-grating-37.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[water_closet-bowl_outer-flatten_arc]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[water_closet-seat_inner-wrong_curvature]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[lavatory-rim_outer-reverse_arc]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[kitchen_sink-bowl_inner-duplicate]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[water_closet-cistern-move_vertex]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-tray-open_loop]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[floor_drain-grating_frame-move_vertex]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-shower_head-move_center]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-shower_head-wrong_radius]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-shower_head-wrong_sweep]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-shower_head-mirror_sweep]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[shower-shower_head-off_plane]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback[lavatory-tap_stem-off_plane]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags[water_closet]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags[lavatory]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags[kitchen_sink]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags[shower]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags[floor_drain]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_footprint_rejects_partial_invalid_or_unsupported_source[source0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_footprint_rejects_partial_invalid_or_unsupported_source[source1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_footprint_rejects_partial_invalid_or_unsupported_source[source2]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_footprint_rejects_partial_invalid_or_unsupported_source[source3]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_footprint_rejects_partial_invalid_or_unsupported_source[source4]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_explicit_presentation_orientation_is_the_actual_dxf_orientation",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_shape_oracle_rejects_missing_inner_rim_with_metadata_intact",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[water_closet-seat_inner-invisible]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[water_closet-cistern-layer_off]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[lavatory-rim_outer-layer_frozen]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[lavatory-tap_handle-layer_nonplot]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[shower-shower_head-viewport_frozen]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[floor_drain-grating_frame-viewport_off]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[shower-shower_head-outside_view]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[water_closet-bowl_outer-entity_white]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[lavatory-bowl_inner-layer_white]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[shower-shower_arm-entity_transparent]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[floor_drain-grating-layer_transparent]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[water_closet-source_connection_reference-invisible]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[lavatory-tap_stem-missing_layout]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[shower-tray-missing_layer]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[lavatory-rim_outer-perspective]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_native_parts_must_be_visible_after_dxf_readback[shower-shower_head-nonrectangular_clip]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rotated_viewport_projects_fixture_like_native_dxf_degrees_and_dcs",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_native_leader_gate_rejects_the_old_rotated_anchor_even_with_correct_metadata",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_persisted_floor_pdf_and_dxf_share_overall_wall_bounds",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_multiline_rcp_room_name_clears_its_ceiling_label_at_actual_font_height",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_labels_precede_movable_device_text_but_keep_symbol_clearance",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rotated_rcp_device_names_clear_room_and_dimension_text[2-2-1-none-wet_core_right-east]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rotated_rcp_device_names_clear_room_and_dimension_text[3-3-3-installed-wet_core_left-south]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_labels_clear_symbols_and_readback_rejects_corrupted_ink[0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_labels_clear_symbols_and_readback_rejects_corrupted_ink[90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[None-switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[None-light_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[None-lighting_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[light_block-switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[light_block-light_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[light_block-lighting_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[semantic-switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[semantic-light_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[semantic-lighting_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[missing_stroke-switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[missing_stroke-light_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_switch_uses_device_type_and_actual_ink_not_circuit_load_type[missing_stroke-lighting_switch]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_circuit_text_clears_actual_dimension_ink_without_moving_source[0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_circuit_text_clears_actual_dimension_ink_without_moving_source[90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[False-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[False-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[False-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[False-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[True-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[True-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[True-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_names_are_all_readable_at_final_font_size[True-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_unplaceable_multiline_power_labels_fail_without_hiding_or_shrinking",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_final_power_font_growth_reflows_the_same_source_labels",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_annotation_failure_does_not_commit_partial_positions",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_joint_power_placement_rejects_invalid_and_budget_limited_plans",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_label_geometry_is_read_independently_and_tamper_fails[wall]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_label_geometry_is_read_independently_and_tamper_fails[opening]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_label_geometry_is_read_independently_and_tamper_fails[stair]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_label_geometry_is_read_independently_and_tamper_fails[dimension]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_label_geometry_is_read_independently_and_tamper_fails[grid]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[None-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[None-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[target-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[target-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[name-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_detail_uses_only_the_actual_source_symbol_outline[name-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[None-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[None-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[None-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[None-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[name-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[name-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[name-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[name-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[reference-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[reference-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[reference-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[reference-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[anchor-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[anchor-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[anchor-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[anchor-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[dot-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[dot-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[dot-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[dot-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[missing-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[missing-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[missing-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[missing-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[small-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[small-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[small-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[small-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[symbol-False-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[symbol-False-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[symbol-True-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_external_labels_keep_source_and_independent_reader_rejects_tampering[symbol-True-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry[0-full_detail]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry[0-linked_overview]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry[90-full_detail]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_and_enlarged_labels_keep_actual_identity_and_geometry[90-linked_overview]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_viewport_fit_reserves_actual_a3_information_band[60-100]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_viewport_fit_reserves_actual_a3_information_band[86-150]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_viewport_fit_reserves_actual_a3_information_band[150-250]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_crop_is_a_declared_native_viewport_contract[None]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_crop_is_a_declared_native_viewport_contract[unknown_mode]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_crop_is_a_declared_native_viewport_contract[wrong_kind]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_rcp_room_crop_is_a_declared_native_viewport_contract[missing_id]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_overview_reserves_real_title_and_warning_ink_before_scale",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_a2_power_paper_write_reopen_preserves_true_scale_and_printable_bounds",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_horizontal_landing_reaches_a_real_wide_name_glyph[0-top]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_horizontal_landing_reaches_a_real_wide_name_glyph[0-bottom]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_horizontal_landing_reaches_a_real_wide_name_glyph[90-top]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_horizontal_landing_reaches_a_real_wide_name_glyph[90-bottom]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_footer_legend_uses_reserved_band_not_information_height[1-1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_footer_legend_uses_reserved_band_not_information_height[5-2]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_footer_legend_uses_reserved_band_not_information_height[5-8]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_rail_transfer_is_complete_deterministic_and_rejects_invalid_ink",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[None-50-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[None-50-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[None-75-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[None-75-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[clearance-50-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[clearance-50-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[clearance-75-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_leader_clears_actual_round_device_corner[clearance-75-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_horizontal_landings_clear_neighboring_measured_glyphs[top]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dense_power_horizontal_landings_clear_neighboring_measured_glyphs[bottom]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dense_details_split_by_inventory_without_changing_scale_or_source[0.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dense_details_split_by_inventory_without_changing_scale_or_source[90.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_density_requires_coordinates_only_when_spatial_split_is_needed[1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_density_requires_coordinates_only_when_spatial_split_is_needed[50]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_coincident_dense_details_fail_closed_without_dropping_devices",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[power_plan-linked_overview--0.5]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[lighting_rcp-linked_overview--0.5]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[power_plan-full_detail-source_plan_zone-1.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[lighting_rcp-full_detail-source_rcp_room-1.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[power_plan-linked_overview-source_plan_zone-1.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[power_plan-full--1.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_circle_half_mm_buffer_is_only_for_explicit_electrical_overviews[floor_plan-linked_overview--1.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[None-0.65-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[None-0.65-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[None-1.5-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[None-1.5-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[wrong_device-0.65-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[wrong_device-0.65-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[wrong_device-1.5-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_overview_uses_own_circle_edge_when_centre_has_no_clear_exit[wrong_device-1.5-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings[50-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings[50-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings[75-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_paper_labels_use_all_four_reserved_sides_with_individual_landings[75-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_readback_accepts_reserved_four_sides_and_rejects_false_bands[50-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_readback_accepts_reserved_four_sides_and_rejects_false_bands[50-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_readback_accepts_reserved_four_sides_and_rejects_false_bands[75-0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_readback_accepts_reserved_four_sides_and_rejects_false_bands[75-90]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement[False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_dimension_moves_out_of_adjacent_room_without_changing_measurement[True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_dimension_clears_grid_text_when_both_near_bands_are_occupied[False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_dimension_clears_grid_text_when_both_near_bands_are_occupied[True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dimension_uses_measured_bands_when_fixed_lanes_leave_a_wall_collision[50.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dimension_uses_measured_bands_when_fixed_lanes_leave_a_wall_collision[75.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dimension_uses_measured_bands_when_fixed_lanes_leave_a_wall_collision[100.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_dimension_uses_measured_bands_when_fixed_lanes_leave_a_wall_collision[150.0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_dimension_keeps_native_device_source_clear[50.0-False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_dimension_keeps_native_device_source_clear[50.0-True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_dimension_keeps_native_device_source_clear[150.0-False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_power_room_dimension_keeps_native_device_source_clear[150.0-True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_program_architectural_labels_and_dimensions_have_no_text_overlap[north]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_program_architectural_labels_and_dimensions_have_no_text_overlap[east]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_program_architectural_labels_and_dimensions_have_no_text_overlap[south]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_room_program_architectural_labels_and_dimensions_have_no_text_overlap[west]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_sanitary_projection_preserves_unrelated_architectural_furniture",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_projection_consumes_calculated_quantity_once",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_projection_rejects_snapshot_quantity_mismatch",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance[False-1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance[False-3]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance[True-1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_fallback_has_unique_ids_for_every_counted_instance[True-3]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[0]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[-1]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[1.5]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[nan]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[inf]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dedicated_pump_quantity_rejects_invalid_calculation_count[not-a-count]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_repeated_projection_reference_preserves_external_source_without_nesting",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_brief_variation_changes_mep_entities_and_model_hashes",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_drawing_set_rejects_missing_mep_semantic_entities",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_drawing_set_rejects_changed_route_elevations_with_current_source_hash",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dxf_xdata_reconciles_with_calculation_models",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_discipline_package_projects_one_source_model_without_cross_discipline_leakage",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_discipline_plan_entities_apply_brief_bearing_to_wcs",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_site_annotations_follow_final_rotated_viewport_scale",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_site_annotation_lanes_separate_multiple_frontages_and_services",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_structural_preliminary_plan_exposes_source_limits_on_the_sheet",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_discipline_truth_gate_rejects_false_scale_with_valid_source_and_hash",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dxf_sld_uses_the_same_topology_symbols_and_connections[none-expected_solar_types0-False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dxf_sld_uses_the_same_topology_symbols_and_connections[none-expected_solar_types1-True]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dxf_sld_uses_the_same_topology_symbols_and_connections[ready-expected_solar_types2-False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_dxf_sld_uses_the_same_topology_symbols_and_connections[installed-expected_solar_types3-False]",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_engineer_artifacts_share_exact_mep_trace",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_electrical_completeness_rejects_missing_rendered_value",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_engineer_parity_rejects_valid_trace_from_other_brief",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_phase28_house_variation_matrix_is_source_driven",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_live_scenario_b_room_program_fits_readable_sanitary_scales",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_layout_variant_changes_geometry_without_recalculating_loads",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_oversized_sanitary_plan_emits_source_backed_enlarged_zones_at_1_50",
+          "tests/services/test_phase28_mep_dxf_mapper.py::test_oversized_wet_room_subdivides_into_fixture_backed_details_at_1_25",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_manifest_schema_v3",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_building_id_differs_from_design_run_id",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_source_status_is_preliminary_not_verified",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_dim_source_map_exists_per_floor",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_dim_source_map_has_entries",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_proof_hash_matches",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_source_status_by_discipline_present",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_supported_batch_b_uses_physical_eave_seats",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_cad_quality_oracle_passes",
+          "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_cad_quality_oracle_requires_paired_pdf"
+        ],
+        "CADREST": {
+          "xml_sha256": "c36fc402cd332c0badda17f325d34b2908418bb5802b9fcb33996ac0dbadef52",
+          "passed": 98,
+          "nodeids": [
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_elevation_source_components_project_at_declared_dimensions",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_declared_architecture_elevation_pdf_pairs_with_cad",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_elevation_keeps_unresolved_component_visible[slab-ELEVATION_STOREY_GAP-faces0]",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_elevation_keeps_unresolved_component_visible[fascia-ELEVATION_FASCIA_GAP-faces1]",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_elevation_keeps_unresolved_component_visible[frame-ELEVATION_DETAIL_GAP-faces2]",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_elevation_keeps_unresolved_component_visible[junction-ELEVATION_STOREY_GAP-faces3]",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_rejects_missing_roof_profile_source",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_rejects_missing_exterior_dimension_source",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_missing_proofs",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_building_id_equals_design_run_id",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_verified_without_proofs",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_schema_v1",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_hash_mismatch",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_scale_bar_with_wrong_geometry",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_title_block_text_below_contract_height",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_sanitary_route_without_pipe_type",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_sanitary_fixture_without_source_lineage",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_auxiliary_entity_without_sheet_lineage",
+            "tests/generators/test_batch_b_source_dims.py::TestBatchBNegative::test_oracle_catches_auxiliary_title_block_mismatch",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_recessed_assembly_seats_replay_actual_heads_without_approving_connections",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_contact_offset_link_reanalyses_the_actual_head",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_thick_receivers_clear_the_actual_recess_and_preserve_unrated_gates",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_assembly_selection_cannot_promote_an_unqualified_physical_candidate",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_directional_fillets_close_actual_component_shortfalls_without_assembly_waiver",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_flush_embedded_head_source_uses_top_interface_not_plate_bottom",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_proposed_anchor_layout_replays_actual_four_heads",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_concrete_contact_recomputed_from_actual_frame",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_edge_domain_candidate_does_not_waive_contact_shortfall",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_shear_flexible_links_replay_actual_interfaces_without_waiving_ratings",
+            "tests/generators/test_batch_b_source_dims.py::test_batch_b_individual_bearing_restraint_sources_replay_without_promoting_hardware",
+            "tests/generators/test_batch_c_cross_artifact.py::TestCrossArtifactIntegrity::test_dim_ids_in_dxf_match_source_map",
+            "tests/generators/test_batch_c_cross_artifact.py::TestCrossArtifactIntegrity::test_manifest_dxf_hash_matches_actual",
+            "tests/generators/test_batch_c_cross_artifact.py::TestCrossArtifactIntegrity::test_generated_at_is_recent",
+            "tests/generators/test_batch_c_cross_artifact.py::TestCrossArtifactIntegrity::test_floor_count_matches_manifest",
+            "tests/generators/test_batch_c_cross_artifact.py::TestCrossArtifactIntegrity::test_oracle_full_pass_on_valid_output",
+            "tests/generators/test_batch_c_cross_artifact.py::TestPostDeployGateNegative::test_oracle_rejects_tampered_dim_source_map",
+            "tests/generators/test_batch_c_cross_artifact.py::TestPostDeployGateNegative::test_oracle_rejects_missing_floor_file",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_facade_has_native_source_wall_and_ffl_dimensions[SOUTH-8500]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_facade_has_native_source_wall_and_ffl_dimensions[NORTH-8500]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_facade_has_native_source_wall_and_ffl_dimensions[WEST-12660]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_facade_has_native_source_wall_and_ffl_dimensions[EAST-12660]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_saved_actual_dimensionless_facades_are_rejected_by_independent_reader",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_pdf_has_source_dimension_glyphs_on_every_face",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[50]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[75]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[100]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[150]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[200]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[250]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_canonical_elevation_style_supports_every_declared_scale[500]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[None]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[missing]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[duplicate]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[source_point]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[override]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[small_cache]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[cache_offset]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[hidden]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[white_cache]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[nonplot]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[frozen]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_actual_saved_dimension_reader_checks_source_cache_and_plot_state[wrong_scale]",
+            "tests/unit/test_phase28i_elevation_dimensions.py::test_dimension_text_line_gap_uses_approved_one_mm_profile",
+            "tests/generators/test_batch_d_boq_formulas.py::test_declared_unit_room_identity_contract_remains_fail_closed[missing]",
+            "tests/generators/test_batch_d_boq_formulas.py::test_declared_unit_room_identity_contract_remains_fail_closed[duplicate]",
+            "tests/generators/test_batch_d_boq_formulas.py::test_scope_notes_keep_wall_finishes_and_footing_area_out_of_price_rows",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQFormulaConsistency::test_source_map_values_match_input_dimensions",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQFormulaConsistency::test_area_calculation_consistent_with_dims",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQFormulaConsistency::test_dxf_dimension_measurement_matches_source_map",
+            "tests/generators/test_batch_d_boq_formulas.py::TestSpatialConsistency::test_floor_z_matches_input",
+            "tests/generators/test_batch_d_boq_formulas.py::TestSpatialConsistency::test_room_count_per_floor_matches_input",
+            "tests/generators/test_batch_d_boq_formulas.py::TestSpatialConsistency::test_no_duplicate_dim_ids_within_floor",
+            "tests/generators/test_batch_d_boq_formulas.py::TestSpatialConsistency::test_dim_ids_unique_across_all_floors",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQNegative::test_oracle_rejects_wrong_room_dimensions",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQNegative::test_rejects_negative_dimension_value",
+            "tests/generators/test_batch_d_boq_formulas.py::TestBOQNegative::test_rejects_zero_area_room",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC1BoqXlsxPdfComparison::test_boq_xlsx_rows_extractable",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC1BoqXlsxPdfComparison::test_owner_summary_pdf_boq_rows_extractable",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC1BoqXlsxPdfComparison::test_boq_xlsx_pdf_normalized_rows_match",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC1BoqXlsxPdfComparison::test_boq_grand_total_within_half_percent",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC2DimSourceMapDxfMeasurement::test_dim_source_map_expected_mm_matches_dxf_measurement",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC3FourWayDrift::test_four_way_drift_detection_source_dxf_pdf_xlsx",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC3FourWayDrift::test_four_way_drift_with_xlsx_trace_data",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC4CrossArtifactConsistency::test_cross_artifact_verdict_needs_pdf_on_valid_dxf_output",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestC4CrossArtifactConsistency::test_cross_artifact_verdict_fails_on_drift",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestNegativeRegressionR6::test_verifier_fails_on_empty_dxf_file",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestNegativeRegressionR6::test_verifier_fails_on_missing_dim_label_map_proof",
+            "tests/generators/test_wave_c_boq_cross_artifact.py::TestNegativeRegressionR6::test_verdict_includes_failed_checks",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_parses",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_has_boq_sheet",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_required_columns",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_data_rows",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_metadata_sheet_has_audit_tag",
+            "tests/semantic/test_xlsx_boq.py::TestA5ArchitectureBOQ::test_a5_quantities_non_zero",
+            "tests/unit/test_export_and_design_run_responsiveness.py::test_background_generate_all_stops_when_project_archived",
+            "tests/unit/test_export_and_design_run_responsiveness.py::test_calculate_house_offloads_sync_calculators_from_event_loop",
+            "tests/unit/test_export_and_design_run_responsiveness.py::test_background_generate_all_renders_a00_and_returns_after_rollback_expires_orm",
+            "tests/unit/test_list_exports_metadata_query.py::test_list_exports_projects_octet_length_without_raw_content_and_enforces_integrity"
+          ]
+        },
+        "ZIPFIRST": {
+          "xml_sha256": "2d3e8fb67b857f1b9c7a14d7cd73ddcbae2a86d964ea2f4de622499ef1823128",
+          "passed": 5,
+          "nodeids": [
+            "tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[owner]",
+            "tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[engineer]",
+            "tests/semantic/test_zip_packages.py::TestPackageOpen::test_zip_opens[contractor]",
+            "tests/semantic/test_zip_packages.py::TestManifest::test_manifest_matches_contents",
+            "tests/semantic/test_zip_packages.py::TestManifest::test_forbidden_codes_not_present"
+          ]
+        },
+        "ZIPLAST": {
+          "xml_sha256": "ee52a0de667b855d9a64f4ccf8909547cfac2f4a4368fea3382cc05f52a90a55",
+          "passed": 5,
+          "nodeids": [
+            "tests/semantic/test_zip_packages.py::TestContractorPackage::test_contractor_forbidden_codes_not_present",
+            "tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_no_empty_files",
+            "tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_checksums_verify",
+            "tests/semantic/test_zip_packages.py::TestPackageIntegrity::test_manifest_has_lineage",
+            "tests/semantic/test_zip_packages.py::TestCrossAudienceAccess::test_owner_cannot_access_contractor_package"
+          ]
+        }
+      },
+      "PIN7": {
+        "xml_sha256": "89383c99d058a3feb591c3a87cbc75ec44e6d7896c92c57913f91a0674625933",
+        "deselected": 0
+      },
+      "CLAIM": {
+        "xml_sha256": "04725f8d1fba951a38d7e4513cd936d367974e4b70b20e62d681a5d392a0adcc",
+        "deselected": 0
+      },
+      "ROUND": {
+        "xml_sha256": "243ad43414cbb6ccecc47f062a1bcddd9438fcfcc19e8a6767a50878e54079c8",
+        "deselected": 0
+      },
+      "VERSION3": {
+        "xml_sha256": "b3e87c3101c57b3e847ae1bae7a9906803b87c6fc2b60d457a94dff027c3fc18",
+        "deselected": 0
+      }
+    },
+    "known_failures": {
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g": "#131",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-three-phase]": "#131 / #133",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[necessary_vehicle_width]": "#130 / #131",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[east]": "#133",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[north]": "#133",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[south]": "#133",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[west]": "#133",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[installed]": "#131",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bedroom_access]": "#130 / #131",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[utility_access]": "#130 / #131",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_two_floor_brief_snapshot_canvas_export": "#131 / #133"
+    },
+    "new_failures": [],
+    "previously_failed_now_green": [
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[one-floor-wet-core]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-solar]"
+    ],
+    "exclude": "live, post_test",
+    "retry_note": "Counts deduplicated by node ID; earlier red runs excluded. RFV3 superseded by VERSION3 with explicit room ownership."
+  },
+  "web": {
+    "vitest": 179,
+    "smoke": 6,
+    "chromium_probe": {
+      "seen": [
+        [
+          "/login",
+          "/login"
+        ],
+        [
+          "/register",
+          "/register"
+        ],
+        [
+          "/",
+          "/"
+        ],
+        [
+          "/projects",
+          "/"
+        ],
+        [
+          "/dashboard",
+          "/"
+        ],
+        [
+          "/projects/e2e-project",
+          "/projects/e2e-project?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/p/E2E-001",
+          "/projects/e2e-project/canvas?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/catalog",
+          "/catalog?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/brief",
+          "/brief?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/canvas",
+          "/canvas?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/documents",
+          "/documents?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/projects/e2e-project/brief",
+          "/projects/e2e-project/brief?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/projects/e2e-project/canvas",
+          "/projects/e2e-project/canvas?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/projects/e2e-project/documents",
+          "/projects/e2e-project/documents?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/projects/e2e-project/schedule",
+          "/projects/e2e-project/schedule?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/projects/e2e-project/engineer/review",
+          "/projects/e2e-project/engineer/review?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/command",
+          "/command?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/architecture",
+          "/canvas?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/handoff",
+          "/handoff?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/validation",
+          "/validation?theme=day&scope=abc%2F9#check"
+        ],
+        [
+          "/audit",
+          "/audit?theme=day&scope=abc%2F9#check"
+        ]
+      ],
+      "errors": []
+    },
+    "source_lint": true,
+    "typecheck": true,
+    "build": true
+  },
+  "tools": {
+    "ruff": 11,
+    "mypy": 11,
+    "mypy_options": "--ignore-missing-imports --follow-imports=silent --explicit-package-bases",
+    "python": "3.12",
+    "database": "loopback scaffold_ci:55826",
+    "postgres_stopped": true
+  },
+  "new_artifacts": {
+    "version_2": {
+      "one-floor-basic": {
+        "case": "one-floor-basic",
+        "run": "76583fc5-eba9-4567-9ae3-1bf2dfe57e2f",
+        "spec": "4c2cc301-4f8f-4215-93b4-6fe5235ae7b4",
+        "version": 2,
+        "DXF": {
+          "dxf/floor-1.dxf": [
+            1184,
+            0,
+            0
+          ],
+          "A-ARCH.dxf": [
+            890,
+            0,
+            0
+          ],
+          "E-ELECTRICAL.dxf": [
+            2954,
+            0,
+            0
+          ],
+          "P-SANITARY.dxf": [
+            1280,
+            0,
+            0
+          ],
+          "S-STRUCTURAL-PRELIM.dxf": [
+            2088,
+            0,
+            0
+          ]
+        },
+        "PDF": {
+          "assumptions-and-gaps.pdf": [
+            3,
+            5293
+          ],
+          "pipe-layout.pdf": [
+            2,
+            2721
+          ],
+          "sld.pdf": [
+            3,
+            5303
+          ]
+        },
+        "sha": {
+          "package.zip": "2c385492d79fefd93435e9242f03ff6b9ccfba26e6eaac22db11971486282e99",
+          "sld.pdf": "52cb2b6264dd58708813b5c68eaf9934a9e626e28047b865d069a556e1cb67bd",
+          "pipe-layout.pdf": "d81286901123d3d3420ed6683edd5f5052349685926350f348ab281374fbc2da",
+          "load-schedule.xlsx": "7166c1f019b66c55b5340e0ae515c8dde3c0c09890bd9c0742fa71d86914d766"
+        },
+        "versions": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "crc": 30,
+        "xlsx": [
+          9,
+          22
+        ]
+      },
+      "one-floor-wet-core": {
+        "case": "one-floor-wet-core",
+        "run": "e29ca762-be00-4322-a710-4e42a0224eb4",
+        "spec": "d5dd3919-feb5-4dc5-b0ae-af44b39cf717",
+        "version": 2,
+        "DXF": {
+          "dxf/floor-1.dxf": [
+            1392,
+            0,
+            0
+          ],
+          "A-ARCH.dxf": [
+            974,
+            0,
+            0
+          ],
+          "E-ELECTRICAL.dxf": [
+            3738,
+            0,
+            0
+          ],
+          "P-SANITARY.dxf": [
+            2077,
+            0,
+            0
+          ],
+          "S-STRUCTURAL-PRELIM.dxf": [
+            1906,
+            0,
+            0
+          ]
+        },
+        "PDF": {
+          "assumptions-and-gaps.pdf": [
+            3,
+            5293
+          ],
+          "pipe-layout.pdf": [
+            3,
+            3806
+          ],
+          "sld.pdf": [
+            5,
+            7368
+          ]
+        },
+        "sha": {
+          "package.zip": "18b38f0872b008eb9f47fe3fe7346bbc623100800fdd9e016b7f3feaa2e9b437",
+          "sld.pdf": "ab6e9e384c5351a74578cdc9ada5a3895776c3143e8e857620e41ceafb86935a",
+          "pipe-layout.pdf": "46a8e33089a05bd56ddd83b16b4c68f5819bfbfbd4b93222697c0e67310d687e",
+          "load-schedule.xlsx": "afb6d21fe638e47bef820e2ad9fd88954a79daab086902108317272431707578"
+        },
+        "versions": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "crc": 30,
+        "xlsx": [
+          9,
+          22
+        ]
+      },
+      "two-floor-solar": {
+        "case": "two-floor-solar",
+        "run": "621f1599-c673-47c6-a3ec-735de28b0f5c",
+        "spec": "3872cfa2-b4fa-4da7-aa4b-bf8eda949e70",
+        "version": 2,
+        "DXF": {
+          "dxf/floor-1.dxf": [
+            1393,
+            0,
+            0
+          ],
+          "dxf/floor-2.dxf": [
+            800,
+            0,
+            0
+          ],
+          "A-ARCH.dxf": [
+            1647,
+            0,
+            0
+          ],
+          "E-ELECTRICAL.dxf": [
+            3704,
+            0,
+            0
+          ],
+          "P-SANITARY.dxf": [
+            2773,
+            0,
+            0
+          ],
+          "S-STRUCTURAL-PRELIM.dxf": [
+            2228,
+            0,
+            0
+          ]
+        },
+        "PDF": {
+          "assumptions-and-gaps.pdf": [
+            3,
+            6031
+          ],
+          "pipe-layout.pdf": [
+            4,
+            5675
+          ],
+          "sld.pdf": [
+            6,
+            10088
+          ]
+        },
+        "sha": {
+          "package.zip": "f598628bca8bab6cd08a9cb4df20da29578a735f65bf68f355dd552a68ab979f",
+          "sld.pdf": "6c5ea1bef985154439510522bcbf53b9d763281cea4862ea599b07888fdefcc9",
+          "pipe-layout.pdf": "e739c90d5061b012b38ecbef19908f17a21d498d8a567372e7f76066cd5b0961",
+          "load-schedule.xlsx": "8ef1cfcadb0bd93b5773b448e53a9d59f4eb791076fd05684810145726519668"
+        },
+        "versions": [
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "crc": 33,
+        "xlsx": [
+          11,
+          24
+        ]
+      }
+    },
+    "version_3": {
+      "project_id": "27f5fe01-56d0-4a68-8e51-d54b7650726e",
+      "spec_id": "2a4e93be-8c26-4d33-974c-0b4cc4c05f48",
+      "design_run_id": "a23e0774-de90-5765-8029-1f29c50141fb",
+      "spec_version": 3,
+      "export_id": "478cf000-13c4-4b8a-9209-8442d5a35fde",
+      "sha256": "c0c87f10810eb2df7513715a735e2968a27132306ff026fbce14514a8b62a13b",
+      "entries": 30
+    },
+    "native_dxf": {
+      "0-A-ARCH.dxf": {
+        "sha256": "b8d8a5956d1fc27882e9ae2708ca6c202b77a84fe9ef928ebf5a585b01562086",
+        "errors": 0,
+        "fixed": 0
+      },
+      "0-E-ELECTRICAL.dxf": {
+        "sha256": "3f1f9fb0b17096f1e57f77ecc4193435c526ed715d07e3040c3a388afce3d790",
+        "errors": 0,
+        "fixed": 0
+      },
+      "0-floor-1.dxf": {
+        "sha256": "001e5ff3654a6e7a74270cabd3e294387c47c43e78f2c6759fd999a2bb5c13ec",
+        "errors": 0,
+        "fixed": 0
+      },
+      "0-P-SANITARY.dxf": {
+        "sha256": "7d7b57e14d39c40826c577be951c39a205472411d30f947ff4f89f44e5d1da88",
+        "errors": 0,
+        "fixed": 0
+      },
+      "0-S-STRUCTURAL-PRELIM.dxf": {
+        "sha256": "29e45f7e9f929cc69ba9a1ac50d4980b039773db0bc6c680eb111fc0b78b1cba",
+        "errors": 0,
+        "fixed": 0
+      },
+      "1-A-ARCH.dxf": {
+        "sha256": "abb129b9c89086189316c7bafd254c9701b83bc3f9ccf90578eb20dc8515fd3c",
+        "errors": 0,
+        "fixed": 0
+      },
+      "1-E-ELECTRICAL.dxf": {
+        "sha256": "7ffadfa82777c8cf08e77a2ae5cc8fd158c2c6afad885e3ee13c6530369d27af",
+        "errors": 0,
+        "fixed": 0
+      },
+      "1-floor-1.dxf": {
+        "sha256": "a6579c8d3a39f784fe9791f874200d32409a03e2eb7cc50964f2cc7321df1ada",
+        "errors": 0,
+        "fixed": 0
+      },
+      "1-P-SANITARY.dxf": {
+        "sha256": "b6f427d6aec0e5b438ce7c1eb2a5ba5262d72e79c498f5b09f230a2b6950e25e",
+        "errors": 0,
+        "fixed": 0
+      },
+      "1-S-STRUCTURAL-PRELIM.dxf": {
+        "sha256": "cf534994f35fd106acec2f9b8a00bf7b2907aed5100928d66a182b984ea5cf49",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-A-ARCH.dxf": {
+        "sha256": "6e041cd410fc880c9a9bd91356445ef265942f5ea4a9630667faaedfad1d54e4",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-E-ELECTRICAL.dxf": {
+        "sha256": "8dc7fb5de62f9d88f2666080158ebc3c30d31a071b4b05d5dec2aa818f5ed743",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-floor-1.dxf": {
+        "sha256": "4818402c7457cca40b789e18be7a1a9a9532eb5a9337d36f52543df249d0f8c6",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-floor-2.dxf": {
+        "sha256": "99d0860f1422f7fe06715745d114b4c54b9d7e10c9502a2952bdd52301f468e3",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-P-SANITARY.dxf": {
+        "sha256": "40a1154d150471125bcaff6b88771192529b2ff4bcc9ae03c29a6ada7f8c0128",
+        "errors": 0,
+        "fixed": 0
+      },
+      "3-S-STRUCTURAL-PRELIM.dxf": {
+        "sha256": "23804637b4847c1d69719a54b4ebabbcce160f44035712093058c9646c9c6c2b",
+        "errors": 0,
+        "fixed": 0
+      },
+      "v3-A-ARCH.dxf": {
+        "sha256": "8f848c56d9d2b5a4261653eb0a966238306cb1b90242e75c9d02cbe75426d586",
+        "errors": 0,
+        "fixed": 0
+      },
+      "v3-E-ELECTRICAL.dxf": {
+        "sha256": "7e832d72a71f0ff297dd416983a09e3865646740ee699159b15e05862dbd70fa",
+        "errors": 0,
+        "fixed": 0
+      },
+      "v3-floor-1.dxf": {
+        "sha256": "ba852804a6fd653572e7b49f9a740464a5f7ccda75218291eb6296ef132ac675",
+        "errors": 0,
+        "fixed": 0
+      },
+      "v3-P-SANITARY.dxf": {
+        "sha256": "480cd716a437cbe81f61500ffc515ae7e90bc25396bec127ffe3f2eebc272212",
+        "errors": 0,
+        "fixed": 0
+      },
+      "v3-S-STRUCTURAL-PRELIM.dxf": {
+        "sha256": "c66d5e57cf1f985ae5a10afd74111ebe28d7839fcc705e9f169fd90e7ebdf7fa",
+        "errors": 0,
+        "fixed": 0
+      }
+    },
+    "excel": [
+      {
+        "File": "test_phase28i_complete_source_0",
+        "Version": "16.0",
+        "Sheets": 9,
+        "Formulas": 22,
+        "FormulaErrors": 0,
+        "READ_ONLY": true,
+        "State": 0
+      },
+      {
+        "File": "test_phase28i_complete_source_1",
+        "Version": "16.0",
+        "Sheets": 9,
+        "Formulas": 22,
+        "FormulaErrors": 0,
+        "READ_ONLY": true,
+        "State": 0
+      },
+      {
+        "File": "test_phase28i_complete_source_3",
+        "Version": "16.0",
+        "Sheets": 11,
+        "Formulas": 24,
+        "FormulaErrors": 0,
+        "READ_ONLY": true,
+        "State": 0
+      }
+    ],
+    "verapdf_2b": [
+      "0-assumptions-and-gaps.pdf 2b",
+      "0-pipe-layout.pdf 2b",
+      "0-sld.pdf 2b",
+      "1-assumptions-and-gaps.pdf 2b",
+      "1-pipe-layout.pdf 2b",
+      "1-sld.pdf 2b",
+      "3-assumptions-and-gaps.pdf 2b",
+      "3-pipe-layout.pdf 2b",
+      "3-sld.pdf 2b"
+    ]
+  },
+  "frozen_w4": {
+    "modified": false,
+    "pin": "FAIL",
+    "H13": [
+      3,
+      1
+    ],
+    "sheet_failures": 17,
+    "sha256_checks": 64
+  },
+  "cloud_baseline": {
+    "id": "f5aa373b-0559-4842-a412-ebec37e676d4",
+    "status": "FAILURE",
+    "commit": "e1f6ba3ca89ec7e69ea2a166540a54b133f4c46d",
+    "finish": "2026-12-14T10:55:05.903587Z",
+    "steps": [
+      {
+        "id": "verify-source",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "backend-lint-and-fast-tests",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "frontend-verify-and-build",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "build-gateway-production",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "verify-rag-production",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "fetch-verapdf-cache",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "live-27-end-to-end-audit",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "retain-live-evidence",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "master-red-ledger",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "verify-main-fast",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "publish-verified-images",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "migrate-canary-promote",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "onprod-track-L1-api-rag",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "onprod-track-L3-browser-e2e",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "onprod-track-L2-32docs-rbac",
+        "status": "SUCCESS"
+      },
+      {
+        "id": "onprod-verdict-and-rollback",
+        "status": "FAILURE"
+      }
+    ]
+  },
+  "cloud_l3": {
+    "suite_passed": 64,
+    "suite_total": 65,
+    "step": "visual-tablet",
+    "gateway_design_run_http": 201,
+    "latency_s": 183.742905992,
+    "post_wait_ms": [
+      180000,
+      240000
+    ],
+    "journey_cap_ms": 360000,
+    "local_probe": {
+      "previous": "TimeoutError",
+      "elapsed": 184058,
+      "hits": 1,
+      "http": 201
+    },
+    "discovered": 6,
+    "static_contract": 1
+  },
+  "previous_receipt": "SCAFFOLD_RF01_01_04_20261214.md",
+  "next": "#128 RF02.01"
+}

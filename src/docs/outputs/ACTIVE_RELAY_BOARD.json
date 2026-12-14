@@ -1,9 +1,9 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T17:11:13+07:00",
+  "updated_at_ict": "2026-12-14T18:56:13+07:00",
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF01_01_TO_04_IN_MAIN_RF01_05_NEXT",
+    "delivery": "RF01_DONE_RF02_01_NEXT",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -16,8 +16,8 @@
     "obsidian_sync_policy": "optional_when_vault_path_configured",
     "source": "Pasted text(1).txt",
     "source_sha256": "6cf3578338effaad22c785368f2f29271e284b0624ed91c5b88d50897347ad9b",
-    "next": "RF01",
-    "next_github_issue": 127,
+    "next": "RF02",
+    "next_github_issue": 128,
     "implementation_started": true,
     "preserve_legacy_behavior": true,
     "red_blockers": [
@@ -72,22 +72,37 @@
         "sequence": 2,
         "sub_tickets": 8,
         "title": "แยกส่วนที่รับผิดชอบ, Commit ฐาน MVC/Catalog, แก้ spec_version & กันส่งซ้ำ",
-        "status": "IN_PROGRESS",
+        "status": "DONE",
         "completed": [
           "RF01.01",
           "RF01.02",
           "RF01.03",
-          "RF01.04"
+          "RF01.04",
+          "RF01.05",
+          "RF01.06",
+          "RF01.07",
+          "RF01.08"
         ],
-        "next_sub_ticket": "RF01.05",
         "commits": {
           "RF01.01": "f55f16112c973c08780bc378aa982617396e1ed2",
           "RF01.02a": "b7b9522cb7d165b61674147957124c7fcea4a3f7",
           "RF01.02b": "0ed78ccab015030563ce7dcb1d9fd37c463499f6",
           "RF01.03": "60a397d09132e14755f7d6a3546f323bd61ab87a",
-          "RF01.04": "66c49475b692c8a75044966c3a0de102db56965a"
+          "RF01.04": "66c49475b692c8a75044966c3a0de102db56965a",
+          "RF01.05": "037d05e482a1710b64cd97478eca5ed8782f8010",
+          "RF01.05_redirect": "cbd57fad91c263a79cc1f2b97398a7439f669107",
+          "RF01.06": "94788bfd775b214de43464eccc90cc6b1e4d4b32",
+          "RF01.07": "07d41c4d29354dc2de9b88c2b77278a6d357aabc",
+          "RF01.07_types": "309ef86c70fe27c791314142d1a971b2a5bb795a",
+          "RF01.08": "4a2b1e511b0107873de04be0943e6faae2f37161",
+          "RF01.08_smoke": "7637812daae91abccd561f7e868c40f31134504d",
+          "RF01.08_live": "d32276cd1bf0d91ea033f6e7b03dcdd123c3cd5d"
         },
-        "verified_receipt": "src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md"
+        "verified_receipt": "src/docs/outputs/SCAFFOLD_RF01_05_08_20261214.json",
+        "done": true,
+        "prior_receipt": "src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md",
+        "report": "src/docs/outputs/SCAFFOLD_RF01_05_08_20261214.md",
+        "construction": "13/40"
       },
       {
         "id": "RF02",
@@ -162,7 +177,7 @@
         "status": "NOT_STARTED"
       }
     ],
-    "next_sub_ticket": "RF01.05"
+    "next_sub_ticket": "RF02.01"
   },
   "archetype_mvc_review": {
     "status": "DONE_LOCAL",

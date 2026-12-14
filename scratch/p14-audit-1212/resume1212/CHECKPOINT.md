@@ -1,5 +1,41 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## RF01 #127 · DONE 8/8 · next #128 RF02.01 · 2026-12-14 18:56 ICT
+
+037d05e, cbd57fa, 94788bf, 07d41c4, 309ef86, 4a2b1e5, 7637812, d32276c · 30 files changed, 4092 insertions(+), 3099 deletions(-). pytest 983/994 · ROUND 54/65 · RF00 failures still present 11 · new failures 0 · Vitest 179/179 · smoke 6/6. Ruff/MyPy 11 files, ESLint, Prettier, tsc, build and 21 routes passed. ProjectSpec version 3, one Run on retry. 21 native DXF, 9 PDF/A-2b, 3 Excel workbooks with 68 formulas. W4 is unchanged. Construction 13/40. Local PostgreSQL 55826 stopped. Cloud FAILURE 15/16 for e1f6ba3 only. Full receipt src/docs/outputs/SCAFFOLD_RF01_05_08_20261214.md. Continue in the same main worktree, preserve both PHASE28I history edits.
+
+## RF01 #127 · d32276c · scoped verification · 2026-12-14 18:49 ICT
+
+Verified L3 single POST. Cloud baseline e1f6ba3 failed at 15/16. CAD node IDs split at 478, 576 and 581 for concurrent execution. Use cad-prefix.json and CADREST, ZIPFIRST, ZIPLAST only for the final CAD count. CAD+SHEET+EXPORT 579/586 executed (579 pass) · ROUND 65/65 executed (54 pass). 11 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · d32276c · scoped verification · 2026-12-14 18:35 ICT
+
+Verified L3 single POST. Cloud baseline e1f6ba3 failed at 15/16. CAD node IDs split at 478, 576 and 581 for concurrent execution. Use cad-prefix.json and CADREST, ZIPFIRST, ZIPLAST only for the final CAD count. CAD+SHEET+EXPORT 484/586 executed (484 pass) · ROUND 65/65 executed (54 pass). 11 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · d32276c · scoped verification · 2026-12-14 18:31 ICT
+
+RF01 and L3 on main, prior build e1f6ba3 15/16 due to tablet 180 s vs 183.743 s. New single POST local check 184058 ms HTTP 201, no retry. CAD+SHEET+EXPORT 476/586 executed (476 pass) · ROUND 65/65 executed (54 pass). 11 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · d32276c · scoped verification · 2026-12-14 18:17 ICT
+
+RF01 and L3 on main, prior build e1f6ba3 15/16 due to tablet 180 s vs 183.743 s. New single POST local check 184058 ms HTTP 201, no retry. CAD+SHEET+EXPORT 476/586 executed (476 pass) · ROUND 61/65 executed (51 pass). 10 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · d32276c · scoped verification · 2026-12-14 18:03 ICT
+
+RF01 and L3 on main, prior build e1f6ba3 15/16 due to tablet 180 s vs 183.743 s. New single POST local check 184058 ms HTTP 201, no retry. CAD+SHEET+EXPORT 457/586 executed (457 pass) · ROUND 48/65 executed (39 pass). 9 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · 7637812 · scoped verification · 2026-12-14 17:52 ICT
+
+RF01.05–08 implemented. 4a2b1e5 isolates users/turns and makes run retries idempotent. 7637812 waits for the preview PDF before checking the log. AUTH/IA/NLP/TURN/LOCK 309/309, CLAIM 2/2, PIN7 31/31, VERSION3 1/1 (same run replayed, version 3 verified through downloaded ZIP), Vitest 179/179, smoke 6/6, 21 direct/refresh/back paths including root redirects. Ruff + MyPy 11 files, lint/format/type/build passed. 16 DXFs with zero AutoCAD audit errors, veraPDF 9/9, Excel recalculated 68 formulas in 3 read-only workbooks. CAD+SHEET+EXPORT 428/586 executed (428 pass) · ROUND 30/65 executed (25 pass). 5 failed, 0 outside RF00 list. Continue existing runners under scratch/rf01-05-08-1214. Keep 127.0.0.1:55826/scaffold_ci isolated until completion. #127 awaits final receipt, branch sync and push. Leave both PHASE28I history edits untouched. Construction 13/40.
+
+## RF01 #127 · C018 committed · C019 in verification · 2026-12-14 17:41 ICT
+
+07d41c4 binds ProjectSpec.version to new run, estimate and export with no rewrite of W4. 309ef86 clears the 13 pre-existing MyPy findings in scope. PIN7 31/31 and Ruff/MyPy clean. Two new v2 real DB runs (one-floor-basic, one-floor-wet-core) match spec/snapshot/Canvas/generator/manifest. 60 ZIP entries passed CRC, ezdxf 10/10 without errors, veraPDF 6/6 2b. Excel 16 read-only full recalculation finished for 2 workbooks without formula errors. RF01.08 not yet committed. Two concurrent Brief writes returned 201/201 before the single-child claim; CLAIM now 2/2 incl. run retry and permission. UI e8b 176/176. Continue existing ROUND, CAD+SHEET+EXPORT, AUTH+IA+NLP+TURN+LOCK runners from scratch/rf01-05-08-1214. Two-floor-three-phase failed in baseline and current ROUND. Check native CAD, Cloud, final diffs and exact failures before closure. Keep PostgreSQL 55826 local only until runners finish; stop after. No release approval.
+
+## RF01 #127 · C016 + C017 on main · C018 verification · 2026-12-14 17:29 ICT
+
+RF01.05 037d05e + cbd57fa (two protected redirects reproduced, then fixed), AUTH 41/41, UI + routes 50/50, smoke 6/6, lint / Prettier / tsc / build 0. RF01.06 94788bf, UI + BRIEF + DOC + routes 171/171, IA + NLP + TURN + LOCK 268/268, lint / Prettier / tsc 0. RF01.07 source and tests on disk, not signed off. RF01.08 pending. W4 PIN unchanged: T2 + H13 64 hashes, H13 3 vs 1 and 17 sheet failures. See scratch/rf01-05-08-1214 for progress. Dedicated 127.0.0.1:55826/scaffold_ci only. No duplicate runner, branch, worktree or project. Keep PHASE28I_ISSUE_REGISTER_20261212.md and PHASE28I_T2_HANDOFF_20261213.md out of commits. Not pushed yet. Construction 13/40.
+
 ## RF01 #127 · 4/8 · next RF01.05 · 2026-12-14 17:11 ICT
 
 [x] RF01.01–04 · MVC, ST03, EL02, Brief and House Catalog V1 (12 JPEGs) on main. See src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md. [ ] RF01.05–08 still open. Keep legacy URLs, rights, formulas and history. H13 QA02 remains 3 vs 1. Construction 13/40. No deployment.
