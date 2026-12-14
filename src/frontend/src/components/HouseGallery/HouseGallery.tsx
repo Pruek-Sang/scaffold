@@ -4,24 +4,62 @@ import {
   Bath,
   BedDouble,
   CarFront,
+  Moon,
   SlidersHorizontal,
+  Sun,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { filters, matches, roof, useHouseCatalog, type House } from "./catalog";
 import { HousePhoto, HousePreview } from "./HousePreview";
 import "./houseGallery.css";
 
+const themeKey = "scaffold.gallery.theme";
+
+function savedTheme() {
+  try {
+    return localStorage.getItem(themeKey) === "night" ? "night" : "day";
+  } catch {
+    return "day";
+  }
+}
+
 export default function HouseGallery() {
   const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const [preference, setPreference] = useState(savedTheme);
+  const requested = params.get("theme");
+  const theme =
+    requested === "night" || requested === "day" ? requested : preference;
+  const day = theme === "day";
+  function toggleTheme() {
+    const next = day ? "night" : "day";
+    setPreference(next);
+    try {
+      localStorage.setItem(themeKey, next);
+    } catch {
+      /* Private mode can still use the URL. */
+    }
+    const url = new URLSearchParams(params);
+    url.set("theme", next);
+    setParams(url, { replace: true, state, preventScrollReset: true });
+  }
   const catalog = useHouseCatalog();
   return (
-    <main className="house-gallery">
+    <main className="house-gallery" data-theme={theme}>
       <header>
         <Link to={state?.from === "/brief" ? "/brief" : "/"}>
           <ArrowLeft aria-hidden="true" size={18} /> ย้อนกลับ
         </Link>
         <b>SCAFFOLD</b>
+        <button
+          className="house-theme"
+          aria-label={day ? "Night CAD" : "Day Light"}
+          onClick={toggleTheme}
+        >
+          {day ? <Moon size={18} /> : <Sun size={18} />}
+          <span>{day ? "Night CAD" : "Day Light"}</span>
+        </button>
         <Link to="/brief">
           ข้ามไป Brief <ArrowRight aria-hidden="true" size={18} />
         </Link>

@@ -1,3 +1,52 @@
+.house-gallery[data-theme="day"] {
+  color-scheme: light;
+  --bg: #faf8f5;
+  --panel: #ffffff;
+  --panel-3: #f1ede6;
+  --text: #1e3a5f;
+  --text-soft: #435468;
+  --line: #dfd9d2;
+  --line-strong: #968b81;
+  --gold: #904823;
+  --orange: #914423;
+  --blue: #165597;
+  --house-accent: #b86b43;
+}
+.house-gallery :is(select, button, a):focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.house-gallery .house-open:focus-visible {
+  outline-offset: -4px;
+  outline-style: double;
+  outline-width: 6px;
+}
+.house-gallery .house-theme {
+  margin-left: auto;
+}
+.house-gallery > header a:last-child {
+  background: var(--text);
+  color: var(--panel);
+  border-color: transparent;
+}
+.house-gallery > header b {
+  border-left: 3px solid var(--house-accent, var(--gold));
+  padding-left: 10px;
+  margin-left: 12px;
+}
+.house-gallery[data-theme="day"] article {
+  box-shadow: 0 4px 14px rgba(44, 34, 20, 0.04);
+}
+@media (max-width: 700px) {
+  .house-theme span {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .house-gallery > header a svg {
+    display: none;
+  }
+}
 .house-gallery {
   min-height: 100dvh;
   background: var(--bg);

@@ -415,6 +415,53 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  for (const [width, height, columns] of [[1440, 900, 3], [768, 1024, 2], [390, 844, 1]] as const) {
+    test(`gallery at ${width}px keeps both themes scoped and legible`, async ({ page }, info) => {
+      await mockScaffoldApi(page);
+      await page.setViewportSize({ width, height });
+      await page.goto("/houses");
+      const gallery = page.locator(".house-gallery");
+      await expect(gallery).toHaveAttribute("data-theme", "day");
+      await expect(gallery.locator("[data-house]")).toHaveCount(12);
+      await expect(gallery.locator(".house-expand").first()).toBeVisible();
+      await expect(page.locator(".house-grid")).toHaveCSS("display", "grid");
+      expect(await page.locator(".house-grid").evaluate(grid =>
+        getComputedStyle(grid).gridTemplateColumns.split(" ").length)).toBe(columns);
+      for (const theme of ["day", "night"]) {
+        if (theme === "night") await page.getByRole("button", { name: "Night CAD" }).click();
+        await expect(gallery).toHaveAttribute("data-theme", theme);
+        await page.screenshot({ path: info.outputPath(`houses-${width}-${theme}.png`) });
+        await page.getByRole("button", { name: "ตัวกรอง" }).click();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        const contrast = await gallery.evaluate(root => {
+          const luminance = (color: string) => (color.match(/\d+/g) ?? []).slice(0, 3).reduce((total, n, i) => {
+            const v = Number(n) / 255;
+            return total + [0.2126, 0.7152, 0.0722][i]! * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+          }, 0);
+          return ["h1", "article h2", "article p", ".house-warning", "article small"].map(selector => {
+            const el = root.querySelector(selector)!;
+            const fg = luminance(getComputedStyle(el).color);
+            const bg = luminance(getComputedStyle(el.closest("article") ?? root).backgroundColor);
+            return (Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05);
+          });
+        });
+        expect(Math.min(...contrast)).toBeGreaterThanOrEqual(4.5);
+        await page.keyboard.press("Tab");
+        await expect(page.getByLabel("จำนวนชั้น")).toBeFocused();
+        await expect(page.getByLabel("จำนวนชั้น")).toHaveCSS("outline-style", "solid");
+        await page.getByRole("button", { name: "ตัวกรอง" }).click();
+      }
+      await page.reload();
+      await expect(gallery).toHaveAttribute("data-theme", "night");
+      await page.goto("/houses?theme=day");
+      await expect(gallery).toHaveAttribute("data-theme", "day");
+      await page.goto("/brief");
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-theme", "night");
+      await page.goto("/catalog?theme=day");
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-theme", "day");
+    });
+  }
+
   test("gallery filters the manifest, supports keys, zoom, swipe and no matches", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/houses");
