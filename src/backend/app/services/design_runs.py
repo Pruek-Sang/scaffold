@@ -924,6 +924,17 @@ async def execute_design_run(
         declared_architecture = spec.spec_json.get("architecture")
         if not isinstance(declared_architecture, dict):
             declared_architecture = {}
+        from app.services.muji_preliminary import ceiling_references, frozen_defaults, opening_references
+
+        draft = frozen_defaults(spec.spec_json)
+        if draft:
+            runtime_snapshot["muji_opening_references"] = opening_references(draft, architecture_snapshot)
+            if "ceiling_height_m" not in declared_architecture and "ceiling_finishes" not in declared_architecture:
+                target = draft["ceiling"]["height_above_ffl_m"]
+                declared_architecture = {
+                    **declared_architecture,
+                    "ceiling_targets_m": {room["room_type"]: target for room in architecture_snapshot["rooms"]},
+                }
         if "ceiling_finishes" in declared_architecture:
             runtime_snapshot["architecture"] = {"ceiling_finishes": declared_architecture["ceiling_finishes"]}
         has_level2_wall_catalog = two_storeys and any(
@@ -940,6 +951,7 @@ async def execute_design_run(
             )).all())
             finishes, parameters = resolve_preliminary_ceiling_finishes(
                 architecture_snapshot, declared_architecture, systems,
+                draft_systems=ceiling_references(draft) if draft else None,
             )
             runtime_snapshot["architecture"] = {"ceiling_finishes": finishes}
             runtime_snapshot["preliminary_ceiling_parameter_register"] = parameters
@@ -1074,6 +1086,14 @@ async def execute_design_run(
             if note:
                 runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
                 wall_assumptions.append(note)
+        elif draft:
+            # A paid price book must not remove the draft panel from the coordination review.
+            # Never substitute a regional soil assumption or change the bound price book here.
+            from app.services.calculators.estimate_reference import preliminary_basis
+
+            selected = preliminary_basis("central_bkk", "thai_standard_plugon")
+            selected["panel"] = deepcopy(draft["lp1_reference"])
+            runtime_snapshot["preliminary_basis"] = deepcopy(selected)
         runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
         house_spec["electrical_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]

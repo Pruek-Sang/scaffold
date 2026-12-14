@@ -59,6 +59,7 @@ async def test_reference_contract(async_client: AsyncClient, auth_headers_fixtur
     assert spec["brief_configuration"]["reference"]["archetype_id"] == "SC-1F-MUJI"
     assert spec["program"]["floor_count"]["value"] == 2
     assert "pilot_area_ledger" not in spec["brief_configuration"]
+    assert "muji_preliminary" not in spec["brief_configuration"]
 
 
 # Verbatim master brief inputs. These are owner targets, not model identifiers.
@@ -340,6 +341,41 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     ids = {room["room_id"] for room in ledger["floors"][0]["rooms"]}
     assert {room["id"] for room in source["rooms"]} == ids
     assert len(source["openings"]) == 20
+    draft = frozen["brief_configuration"]["muji_preliminary"]
+    assert draft == spec["brief_configuration"]["muji_preliminary"]
+    assert draft["status"] == "PRELIMINARY" and draft["payable"] is False
+    assert draft["construction_release"] is False
+    assert draft["site"]["road_level_m"] == -0.3 and draft["site"]["survey"] == "NEEDS_EVIDENCE"
+    assert draft["sanitary"]["installed_elevations"] == "NEEDS_EVIDENCE"
+    assert draft["roof"]["R1"]["pitch_deg"] == 26 and draft["roof"]["R1"]["eaves_m"] == 0.6
+    fascia = draft["roof"]["fascia"]
+    assert fascia["material_thb"] + fascia["labor_thb"] == fascia["total_thb"] == 165
+    assert fascia["gov_ref_thb"] == 152.25
+    assert source["floors"][0]["level_z_m"] == source["floors"][0]["z_top_m"] == 0.5
+    by_room = {r["id"]: r["room_type"] for r in source["rooms"]}
+    finishes = frozen["preliminary_ceiling_parameter_register"]
+    assert len(finishes) == 10 and {r["room_id"] for r in finishes} == ids
+    for finish in finishes:
+        room_type = by_room[finish["room_id"]]
+        assert finish["height_above_floor_mm"] == 2800 and finish["target_met"]
+        assert finish["catalog_code"] == ("ARCH-SOFFIT-V3" if room_type == "parking" else "ARCH-CEIL-GYP9")
+        assert finish["catalog_entry_id"] is None
+        if room_type == "bathroom":
+            assert finish["catalog_source"]["board"] == "MoistBloc"
+    references = frozen["muji_opening_references"]
+    assert references.keys() == {o["id"] for o in source["openings"] if o["opening_type"] != "opening"}
+    assert sum(r["code"] == "ARCH-DOOR-D03" for r in references.values()) == 2
+    assert sum(r["code"] == "ARCH-DOOR-D01" for r in references.values()) == 1
+    assert [r["fixed_circular_infill"]["rough_opening_mm"] for r in references.values()
+            if "fixed_circular_infill" in r] == [[1200, 1200]]
+    electrical = calculations["electrical"]
+    assert draft["lp1_reference"]["main_breaker_type"] == "RCBO_2P_50A_30mA_10kA"
+    assert electrical["main_breaker_a"] == 80
+    assert electrical["preliminary_panel"]["status"] == "reference_only"
+    assert len(electrical["circuits"]) == 12
+    assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])
+    road = source["ancillary_geometry"]["site_boundary_vertices"][0]["properties"]["road_frontage"][0]
+    assert road["road_width_m"] == 6 and road["source_status"] == "derived_preliminary"
     _assert_boq_truth(boq)
     # Every measured line must survive either as a priced row or a pending rate.
     takeoff = calculations["boq"]["items"]
@@ -555,3 +591,26 @@ def test_canvas_rejects_mismatched_pilot_measurements(fault: str) -> None:
     with pytest.raises(HTTPException) as caught:
         _measured_pilot(run, [room])
     assert caught.value.status_code == 409
+
+
+def test_muji_draft_requires_opt_in_and_preserves_declared_road() -> None:
+    from app.services.brief_materialization import _site_design_intent
+    from app.services.muji_preliminary import draft_defaults, frozen_defaults
+
+    identity = {"archetype_id": "SC-1F-MUJI", "catalog_version": "1.0.1"}
+    config = {"reference": identity, "muji_preliminary": draft_defaults()}
+    spec = {"brief_configuration": config}
+    assert frozen_defaults(spec) is None
+    assert "road_frontage" not in _site_design_intent(spec, 16, 22)
+    config["pilot_layout"] = {**identity, "archetype_id": "SC-2F-HIP"}
+    assert frozen_defaults(spec) is None
+    config["pilot_layout"] = identity
+    site = _site_design_intent(spec, 16, 22)
+    assert site["road_frontage"][0]["road_width_m"] == 6.0
+    assert site["road_frontage"][0]["source_status"] == "derived_preliminary"
+    actual = _site_design_intent({**spec, "site": {"road_width_m": {"value": 8.5}}}, 16, 22)
+    assert actual["road_frontage"][0]["road_width_m"] == 8.5
+    assert actual["road_frontage"][0]["source_status"] == "user_provided"
+    config["muji_preliminary"]["payable"] = True
+    with pytest.raises(ValueError, match="preliminary review only"):
+        frozen_defaults(spec)

@@ -611,6 +611,19 @@ def _site_design_intent(
         if road_width is not None and 0 < road_width < math.inf
         and not _extract_scalar(spec_json, "site", "road_frontage", default=None) else []
     )
+    from app.services.muji_preliminary import frozen_defaults
+
+    draft = frozen_defaults(spec_json)
+    if (draft and road_width_input is None and not _extract_scalar(
+            spec_json, "site", "road_frontage", default=None)
+            and _extract_scalar(spec_json, "site", "front_direction", default="south") == "south"):
+        road_frontage = [{
+            "id": "edge-0-1", "start_vertex_index": 0, "end_vertex_index": 1,
+            "road_name": "PRELIMINARY ROAD - SURVEY PENDING",
+            "road_width_m": draft["site"]["road_width_m"],
+            "source_status": "derived_preliminary",
+            "source_path": "brief_configuration.muji_preliminary.site.road_width_m",
+        }]
     access_value = site.get("vehicle_access_side") if isinstance(site, dict) else None
     access_side = access_value.get("value") if isinstance(access_value, dict) else access_value
     # The label is a user constraint. The marker within that half of the
@@ -3266,6 +3279,10 @@ async def materialize_brief_to_rooms(
         await db.delete(stale_floor)
 
     # ── 3. Create/ensure Floor rows ───────────────────────────────────────
+    from app.services.muji_preliminary import frozen_defaults
+
+    draft = frozen_defaults(spec_json)
+    ffl_m = draft["levels_m"]["ffl"] if draft else 0.0
     for floor_num in range(1, floor_count + 1):
         # Idempotent lookup
         stmt = select(Floor).where(
@@ -3281,8 +3298,8 @@ async def materialize_brief_to_rooms(
                 project_id=project.id,
                 floor_number=floor_num,
                 name=floor_name,
-                level_z_m=Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3))),
-                z_top_m=Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3))),
+                level_z_m=Decimal(str(round(ffl_m + (floor_num - 1) * floor_to_floor_m, 3))),
+                z_top_m=Decimal(str(round(ffl_m + (floor_num - 1) * floor_to_floor_m, 3))),
                 slab_thickness_m=Decimal(str(round(slab_thickness_m, 3))),
                 status="preliminary",
                 source_spec_id=project_spec.id,
@@ -3292,7 +3309,7 @@ async def materialize_brief_to_rooms(
             floors_created += 1
         else:
             floor = existing_floor
-            next_level = Decimal(str(round((floor_num - 1) * floor_to_floor_m, 3)))
+            next_level = Decimal(str(round(ffl_m + (floor_num - 1) * floor_to_floor_m, 3)))
             next_slab = Decimal(str(round(slab_thickness_m, 3)))
             if floor.status != "confirmed":
                 changed = False

@@ -76,6 +76,7 @@ def _ceiling_stair_separation(
 
 def resolve_preliminary_ceiling_finishes(
     geometry: dict[str, Any], declared: dict[str, Any], catalog: Sequence[Any],
+    *, draft_systems: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Extend the explicit list without changing declared room selections."""
     supplied = declared.get("ceiling_finishes", [])
@@ -152,10 +153,19 @@ def resolve_preliminary_ceiling_finishes(
             else None
         )
         preferred_height = target if target is not None and (default_height or room_type == "parking") else base_height
-        entry = by_code.get(_FINISH_CODE[environment])
-        if entry is None:
-            continue
-        data = entry.data or {}
+        if draft_systems is not None:
+            data = draft_systems.get(environment, {})
+            if not data.get("code"):
+                continue
+            code = data["code"]
+            entry_id = None
+        else:
+            entry = by_code.get(_FINISH_CODE[environment])
+            if entry is None:
+                continue
+            data = entry.data or {}
+            code = entry.code
+            entry_id = str(entry.id)
         if (data.get("environment") != environment or data.get("source_status") != "PROVISIONAL"
                 or not data.get("source_url") or not data.get("source_section")):
             continue
@@ -243,7 +253,7 @@ def resolve_preliminary_ceiling_finishes(
         results.append({
             "schema": "scaffold.ceiling_finish/1", "finish_id": finish_id, "room_id": room_id,
             "floor_id": room["floor_id"], "height_above_floor_mm": height * 1000,
-            "material_ref": entry.code, "source_status": "derived_preliminary", "pattern": {"kind": "plain"},
+            "material_ref": code, "source_status": "derived_preliminary", "pattern": {"kind": "plain"},
             "source_ref": {
                 "source_id": geometry["spec_id"], "source_path": f"architecture.ceiling_finishes[{len(results)}]",
             },
@@ -263,8 +273,8 @@ def resolve_preliminary_ceiling_finishes(
                     (beam_soffit_mm - level_by_floor[room["floor_id"]]) / 1000.0, 3
                 ),
             } if beam_soffit_mm is not None else {}),
-            "service_clearance_mm": clearance, "catalog_entry_id": str(entry.id),
-            "catalog_code": entry.code, "catalog_source": data, "status": "PRELIMINARY",
+            "service_clearance_mm": clearance, "catalog_entry_id": entry_id,
+            "catalog_code": code, "catalog_source": data, "status": "PRELIMINARY",
             "overhead_basis": "Full overhead coverage from frozen slab or roof geometry; suspension and MEP clearance remain for review",
             "overhead_sources": support_sources,
             **({"stair_passage_clearance_sources": stair_sources} if stair_sources else {}),
