@@ -619,18 +619,19 @@ export async function fetchEstimateReview(
   return result.review;
 }
 
+function runExportsPath(designRunId: string) {
+  return `/design-runs/${designRunId}/exports`;
+}
+
 export async function fetchDesignRunExports(
   designRunId: string,
   signal?: AbortSignal,
   batchId?: string,
 ): Promise<ExportRead[]> {
   const query = batchId ? `?batch_id=${encodeURIComponent(batchId)}` : "";
-  return apiRequest<ExportRead[]>(
-    `/design-runs/${designRunId}/exports${query}`,
-    {
-      signal,
-    },
-  );
+  return apiRequest<ExportRead[]>(`${runExportsPath(designRunId)}${query}`, {
+    signal,
+  });
 }
 
 export async function fetchExportBatchStatus(
@@ -638,7 +639,7 @@ export async function fetchExportBatchStatus(
   batchId: string,
 ): Promise<{ status: string; failed_codes: string[] }> {
   return apiRequest(
-    `/design-runs/${designRunId}/exports/batches/${encodeURIComponent(batchId)}`,
+    `${runExportsPath(designRunId)}/batches/${encodeURIComponent(batchId)}`,
   );
 }
 
@@ -647,7 +648,7 @@ export async function generateDesignRunExport(
   documentCode: string,
 ): Promise<ExportRead> {
   return apiRequest<ExportRead>(
-    `/design-runs/${designRunId}/exports/${documentCode}`,
+    `${runExportsPath(designRunId)}/${documentCode}`,
     {
       method: "POST",
     },
@@ -663,7 +664,7 @@ export async function generateAllDesignRunExports(
   message: string;
   status: string;
 }> {
-  return apiRequest(`/design-runs/${designRunId}/exports`, {
+  return apiRequest(runExportsPath(designRunId), {
     method: "POST",
   });
 }

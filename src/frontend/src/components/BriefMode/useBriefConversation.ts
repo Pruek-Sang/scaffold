@@ -1,3 +1,4 @@
+import { runExportsKey, scheduleKey } from "../../services/projectQueryKeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -427,10 +428,10 @@ export function useBriefConversation(
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
         queryClient.invalidateQueries({
-          queryKey: ["project-schedule", projectId],
+          queryKey: scheduleKey(projectId),
         }),
         queryClient.invalidateQueries({
-          queryKey: ["design-run-exports", data.id],
+          queryKey: runExportsKey(data.id),
         }),
         queryClient.invalidateQueries({
           queryKey: ["engineer-review", projectId],
@@ -635,7 +636,7 @@ export function useBriefConversation(
         queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
         queryClient.invalidateQueries({
-          queryKey: ["project-schedule", projectId],
+          queryKey: scheduleKey(projectId),
         }),
         queryClient.invalidateQueries({
           queryKey: ["engineer-review", projectId],

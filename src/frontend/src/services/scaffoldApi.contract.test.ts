@@ -430,6 +430,21 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(blob.size).toBeGreaterThan(0);
   });
 
+  it("keeps one authorized GET, the exact signal and encoded batch scope", async () => {
+    const fetchMock = mockFetch(jsonResponse([]));
+    const { signal } = new AbortController();
+    await fetchDesignRunExports("r1", signal, "a/b &c");
+    const { init, url } = firstRequest(fetchMock);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(init.signal).toBe(signal);
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(headersOf(init).get("Authorization")).toBe(
+      "Bearer frontend-contract-token",
+    );
+    expect(url).toBe("/api/v1/design-runs/r1/exports?batch_id=a%2Fb%20%26c");
+  });
+
   it("lists design-run exports without duplicating the API prefix", async () => {
     const fetchMock = mockFetch(jsonResponse([]));
 

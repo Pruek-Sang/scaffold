@@ -1,3 +1,4 @@
+import { runExportsKey, scheduleKey } from "../services/projectQueryKeys";
 import {
   type QueryClient,
   useMutation,
@@ -70,9 +71,7 @@ async function waitForCanonicalExports(
         batch
           ? fetchDesignRunExports(designRunId, undefined, batch.id)
           : fetchDesignRunExports(designRunId),
-      queryKey: batch
-        ? ["design-run-exports", designRunId, batch.id]
-        : ["design-run-exports", designRunId],
+      queryKey: runExportsKey(designRunId, batch?.id),
       staleTime: 0,
     });
 
@@ -87,7 +86,7 @@ async function waitForCanonicalExports(
       // Stream completed files immediately into the live Documents grid so
       // users can preview/download fast files while CAD/DXF finishes.
       queryClient.setQueryData<ExportRead[]>(
-        ["design-run-exports", designRunId],
+        runExportsKey(designRunId),
         (current = []) => {
           const byCode = new Map(
             current.map((item) => [item.document_code, item]),
@@ -153,19 +152,17 @@ export function useDocumentsQuery(projectId: string) {
   } | null>(null);
   const [activeCategoryCodes, setActiveCategoryCodes] = useState<string[]>([]);
 
-  const activeProjectId = projectId;
-
   const scheduleQuery = useQuery({
-    enabled: Boolean(activeProjectId),
-    queryFn: ({ signal }) => fetchProjectSchedule(activeProjectId!, signal),
-    queryKey: ["project-schedule", activeProjectId],
+    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
+    queryKey: scheduleKey(projectId),
   });
   const designRunId = scheduleQuery.data?.design_run_id ?? null;
 
   const exportsQuery = useQuery({
     enabled: Boolean(designRunId),
     queryFn: ({ signal }) => fetchDesignRunExports(designRunId!, signal),
-    queryKey: ["design-run-exports", designRunId],
+    queryKey: runExportsKey(designRunId),
   });
 
   const generateOneMutation = useMutation({
@@ -173,10 +170,10 @@ export function useDocumentsQuery(projectId: string) {
       generateDesignRunExport(designRunId!, documentCode),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["design-run-exports", designRunId],
+        queryKey: runExportsKey(designRunId),
       });
       await queryClient.invalidateQueries({
-        queryKey: ["project-schedule", activeProjectId],
+        queryKey: scheduleKey(projectId),
       });
     },
   });
@@ -186,7 +183,7 @@ export function useDocumentsQuery(projectId: string) {
       setGenerateAllProgress({ done: 0, total: GENERATE_ALL_CODES.length });
       const previousExports = await queryClient.fetchQuery({
         queryFn: () => fetchDesignRunExports(designRunId!),
-        queryKey: ["design-run-exports", designRunId],
+        queryKey: runExportsKey(designRunId),
         staleTime: 0,
       });
       const batch = await generateAllDesignRunExports(designRunId!);
@@ -211,10 +208,10 @@ export function useDocumentsQuery(projectId: string) {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: ["design-run-exports", designRunId],
+          queryKey: runExportsKey(designRunId),
         }),
         queryClient.invalidateQueries({
-          queryKey: ["project-schedule", activeProjectId],
+          queryKey: scheduleKey(projectId),
         }),
       ]);
     },
@@ -226,7 +223,7 @@ export function useDocumentsQuery(projectId: string) {
       for (const code of codes) {
         await generateDesignRunExport(designRunId!, code);
         await queryClient.invalidateQueries({
-          queryKey: ["design-run-exports", designRunId],
+          queryKey: runExportsKey(designRunId),
         });
       }
     },
@@ -235,14 +232,14 @@ export function useDocumentsQuery(projectId: string) {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["project-schedule", activeProjectId],
+        queryKey: scheduleKey(projectId),
       });
     },
   });
 
   const packageMutation = useMutation({
     mutationFn: (audience: PackageAudience) =>
-      downloadProjectPackage(activeProjectId!, audience, designRunId!),
+      downloadProjectPackage(projectId, audience, designRunId!),
     onSuccess: (blob, audience) => {
       downloadBlob(
         blob,
