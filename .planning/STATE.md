@@ -1,5 +1,17 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF04 #130 · 2026-12-15 04:34 ICT
+
+CAD replay 2/2 generated, truth PASS and mirror parity in 9 categories. Strict score stays 2/10 with 17 disclosed gaps per hand before LP-1. Source warnings on both hands record +350 mm sill to target, R2 up to 398.452 mm above R1, 5 and 2 column-head projections above the respective control surfaces (max 12.193 and 2.187 mm). No beam soffit claim. ARC/STRUCT/Brief 325, minimum 1, Ruff and MyPy 380 clean. 409 restored. Follow owner's preliminary workflow for the new DIN LP-1 and then HIP. Do not edit the old result, source elevations or clearance thresholds.
+
+## RF04 #130 · 2026-12-15 04:32 ICT
+
+Local PG 55826/scaffold_ci (PID 29624). MUJI bay, source-head faces, R1/R2 joint and beam clearance review added. A consistent 2.59 m opening returned HTTP 500 before the pilot-specific API fix, now 409 NEEDS_ENGINEER_INPUT with required 2.60 m. Minimum pair 1/1, ARC + STRUCT + Brief 325/325. New CAD export in progress. Owner accepts preliminary software review separately from engineer sign-off. Preserve all CAD scores, roof/hydraulic gaps and 13/40. Next implement the owner-specified 36M, 2 x 18 LP-1 preliminary layout only for matching calculated 1P 80 A and 12 RCBO circuits. Preserve measured loads, explicit project data and original price book. See LP1_MUJI.md for the pre-change record. No ticket closure, push or live test this round yet.
+
+## RF04 #130 · 2026-12-15 04:19 ICT
+
+Verified 642ebbce on both local and remote branches. CircleCI 0deb8479-0dd7-4897-aa6a-b664317d98e6 and d7c9fc76-d9ff-49e5-851c-8d68cfd31843 passed 5/5 each. Confirmed existing 53/53, 171/171, A7 2/2, protected mirror 1/1 and Fast 285/285 logs. PG 55826 stopped. Continue with source-bound MUJI clearance and roof evidence. Keep the 409, LP-1 50 A reference vs calculated 80 A and all disclosure gates. CAD 2/10 per hand, HIP locked, Full pending. Historical register and T2 edits remain unstaged.
+
 ## RF04 #130 · 82a1307d · 2026-12-15 03:54 ICT
 
 RF04 #130 · A7 / measured bounds · parent 82a1307d (CircleCI 5/5 + 5/5). See src/docs/outputs/RF04_MUJI_20261215/roof-review.json and README.md. Framing 53/53 including 7 legacy cases, drainage + analysis 171/171, vector checks 10/10, MUJI A7 2/2, minimum 1/1, protected mirror 1/1, backend Fast 285/285. Ruff clean, MyPy 380. Test-only 3 m heads with the unmodified 3.2 m negative 409 preserved. PG 55826 stopped cleanly. Verify the A7 commit SHA on both CircleCI workflows. OPEN: 2/10 CAD per hand, 17 gap codes. Need panel/main evidence plus R1/R2 structural and hydraulic inputs. HIP locked. No Full until closure. No deployment. Do not stage the two historical files or write to the retired vault.

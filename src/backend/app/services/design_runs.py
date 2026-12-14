@@ -1231,6 +1231,12 @@ async def execute_design_run(
                 runtime_snapshot["formwork_scope_version"] = 1
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
+        if draft and "brief_parking_clearance" in runtime_snapshot:
+            from app.services.muji_preliminary import review_carport_section
+
+            runtime_snapshot["brief_parking_clearance"]["muji_section"] = review_carport_section(
+                runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], runtime_snapshot["muji_plan_review"], draft,
+            )
         runtime_snapshot["takeoff_review_version"] = 1
         # Assign once after source coordination; nested mutations of a JSONB
         # object already attached to the ORM are not tracked automatically.
@@ -1316,6 +1322,11 @@ async def execute_design_run(
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        carport = runtime_snapshot.get("brief_parking_clearance", {}).get("muji_section")
+        if carport:
+            from app.services.muji_preliminary import carport_warnings
+
+            all_warnings.extend(carport_warnings(carport))
         if foundation_policy is not None:
             all_warnings.append(runtime_snapshot["derived_foundation_assumption"]["statement"])
         calc_results_created: dict[str, CalcResult] = {}

@@ -353,3 +353,214 @@ def with_draft_gutters(
     # This preserves the roof hash and checks the boundary, eave and flow geometry.
     # No rainfall, capacity, ground route or verified discharge is inferred.
     return freeze_eave_drainage(snapshot, declarations)
+
+
+def review_carport_section(
+    geometry: dict[str, Any], plan: dict[str, Any], draft: dict[str, Any]
+) -> dict[str, Any]:
+    """Measure the vehicle opening and both control surfaces, never infer a beam soffit."""
+    import math
+
+    from shapely.geometry import LineString, Point, Polygon, box
+
+    from app.services.calculators.preliminary_ceiling_catalog import _roof_overhead
+    from app.services.calculators.roof_geometry import minimum_roof_elevation_mm
+    from app.services.pilot_layout import reject
+
+    levels = draft["levels_m"]
+    (floor,) = geometry["floors"]
+    openings = [
+        row
+        for row in geometry["openings"]
+        if row["id"] == plan["vehicle_front_id"]
+        and row["opening_subtype"] == "vehicle_open_front"
+    ]
+    if (
+        floor["id"] != plan["floor_id"]
+        or len(openings) != 1
+        or openings[0]["floor_id"] != floor["id"]
+    ):
+        raise reject("MUJI vehicle opening has no unique floor source.")
+    opening = openings[0]
+    target = levels["parking_target"]
+    minimum = levels["min_parking_clearance"]
+    sill = floor["level_z_m"] + opening["sill_height_m"]
+    height = opening["height_m"]
+    if (
+        not all(math.isfinite(v) for v in (minimum, target, sill, height))
+        or minimum <= 0
+        or height < minimum
+    ):
+        raise reject(
+            "MUJI vehicle opening is below its clearance target.",
+            opening_id=opening["id"],
+            height_m=height,
+            required_m=minimum,
+        )
+
+    ancillary = geometry["ancillary_geometry"]
+    planes = ancillary["roof_planes"]
+    labels = {r["id"]: r["plane_label"] for r in planes}
+    if (
+        len(planes) != 2
+        or set(labels.values()) != {"R1", "R2-CARPORT"}
+        or any(
+            r["floor_id"] != floor["id"] or r["source_spec_id"] != geometry["spec_id"]
+            for r in planes
+        )
+    ):
+        raise reject("MUJI requires both roofs on the measured floor and spec.")
+    # Reuse the ceiling reader so every model, hash and ordered XYZ ring is checked.
+    roofs = {
+        labels[ref["source_id"]]: (cover, solved, ref)
+        for cover, solved, ref in _roof_overhead(geometry)
+    }
+    if len(roofs) != 2:
+        raise reject("MUJI roof surfaces are incomplete.")
+    main, gable, _ = roofs["R1"]
+    canopy, mono, _ = roofs["R2-CARPORT"]
+    bay = box(*(n * 1000 for n in plan["checked_bay_bounds_m"]))
+    # Extend the measured rectangle to the frontage, including the wall thickness.
+    walls = [w for w in geometry["walls"] if w["id"] == opening["wall_segment_id"]]
+    if len(walls) != 1 or abs(walls[0]["start_y_m"] - walls[0]["end_y_m"]) > 1e-7:
+        raise reject("MUJI needs an unambiguous south-facing vehicle opening.")
+    wall = walls[0]
+    front = (wall["start_y_m"] - wall["thickness_m"] / 2) * 1000
+    path = box(bay.bounds[0], front, bay.bounds[2], bay.bounds[3])
+    clearances: dict[str, float] = {}
+    for beam in ancillary.get("beams_v2", []):
+        top_m, depth_m, width_m = beam["top_z_m"], beam["depth_m"], beam["width_m"]
+        axis = LineString(
+            [
+                (beam["start_x_m"] * 1000, beam["start_y_m"] * 1000),
+                (beam["end_x_m"] * 1000, beam["end_y_m"] * 1000),
+            ]
+        )
+        if (
+            beam["floor_id"] != floor["id"]
+            or not axis.is_valid
+            or not all(math.isfinite(v) for v in (top_m, depth_m, width_m))
+            or min(depth_m, width_m) <= 0
+        ):
+            raise reject("MUJI beam is missing a valid floor or section.")
+        if (
+            top_m <= sill
+            or axis.buffer(width_m * 500, cap_style="flat").intersection(path).area
+            <= 1e-6
+        ):
+            continue
+        clear = top_m - depth_m - sill
+        if clear < minimum - 1e-7:
+            raise reject(
+                "MUJI beam clearance is below the vehicle target.",
+                beam_id=beam["id"],
+                clearance_m=round(clear, 6),
+                required_m=minimum,
+            )
+        clearances[beam["id"]] = clear
+    joint = main.intersection(canopy)
+    if (
+        gable["roof_family"] != "gable"
+        or mono["roof_family"] != "mono_pitch"
+        or not canopy.buffer(1e-6).covers(path)
+        or joint.geom_type != "LineString"
+        or joint.is_empty
+        or joint.length <= 0
+    ):
+        raise reject("MUJI needs full bay coverage and a common gable/canopy edge.")
+    low = minimum_roof_elevation_mm(mono, path)
+    if low is None or low < (sill + minimum) * 1000 - 1e-6:
+        raise reject("MUJI canopy cuts through the required vehicle opening height.")
+    # Height differences are linear within each pair of faces. Include the ridge
+    # crossing as well as the two ends of the common edge.
+    offsets: list[float] = []
+    for face in gable["faces"]:
+        segment = Polygon([p[:2] for p in face["vertices_mm"]]).intersection(joint)
+        if segment.is_empty:
+            continue
+        for xy in segment.coords:
+            point = Point(xy)
+            z1 = minimum_roof_elevation_mm(gable, point)
+            z2 = minimum_roof_elevation_mm(mono, point)
+            if z1 is None or z2 is None:
+                raise reject("MUJI attachment is outside the frozen roof faces.")
+            offsets.append(z2 - z1)
+    if not offsets:
+        raise reject("MUJI attachment has no measured elevation.")
+
+    # These are the full source faces used by the roof framing solver. Civil V2
+    # posts and grade beams use different datums and are not roof bearings.
+    heads = []
+    for column in sorted(ancillary["columns"], key=lambda c: c["id"]):
+        if (
+            column["floor_id"] != floor["id"]
+            or column["id"] not in plan["column_ids"]
+            or not math.isfinite(column["height_m"])
+            or column["height_m"] <= 0
+        ):
+            raise reject("MUJI column head has no matching plan source.")
+        x, y = column["x_m"] * 1000, column["y_m"] * 1000
+        dx, dy = column["section_width_m"] * 500, column["section_depth_m"] * 500
+        footprint = box(x - dx, y - dy, x + dx, y + dy)
+        top = (floor["level_z_m"] + column["height_m"]) * 1000
+        for label, (region, surface, _) in sorted(roofs.items()):
+            if region.intersection(footprint).area <= 1e-6:
+                continue
+            z = minimum_roof_elevation_mm(surface, footprint)
+            if z is None:
+                raise reject("MUJI column face has no measured roof elevation.")
+            heads.append(
+                {
+                    "column_id": column["id"],
+                    "plane": label,
+                    "head_wcs_mm": round(top, 3),
+                    "roof_min_wcs_mm": round(z, 3),
+                    "surface_minus_head_mm": round(z - top, 3),
+                }
+            )
+    return {
+        "status": "NEEDS_EVIDENCE",
+        "opening_id": opening["id"],
+        "floor_id": floor["id"],
+        "sill_wcs_m": round(sill, 6),
+        "head_wcs_m": round(sill + height, 6),
+        "parking_target_wcs_m": target,
+        "sill_above_target_mm": round((sill - target) * 1000, 3),
+        "required_clearance_m": minimum,
+        "overhead_beam_ids": sorted(clearances),
+        "under_beam_clearance_m": round(min(clearances.values()), 6)
+        if clearances
+        else None,
+        "roof_min_wcs_mm": round(low, 3),
+        "joint_length_mm": round(joint.length, 3),
+        "r2_above_r1_at_joint_mm": round(max(offsets), 3),
+        "roofs": {label: ref for label, (_, _, ref) in roofs.items()},
+        "head_checks": heads,
+    }
+
+
+def carport_warnings(carport: dict[str, Any]) -> list[str]:
+    warnings: list[str] = []
+    if carport["sill_above_target_mm"]:
+        warnings.append(
+            f"MUJI ระดับช่องรถ {carport['sill_wcs_m']:+.3f} ม. "
+            f"ต่างจากพื้นจอดเป้าหมาย {carport['parking_target_wcs_m']:+.3f} ม. "
+            f"อยู่ {carport['sill_above_target_mm']:+g} มม. รอตรวจระดับพื้นและระยะใต้คาน"
+        )
+    if carport["r2_above_r1_at_joint_mm"] > 0:
+        warnings.append(
+            f"MUJI แนวต่อหลังคาโรงรถ R2-CARPORT สูงกว่า R1 สูงสุด "
+            f"{carport['r2_above_r1_at_joint_mm']:g} มม. รอตรวจรายละเอียดรอยต่อ"
+        )
+    for label in sorted(carport["roofs"]):
+        overlap = [
+            -row["surface_minus_head_mm"]
+            for row in carport["head_checks"]
+            if row["plane"] == label and row["surface_minus_head_mm"] < 0
+        ]
+        if overlap:
+            warnings.append(
+                f"MUJI {label} ผิวหัวเสาร่าง {len(overlap)} ตำแหน่งสูงเกินผิวหลังคา "
+                f"สูงสุด {max(overlap):g} มม. รอตรวจระดับรับโครง"
+            )
+    return warnings

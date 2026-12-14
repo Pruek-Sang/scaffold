@@ -272,6 +272,62 @@ def test_review_removes_inactive_draft_and_stale_solar_values() -> None:
     assert "กำลังต่อแผง" not in review["missing"]
 
 
+def _muji_turn(mirror):
+    text = (
+        "1 floor house 2 bedrooms 2 bathrooms land 88 sq.wah width 16 m "
+        "depth 22 m facing south north aligns with front budget 3 million "
+        "4 people parking 1 car architecture electrical sanitary structural BOQ"
+    )
+    consent = {**REFERENCE, "area_policy": "measured_preliminary", "mirror_x": mirror}
+    return {
+        "input": {"content": text},
+        "configuration": {"fields": {"program.parking_count": 1}},
+        "pilot_layout": consent,
+        "preliminary": True,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+async def test_muji_low_vehicle_opening_is_a_design_conflict(
+    async_client: AsyncClient, auth_headers_fixture, project_factory, test_session,
+):
+    from copy import deepcopy
+    from decimal import Decimal
+
+    from app.models.bim_core import ProjectSpec
+    from app.models.geometry_runtime import Opening
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+
+    project = await project_factory(name="MUJI clearance control")
+    await seed_standard_profiles(test_session)
+    response = await async_client.post(
+        f"/api/v1/brief/projects/{project['id']}/turns",
+        headers=auth_headers_fixture, json={**_muji_turn(False), "reference": REFERENCE},
+    )
+    assert response.status_code == 201, response.text
+    spec_id = response.json()["spec_id"]
+    spec = await test_session.get(ProjectSpec, UUID(spec_id))
+    source = deepcopy(spec.spec_json)
+    floor, = source["brief_configuration"]["pilot_area_ledger"]["floors"]
+    cut, = [c for c in floor["cuts"] if c["subtype"] == "vehicle_open_front"]
+    opening = await test_session.get(Opening, UUID(cut["opening_id"]))
+    # Set a consistent but insufficient source. No stale-ledger or mocked rejection.
+    opening.height_m = Decimal("2.590")
+    cut["head_wcs_m"] = round(cut["sill_wcs_m"] + 2.59, 6)
+    spec.spec_json = source
+    await test_session.commit()
+    rejected = await async_client.post(
+        f"/api/v1/projects/{project['id']}/design-runs",
+        headers=auth_headers_fixture, json={"spec_id": spec_id},
+    )
+    assert rejected.status_code == 409, rejected.text
+    detail = rejected.json()["detail"]
+    assert detail["code"] == "NEEDS_ENGINEER_INPUT"
+    assert "vehicle opening" in detail["message"]
+    assert detail["values"] == {"opening_id": cut["opening_id"], "height_m": 2.59, "required_m": 2.6}
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("mirror", [False, True])
@@ -286,18 +342,7 @@ async def test_muji_review_is_explicit_and_records_measured_area(
 
     project = await project_factory(name="MUJI plan pilot")
     root = f"/api/v1/brief/projects/{project['id']}"
-    text = (
-        "1 floor house 2 bedrooms 2 bathrooms land 88 sq.wah width 16 m "
-        "depth 22 m facing south north aligns with front budget 3 million "
-        "4 people parking 1 car architecture electrical sanitary structural BOQ"
-    )
-    consent = {**REFERENCE, "area_policy": "measured_preliminary", "mirror_x": mirror}
-    payload = {
-        "input": {"content": text},
-        "configuration": {"fields": {"program.parking_count": 1}},
-        "pilot_layout": consent,
-        "preliminary": True,
-    }
+    payload = _muji_turn(mirror)
     for ref in (None, {**REFERENCE, "archetype_id": "SC-2F-HIP"}):
         response = await async_client.post(
             root + "/turns",
@@ -406,6 +451,59 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert review_plan["checked_bay_bounds_m"] == (
         [9.275, 3.15, 12.275, 8.65] if mirror else [2.225, 3.15, 5.225, 8.65]
     )
+    from app.services.muji_preliminary import review_carport_section
+
+    section = frozen["brief_parking_clearance"]["muji_section"]
+    assert section == run["result_summary"]["brief_parking_clearance"]["muji_section"]
+    assert section == review_carport_section(source, review_plan, draft)
+    assert section["opening_id"] == review_plan["vehicle_front_id"]
+    assert section["sill_wcs_m"] == 0.50 and section["head_wcs_m"] == 3.30
+    assert section["parking_target_wcs_m"] == 0.15 and section["sill_above_target_mm"] == 350
+    assert section["required_clearance_m"] == 2.6
+    assert section["under_beam_clearance_m"] is None and section["status"] == "NEEDS_EVIDENCE"
+    assert section["overhead_beam_ids"] == []
+    assert any("+350" in message for message in run["result_summary"]["warnings"])
+    assert any("398.452" in message for message in run["result_summary"]["warnings"])
+    # Keep the real grade beams below the floor. Probe a transverse beam that
+    # clips the approach by its edge only. Also check that WCS is applied once.
+    probe = deepcopy(source)
+    x0, y0, x1, _ = review_plan["checked_bay_bounds_m"]
+    beam = {
+        "id": "overhead", "floor_id": section["floor_id"],
+        "start_x_m": x0, "start_y_m": y0 - 0.1, "end_x_m": x1, "end_y_m": y0 - 0.1,
+        "width_m": 0.2, "top_z_m": 3.4, "depth_m": 0.3,
+    }
+    probe["ancillary_geometry"]["beams_v2"].append(beam)
+    with_beam = review_carport_section(probe, review_plan, draft)
+    assert with_beam["overhead_beam_ids"] == ["overhead"]
+    assert with_beam["under_beam_clearance_m"] == 2.6
+    assert with_beam["status"] == "NEEDS_EVIDENCE"
+    beam["top_z_m"] -= 0.001
+    with pytest.raises(SiteInputError, match="beam clearance"):
+        review_carport_section(probe, review_plan, draft)
+    beam["start_y_m"] = beam["end_y_m"] = y0 - 1
+    assert review_carport_section(probe, review_plan, draft) == section
+    assert section["roof_min_wcs_mm"] == pytest.approx(3719.685, abs=0.001)
+    assert section["r2_above_r1_at_joint_mm"] == pytest.approx(398.452, abs=0.001)
+    assert section["joint_length_mm"] == 6400
+    assert set(section["roofs"]) == {"R1", "R2-CARPORT"}
+    assert len(section["head_checks"]) > 0
+    for label, expected in (("R1", -12.193), ("R2-CARPORT", -2.187)):
+        rows = [row for row in section["head_checks"] if row["plane"] == label]
+        assert min(row["surface_minus_head_mm"] for row in rows) == pytest.approx(expected, abs=0.001)
+        assert {row["column_id"] for row in rows} <= set(review_plan["column_ids"])
+    faulty = deepcopy(source)
+    faulty["ancillary_geometry"]["roof_plane_boundary_vertices"][0]["z_m"] += 0.01
+    with pytest.raises(ValueError, match="boundary"):
+        review_carport_section(faulty, review_plan, draft)
+    faulty = deepcopy(source)
+    next(o for o in faulty["openings"] if o["id"] == section["opening_id"])["height_m"] = 2.59
+    with pytest.raises(SiteInputError, match="vehicle opening"):
+        review_carport_section(faulty, review_plan, draft)
+    faulty = deepcopy(source)
+    faulty["ancillary_geometry"]["roof_planes"][0]["properties"]["solved_geometry"]["geometry_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="checksum"):
+        review_carport_section(faulty, review_plan, draft)
     for o in source["openings"]:
         if o["opening_type"] == "door":
             entry = o["opening_subtype"] == "entry_single_swing"
@@ -456,6 +554,9 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     electrical = calculations["electrical"]
     assert draft["lp1_reference"]["main_breaker_type"] == "RCBO_2P_50A_30mA_10kA"
     assert electrical["main_breaker_a"] == 80
+    assert electrical["main_current_a"] == pytest.approx(electrical["total_demand_va"] / electrical["voltage_ln"], abs=0.005)
+    assert electrical["meter"]["phase_count"] == 1 and electrical["meter"]["rating"] == "30(100)A"
+    assert electrical["meter"]["sizing_current_a"] == electrical["main_breaker_a"]
     assert electrical["preliminary_panel"]["status"] == "reference_only"
     assert len(electrical["circuits"]) == 12
     assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])

@@ -116,6 +116,13 @@ async def create_and_run_design(
         raise
     except ValueError as exc:
         from app.services.calculators.stair_geometry import StairGeometryInputError
+        from app.services.site_spec_fields import SiteInputError
+
+        if isinstance(exc, SiteInputError) and exc.detail["field_path"] == "brief_configuration.pilot_layout":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={**exc.detail, "code": "NEEDS_ENGINEER_INPUT"},
+            ) from exc
         if isinstance(exc, StairGeometryInputError):
             await db.rollback()
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail) from exc
