@@ -1,11 +1,11 @@
 # SCAFFOLD — Agent Constitution
 
-**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-14 04:18 ICT):**
-- **Next W4-01 (#123)**. W3-03 #122 passed scoped local software QA. Check GitHub and Cloud Build separately. Read the latest receipt at the top of src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md. No duplicate projects, branches or worktrees.
+**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-14 11:20 ICT):**
+- **W4-01 #123 and W2-02 DONE in scoped local software QA.** All 15 relay tickets complete, 27/27 software items plus 7/7 visual findings. Construction sign-off remains 13/40. Check GitHub and Cloud Build separately by SHA. Read src/docs/outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md and the latest PHASE28I_T2_HANDOFF_20261213.md receipt. No duplicate projects, branches or worktrees.
 - Canonical workspace & branch: `D:/Linux_Work/SCAFFOLD_canvas_detail` on **`main`** (`codex/phase28-engineer-ready-cad` synced to match `main`; never create duplicate branches/worktrees).
 - **READ FIRST:** `src/docs/outputs/ACTIVE_RELAY_BOARD.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md` before any edit or test run.
 - **GitHub Issue Tracker (`label:relay-board`):** `#116` (`W1-02A`), `#117` (`W1-05`), `#118` (`W1-07`), `#119` (`W2-01`), `#120` (`W3-01`), `#121` (`W3-02`), `#122` (`W3-03`), `#123` (`W4-01`).
-- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`, `W1-02A` #116, `W1-03`, `W1-05` #117, `W1-07` #118, `W2-01` #119, `W3-01` #120, `W3-02` #121, `W3-03` #122) unless your diff touches their dependencies. Next is W4-01 (#123).
+- **Smart Test-Reuse:** Do NOT re-run tests for tickets already `DONE` (`W0-01`, `W1-01`, `W1-06`, `W1-02B`, `W1-04`, `W1-02A` #116, `W1-03`, `W1-05` #117, `W1-07` #118, `W2-01` #119, `W3-01` #120, `W3-02` #121, `W3-03` #122, `W2-02` and `W4-01` #123) unless your diff touches their dependencies. No pending relay ticket.
 - **5-Step Mandatory Closeout per Ticket:** (1) run only that ticket's `scoped_test_cmd` + Ruff/MyPy, (2) check off `[x]`/`DONE` in `ACTIVE_RELAY_BOARD.md` & `.json`, (3) update this `AGENTS.md` SSOT header, (4) prepend receipt to `CHECKPOINT.md` + `.planning/STATE.md` + `PHASE28I_ISSUE_REGISTER_20261212.md`, (5) commit to `main` WITH **`Closes #<issue>`** in the commit message (auto-closes GitHub Issue on push), fast-forward `codex/phase28-engineer-ready-cad`, and push BOTH branches to `origin`. Keep Software-Ready closure strictly separate from Construction Sign-Off (`13/40` baseline independent of 7 visual findings).
 
 Active Phase28I context:canonical D:/Linux_Work/SCAFFOLD_canvas_detail.

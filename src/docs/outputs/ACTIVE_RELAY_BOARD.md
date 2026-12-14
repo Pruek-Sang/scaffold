@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-> **Updated:** 2026-12-14 04:18 ICT
+> **Updated:** 2026-12-14 11:20 ICT
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
@@ -27,8 +27,8 @@
 ## 2. กติการับช่วง & 5 ขั้นตอนปิดจบ (บังคับทุก Agent / Codex ทุกบัญชี)
 
 1. **อ่านไฟล์นี้และ `ACTIVE_RELAY_BOARD.json` ก่อนเริ่ม (10 วินาที):** รัน `git pull --ff-only origin main` + ตรวจ `git status -sb` และ `git log -1 --oneline` บนสาขา **`main`**
-2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**, **`W1-07`**, **`W2-01`**, **`W3-01`**, **`W3-02`**, **`W3-03`**) และส่วนที่ปิดแล้วใน **`W2-02`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
-3. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ:** ใช้เฉพาะ `T2Thai` (`07aa1072-9d4b-44e0-9ff9-f91a49ed607e`) และ `QA-HARD13` (`69c93915-ef88-4187-872e-01cf1423b5a1`)
+2. **Smart Test-Reuse (ไม่เสียเวลารันเทสต์ซ้ำ):** Ticket ที่ `DONE` (**`W0-01`**, **`W1-01`**, **`W1-06`**, **`W1-02B`**, **`W1-04`**, **`W1-02A`**, **`W1-03`**, **`W1-05`**, **`W1-07`**, **`W2-01`**, **`W3-01`**, **`W3-02`**, **`W3-03`**) รวมทั้ง **`W2-02`** และ **`W4-01`** **ห้ามรันเทสต์ซ้ำ** เว้นแต่ diff แตะ dependency ของมัน
+3. **ห้ามสร้างสาขา/worktree/โครงการทดสอบซ้ำ** ใช้เฉพาะ T2Thai โครงการ `5f168f8a-c995-49a2-a58e-d1e088739e66` Run `07aa1072-9d4b-44e0-9ff9-f91a49ed607e` และ QA-HARD13 โครงการ `69c93915-ef88-4187-872e-01cf1423b5a1` Run รุ่น 4 `5fa587a6-8454-4c0c-ba60-e9751ab42889`
 4. **กติกาปิดจบ 1 Ticket (ทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):**
    1. ติ๊ก `[x]` และเปลี่ยนเป็น `✅ DONE` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.md` (หมวด 3, 4, 5)
    2. อัปเดต `status` / `sw_ready` / `done` / `verified_receipt` ใน `src/docs/outputs/ACTIVE_RELAY_BOARD.json`
@@ -48,7 +48,7 @@
 | **W1-02B** | — | Wave 1 | ✅ **DONE** | ยืนยัน AC EER=10 conservative load sizing แยกจากเกณฑ์เลือก ≥11 + ปรับหน่วย `ELEC-LED-12W` (`ดวง/ea`) ตรงครบ 44/44 รหัส (`83a7c5b`, 149 passed, Ruff 0, MyPy 0) | #11, #19, #20, #31, #32 |
 | **W1-04** | — | Wave 1 | ✅ **DONE** | Triage CAD 9 แผ่นตกบนทั้ง `QA-HARD13` และ `T2Thai` (`0` DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest `NEEDS_EVIDENCE` gates) + ตาราง Dual-Level (58 passed) | #23, #27, #34, #35 |
 | **W1-03** | *(ส่วนย้ายเสารวมใน #117)* | Wave 1 | [x] **DONE** | เพิ่ม 50 mm stair-column clearance audit/offset + แจ้งผนังเดี่ยว 150 vs 200/100 มม. & ฝ้าโรงรถขาด 0.40 ม. ใน JSON/`OWNER-SUMMARY` (`622f4b8`, 104 passed, Ruff 0, MyPy 0) และย้ายแนวเสา T3/T4/T6 แล้วใน #117 | #13, #14, #24, #25 |
-| **W2-02** | *(GUI FPS รวมใน #123)* | Wave 2 | 🟡 **PARTIAL_LOCAL_BENCHMARK** | ยืนยัน Lapin Desktop `0.1.3015` (แก้เลขรุ่น `0.1.2557`) + IFC nodes `T2Thai=141`, `QA-HARD13=253` (`≤500` PASS) + compile+IFC `0.060s/0.113s` (`<<5s` PASS); เหลือวัด GPU FPS ใน GUI (`#123`) | #36 |
+| **W2-02** | รวมใน #123 | Wave 2 | [x] **DONE** | IFC nodes 141/253 · compile+IFC 0.060/0.113s ตามหลักฐานเดิม · Lapin Desktop 0.1.3015 · T2Thai 236 เฟรม / 5.006161 วินาที = 47.142 FPS · QA-HARD13 rev4 233 / 5.004344 = 46.560 FPS · ลากต่อเนื่องและจับคู่เวลา GPU กับ Renderer จริง | #36 |
 | **W1-02A** | [**#116**](https://github.com/Pruek-Sang/scaffold/issues/116) (`Closes #116`) | Wave 1 | [x] **DONE** | PRELIMINARY 44 + 1 รายการ ดิน 6 ภาค LP-1 A/B/3P ยอดร่างแยกจาก ปร.4/ปร.5 แก้ราคาใน Excel ได้ · W1-02A scoped pytest 318 passed (78.16s), Ruff 0, MyPy 0 (360 files) | #01–04, #07, #17–20, #22, #24, #28, #29, #32 |
 | **W1-05** | [**#117**](https://github.com/Pruek-Sang/scaffold/issues/117) (`Closes #117`) | Wave 1 | [x] **DONE** | ตรวจภาพ QA-HARD13 ทั้ง 5 แบบ ฐาน 16 จุด D03 ไปห้องทานข้าว ท่อหลบตู้ 3P ระยะบันได 50.2 มม. · 51 passed, Ruff 0, MyPy 0 | #01, #06, #15, #21, #25, #26, NEW-41, NEW-42 |
 | **W1-07** | [**#118**](https://github.com/Pruek-Sang/scaffold/issues/118) (`Closes #118`) | Wave 1 | [x] **DONE** | QA-HARD13 revision4 ครบ 32 ไฟล์ · 200 tests · PDF/A 19/19 · DXF 6 สะอาด · สูตร 1,243/1,243 · ราคาโซลาร์ผิดพิกัด 0 บาท | #29, #30, #32, #34, #35 |
@@ -56,7 +56,7 @@
 | **W3-01** | [**#120**](https://github.com/Pruek-Sang/scaffold/issues/120) (`Closes #120`) | Wave 3A | [x] **DONE** | **3D X-Ray MEP & Subgrade 5 มุมมองสไตล์ Revit `CPY`** ใน `scene_compiler.py` + `preview_renderer.py` + `A-12/3..A-12/5` (คง `z_honesty` ห้ามสร้าง `z=0` ปลอม) | #05, #08, #36, #40 |
 | **W3-02** | [**#121**](https://github.com/Pruek-Sang/scaffold/issues/121) (`Closes #121`) | Wave 3B | [x] **DONE** | **Interactive Web 3D Viewer** (`GET /bim/scene.json` + R3F ใช้ไส้ใน MIT จาก `pascalorg/editor`: `frameloop="demand"`, `metricBox/Cylinder`, `THREE.Plane` Section Cut, `WallMode` โปร่งแสง, `.glb`, 2D Blueprint Underlay) | #36, #40 |
 | **W3-03** | [**#122**](https://github.com/Pruek-Sang/scaffold/issues/122) (`Closes #122`) | Wave 3C | [x] **DONE** | **แบบขยายคานตามยาว 3 หน้าตัด + พื้น ค.ส.ล. มาตรฐานกรมโยธาฯ (`S-08`/`S-16`)** จาก Calculator-Owned `civil_v2` ใน `C4` & `S-STRUCTURAL-PRELIM.dxf` | #15, #27, #40, `NEW-44` |
-| **W4-01** | [**#123**](https://github.com/Pruek-Sang/scaffold/issues/123) (`Closes #123`) | Wave 4 | ⬜ **TODO** | Final Wave Gate ครั้งเดียวจบ (T2Thai + QA-HARD13 32 ไฟล์, veraPDF, ezdxf, Excel, Lapin `0.1.3015` GUI FPS ≥ 30, Playwright 3D walkthrough, RBAC 200/403/409) | All |
+| **W4-01** | [**#123**](https://github.com/Pruek-Sang/scaffold/issues/123) (`Closes #123`) | Wave 4 | [x] **DONE** | [ผลตรวจในเครื่อง](PHASE28I_W4_01_WALKTHROUGH_20261214.md) · 32×2 · PDF/A-2b 40/40 รวม PDF ใน CAD · DXF 11 ไฟล์ 0 errors/fixes · Excel 1,903/1,903 สูตรมีค่า · Lapin 47.142/46.560 FPS · Playwright 13 ภาพ · GLB 85/141 meshes · RBAC 200/403/409 · Ruff/MyPy 7 ไฟล์ | All |
 
 ---
 
@@ -64,7 +64,7 @@
 
 *(อัปเดตสถานะ `SW-Ready` แยกจาก `Construction Sign-Off` [13/40 คงเดิม] อย่างซื่อสัตย์: `[x]` = ปิดระดับซอฟต์แวร์ครบ, `🟡` = ปิดส่วนง่ายแล้ว เหลือส่วน Critical/DB/GUI)*
 
-### หมวด A — ทะเบียนค้างเดิมครบทั้ง 27 ข้อ (SW-Ready ปิดครบ 25 ข้อ + ปิดบางส่วน 1 ข้อ + รอทำ 1 ข้อ)
+### หมวด A — ทะเบียนค้างเดิมครบทั้ง 27 ข้อ (SW-Ready 27/27 · ก่อสร้างยังคง 13/40)
 
 - [x] **#01 (CRITICAL · STR · `W1-02A` DONE)** ดินและฐานราก — *ผูกค่าดิน 6 ภาคจาก `thai-preliminary-2026-q2.json` เข้า runtime/civil_v2 (คง `soil_test_required=True`)*
 - [x] **#02 (CRITICAL · ELE · `W1-02A` DONE)** RCBO กับ MCB (96+11 วงจร) — *นำเข้าราคาร่าง RCBO เข้า DB Preliminary Price Book*
@@ -91,8 +91,8 @@
 - [x] **#32 (MAJOR · BOQ/DB · `W1-02A` DONE)** บัญชีราคากลาง DB/Neon (หมวด 76 รหัส + เหล็ก DB12/DB16/DB20/RB9) — *Seed 44 รายการ Q2/2569 เข้า DB Preliminary Price Book*
 - [x] **#34 (MAJOR · DOCS · `W1-06` DONE)** ภาษาและรหัสในไฟล์ผู้รับ — *เพิ่มกริดเสา `A–E`/`G1–G4` & `RIDGE` บน `A2` (`68/68` CAD truth gate PASS) และยืนยัน phrase อังกฤษบน `A6`/`A7` เป็น CAD↔PDF parity contract (`f288143`)*
 - [x] **#35 (MINOR · DOCS · `W1-06` DONE)** Excel และงานพิมพ์ — *แก้ป้ายทับใน `FLR-PLAN`, `PIPE-LAYOUT`, `SLD` ครบ + ตรวจภาพจริง 5 แผ่น + veraPDF 25/25 PASS (`f288143`)*
-- [ ] 🟡 **#36 (MAJOR · 3D · `W2-02` PARTIAL + `W3-02` DONE)** โมเดล 3D & Lapin Viewer — *ยืนยัน Lapin `0.1.3015` + IFC `141/253` nodes (`≤500`) + `0.060/0.113s` (`<<5s`) แล้ว; เหลือวัด GPU FPS ใน GUI*
-- [ ] **#37 (CRITICAL · RELEASE · `W4-01`)** สิทธิ์ส่งมอบและการล็อกชุดผู้รับเหมา — *คงล็อก 409 จนลงนามครบและยืนยันใน Final Wave Gate*
+- [x] **#36 (MAJOR · 3D · W2-02 + W3-02 + W4-01 DONE)** Lapin Desktop 0.1.3015 · T2Thai 236 เฟรม / 5.006161 วินาที = 47.142 FPS · QA-HARD13 rev4 233 / 5.004344 = 46.560 FPS · ลากต่อเนื่องและจับคู่เวลา GPU กับ Renderer จริง
+- [x] **#37 (CRITICAL · RELEASE · W4-01 DONE)** เจ้าของขอ ZIP ผ่าน ASGI ทั้งสอง Run ด้วยตัวตนทดสอบ · owner 200 ตรวจ CRC และ Run ตรง · engineer 403 package_forbidden · contractor 409 contractor_pack_locked จนลงนามครบ
 
 ### หมวด B — ปัญหาใหม่ 7 ข้อจากการตรวจภาพ 2D / เอกสาร / 3D (`QA-HARD13` rev3 · ปิดแล้ว 7/7!)
 
@@ -120,11 +120,11 @@
 1. รัน git pull --ff-only origin main แล้วอ่านไฟล์กลาง 2 ไฟล์นี้ก่อนเริ่ม:
    - src/docs/outputs/ACTIVE_RELAY_BOARD.json
    - src/docs/outputs/ACTIVE_RELAY_BOARD.md
-   (คิวถัดไป W4-01 (#123))
+   (ปิด W4-01 #123 ในเครื่องแล้ว 27/27 + ภาพ 7/7 อ่าน PHASE28I_W4_01_WALKTHROUGH_20261214.md)
 2. กฎ Smart Test-Reuse (ห้ามรันเทสต์ซ้ำของงานที่ DONE แล้ว เว้นแต่ diff แตะ dependency):
    - DONE แล้ว: W0-01 (SSOT), W1-01 (โซลาร์ 140,700 บาท), W1-06 (ภาพ 2D PDF NEW-43/45/46/47), W1-02B (AC EER=10 conservative policy + ELEC-LED-12W 44/44 units), W1-04 (CAD 9-sheet triage), W1-02A (#116)
-   - [x] W1-03 DONE รวมการย้ายเสาใน #117 · W2-02 ยังรอวัด GPU FPS
-3. ลำดับ Ticket ที่เปิดอยู่บน GitHub (ทำทีละ 1 Ticket = 1 Atomic Commit):
+   - [x] W1-03 DONE รวมการย้ายเสาใน #117 · W2-02 DONE รวมผล GPU FPS ใน #123
+3. ผลตรวจในเครื่องแยกตาม Ticket (ทำทีละ 1 Ticket = 1 Atomic Commit):
    - [x] W1-02A (#116) DONE · W1-02A scoped pytest 318 passed (78.16s), Ruff 0, MyPy 0 (360 files) · ไม่รันซ้ำถ้า dependency ไม่เปลี่ยน
    - [x] W1-05 (#117) DONE · 51 passed, Ruff 0, MyPy 0 (359 files) · อ่าน PHASE28I_T2_HANDOFF_20261213.md ก่อนทำ #118
    - [x] W1-07 (#118) DONE · 2026-12-14 00:32 ICT · หลักฐานใน `scratch/p28-draft-rates-1213/issueHard13/revision4/qa118-receipt.json` · ตรวจสถานะ GitHub แยกจากผลในเครื่อง
@@ -132,7 +132,8 @@
    - [x] W3-01 (#120) DONE · 2026-12-14 02:43 ICT · pytest a2 60 ผ่าน 0 ข้าม · Ruff/MyPy 5 ไฟล์ · T2Thai + QA-HARD13 rev4 ตรวจภาพ 4+5 หน้า PNG ตรงซ้ำครบ · veraPDF 2b 2/2 · 1,341 รายการคงเดิม
    - [x] W3-02 (#121) DONE · 2026-12-14 04:00 ICT · ASGI อ่าน DB เดิม 2 Run จำลองตัวตนเฉพาะการทดสอบ 200/404/422/404 · pytest 3, Ruff/MyPy 2 ไฟล์ · TypeScript/ESLint/Vitest 220 ผ่าน · Playwright v3 ใช้ผล API ในเครื่อง ตรวจ 13 ภาพรวมมือถือและ GLB 85/141 meshes · Google Fonts โหลดไม่ได้ ใช้ฟอนต์สำรอง
    - [x] W3-03 (#122) DONE · 2026-12-14 04:18 ICT · pytest 47 ผ่าน (รวมกรณีระยะตัด L/4 และ L/3 ระยะงอ X/Y และข้อมูลผิด) · Ruff/MyPy 9 ไฟล์ · ตรวจ C4 จริง 8+20 หน้า PDF/A-2b 2/2 และ 24 ผัง DXF รวม 71 ชิ้น ezdxf 0 errors/fixes · ตรวจ hash ภาพเวกเตอร์สอง Run เดิมซ้ำตรงกัน
-   - ลำดับถัดไป: W4-01 (#123)
+   - [x] W4-01 (#123) DONE · 2026-12-14 11:20 ICT · 32×2 · PDF/A-2b 40/40 รวม PDF ใน CAD · DXF 11 ไฟล์ 0 errors/fixes · Excel 1,903/1,903 สูตรมีค่า · Lapin 47.142/46.560 FPS · Playwright 13 ภาพ · GLB 85/141 meshes · RBAC 200/403/409 · Ruff/MyPy 7 ไฟล์
+   - ไม่มี Ticket ซอฟต์แวร์ค้างใน Wave 0–4 ตรวจสถานะ GitHub และ Cloud Build แยกตาม SHA คงก่อสร้าง 13/40 และล็อก contractor 409
 4. กติกาปิดจบ 1 Ticket (ห้ามจบงานเฉย ๆ ต้องทำครบทั้ง 5 ขั้นก่อนตอบกลับเสมอ):
    (1) รันเฉพาะ scoped_test_cmd ของ Ticket นั้น + Ruff + MyPy ให้ผ่าน 100%
    (2) ติ๊ก [x] และเปลี่ยนสถานะเป็น DONE ใน src/docs/outputs/ACTIVE_RELAY_BOARD.md (หมวด 3, 4, 5)

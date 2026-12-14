@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T04:18:32+07:00",
+  "updated_at_ict": "2026-12-14T11:20:57+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -17,7 +17,7 @@
     "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
     "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01, W1-02B, W1-04, W1-06) unless git diff touches their dependencies.",
     "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, run ONLY that ticket's scoped_test_cmd + Ruff/MyPy, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
-    "5. Reuse ONLY canonical local test projects: T2Thai (07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (69c93915-ef88-4187-872e-01cf1423b5a1).",
+    "5. Reuse ONLY canonical local test projects: T2Thai (project 5f168f8a-c995-49a2-a58e-d1e088739e66, run 07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (project 69c93915-ef88-4187-872e-01cf1423b5a1, rev4 run 5fa587a6-8454-4c0c-ba60-e9751ab42889).",
     "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
   ],
   "dual_level_closure": {
@@ -28,11 +28,11 @@
       "verdict": "FAIL — Preliminary software output only; site geotech, survey, catalog confirmation, and PE sign-off still required."
     },
     "software_ready_progress": {
-      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01", "W3-01", "W3-02", "W3-03"],
-      "tickets_partial": ["W2-02"],
-      "tickets_todo": ["W4-01"],
-      "open_27_checklist_sw_done": 25,
-      "open_27_checklist_sw_partial": 1,
+      "tickets_done": ["W0-01", "W1-01", "W1-06", "W1-02B", "W1-04", "W1-02A", "W1-03", "W1-05", "W1-07", "W2-01", "W3-01", "W3-02", "W3-03", "W2-02", "W4-01"],
+      "tickets_partial": [],
+      "tickets_todo": [],
+      "open_27_checklist_sw_done": 27,
+      "open_27_checklist_sw_partial": 0,
       "open_27_checklist_total": 27,
       "new_7_visual_findings_done": 7,
       "new_7_visual_findings_total": 7
@@ -55,17 +55,17 @@
     {"issue": 20, "severity": "MAJOR", "category": "ELE/HVAC", "summary": "เครื่องปรับอากาศ (EER ตั้งต้น 10 < เกณฑ์ 11 + รุ่น/ราคา)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02B (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-02B ยืนยัน EER=10 เป็น conservative_electrical_sizing แยกจากเกณฑ์เลือก >=11 แล้ว (83a7c5b); W1-02A นำเข้าราคา 9k/12k/18k เข้า DB"},
     {"issue": 21, "severity": "MAJOR", "category": "STR/CAD", "summary": "หลังคา (โครงสร้าง รางน้ำ การระบายน้ำ และน้ำหนักแผงโซลาร์)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-05", "uses_regional_json": true, "sw_done_criteria": "แก้หลังคาเปิดฝา NEW-41 ให้คลุมทุกห้องชั้น 1/2 + ผูกสเปกร่าง SCG/BlueScope พร้อมคงคำเตือนตรวจโครงจริง", "done": true, "verified_receipt": "All rooms under R1, separate R2 carport. A7 uses frozen BlueScope or SCG covering reference only. Structural review retained."},
     {"issue": 22, "severity": "MAJOR", "category": "STR/BOQ", "summary": "เชิงชายและฝ้าชายคา (วัสดุ การยึด และราคา BOQ)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "นำเข้าราคาร่าง SCG Smartwood 8 นิ้ว และ Smartboard ฝ้าระบายอากาศ จาก thai-preliminary-2026-q2.json เข้า DB Preliminary Price Book"},
-    {"issue": 23, "severity": "MAJOR", "category": "CAD", "summary": "ผังบริเวณ SITE-PLAN (แนวเขต ถนน ระยะร่น ทิศจริง)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 ยืนยัน SITE-PLAN แยกถนน/หน้ากว้าง/ทิศเหนือถูกต้องและคงป้ายรอโฉนดจริง (QA-HARD13 ผ่าน, T2Thai คง preliminary gate)"},
-    {"issue": 24, "severity": "MAJOR", "category": "CAD", "summary": "ช่องเปิด รูปด้าน รูปตัด และบานห้องน้ำ D03 (uPVC/WPC) + ฝ้าโรงรถ 2.60 vs 3.00 ม.", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (PARTIAL) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-03 เพิ่ม build_brief_wall_thickness_basis + ceiling_target_shortfall_m ใน JSON & OWNER-SUMMARY แล้ว (622f4b8); W1-02A นำเข้าราคา WPC D03 เข้า DB"},
-    {"issue": 25, "severity": "MAJOR", "category": "STR/CAD", "summary": "บันไดและโถงบ้าน 2 ชั้น (ขอบทางเข้าชิดเสา 5 มม. ใน T3/T4/T6 + ระยะศีรษะ)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (PARTIAL) + W1-05 (TODO)", "uses_regional_json": false, "sw_done_criteria": "W1-03 เพิ่ม audit_stair_approach_column_clearance (>=50mm) และ offset helper แล้ว (622f4b8); การย้ายเสา/ขยายปล่อง T3/T4/T6 แยกเข้า Critical W1-05", "done": true, "verified_receipt": "T3 C-C3 and T4/T6 C-A2 now 50.2 mm. Headroom and actual structural approval remain with engineer."},
-    {"issue": 27, "severity": "MAJOR", "category": "CAD", "summary": "CAD ข้อมูลรายแผ่น (T2 1/10, QA-HARD13 3/12 — ค้าง 9 แผ่น)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 แยกหลักฐานครบทั้ง 9 แผ่นใน QA-HARD13 & T2Thai: 0 DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest NEEDS_EVIDENCE gates (58 passed)"},
+    {"issue": 23, "severity": "MAJOR", "category": "CAD", "summary": "ผังบริเวณ SITE-PLAN (แนวเขต ถนน ระยะร่น ทิศจริง)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 ยืนยัน SITE-PLAN แยกถนน/หน้ากว้าง/ทิศเหนือถูกต้องและคงป้ายรอโฉนดจริง (QA-HARD13 ผ่าน, T2Thai คง preliminary gate)", "done": true},
+    {"issue": 24, "severity": "MAJOR", "category": "CAD", "summary": "ช่องเปิด รูปด้าน รูปตัด และบานห้องน้ำ D03 (uPVC/WPC) + ฝ้าโรงรถ 2.60 vs 3.00 ม.", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-03 เพิ่ม build_brief_wall_thickness_basis + ceiling_target_shortfall_m ใน JSON & OWNER-SUMMARY แล้ว (622f4b8); W1-02A นำเข้าราคา WPC D03 เข้า DB"},
+    {"issue": 25, "severity": "MAJOR", "category": "STR/CAD", "summary": "บันไดและโถงบ้าน 2 ชั้น (ขอบทางเข้าชิดเสา 5 มม. ใน T3/T4/T6 + ระยะศีรษะ)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-03 (DONE) + W1-05 (DONE)", "uses_regional_json": false, "sw_done_criteria": "W1-03 เพิ่ม audit_stair_approach_column_clearance (>=50mm) และ offset helper แล้ว (622f4b8); การย้ายเสา/ขยายปล่อง T3/T4/T6 แยกเข้า Critical W1-05", "done": true, "verified_receipt": "T3 C-C3 and T4/T6 C-A2 now 50.2 mm. Headroom and actual structural approval remain with engineer."},
+    {"issue": 27, "severity": "MAJOR", "category": "CAD", "summary": "CAD ข้อมูลรายแผ่น (T2 1/10, QA-HARD13 3/12 — ค้าง 9 แผ่น)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-04", "uses_regional_json": false, "sw_done_criteria": "W1-04 แยกหลักฐานครบทั้ง 9 แผ่นใน QA-HARD13 & T2Thai: 0 DXF errors/fixes, ทั้ง 9 แผ่นเป็น honest NEEDS_EVIDENCE gates (58 passed)", "done": true},
     {"issue": 28, "severity": "MAJOR", "category": "BOQ", "summary": "BOQ ปริมาณงานขาด / ขอบเขตเปิด (86 แถว)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "ผูกความคุ้มครองรายการงานผิว ฉาบ-ทาสี เชิงชาย ฝ้า เหล็ก และป้ายขอบเขตงานให้ครบใน ปร.4/ปร.5"},
     {"issue": 29, "severity": "CRITICAL", "category": "BOQ", "summary": "BOQ ราคาไม่ครบ (174+21+37 แถว) + โซลาร์ผิดพิกัด 140,700 บาท", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-01 (DONE) + W1-02A (DONE)", "uses_regional_json": true, "sw_done_criteria": "W1-01 ปิดโซลาร์ผิดพิกัดแล้ว (fec8d84); W1-02A นำเข้า 44 ราคากลาง + ตัวคูณ 6 ภาคเข้า DB/Runtime"},
     {"issue": 32, "severity": "MAJOR", "category": "BOQ/DB", "summary": "บัญชีราคากลาง DB/Neon (หมวด 76 รหัส + เหล็ก DB12/DB16/DB20/RB9 + โซลาร์)", "sw_ready": true, "done": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-02A", "uses_regional_json": true, "sw_done_criteria": "Seed 44 รายการราคากลาง Q2/2569 (รวม DB12/DB16/DB20/RB9, TOA 4Seasons, SCG, WPC, RCBO, ปั๊ม, แอร์) เข้า DB Preliminary Price Book ให้โปรแกรมเรียกใช้ได้จริง"},
-    {"issue": 34, "severity": "MAJOR", "category": "DOCS", "summary": "ภาษาและรหัสในไฟล์ผู้รับ (PDF/CAD มี key อังกฤษดิบ NEW-47)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "W1-06 เพิ่มกริดเสา A-E/G1-G4 และ RIDGE บน A2 (68/68 CAD truth gate PASS) และยืนยันว่า phrase อังกฤษบน A6/A7 เป็น CAD-PDF parity contract ที่ตั้งใจคงไว้"},
-    {"issue": 35, "severity": "MINOR", "category": "DOCS", "summary": "Excel และงานพิมพ์ (ตรวจความทับซ้อน NEW-43/45/46 + พิมพ์สี A7)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "W1-06 แก้ป้ายทับใน FLR-PLAN, PIPE-LAYOUT, SLD ครบและตรวจภาพจริง 5 แผ่น + veraPDF 25/25 PASS (f288143)"},
-    {"issue": 36, "severity": "MAJOR", "category": "3D", "summary": "โมเดล 3D & Lapin Viewer (รุ่น 0.1.3015 vs 0.1.2557 + วัด FPS จริง + Web 3D Viewer)", "sw_ready": false, "sw_status": "PARTIAL", "construction_ready": false, "ticket": "W3-02 (DONE) + W2-02", "uses_regional_json": true, "sw_done_criteria": "Web viewer ผ่านแล้ว รอ Lapin GUI orbit >= 30 FPS"},
-    {"issue": 37, "severity": "CRITICAL", "category": "RELEASE", "summary": "สิทธิ์ส่งมอบและการล็อกชุดผู้รับเหมา (owner 200 / engineer 403 / contractor 409)", "sw_ready": false, "sw_status": "TODO", "construction_ready": false, "ticket": "W4-01", "uses_regional_json": false, "sw_done_criteria": "คงการล็อกชุดผู้รับเหมา 409 จนกว่าจะลงนามครบและยืนยันใน Final Wave Gate"}
+    {"issue": 34, "severity": "MAJOR", "category": "DOCS", "summary": "ภาษาและรหัสในไฟล์ผู้รับ (PDF/CAD มี key อังกฤษดิบ NEW-47)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "W1-06 เพิ่มกริดเสา A-E/G1-G4 และ RIDGE บน A2 (68/68 CAD truth gate PASS) และยืนยันว่า phrase อังกฤษบน A6/A7 เป็น CAD-PDF parity contract ที่ตั้งใจคงไว้", "done": true},
+    {"issue": 35, "severity": "MINOR", "category": "DOCS", "summary": "Excel และงานพิมพ์ (ตรวจความทับซ้อน NEW-43/45/46 + พิมพ์สี A7)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W1-06", "uses_regional_json": false, "sw_done_criteria": "W1-06 แก้ป้ายทับใน FLR-PLAN, PIPE-LAYOUT, SLD ครบและตรวจภาพจริง 5 แผ่น + veraPDF 25/25 PASS (f288143)", "done": true},
+    {"issue": 36, "severity": "MAJOR", "category": "3D", "summary": "โมเดล 3D & Lapin Viewer (รุ่น 0.1.3015 vs 0.1.2557 + วัด FPS จริง + Web 3D Viewer)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W3-02 (DONE) + W2-02 (DONE) + W4-01 (DONE)", "uses_regional_json": true, "sw_done_criteria": "Web viewer และ Lapin GUI orbit >= 30 FPS ทั้งสอง Run", "done": true, "verified_receipt": "Lapin Desktop 0.1.3015 · T2Thai 236 เฟรม / 5.006161 วินาที = 47.142 FPS · QA-HARD13 rev4 233 / 5.004344 = 46.560 FPS · ลากต่อเนื่องและจับคู่เวลา GPU กับ Renderer จริง"},
+    {"issue": 37, "severity": "CRITICAL", "category": "RELEASE", "summary": "สิทธิ์ส่งมอบและการล็อกชุดผู้รับเหมา (owner 200 / engineer 403 / contractor 409)", "sw_ready": true, "sw_status": "DONE", "construction_ready": false, "ticket": "W4-01 (DONE)", "uses_regional_json": false, "sw_done_criteria": "เจ้าของได้เฉพาะชุดของตนและชุดก่อสร้างยังล็อก 409 จนลงนามครบ", "done": true, "verified_receipt": "เจ้าของขอ ZIP ผ่าน ASGI ทั้งสอง Run ด้วยตัวตนทดสอบ · owner 200 ตรวจ CRC และ Run ตรง · engineer 403 package_forbidden · contractor 409 contractor_pack_locked จนลงนามครบ"}
   ],
   "new_findings_from_20261213_visual_audit": [
     {
@@ -323,13 +323,16 @@
       "id": "W2-02",
       "wave": "Wave 2",
       "title": "Measure Lapin Desktop 0.1.3015 native performance (nodes <= 500, load <= 5s, >= 30 FPS) on T2Thai & QA-HARD13",
-      "status": "PARTIAL_LOCAL_BENCHMARK",
+      "status": "DONE",
+      "done": true,
+      "sw_ready": true,
+      "evidence": "scratch/p28-draft-rates-1213/issue123/receipt.json",
       "maps_to_issues": [36],
       "owner_files": [
         "src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md"
       ],
       "scoped_test_cmd": "Lapin native desktop benchmark capture on local machine",
-      "verified_receipt": "Confirmed local Lapin Desktop 0.1.3015 (superseding old 0.1.2557 note). Measured exported IFC product nodes: T2Thai=141 (<=500 PASS, 304.1KB, 0.060s compile+IFC write), QA-HARD13 rev3=253 (<=500 PASS, 562.4KB, 0.113s compile+IFC write). Interactive GPU orbit >=30 FPS remains PENDING_MANUAL_GUI_FPS_OBSERVATION."
+      "verified_receipt": "Confirmed local Lapin Desktop 0.1.3015 (superseding old 0.1.2557 note). Measured exported IFC product nodes: T2Thai=141 (<=500 PASS, 304.1KB, 0.060s compile+IFC write), QA-HARD13 rev3=253 (<=500 PASS, 562.4KB, 0.113s compile+IFC write). Lapin Desktop 0.1.3015 · T2Thai 236 เฟรม / 5.006161 วินาที = 47.142 FPS · QA-HARD13 rev4 233 / 5.004344 = 46.560 FPS · ลากต่อเนื่องและจับคู่เวลา GPU กับ Renderer จริง"
     },
     {
       "id": "W3-01",
@@ -393,7 +396,12 @@
       "github_issue_url": "https://github.com/Pruek-Sang/scaffold/issues/123",
       "close_keyword": "Closes #123",
       "title": "Final Consolidated Wave Gate (T2Thai + QA-HARD13 full 32 exports, veraPDF, ezdxf, Excel, Lapin, Playwright 3D screenshots, walkthrough)",
-      "status": "TODO",
+      "status": "DONE",
+      "done": true,
+      "sw_ready": true,
+      "evidence": "scratch/p28-draft-rates-1213/issue123/receipt.json",
+      "verified_receipt": "32×2 · PDF/A-2b 40/40 รวม PDF ใน CAD · DXF 11 ไฟล์ 0 errors/fixes · Excel 1,903/1,903 สูตรมีค่า · Lapin 47.142/46.560 FPS · Playwright 13 ภาพ · GLB 85/141 meshes · RBAC 200/403/409 · Ruff/MyPy 7 ไฟล์",
+      "walkthrough": "src/docs/outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md",
       "maps_to_issues": [1, 2, 3, 27, 29, 34, 35, 36, 37],
       "owner_files": [
         "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
