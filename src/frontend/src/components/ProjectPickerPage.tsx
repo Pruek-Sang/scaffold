@@ -94,7 +94,11 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({
 
   const projects = projectsQuery.data?.items ?? [];
   const gallery = target === "brief" && !onChoose && (
-    <Link className="secondary-action" to="/houses" state={{ from: "/brief" }}>
+    <Link
+      className="secondary-action"
+      to="/houses"
+      state={{ fromWorkspace: true }}
+    >
       เลือกภาพจากคลังแบบบ้าน
     </Link>
   );

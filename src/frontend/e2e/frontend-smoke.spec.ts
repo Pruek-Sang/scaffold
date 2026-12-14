@@ -415,6 +415,20 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  test("gallery Back restores the exact workspace URL after a theme switch", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.goto("/catalog?theme=day&q=cement#materials");
+    const origin = page.url();
+    await page.getByRole("button", { name: "Open project navigation" }).focus();
+    await page.getByRole("link", { name: "คลังแบบบ้าน" }).click();
+    await page.getByRole("button", { name: "Night CAD" }).click();
+    await expect(page.locator(".house-gallery")).toHaveAttribute("data-theme", "night");
+    await page.getByText("ย้อนกลับ", { exact: true }).click();
+    await expect(page).toHaveURL(origin, { timeout: 4000 });
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-theme", "day");
+    expect(calls.filter(call => call.startsWith("POST") && !call.endsWith("/auth/refresh"))).toEqual([]);
+  });
+
   test("only submitting the existing form creates a project, even if reference storage fails", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     const submitted: unknown[] = [];
@@ -594,8 +608,11 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await page.getByRole("link", { name: "เลือกภาพจากคลังแบบบ้าน" }).click();
     await expect(page).toHaveURL(/\/houses$/);
     await expect(page.getByRole("heading", { name: "คลังแบบบ้าน" })).toBeVisible();
-    await page.getByRole("link", { name: "ย้อนกลับ" }).click();
+    await page.getByRole("button", { name: "ย้อนกลับ" }).click();
     await expect(page).toHaveURL(/\/brief$/);
+    await page.goto("/houses");
+    await page.getByRole("button", { name: "ย้อนกลับ" }).click();
+    await expect(page).toHaveURL(new URL("/", page.url()).href);
     await page.goto("/houses");
     await page.getByRole("link", { name: "ข้ามไป Brief" }).click();
     await expect(page.getByTestId("project-picker")).toBeVisible();

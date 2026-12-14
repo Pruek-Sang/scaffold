@@ -43,7 +43,7 @@
   }
 }
 @media (max-width: 370px) {
-  .house-gallery > header a svg {
+  .house-gallery > header :is(a, button:first-child) svg {
     display: none;
   }
 }

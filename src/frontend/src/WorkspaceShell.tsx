@@ -406,7 +406,11 @@ function Sidebar({
             </NavLink>
           );
         })}
-        <NavLink className="nav-item" to="/houses">
+        <NavLink
+          className="nav-item"
+          to="/houses"
+          state={{ fromWorkspace: true }}
+        >
           <House aria-hidden="true" size={17} />
           <span>คลังแบบบ้าน</span>
         </NavLink>

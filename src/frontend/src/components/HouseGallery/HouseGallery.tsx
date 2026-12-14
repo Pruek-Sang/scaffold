@@ -34,6 +34,7 @@ function savedTheme() {
 
 export default function HouseGallery() {
   const { state } = useLocation();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [preference, setPreference] = useState(savedTheme);
   const requested = params.get("theme");
@@ -57,9 +58,15 @@ export default function HouseGallery() {
   return (
     <main className="house-gallery" data-theme={theme}>
       <header>
-        <Link to={state?.from === "/brief" ? "/brief" : "/"}>
+        <button
+          type="button"
+          onClick={() => {
+            if (state?.fromWorkspace === true) navigate(-1);
+            else navigate("/", { replace: true });
+          }}
+        >
           <ArrowLeft aria-hidden="true" size={18} /> ย้อนกลับ
-        </Link>
+        </button>
         <b>SCAFFOLD</b>
         <button
           className="house-theme"
