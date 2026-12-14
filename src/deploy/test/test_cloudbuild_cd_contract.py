@@ -173,3 +173,14 @@ def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> N
     assert "--mode production" in raw
     assert "SCAFFOLD_LIVE_E2E=1" in raw or 'SCAFFOLD_LIVE_E2E: "1"' in raw
     assert "test_v1_1_catalog_guard.py" in raw
+
+    # CircleCI 2.1 parses every `<<` as a template expression; bash heredocs
+    # (`<<'EOF'`) or here-strings (`<<<`) break CircleCI config compilation.
+    import re
+
+    for lineno, line in enumerate(raw.splitlines(), start=1):
+        if "<<" in line:
+            cleaned = re.sub(r"<<\s*(?:pipeline\.)?parameters\.[a-zA-Z0-9_]+\s*>>", "", line)
+            assert "<<" not in cleaned, (
+                f".circleci/config.yml:{lineno} contains raw '<<' outside CircleCI parameter syntax: {line.strip()}"
+            )

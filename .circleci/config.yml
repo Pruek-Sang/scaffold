@@ -354,15 +354,15 @@ jobs:
             docker exec "$PG_NAME" pg_isready -h 127.0.0.1 -U postgres
 
             echo "=== Building auditor container (Python 3.12 + Java for veraPDF 1.30.4) ==="
-            docker build --file - --tag scaffold-live-auditor:local . <<'DOCKERFILE'
-            FROM scaffold-gateway-live:local
-            USER root
-            RUN apt-get update && apt-get install -y --no-install-recommends \
-                curl ca-certificates default-jre-headless \
-                && rm -rf /var/lib/apt/lists/*
-            WORKDIR /workspace
-            RUN python -m alembic --version
-            DOCKERFILE
+            printf '%s\n' \
+              'FROM scaffold-gateway-live:local' \
+              'USER root' \
+              'RUN apt-get update && apt-get install -y --no-install-recommends \' \
+              '    curl ca-certificates default-jre-headless \' \
+              '    && rm -rf /var/lib/apt/lists/*' \
+              'WORKDIR /workspace' \
+              'RUN python -m alembic --version' \
+              | docker build --file - --tag scaffold-live-auditor:local .
 
             echo "=== Testing exact migration image (031->head + idempotent pass 2 + live-test prep) ==="
             docker run --rm --network "$NET_NAME" \
@@ -603,7 +603,8 @@ jobs:
               'scaffold-migrate-live:local scaffold-migrate'
             )
             for item in "${items[@]}"; do
-              read -r source service <<< "$item"
+              source="${item%% *}"
+              service="${item#* }"
               release_image="${RELEASE_REGISTRY}/${service}:${CIRCLE_SHA1}"
               docker tag "$source" "$release_image"
               docker push "$release_image"
