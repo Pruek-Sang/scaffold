@@ -140,8 +140,8 @@ steps:
 
 options:
   logging: CLOUD_LOGGING_ONLY
-  machineType: E2_HIGHCPU_8
+  # Omit machineType to use Default Pool e2-standard-2 (Always-Free 2,500 min/month).
   sourceProvenanceHash: [SHA256]
   substitutionOption: ALLOW_LOOSE
 
-timeout: 1200s
+timeout: 1800s
