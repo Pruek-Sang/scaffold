@@ -328,7 +328,7 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
             tok = integration[1].lower()
             inside = tok.startswith(("ใน", "ใต้")) or tok == "integrated"
             program["parking_integration"] = "integrated" if inside else "external"
-        if (location or integration or re.search(rf"มี\s*{_PARKING}", clause, re.I)) and not program["parking_count"]:
+        if (location or integration or re.search(rf"มี\s*{_PARKING}", clause, re.I)) and program["parking_count"] is None:
             program["parking_count"] = 1
     if program["parking_count"] != 0:
         if re.search(rf"(?:ไม่รวม|ไม่นับ|excluding|excludes)\s*{_PARKING}", text, re.I):
@@ -708,7 +708,9 @@ def _parse_solar(text: str) -> dict[str, Any]:
 def _map_catalog_keys(text: str) -> dict[str, Any]:
     lower = text.lower()
     catalog: dict[str, Any] = {}
-    if any(term in lower for term in ["โมเดิร์นไทย", "modern thai", "tropical"]):
+    if "คอนเทมโพรารีปั้นหยา" in lower or "contemporary hip" in lower:
+        catalog["style_profile"] = "contemporary_hip"
+    elif any(term in lower for term in ["โมเดิร์นไทย", "โมเดิร์นทรอปิคอล", "modern thai", "tropical"]):
         catalog["style_profile"] = "tropical_modern_thai"
     elif any(term in lower for term in ["minimal", "มินิมอล"]):
         catalog["style_profile"] = "warm_minimal"
