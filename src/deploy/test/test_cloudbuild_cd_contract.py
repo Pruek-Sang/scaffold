@@ -197,3 +197,30 @@ def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> N
                 assert target not in {".", "./"}, (
                     f"CircleCI job '{job_name}' attaches workspace to '{target}' before checkout"
                 )
+
+
+def test_circleci_pushes_do_not_run_production_jobs() -> None:
+    raw = (REPO_ROOT / ".circleci" / "config.yml").read_text(encoding="utf-8")
+    config = yaml.safe_load(raw)
+    for key in ("deploy_production", "run_onprod_livetest"):
+        param = config["parameters"][key]
+        assert param["type"] == "boolean" and param["default"] is False
+    for legacy_flag in ("CIRCLE_ENABLE_CD_DEPLOY", "CIRCLE_RUN_ONPROD_LIVETEST"):
+        assert legacy_flag not in raw
+
+    # A project environment setting must never turn a push into a live run.
+    gate = (
+        'pipeline.git.branch == "main" and '
+        '(pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)'
+    )
+    jobs = config["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
+    for entry in jobs:
+        name, options = (entry, {}) if isinstance(entry, str) else next(iter(entry.items()))
+        if name.startswith(("cd-", "onprod-")):
+            assert options["filters"] == gate
+        else:
+            assert "filters" not in options
+    deploy = config["jobs"]["cd-publish-and-deploy-cloudrun"]
+    commands = [s["run"]["command"] for s in deploy["steps"] if isinstance(s, dict) and "run" in s]
+    assert 'if [ "<< pipeline.parameters.deploy_production >>" != "true" ]; then' in commands[0]
+    assert "circleci-agent step halt" in commands[1]

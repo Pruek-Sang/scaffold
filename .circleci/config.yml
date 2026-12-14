@@ -1,23 +1,8 @@
-# =============================================================================
-# CircleCI — Full-Parity CI + Safe Canary CD + Real On-Production LiveTest
-# =============================================================================
-# Mirror of src/deploy/cloudbuild/ci-live-pipeline.yaml so CircleCI (Always-Free
-# 30,000 credits/month) and Google Cloud Build (Always-Free 2,500 min/month) can
-# run the EXACT same verification, Canary deploy, On-Prod LiveTest, and Policy
-# 2A Auto-Rollback pipeline interchangeably if one provider's free quota runs out.
-#
-# Activation controls (set in CircleCI Project Settings -> Environment Variables
-# OR via manual CircleCI "Trigger Pipeline" parameters):
-#   - CI (Stage 0 -> Stage 3 Pre-Deploy Gate): Runs automatically with 0 secrets.
-#   - CD Deploy + On-Prod LiveTest (Stage 4 -> Stage 6 on `main`):
-#       Set GCP_SA_KEY_B64 (base64 GCP service account JSON) AND either:
-#         * Env var CIRCLE_ENABLE_CD_DEPLOY=true   (automatic failover on main)
-#         * Or trigger pipeline with deploy_production=true
-#       (Keep CIRCLE_ENABLE_CD_DEPLOY unset/false while Google Cloud Build is
-#        handling auto-deploy so both providers never race on Cloud Run!)
-#   - Standalone On-Prod LiveTest (without redeploying):
-#       Set CIRCLE_RUN_ONPROD_LIVETEST=true OR trigger with run_onprod_livetest=true
-# =============================================================================
+# CircleCI runs five isolated checks on ordinary pushes.
+# For one main pipeline only, explicitly request run_onprod_livetest=true
+# to test the current deployment, or deploy_production=true for the canary,
+# post-deploy checks and rollback policy. Project-wide environment flags
+# cannot opt a push into production. Google Cloud Build remains paused.
 
 version: 2.1
 
@@ -322,7 +307,7 @@ jobs:
             docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local \
               - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
 
-            if [ "<< pipeline.parameters.deploy_production >>" = "true" ] || [ "${CIRCLE_ENABLE_CD_DEPLOY:-false}" = "true" ]; then
+            if [ "<< pipeline.parameters.deploy_production >>" = "true" ]; then
               docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
               docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
             fi
@@ -542,17 +527,12 @@ jobs:
       - checkout
       - restore-report-workspace
       - run:
-          name: Check CD activation gate (failover-safe)
+          name: Check explicit deployment request
           command: |
             set -euo pipefail
             mkdir -p _cb_live_report
-            DEPLOY_REQUESTED="false"
-            if [ "<< pipeline.parameters.deploy_production >>" = "true" ] || [ "${CIRCLE_ENABLE_CD_DEPLOY:-false}" = "true" ]; then
-              DEPLOY_REQUESTED="true"
-            fi
-            if [ "$DEPLOY_REQUESTED" != "true" ]; then
-              echo "[INFO] CircleCI CD deploy is standing by (CIRCLE_ENABLE_CD_DEPLOY!=true and deploy_production!=true)."
-              echo "[INFO] To fail over CD from Google Cloud Build to CircleCI: set GCP_SA_KEY_B64 + CIRCLE_ENABLE_CD_DEPLOY=true in CircleCI Project Settings."
+            if [ "<< pipeline.parameters.deploy_production >>" != "true" ]; then
+              echo "[INFO] Testing the existing deployment only."
               printf 'false\n' > _cb_live_report/cd_deployed.flag
               exit 0
             fi
@@ -651,8 +631,7 @@ jobs:
             mkdir -p _cb_live_report/l1
             CD_DEPLOYED="$(cat _cb_live_report/cd_deployed.flag 2>/dev/null || echo false)"
             if [ "$CD_DEPLOYED" != "true" ] \
-              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ] \
-              && [ "${CIRCLE_RUN_ONPROD_LIVETEST:-false}" != "true" ]; then
+              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ]; then
               echo "[SKIP] On-Production LiveTest Track L1 not requested on this run."
               circleci-agent step halt
             fi
@@ -711,8 +690,7 @@ jobs:
             mkdir -p "$REPO_ROOT/_cb_live_report/l3"
             CD_DEPLOYED="$(cat _cb_live_report/cd_deployed.flag 2>/dev/null || echo false)"
             if [ "$CD_DEPLOYED" != "true" ] \
-              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ] \
-              && [ "${CIRCLE_RUN_ONPROD_LIVETEST:-false}" != "true" ]; then
+              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ]; then
               echo "[SKIP] On-Production LiveTest Track L3 not requested on this run."
               circleci-agent step halt
             fi
@@ -770,8 +748,7 @@ jobs:
             mkdir -p "$REPO_ROOT/_cb_live_report/l2/onprod_live32" "$HOME/.cache/verapdf"
             CD_DEPLOYED="$(cat _cb_live_report/cd_deployed.flag 2>/dev/null || echo false)"
             if [ "$CD_DEPLOYED" != "true" ] \
-              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ] \
-              && [ "${CIRCLE_RUN_ONPROD_LIVETEST:-false}" != "true" ]; then
+              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ]; then
               echo "[SKIP] On-Production LiveTest Track L2 not requested on this run."
               circleci-agent step halt
             fi
@@ -830,8 +807,7 @@ jobs:
           command: |
             CD_DEPLOYED="$(cat _cb_live_report/cd_deployed.flag 2>/dev/null || echo false)"
             if [ "$CD_DEPLOYED" != "true" ] \
-              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ] \
-              && [ "${CIRCLE_RUN_ONPROD_LIVETEST:-false}" != "true" ]; then
+              && [ "<< pipeline.parameters.run_onprod_livetest >>" != "true" ]; then
               echo "[INFO] On-Production LiveTest skipped (CI-only verification run passed cleanly)."
               circleci-agent step halt
             fi
@@ -924,36 +900,28 @@ workflows:
       - cd-publish-and-deploy-cloudrun:
           requires:
             - master-red-ledger
-          filters:
-            branches:
-              only: main
+          filters: &production-on-request >-
+            pipeline.git.branch == "main" and
+            (pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)
 
       - onprod-track-L1-api-rag:
           requires:
             - cd-publish-and-deploy-cloudrun
-          filters:
-            branches:
-              only: main
+          filters: *production-on-request
 
       - onprod-track-L3-browser-e2e:
           requires:
             - cd-publish-and-deploy-cloudrun
-          filters:
-            branches:
-              only: main
+          filters: *production-on-request
 
       - onprod-track-L2-32docs-rbac:
           requires:
             - onprod-track-L3-browser-e2e
-          filters:
-            branches:
-              only: main
+          filters: *production-on-request
 
       - onprod-verdict-and-rollback:
           requires:
             - onprod-track-L1-api-rag
             - onprod-track-L2-32docs-rbac
             - onprod-track-L3-browser-e2e
-          filters:
-            branches:
-              only: main
+          filters: *production-on-request
