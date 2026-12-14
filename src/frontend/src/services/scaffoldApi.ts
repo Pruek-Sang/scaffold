@@ -456,6 +456,42 @@ export async function runRagGoldenEval(
   });
 }
 
+export type CardValue = number | boolean | string | string[] | null;
+export type CardEdits = {
+  fields: Record<string, CardValue>;
+  resolved: string[];
+};
+export type CardRow = {
+  group: string;
+  path: string;
+  label: string;
+  unit: string;
+  options: [CardValue, string][];
+  value: CardValue;
+  saved: CardValue;
+  text: CardValue;
+  conflict: boolean;
+};
+export type CardPreview = {
+  rows: CardRow[];
+  conflicts: string[];
+  unresolved: string[];
+  area: number | null;
+};
+export async function previewBrief(
+  projectId: string,
+  body: CardEdits & {
+    content: string;
+    conversation_id: string | null;
+    reference: { archetype_id: string; catalog_version: string } | null;
+  },
+  signal?: AbortSignal,
+) {
+  return apiRequest<CardPreview>(`/brief/projects/${projectId}/configuration-preview`, {
+    method: "POST", body, signal,
+  });
+}
+
 export async function submitBriefTurn(
   projectId: string,
   payload: {
@@ -463,6 +499,7 @@ export async function submitBriefTurn(
     previous_assistant_id?: string | null;
     preliminary?: boolean;
     input: BriefInputPayload;
+    configuration?: CardEdits;
     reference?: { archetype_id: string; catalog_version: string } | null;
   },
 ): Promise<BriefTurnResponse> {

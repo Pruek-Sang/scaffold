@@ -11,9 +11,12 @@ import {
   createDesignRun,
   reviseSpec,
   submitBriefTurn,
+  previewBrief,
 } from "../../services/scaffoldApi";
 import type {
   BriefTurnResponse,
+  CardEdits,
+  CardPreview,
   DraftRegion,
   ProjectSpecRead,
 } from "../../services/scaffoldApi";
@@ -79,6 +82,7 @@ function describeDesignRunError(error: unknown): string {
 }
 
 interface PersistedBrief {
+  referenceSent?: boolean;
   assistantId?: string | null;
   conversationId: string | null;
   messages: ChatMessage[];
@@ -150,6 +154,8 @@ export function parseApiResponse(response: BriefTurnResponse): {
 }
 
 export interface UseBriefConversationReturn {
+  previewCards: (text: string, cards: CardEdits, signal: AbortSignal) => Promise<CardPreview>;
+  submitCards: (text: string, cards: CardEdits, done: () => void, failed: () => void) => void;
   messages: ChatMessage[];
   inputValue: string;
   activeMessageId: string | undefined;
@@ -230,11 +236,26 @@ export function useBriefConversation(
   }, []);
 
   const referenceSent = useRef(false);
+  const previewCards = useCallback(async (content: string, cards: CardEdits, signal: AbortSignal) =>
+    previewBrief(projectId, {
+      content, ...cards,
+      reference: selectedReference(useAuthStore.getState().user?.id, projectId),
+      conversation_id: conversationIdRef.current,
+    }, signal), [projectId]);
   const turnMutation = useMutation({
-    mutationFn: (content: string) =>
+    mutationFn: (turn: string | { content: string; configuration: CardEdits }) =>
       guard.send(async () => {
         const reference = selectedReference(useAuthStore.getState().user?.id, projectId);
+        const content = typeof turn === "string" ? turn : turn.content;
+        // A legacy server would silently discard unknown fields. Check support
+        // only on the optional path before sending a selected reference.
+        if (reference && typeof turn === "string") {
+          await previewBrief(projectId, {
+            reference, content: "", conversation_id: null, fields: {}, resolved: [],
+          });
+        }
         const response = await submitBriefTurn(projectId, {
+          ...(typeof turn === "string" ? {} : {configuration: turn.configuration}),
           ...(reference || referenceSent.current ? { reference } : {}),
           ...(assistantId.current
             ? { previous_assistant_id: assistantId.current }
@@ -355,6 +376,7 @@ export function useBriefConversation(
         return;
       }
       const snapshot = JSON.parse(raw) as PersistedBrief;
+      referenceSent.current = !!snapshot.referenceSent;
       assistantId.current = snapshot.assistantId ?? null;
       if (snapshot.conversationId) {
         conversationIdRef.current = snapshot.conversationId;
@@ -410,6 +432,7 @@ export function useBriefConversation(
       const snapshot: PersistedBrief = {
         conversationId: conversationIdRef.current,
         assistantId: assistantId.current,
+        referenceSent: referenceSent.current,
         messages,
         properties,
         unresolvedLabels: latestUnresolvedLabels,
@@ -554,7 +577,7 @@ export function useBriefConversation(
   }, [projectId, navigate]);
 
   const sendAnswer = useCallback(
-    (answer: string) => {
+    (answer: string, cards?: CardEdits, done?: () => void, failed?: () => void) => {
       const trimmed = answer.trim();
       if (
         !trimmed ||
@@ -574,7 +597,13 @@ export function useBriefConversation(
           timestamp: new Date(),
         },
       ]);
-      turnMutation.mutate(trimmed);
+      if (cards) {
+        turnMutation.mutate({content: trimmed, configuration: cards}, {
+          onSuccess: done, onError: failed,
+        });
+      } else {
+        turnMutation.mutate(trimmed);
+      }
       return true;
     },
     [guard, projectId, turnMutation],
@@ -813,7 +842,14 @@ export function useBriefConversation(
     handleInputChange,
     handleKeyDown,
     handleFollowUpClick,
-    handleAnswerChoice: sendAnswer,
+    handleAnswerChoice: (answer) => sendAnswer(answer),
+    previewCards,
+    submitCards: (text, cards, done, failed) => {
+      if (!sendAnswer(text.trim() || "บันทึกร่างจากการ์ด", cards, () => {
+        setInputValue("");
+        done();
+      }, failed)) failed();
+    },
     sendCorrection,
     handleConfirmAll,
     handlePropertyEdit,

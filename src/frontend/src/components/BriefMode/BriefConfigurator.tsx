@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import type { CardEdits, CardPreview, CardRow, CardValue } from "../../services/scaffoldApi";
+import type { UseBriefConversationReturn } from "./useBriefConversation";
+import "./briefConfigurator.css";
+
+type Props = Pick<UseBriefConversationReturn, "inputValue" | "previewCards" | "submitCards" | "isPending">;
+type Fields = CardEdits["fields"];
+
+function display(row: CardRow, value: CardValue) {
+  if (value === null) return "ไม่ระบุ";
+  return row.options.find(([item]) => JSON.stringify(item) === JSON.stringify(value))?.[1]
+    ?? [String(value), row.unit].filter(Boolean).join(" ");
+}
+
+export function BriefConfigurator(props: Props) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="brief-seed-button" disabled={props.isPending} onClick={() => setOpen(true)}>
+      <SlidersHorizontal size={15} aria-hidden /> ปรับแบบด้วยการ์ด
+    </button>
+    {open && <Editor {...props} close={() => setOpen(false)} />}
+  </>;
+}
+
+function Editor({ inputValue, previewCards, submitCards, isPending, close }: Props & {close: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState(inputValue);
+  const [cards, setCards] = useState<CardEdits>({fields: {}, resolved: []});
+  const [result, setResult] = useState<{data: CardPreview; cards: CardEdits; text: string}>();
+  const [error, setError] = useState("");
+  const [group, setGroup] = useState("");
+  const data = result?.data;
+  const current = result?.cards === cards && result.text === text;
+  const groups = [...new Set(data?.rows.map(row => row.group))];
+  const selected = group || groups[0];
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await previewCards(text, cards, controller.signal);
+        if (!controller.signal.aborted) {
+          setResult({data: next, text, cards});
+          setError("");
+        }
+      } catch {
+        if (!controller.signal.aborted) setError("ทวนค่าไม่ได้ ตรวจข้อมูล หน่วย และรุ่นภาพ หรือยกเลิกเพื่อใช้ Brief เดิม");
+      }
+    }, 260);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [previewCards, text, cards]);
+
+  function edit(path: string, value: CardValue, resolve = false) {
+    setCards(previous => {
+      const fields: Fields = {...previous.fields, [path]: value};
+      const resolved = previous.resolved.filter(key => key !== path);
+      if (resolve) resolved.push(path);
+      return {fields, resolved};
+    });
+  }
+  const canSend = current && !error && !isPending && !data?.conflicts.length &&
+    (!!text.trim() || Object.keys(cards.fields).length > 0);
+
+  return <dialog ref={dialog} className="brief-config" aria-labelledby="brief-config-title"
+    onCancel={e => {e.preventDefault(); if (!isPending) close();}}>
+    <header>
+      <div>
+        <small>PRELIMINARY · ร่างเพื่อทบทวน</small>
+        <h2 id="brief-config-title">ตั้งค่าบ้าน</h2>
+      </div>
+      <button type="button" onClick={close} disabled={isPending} aria-label="ปิดการตั้งค่า"><X size={20}/></button>
+    </header>
+    <div className="config-body">
+      <label>ข้อความอิสระ
+        <textarea value={text} disabled={isPending} placeholder="พิมพ์รายละเอียด หรือเลือกเฉพาะการ์ดด้านล่าง"
+          onChange={e => {setText(e.target.value); setCards(prev => ({...prev, resolved: []}));}}/>
+      </label>
+      <small>ทวนค่ากับเซิร์ฟเวอร์โดยไม่บันทึก การ์ดที่แก้จะแนบไปกับข้อความเดิมแยกทีละช่อง</small>
+      {error && <p role="alert">{error}</p>}
+      <nav aria-label="หมวดข้อมูล">{groups.map(name =>
+        <button type="button" key={name} aria-pressed={name === selected} onClick={() => setGroup(name)}>
+          {name}{data?.rows.some(row => row.group === name && row.conflict) ? " !" : ""}
+        </button>)}</nav>
+      <fieldset className="config-fields" disabled={isPending}>
+        {data?.rows.filter(row => row.group === selected).map(row => {
+          const key = row.path;
+          const dirty = Object.hasOwn(cards.fields, key);
+          const value = dirty ? cards.fields[key] ?? null : row.value;
+          const label = [row.label, row.unit].filter(Boolean).join(" · ");
+          return <div key={key}>
+            <label>{label}
+              {row.options.length
+                ? <select aria-label={label} value={JSON.stringify(value)}
+                  onChange={e => edit(key, JSON.parse(e.target.value))}>
+                    <option value="null">{key === "program.panel_profile" ? "อัตโนมัติ" : "ยังไม่ระบุ"}</option>
+                    {row.options.map(([option, title]) =>
+                      <option key={title} value={JSON.stringify(option)}>{title}</option>)}
+                  </select>
+                : <input type="number" step="any" min="0" aria-label={label} value={typeof value === "number" ? value : ""}
+                    onChange={e => edit(key, e.target.value === "" ? null : e.target.valueAsNumber)}/>}
+            </label>
+            <small>{dirty ? "แก้ด้วยการ์ด" : row.text !== null ? "จากข้อความ" : row.saved !== null ? "จาก Brief ก่อนหน้า" : "ยังไม่ระบุ"}</small>
+            {row.conflict && <div className="config-conflict">
+              <strong>เลือกค่าที่ต้องการ</strong>
+              {row.saved !== null && <button onClick={() => edit(key, row.saved, true)}>เดิม {display(row, row.saved)}</button>}
+              {row.text !== null && <button onClick={() => edit(key, row.text, true)}>ข้อความ {display(row, row.text)}</button>}
+              {dirty && <button onClick={() => edit(key, value, true)}>การ์ด {display(row, value)}</button>}
+            </div>}
+          </div>;
+        })}
+      </fieldset>
+      <p className="config-summary" aria-live="polite">{current ?
+        data?.rows.filter(row => row.value !== null).map(row => row.label + " " + display(row, row.value)).join(" · ")
+        : "กำลังทวนค่า…"}</p>
+    </div>
+    <footer>
+      <span role="status">{data?.conflicts.length ? `ขัดแย้ง ${data.conflicts.length} ช่อง` : "ยังไม่อนุมัติการก่อสร้าง"}</span>
+      <button type="button" disabled={isPending} onClick={close}>ยกเลิก</button>
+      <button className="config-ok" type="button" disabled={!canSend}
+        onClick={() => submitCards(text, cards, close, () => setError("ส่งไม่สำเร็จ โปรดทวนค่าอีกครั้ง"))}>
+        ยืนยันส่งร่าง
+      </button>
+    </footer>
+  </dialog>;
+}

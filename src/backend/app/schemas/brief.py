@@ -21,7 +21,19 @@ class HouseReference(BaseModel, extra="forbid", strict=True):
     catalog_version: str = Field(max_length=24)
 
 
+class CardEdits(BaseModel, extra="forbid"):
+    fields: dict[str, Any] = Field(default_factory=dict, max_length=64)
+    resolved: list[str] = Field(default_factory=list, max_length=64)
+
+
+class ConfigurationPreview(CardEdits):
+    content: str = Field(default="", max_length=12000)
+    conversation_id: uuid.UUID | None = None
+    reference: HouseReference | None = None
+
+
 class BriefTurnRequest(BaseModel):
+    configuration: CardEdits | None = None
     reference: HouseReference | None = None
     previous_assistant_id: uuid.UUID | None = None
     preliminary: bool = False

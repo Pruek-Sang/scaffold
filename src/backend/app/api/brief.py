@@ -28,10 +28,14 @@ from app.security.project_access import (
     AccessPolicy,
     require_project_access,
 )
-from app.schemas.brief import BriefDraftReference, BriefRegionReference, BriefTurnRequest, BriefTurnResponse
+from app.schemas.brief import (
+    BriefDraftReference, BriefRegionReference, BriefTurnRequest, BriefTurnResponse, ConfigurationPreview,
+)
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
-from app.services.brief_configuration import freeze_configuration, resolve_reference
+from app.services.brief_configuration import (
+    configure_turn, freeze_configuration, refresh_configuration, resolve_reference,
+)
 from app.services.rag import RagClient, RagClientError, RagService
 from src.ai.nlp.conversation_state import (
     ConversationState,
@@ -172,6 +176,23 @@ async def _search_rag_for_brief(
     )
 
 
+@router.post("/projects/{project_id}/configuration-preview")
+async def preview_configuration(
+    payload: ConfigurationPreview,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> dict[str, Any]:
+    """Read-only, deterministic field suggestions. Never call the LLM or persist a draft."""
+    from src.ai.rag.brief_contract import map_brief_text
+
+    if payload.reference:
+        resolve_reference(payload.reference)
+    state = (await _load_or_create_state(project.id, payload.conversation_id, db)
+             if payload.conversation_id else create_initial_state(project.id))
+    return configure_turn(state, map_brief_text(payload.content), payload, preview=True)
+
+
 @router.post("/projects/{project_id}/turns", response_model=BriefTurnResponse, status_code=201)
 async def create_brief_turn(
     request: Request,
@@ -266,7 +287,11 @@ async def create_brief_turn(
     # answers carried on the confirm turn are never dropped. It also proposes a
     # new correction when this turn changes a previously-set field.
     pending = state.pending_correction
+    if payload.configuration is not None:
+        configure_turn(state, result, payload.configuration)
     outcome = advance_turn(state, result, payload.input.content)
+    if "fields" in state.configuration:
+        refresh_configuration(state)
     correction_response = outcome.response_override
 
     # A correction reply belongs to the proposed site value only. A resolved

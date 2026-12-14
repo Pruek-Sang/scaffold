@@ -5,8 +5,20 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from app.schemas.brief import HouseReference
+from app.schemas.brief import CardEdits, HouseReference
 from app.services.archetype_catalog import load_reference_catalog
+from src.ai.nlp.conversation_state import ConversationState
+from src.ai.rag.brief_contract import (
+    ROOF_FIELD_ALIASES,
+    BriefMappingResult,
+    _baseline_defaults,
+    _calculate_setbacks,
+    _derive_structure,
+    _merge_engineering_defaults,
+    calculated_lot_area,
+    roof_input_fields,
+)
+from src.shared.residential_defaults import RESIDENTIAL_BRIEF_PROFILE
 
 
 def resolve_reference(reference: HouseReference) -> dict[str, Any]:
@@ -38,3 +50,206 @@ def freeze_configuration(spec: dict[str, Any], configuration: dict[str, Any]) ->
             and leaf.get("value") != value
         }
     spec["brief_configuration"] = frozen
+
+
+# The server owns field names, units and domains. These are individual proposals,
+# never arbitrary dotted writes to the spec or an engineering approval.
+YES_NO = [(True, "ใช่"), (False, "ไม่ใช่")]
+SIDES = [("left", "ซ้าย"), ("right", "ขวา")]
+COMPASS = [
+    ("north", "เหนือ"), ("northeast", "ตะวันออกเฉียงเหนือ"), ("east", "ตะวันออก"),
+    ("southeast", "ตะวันออกเฉียงใต้"), ("south", "ใต้"), ("southwest", "ตะวันตกเฉียงใต้"),
+    ("west", "ตะวันตก"), ("northwest", "ตะวันตกเฉียงเหนือ"),
+]
+FIELDS: dict[str, tuple[str, str, str, list[Any]]] = {}
+
+
+def _group(name: str, rows: list[tuple[str, str, str, list[Any]]]) -> None:
+    for path, label, unit, options in rows:
+        FIELDS[path] = (name, label, unit, options)
+
+
+_group("บ้านและห้อง", [
+    ("program.floor_count", "จำนวนชั้น", "ชั้น", []),
+    ("program.bedroom_count", "ห้องนอน", "ห้อง", []),
+    ("program.bathroom_count", "ห้องน้ำ", "ห้อง", []),
+    ("program.occupant_count", "ผู้พักอาศัย", "คน", []),
+    ("program.target_house_area_m2", "พื้นที่ใช้สอย", "ตร.ม.", []),
+    ("program.budget_million_thb", "งบประมาณ", "ล้านบาท", []),
+    ("program.economical_design_requested", "เน้นประหยัด", "", YES_NO),
+])
+_group("ที่ดินและทิศ", [
+    ("site.plot_width_m", "หน้ากว้าง", "ม.", []),
+    ("site.plot_depth_m", "ความลึก", "ม.", []),
+    ("site.land_area_sqw", "เนื้อที่ตามเอกสาร", "ตร.ว.", []),
+    ("site.front_orientation", "ทิศหน้าบ้าน", "", COMPASS),
+    ("site.north_direction", "มุมทิศเหนือ", "°", []),
+    ("site.road_width_m", "ถนนกว้าง", "ม.", []),
+    ("site.vehicle_access_side", "ทางเข้ารถ", "", SIDES),
+    ("site.wastewater_tank_side", "ถังบำบัด", "", [*SIDES, ("front", "หน้า"), ("rear", "หลัง")]),
+])
+_group("รูปแบบและการใช้งาน", [
+    ("catalog.style_profile", "สไตล์", "", [
+        ("warm_minimal", "มินิมอล"), ("contemporary_hip", "คอนเทมโพรารีปั้นหยา"),
+        ("tropical_modern_thai", "โมเดิร์นทรอปิคอล")]),
+    ("roof.type", "หลังคา", "", [("gable_roof", "จั่ว"), ("hip_roof", "ปั้นหยา"), ("mono_pitch", "เพิง")]),
+    ("roof.slope", "ความชัน", "°", []),
+    ("roof.material", "วัสดุมุง", "", [
+        ("metal_sheet", "เมทัลชีท"), ("concrete_tile", "กระเบื้องคอนกรีต"), ("clay_tile", "กระเบื้องดินเผา")]),
+    ("program.parking_count", "ที่จอดรถ", "คัน", []),
+    ("program.parking_side", "ฝั่งจอด", "", [*SIDES, ("front", "หน้า")]),
+    ("program.parking_integration", "โรงรถ", "", [("integrated", "ในตัวบ้าน"), ("external", "แยก")]),
+    ("program.parking_included_in_target_area", "นับที่จอดในพื้นที่", "", YES_NO),
+    ("catalog.kitchen_profile", "ครัว", "", [("thai_kitchen_separate", "ครัวไทยแยก"), ("open_kitchen", "เปิด")]),
+    ("catalog.accessibility_profile", "การเข้าถึง", "", [("elder_friendly", "รองรับผู้สูงอายุ")]),
+])
+_group("ภูมิภาคและระบบ", [
+    ("program.region_code", "ภูมิภาค", "", [
+        ("central_bkk", "กลาง / กรุงเทพฯ"), ("north", "เหนือ"), ("northeast", "อีสาน"),
+        ("east", "ตะวันออก"), ("west", "ตะวันตก"), ("south", "ใต้")]),
+    ("program.electrical_phases", "ระบบไฟ", "", [(1, "1 เฟส"), (3, "3 เฟส")]),
+    ("program.panel_profile", "ตู้ LP-1", "", [
+        ("thai_standard_plugon", "ปลั๊กออน"), ("full_rcbo_din_rail", "DIN-Rail"),
+        ("three_phase_load_center", "Load Center 3 เฟส")]),
+    ("program.has_ev", "จุดชาร์จ EV", "", YES_NO),
+    ("program.ac_target_rooms", "ติดแอร์", "", [
+        ([], "ไม่ติด"), (["bedroom"], "ห้องนอนเท่านั้น"), (["kitchen"], "ครัว"),
+        (["bedroom", "living_room"], "ห้องนอนและรับแขก"),
+        (["bedroom", "living_room", "dining_room"], "นอน รับแขก และกินข้าว")]),
+    ("solar.intent", "โซลาร์", "", [("none", "ไม่ติด"), ("ready", "เตรียมไว้"), ("installed", "ติดตั้ง")]),
+    ("solar.panel_watt", "กำลังต่อแผง", "W", []),
+    ("solar.ac_hours_per_day", "ชั่วโมงแอร์", "ชม./วัน", []),
+    ("solar.ev_kwh_per_day", "ชาร์จรถ", "kWh/วัน", []),
+])
+_group("วิศวกรรมขั้นสูง", [
+    ("engineering.floor_to_floor_m", "พื้นถึงพื้น", "ม.", []),
+    ("engineering.ceiling_height_m", "ฝ้าสูง", "ม.", []),
+    ("engineering.wall_exterior_mm", "ผนังนอก", "มม.", []),
+    ("engineering.wall_interior_mm", "ผนังใน", "มม.", []),
+    ("engineering.soil_bearing_kpa", "กำลังดิน", "kPa", []),
+    ("engineering.pump_head_m", "เฮดปั๊ม", "ม.", []),
+    ("engineering.water_tank_l", "ถังน้ำ", "ลิตร", []),
+    ("engineering.septic_l", "ถังบำบัด", "ลิตร", []),
+])
+
+
+def _valid(path: str, value: Any) -> bool:
+    if path not in FIELDS:
+        return False
+    if value is None:
+        return True
+    options = FIELDS[path][3]
+    if options:
+        return any(type(value) is type(item) and value == item for item, _ in options)
+    if type(value) not in (int, float) or not 0 <= value < float("inf"):
+        return False
+    if path.endswith("_count") and type(value) is not int:
+        return False
+    if path == "site.north_direction":
+        return bool(value < 360)
+    if path == "solar.ac_hours_per_day":
+        return bool(value <= 24)
+    if path == "roof.slope":
+        return bool(0 < value < 90)
+    return value != 0 or path in {"program.parking_count", "solar.ev_kwh_per_day"}
+
+
+def _extract(mapping: dict[str, Any], path: str) -> Any:
+    section, field = path.split(".")
+    group = mapping.get(section, {})
+    if section == "roof" and field not in roof_input_fields(group):
+        return None
+    value = group.get(field)
+    return "metal_sheet" if value == "metal_sheet_solar_ready" else value
+
+
+def configure_turn(
+    state: ConversationState, result: BriefMappingResult, edits: CardEdits, *, preview: bool = False,
+) -> dict[str, Any]:
+    """Merge only reviewed edits. The caller owns a disposable state for preview."""
+    if (any(not _valid(path, value) for path, value in edits.fields.items())
+            or set(edits.resolved) - edits.fields.keys()):
+        raise HTTPException(status_code=422, detail="ข้อมูลการ์ดหรือหน่วยไม่ถูกต้อง")
+    rows = []
+    conflicts = []
+    mapping = result.mapping
+    previous = state.merged_mapping
+    updates = dict(edits.fields)
+    for path, (group, label, unit, options) in FIELDS.items():
+        saved, text = _extract(previous, path), _extract(mapping, path)
+        candidate = text if text is not None else saved
+        value = updates.get(path, candidate)
+        conflict = path not in edits.resolved and (
+            (path in updates and text is not None and value != text)
+            or (saved is not None and value != saved)
+        )
+        if conflict:
+            conflicts.append(path)
+        rows.append(dict(path=path, group=group, label=label, unit=unit, options=options,
+                         saved=saved, text=text, value=value, conflict=conflict))
+    if conflicts and not preview:
+        raise HTTPException(status_code=409, detail={"code": "BRIEF_CONFLICT", "fields": conflicts})
+
+    sources = state.configuration.setdefault("fields", {})
+    for row in rows:
+        key = row["path"]
+        if key not in updates and row["text"] is None:
+            continue
+        value = row["value"]
+        section, field = key.split(".")
+        bucket = mapping.setdefault(section, {})
+        if key in updates:
+            # Only this reviewed field can supersede the previous answer.
+            previous.setdefault(section, {}).pop(field, None)
+            if value is None:
+                bucket.pop(field, None)
+            else:
+                bucket[field] = value
+            if section == "roof":
+                old = previous["roof"]
+                old["input_fields"] = sorted(roof_input_fields(old) - {field})
+                alias = ROOF_FIELD_ALIASES[field]
+                old.pop(alias, None)
+                selected = roof_input_fields(bucket)
+                if value is None:
+                    bucket.pop(alias, None)
+                    selected.discard(field)
+                else:
+                    selected.add(field)
+                    bucket[alias] = value
+                bucket["input_fields"] = sorted(selected)
+                bucket["material_selection_assumed"] = False
+            if key == "site.vehicle_access_side":
+                bucket["vehicle_access_requested"] = value is not None
+            if key == "catalog.accessibility_profile" and value == "elder_friendly":
+                mapping["catalog"]["lifestyle_profile"] = "family_with_elderly"
+        sources[key] = {"value": deepcopy(value), "unit": row["unit"],
+                        "source": "card" if key in updates else "text"}
+    program = mapping["program"]
+    if program.get("target_house_area_m2"):
+        program["residential_brief_profile"] = RESIDENTIAL_BRIEF_PROFILE
+    if {"site.plot_width_m", "site.plot_depth_m"} <= updates.keys() and all(
+        updates[k] for k in ("site.plot_width_m", "site.plot_depth_m")
+    ) and mapping["site"].get("explicit_lot_rectangle") is not False:
+        mapping["site"]["explicit_lot_rectangle"] = True
+    if preview:
+        state.merge_turn(result)
+        refresh_configuration(state)
+    return {"rows": rows, "conflicts": conflicts, "unresolved": state.unresolved,
+            "area": calculated_lot_area(state.merged_mapping["site"])}
+
+
+def refresh_configuration(state: ConversationState) -> None:
+    """Refresh aliases from the accumulated inputs, including explicit clears."""
+    mapping = state.merged_mapping
+    site = mapping["site"]
+    for alias in ("lot_width", "lot_depth", "lot_area", "area_sqwah", "site_boundary_vertices"):
+        site.pop(alias, None)
+    site.update(_calculate_setbacks(mapping))
+    defaults = {**mapping, "defaults": _baseline_defaults()}
+    _merge_engineering_defaults(defaults)
+    mapping["structure"].update(_derive_structure(defaults))
+    state._recalculate_after_correction()
+    for key, entry in list(state.configuration.get("fields", {}).items()):
+        if entry["value"] != _extract(mapping, key):
+            del state.configuration["fields"][key]
