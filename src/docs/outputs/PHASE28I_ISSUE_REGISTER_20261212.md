@@ -1,12 +1,14 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
-## RF03 #129 · DONE 8/8 · 2026-12-14 22:24 ICT
+## RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT
 
-C024–C030 บน main 01556a7b ถึง 97cd8934 และ C031 ในคอมมิตนี้ · 6/12 Tickets · 31/61 ใบงานย่อย · เหลือ 6 Tickets และ 30 ใบงานย่อย ตรวจใบรับที่ src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md
+RF03 #129 ปิดแล้วที่ 16f3a3cf · CircleCI main 10/10 + codex 5/5 · ยืนยันจาก GitHub ตาม workflow จริง ดู src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md · 6/12 Tickets · 31/61 ใบงานย่อย · ประเด็น ROUND เดิม 11 เคสคงอยู่และแฮช two-floor-solar ผิดครั้งแรก ผ่านเมื่อทวน 2 ครั้ง เก็บให้ #133 ตรวจซ้ำ
 
-Backend 1,110/1,110 รวม A/B/C × 3 และการใช้สมุดราคากับข้อมูลเก่า · ROUND 53/65 รอบแรก · two-floor-solar ผ่านซ้ำ 2/2 แยกเคส · สรุปตามรหัส 54/65 เหลือ 11 เคสเดิม · Ruff, MyPy 377, ESLint, Prettier, TypeScript, Build ผ่าน · Vitest 108/108 · Chromium 16/16 · หยุด PostgreSQL ในเครื่อง 55826 แล้ว
+CI แยกต่างหาก 0168b72f · Push ปกติผ่านงานแยกจากระบบจริง 5/5 ทั้งสองสาขา ไม่พบ CD หรือ On-Production ที่ SHA นี้ · ใช้ run_onprod_livetest หรือ deploy_production เฉพาะคำสั่งต่อรอบบน main · ห้ามเปิด Google Cloud Build, Scheduler หรือเปลี่ยนบริการจริงเอง
 
-ตรวจ GitHub #129 และ CircleCI จาก SHA ของ C031 ทั้งสองสาขาให้ผ่านก่อน #130 RF04.01 · เริ่ม Gap #5 ที่ SC-1F-MUJI แล้ว SC-2F-HIP ห้ามเพิ่มขนาดอาคารเอง · คง 11 เคสเดิมไว้ที่ #130/#131/#133 · Software & Preview 40/40 แยกจากหลักฐานอนุมัติก่อสร้าง 13/40 · ห้ามเปิด Google Cloud Build หรือสั่ง Deploy
+main ในเครื่องมี C032a 8214fb1e · Gap #5 แสดงเป้าเฉพาะภายในกับเพดานก่อนหักผนังในหน้าทวนร่าง MUJI 105 เทียบ 93.75 ตร.ม. และ HIP 192 เทียบ 170.50 ตร.ม. เมื่อเปิดระเบียงเต็มเหนือโรงรถ ไม่แก้เป้า ไม่ขยายกรอบ ไม่คิดราคา · CAT 8/8, ARC + SITE + CONFIG 280/280, Vitest CV + BriefChat + API 74/74, ตรวจ API แบบออฟไลน์ 12 ภาพและไม่เลือกภาพ, Chromium 2/2, Ruff, MyPy 3, ESLint, Prettier, TypeScript และ build ผ่าน หยุด PostgreSQL 55826 แล้ว
+
+ถัดไปอ่าน RF04.01 ใน SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md และ SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md ต่อที่ brief_materialization.py ตรวจ polygon จริงของห้อง ผนัง ที่จอด บันได ระเบียง คอร์ต ช่องโล่ง และ adjacency ก่อนเปิดใช้ตัวสร้างเฉพาะ SC · ห้ามตีความการเลือกภาพเป็นการยืนยันสร้างบ้าน · ยังไม่ปิด C032 หรือ #130 · เหลือ PILOT รวม mirror และ roundtrip ต้องทดสอบส่วนที่ถูกแก้อีกครั้งหลังสร้างผัง เก็บ diff เดิมสองไฟล์ไว้แยกต่างหาก
 
 ## RF02 · #128 · DONE 4/4 · 2026-12-14 20:45 ICT
 

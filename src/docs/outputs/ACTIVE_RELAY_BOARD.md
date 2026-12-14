@@ -4,9 +4,9 @@
 >
 > ไม่มีงานค้างในชุดนี้ ห้ามเปิด 27 ข้อเดิมซ้ำจากยอด 13/40 ซึ่งใช้ติดตามหลักฐานก่อสร้างจริงเท่านั้น แบบตัวอย่างใช้ดูและแก้ต่อได้ ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง
 >
-> อัปเดต 2026-12-14 22:24 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · **RF01 #127 DONE 8/8** · **RF02 #128 DONE 4/4** · [x] RF03 #129 DONE 8/8 · ถัดไป #130 RF04.01
+> อัปเดต 2026-12-14 23:16 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · **RF01 #127 DONE 8/8** · **RF02 #128 DONE 4/4** · [x] RF03 #129 DONE 8/8 · กำลังทำ #130 RF04.01
 > **GitHub Issue Tracker — แผน Refactor RF00–RF08 (`label:refactor-rf`):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf (`#124`–`#135`)
-> **สถานะ Git** · [RF01.01–04 บน main แล้ว](./SCAFFOLD_RF01_01_04_20261214.md) · [RF01.05–08 ตรวจแล้ว](./SCAFFOLD_RF01_05_08_20261214.md) · [RF02.01–04 ตรวจแล้ว](./SCAFFOLD_RF02_01_04_20261214.md) · [RF03.01–08 ตรวจแล้ว](./SCAFFOLD_RF03_01_08_20261214.md) · ถัดไป RF04.01
+> **สถานะ Git** · [RF01.01–04 บน main แล้ว](./SCAFFOLD_RF01_01_04_20261214.md) · [RF01.05–08 ตรวจแล้ว](./SCAFFOLD_RF01_05_08_20261214.md) · [RF02.01–04 ตรวจแล้ว](./SCAFFOLD_RF02_01_04_20261214.md) · [RF03.01–08 ตรวจแล้ว](./SCAFFOLD_RF03_01_08_20261214.md) · กำลังทำ RF04.01
 > **แหล่งบันทึก Handoff หลัก:** ไฟล์ใน Repo (`CHECKPOINT.md`, `.planning/STATE.md`, `PHASE28I_T2_HANDOFF_20261213.md`, `ACTIVE_RELAY_BOARD.json`) *(การซิงก์เข้า Obsidian เป็นทางเลือกเมื่อกำหนดพาธ Vault เท่านั้น)*
 >
 > **วัตถุดิบผัง RF04 แยกจาก 40 ข้อ** · READY_FOR_2D_PILOT · [แผนและ Handoff](./SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md) · [ทะเบียนตรวจ 48 รายการ](./SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md)
@@ -65,7 +65,7 @@
 | **RF01** | `#127` | 🟠 **P0** | 02 | [x] **DONE 8/8** | [x] RF01.01–08 · MVC, Catalog, shell, API, QA02, retry · [ผลตรวจและข้อผิดเดิม](./SCAFFOLD_RF01_05_08_20261214.md) |
 | **RF02** | `#128` | 🟡 **P1** | 03 | [x] **DONE 4/4** | [x] RF02.01–04 · [Gallery 12 แบบ ธีม ภาพแนวคิดในร่าง และผลตรวจ 3 ขนาดจอ](./SCAFFOLD_RF02_01_04_20261214.md) |
 | **RF03** | `#129` | 🟠 **P0** | 04 | [x] **DONE 8/8** | [x] RF03.01–08 · [SC → Spec, IN01–09, การ์ดห้าหมวด ที่ดิน และทวนก่อนส่ง](./SCAFFOLD_RF03_01_08_20261214.md) |
-| **RF04** | `#130` | 🟠 **P0** | 05 | ⬜ **OPEN** | นำร่อง 2D-First (`SC-1F-MUJI` → `SC-2F-HIP`), เคาะพื้นที่สุทธิ (Gap #5), Mirror/Stretch/Roof/Section (`AR01`–`AR09`, `RF04.01`–`RF04.06`) |
+| **RF04** | `#130` | 🟠 **P0** | 05 | 🟠 **IN_PROGRESS** | C032a · 8214fb1e ในเครื่อง ตรวจเป้าในร่างแล้ว รอ polygon และ materializer · นำร่อง 2D-First (`SC-1F-MUJI` → `SC-2F-HIP`), เคาะพื้นที่สุทธิ (Gap #5), Mirror/Stretch/Roof/Section (`AR01`–`AR09`, `RF04.01`–`RF04.06`) |
 | **RF05** | `#131` | 🟠 **P0** | 06 | ⬜ **OPEN** | Structural, 3D MEP Z-Axis (ไม่เติม Z=0 หลอก), Clash, Single-ID BOQ & Frozen Pricing (`ST/PL/AC/EL/PV/QS`, `RF05.01`–`RF05.09`) |
 | **RF06** | `#132` | 🟡 **P1** | 07 | ⬜ **OPEN** | Unified Three.js PBR + Lapin IFC4 (เปิด 3D อัตโนมัติ, หมุน 360°, ตัดทึบ, ตกแต่งซ่อนได้, 6 X-Ray, ≥30 FPS) (`BIM01`–`06`, `RF06.01`–`05`) |
 | **RF07** | `#133` | 🟠 **P0** | 08 | ⬜ **OPEN** | Run-Pinned Studio Workspace, 32-Doc RBAC (`QA01`), ปิด 17/22 CAD Scorecard Gaps & Single-Edit Ripple (`RF07.01`–`RF07.05`) |
@@ -157,9 +157,9 @@
 ```text
 
 [x] ตรวจดัชนีและภาพ 12/12 แล้ว · pytest เฉพาะคลังบ้าน 7/7 · Ruff และ MyPy ผ่าน 2 ไฟล์
-[x] RF00 #126 เก็บฐานแล้ว · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · RF01 #127 DONE · RF02 #128 DONE · [x] RF03 #129 DONE 8/8 · ถัดไป #130 RF04.01
-ตรวจ CircleCI บน SHA โค้ด C031 ก่อนเริ่ม #130 ใช้ CircleCI เท่านั้น ห้ามเปิด Google Cloud Build
-[ ] RF04 · READY_FOR_2D_PILOT · SC-1F-MUJI → SC-2F-HIP · อ่าน SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md · ยังไม่ Commit รวมถึง MVC เดิม
+[x] RF00 #126 เก็บฐานแล้ว · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · RF01 #127 DONE · RF02 #128 DONE · [x] RF03 #129 DONE 8/8 · กำลังทำ #130 RF04.01
+[x] C031 16f3a3cf ผ่าน CircleCI 10/10 + 5/5 · 0168b72f ผ่าน 5/5 ทั้งสองสาขา แยก Live จาก Push ปกติ ห้ามเปิด Google Cloud Build
+[ ] RF04 · C032 IN_PROGRESS · SC-1F-MUJI → SC-2F-HIP · อ่าน SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md · C032a คัดกรองพื้นที่ในร่างแล้ว ต่อจาก brief_materialization.py ห้ามใช้เพดานคิดราคา
 ทำต่อบน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
 
 1. ตรวจ git status -sb -uno และไฟล์ใหม่ที่เกี่ยวข้องก่อน ห้าม pull ทับงานในเครื่อง อ่านไฟล์กลางต่อไปนี้
