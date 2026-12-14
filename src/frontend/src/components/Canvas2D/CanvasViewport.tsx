@@ -44,6 +44,10 @@ const COMPLETE_GEOMETRY_LINEAGES = new Set([
   "mixed_atomic_room_units",
 ]);
 
+const AUXILIARY_ENCLOSURE_WALL_TYPES = new Set([
+  "stairwell_exterior_enclosure",
+]);
+
 function wallLength(wall: FloorLayoutDTO["wall_segments"][number]): number {
   return Math.hypot(wall.end_x - wall.start_x, wall.end_y - wall.start_y);
 }
@@ -51,10 +55,16 @@ function wallLength(wall: FloorLayoutDTO["wall_segments"][number]): number {
 function hasClosedRoomWallLoop(
   walls: FloorLayoutDTO["wall_segments"],
 ): boolean {
-  if (walls.length < 4) {
+  if (walls.some((wall) => wallLength(wall) <= 0.01)) {
     return false;
   }
-  const ordered = [...walls].sort((first, second) => {
+  const perimeterWalls = walls.filter(
+    (wall) => !AUXILIARY_ENCLOSURE_WALL_TYPES.has(wall.wall_type_code ?? ""),
+  );
+  if (perimeterWalls.length < 4) {
+    return false;
+  }
+  const ordered = [...perimeterWalls].sort((first, second) => {
     const firstKey = `${first.start_x}:${first.start_y}:${first.end_x}:${first.end_y}`;
     const secondKey = `${second.start_x}:${second.start_y}:${second.end_x}:${second.end_y}`;
     return firstKey.localeCompare(secondKey);

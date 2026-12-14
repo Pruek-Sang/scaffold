@@ -103,6 +103,12 @@ export default function OpeningShape({
     <Group listening={false}>
       <Line points={spanPoints} stroke="#FFFFFF" strokeWidth={gapWidth} />
       {adjacentGap}
+      <Line
+        points={spanPoints}
+        stroke="#475569"
+        strokeWidth={2}
+        dash={[6, 3]}
+      />
     </Group>
   );
 }

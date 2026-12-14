@@ -278,4 +278,62 @@ describe("CanvasViewport architectural contract", () => {
     expect(viewport).toHaveAttribute("data-architectural-detail", "incomplete");
     expect(viewport).toHaveAttribute("data-complete-room-count", "0");
   });
+
+  it("keeps a closed room loop rendered when an auxiliary stairwell exterior enclosure wall is attached", () => {
+    const floor = completeFloor();
+    const template = floor.wall_segments[0]!;
+    floor.wall_segments.push({
+      ...template,
+      wall_segment_id: "wall-stair-enclosure",
+      wall_type_code: "stairwell_exterior_enclosure",
+      is_exterior: true,
+      start_x: 7.9,
+      start_y: 0,
+      end_x: 7.9,
+      end_y: 4,
+    });
+
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    expect(viewport).toHaveAttribute("data-architectural-detail", "rendered");
+    expect(viewport).toHaveAttribute("data-complete-room-count", "1");
+    expect(viewport).toHaveAttribute("data-wall-count", "5");
+  });
+
+  it("still rejects a partial room loop even when an auxiliary stairwell exterior enclosure wall is attached", () => {
+    const floor = completeFloor();
+    const template = floor.wall_segments[0]!;
+    floor.wall_segments = [
+      ...floor.wall_segments.slice(0, 3),
+      {
+        ...template,
+        wall_segment_id: "wall-stair-enclosure",
+        wall_type_code: "stairwell_exterior_enclosure",
+        is_exterior: true,
+        start_x: 7.9,
+        start_y: 0,
+        end_x: 7.9,
+        end_y: 4,
+      },
+    ];
+
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+
+    const viewport = screen.getByTestId("canvas-viewport-fill");
+    expect(viewport).toHaveAttribute("data-architectural-detail", "incomplete");
+    expect(viewport).toHaveAttribute("data-complete-room-count", "0");
+  });
 });

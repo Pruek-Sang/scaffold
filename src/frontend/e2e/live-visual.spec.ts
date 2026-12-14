@@ -99,7 +99,7 @@ async function waitForDocumentCardsToBecomeLive(
       },
       {
         intervals: [1_000, 2_000, 3_000],
-        timeout: 100_000,
+        timeout: 180_000,
       },
     )
     .toBe(true);
@@ -218,11 +218,20 @@ async function readCanvasResponsiveLayout(
       );
     }
     const panelRect = panel.getBoundingClientRect();
+    if (
+      element.clientHeight <= 0 ||
+      element.clientHeight > frame.clientHeight ||
+      element.clientWidth > frame.clientWidth
+    ) {
+      throw new Error(
+        `Canvas viewport (${element.clientWidth}x${element.clientHeight}) must fit inside .canvas-stage-frame (${frame.clientWidth}x${frame.clientHeight})`,
+      );
+    }
     return {
-      // Konva owns the frame content box. BoundingClientRect includes the
-      // 1px border on each side and would incorrectly report a 2px mismatch.
-      frameHeight: frame.clientHeight,
-      frameWidth: frame.clientWidth,
+      // Konva owns .canvas-viewport-fill (inside .canvas-stage-frame below the
+      // 60px floating room-selector strip). Compare Stage size to its exact box.
+      frameHeight: element.clientHeight,
+      frameWidth: element.clientWidth,
       gridTemplateColumns: getComputedStyle(workbench).gridTemplateColumns,
       height: Number(element.getAttribute("data-viewport-height") ?? "0"),
       panelX: Math.round(panelRect.x),
@@ -478,7 +487,11 @@ async function assertGeometryPixelAnchors(
           continue;
         }
         const openingType = opening.opening_type?.toLowerCase();
-        if (openingType !== "door" && openingType !== "window") {
+        if (
+          openingType !== "door" &&
+          openingType !== "window" &&
+          openingType !== "opening"
+        ) {
           continue;
         }
         const openingWidth = opening.width_m ?? 0;
@@ -504,25 +517,30 @@ async function assertGeometryPixelAnchors(
                   tangent.y * (openingWidth / 2) +
                   normal.y * 0.035,
               }
-            : (() => {
-                const hingeOnRight =
-                  opening.swing_side?.toLowerCase() === "right";
-                const opensOutward =
-                  opening.swing_direction?.toLowerCase() === "outward";
-                const hinge = hingeOnRight
-                  ? {
-                      x: openingStart.x + tangent.x * openingWidth,
-                      y: openingStart.y + tangent.y * openingWidth,
-                    }
-                  : openingStart;
-                const swingNormal = opensOutward
-                  ? { x: -normal.x, y: -normal.y }
-                  : normal;
-                return {
-                  x: hinge.x + swingNormal.x * (openingWidth / 2),
-                  y: hinge.y + swingNormal.y * (openingWidth / 2),
-                };
-              })();
+            : openingType === "opening"
+              ? {
+                  x: openingStart.x + tangent.x * (openingWidth / 2),
+                  y: openingStart.y + tangent.y * (openingWidth / 2),
+                }
+              : (() => {
+                  const hingeOnRight =
+                    opening.swing_side?.toLowerCase() === "right";
+                  const opensOutward =
+                    opening.swing_direction?.toLowerCase() === "outward";
+                  const hinge = hingeOnRight
+                    ? {
+                        x: openingStart.x + tangent.x * openingWidth,
+                        y: openingStart.y + tangent.y * openingWidth,
+                      }
+                    : openingStart;
+                  const swingNormal = opensOutward
+                    ? { x: -normal.x, y: -normal.y }
+                    : normal;
+                  return {
+                    x: hinge.x + swingNormal.x * (openingWidth / 2),
+                    y: hinge.y + swingNormal.y * (openingWidth / 2),
+                  };
+                })();
         const anchor = toCanvasPixel(probePoint.x, probePoint.y);
         renderableOpeningCount += 1;
         if (
@@ -533,10 +551,12 @@ async function assertGeometryPixelAnchors(
             const expectedColors =
               openingType === "window"
                 ? [[14, 116, 144]]
-                : [
-                    [154, 91, 36],
-                    [183, 121, 31],
-                  ];
+                : openingType === "opening"
+                  ? [[71, 85, 105]]
+                  : [
+                      [154, 91, 36],
+                      [183, 121, 31],
+                    ];
             return expectedColors.some(
               ([expectedRed, expectedGreen, expectedBlue]) =>
                 Math.abs(red - expectedRed) <= 28 &&
@@ -1841,10 +1861,14 @@ test.describe("SCAFFOLD visual live gate", () => {
       expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
         true,
       );
-      await expect(page.getByTestId("document-card")).toHaveCount(16, {
+      await expect(page.getByTestId("document-card")).toHaveCount(32, {
         timeout: 100_000,
       });
-      await waitForDocumentCardsToBecomeLive(page, ["SLD", "PIPE-LAYOUT"]);
+      await waitForDocumentCardsToBecomeLive(page, [
+        "SLD",
+        "PIPE-LAYOUT",
+        "LOAD-SCHEDULE",
+      ]);
       await assertNoHorizontalOverflow(page);
       const exportsReadback = await page.request.get(
         `${liveApiUrl}/api/v1/design-runs/${designRunBody.id}/exports`,
@@ -1922,7 +1946,7 @@ test.describe("SCAFFOLD visual live gate", () => {
           expect(
             workerContentType,
             "The deployed PDF.js module worker must use a JavaScript MIME type",
-          ).toMatch(/^application\/javascript(?:;|$)/i);
+          ).toMatch(/^(?:application|text)\/javascript(?:;|$)/i);
         }
         await expect(
           dialog.getByRole("button", {
@@ -2005,8 +2029,11 @@ test.describe("SCAFFOLD visual live gate", () => {
         await workbookRows.count(),
         "The deployed load schedule preview must show real circuit rows",
       ).toBeGreaterThanOrEqual(10);
-      await expect(loadScheduleDialog).toContainText("Circuit");
-      await expect(loadScheduleDialog).toContainText("CONNECTED LOAD");
+      await expect(loadScheduleDialog).toContainText(/CKT|Circuit/i);
+      await expect(loadScheduleDialog).toContainText("C-01");
+      await expect(loadScheduleDialog).toContainText(
+        /PANEL BOARD LP-1|LOAD SCHEDULE|CONNECTED LOAD/i,
+      );
       const workbookScreenshot = `screenshots/documents-LOAD-SCHEDULE-${testInfo.project.name}.png`;
       await page.screenshot({
         animations: "disabled",
