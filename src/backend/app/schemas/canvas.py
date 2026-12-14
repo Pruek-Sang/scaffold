@@ -23,6 +23,10 @@ class RoomLayoutDTO(BaseModel):
     width: float = Field(..., description="Width in meters")
     length: float = Field(..., description="Length in meters")
     area_m2: float = Field(..., description="Calculated area in m²")
+    net_area_m2: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False, exclude_if=lambda value: value is None,
+        description="Measured pilot area within finished faces, in square metres",
+    )
     room_type: str = Field(..., description="Room type classification")
     source_spec_id: uuid.UUID = Field(
         ..., description="Project spec that owns this room program row"

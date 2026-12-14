@@ -4,6 +4,12 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CanvasViewport from "./CanvasViewport";
+import {
+  clearCorner,
+  freeLabelY,
+  planProjection,
+  swingBoxes,
+} from "./planSymbolPlacement";
 import type { FloorLayoutDTO } from "./types";
 
 vi.mock("react-konva", () => {
@@ -126,6 +132,55 @@ function completeFloor(): FloorLayoutDTO {
 
 describe("CanvasViewport architectural contract", () => {
   afterEach(cleanup);
+
+  it("projects south frontage to the bottom without reversing doors or changing world geometry", () => {
+    const floor = completeFloor();
+    const room = floor.rooms[0]!;
+    room.length = 1;
+    room.net_area_m2 = 3.8;
+    expect(planProjection(floor, -1, 3).geometry.scaleY).toBe(1);
+    for (const hand of ["original", "mirror_x"]) {
+      floor.layout_variant = `SC-1F-MUJI:${hand}`;
+      const source = structuredClone(floor);
+      const view = planProjection(floor, -1, 3);
+      expect(view.geometry).toEqual({ y: 40, scaleY: -1 });
+      expect(view.rooms[0]?.y).toBe(1);
+      const sweep = swingBoxes(floor)[0]!;
+      expect(view.doorSweeps[0]?.y).toBeCloseTo(40 - sweep.y - sweep.height);
+      expect(view.doorSweeps[0]?.x).toBe(sweep.x);
+      expect(floor).toEqual(source);
+    }
+  });
+
+  it("places text between door leaves and the schematic symbol regardless of source order", () => {
+    const col = { x: 10, y: 20, width: 100, height: 130 };
+    const door = { x: 35, y: 20, width: 40, height: 36 };
+    const symbol = { x: 84, y: 104, width: 51, height: 43 };
+    expect(freeLabelY(col, [symbol, door])).toBe(80);
+    expect(freeLabelY(col, [door, symbol])).toBe(80);
+  });
+
+  it("keeps net room labels and schematic objects separate from door swings", () => {
+    const floor = completeFloor();
+    expect(swingBoxes(floor)).toEqual([]);
+    floor.rooms[0]!.net_area_m2 = 10.74;
+    const boxes = swingBoxes(floor);
+    expect(boxes).toHaveLength(1);
+    const room = { x: 0, y: 0, width: 100, height: 120 };
+    const door = { x: 56, y: 0, width: 44, height: 49 };
+    expect(clearCorner(room, 30, 34, 8, [door])).toEqual({ x: 8, y: 8 });
+    expect(clearCorner(room, 30, 34, 8, [room])).toBeNull();
+    expect(clearCorner(room, 96, 40, 8, [])).toBeNull();
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("10.74 m² net")).toBeInTheDocument();
+    expect(floor.rooms[0]!.area_m2).toBe(12);
+  });
 
   it("marks complete source-driven geometry rendered and exposes zoom controls", () => {
     const onSelectRoom = vi.fn();

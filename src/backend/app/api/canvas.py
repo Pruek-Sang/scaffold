@@ -12,6 +12,7 @@ dimensions stored in the DB and calc results from the latest design run.
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from collections.abc import Sequence
 from types import SimpleNamespace
@@ -57,6 +58,67 @@ from app.services.geometry_selection import load_atomic_room_geometry
 logger = logging.getLogger("scaffold.api.canvas")
 
 router = APIRouter(tags=["Canvas"])
+
+
+def _measured_pilot(
+    run: DesignRun | None, rooms: Sequence[Room | SimpleNamespace]
+) -> tuple[str, dict[str, float]] | None:
+    """Attach only measurements from the selected run and its exact room inventory."""
+    if run is None:
+        return None
+    from shapely.geometry import Polygon
+
+    snapshot = run.input_snapshot or {}
+    frozen = snapshot.get("architecture_geometry") or {}
+    pilot = frozen.get("pilot_layout")
+    try:
+        config = snapshot.get("brief_configuration") or {}
+        if pilot is None and "pilot_area_ledger" not in config:
+            return None
+        ledger = config["pilot_area_ledger"]
+        by_room = {str(r.id): str(r.floor_id) for r in rooms}
+        measured: dict[str, float] = {}
+        if (
+            not pilot
+            or config["pilot_layout"] != pilot
+            or type(pilot["mirror_x"]) is not bool
+            or frozen["design_run_id"] != str(run.id)
+            or frozen["spec_id"] != str(run.spec_id)
+            or ledger["source_spec_id"] != str(run.spec_id)
+            or ledger["archetype_id"] != pilot["archetype_id"]
+            or ledger["catalog_version"] != pilot["catalog_version"]
+            or ledger["basis"] != pilot["area_policy"]
+            or len(by_room) != len(rooms)
+            or not by_room
+        ):
+            raise ValueError("pilot identity")
+        seen_floors: set[str] = set()
+        for floor in ledger["floors"]:
+            floor_id = floor["floor_id"]
+            if floor_id in seen_floors or not floor["rooms"]:
+                raise ValueError("floor inventory")
+            seen_floors.add(floor_id)
+            for row in floor["rooms"]:
+                identity = row["room_id"]
+                area = row["net_m2"]
+                if (
+                    identity in measured
+                    or by_room[identity] != floor_id
+                    or type(area) not in (int, float)
+                    or not math.isfinite(area)
+                    or area <= 0
+                ):
+                    raise ValueError("room measurement")
+                clear = Polygon(row["clear_polygon_m"])
+                if not clear.is_valid or round(clear.area, 8) != area:
+                    raise ValueError("net polygon mismatch")
+                measured[identity] = area
+        if measured.keys() != by_room.keys():
+            raise ValueError("room inventory")
+        hand = "mirror_x" if pilot["mirror_x"] else "original"
+        return f"{pilot['archetype_id']}:{hand}", measured
+    except (TypeError, KeyError, ValueError, IndexError, OverflowError) as exc:
+        raise HTTPException(status_code=409, detail="Pilot area ledger disagrees with the frozen run") from exc
 
 
 def _required_geometry_source_spec_id(
@@ -309,6 +371,7 @@ async def get_canvas_data(
         project_id,
     )
 
+    measured = _measured_pilot(target_run, rooms)
     floor_layouts: list[FloorLayoutDTO] = []
 
     # Build a lookup: floor_id → list of room dicts
@@ -495,6 +558,7 @@ async def get_canvas_data(
                         width=r.width,
                         length=r.length,
                         area_m2=r.area_m2,
+                        net_area_m2=measured[1][str(r.room_id)] if measured else None,
                         room_type=r.room_type,
                         source_spec_id=source_room_by_id[r.room_id][
                             "source_spec_id"
@@ -580,7 +644,7 @@ async def get_canvas_data(
                 total_length=floor_layout.total_length,
                 origin_x=round(origin_x, 4),
                 origin_y=round(origin_y, 4),
-                layout_variant=floor_layout.layout_variant,
+                layout_variant=measured[0] if measured else floor_layout.layout_variant,
                 layout_source_status=floor_layout.source_status,
                 geometry_lineage_status=floor_lineage_status,
                 circulation_status=circulation_status,

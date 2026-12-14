@@ -6,6 +6,7 @@ import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import NorthArrow from "./NorthArrow";
 import OpeningShape from "./OpeningShape";
 import RoomShape from "./RoomShape";
+import { planProjection } from "./planSymbolPlacement";
 import { canRenderRoomPlanDetail } from "./roomPlanDetailKind";
 import ScaleBar, { METERS_TO_PX } from "./ScaleBar";
 import WallShape from "./WallShape";
@@ -301,6 +302,10 @@ export default function CanvasViewport({
       new Map(floor?.wall_segments.map((wall) => [wall.wall_segment_id, wall])),
     [floor],
   );
+  const projected = useMemo(
+    () => planProjection(floor, originY, floorLength),
+    [floor, originY, floorLength],
+  );
   const wallsByRoom = useMemo(() => {
     const grouped = new Map<string, FloorLayoutDTO["wall_segments"]>();
     for (const wall of floor?.wall_segments ?? []) {
@@ -375,10 +380,12 @@ export default function CanvasViewport({
       return;
     }
     const frame = window.requestAnimationFrame(() => {
+      // Clear the provisional 800 × 600 frame after the initial fit and resize.
+      stage.batchDraw();
       setRenderedPlanDetailCount(stage.find(".room-plan-detail").length);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [expectedPlanDetailCount, floor?.floor_id]);
+  }, [expectedPlanDetailCount, floor?.floor_id, size]);
 
   const fitRatio = floorBounds
     ? Math.max(
@@ -561,7 +568,7 @@ export default function CanvasViewport({
               y={PLAN_OFFSET_Y_PX - originY * METERS_TO_PX}
             >
               {blueprint && (
-                <Group listening={false}>
+                <Group listening={false} {...projected.geometry}>
                   {blueprint.walls
                     .filter((w) => w.floor_id === floor.floor_id)
                     .map((w) => (
@@ -610,34 +617,37 @@ export default function CanvasViewport({
                 </Group>
               )}
               <Group opacity={blueprint ? 0.64 : 1}>
-                {floor.rooms.map((room: RoomLayoutDTO) => (
+                {projected.rooms.map((room: RoomLayoutDTO) => (
                   <RoomShape
                     key={room.room_id}
                     room={room}
+                    doorSweeps={projected.doorSweeps}
                     isSelected={selectedRoomId === room.room_id}
                     onSelect={handleSelectRoom}
                     showOutline={!completeRoomIds.has(room.room_id)}
                     viewportScale={stageScale}
                   />
                 ))}
-                {floor.wall_segments.map((wall) => (
-                  <WallShape key={wall.wall_segment_id} wall={wall} />
-                ))}
-                {floor.openings.map((opening) => {
-                  const wall = wallsById.get(opening.wall_segment_id);
-                  return wall ? (
-                    <OpeningShape
-                      key={opening.opening_id}
-                      adjacentWall={
-                        wall.adjacent_wall_segment_id
-                          ? wallsById.get(wall.adjacent_wall_segment_id)
-                          : undefined
-                      }
-                      opening={opening}
-                      wall={wall}
-                    />
-                  ) : null;
-                })}
+                <Group {...projected.geometry}>
+                  {floor.wall_segments.map((wall) => (
+                    <WallShape key={wall.wall_segment_id} wall={wall} />
+                  ))}
+                  {floor.openings.map((opening) => {
+                    const wall = wallsById.get(opening.wall_segment_id);
+                    return wall ? (
+                      <OpeningShape
+                        key={opening.opening_id}
+                        adjacentWall={
+                          wall.adjacent_wall_segment_id
+                            ? wallsById.get(wall.adjacent_wall_segment_id)
+                            : undefined
+                        }
+                        opening={opening}
+                        wall={wall}
+                      />
+                    ) : null;
+                  })}
+                </Group>
               </Group>
             </Group>
 
@@ -689,6 +699,9 @@ export default function CanvasViewport({
             .map(
               (room) =>
                 `${room.name}, ${room.area_m2.toFixed(2)} square meters, ` +
+                (room.net_area_m2 != null
+                  ? `${room.net_area_m2.toFixed(2)} net square meters, `
+                  : "") +
                 `${room.width} by ${room.length} meters`,
             )
             .join("; ")}

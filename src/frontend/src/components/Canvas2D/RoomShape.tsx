@@ -5,6 +5,7 @@ import { METERS_TO_PX } from "./ScaleBar";
 import RoomLabel from "./RoomLabel";
 import DimensionLine from "./DimensionLine";
 import RoomPlanDetail from "./RoomPlanDetail";
+import type { Box } from "./planSymbolPlacement";
 
 interface RoomShapeProps {
   room: RoomLayoutDTO;
@@ -12,6 +13,7 @@ interface RoomShapeProps {
   onSelect: (roomId: string) => void;
   showOutline?: boolean;
   viewportScale?: number;
+  doorSweeps?: Box[];
 }
 
 /**
@@ -24,6 +26,7 @@ export default function RoomShape({
   onSelect,
   showOutline = true,
   viewportScale = 1,
+  doorSweeps,
 }: RoomShapeProps) {
   const xPx = room.x * METERS_TO_PX;
   const yPx = room.y * METERS_TO_PX;
@@ -45,9 +48,13 @@ export default function RoomShape({
         onClick={() => onSelect(room.room_id)}
         onTap={() => onSelect(room.room_id)}
       />
-      <RoomPlanDetail room={room} />
+      <RoomPlanDetail room={room} doorSweeps={doorSweeps} />
       {/* Room label */}
-      <RoomLabel room={room} viewportScale={viewportScale} />
+      <RoomLabel
+        room={room}
+        viewportScale={viewportScale}
+        doorSweeps={doorSweeps}
+      />
       {/* Interactive room dimensions stay clipped to the selected room. */}
       {isSelected ? <DimensionLine room={room} /> : null}
     </Group>

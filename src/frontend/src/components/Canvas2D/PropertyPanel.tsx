@@ -103,10 +103,17 @@ export default function PropertyPanel({
         status="calculated"
       />
       <RoomPropertyRow
-        label="Area"
+        label={selectedRoom.net_area_m2 == null ? "Area" : "พื้นที่ตามแนวแกน"}
         value={`${selectedRoom.area_m2.toFixed(2)} m²`}
         status="calculated"
       />
+      {selectedRoom.net_area_m2 != null && (
+        <RoomPropertyRow
+          label="พื้นที่สุทธิ"
+          value={`${selectedRoom.net_area_m2.toFixed(2)} m²`}
+          status="calculated"
+        />
+      )}
       <RoomPropertyRow
         label="Floor"
         value={floor.floor_name}

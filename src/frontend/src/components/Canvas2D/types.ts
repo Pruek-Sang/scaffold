@@ -8,6 +8,7 @@ export interface RoomLayoutDTO {
   width: number;
   length: number;
   area_m2: number;
+  net_area_m2?: number | null;
   room_type: string;
   source_spec_id: string;
   design_run_id: string | null;

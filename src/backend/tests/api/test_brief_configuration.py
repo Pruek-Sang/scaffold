@@ -365,6 +365,12 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert canvas["run_id"] == run["id"]
     assert canvas["spec_version"] == frozen["version"]
     assert {row["room_id"] for floor in canvas["floors"] for row in floor["rooms"]} == ids
+    expected_hand = "mirror_x" if mirror else "original"
+    assert canvas["floors"][0]["layout_variant"] == f"SC-1F-MUJI:{expected_hand}"
+    areas = {row["room_id"]: row["net_m2"] for row in ledger["floors"][0]["rooms"]}
+    assert {r["room_id"]: r["net_area_m2"] for r in canvas["floors"][0]["rooms"]} == areas
+    parking = next(r for r in canvas["floors"][0]["rooms"] if r["room_type"] == "parking")
+    assert parking["area_m2"] != parking["net_area_m2"] == 17.7975
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:
@@ -507,3 +513,45 @@ def test_pilot_floor_measures_concave_boundaries_and_real_apertures() -> None:
     walls.pop()
     with pytest.raises(SiteInputError):
         measure()
+
+
+@pytest.mark.parametrize(
+    "fault", ["run", "spec", "floor", "room", "duplicate", "missing", "negative", "nan", "bool", "area", "pilot"]
+)
+def test_canvas_rejects_mismatched_pilot_measurements(fault: str) -> None:
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.canvas import _measured_pilot
+
+    room = SimpleNamespace(id="R", floor_id="F")
+    pilot = {**REFERENCE, "area_policy": "measured_preliminary", "mirror_x": False}
+    shape = {"room_id": "R", "net_m2": 6.0, "clear_polygon_m": [[0, 0], [3, 0], [3, 2], [0, 2], [0, 0]]}
+    floor = {"floor_id": "F", "rooms": [shape]}
+    ledger = {**REFERENCE, "source_spec_id": "S", "basis": pilot["area_policy"], "floors": [floor]}
+    geometry = {"pilot_layout": pilot, "spec_id": "S", "design_run_id": "D"}
+    config = {"pilot_layout": pilot, "pilot_area_ledger": ledger}
+    run = SimpleNamespace(id="D", spec_id="S", input_snapshot={
+        "architecture_geometry": geometry, "brief_configuration": config
+    })
+    assert _measured_pilot(run, [room]) == ("SC-1F-MUJI:original", {"R": 6.0})
+    if fault == "run":
+        geometry["design_run_id"] = "other"
+    elif fault == "spec":
+        ledger["source_spec_id"] = "other"
+    elif fault == "floor":
+        floor["floor_id"] = "other"
+    elif fault == "room":
+        shape["room_id"] = "other"
+    elif fault == "duplicate":
+        floor["rooms"].append(shape)
+    elif fault == "missing":
+        floor["rooms"].clear()
+    elif fault == "pilot":
+        geometry.pop("pilot_layout")
+    else:
+        shape["net_m2"] = {"negative": -1, "nan": float("nan"), "bool": True, "area": 8.0}[fault]
+    with pytest.raises(HTTPException) as caught:
+        _measured_pilot(run, [room])
+    assert caught.value.status_code == 409
