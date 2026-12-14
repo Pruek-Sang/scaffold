@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import re
 import uuid
 import zipfile
 from datetime import date, datetime
@@ -463,6 +462,39 @@ def _artifact_semantic_trace(
     )
 
 
+def _assert_source_wall_coverage(snapshot: dict[str, Any], room_ids: set[str]) -> None:
+    """Check exact room perimeters and separately validate extra stairwell segments."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+
+    def segment(wall):
+        return LineString([(wall["start_x_m"], wall["start_y_m"]), (wall["end_x_m"], wall["end_y_m"])])
+
+    enclosure_type = "stairwell_exterior_enclosure"
+    for room_id in room_ids:
+        vertices = sorted((row for row in snapshot["boundaries"] if row["room_id"] == room_id),
+                          key=lambda row: row["vertex_order"])
+        corners = [(row["x_m"], row["y_m"]) for row in vertices]
+        assert len(corners) >= 3
+        outline = LineString([*corners, corners[0]])
+        walls = [segment(wall) for wall in snapshot["walls"] if wall["room_id"] == room_id
+                 and wall["wall_type_code"] != enclosure_type]
+        assert walls and all(wall.length > 0 for wall in walls)
+        assert outline.hausdorff_distance(unary_union(walls)) <= .0002
+        assert sum(wall.length for wall in walls) == pytest.approx(outline.length, abs=.0002)
+    floor_numbers = {floor["id"]: floor["floor_number"] for floor in snapshot["floors"]}
+    for wall in snapshot["walls"]:
+        if wall["wall_type_code"] != enclosure_type:
+            continue
+        assert wall["is_exterior"] and wall["adjacent_wall_segment_id"] is None
+        assert any(
+            shaft["bottom_floor_number"] <= floor_numbers[wall["floor_id"]] <= shaft["top_floor_number"]
+            and box(shaft["x_m"], shaft["y_m"], shaft["x_m"] + shaft["width_m"],
+                    shaft["y_m"] + shaft["length_m"]).boundary.buffer(.0002).covers(segment(wall))
+            for shaft in snapshot["ancillary_geometry"]["stair_shafts"]
+        ), wall["id"]
+
+
 @pytest.mark.parametrize("case,floors,bedrooms,bathrooms,phases,orientation,roof,solar,variant,land_area_sqw,plot_width_m,plot_depth_m", [
     ("one-floor-basic", 1, 2, 1, 1, "north", "hip", "none", "area_rows", 50, 10, 20),
     # The original small lot remains an actual fail-closed negative case;
@@ -524,35 +556,7 @@ async def test_phase28i_complete_source_brief_variation(
     assert sum(row["room_type"] == "bathroom" for row in rooms) == bathrooms
     assert sum(row["room_type"] == "parking" for row in rooms) == 1
     assert {row["room_type"] for row in rooms} >= {"living_room", "kitchen", "dining_room"}
-    from shapely.geometry import LineString, box
-    from shapely.ops import unary_union
-
-    def segment(wall):
-        return LineString([(wall["start_x_m"], wall["start_y_m"]), (wall["end_x_m"], wall["end_y_m"])])
-
-    enclosure_type = "stairwell_exterior_enclosure"
-    for room_id in room_ids:
-        vertices = sorted((row for row in snapshot["boundaries"] if row["room_id"] == room_id),
-                          key=lambda row: row["vertex_order"])
-        corners = [(row["x_m"], row["y_m"]) for row in vertices]
-        assert len(corners) >= 3
-        outline = LineString([*corners, corners[0]])
-        walls = [segment(wall) for wall in snapshot["walls"] if wall["room_id"] == room_id
-                 and wall["wall_type_code"] != enclosure_type]
-        assert walls and all(wall.length > 0 for wall in walls)
-        assert outline.hausdorff_distance(unary_union(walls)) <= .0002
-        assert sum(wall.length for wall in walls) == pytest.approx(outline.length, abs=.0002)
-    floor_numbers = {floor["id"]: floor["floor_number"] for floor in snapshot["floors"]}
-    for wall in snapshot["walls"]:
-        if wall["wall_type_code"] != enclosure_type:
-            continue
-        assert wall["is_exterior"] and wall["adjacent_wall_segment_id"] is None
-        assert any(
-            shaft["bottom_floor_number"] <= floor_numbers[wall["floor_id"]] <= shaft["top_floor_number"]
-            and box(shaft["x_m"], shaft["y_m"], shaft["x_m"] + shaft["width_m"],
-                    shaft["y_m"] + shaft["length_m"]).boundary.buffer(.0002).covers(segment(wall))
-            for shaft in snapshot["ancillary_geometry"]["stair_shafts"]
-        ), wall["id"]
+    _assert_source_wall_coverage(snapshot, room_ids)
     assert any(not row["is_exterior"] for row in snapshot["walls"])
     assert {row["opening_type"] for row in snapshot["openings"]} >= {"door", "window"}
     assert all(row["room_id"] in room_ids for row in snapshot["walls"])
@@ -707,7 +711,8 @@ async def test_phase28i_two_floor_brief_snapshot_canvas_export(
     assert {floor_by_id[row["floor_id"]] for row in rooms if row["room_type"] == "bedroom"} == {2}
     assert {floor_by_id[row["floor_id"]] for row in rooms if row["room_type"] == "bathroom"} == {1, 2}
     assert len(snapshot["boundaries"]) == len(rooms) * 4
-    assert len(snapshot["walls"]) == len(rooms) * 4
+    # A stair enclosure can add exterior wall rows independently of room edges.
+    _assert_source_wall_coverage(snapshot, room_ids)
     assert any(not row["is_exterior"] for row in snapshot["walls"])
     assert {row["opening_type"] for row in snapshot["openings"]} >= {"door", "window"}
     for collection in ("boundaries", "walls", "openings"):
@@ -1584,21 +1589,6 @@ async def test_phase28i_report_real_api_source_design_constraints(
         assert blocked == [], f"{issue_id}: real persisted {issue} requires private transit: {blocked}"
 
 
-def _pump_pdf_row_number(page: Any, label: str) -> Decimal:
-    label_column_x = [rect.x0 for heading in ("Input / Result", "Parameter", "System")
-        for rect in page.search_for(heading)]
-    assert len(label_column_x) > 0, "PUMP table has no source label column"
-    matches = [rect for rect in page.search_for(label)
-        if any(abs(rect.x0 - left) < 0.1 for left in label_column_x)]
-    assert len(matches) == 1, f"PUMP PDF row {label!r} is missing or ambiguous: {matches}"
-    anchor = matches[0]
-    candidates = sorted((word for word in page.get_text("words")
-        if word[0] > anchor.x1 and anchor.y0 <= (word[1] + word[3]) / 2 <= anchor.y1
-        and re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", word[4])), key=lambda word: word[0])
-    assert len(candidates) > 0, f"PUMP PDF row {label!r} has no visible numeric cell"
-    return Decimal(candidates[0][4].replace(",", ""))
-
-
 @pytest.mark.usefixtures("canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")
 @pytest.mark.parametrize("audit", ["numeric", "layout"])
 async def test_phase28i_report_actual_pump_pdf_roundtrip(
@@ -1638,11 +1628,17 @@ async def test_phase28i_report_actual_pump_pdf_roundtrip(
         "export_id": artifact["export_id"], "file_sha256": artifact["sha256"],
         "metadata": metadata, "sanitary_source": source}, indent=2, default=str), encoding="utf-8")
     with pymupdf.open(stream=artifact["content"], filetype="pdf") as document:
+        # The portrait report carries a full identity in PDF metadata and a
+        # compact audit reference on each page. Validate both independently.
+        assert document.metadata["subject"] == (
+            f"Design run {run['id']} | Model {metadata['source_model_hash'][:16]}"
+        )
         assert document.page_count == 2
         for page in document:
-            assert page.rect.width * 25.4 / 72 == pytest.approx(420, abs=0.01)
+            # PUMP-CALC uses the unified portrait A4 report (210 x 297 mm).
+            assert page.rect.width * 25.4 / 72 == pytest.approx(210, abs=0.01)
             assert page.rect.height * 25.4 / 72 == pytest.approx(297, abs=0.01)
-            assert run["id"] in page.get_text(), "PUMP footer lost actual source run"
+            assert f"REF: {run['id'][:8].upper()}" in page.get_text(), "PUMP footer lost actual source run"
         if audit == "numeric":
             basis = source["demand_basis"]
             pump = source["pump_basis"]
@@ -1653,20 +1649,22 @@ async def test_phase28i_report_actual_pump_pdf_roundtrip(
                 * q_m3_s * Decimal(str(pump["head_m"])) / Decimal(str(pump["efficiency"])))
             expected_daily = (Decimal(str(basis["occupants"])) * Decimal(str(basis["demand_l_per_person_day"]))
                 + Decimal(str(basis["special_demand_l"])))
+            # The portrait renderer prints L/min at six places and m³/s at
+            # eight. Retain the full-precision source check above rounding.
             rows = [(0, "Occupants", Decimal(str(basis["occupants"])), "0.0001"),
                 (0, "Total daily demand", expected_daily, "0.0001"),
-                (1, "Peak flow (display)", exact_lpm, "0.1"),
-                (1, "Peak flow (calculation)", exact_lpm, "0.00000001"),
-                (1, "Calculation flow", q_m3_s, "0.0000000001"),
+                (1, "(Peak flow)", exact_lpm, "0.1"),
+                (1, "Calculation flow", exact_lpm, "0.000001"),
+                (1, "Flow Q", q_m3_s, "0.00000001"),
                 (1, "Total head", Decimal(str(pump["head_m"])), "0.0001"),
-                (1, "Calculated input power", expected_power, "0.1"),
+                (1, "Input power", expected_power, "0.1"),
                 (1, "Main supply", Decimal(str(source["route_constraints"]["main_supply_diameter_mm"])), "0.0001"),
                 (1, "Supply branch", Decimal(str(source["route_constraints"]["supply_diameter_mm"])), "0.0001"),
                 (1, "Supply riser", Decimal(str(source["route_constraints"]["riser_supply_diameter_mm"])), "0.0001")]
-            from tests.helpers.report_pump_roles import input_nominal
+            from tests.helpers.report_pump_roles import input_nominal, pump_numeric_cell
             assert source["route_constraints"]["main_supply_diameter_mm"] == input_nominal(run["input_snapshot"]["sanitary"], "main")
             for page_index, label, expected, precision in rows:
-                actual = _pump_pdf_row_number(document[page_index], label)
+                actual = Decimal(pump_numeric_cell(document[page_index], label)["value"])
                 assert actual == expected.quantize(Decimal(precision), rounding=ROUND_HALF_UP), (
                     f"R16-PUMP-1: PDF row {label} differs from independently recomputed source", actual, expected)
         else:
@@ -2322,7 +2320,9 @@ async def test_phase28i_report_actual_roof_floor_identity_transport(
     original = json.dumps(asdict(source), sort_keys=True, default=str)
     document = render_actual_roof(composition.roof, tmp_path)
     geometry = verify_roof_source(document, composition.roof)
-    rows = roof_host_readback(architecture, composition)
+    rows = roof_host_readback(
+        architecture, composition, civil_method_version=run["input_snapshot"].get("civil_method_version"),
+    )
     assert json.dumps(asdict(source), sort_keys=True, default=str) == original
     (tmp_path / "source-input.json").write_text(original, encoding="utf-8")
     (tmp_path / "roof-host-source-readback.json").write_text(json.dumps({

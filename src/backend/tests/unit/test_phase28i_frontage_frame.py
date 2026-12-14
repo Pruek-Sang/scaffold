@@ -28,7 +28,55 @@ def actual_source():
     # needs its own identity, not a fabricated engineering value or Cloud run.
     assert source.export_id is None
     source.export_id = uuid.uuid5(source.design_run_id, "unit-frontage-frame")
+    # This historical two-storey ledger records riser endpoints, but predates
+    # explicit stack zones. Bind the replay to those exact axes so that today's
+    # wet-wall ranking cannot relocate outlets in this archived package.
+    sanitary = source.house_ledger["sanitary"]
+    routes = {row["route_id"]: row for row in sanitary["pipe_routes"]}
+    assert not sanitary["riser_zones"]
+    assert len(routes) == len(sanitary["pipe_routes"]) == 29
+    assert {row["source_ref"]["source_model_hash"] for row in routes.values()} == {
+        "1e36fa49f253d2a462db860017d46f75aa9dff23cd263e16797d4cde6ed26d6d"
+    }
+    riser = routes["SOIL-RISER-F01-F02"]
+    assert (riser["start_floor_number"], riser["end_floor_number"]) == (1, 2)
+    for floor, index in ((1, 0), (2, -1)):
+        axis = riser["points"][index]
+        if floor == 1:
+            assert axis == pytest.approx(routes["STACK-OUT-01"]["points"][0])
+        for system, dx, dy in (("SUPPLY", 3.0, .65), ("VENT", 0.0, 1.0)):
+            point = routes[f"{system}-RISER-F01-F02"]["points"][index]
+            assert (point["x_m"] - axis["x_m"], point["y_m"] - axis["y_m"]) == pytest.approx((dx, dy))
+        sanitary["riser_zones"].append({
+            "floor_number": floor, "zone_id": f"STACK-F{floor:02d}",
+            "discipline": "sanitary", "source_ref": deepcopy(riser["source_ref"]), **axis,
+        })
+    # Only the in-memory unit replay receives an updated ledger digest.
+    from app.services.house_source_ledger import _ledger_hash
+
+    assert source.house_manifest["ledger_hash"] == source.house_ledger["ledger_hash"]
+    source.house_manifest["ledger_hash"] = source.house_ledger["ledger_hash"] = _ledger_hash(source.house_ledger)
+    from app.services.generators.mep_dxf_mapper import synchronize_dxf_composition_with_mep
+
+    original = source.dxf_composition
+    replay = synchronize_dxf_composition_with_mep(source)
+    assert replay.site_boundary == original.site_boundary
+    assert {r.route_id for r in replay.routes} == {r.route_id for r in original.routes}
+    assert {(p.fixture_id, p.x_mm, p.y_mm) for p in replay.fixtures} == {
+        (p.fixture_id, p.x_mm, p.y_mm) for p in original.fixtures
+    }
+    source.dxf_composition = replay
     return source
+
+
+def test_frontage_replay_rejects_disconnected_supply(actual_source):
+    from app.services.generators.drawing_set_model import DrawingSetModelError
+
+    routes = actual_source.house_ledger["sanitary"]["pipe_routes"]
+    branch = next(row for row in routes if row["route_id"] == "SUPPLY-01")
+    branch["points"][-1]["x_m"] += 0.25
+    with pytest.raises(DrawingSetModelError, match="fixture routes disconnected from system terminal"):
+        build_drawing_set_model(actual_source)
 
 
 @pytest.mark.parametrize("orientation,expected", [

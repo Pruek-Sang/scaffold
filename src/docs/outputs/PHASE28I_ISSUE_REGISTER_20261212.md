@@ -1,5 +1,10 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
+## RF00 #126 · DONE · 2026-12-14 17:09 ICT
+
+RF00 #126 [x] DONE · verified baseline on 1a9f53b · pytest 1491/1504, Vitest 119/119, smoke 6/6, 22/22 negative controls. CAD 17/22 FAIL, H13 3 vs 1, construction 13/40. Cloud 98544c22 FAIL (L3 visual-tablet). See src/docs/outputs/SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md. Next #127 RF01.01–04 in 5 commits (15 / ST03 / EL02 / 3 / 16). Local PostgreSQL 55826 stopped. No deployment.
+
+
 **ปิดครบแล้ว 40/40 สำหรับงานซอฟต์แวร์และแบบตัวอย่าง · DONE** · 2026-12-14 12:17 ICT
 
 ตรวจเลขข้อ 1–40 ครบและไม่ซ้ำตามทะเบียนเดิม 13 ข้อและบอร์ดซอฟต์แวร์ 27 ข้อ งานภาพ 7/7 นับแยก ชุดตัวอย่าง `4ea5c28` ผ่าน pytest 41 และ Vitest 108 ตามผลที่บันทึกไว้

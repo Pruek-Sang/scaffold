@@ -1460,20 +1460,31 @@ test.describe("SCAFFOLD visual live gate", () => {
         "Visual full-flow brief must be complete before canvas/documents are accepted",
       ).toEqual([]);
 
-      const designRunResponsePromise = page.waitForResponse(
-        (response) =>
-          apiPath(response.url()) ===
-            `/api/v1/projects/${projectId}/design-runs` &&
-          response.request().method() === "POST",
-        { timeout: 120_000 },
+      const runButton = page.getByTestId("brief-run-design-model-button");
+      await expect(runButton).toBeEnabled({ timeout: 30_000 });
+      const designRunResponse = await test.step(
+        "Create one design run and wait for its response",
+        async () => {
+          // The deployed gateway can take >120 s. Keep the six-minute journey
+          // bound, surface slow responses and never submit a second POST.
+          const start = Date.now();
+          const [response] = await Promise.all([
+            page.waitForResponse(
+              (r) =>
+                apiPath(r.url()) ===
+                  `/api/v1/projects/${projectId}/design-runs` &&
+                r.request().method() === "POST",
+              { timeout: 180_000 },
+            ),
+            runButton.click(),
+          ]);
+          const elapsed = Date.now() - start;
+          if (elapsed > 120_000) {
+            console.warn(`[visual-gate] slow design-runs POST: ${elapsed} ms`);
+          }
+          return response;
+        },
       );
-      await expect(
-        page.getByTestId("brief-run-design-model-button"),
-      ).toBeEnabled({
-        timeout: 30_000,
-      });
-      await page.getByTestId("brief-run-design-model-button").click();
-      const designRunResponse = await designRunResponsePromise;
       const designRunResponseText = await designRunResponse.text();
       expect(designRunResponse.ok(), designRunResponseText).toBe(true);
       const designRunBody = JSON.parse(designRunResponseText) as {
@@ -1483,15 +1494,20 @@ test.describe("SCAFFOLD visual live gate", () => {
       expect(designRunBody.status).toBe("completed");
 
       // ── 2. Canvas page ─────────────────────────────────────────────────
-      await page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
-        waitUntil: "domcontentloaded",
-      });
-      const canvasResponse = await page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname ===
-          `/api/v1/projects/${projectId}/canvas-data`,
-        { timeout: 60_000 },
-      );
+      // Register the observer before navigation. A fast response can precede
+      // DOMContentLoaded, especially when the application shell is cached.
+      const [canvasResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            apiPath(response.url()) ===
+              `/api/v1/projects/${projectId}/canvas-data` &&
+            response.request().method() === "GET",
+          { timeout: 60_000 },
+        ),
+        page.goto(`${liveFrontendUrl}/projects/${projectId}/canvas`, {
+          waitUntil: "domcontentloaded",
+        }),
+      ]);
       const canvasResponseText = await canvasResponse.text();
       expect(canvasResponse.ok(), canvasResponseText).toBe(true);
       const canvasBody = JSON.parse(canvasResponseText) as {

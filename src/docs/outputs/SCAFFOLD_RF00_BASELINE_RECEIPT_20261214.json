@@ -1,0 +1,4978 @@
+{
+  "C001": {
+    "base": "1a9f53b61ab9ca3dd55b01232d8a621c286a5ca4",
+    "excluded": [
+      "scratch outputs",
+      "third-party caches",
+      "secrets",
+      "unrelated repository root and unmanaged files"
+    ],
+    "groups": {
+      "RF01.01": 15,
+      "RF01.02": 2,
+      "RF01.03": 3,
+      "RF01.04": 16,
+      "pending-docs": 2
+    },
+    "imports": {
+      "images": 12,
+      "local_python": {
+        "src/backend/app/services/archetype_catalog.py": "app.services.archetype_catalog",
+        "src/backend/app/services/calculators/disciplines/__init__.py": "app.services.calculators.disciplines",
+        "src/backend/app/services/calculators/disciplines/architecture.py": "app.services.calculators.disciplines.architecture",
+        "src/backend/app/services/calculators/disciplines/boq.py": "app.services.calculators.disciplines.boq",
+        "src/backend/app/services/calculators/disciplines/civil.py": "app.services.calculators.disciplines.civil",
+        "src/backend/app/services/calculators/disciplines/earthing.py": "app.services.calculators.disciplines.earthing",
+        "src/backend/app/services/calculators/disciplines/electrical.py": "app.services.calculators.disciplines.electrical",
+        "src/backend/app/services/calculators/disciplines/electrical_loads.py": "app.services.calculators.disciplines.electrical_loads",
+        "src/backend/app/services/calculators/disciplines/hvac.py": "app.services.calculators.disciplines.hvac",
+        "src/backend/app/services/calculators/disciplines/inputs.py": "app.services.calculators.disciplines.inputs",
+        "src/backend/app/services/calculators/disciplines/rcd.py": "app.services.calculators.disciplines.rcd",
+        "src/backend/app/services/calculators/disciplines/sanitary.py": "app.services.calculators.disciplines.sanitary",
+        "src/backend/app/services/calculators/disciplines/solar.py": "app.services.calculators.disciplines.solar",
+        "src/backend/app/services/calculators/disciplines/supply.py": "app.services.calculators.disciplines.supply",
+        "src/backend/app/services/calculators/house_result.py": "app.services.calculators.house_result",
+        "src/backend/tests/unit/test_archetype_catalog.py": "tests.unit.test_archetype_catalog"
+      },
+      "web": [
+        "src/frontend/src/components/BriefMode/briefPresets.ts",
+        "src/frontend/src/components/BriefMode/briefMappingAdapter.ts",
+        "src/frontend/src/components/BriefMode/types.ts",
+        "src/frontend/src/components/BriefMode/PropertyBadge.tsx",
+        "src/frontend/src/components/BriefMode/BriefSiteAccessPlan.tsx",
+        "src/frontend/src/components/BriefMode/ChatBubble.tsx",
+        "src/frontend/src/components/BriefMode/BriefComposer.tsx",
+        "src/frontend/src/components/BriefMode/BriefColumnPicker.tsx",
+        "src/frontend/src/components/BriefMode/LiveStatsPanel.tsx",
+        "src/frontend/src/components/BriefMode/MiniFloorPlan.tsx",
+        "src/frontend/src/components/BriefMode/engineerFields.ts",
+        "src/frontend/src/components/BriefMode/PropertyPanel.tsx",
+        "src/frontend/src/components/BriefMode/BriefPreviewPanel.tsx",
+        "src/frontend/src/components/BriefMode/useBriefConversation.ts",
+        "src/frontend/src/components/BriefMode/BriefChat.tsx"
+      ]
+    },
+    "inventory": {
+      "src/backend/app/assets/archetypes/catalog_v1.json": {
+        "bytes": 30895,
+        "group": "RF01.04",
+        "sha256": "77e0e985540aae89b2a4a5d00fea4587b020457b09480b25fff28d0a1e6463ec",
+        "tracked": false
+      },
+      "src/backend/app/services/archetype_catalog.py": {
+        "bytes": 3768,
+        "group": "RF01.04",
+        "sha256": "3f4dde99593991886bc8dc523816314e6bbfd319bd9716825b58f2b7ef1d4caf",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/__init__.py": {
+        "bytes": 82,
+        "group": "RF01.01",
+        "sha256": "9d87c5f9075b795691414418cd74b5d0619383b9d6ded3a7ced2a26d4ed7ea09",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/architecture.py": {
+        "bytes": 5146,
+        "group": "RF01.01",
+        "sha256": "3bd154df5fb1abe429213dfd2a6878635b64830efd29084da9d532e88e64662a",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/boq.py": {
+        "bytes": 19976,
+        "group": "RF01.01",
+        "sha256": "1b2d8bd14b27c0ac492197423f44f89b93d5e1ddfe3813fc68a42558ccabeba9",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/civil.py": {
+        "bytes": 12049,
+        "group": "RF01.01",
+        "sha256": "2ca5d9e4d457e8d2afecd8acaff9aa15d6d2a00f5ef9f1e860e25530a7e28223",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/earthing.py": {
+        "bytes": 2778,
+        "group": "RF01.01",
+        "sha256": "97d21ee0d142d258c61000fc6ca78c0aea1bdfde3789c863533ea1713834d5ae",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/electrical.py": {
+        "bytes": 40066,
+        "group": "RF01.01",
+        "sha256": "b310baa9417a94c28def2544112fb0c1701aad711a943c7785d5812041b20b9e",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/electrical_loads.py": {
+        "bytes": 11550,
+        "group": "RF01.01",
+        "sha256": "e74b29a124dd339cd39fab03dd51b231a960798181e602a1c38cfdc68e7d7d79",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/hvac.py": {
+        "bytes": 6403,
+        "group": "RF01.01",
+        "sha256": "bd46d2c314d375c21bcddf84d420d1899aa153812a2ac42960675bd48c2e6935",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/inputs.py": {
+        "bytes": 2115,
+        "group": "RF01.01",
+        "sha256": "f30a402e528082373c97d55b9ff5ab93d4b9cd2bd4b98a4c8270e7589046d20d",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/rcd.py": {
+        "bytes": 627,
+        "group": "RF01.01",
+        "sha256": "162554674e3c7b136153458054b0cf74f08187235cda5f5f9c0afa6429788e55",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/sanitary.py": {
+        "bytes": 9930,
+        "group": "RF01.01",
+        "sha256": "831305c4147bb207fe12645d2d8a9cbb64d5b081c2d0a4fb562124ac788e4cc3",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/solar.py": {
+        "bytes": 11914,
+        "group": "RF01.01",
+        "sha256": "00612a180f9ca291002785fd69b719854a76c4a4827546eb2d09291716368fda",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/disciplines/supply.py": {
+        "bytes": 2981,
+        "group": "RF01.01",
+        "sha256": "18c355837b5971d90fd37b392ee16b459ea017b57066acbc48582e577a2349d8",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/house_result.py": {
+        "bytes": 1510,
+        "group": "RF01.01",
+        "sha256": "7d2ef131cde5a791798315f13a4c6678234e7b759f7641501ff477e2da9c73af",
+        "tracked": false
+      },
+      "src/backend/app/services/calculators/orchestrator.py": {
+        "bytes": 4618,
+        "group": "RF01.01",
+        "head": "36e7fdd1e232423adcbea8c61dd45ab69cd259ee80c29714743fa8855bf92e79",
+        "sha256": "bfb9bc8db209a92ab8310b273037751eb5b8652d6601643bba47c007e3b81b4f",
+        "tracked": true
+      },
+      "src/backend/tests/calculators/test_phase28i_site_equipment_source.py": {
+        "bytes": 11182,
+        "group": "RF01.02",
+        "head": "cf2d91febf80978f51da4f391c165fba0a4c3fb45e617c8c6cc1d1b3a30e9045",
+        "sha256": "62f99c78ccbf302b9bd709cde65b94fcbc67635884b76a722f6d0959ec61c21a",
+        "tracked": true
+      },
+      "src/backend/tests/unit/test_archetype_catalog.py": {
+        "bytes": 3055,
+        "group": "RF01.04",
+        "sha256": "57ed796f614ae98224ea19740dbde872fe75ab20f6783a7a09e077610b749299",
+        "tracked": false
+      },
+      "src/backend/tests/unit/test_phase28i_column_source_transport.py": {
+        "bytes": 27753,
+        "group": "RF01.02",
+        "head": "4e9ac7ca5aa1020da5b2eef3847342b0158f0e692422744ab310cef7bcc2e8b7",
+        "sha256": "864caf9a5c1d99fe5918a7369dfc903a3f8f088494805fb28b16a6bae595c454",
+        "tracked": true
+      },
+      "src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md": {
+        "bytes": 185149,
+        "group": "pending-docs",
+        "head": "7566d9edf4bd8625521a540ec8ffb5662497a8875c247369c0f5eeffb4959b3e",
+        "sha256": "3d7162ad3a025af81f6e65f0144e0a42e7c17f19680fd57aa9cc04268fb56c49",
+        "tracked": true
+      },
+      "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md": {
+        "bytes": 266608,
+        "group": "pending-docs",
+        "head": "98f56e9353e1857a8aee510243749c63d2498819ffe649ce420b1b059a690d74",
+        "sha256": "2fba2854fe1f2925856cf9ffb0d7e8eab0deeef62b72cb6bf11f9306fecd5153",
+        "tracked": true
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-COURTYARD.jpg": {
+        "bytes": 763782,
+        "group": "RF01.04",
+        "sha256": "fa485cd8d944aedccc17f7766ec45dd6ee6d39cbcf44df4fa05bfb86dfaacc4d",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-HIP.jpg": {
+        "bytes": 747961,
+        "group": "RF01.04",
+        "sha256": "029082be42d8dde1a9ed4de51d64c9c7f5af54e5c8b1d997a170df853c838287",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-MODERN.jpg": {
+        "bytes": 834991,
+        "group": "RF01.04",
+        "sha256": "9facce0cff5685b331ed3476e6f08733590bef89ffbc1620e922cc65ebaedf57",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-MUJI.jpg": {
+        "bytes": 755394,
+        "group": "RF01.04",
+        "sha256": "4ed54963d6ca901d71c205b60edbfc711edb1028a29655b7f0e58f0e6a0765af",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-NORDIC.jpg": {
+        "bytes": 852663,
+        "group": "RF01.04",
+        "sha256": "d22bd95869426d31614ad426c70fcee59ae546e54039655c8a10b4883ea68454",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-1F-TROPICAL.jpg": {
+        "bytes": 796096,
+        "group": "RF01.04",
+        "sha256": "22bcecf341d607aab60dec48a16525a3c20f9c499cf299fe6f1000ca0ed3dcd2",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-DBLVOL.jpg": {
+        "bytes": 798930,
+        "group": "RF01.04",
+        "sha256": "d19d437085692168f96fe46ba064add70af3812ad62d5fe94143820e92f133a5",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-HIP.jpg": {
+        "bytes": 790567,
+        "group": "RF01.04",
+        "sha256": "3f2b7f04587b51fd24bd54a595e723cdbf9f72bd7a8a81c6541b9db24a06398e",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-LOFT.jpg": {
+        "bytes": 843629,
+        "group": "RF01.04",
+        "sha256": "71e0a8ad800467d42c2a18e0663b3fad5d982c4ff2599eb0d4618ae733ccf0cf",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-MODGABLE.jpg": {
+        "bytes": 793732,
+        "group": "RF01.04",
+        "sha256": "305c1e991fa57802e6fb6a307aaff3df2c353ac6080af0047ae4b46c50ed99bf",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-SHED.jpg": {
+        "bytes": 844360,
+        "group": "RF01.04",
+        "sha256": "6707d1618473086c952813e80597c9943f6fb139dad583f0e5f7d22e944a53b9",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/SC-2F-SPLIT.jpg": {
+        "bytes": 810622,
+        "group": "RF01.04",
+        "sha256": "2eeb133c4dda51adc9ed23f1439d4e5a3d5bbb8a9d7d6c0348bbdd159f82b923",
+        "tracked": false
+      },
+      "src/frontend/public/archetypes/v1/manifest.json": {
+        "bytes": 30895,
+        "group": "RF01.04",
+        "sha256": "77e0e985540aae89b2a4a5d00fea4587b020457b09480b25fff28d0a1e6463ec",
+        "tracked": false
+      },
+      "src/frontend/src/components/BriefMode/BriefChat.tsx": {
+        "bytes": 9014,
+        "group": "RF01.03",
+        "head": "c0ecb554d7ae95198ed5a4bc91b819b6589b9f80d902b950cb802c51e95cfbd7",
+        "sha256": "ecd3897968725b57ee25071ffb7bfbf8671969cb21f0dc2f51ce295a0dcc4a54",
+        "tracked": true
+      },
+      "src/frontend/src/components/BriefMode/briefPresets.ts": {
+        "bytes": 4567,
+        "group": "RF01.03",
+        "sha256": "951aa1bce40fca765fad39d1a2d19f0e7b7945d3deeb30744d9c74574f6f0870",
+        "tracked": false
+      },
+      "src/frontend/src/components/BriefMode/useBriefConversation.ts": {
+        "bytes": 23119,
+        "group": "RF01.03",
+        "head": "a15ff9013f6f3c3059a4be70e6b154c701c3a06be1fb6ed7b5527c292144f83b",
+        "sha256": "410bb60f556b3ffe06823c8f9cd641b8e7dff7073c9aa534d7591539df92fb64",
+        "tracked": true
+      }
+    },
+    "modified": [
+      "src/backend/app/services/calculators/orchestrator.py",
+      "src/backend/tests/calculators/test_phase28i_site_equipment_source.py",
+      "src/backend/tests/unit/test_phase28i_column_source_transport.py",
+      "src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md",
+      "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
+      "src/frontend/src/components/BriefMode/BriefChat.tsx",
+      "src/frontend/src/components/BriefMode/useBriefConversation.ts"
+    ],
+    "plan_base": "a7b931d",
+    "plan_to_head": [
+      "M\t.planning/STATE.md",
+      "M\tAGENTS.md",
+      "A\tSCAFFOLD_HOUSE_3D_V1_REPORT.md",
+      "M\tscratch/p14-audit-1212/resume1212/CHECKPOINT.md",
+      "M\tsrc/backend/app/services/exports.py",
+      "M\tsrc/backend/tests/unit/test_export_and_design_run_responsiveness.py",
+      "M\tsrc/docs/outputs/ACTIVE_RELAY_BOARD.json",
+      "M\tsrc/docs/outputs/ACTIVE_RELAY_BOARD.md",
+      "A\tsrc/docs/outputs/SCAFFOLD_ARCHETYPE_3D_MEP_UI_MASTER_SPEC.md",
+      "A\tsrc/docs/outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md",
+      "A\tsrc/docs/outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md",
+      "A\tsrc/docs/outputs/SCAFFOLD_ORIGINAL_HOUSE_CATALOG_V1.md",
+      "A\tsrc/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md"
+    ],
+    "scope": [
+      "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
+      "src/backend/app",
+      "src/backend/tests",
+      "src/frontend/src",
+      "src/frontend/public/archetypes",
+      "src/docs/outputs"
+    ],
+    "staged": [],
+    "untracked": [
+      "src/backend/app/assets/archetypes/catalog_v1.json",
+      "src/backend/app/services/archetype_catalog.py",
+      "src/backend/app/services/calculators/disciplines/__init__.py",
+      "src/backend/app/services/calculators/disciplines/architecture.py",
+      "src/backend/app/services/calculators/disciplines/boq.py",
+      "src/backend/app/services/calculators/disciplines/civil.py",
+      "src/backend/app/services/calculators/disciplines/earthing.py",
+      "src/backend/app/services/calculators/disciplines/electrical.py",
+      "src/backend/app/services/calculators/disciplines/electrical_loads.py",
+      "src/backend/app/services/calculators/disciplines/hvac.py",
+      "src/backend/app/services/calculators/disciplines/inputs.py",
+      "src/backend/app/services/calculators/disciplines/rcd.py",
+      "src/backend/app/services/calculators/disciplines/sanitary.py",
+      "src/backend/app/services/calculators/disciplines/solar.py",
+      "src/backend/app/services/calculators/disciplines/supply.py",
+      "src/backend/app/services/calculators/house_result.py",
+      "src/backend/tests/unit/test_archetype_catalog.py",
+      "src/frontend/public/archetypes/v1/SC-1F-COURTYARD.jpg",
+      "src/frontend/public/archetypes/v1/SC-1F-HIP.jpg",
+      "src/frontend/public/archetypes/v1/SC-1F-MODERN.jpg",
+      "src/frontend/public/archetypes/v1/SC-1F-MUJI.jpg",
+      "src/frontend/public/archetypes/v1/SC-1F-NORDIC.jpg",
+      "src/frontend/public/archetypes/v1/SC-1F-TROPICAL.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-DBLVOL.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-HIP.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-LOFT.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-MODGABLE.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-SHED.jpg",
+      "src/frontend/public/archetypes/v1/SC-2F-SPLIT.jpg",
+      "src/frontend/public/archetypes/v1/manifest.json",
+      "src/frontend/src/components/BriefMode/briefPresets.ts"
+    ]
+  },
+  "C002": {
+    "H13": {
+      "artifacts": {
+        "calc-local.json": "f2fcfebd0ec4f581e4bbaf25eadfc134d59da0f367e4791dd503a5b0fa094217",
+        "cost.json": "41fc0445fdd1f1b65571157bcb9be62719ed8362c21609a27a65983a7f8909f9",
+        "run-local.json": "8cbfe0a5f0c891eefc9330b433d6f02ac35f83731ad898ee97c251d62f706aa9"
+      },
+      "calc_ids": {
+        "architecture": "cd25b673-3014-4443-8dd8-5ce826bcb792",
+        "boq": "93893440-6b6c-497d-a1a5-90f2919f8d6f",
+        "civil": "2ee8eb26-b402-440b-9c37-56900f291be2",
+        "earthing": "86b598bc-f506-46d8-aef9-57c277f1b3b5",
+        "electrical": "de962889-c4a7-44bd-bd5e-591dca231fdc",
+        "hvac": "2257728d-a914-473e-886e-a84bd2014fb9",
+        "rcd_compliance": "d4bdfae5-7635-470e-8c3a-cea00b015e70",
+        "sanitary": "79d1482f-990a-4d25-ba37-9a24031ba679",
+        "solar": "79029fc9-042f-40fc-9ca1-8476de5d14ec"
+      },
+      "coordinate_system": "right_handed_wcs_matching_dxf",
+      "cost_lines": 100,
+      "cost_total": 914644.6,
+      "design_basis": "a0ba7cbc3b3d179c0f6c22315a7c3a6cd29192fbb5f55e6d8cc370ef0ff8cc43",
+      "geometry": "b2fc7726694ce38a1a3938bda774a92f7f2d3bf90fe516a330a9f127c2101a8e",
+      "hashes": {
+        "A-00.pdf": "3806f609a8490c4f36efbc306b9d60385b81dd02a92f303c4f21d9e51613afed",
+        "A-11.pdf": "df4f95457474abd3ad81163870a656052820b53649c7b07164a0c1c8ec12b044",
+        "A-12.pdf": "2e6c7327dade8b74393b94315b1c48233f0139c3728d5aab06267dadcc139188",
+        "A-24.pdf": "a27be523f6e969d2d8f9d3396385c9510ea0901b55aca3d5f1b161b65dd81ce8",
+        "A2.pdf": "273a517a066d51fdea3b926170c4081e28d1f040034942e15f749da4eaa195bf",
+        "A3.xlsx": "acc6dc106b9e0674b8b9df72bfbfbc239caf4289e7218b664841b915f1d7e9a7",
+        "A4.xlsx": "6d8274b129438f39f37720c4ca9190b1e4c5c656686e960ac727c5b1fb3509e5",
+        "A6.pdf": "6df9c1946ab66b24457b14044597962157e5bcd3eff0c29780481797af936748",
+        "A7.pdf": "71b20e1317a53e6e14a58def9f792c83aac3f70b23112dd1ce1a3c572c8d9592",
+        "AUTOLISP.lsp": "8597c2dc7c6aa84990a1a96f167733ee0597421f427b348919db5c6355e687ec",
+        "BIM-MODEL.ifc": "53c02e985673d581f4a87e13976ca45c3e10be7a8df72bd3d09396c12c2d94b9",
+        "BOQ-ARCH.xlsx": "e6b35c1a0d359922c02546c2471cdfe166d27196d2b1f5e459d9924187b11b0e",
+        "BOQ-CONC.xlsx": "646933bbe3fde3f1d0cda297ee717c201a5cf0d334c3afb004b2a16ecb635ae1",
+        "BOQ-DW.xlsx": "f9a7536bfcb46be610de195e68c5ea912c1f67968b7ec4b91b191abb68fa250e",
+        "BOQ-ELEC.xlsx": "33cffc3440ca0d1b79407055e38b1b80214df37ef7f0847316f3519075066d9c",
+        "BOQ-SAN.xlsx": "e730f558021dddf000170eda879de4bbc7fbe0b4beccb8338b7b2c0d45519dde",
+        "C3.pdf": "47b46ef562d6af936446ae5304641fcc1f40b0fdd23463c11f2ec2717ae939ff",
+        "C4.pdf": "bb4c50342169651a0c2fa534afc1c02cdee5718eff35131f8109c6d06267cfe6",
+        "E3.pdf": "95e87cd44e15d61b7cfa2c2b51488f02414fd669d3e56c54a63123512da876f8",
+        "E4.pdf": "eb0a37cf2af4538d5851010648ea3dfca5ece8e3d4139556285470954eab9e03",
+        "FIXTURE-SCHEDULE.xlsx": "430285138394018a530eb657791c30127f3f968a765d8883916242bd4fc1ca14",
+        "FLR-PLAN-DXF.zip": "9bd76e014827327c8696dcd0e755a7e4a22b03a1377b53f0a84e56e8b3647d4c",
+        "FLR-PLAN-PDF.pdf": "c4855c79c20f3cfe7bb10af1fa6202b15ecefae734f66553dde3c6b7b11ac483",
+        "LOAD-SCHEDULE.xlsx": "0edc4563c27e3a9d168d97a7931169e60d5d85d221c999ab5fced205e787014b",
+        "OWNER-SUMMARY.pdf": "4dddb8ee72e062269f7544a81350c85124cb3426d340c2b2053610054442aea5",
+        "PIPE-LAYOUT.pdf": "97ea12c4ac76201d44e3ec734553e67b0387ff40dd73de1580b26609de817ae0",
+        "PUMP-CALC.pdf": "f579b371ae0096509e92cdf973c437f3a5b929f0282d0df1cd9e648f846b9abc",
+        "REBAR-SCHEDULE.xlsx": "be9245446a3415ff587fa1c7c4e536e1d84cddab74df93e4419ec96db65c6dca",
+        "SLD.pdf": "8ea3d61f121c41be4cfab57f5e222d748be69488efa25a1fd57b7e92ddc510a1",
+        "STR-CALC.pdf": "157b7f6d1299a25e83d10eefa3a2d50e4a0c09de89a784d5c175c197e62817bf",
+        "X2.pdf": "5a711b5c7c1ecf861af93fbb27641df7b50180a3e0757ea705d085c8874e903e",
+        "X3.pdf": "c37b8763156d119464cdbd5f699c25a3b770ae631d8134d7b7a5169c3ba2d013"
+      },
+      "ids": {
+        "id": "5fa587a6-8454-4c0c-ba60-e9751ab42889",
+        "project_id": "69c93915-ef88-4187-872e-01cf1423b5a1",
+        "spec_id": "52d9dcff-d40c-45e3-a9c3-f2bdd07e657a"
+      },
+      "mep": "78c86ae18195ca834cdfedf817c429e042f8f50825a9c313d12f351abb58f53c",
+      "negative": [
+        "swap file digest",
+        "project_id",
+        "spec_id",
+        "id",
+        "forced v1",
+        "reversed"
+      ],
+      "pending": 40,
+      "scene_units": "m",
+      "snapshot": "29a77b71659c2d2b21458a9232e3224a6bfb90afbddd35b984fe02b426811e6e",
+      "versions": [
+        3,
+        1
+      ]
+    },
+    "T2": {
+      "artifacts": {
+        "brief-input.txt": "b0d71ffcf97026e431e651286c95a69c695e50ad144ef51e75fc1e1c810775d4",
+        "brief-result.json": "e1f49bb2c82549025e76722d9a4f06ca2de4ba684668dfcf21d64b1c8f37c062",
+        "calc-local.json": "dc2ac28c30fb283aeafdf443f1af360a945b4b7642e36601ad6bbf666f7efce4",
+        "cost.json": "c485b1ee13c2b80181afa4f8617a7333ce48cb7549364455e21b11a41f12628b",
+        "run-local.json": "9646c7ac95a1646a25946503f940a3d3f491a81023b6ae6ca167267647e12ab2"
+      },
+      "calc_ids": {
+        "architecture": "6af3d90c-43fa-4efb-bbfa-ef1f8875ce4b",
+        "boq": "e44d5518-6e73-464f-95cd-89d138ba5e75",
+        "civil": "faaf96bd-b573-4857-973e-c4abf8944f4c",
+        "earthing": "2f3ca79a-4f47-48ca-ba6e-b403798fb68d",
+        "electrical": "d558cd33-a874-4fd3-8cbf-7085cda028fa",
+        "hvac": "f63b62ca-d58a-490b-83f9-bc8de5d8ea69",
+        "rcd_compliance": "4604f2de-a8e2-463c-aad7-3c8a11d057cc",
+        "sanitary": "91113fe4-4ff0-402b-bf2e-0d22565fed4f",
+        "solar": "5220b9e2-ec80-4e61-98e3-5cc878abaef3"
+      },
+      "coordinate_system": "right_handed_wcs_matching_dxf",
+      "cost_lines": 57,
+      "cost_total": 406305.64,
+      "design_basis": "faa46209316f0019995f4ffec902725369f7e3e7c59823b7b0a8b953e59856b6",
+      "geometry": "24ac58ca987e810d455b5098096464f12a1f2d35675af5409e059bff90bc8f4e",
+      "hashes": {
+        "A-00.pdf": "0785a1523888d728d8aca32699520fb88e8480b5d9d5d7eda06a44bcc195c88d",
+        "A-11.pdf": "f17d54742d42a718d535d807b50f83457928384c31ee28aaa1ef3adf0d8e016e",
+        "A-12.pdf": "cc77b76d0ebdbe41f03e69cc5e7d2ae687a27040afdaed028fb8c04d0dd0afb4",
+        "A-24.pdf": "45c644edf9b05f95db6c685dc6523f0876bc421e76eade5096bd230cdf024d55",
+        "A2.pdf": "2f2d6c09317e1bf47f144b02ac7b0832329d1ba3096a477e8827762c571da21e",
+        "A3.xlsx": "94df898c94761a0e044755d04ea9cffcf4f5fc1fff1eb90db50779a8d27eb332",
+        "A4.xlsx": "7dea913074cbca6c95aaa105a594c589f7e120cbef2cb17460cacb98a3c0bdde",
+        "A6.pdf": "5807b769fe129adc368ac8186bd913e223756d680f64dc2d2215b813f830a065",
+        "A7.pdf": "eb201be069bc5becfd5330c00469992661481b724d8b80151c58ed72072d5d20",
+        "AUTOLISP.lsp": "af2c64c8ef6df82311137ad5a86628e60c1b352ace4ba6ec8c82dbb5fef59eff",
+        "BIM-MODEL.ifc": "d7f0e02e37cf1a3042bdcd96d5cb2c60ecb5e93f409db778bc233639f6ac770f",
+        "BOQ-ARCH.xlsx": "6101eba74fdbce76ba6c1762742962fb9f53334ec2f02bef02b7de628dc74152",
+        "BOQ-CONC.xlsx": "8fd6341d0fdd073ae695b0c7431ee19fbf78cc8015e4299d9bede08579cd8b2a",
+        "BOQ-DW.xlsx": "40c896b8cfd28d609a07047c70f965febc88230f1cb664db7b19defcacf20c68",
+        "BOQ-ELEC.xlsx": "be642e0c34060a381171575e3819009da389922aac6e176a6a89176b32b99a23",
+        "BOQ-SAN.xlsx": "eb378d559863432dd498939549ecd511ce64df9b4bc884a9414f57e77a64b41a",
+        "C3.pdf": "8c607401c77ebdf9f0caf14418f5e784f3db35f5ac09797ae56504dea793a1a5",
+        "C4.pdf": "3f1122e5b0aded7c18ab435d5a8a0d9edf529536935d1a80e43aa8aef02362da",
+        "E3.pdf": "b0747d319c1fecd15b9ac00d74da9d190dbd5a03e525929a030c2cf6e99f2c0d",
+        "E4.pdf": "d080e762cb8deda59064bf3b787e122384f3469cbfea680af6a8ebc9fd746db8",
+        "FIXTURE-SCHEDULE.xlsx": "4f86672594cdf82ef46382168f22abca7f95f25478936bbfaec8c49b9f0d9755",
+        "FLR-PLAN-DXF.zip": "47adcacd46552cffc7ec7631bce09b6af217b529da834461051b58fb6f984037",
+        "FLR-PLAN-PDF.pdf": "0f66cad8d79fb4c70119cb7c5f4fcc2ddf9129b43c553a6d52c48bc1787151e7",
+        "LOAD-SCHEDULE.xlsx": "03d253931d6258c2902a3e6e3b63dba0ab1ea42d9c8a57a0c1f5288305df969a",
+        "OWNER-SUMMARY.pdf": "5bf7adfc4e6e60ae3844927a08abfb0958af97193f1df01f3597584f9089ea3a",
+        "PIPE-LAYOUT.pdf": "c25c0adb069b76c1ddd1174fd667a4404069d1a806c373b8b314083e6252a0a3",
+        "PUMP-CALC.pdf": "c4917d438cba1c8e7b8e4d629177d95790ff52e07c74c536c14be346cabf2b7a",
+        "REBAR-SCHEDULE.xlsx": "984b5702f8bea49bf56427e31fd51e8e0d381a39ff66ec46d91f2be64d47e634",
+        "SLD.pdf": "d7da4644b541ee42c8ce4a3fb90a6aad36ed755b133704b0648f7f510ec61bc3",
+        "STR-CALC.pdf": "59866f6275d723f283bb1752ec96141bdc760b0677f9a833ec2bf797cd4805fc",
+        "X2.pdf": "2c2643028136591f7045ddd7c8cfa5c9cb843f59e04547cb5a65607f7a842b16",
+        "X3.pdf": "8bb710f922196f48fa1867b8e82b19a87ad416dd6727d124aa85d9d87236cf6e"
+      },
+      "ids": {
+        "id": "07aa1072-9d4b-44e0-9ff9-f91a49ed607e",
+        "project_id": "5f168f8a-c995-49a2-a58e-d1e088739e66",
+        "spec_id": "6d196acb-538c-48ea-9b4f-b02bb717d82c"
+      },
+      "mep": "ccb2d5037594e455f8b80a466aa236261339cb888c5d2f2e6580fbdaeb49e808",
+      "negative": [
+        "swap file digest",
+        "project_id",
+        "spec_id",
+        "id",
+        "forced v1",
+        "reversed"
+      ],
+      "pending": 21,
+      "scene_units": "m",
+      "snapshot": "c3bfc2445f334b35d1cbba49166c05d24cd49ef7653922f2c2a11c95349a0467",
+      "versions": [
+        1,
+        1
+      ]
+    },
+    "artifacts": {
+      "3d.log": "2ebc06993ca78496c361f54b13a15b5f0a4b26950b2d8778fba49eff53158dd3",
+      "H13-steady-fps.json": "6859a454b8043014f74f17ad17df6ea962188f151c1817f01757dd99620481df",
+      "H13-steady-input.json": "19fbac41e6430ea729b83f9d3a796cf3ba21225d858fe208e4520f33f5ea056c",
+      "T2-steady-fps.json": "93bcba68db612ca872bb0e7c5aab29d38aa53cd59728ed9ae48541cac0f9277a",
+      "T2-steady-input.json": "27c0cf4e9f535630e8bb347bad51ca6eafd9fd16f218504d6963ace1c9addc8d",
+      "api-current.log": "d6dc3522f8fa92a44e9cbe27be75f7db28e0fa092bdb8b145f3f7992e8d5f343",
+      "current/H13/audit.json": "d61b8b41020caa8c9c9200d510f23c94be16ea43b83ed3e1b5e097f4f711362a",
+      "current/H13/receipt.json": "607a2f13d30008e58740328a54e78cc4a807037e0ba1e2d2c9f78b6b48afbf98",
+      "current/T2/audit.json": "8110903b9bc5927870789d638e9a67566f21bb3d481f62407e215dcde0a0c0cf",
+      "current/T2/receipt.json": "cb7f0370769c06dcbed4822af9dbd61939b6596cfd6d128a9a7079d3d520abd8",
+      "mypy.log": "5af78af54c1e1d380d9a660da12a8713520eca2bc20523e49705b4da5510a48b",
+      "rbac-current.log": "5b441288fd1d13b880295279f4557e6f6ffa4362874528fe3312ccfb10f11212",
+      "rc-end.json": "76be1bb20c90e96525736d83722070b805538d0d05e17e29c7589e8494f64469",
+      "rc-pre-docs.json": "1622ffc15295b3e03a78950554b03ab70d436a249d7bde8216994365c74e977b",
+      "rc-start.json": "785d035b741121c968902430a5eca8f47be8c03ca3c42a05c779e489ab775412",
+      "ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "verapdf.xml": "1ccf90244f968498ddcee52690296f5400d73a5cd84f232cdd813c0e92079be9"
+    }
+  },
+  "C003": {
+    "H13": {
+      "consistent": false,
+      "controls": [
+        "swap file digest",
+        "project_id",
+        "spec_id",
+        "id",
+        "forced v1",
+        "reversed"
+      ],
+      "db": 3,
+      "ids": {
+        "id": "5fa587a6-8454-4c0c-ba60-e9751ab42889",
+        "project_id": "69c93915-ef88-4187-872e-01cf1423b5a1",
+        "spec_id": "52d9dcff-d40c-45e3-a9c3-f2bdd07e657a"
+      },
+      "json_version_key": null,
+      "source": "src/backend/app/services/exports.py:1811",
+      "versions": [
+        3,
+        1
+      ]
+    },
+    "T2": {
+      "consistent": true,
+      "controls": [
+        "swap file digest",
+        "project_id",
+        "spec_id",
+        "id",
+        "forced v1",
+        "reversed"
+      ],
+      "db": 1,
+      "ids": {
+        "id": "07aa1072-9d4b-44e0-9ff9-f91a49ed607e",
+        "project_id": "5f168f8a-c995-49a2-a58e-d1e088739e66",
+        "spec_id": "6d196acb-538c-48ea-9b4f-b02bb717d82c"
+      },
+      "json_version_key": null,
+      "source": "src/backend/app/services/exports.py:1811",
+      "versions": [
+        1,
+        1
+      ]
+    }
+  },
+  "C004": {
+    "endpoints": {
+      "DELETE /api/v1/auth/sessions": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9053b349a2fff98129726db33bce993f166d08e74f06a41725441c5888e6fa1f"
+      },
+      "DELETE /api/v1/auth/sessions/{session_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "452635933e26dfabf6901018e0a6f7c5bb27a1a08ccf3bfb187dc6667e9ffbfd"
+      },
+      "DELETE /api/v1/catalog/{entry_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "10f70407f504bad0a396059fa2bd118d2c4998bafb488486817c851c72042952"
+      },
+      "DELETE /api/v1/projects/{project_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "58b6dda1af867c279a22c06ea3ae09d1b060c21c11b1a1ece41b1dd90378e042"
+      },
+      "DELETE /api/v1/projects/{project_id}/conversations/{conv_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "34500c18c258c669240fe7499de5e864b4d0ebf03326ee7a219bd92525d19f62"
+      },
+      "DELETE /api/v1/projects/{project_id}/floors/{floor_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "385cac98f568e0e339da4b36dbf48c713068fbdf02ceceb7c02ccd769212dd5f"
+      },
+      "DELETE /api/v1/projects/{project_id}/rooms/{room_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "ad4861fcc43a2a7de0309680ae5237a7f363e38b9945d017a9acfbd638218c7b"
+      },
+      "DELETE /api/v1/rooms/{room_id}/elements/{element_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "0b67900f7341ddc8d036e9a242a374274ba002f398017566780cac326091e54b"
+      },
+      "GET /api/v1/ai/quota": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "22b78ca1bccd39fb100fcbe3283f2a8ff4e8e273f2eacf8e66dbb2b641696e08"
+      },
+      "GET /api/v1/ai/usage": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9f4fe6c32dda066dbb4552a7bea67830280235b6e7c05f051d6352e8918a728e"
+      },
+      "GET /api/v1/ai/usage/project/{project_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "cdeea8c527f41f298335396df98436cceb7335f438f6043cae6ca7a499c93401"
+      },
+      "GET /api/v1/auth/sessions": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "7b6942d0b2a3b138936cc40c760d7f2f8b91d0ebb555c7e145f61c13febf7244"
+      },
+      "GET /api/v1/catalog": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9c884ed34b5c7857c43719333fe000393ae3d3a539346552e382dc782523a777"
+      },
+      "GET /api/v1/catalog/preliminary-prices": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "aca4a25e99c743640349f9aea6c01440fdb2ccfec139ad7ebf39dbbfd09d98bf"
+      },
+      "GET /api/v1/catalog/{entry_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "cfa98858708854443feb91767966a37f2f46a3aeabd3c7cb5a8f96df202857df"
+      },
+      "GET /api/v1/conversations/{conv_id}/messages": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9c60c55a7b46e23267656972837c3ea73babe8f85afaf95328bb37fc303d3979"
+      },
+      "GET /api/v1/design-runs/{design_run_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "e1029d40118eeda6f332b01891da8e4e9b286e2f6493d254f5fd3d562c7ce42c"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/bim/lapin-intent.json": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "1bf1b587f7359eb8c1e23e95f17130380969d4643f53cb253775ce457c5eea5d"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/bim/lapin-package.zip": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "1bf1b587f7359eb8c1e23e95f17130380969d4643f53cb253775ce457c5eea5d"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/bim/lapin.ifc": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "1bf1b587f7359eb8c1e23e95f17130380969d4643f53cb253775ce457c5eea5d"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/boq": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "7de28594758edec2696f43eb4bdb69027c71829f51650942dc95ecb71397fb1a"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/calc-results": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "acaf95837ad7edc73216cef280e697d3037f0dde8db6a8f615367b62a711d562"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/exports": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "62d7685b8e995efd82257ea1efff86d5a01ab7d0b91a9ade4e851a9877db775a"
+      },
+      "GET /api/v1/design-runs/{design_run_id}/exports/batches/{batch_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "38601b0c29cc07419cd726cc066653b697017e3b08d669a3b0c6358dfcda3670"
+      },
+      "GET /api/v1/exports/available": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "4d0abb0cea4e729d8e703ca715cf528fa1e01d46c107f958cc65d5007852c622"
+      },
+      "GET /api/v1/exports/{export_id}/download": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "4fc7eca2677b3b9e80e99d233a86fef510a2e6358be83ed4c864fb7b333e0ccf"
+      },
+      "GET /api/v1/me": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "eeac254ccecd1d2ac6cb4667cafef71f91711189cceef391efdda44d58f26db2"
+      },
+      "GET /api/v1/ping": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "41f0de8c7a1a92f6db45fa8ba7fdecda7a15e39403212b8c75a1bc46006cadb1"
+      },
+      "GET /api/v1/projects": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "3bd9f8bceea7966644b9b64009b1b3f43828b924eb0acf9735d80cd905a32ccd"
+      },
+      "GET /api/v1/projects/{project_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "d1ea608ae51e4584c011fe03f5452e6bcc2e1de12cb07f1dd53cb33542d0489d"
+      },
+      "GET /api/v1/projects/{project_id}/canvas-data": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "24a697210552f5255a03e305a9d85afc112d1e3d90b14e864ffc39900bb17ada"
+      },
+      "GET /api/v1/projects/{project_id}/conversations": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "6aa73ea0ce6bf5dcaf4244045628d6cf3562c615907e1bc0ee87023dfe63f647"
+      },
+      "GET /api/v1/projects/{project_id}/conversations/{conv_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "b2600dbb0598addd235a26795b2e8958481e49c5be4a5cc46894634b66f3c369"
+      },
+      "GET /api/v1/projects/{project_id}/design-runs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "2c739388495962122fc747856bbf0b7ba3327a43fb49abfc3de795bb6f606709"
+      },
+      "GET /api/v1/projects/{project_id}/design-runs/{design_run_id}/bim/scene.json": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "1a4fddea19f661eb158728429f2c9df248c4fcd2ee1a6e2b4b38aa10744b5b04"
+      },
+      "GET /api/v1/projects/{project_id}/engineer/review": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "b6e067448d5251c8bf73ae5f56e8030e1fcbb0c411fb506eb83711d434063eef"
+      },
+      "GET /api/v1/projects/{project_id}/exports": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "a18b4a782e6c806951cff55d63419ed14c401acddd9a4ec8d009e1c9b222ced5"
+      },
+      "GET /api/v1/projects/{project_id}/floors": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "b06b7befdb08a70edf3e483342c222ef1a175a759beeb8550128c72311a385ba"
+      },
+      "GET /api/v1/projects/{project_id}/floors/{floor_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "19d0e7428902ef56c03c23213e366fca38cf2f9a4a992a41efa1eccc0ba82e67"
+      },
+      "GET /api/v1/projects/{project_id}/packages/{audience}.zip": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "d18f18b1107339dde0981fd758c4f2ea9926bb638d68e8373209a737333bf5cc"
+      },
+      "GET /api/v1/projects/{project_id}/review-tasks": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "194294757b5f962b3af2b24e4099a7cd30c3787fe327356f8ad1230d5eb0fee1"
+      },
+      "GET /api/v1/projects/{project_id}/rooms": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "a1a66b540a51a24336638c43f0ec5fd065d069c96bb1044c9ea46bf9c3f58f67"
+      },
+      "GET /api/v1/projects/{project_id}/rooms/{room_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9da5fddd72a3775d82a9bf16d3a6225b5c0eb55c8d822a57734d48a759a8e10e"
+      },
+      "GET /api/v1/projects/{project_id}/schedule": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "09fa04c36d38017c47b22cbacc93c3a55bbd112cd9c9e8547ee99b63b358a0ec"
+      },
+      "GET /api/v1/projects/{project_id}/specs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "14545e4d01c367f6e0e123b99b8d28dcecbc4928e03e849bf348c81b31e3d561"
+      },
+      "GET /api/v1/projects/{project_id}/specs/{spec_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "089e20027d67624399bb7bdf12adf3256c155834e1f6b9fd4bc514aa5ca091e7"
+      },
+      "GET /api/v1/projects/{project_id}/specs/{spec_id}/assumptions": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "f3f1b7daee54bb5cda2d9fc45d7fbed6045ee665ae68924db0e0d818e687809a"
+      },
+      "GET /api/v1/projects/{project_id}/specs/{spec_id}/assumptions/{assumption_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "82a61fa3822bf9ddd015bcce84641924b2247cc2f415dc362f314b0592946d0f"
+      },
+      "GET /api/v1/projects/{project_id}/specs/{spec_id}/sign-offs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "8556fbfcf8e85914789e30952fee6dd8e5ffa00e3bd2961105f9ee4f16fb25f5"
+      },
+      "GET /api/v1/projects/{project_id}/validation": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "c2e47e2d8a70fe01d2d9a99e534524a8c8e1128126cf4fd75d8adc18054b70ab"
+      },
+      "GET /api/v1/projects/{project_id}/validation/results": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "327935703fd95034d197d8863b3f615d53b825b80f968cc0f09bdaf324cebf8d"
+      },
+      "GET /api/v1/rag/status": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "135e703ce929fb89fae3d01ad91657b508445dc7904e449682c2e69ecd18202c"
+      },
+      "GET /api/v1/rooms/{room_id}/elements": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "5637f09f617bb59ccd2e7e276943260fc9fdb63a513d054734a219972af19be5"
+      },
+      "GET /api/v1/rooms/{room_id}/elements/{element_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "e485e6ea3c7c56adfe58e518d15a4ccfb57c7f7598e9d51f0fbf54237280191c"
+      },
+      "GET /health": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "90c7c7225f758550fd17255a68aab8832b9b97df51958b9d68f3774300727955"
+      },
+      "GET /health/ready": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "90c7c7225f758550fd17255a68aab8832b9b97df51958b9d68f3774300727955"
+      },
+      "GET /health/startup": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "90c7c7225f758550fd17255a68aab8832b9b97df51958b9d68f3774300727955"
+      },
+      "PATCH /api/v1/catalog/{entry_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "7d501b3b15590256740fc76fa9c05d44ede2de25385c4d6b8afebcb2d2c89e9c"
+      },
+      "PATCH /api/v1/projects/{project_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "d882b68c021028df12a17a23807dea738f7c019e7aa654b57fac0bec0dc9bf76"
+      },
+      "PATCH /api/v1/projects/{project_id}/conversations/{conv_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "4e2d4b5d0cb198d723f89c804a696e75f699dc32630d53cf3814b25ed93dfb63"
+      },
+      "PATCH /api/v1/projects/{project_id}/floors/{floor_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "468c55e4600ff2761ec9fd9ad9c58f747e5a542474c7a4958e0017af8f49f1a1"
+      },
+      "PATCH /api/v1/projects/{project_id}/rooms/{room_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "823a6818e19b2d0623b727aed1ddf67667163049d945235982f5f0c8e8230744"
+      },
+      "PATCH /api/v1/projects/{project_id}/specs/{spec_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "f9643d3af786520f174ecd4dc22dc1d78ef971782e7b2fd2b20bd593e3d1d9b9"
+      },
+      "PATCH /api/v1/projects/{project_id}/specs/{spec_id}/assumptions/{assumption_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "ea8eec52884335ec576cbb41f1b18d6f3475e770b7900956f510dc1bf779dec7"
+      },
+      "PATCH /api/v1/projects/{project_id}/specs/{spec_id}/sign-offs/{sign_off_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "6bbd97fc1d0f5b62f57cb3d38ca72ba04405470401ec78d61b182cec415d7519"
+      },
+      "PATCH /api/v1/rooms/{room_id}/elements/{element_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "2df986e9d3e234f8d7c7139907e0088ec213a14e31cdebd4b2d30a51e8541009"
+      },
+      "POST /api/v1/auth/login": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "09734a217364fdc940e2b3442b05e094393d00dc13f83e4287384da562157179"
+      },
+      "POST /api/v1/auth/logout": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9053b349a2fff98129726db33bce993f166d08e74f06a41725441c5888e6fa1f"
+      },
+      "POST /api/v1/auth/refresh": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "a57121b9ffc33c745ca271badd2cea23a73caad20b383ea05509c248561221a0"
+      },
+      "POST /api/v1/auth/register": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "95ca9a25edc2f00aee297e1619c8ad6ff506eb8d626381dddfaa80f2d00ca561"
+      },
+      "POST /api/v1/auth/totp/enroll": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "eb8a2ec6b30983c8fd99fb3cdeff6deb00a147daf642f344daa5fefe9223da1e"
+      },
+      "POST /api/v1/auth/totp/recover": {
+        "auth": {
+          "deps": [],
+          "security": []
+        },
+        "sha256": "db3e4630d7c9390cc6480330825cf22438b3118399134f80ca45bb85547ce1e9"
+      },
+      "POST /api/v1/auth/totp/verify": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "ea846cf599ba28e64c9cdba2b24166da6409a170a7b8662273b53797275c5dd4"
+      },
+      "POST /api/v1/brief/projects/{project_id}/turns": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "a13bb6893fe3a6346da0ede9dc97c7257b78f304678ee8bf487c513136046953"
+      },
+      "POST /api/v1/catalog": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "dee3145be7d65b59a33dee0427fa7a42a953ea16f2b6c3223a12910caf6cebd3"
+      },
+      "POST /api/v1/conversations/{conv_id}/messages": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "6b687f5bd4c8d3a16374126cb4253b07768d135e3276b251ad16765693c89646"
+      },
+      "POST /api/v1/design-runs/{design_run_id}/exports": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "37483ad029bf61d60ab855991a4e24a3a121b5421d0a8c3c91339cb28ba54bd0"
+      },
+      "POST /api/v1/design-runs/{design_run_id}/exports/{doc_code}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "17e97cb3c435546706e9cf0df787197a654c29ba1c0c01ca5b3b857264f7140d"
+      },
+      "POST /api/v1/projects": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "0f50610aa0a120aca193e766cf3752dba8b15c6044f3f3c8d6613700ca641253"
+      },
+      "POST /api/v1/projects/{project_id}/conversations": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "43e83d654ae1d2b441122a60f910eac55a6ac591398e3e452ea5a9ad155fa045"
+      },
+      "POST /api/v1/projects/{project_id}/design-runs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "eb836ac67915e69fa7c4929375f3d8ce38b5a82bf08473af3d44d9392adbd8ee"
+      },
+      "POST /api/v1/projects/{project_id}/engineer/revoke-signoff/{sign_off_id}": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "6aac8cd556ebf587a229caa220876ae803c0d8dcd512c8957a5ea1a9efdb8584"
+      },
+      "POST /api/v1/projects/{project_id}/engineer/signoff": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "dc5a8bc97c164eeb87d27f5f109f253f4f2849113ea9f55e1d2f4d4f4a76d410"
+      },
+      "POST /api/v1/projects/{project_id}/floors": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "fb5ae810802d89b28fe9b68ef4e122713b87e3bf3806488c67d457ac6cf96a78"
+      },
+      "POST /api/v1/projects/{project_id}/members": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "5fe8daff5d31fa346c2503e0a6a71bbe58485b33670bc867d0ae85f8286bda76"
+      },
+      "POST /api/v1/projects/{project_id}/rooms": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "9f6c3ed250cbddf2438f905787b74715da2e7c415b1733b635ad23d1fb037d2d"
+      },
+      "POST /api/v1/projects/{project_id}/specs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "dc984cecd359a050ec08689dc77a515e83a17ad6084b91fde1eb96053f3237fc"
+      },
+      "POST /api/v1/projects/{project_id}/specs/{spec_id}/assumptions": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "8f6d2e7404455be9c295ae7accb94373cd5d367883515bd0aad6c74e088fe1a0"
+      },
+      "POST /api/v1/projects/{project_id}/specs/{spec_id}/assumptions/{assumption_id}/transition": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "fc1aa712e0f962a1c15330e00d5a316dee0291a98cda123d18b713d7a2360f8c"
+      },
+      "POST /api/v1/projects/{project_id}/specs/{spec_id}/finalize": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "089e20027d67624399bb7bdf12adf3256c155834e1f6b9fd4bc514aa5ca091e7"
+      },
+      "POST /api/v1/projects/{project_id}/specs/{spec_id}/revise": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "eac7e6cdb587e04889c82b02727fb6d3d19084197a2e0607cea6e11766577cce"
+      },
+      "POST /api/v1/projects/{project_id}/specs/{spec_id}/sign-offs": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "efbf009e8e8677d6bce1a6ffc1435dae43958aea32f32503c24e62c4936d189d"
+      },
+      "POST /api/v1/projects/{project_id}/validation/specs/{spec_id}/validate": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "4e9fd986c147ad16394ab41f88545b2572e9e1a58ff1f191893449d5b38b85ac"
+      },
+      "POST /api/v1/projects/{project_id}/validation/specs/{spec_id}/validate-diff": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "bc2fdd86b3ded04f446ea27aefcaa87ed627f38d522c76f0acbc96d0ed42736d"
+      },
+      "POST /api/v1/rag/eval/golden": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "87cdf9bb213cdbf1be0f211028d4f75f2e0ee666b68eff918af439e208186e36"
+      },
+      "POST /api/v1/rag/ingest": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "86511604947337ccc4f2684f6b96533a245f9b8ab3606fe4af153c2305a46cdc"
+      },
+      "POST /api/v1/rag/ingest/dry-run": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "86511604947337ccc4f2684f6b96533a245f9b8ab3606fe4af153c2305a46cdc"
+      },
+      "POST /api/v1/rag/search": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "81f5b5cd8680aec3cce885007772df6172f5fe91b7bcd1aaac0b0926232ad2d9"
+      },
+      "POST /api/v1/rooms/{room_id}/elements": {
+        "auth": {
+          "deps": [],
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ]
+        },
+        "sha256": "2580693a012b44364c0467f87ebd84c30685b700fb1261eb61bde01f52694e7d"
+      }
+    },
+    "schema_sha256": "dce99c92564282fb79dc37a474260bcce7648bd8b1eceb0880ea7a5f894ffc1a",
+    "source_sha": {
+      "src/ai/nlp/gemini_extractor.py": "b23ccabc0f87a69c754b38bab35ba26e3ea32266c92066455e31b1c3db1380c8",
+      "src/ai/nlp/pipeline.py": "4389a5a865caa81fe621cfcb4be6d276d35b6c94b3f2c324ba2d271671a785f3",
+      "src/ai/rag/brief_contract.py": "e5d556ed7f3962a833ee97e6ddfb3f9745dd9a3a4edcaa65d3000d116c80ee2d",
+      "src/ai/requirements.txt": "7311ef3b3e8704e2605378812720f7688dbc4835979dca473d4760782e06c623",
+      "src/backend/app/api/auth.py": "cee10a2ebc8aaf63e7ebde303b42cb46148fc7ccdd4f763a2c649b4e6549a876",
+      "src/backend/app/api/brief.py": "de2f9eeaede42c481f9475f147672348f8933fb1727bb687559a3d61dc0ae6dc",
+      "src/backend/app/api/rag.py": "49ef60d2b2e10c235f9feccb62a4a0f21c059b75d6c82292d8c42ac0057f9f30",
+      "src/backend/app/services/design_runs.py": "cc8b1da4dc65d562a98eddd892ea4624e671066ae7354c0258071d967bb2d3e5",
+      "src/backend/app/services/rag/client.py": "a3849163e6566a25fcc940591e9aec746397e6754e65d936d63c8046492c10e7",
+      "src/backend/app/services/rag/service.py": "1d5f802bb5b5fb3fab1bd593278b13c7fb7a4859c769bbec31ae2453a0324227",
+      "src/backend/requirements.txt": "a2a3efb3029a62634ddaa70c6e2d0f5b9fa6a15f0f6e907c598f67ccfca6bb98",
+      "src/frontend/src/App.tsx": "293031a4642abbc512fa6556f0ece07dde4f0546471b2cb705fe73963fba9130",
+      "src/frontend/src/services/scaffoldApi.ts": "4156afc5e4c155488a20903ff9a0a94528216bc0d25c470076d7647f3f1b586e"
+    },
+    "ui": [
+      [
+        421,
+        "return new URLSearchParams(window.location.search).get(\"theme\") === \"day\""
+      ],
+      [
+        429,
+        "<Route path=\"/login\" element={<AuthPage mode=\"login\" />} />"
+      ],
+      [
+        430,
+        "<Route path=\"/register\" element={<AuthPage mode=\"register\" />} />"
+      ],
+      [
+        432,
+        "<Route path=\"/\" element={<WorkspaceShell />} />"
+      ],
+      [
+        433,
+        "<Route path=\"/catalog\" element={<WorkspaceShell />} />"
+      ],
+      [
+        434,
+        "<Route path=\"/projects/:projectId\" element={<WorkspaceShell />} />"
+      ],
+      [
+        436,
+        "<Route path=\"/p/:projectCode\" element={<ProjectCodeRedirect />} />"
+      ],
+      [
+        437,
+        "<Route path=\"/projects/:projectId/brief\" element={<WorkspaceShell />} />"
+      ],
+      [
+        439,
+        "path=\"/projects/:projectId/canvas\""
+      ],
+      [
+        443,
+        "path=\"/projects/:projectId/documents\""
+      ],
+      [
+        447,
+        "path=\"/projects/:projectId/schedule\""
+      ],
+      [
+        451,
+        "path=\"/projects/:projectId/engineer/review\""
+      ],
+      [
+        454,
+        "<Route path=\"/command\" element={<WorkspaceShell />} />"
+      ],
+      [
+        455,
+        "<Route path=\"/brief\" element={<WorkspaceShell />} />"
+      ],
+      [
+        456,
+        "<Route path=\"/canvas\" element={<WorkspaceShell />} />"
+      ],
+      [
+        458,
+        "path=\"/architecture\""
+      ],
+      [
+        461,
+        "<Route path=\"/handoff\" element={<WorkspaceShell />} />"
+      ],
+      [
+        462,
+        "<Route path=\"/validation\" element={<WorkspaceShell />} />"
+      ],
+      [
+        463,
+        "<Route path=\"/documents\" element={<WorkspaceShell />} />"
+      ],
+      [
+        464,
+        "<Route path=\"/audit\" element={<WorkspaceShell />} />"
+      ],
+      [
+        466,
+        "<Route path=\"*\" element={<Navigate to=\"/\" replace />} />"
+      ],
+      [
+        536,
+        "() => getActivePage(location.pathname),"
+      ],
+      [
+        537,
+        "[location.pathname],"
+      ],
+      [
+        598,
+        "const url = new URL(window.location.href);"
+      ],
+      [
+        602,
+        "url.searchParams.set(\"theme\", nextTheme);"
+      ],
+      [
+        604,
+        "window.history.replaceState(null, \"\", url);"
+      ],
+      [
+        1427,
+        "const query = searchParams.get(\"q\") ?? \"\";"
+      ],
+      [
+        2059,
+        "{reviewQuery.data.signoff_history.length} records"
+      ],
+      [
+        2062,
+        "{reviewQuery.data.signoff_history.length === 0 ? ("
+      ],
+      [
+        2076,
+        "{reviewQuery.data.signoff_history.map((record, index) => ("
+      ],
+      [
+        2653,
+        "<a href={`#${slugify(section.title)}`} key={section.title}>"
+      ]
+    ]
+  },
+  "C005": {
+    "branches": {
+      "empty-None": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "empty-brief": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "empty-detailed": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "empty-structured": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "empty-tier1": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "12e768a57dcd605a83c35b272253f66d409e07dd32c20c81e2e0d7f30330a0d6"
+      },
+      "empty-tier2": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "09365164a97fadefcaba0b93ecd33430085f05e79d2773117d5d2b4aeaf2ef94"
+      },
+      "incomplete-None": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "incomplete-brief": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "incomplete-detailed": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "incomplete-structured": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "incomplete-tier1": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "12e768a57dcd605a83c35b272253f66d409e07dd32c20c81e2e0d7f30330a0d6"
+      },
+      "incomplete-tier2": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "09365164a97fadefcaba0b93ecd33430085f05e79d2773117d5d2b4aeaf2ef94"
+      },
+      "nonhome-None": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "nonhome-brief": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "nonhome-detailed": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "nonhome-structured": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "nonhome-tier1": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "12e768a57dcd605a83c35b272253f66d409e07dd32c20c81e2e0d7f30330a0d6"
+      },
+      "nonhome-tier2": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "09365164a97fadefcaba0b93ecd33430085f05e79d2773117d5d2b4aeaf2ef94"
+      },
+      "partial-None": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "partial-brief": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "partial-detailed": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "partial-structured": {
+        "calls": 1,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "85abfdd0f446b6e839679da8d0d870ef282c050e27bd1e5a4f32d6e2022f54da"
+      },
+      "partial-tier1": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "12e768a57dcd605a83c35b272253f66d409e07dd32c20c81e2e0d7f30330a0d6"
+      },
+      "partial-tier2": {
+        "calls": 0,
+        "missing": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ],
+        "result": "09365164a97fadefcaba0b93ecd33430085f05e79d2773117d5d2b4aeaf2ef94"
+      },
+      "residential-None": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "engineer_default_confirmation"
+        ],
+        "result": "b56f0cbbfb35c456d3c843bbc94dadf5078e7095c76f298dcd4d2eb9033e8173"
+      },
+      "residential-brief": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "engineer_default_confirmation"
+        ],
+        "result": "b56f0cbbfb35c456d3c843bbc94dadf5078e7095c76f298dcd4d2eb9033e8173"
+      },
+      "residential-detailed": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "engineer_default_confirmation"
+        ],
+        "result": "b56f0cbbfb35c456d3c843bbc94dadf5078e7095c76f298dcd4d2eb9033e8173"
+      },
+      "residential-structured": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "engineer_default_confirmation"
+        ],
+        "result": "b56f0cbbfb35c456d3c843bbc94dadf5078e7095c76f298dcd4d2eb9033e8173"
+      },
+      "residential-tier1": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "plot_width",
+          "engineer_default_confirmation"
+        ],
+        "result": "aced55f0feae5a6e171b1deb1d105dea1778404e8b524203d825e93847efa315"
+      },
+      "residential-tier2": {
+        "calls": 0,
+        "missing": [
+          "parking_area_basis",
+          "engineer_default_confirmation"
+        ],
+        "result": "b56f0cbbfb35c456d3c843bbc94dadf5078e7095c76f298dcd4d2eb9033e8173"
+      }
+    },
+    "config": "gemini-2.5-flash-lite",
+    "model": "gemini-2.0-flash-lite",
+    "negative": [
+      "injected extra call"
+    ],
+    "providers": {
+      "503": {
+        "count": 1,
+        "keys": [],
+        "prompt_sha": "bd463ddd3d5ea0acaf5d3dd834663b46843d8a5e5c47bc0f6ca19089647bd303"
+      },
+      "malformed": {
+        "count": 1,
+        "keys": [],
+        "prompt_sha": "bd463ddd3d5ea0acaf5d3dd834663b46843d8a5e5c47bc0f6ca19089647bd303"
+      },
+      "no-key": {
+        "count": 0
+      },
+      "no-sdk": {
+        "count": 0
+      },
+      "ok": {
+        "count": 1,
+        "keys": [
+          "plot_width"
+        ],
+        "prompt_sha": "bd463ddd3d5ea0acaf5d3dd834663b46843d8a5e5c47bc0f6ca19089647bd303"
+      },
+      "quota": {
+        "count": 1,
+        "keys": [],
+        "prompt_sha": "bd463ddd3d5ea0acaf5d3dd834663b46843d8a5e5c47bc0f6ca19089647bd303"
+      },
+      "timeout": {
+        "count": 1,
+        "keys": [],
+        "prompt_sha": "bd463ddd3d5ea0acaf5d3dd834663b46843d8a5e5c47bc0f6ca19089647bd303"
+      }
+    },
+    "sdk": {
+      "google-genai": "absent",
+      "google-generativeai": "0.8.6"
+    },
+    "timeout": 10
+  },
+  "C006": {
+    "buttons": 25,
+    "cases": {
+      "450": {
+        "characters": 14,
+        "mapping_sha": "e3343a31199a4e99dde7e95b0fb6d52a6d675cd0f879f18bfcc1d9bafe8bde10",
+        "text_sha256": "0f2e2852fdaf5a2ab6904a8db30b842ef2cd8fc7ae0dfec3e85f8a18a0911f9c",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "550": {
+        "characters": 14,
+        "mapping_sha": "e3343a31199a4e99dde7e95b0fb6d52a6d675cd0f879f18bfcc1d9bafe8bde10",
+        "text_sha256": "3d09a8de04eebf1972a8c282a7958e036840a8e5d0428829fbeac9f999585986",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "A": {
+        "characters": 335,
+        "mapping_sha": "1c928d95a994c2a5ee77b4f9428822097c627f4a3d7cff46105b6490880dcb90",
+        "text_sha256": "5e7750d3e89f2b438eb32f993cbb8a25ce9da66858399147eebd7dfdf53ed97e",
+        "unresolved": [
+          "parking_area_basis",
+          "plot_width",
+          "engineer_default_confirmation"
+        ]
+      },
+      "B": {
+        "characters": 410,
+        "mapping_sha": "69430518ab61e530afa9dc867def2f8b6e2e77423af631d1200a2bcfb785dd79",
+        "text_sha256": "06502d347c2de085572ca93806c3efaa5dc49a89eb8cd33a0eda21a01540467a",
+        "unresolved": [
+          "parking_area_basis",
+          "plot_width",
+          "north_direction",
+          "engineer_default_confirmation"
+        ]
+      },
+      "C": {
+        "characters": 365,
+        "mapping_sha": "789364a761d77a6e20e5a09d3feed9877aee1dd9cabe45c5eff87b41d2707cf2",
+        "text_sha256": "e25b5767f7b846af14df79c1ab09d96ffe44e7e18a3e33f876561a37379bfa43",
+        "unresolved": [
+          "parking_area_basis",
+          "plot_width",
+          "north_direction",
+          "engineer_default_confirmation"
+        ]
+      },
+      "T2": {
+        "characters": 156,
+        "mapping_sha": "de7828f942483269626487b5027464eb1116c22f9667270cccba4ca93f343107",
+        "text_sha256": "b0d71ffcf97026e431e651286c95a69c695e50ad144ef51e75fc1e1c810775d4",
+        "unresolved": [
+          "north_direction",
+          "engineer_default_confirmation"
+        ]
+      },
+      "ev+": {
+        "characters": 13,
+        "mapping_sha": "bc94d8f18399085b988dc6d1e1d90d5b65989f94ce1218714312d5c9080dc01a",
+        "text_sha256": "e7fa3221e4e70d04d273bdc2e14b6348c02d159e1203d3ef247f58abb9923543",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "ev-": {
+        "characters": 9,
+        "mapping_sha": "bc94d8f18399085b988dc6d1e1d90d5b65989f94ce1218714312d5c9080dc01a",
+        "text_sha256": "f5199f7701ca4a2f7b0ec1118f554017e6b891f050e8118e35859d01d8d05884",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "location": {
+        "characters": 29,
+        "mapping_sha": "1101b2595275dca9e35d425aae52c6c189967eb67e76ee82a465bd0674767c05",
+        "text_sha256": "8e1ac90f3aa5a43baa072e2f163afd097cc42a69e60580404897e2cb0e005961",
+        "unresolved": []
+      },
+      "noac": {
+        "characters": 10,
+        "mapping_sha": "f1970d197872f77ade60e56666536d130f0cddf26eff61fab5eaf5b301e3d09f",
+        "text_sha256": "a2bae72e764561dec2eb8c4da77e2dca32f91744ae7137b16b3129eca843f10f",
+        "unresolved": [
+          "solar_target_load",
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "partial": {
+        "characters": 7,
+        "mapping_sha": "bc94d8f18399085b988dc6d1e1d90d5b65989f94ce1218714312d5c9080dc01a",
+        "text_sha256": "22262994b5eef8b7268c61ee1cc46c101429970f8f788e2dd29ac21d681eba42",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "parking_count",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      },
+      "zero": {
+        "characters": 15,
+        "mapping_sha": "31b62fdf0b444a0dcbebc97e5a47548982100681a2e92ad26f08a699ef0c82cc",
+        "text_sha256": "7ac866e8016a18d91e8fe3f04bdba77a0c457c8cc8cfd4050c86ac44f81a3360",
+        "unresolved": [
+          "plot_width",
+          "plot_depth",
+          "land_area_sqw",
+          "road_orientation",
+          "budget_range",
+          "number_of_users",
+          "engineer_default_confirmation"
+        ]
+      }
+    },
+    "findings": {
+      "IN01": "A/B/C plot_width_m null although plot_depth_m is 20.",
+      "IN02": "Location under the second floor yields south.",
+      "IN03": "B still lacks north_direction.",
+      "IN04": "A/B include living and dining rooms in bedroom cooling.",
+      "IN05": "Both EV phrases omit has_ev.",
+      "IN06": "450 W and 550 W produce identical solar mapping.",
+      "IN07": "B/C style_profile not captured.",
+      "IN08": "A/B/C require parking_area_basis and engineer_default_confirmation."
+    },
+    "groups": 10,
+    "historical_H13": {
+      "available": "pinned snapshot only",
+      "paired_pre_spec": false,
+      "source": "inline_edit"
+    },
+    "switches": 42
+  },
+  "C007": {
+    "function_AST": {
+      "HouseCalculationResult": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\house_result.py",
+        "sha256": "e451b26a8acaa4d93a81d03b63cc63224cf7a3de6cdbb3e7559448340a413917"
+      },
+      "_OpeningQuantity": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\boq.py",
+        "sha256": "13e244c3f08957dacb5ddf5703a2ffd2e6576574ec667841dbe88c2a63fc89d9"
+      },
+      "_branch_supply": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\supply.py",
+        "sha256": "98cc2897982167b24dab31e6c483745f1e2f01ec3637cd4bf010b3249ba103b1"
+      },
+      "_calc_architecture": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\architecture.py",
+        "sha256": "eac8d097ec90d99215f6b0d11ca61d63db2733f4cf4ecc6b31c3db36467cccd2"
+      },
+      "_calc_boq": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\boq.py",
+        "sha256": "39ea7fb3d8edb9f489a06d4a03a432412f0e4434fe4dfaf75eb32660604808af"
+      },
+      "_calc_civil": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\civil.py",
+        "sha256": "5864ae93596bb01c1384f5d1e3001e3ac4e1ed9629db3500190f0614b2f76589"
+      },
+      "_calc_earthing": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\earthing.py",
+        "sha256": "5b5588591817fa29bc6c7b64b9a81778fc1f49c671ca304f66464709e3dae192"
+      },
+      "_calc_electrical": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\electrical.py",
+        "sha256": "40d947b4757ca8061ec502905c922bb831508e08e7c9ae212164b36197b7c847"
+      },
+      "_calc_hvac": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\hvac.py",
+        "sha256": "e9cfe98da3e4b526162e69eb5b00fbb8dd62eed6ab1e2d4d1fa7bc7be23a3e6c"
+      },
+      "_calc_rcd": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\rcd.py",
+        "sha256": "904ad4d07882b3e9010a55244b8507a981df00fa582fb41f24a5133ccf201775"
+      },
+      "_calc_sanitary": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\sanitary.py",
+        "sha256": "0582c204109877c6bfe4d06ba4699591a7da6ba609a869ccc1efeae5e5b3767f"
+      },
+      "_calc_solar": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\solar.py",
+        "sha256": "2ca652a82e7447fe32af0b1530c077d36e77743c28610cb3711ceadbf50b4516"
+      },
+      "_derived_residential_loads": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\electrical_loads.py",
+        "sha256": "62b4e50393461e397e5d4f96368ce2feb090453821637c7296d999138a9b0efd"
+      },
+      "_nested": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\inputs.py",
+        "sha256": "38b55466f353c7d124b4a13174e8efb64a83592e7f4891fb42b57cc7c0633820"
+      },
+      "_profile_rules": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\inputs.py",
+        "sha256": "230e7de2b66ad5fc9ccdebf7d242cf35749ca3905c970229f11f1d055fb70f6c"
+      },
+      "_room_area": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\inputs.py",
+        "sha256": "5a352b7a099b1e7f7682e70b50e3bde8006d277907191b6272a67673d4cf756d"
+      },
+      "_room_floor": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\inputs.py",
+        "sha256": "4ce99fe575e90353ac834a82ef262342fce7297d8e6381769eeddca9bdcb9256"
+      },
+      "_room_key": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\inputs.py",
+        "sha256": "8bc4a55e4e5b4469edb01d1f2a53959e9765c385f7194da6959e202dd6ed7758"
+      },
+      "_split_room_device_counts": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\disciplines\\electrical_loads.py",
+        "sha256": "c3b0ab7e21ea0067ba3b4b3127bc8470f8de1953b10d1bd3418a3c7f3ed7d195"
+      },
+      "calculate_house": {
+        "identical": true,
+        "path": "src\\backend\\app\\services\\calculators\\orchestrator.py",
+        "sha256": "6b478c03209ce0d2e030eed2905409572351e3f7c75a337d58eef00c6bb7b71e"
+      }
+    },
+    "negative": [
+      "one numeric mutation"
+    ],
+    "samples": {
+      "(False, False, False)": {
+        "after": "9df0765f14c627320585bb5f3227b8776b50e69a4f9e642e1c5115d97ef6e624",
+        "before": "9df0765f14c627320585bb5f3227b8776b50e69a4f9e642e1c5115d97ef6e624",
+        "input_sha256": "d47b07d5f7cc0a1f76d8f318339fdd607f94a2222155499d9950db5a90abdc97",
+        "matched": true,
+        "unchanged": true
+      },
+      "(False, False, True)": {
+        "after": "2d273711922e2565ae7fb5eba135e31e295f52656ab5cc1b4c8c870960f2c6a2",
+        "before": "2d273711922e2565ae7fb5eba135e31e295f52656ab5cc1b4c8c870960f2c6a2",
+        "input_sha256": "a5cd7caf6c44cfacb08cf70f246142fb0ab309fe85402494665fd5b97761b3d9",
+        "matched": true,
+        "unchanged": true
+      },
+      "(False, True, False)": {
+        "after": "5ea6892cf6cf5fcb6498f2f6bc6e5a5135f6d994aea446cd3efa4e9863890e34",
+        "before": "5ea6892cf6cf5fcb6498f2f6bc6e5a5135f6d994aea446cd3efa4e9863890e34",
+        "input_sha256": "047f248bb8083ade9586eb32ed633b8dc450ab7eaec60bb8aa6c9805304eb3fe",
+        "matched": true,
+        "unchanged": true
+      },
+      "(False, True, True)": {
+        "after": "dbed5b081edda1d332fe9d1f2d87f91615bb2f4013c265f79d0f37617f17b9f7",
+        "before": "dbed5b081edda1d332fe9d1f2d87f91615bb2f4013c265f79d0f37617f17b9f7",
+        "input_sha256": "8242ae9ebf6f4a5ade1600b3701dbda076f214b8b3bdbfa76afb05683840def8",
+        "matched": true,
+        "unchanged": true
+      },
+      "(True, False, False)": {
+        "after": "cb14a143c87532cd3e4d478823c1450fa3fc121d2a90bdb61258862c343e3e07",
+        "before": "cb14a143c87532cd3e4d478823c1450fa3fc121d2a90bdb61258862c343e3e07",
+        "input_sha256": "1a8108480fa6dd404a12b2e669d3476826f7024922183213bb3c347cd2e5f752",
+        "matched": true,
+        "unchanged": true
+      },
+      "(True, False, True)": {
+        "after": "e3b25eb4adfdebc6dc4d11497c6143b94a510801eb3995ef8c0062b08908415d",
+        "before": "e3b25eb4adfdebc6dc4d11497c6143b94a510801eb3995ef8c0062b08908415d",
+        "input_sha256": "d840225a3a6f9120ea11a0773ff5d278c5c22606fdc0dcbcd8dd5b8e73da49f7",
+        "matched": true,
+        "unchanged": true
+      },
+      "(True, True, False)": {
+        "after": "e1e5a41c6ea7db323ed7cd6cae92170a755fd0221a40bb86dc09e9e234f37732",
+        "before": "e1e5a41c6ea7db323ed7cd6cae92170a755fd0221a40bb86dc09e9e234f37732",
+        "input_sha256": "50b61855cda6c3511b3fb7146a2c8f7c2b17fa60e2de14ea19cdb66ca8544b25",
+        "matched": true,
+        "unchanged": true
+      },
+      "(True, True, True)": {
+        "after": "039b53d9840fc6697ea61f754c4d3cf518d78f862ce7bb8bd74ad29b51c83d3b",
+        "before": "039b53d9840fc6697ea61f754c4d3cf518d78f862ce7bb8bd74ad29b51c83d3b",
+        "input_sha256": "5782237b17891fc0ce75cfa0b3ffd9dd87c84120b395107c850823cb1a44d66f",
+        "matched": true,
+        "unchanged": true
+      },
+      "empty": {
+        "after": "8b63255914bd81c1bdde17050e28d21cd5f2f921898817fe822e34d8b9cf2b5a",
+        "before": "8b63255914bd81c1bdde17050e28d21cd5f2f921898817fe822e34d8b9cf2b5a",
+        "input_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "matched": true,
+        "unchanged": true
+      },
+      "loads": {
+        "after": "705b9c49684a6985483c4c537883949e1ad1258d0ca997e0933dc09aa9574a29",
+        "before": "705b9c49684a6985483c4c537883949e1ad1258d0ca997e0933dc09aa9574a29",
+        "input_sha256": "c81b9b2c40a065439ceb68b44802023627c7cd07759da71b2c28d62940188594",
+        "matched": true,
+        "unchanged": true
+      },
+      "partial": {
+        "after": "0d974deb48dafca9283e63b25f3634f0cb6a72e89b659805179710156d93a56a",
+        "before": "0d974deb48dafca9283e63b25f3634f0cb6a72e89b659805179710156d93a56a",
+        "input_sha256": "5ee75bd2219e20ac03c23095f8dd7015c19c3a4c4c9618eaf9b73cd9ddffc1d9",
+        "matched": true,
+        "unchanged": true
+      },
+      "pf0": {
+        "after": "a5474bdcec79f4df0995e0335dc4cc2394f31f167e36e0b947754346d38f3e20",
+        "before": "a5474bdcec79f4df0995e0335dc4cc2394f31f167e36e0b947754346d38f3e20",
+        "input_sha256": "4e36d1a4f433f792a5cf17f9533b656b6294966d981159cdaffbfe7a040dd43d",
+        "matched": true,
+        "unchanged": true
+      },
+      "single": {
+        "after": "c63d95ddd2fe905ff804acc5ed32abb59251f9fc12cc739b8752ccf0c05ec536",
+        "before": "c63d95ddd2fe905ff804acc5ed32abb59251f9fc12cc739b8752ccf0c05ec536",
+        "input_sha256": "b591d6ae97c63c1a131a88e1ea1eb0993d9d98c13c8f349e2afbeb9860f14095",
+        "matched": true,
+        "unchanged": true
+      },
+      "three": {
+        "after": "7d8788feaa0a495f991025b9125abcb2cd18b8b7050bfa9bf90abd302fb2840b",
+        "before": "7d8788feaa0a495f991025b9125abcb2cd18b8b7050bfa9bf90abd302fb2840b",
+        "input_sha256": "9c29a3a0d4261636ee9d72ef7977dee7e25f9334d1703be17fc6217b9d3e2892",
+        "matched": true,
+        "unchanged": true
+      }
+    }
+  },
+  "C008": {
+    "H13": {
+      "basis": "78c86ae18195ca834cdfedf817c429e042f8f50825a9c313d12f351abb58f53c",
+      "changed_snapshot_keys": [],
+      "cost_items": 100,
+      "cost_sum": 914644.6,
+      "database": "local read-only 56631",
+      "db_calc_count": 9,
+      "db_input": "03c2ca3bf8406ce8b7b98d6616f8974ef1cba310e5a3ae741cb4ec54ef11cbaf",
+      "exports": [
+        37,
+        37
+      ],
+      "frozen_price": {
+        "preliminary_boq_parameter_register": "40c9a59854cd098b854c1bd4fbd0e27088a06f9ddceb5d7583fee3cec306b257",
+        "preliminary_price_book": "272751499c37f59e89a09cb79a7e8c584df72d77ceb594d6682655e1161afa8b",
+        "regional_cost_reference": "a79941490b42e96e9eaa94ab90c87174779d565c5c54c89a0b7a5fd8ecb443cb"
+      },
+      "geometry": "b2fc7726694ce38a1a3938bda774a92f7f2d3bf90fe516a330a9f127c2101a8e",
+      "ids": {
+        "id": "5fa587a6-8454-4c0c-ba60-e9751ab42889",
+        "project_id": "69c93915-ef88-4187-872e-01cf1423b5a1",
+        "spec_id": "52d9dcff-d40c-45e3-a9c3-f2bdd07e657a"
+      },
+      "lineage": {
+        "2257728d-a914-473e-886e-a84bd2014fb9": [
+          "hvac",
+          true,
+          true,
+          true,
+          true
+        ],
+        "2ee8eb26-b402-440b-9c37-56900f291be2": [
+          "civil",
+          true,
+          true,
+          true,
+          true
+        ],
+        "79029fc9-042f-40fc-9ca1-8476de5d14ec": [
+          "solar",
+          true,
+          true,
+          true,
+          true
+        ],
+        "79d1482f-990a-4d25-ba37-9a24031ba679": [
+          "sanitary",
+          true,
+          true,
+          true,
+          true
+        ],
+        "86b598bc-f506-46d8-aef9-57c277f1b3b5": [
+          "earthing",
+          true,
+          true,
+          true,
+          true
+        ],
+        "93893440-6b6c-497d-a1a5-90f2919f8d6f": [
+          "boq",
+          true,
+          true,
+          true,
+          true
+        ],
+        "cd25b673-3014-4443-8dd8-5ce826bcb792": [
+          "architecture",
+          true,
+          true,
+          true,
+          true
+        ],
+        "d4bdfae5-7635-470e-8c3a-cea00b015e70": [
+          "rcd_compliance",
+          true,
+          true,
+          true,
+          true
+        ],
+        "de962889-c4a7-44bd-bd5e-591dca231fdc": [
+          "electrical",
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "negative": [
+        "price",
+        "duplicate",
+        "unit"
+      ],
+      "price_book": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+      "rounded_delta_ids": [],
+      "snapshot_equal": true,
+      "source_message": false,
+      "source_type": "inline_edit",
+      "status": "completed",
+      "version": 3
+    },
+    "T2": {
+      "basis": "ccb2d5037594e455f8b80a466aa236261339cb888c5d2f2e6580fbdaeb49e808",
+      "changed_snapshot_keys": [],
+      "cost_items": 57,
+      "cost_sum": 406305.64,
+      "database": "local read-only 56631",
+      "db_calc_count": 9,
+      "db_input": "1ac97fe96aaf6609f41fb48d0ceca4894b924e54bc0f60856e10a0121e0e7dff",
+      "exports": [
+        32,
+        32
+      ],
+      "frozen_price": {
+        "preliminary_boq_parameter_register": "e57f1c3b688bb54de678122f8d9abc584156712b9a4d1b214ac0536b050d5d30",
+        "regional_cost_reference": "a79941490b42e96e9eaa94ab90c87174779d565c5c54c89a0b7a5fd8ecb443cb"
+      },
+      "geometry": "24ac58ca987e810d455b5098096464f12a1f2d35675af5409e059bff90bc8f4e",
+      "ids": {
+        "id": "07aa1072-9d4b-44e0-9ff9-f91a49ed607e",
+        "project_id": "5f168f8a-c995-49a2-a58e-d1e088739e66",
+        "spec_id": "6d196acb-538c-48ea-9b4f-b02bb717d82c"
+      },
+      "lineage": {
+        "2f3ca79a-4f47-48ca-ba6e-b403798fb68d": [
+          "earthing",
+          true,
+          true,
+          true,
+          true
+        ],
+        "4604f2de-a8e2-463c-aad7-3c8a11d057cc": [
+          "rcd_compliance",
+          true,
+          true,
+          true,
+          true
+        ],
+        "5220b9e2-ec80-4e61-98e3-5cc878abaef3": [
+          "solar",
+          true,
+          true,
+          true,
+          true
+        ],
+        "6af3d90c-43fa-4efb-bbfa-ef1f8875ce4b": [
+          "architecture",
+          true,
+          true,
+          true,
+          true
+        ],
+        "91113fe4-4ff0-402b-bf2e-0d22565fed4f": [
+          "sanitary",
+          true,
+          true,
+          true,
+          true
+        ],
+        "d558cd33-a874-4fd3-8cbf-7085cda028fa": [
+          "electrical",
+          true,
+          true,
+          true,
+          true
+        ],
+        "e44d5518-6e73-464f-95cd-89d138ba5e75": [
+          "boq",
+          true,
+          true,
+          true,
+          true
+        ],
+        "f63b62ca-d58a-490b-83f9-bc8de5d8ea69": [
+          "hvac",
+          true,
+          true,
+          true,
+          true
+        ],
+        "faaf96bd-b573-4857-973e-c4abf8944f4c": [
+          "civil",
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "negative": [
+        "price",
+        "duplicate",
+        "unit"
+      ],
+      "price_book": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+      "rounded_delta_ids": [],
+      "snapshot_equal": true,
+      "source_message": true,
+      "source_type": "brief_mode",
+      "status": "completed",
+      "version": 1
+    }
+  },
+  "C009": {
+    "H13": {
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "files": {
+        "A3.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 1,
+          "members": 10,
+          "missing": 0
+        },
+        "A4.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 1,
+          "members": 10,
+          "missing": 0
+        },
+        "BOQ-ARCH.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 302,
+          "members": 19,
+          "missing": 0
+        },
+        "BOQ-CONC.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 193,
+          "members": 14,
+          "missing": 0
+        },
+        "BOQ-DW.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 141,
+          "members": 14,
+          "missing": 0
+        },
+        "BOQ-ELEC.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 446,
+          "members": 14,
+          "missing": 0
+        },
+        "BOQ-SAN.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 128,
+          "members": 15,
+          "missing": 0
+        },
+        "FIXTURE-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 4,
+          "members": 10,
+          "missing": 0
+        },
+        "FLR-PLAN-DXF.zip": {
+          "crc": "ok",
+          "members": 33
+        },
+        "LOAD-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 24,
+          "members": 20,
+          "missing": 0
+        },
+        "REBAR-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 3,
+          "members": 10,
+          "missing": 0
+        }
+      },
+      "historical_db_export_rows": 37,
+      "no_exact_db_match": [
+        "A-00.pdf",
+        "A-12.pdf",
+        "BOQ-CONC.xlsx",
+        "BOQ-DW.xlsx",
+        "BOQ-ELEC.xlsx",
+        "C4.pdf",
+        "FLR-PLAN-DXF.zip",
+        "PUMP-CALC.pdf"
+      ],
+      "rbac": {
+        "contractor": {
+          "code": "contractor_pack_locked",
+          "status": 409
+        },
+        "engineer": {
+          "code": "package_forbidden",
+          "status": 403
+        },
+        "owner": {
+          "count": 19,
+          "run": "5fa587a6-8454-4c0c-ba60-e9751ab42889",
+          "status": 200
+        }
+      },
+      "sheet_scorecards": [
+        {
+          "hard_failures": [
+            "electrical_source_unresolved:service_equipment.main_breaker_type",
+            "electrical_source_unresolved:service_equipment.main_breaker_poles",
+            "electrical_source_unresolved:panel_basis.module_capacity",
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "E-SLD",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "E1-01",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [],
+          "layout_name": "RCP-F1",
+          "local_verdict": "PASS",
+          "score": 100.0,
+          "sheet_number": "A2-04",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [],
+          "layout_name": "SAN-RISER",
+          "local_verdict": "PASS",
+          "score": 100.0,
+          "sheet_number": "S1-01",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [],
+          "layout_name": "SITE-PLAN",
+          "local_verdict": "PASS",
+          "score": 100.0,
+          "sheet_number": "A2-01",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "SECTION-A-A",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A3-01",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "SECTION-B-B",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A3-02",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-SOUTH",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-01",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-NORTH",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-02",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-WEST",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-03",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-EAST",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-04",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [],
+          "layout_name": "RCP-F2",
+          "local_verdict": "PASS",
+          "score": 100.0,
+          "sheet_number": "A2-05",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers"
+          ],
+          "layout_name": "ROOF-PLAN",
+          "local_verdict": "FAIL",
+          "score": 85.71,
+          "sheet_number": "A2-06",
+          "source_status": "preliminary"
+        }
+      ],
+      "w4_dxf": 6,
+      "w4_matches_in_historical_db": 24,
+      "w4_verapdf": 20
+    },
+    "T2": {
+      "cross_artifact": "NEEDS_EVIDENCE",
+      "files": {
+        "A3.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 1,
+          "members": 10,
+          "missing": 0
+        },
+        "A4.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 1,
+          "members": 10,
+          "missing": 0
+        },
+        "BOQ-ARCH.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 261,
+          "members": 19,
+          "missing": 0
+        },
+        "BOQ-CONC.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 89,
+          "members": 13,
+          "missing": 0
+        },
+        "BOQ-DW.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 47,
+          "members": 13,
+          "missing": 0
+        },
+        "BOQ-ELEC.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 194,
+          "members": 13,
+          "missing": 0
+        },
+        "BOQ-SAN.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 38,
+          "members": 14,
+          "missing": 0
+        },
+        "FIXTURE-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 4,
+          "members": 10,
+          "missing": 0
+        },
+        "FLR-PLAN-DXF.zip": {
+          "crc": "ok",
+          "members": 30
+        },
+        "LOAD-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 22,
+          "members": 17,
+          "missing": 0
+        },
+        "REBAR-SCHEDULE.xlsx": {
+          "crc": "ok",
+          "errors": 0,
+          "formulas": 3,
+          "members": 10,
+          "missing": 0
+        }
+      },
+      "historical_db_export_rows": 32,
+      "no_exact_db_match": [
+        "A-00.pdf",
+        "A-12.pdf",
+        "A2.pdf",
+        "BOQ-ARCH.xlsx",
+        "BOQ-CONC.xlsx",
+        "BOQ-DW.xlsx",
+        "BOQ-ELEC.xlsx",
+        "C4.pdf",
+        "E3.pdf",
+        "FLR-PLAN-DXF.zip",
+        "FLR-PLAN-PDF.pdf",
+        "LOAD-SCHEDULE.xlsx",
+        "PIPE-LAYOUT.pdf",
+        "PUMP-CALC.pdf",
+        "SLD.pdf"
+      ],
+      "rbac": {
+        "contractor": {
+          "code": "contractor_pack_locked",
+          "status": 409
+        },
+        "engineer": {
+          "code": "package_forbidden",
+          "status": 403
+        },
+        "owner": {
+          "count": 19,
+          "run": "07aa1072-9d4b-44e0-9ff9-f91a49ed607e",
+          "status": 200
+        }
+      },
+      "sheet_scorecards": [
+        {
+          "hard_failures": [
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data"
+          ],
+          "layout_name": "E-SLD",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "E1-01",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [],
+          "layout_name": "RCP-F1",
+          "local_verdict": "PASS",
+          "score": 100.0,
+          "sheet_number": "A2-04",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers"
+          ],
+          "layout_name": "ROOF-PLAN",
+          "local_verdict": "FAIL",
+          "score": 85.71,
+          "sheet_number": "A2-06",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "SITE-PLAN",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A2-01",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "SECTION-A-A",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A3-01",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "SECTION-B-B",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A3-02",
+          "source_status": "needs_data"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-SOUTH",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-01",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-NORTH",
+          "local_verdict": "FAIL",
+          "score": 85.71,
+          "sheet_number": "A4-02",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-WEST",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-03",
+          "source_status": "preliminary"
+        },
+        {
+          "hard_failures": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "layout_name": "ELEV-EAST",
+          "local_verdict": "FAIL",
+          "score": 92.86,
+          "sheet_number": "A4-04",
+          "source_status": "preliminary"
+        }
+      ],
+      "w4_dxf": 5,
+      "w4_matches_in_historical_db": 17,
+      "w4_verapdf": 20
+    }
+  },
+  "C010": {
+    "H13": {
+      "cycles_after_1500ms_gc": {
+        "canvas": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "heap": [
+          5498148,
+          6357592,
+          6715108,
+          6863644,
+          7189140,
+          7326944,
+          7408164,
+          7568224,
+          8046224,
+          8192212,
+          8341688,
+          8484364,
+          8562508,
+          8636768,
+          8717620,
+          8804112,
+          8885292,
+          8959640,
+          9049248,
+          9132820
+        ],
+        "jsEventListeners": [
+          164,
+          199,
+          221,
+          243,
+          265,
+          287,
+          309,
+          331,
+          353,
+          375,
+          397,
+          419,
+          441,
+          463,
+          485,
+          507,
+          529,
+          551,
+          573,
+          595
+        ],
+        "last": {
+          "after": {
+            "geometries": 0,
+            "textures": 0
+          },
+          "atRender": {
+            "geometries": 47,
+            "textures": 0
+          },
+          "disposed": {
+            "geometry": 141,
+            "material": 141,
+            "renderTarget": 0,
+            "texture": 0
+          },
+          "lost": true
+        },
+        "nodes": [
+          134,
+          256,
+          378,
+          500,
+          622,
+          744,
+          866,
+          988,
+          1110,
+          1232,
+          1354,
+          1476,
+          1598,
+          1720,
+          1842,
+          1964,
+          2086,
+          2208,
+          2330,
+          2452
+        ]
+      },
+      "hardware": {
+        "browser": "158.0.8127.109",
+        "cold": {
+          "fps": {
+            "maximum": 60.142,
+            "median": 58.373,
+            "minimum": 49.171
+          },
+          "heap": {
+            "maximum": 14083034,
+            "median": 14080913,
+            "minimum": 13987190
+          },
+          "ms": {
+            "maximum": 319,
+            "median": 296.2,
+            "minimum": 278.3
+          },
+          "p95ms": {
+            "maximum": 34.3,
+            "median": 17.3,
+            "minimum": 16.9
+          },
+          "samples": [
+            {
+              "decode": 5.4,
+              "download": 12.7,
+              "fps": 59.279,
+              "frames": 297,
+              "heap": 13987190,
+              "ms": 296.2,
+              "p95ms": 16.9,
+              "render": 278.1
+            },
+            {
+              "decode": 3.4,
+              "download": 10.1,
+              "fps": 60.142,
+              "frames": 67,
+              "heap": 14080913,
+              "ms": 278.3,
+              "p95ms": 17,
+              "render": 264.8
+            },
+            {
+              "decode": 3.8,
+              "download": 10.8,
+              "fps": 58.373,
+              "frames": 65,
+              "heap": 14082953,
+              "ms": 294.6,
+              "p95ms": 17.3,
+              "render": 280
+            },
+            {
+              "decode": 5.3,
+              "download": 16.8,
+              "fps": 54.031,
+              "frames": 63,
+              "heap": 14080319,
+              "ms": 319,
+              "p95ms": 26.6,
+              "render": 296.9
+            },
+            {
+              "decode": 5.1,
+              "download": 11.4,
+              "fps": 49.171,
+              "frames": 55,
+              "heap": 14083034,
+              "ms": 298.6,
+              "p95ms": 34.3,
+              "render": 282.1
+            }
+          ]
+        },
+        "counts": {
+          "draws": 48,
+          "geometries": 47,
+          "meshes": 141,
+          "nodes": 145,
+          "textures": 0,
+          "triangles": 5140
+        },
+        "failures": [],
+        "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "scope": "local W4 scene in real Viewer, no API or network",
+        "viewport": [
+          1280,
+          800
+        ],
+        "warm": {
+          "fps": {
+            "maximum": 60.175,
+            "median": 60.104,
+            "minimum": 59.065
+          },
+          "heap": {
+            "maximum": 19090685,
+            "median": 18413382,
+            "minimum": 17014399
+          },
+          "ms": {
+            "maximum": 237.6,
+            "median": 193.6,
+            "minimum": 166.4
+          },
+          "p95ms": {
+            "maximum": 17.3,
+            "median": 17.1,
+            "minimum": 16.9
+          },
+          "samples": [
+            {
+              "decode": 3.8,
+              "download": 7.2,
+              "fps": 59.065,
+              "frames": 296,
+              "heap": 17014399,
+              "ms": 232.4,
+              "p95ms": 17.1,
+              "render": 221.4
+            },
+            {
+              "decode": 2.2,
+              "download": 7,
+              "fps": 60.104,
+              "frames": 67,
+              "heap": 19090685,
+              "ms": 169,
+              "p95ms": 16.9,
+              "render": 159.8
+            },
+            {
+              "decode": 2.2,
+              "download": 8.3,
+              "fps": 60.135,
+              "frames": 66,
+              "heap": 18413382,
+              "ms": 166.4,
+              "p95ms": 17.1,
+              "render": 155.9
+            },
+            {
+              "decode": 4.1,
+              "download": 9.7,
+              "fps": 60.098,
+              "frames": 67,
+              "heap": 19086311,
+              "ms": 193.6,
+              "p95ms": 17.1,
+              "render": 179.8
+            },
+            {
+              "decode": 4,
+              "download": 11.3,
+              "fps": 60.175,
+              "frames": 67,
+              "heap": 18240163,
+              "ms": 237.6,
+              "p95ms": 17.3,
+              "render": 222.3
+            }
+          ]
+        }
+      },
+      "lapin_w4": {
+        "bounds": [
+          0,
+          0,
+          1920,
+          1020
+        ],
+        "fps": 46.56,
+        "lapin": "0.1.3015",
+        "matched": 233,
+        "max_gap_us": 83242,
+        "p95_us": 49965,
+        "trace_sha256": "9f11a133dc48aafdf8ef426d3ea809f9e4abc38df5423d531c71aa53cc77706b"
+      },
+      "performance": {
+        "browser": "147.0.7727.15",
+        "cold": {
+          "fps": {
+            "maximum": 16.053,
+            "median": 15.48,
+            "minimum": 15.029
+          },
+          "heap": {
+            "maximum": 13426103,
+            "median": 13215123,
+            "minimum": 13098643
+          },
+          "ms": {
+            "maximum": 304.3,
+            "median": 278.5,
+            "minimum": 268.2
+          },
+          "p95ms": {
+            "maximum": 70.1,
+            "median": 68.4,
+            "minimum": 67.6
+          },
+          "samples": [
+            {
+              "decode": 4.6,
+              "download": 12,
+              "fps": 16.053,
+              "frames": 81,
+              "heap": 13215123,
+              "ms": 268.2,
+              "p95ms": 67.6,
+              "render": 251.6
+            },
+            {
+              "decode": 5.5,
+              "download": 12.2,
+              "fps": 15.48,
+              "frames": 18,
+              "heap": 13253172,
+              "ms": 278.5,
+              "p95ms": 68.4,
+              "render": 260.8
+            },
+            {
+              "decode": 6.2,
+              "download": 12.8,
+              "fps": 15.029,
+              "frames": 17,
+              "heap": 13161102,
+              "ms": 304.3,
+              "p95ms": 68.3,
+              "render": 285.3
+            },
+            {
+              "decode": 5.6,
+              "download": 14.4,
+              "fps": 15.05,
+              "frames": 17,
+              "heap": 13426103,
+              "ms": 301.4,
+              "p95ms": 70.1,
+              "render": 281.4
+            },
+            {
+              "decode": 4.1,
+              "download": 12.3,
+              "fps": 15.636,
+              "frames": 18,
+              "heap": 13098643,
+              "ms": 274.5,
+              "p95ms": 69.1,
+              "render": 258.1
+            }
+          ]
+        },
+        "counts": {
+          "draws": 48,
+          "geometries": 47,
+          "meshes": 141,
+          "nodes": 145,
+          "textures": 0,
+          "triangles": 5140
+        },
+        "failures": [],
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "scope": "local W4 scene in real Viewer, no API or network",
+        "viewport": [
+          1280,
+          800
+        ],
+        "warm": {
+          "fps": {
+            "maximum": 16.306,
+            "median": 15.474,
+            "minimum": 15.026
+          },
+          "heap": {
+            "maximum": 19599160,
+            "median": 19442339,
+            "minimum": 14019311
+          },
+          "ms": {
+            "maximum": 210.4,
+            "median": 197.9,
+            "minimum": 188.3
+          },
+          "p95ms": {
+            "maximum": 68,
+            "median": 67.8,
+            "minimum": 67.1
+          },
+          "samples": [
+            {
+              "decode": 2.5,
+              "download": 8.4,
+              "fps": 16.306,
+              "frames": 82,
+              "heap": 18029099,
+              "ms": 188.3,
+              "p95ms": 67.3,
+              "render": 177.4
+            },
+            {
+              "decode": 3.9,
+              "download": 10,
+              "fps": 15.263,
+              "frames": 17,
+              "heap": 19466227,
+              "ms": 195,
+              "p95ms": 67.8,
+              "render": 181.1
+            },
+            {
+              "decode": 4.1,
+              "download": 8,
+              "fps": 15.026,
+              "frames": 17,
+              "heap": 19442339,
+              "ms": 208.4,
+              "p95ms": 68,
+              "render": 196.3
+            },
+            {
+              "decode": 4.6,
+              "download": 12.3,
+              "fps": 15.474,
+              "frames": 18,
+              "heap": 19599160,
+              "ms": 210.4,
+              "p95ms": 67.1,
+              "render": 193.5
+            },
+            {
+              "decode": 4.5,
+              "download": 9.3,
+              "fps": 15.655,
+              "frames": 18,
+              "heap": 14019311,
+              "ms": 197.9,
+              "p95ms": 67.9,
+              "render": 184.1
+            }
+          ]
+        }
+      }
+    },
+    "T2": {
+      "cycles_after_1500ms_gc": {
+        "canvas": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "heap": [
+          5046656,
+          5890512,
+          6239392,
+          6366044,
+          6623032,
+          6738932,
+          6931860,
+          7097520,
+          7566080,
+          7686596,
+          7781672,
+          7874412,
+          7956480,
+          8030376,
+          8120008,
+          8277860,
+          8396900,
+          8479224,
+          8564712,
+          8648004
+        ],
+        "jsEventListeners": [
+          164,
+          199,
+          221,
+          243,
+          265,
+          287,
+          309,
+          331,
+          353,
+          375,
+          397,
+          419,
+          441,
+          463,
+          485,
+          507,
+          529,
+          551,
+          573,
+          595
+        ],
+        "last": {
+          "after": {
+            "geometries": 0,
+            "textures": 0
+          },
+          "atRender": {
+            "geometries": 31,
+            "textures": 0
+          },
+          "disposed": {
+            "geometry": 85,
+            "material": 85,
+            "renderTarget": 0,
+            "texture": 0
+          },
+          "lost": true
+        },
+        "nodes": [
+          124,
+          236,
+          348,
+          460,
+          572,
+          684,
+          796,
+          908,
+          1020,
+          1132,
+          1244,
+          1356,
+          1468,
+          1580,
+          1692,
+          1804,
+          1916,
+          2028,
+          2140,
+          2252
+        ]
+      },
+      "hardware": {
+        "browser": "158.0.8127.109",
+        "cold": {
+          "fps": {
+            "maximum": 60.142,
+            "median": 60.131,
+            "minimum": 60.067
+          },
+          "heap": {
+            "maximum": 11496099,
+            "median": 11308416,
+            "minimum": 11085283
+          },
+          "ms": {
+            "maximum": 367.9,
+            "median": 290,
+            "minimum": 260.5
+          },
+          "p95ms": {
+            "maximum": 17,
+            "median": 16.9,
+            "minimum": 16.8
+          },
+          "samples": [
+            {
+              "decode": 1.6,
+              "download": 9.5,
+              "fps": 60.067,
+              "frames": 301,
+              "heap": 11308416,
+              "ms": 367.9,
+              "p95ms": 16.9,
+              "render": 356.8
+            },
+            {
+              "decode": 1.7,
+              "download": 10.1,
+              "fps": 60.12,
+              "frames": 67,
+              "heap": 11351595,
+              "ms": 260.5,
+              "p95ms": 16.9,
+              "render": 248.7
+            },
+            {
+              "decode": 2.4,
+              "download": 12.2,
+              "fps": 60.142,
+              "frames": 67,
+              "heap": 11085283,
+              "ms": 285.8,
+              "p95ms": 16.8,
+              "render": 271.2
+            },
+            {
+              "decode": 2.4,
+              "download": 13.7,
+              "fps": 60.131,
+              "frames": 67,
+              "heap": 11496099,
+              "ms": 290,
+              "p95ms": 17,
+              "render": 273.9
+            },
+            {
+              "decode": 2.4,
+              "download": 12.6,
+              "fps": 60.137,
+              "frames": 67,
+              "heap": 11112280,
+              "ms": 310.7,
+              "p95ms": 16.9,
+              "render": 295.7
+            }
+          ]
+        },
+        "counts": {
+          "draws": 32,
+          "geometries": 31,
+          "meshes": 85,
+          "nodes": 89,
+          "textures": 0,
+          "triangles": 2320
+        },
+        "failures": [],
+        "gpu": "ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "scope": "local W4 scene in real Viewer, no API or network",
+        "viewport": [
+          1280,
+          800
+        ],
+        "warm": {
+          "fps": {
+            "maximum": 60.12,
+            "median": 60.085,
+            "minimum": 59.166
+          },
+          "heap": {
+            "maximum": 12159508,
+            "median": 12022740,
+            "minimum": 11998407
+          },
+          "ms": {
+            "maximum": 207.4,
+            "median": 174.2,
+            "minimum": 152.9
+          },
+          "p95ms": {
+            "maximum": 17.1,
+            "median": 17.1,
+            "minimum": 16.9
+          },
+          "samples": [
+            {
+              "decode": 2,
+              "download": 8,
+              "fps": 59.861,
+              "frames": 300,
+              "heap": 12159508,
+              "ms": 174.2,
+              "p95ms": 16.9,
+              "render": 164.2
+            },
+            {
+              "decode": 1.3,
+              "download": 6.1,
+              "fps": 60.104,
+              "frames": 67,
+              "heap": 12022740,
+              "ms": 152.9,
+              "p95ms": 16.9,
+              "render": 145.5
+            },
+            {
+              "decode": 1.5,
+              "download": 7.5,
+              "fps": 59.166,
+              "frames": 66,
+              "heap": 12117480,
+              "ms": 160.9,
+              "p95ms": 17.1,
+              "render": 151.9
+            },
+            {
+              "decode": 2.4,
+              "download": 13.2,
+              "fps": 60.12,
+              "frames": 67,
+              "heap": 12022636,
+              "ms": 207.4,
+              "p95ms": 17.1,
+              "render": 191.8
+            },
+            {
+              "decode": 1.5,
+              "download": 8.3,
+              "fps": 60.085,
+              "frames": 66,
+              "heap": 11998407,
+              "ms": 201.4,
+              "p95ms": 17.1,
+              "render": 191.6
+            }
+          ]
+        }
+      },
+      "lapin_w4": {
+        "bounds": [
+          0,
+          0,
+          1920,
+          1020
+        ],
+        "fps": 47.142,
+        "lapin": "0.1.3015",
+        "matched": 236,
+        "max_gap_us": 66724,
+        "p95_us": 49950,
+        "trace_sha256": "9f11a133dc48aafdf8ef426d3ea809f9e4abc38df5423d531c71aa53cc77706b"
+      },
+      "performance": {
+        "browser": "147.0.7727.15",
+        "cold": {
+          "fps": {
+            "maximum": 19.724,
+            "median": 19.681,
+            "minimum": 18.471
+          },
+          "heap": {
+            "maximum": 10469665,
+            "median": 10107295,
+            "minimum": 9538824
+          },
+          "ms": {
+            "maximum": 299.4,
+            "median": 245.4,
+            "minimum": 223.4
+          },
+          "p95ms": {
+            "maximum": 67.7,
+            "median": 54.3,
+            "minimum": 52.7
+          },
+          "samples": [
+            {
+              "decode": 1.5,
+              "download": 7.9,
+              "fps": 19.469,
+              "frames": 98,
+              "heap": 9538824,
+              "ms": 299.4,
+              "p95ms": 65.1,
+              "render": 290
+            },
+            {
+              "decode": 1.5,
+              "download": 7.9,
+              "fps": 19.724,
+              "frames": 22,
+              "heap": 10160498,
+              "ms": 231,
+              "p95ms": 54.3,
+              "render": 221.6
+            },
+            {
+              "decode": 2,
+              "download": 9.7,
+              "fps": 19.713,
+              "frames": 22,
+              "heap": 10107295,
+              "ms": 247.5,
+              "p95ms": 52.7,
+              "render": 235.8
+            },
+            {
+              "decode": 2.1,
+              "download": 8.7,
+              "fps": 19.681,
+              "frames": 22,
+              "heap": 10469665,
+              "ms": 245.4,
+              "p95ms": 53,
+              "render": 234.6
+            },
+            {
+              "decode": 1.5,
+              "download": 7.9,
+              "fps": 18.471,
+              "frames": 21,
+              "heap": 10032265,
+              "ms": 223.4,
+              "p95ms": 67.7,
+              "render": 214
+            }
+          ]
+        },
+        "counts": {
+          "draws": 32,
+          "geometries": 31,
+          "meshes": 85,
+          "nodes": 89,
+          "textures": 0,
+          "triangles": 2320
+        },
+        "failures": [],
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "scope": "local W4 scene in real Viewer, no API or network",
+        "viewport": [
+          1280,
+          800
+        ],
+        "warm": {
+          "fps": {
+            "maximum": 20.01,
+            "median": 19.667,
+            "minimum": 19.376
+          },
+          "heap": {
+            "maximum": 18432381,
+            "median": 17785131,
+            "minimum": 11833713
+          },
+          "ms": {
+            "maximum": 187.1,
+            "median": 178.6,
+            "minimum": 168.1
+          },
+          "p95ms": {
+            "maximum": 60.9,
+            "median": 60.9,
+            "minimum": 51.6
+          },
+          "samples": [
+            {
+              "decode": 1.4,
+              "download": 6.4,
+              "fps": 19.667,
+              "frames": 99,
+              "heap": 18432381,
+              "ms": 172.1,
+              "p95ms": 60.9,
+              "render": 164.3
+            },
+            {
+              "decode": 1.1,
+              "download": 6.2,
+              "fps": 19.376,
+              "frames": 22,
+              "heap": 18017280,
+              "ms": 168.1,
+              "p95ms": 60.9,
+              "render": 160.8
+            },
+            {
+              "decode": 1.3,
+              "download": 6,
+              "fps": 19.403,
+              "frames": 22,
+              "heap": 11833713,
+              "ms": 187.1,
+              "p95ms": 60.9,
+              "render": 179.8
+            },
+            {
+              "decode": 1.3,
+              "download": 6,
+              "fps": 20.01,
+              "frames": 22,
+              "heap": 17785131,
+              "ms": 180.8,
+              "p95ms": 51.6,
+              "render": 173.5
+            },
+            {
+              "decode": 1.3,
+              "download": 6.3,
+              "fps": 19.683,
+              "frames": 22,
+              "heap": 11908024,
+              "ms": 178.6,
+              "p95ms": 55.4,
+              "render": 171
+            }
+          ]
+        }
+      }
+    },
+    "limits": "Viewer mount to first drawn frame on loopback; excludes API and initial bundle. Browser event listener counts are page-wide; retained ownership requires profiling. Lapin W4 orbit only.",
+    "machine": "Intel Core i5-8300H, 15.8 GiB RAM, Intel UHD 630 Direct3D11. GTX 1050 present but not used. SwiftShader separate."
+  },
+  "C011": {
+    "H13": {
+      "detected": {
+        "duplicate_boq": "$.priceRows.length",
+        "extra_provider_call": "$.guard.provider_calls",
+        "formula_cache_unchanged": "$.excel.formula",
+        "lost_room": "$.rooms.length",
+        "millimetres": "$.units",
+        "mixed_file": "$.file",
+        "other_run": "$.run",
+        "panel_change": "$.control.panel_watt",
+        "role_removed": "$.guard.has_read_role",
+        "wrong_version": "$.version",
+        "zero_to_null": "$.control.provided"
+      },
+      "formula": {
+        "address": "H11",
+        "sheet": "BOQ-ARCH"
+      },
+      "input_sha256": "e6b35c1a0d359922c02546c2471cdfe166d27196d2b1f5e459d9924187b11b0e",
+      "positive_equal": true
+    },
+    "T2": {
+      "detected": {
+        "duplicate_boq": "$.priceRows.length",
+        "extra_provider_call": "$.guard.provider_calls",
+        "formula_cache_unchanged": "$.excel.formula",
+        "lost_room": "$.rooms.length",
+        "millimetres": "$.units",
+        "mixed_file": "$.file",
+        "other_run": "$.run",
+        "panel_change": "$.control.panel_watt",
+        "role_removed": "$.guard.has_read_role",
+        "wrong_version": "$.version",
+        "zero_to_null": "$.control.provided"
+      },
+      "formula": {
+        "address": "H11",
+        "sheet": "BOQ-ARCH"
+      },
+      "input_sha256": "6101eba74fdbce76ba6c1762742962fb9f53334ec2f02bef02b7de628dc74152",
+      "positive_equal": true
+    },
+    "owner_by_gap": {
+      "RF01 #127": "Spec version and historical file/run binding, design run regressions",
+      "RF03 #129": "Brief IN01-IN08, tier and SDK compatibility, H13 pre-spec",
+      "RF05 #131": "Pending prices, incomplete MEP and unverified design constraints",
+      "RF06 #132": "Web and Lapin profiling, viewer listener retention",
+      "RF07 #133": "CAD truth, full document consistency and native readback",
+      "RF08-A #134": "Live release validation and latency"
+    },
+    "scope": "RF01.01 to RF01.04 only for the verified working tree. No release, model or construction approval.",
+    "status": "CAPTURED_WITH_FAILURES"
+  },
+  "baseline_status": "FAIL",
+  "candidates": "W4 frozen evidence, tracked main, local mixed tree before RF01",
+  "cloud": {
+    "L1_pass": 6,
+    "L2_pass": 52,
+    "L3_report_source_pass": 1,
+    "L3_visual_error": 1,
+    "L3_visual_pass": 5,
+    "id": "98544c22-05a3-463d-8190-7c2944ae4b27",
+    "onprod_evidence_sha256": "4b4d2b4b483db112208f0972e59a3d9666e00d97b303aa40188f366c1749fa8c",
+    "reason": "live-visual.spec.ts page.waitForResponse exceeded 120000ms. Policy 2A retained the release.",
+    "sha": "1a9f53b61ab9ca3dd55b01232d8a621c286a5ca4",
+    "slow_requests_utc": [
+      [
+        "08:37:00",
+        "/api/v1/projects/b7f3e64/design-runs",
+        201,
+        "159.192367066s",
+        "desktop"
+      ],
+      [
+        "08:36:31",
+        "/api/v1/brief/projects/b7f3e64/turns",
+        201,
+        "29.496552132s",
+        "desktop"
+      ],
+      [
+        "08:34:29",
+        "/api/v1/brief/projects/10141ea/turns",
+        201,
+        "28.586361852s",
+        "mobile"
+      ],
+      [
+        "08:32:08",
+        "/api/v1/projects/36b5098/design-runs",
+        201,
+        "146.034162072s",
+        "desktop"
+      ],
+      [
+        "08:31:43",
+        "/api/v1/brief/projects/36b5098/turns",
+        201,
+        "24.553464199s",
+        "desktop"
+      ]
+    ],
+    "status": "FAILURE",
+    "steps": [
+      {
+        "exitCode": null,
+        "id": "verify-source",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "backend-lint-and-fast-tests",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "frontend-verify-and-build",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "build-gateway-production",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "verify-rag-production",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "fetch-verapdf-cache",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "live-27-end-to-end-audit",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "retain-live-evidence",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "master-red-ledger",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "verify-main-fast",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "publish-verified-images",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "migrate-canary-promote",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "onprod-track-L1-api-rag",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "onprod-track-L3-browser-e2e",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": null,
+        "id": "onprod-track-L2-32docs-rbac",
+        "status": "SUCCESS"
+      },
+      {
+        "exitCode": 1,
+        "id": "onprod-verdict-and-rollback",
+        "status": "FAILURE"
+      }
+    ],
+    "time": "2026-12-14T08:45:54.633437Z",
+    "traffic": [
+      {
+        "created": "scaffold-gateway-cb-98544c22",
+        "n": "scaffold-gateway",
+        "ready": "scaffold-gateway-cb-98544c22",
+        "traffic": [
+          {
+            "percent": 100,
+            "revisionName": "scaffold-gateway-cb-98544c22"
+          }
+        ]
+      },
+      {
+        "created": "scaffold-rag-cb-98544c22",
+        "n": "scaffold-rag",
+        "ready": "scaffold-rag-cb-98544c22",
+        "traffic": [
+          {
+            "percent": 100,
+            "revisionName": "scaffold-rag-cb-98544c22"
+          }
+        ]
+      },
+      {
+        "created": "scaffold-web-portal-cb-98544c22",
+        "n": "scaffold-web-portal",
+        "ready": "scaffold-web-portal-cb-98544c22",
+        "traffic": [
+          {
+            "percent": 100,
+            "revisionName": "scaffold-web-portal-cb-98544c22"
+          }
+        ]
+      }
+    ],
+    "url": "https://console.cloud.google.com/cloud-build/builds;region=asia-southeast1/98544c22-05a3-463d-8190-7c2944ae4b27?project=203658178245",
+    "visual_target": "visual-tablet"
+  },
+  "construction": "13/40",
+  "issue": 126,
+  "recorded_at": "2026-12-14T17:09:04+07:00",
+  "schema": "scaffold.rf00.v1",
+  "source": "1a9f53b61ab9ca3dd55b01232d8a621c286a5ca4",
+  "tests": {
+    "changes_on_replay": {
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-solar]": {
+        "first": "passed",
+        "last": "failed"
+      },
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[layout]": {
+        "first": "failed",
+        "last": "passed"
+      },
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[numeric]": {
+        "first": "failed",
+        "last": "passed"
+      },
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[False]": {
+        "first": "failed",
+        "last": "passed"
+      },
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[True]": {
+        "first": "failed",
+        "last": "passed"
+      }
+    },
+    "db": "127.0.0.1:55826/scaffold_ci PostgreSQL 16.15 Alembic 032_exports_run_batch_index",
+    "environment_corrections": [
+      "Initial API setup before migration (admin.roles) and stale DB sessions replayed in fresh process.",
+      "Initial forced VITE base URL removed, default relative URLs restored for Vitest."
+    ],
+    "first_round_failures": [
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[one-floor-wet-core]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-three-phase]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[necessary_vehicle_width]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[layout]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[numeric]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[False]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[True]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[east]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[north]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[south]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[west]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[installed]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bedroom_access]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[utility_access]",
+      "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_two_floor_brief_snapshot_canvas_export"
+    ],
+    "incomplete_diagnostics": {
+      "SHAREB": {
+        "reason": "Diagnostic Python process with periodic traceback output ended on Windows access violation after 1135.78s; no completed result. TAIL is authoritative.",
+        "state": "incomplete"
+      },
+      "SHAREC": {
+        "reason": "Diagnostic run ended after 32 cases. Retest independently without periodic stack dumps as FIXALL.",
+        "state": "incomplete"
+      }
+    },
+    "l3_offline": "Playwright collection and standalone TypeScript noEmit. Production full flow not rerun.",
+    "notes": {
+      "C-16": "AC_NO_CLEAR_WALL_SPAN_NEEDS_REVIEW",
+      "PUMP-CALC": "Old A3 oracle replaced with portrait A4 using verified PDF subject, REF and 10 printed cells",
+      "design_constraints": "utility_access and bedroom_access require private transit",
+      "facade": "EAST wall ID inventory differs across 4 directions",
+      "one-floor-wet-core": "ledger_hash drift then E-201 path_expansion budget exceeded",
+      "parking": "OPENING_ASSEMBLY_MISSING",
+      "solar installed": "No solar_inverter in priced rows. Pending price evidence needed before any monetary adjustment.",
+      "two-floor-solar": "passed first, ledger_hash changed on second run",
+      "two-floor-three-phase": "E-201 no clear static rail path on both attempts"
+    },
+    "per_node_sha256": "f21f8ce31cc97d8281b307f6716e9b3ed2274e30da4ba9aab8963b42dbf70221",
+    "playwright": {
+      "duration": 39761.320999999996,
+      "expected": 6,
+      "flaky": 0,
+      "skipped": 0,
+      "startTime": "2026-12-14T08:45:58.154Z",
+      "unexpected": 0
+    },
+    "pytest": {
+      "by_file": {
+        "tests/api/test_ai_governance.py": {
+          "passed": 5
+        },
+        "tests/api/test_auth.py": {
+          "passed": 16
+        },
+        "tests/api/test_brief_rag.py": {
+          "passed": 1
+        },
+        "tests/api/test_brief_state_contract.py": {
+          "passed": 15
+        },
+        "tests/api/test_design_runs.py": {
+          "passed": 17
+        },
+        "tests/api/test_projects.py": {
+          "passed": 13
+        },
+        "tests/api/test_rbac.py": {
+          "passed": 3
+        },
+        "tests/api/test_session_isolation.py": {
+          "passed": 1
+        },
+        "tests/api/test_spec_versioning.py": {
+          "passed": 8
+        },
+        "tests/calculators/test_boq.py": {
+          "passed": 32
+        },
+        "tests/calculators/test_civil.py": {
+          "passed": 38
+        },
+        "tests/calculators/test_orchestrator.py": {
+          "passed": 49
+        },
+        "tests/calculators/test_parity.py": {
+          "passed": 12
+        },
+        "tests/calculators/test_quantity_evidence.py": {
+          "passed": 9
+        },
+        "tests/generators/test_batch_b_source_dims.py": {
+          "passed": 40
+        },
+        "tests/generators/test_batch_c_cross_artifact.py": {
+          "passed": 7
+        },
+        "tests/generators/test_batch_d_boq_formulas.py": {
+          "passed": 13
+        },
+        "tests/generators/test_wave_c_boq_cross_artifact.py": {
+          "passed": 12
+        },
+        "tests/integration/test_phase28h_design_run_roundtrip.py": {
+          "failed": 13,
+          "passed": 50
+        },
+        "tests/semantic/test_design_run_geometry_recovery.py": {
+          "passed": 2
+        },
+        "tests/semantic/test_xlsx_boq.py": {
+          "passed": 6
+        },
+        "tests/semantic/test_zip_packages.py": {
+          "passed": 10
+        },
+        "tests/services/test_phase28_architectural_dxf_views.py": {
+          "passed": 186
+        },
+        "tests/services/test_phase28_calculation_evidence.py": {
+          "passed": 25
+        },
+        "tests/services/test_phase28_mep_dxf_mapper.py": {
+          "passed": 282
+        },
+        "tests/services/test_phase28i_report_roof_host.py": {
+          "passed": 9
+        },
+        "tests/services/test_runtime_spec.py": {
+          "passed": 67
+        },
+        "tests/unit/bim_lapin/test_bim_lapin_bridge.py": {
+          "passed": 13
+        },
+        "tests/unit/bim_lapin/test_sanitary_ifc.py": {
+          "passed": 47
+        },
+        "tests/unit/bim_lapin/test_viewer_scene.py": {
+          "passed": 3
+        },
+        "tests/unit/civil/test_civil_v2_benchmarks.py": {
+          "passed": 20
+        },
+        "tests/unit/civil/test_civil_v2_boq_parity.py": {
+          "passed": 3
+        },
+        "tests/unit/test_brief_conversation_concurrency.py": {
+          "passed": 2
+        },
+        "tests/unit/test_brief_fixes.py": {
+          "passed": 68
+        },
+        "tests/unit/test_export_and_design_run_responsiveness.py": {
+          "passed": 3
+        },
+        "tests/unit/test_list_exports_metadata_query.py": {
+          "passed": 1
+        },
+        "tests/unit/test_nlp_negative.py": {
+          "passed": 17
+        },
+        "tests/unit/test_nlp_pipeline.py": {
+          "passed": 35
+        },
+        "tests/unit/test_phase14_price_and_opening_consistency.py": {
+          "passed": 14
+        },
+        "tests/unit/test_phase28i_column_source_transport.py": {
+          "passed": 40
+        },
+        "tests/unit/test_phase28i_elevation_dimensions.py": {
+          "passed": 26
+        },
+        "tests/unit/test_phase28i_estimate_review.py": {
+          "passed": 89
+        },
+        "tests/unit/test_phase28i_frontage_frame.py": {
+          "passed": 20
+        },
+        "tests/unit/test_phase28i_positive_brief_contract.py": {
+          "passed": 7
+        },
+        "tests/unit/test_phase28i_site_alias_contract.py": {
+          "passed": 37
+        },
+        "tests/unit/test_rag_brief_contract.py": {
+          "passed": 28
+        },
+        "tests/unit/test_rag_client.py": {
+          "passed": 20
+        },
+        "tests/unit/test_rf00_baseline_contracts.py": {
+          "passed": 19
+        },
+        "tests/unit/test_spec_compiler.py": {
+          "passed": 51
+        }
+      },
+      "by_suite": {
+        "AUTH": {
+          "passed": 41
+        },
+        "CAD": {
+          "passed": 541
+        },
+        "CONTRACT": {
+          "passed": 210
+        },
+        "CORE": {
+          "passed": 86
+        },
+        "COST": {
+          "passed": 144
+        },
+        "EXPORT": {
+          "passed": 14
+        },
+        "IA": {
+          "passed": 26
+        },
+        "LOCK": {
+          "passed": 19
+        },
+        "MODEL": {
+          "passed": 63
+        },
+        "NLP": {
+          "passed": 131
+        },
+        "ROUND": {
+          "failed": 13,
+          "passed": 52
+        },
+        "SHEET": {
+          "passed": 31
+        },
+        "STRUCT": {
+          "passed": 101
+        },
+        "TURN": {
+          "passed": 92
+        }
+      },
+      "invocations": [
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 217,
+          "node_digest": "3b008d31657a2261bc2aac7fab4a91dc139bd9817a8ea84b7f852b7e93f95ec1",
+          "outcomes": {
+            "failed": 221,
+            "passed": 1170
+          },
+          "results_sha256": "6ce3c43e52410c97e05f5efbfeb983301206289bb747d9ef330c4853d258349f",
+          "seconds": 2144.11,
+          "suite": "AUTH+IA+NLP+TURN+CONTRACT+CORE+STRUCT+COST+MODEL+CAD+SHEET+EXPORT"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "69f015ef97797f64c1c8bf680a1bdea05e07d7d4fe289d8d18d0a461effdad0b",
+          "outcomes": {
+            "passed": 41
+          },
+          "results_sha256": "39b725f24972d1a70ae83ebc8b9208a98d6f49afb2679995852960e04f493f50",
+          "seconds": 79.3,
+          "suite": "probe-AUTH"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "97e1b74857be87943ed6c0863904dcfa3c180899b742647ee45ab20eeaffa7a6",
+          "outcomes": {
+            "failed": 1,
+            "passed": 763
+          },
+          "results_sha256": "98a5983ef8c48bb8b7b1eb4e83e85f00dc68fce51ca38f0b3fa58cfd1ae5b4fb",
+          "seconds": 231.91,
+          "suite": "IA+NLP+TURN+CONTRACT+CORE+STRUCT+COST+MODEL"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "6ee251d42baa1a417c6695dcec835f14f9f2bb96d60200cbe4323f28f45eaa2b",
+          "outcomes": {
+            "passed": 36
+          },
+          "results_sha256": "7407915fc1b173dbe516552027b4eb542d57214694ec7b2ba0c3e7e147816449",
+          "seconds": 5.88,
+          "suite": "VERIFY"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "690aac8c8924836302f7d25d74c51a312bfc10c5085329eb146f88ea535edf29",
+          "outcomes": {
+            "failed": 11,
+            "passed": 9
+          },
+          "results_sha256": "356f33b891cac9ef8cea9ee1a42154ed62500ba9820236e46cb224854d1f3393",
+          "seconds": 97.58,
+          "suite": "BEARING"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "c644ec2d95d9933f990f03979f173551961ca6817922e1fde5f181f94b1aa1e5",
+          "outcomes": {
+            "passed": 20
+          },
+          "results_sha256": "a3ceedae1500d98166e60b58f0a8c8c5346e19cc9a3ba847497f49fcece586c5",
+          "seconds": 173.03,
+          "suite": "FIXREPLAY"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "f6452be6c341087d05e791259c63a2c2415a11a25a50d43c750067b9b652385b",
+          "outcomes": {
+            "passed": 1
+          },
+          "results_sha256": "6f108dfc3f81d3f452f7fa5ea86853f6401659528ee9d66363ef4afe6db70a18",
+          "seconds": 116.03,
+          "suite": "FIXB"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "e9789ba6d927c5a6fb3808120979b9a2de35aefc154d5a8ebce617b95e1c74bf",
+          "outcomes": {
+            "passed": 1
+          },
+          "results_sha256": "6fec2989f5724095a632d0991f0168a07ba8fa4027b9f0b26f5b5785c9e948f9",
+          "seconds": 27.59,
+          "suite": "FIXWET"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "b79d308c09948f08474494d25b1f7be42a24f2e9c28dd33c846bf44112e776f6",
+          "outcomes": {
+            "failed": 16,
+            "passed": 49
+          },
+          "results_sha256": "2b48d281119da3dca9e3561b9e2df3af0530dd075823104caad2f5a5a97476d4",
+          "seconds": 2836.08,
+          "suite": "ROUND"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "824b4b15a7d791b7c35be98ff12db435c4d04b7db6192d56fc29891552a3f76e",
+          "outcomes": {
+            "failed": 13
+          },
+          "results_sha256": "8717ff48a0c841aa293beb3b4808d8f840f7d0b077a852ab502ba0d69eb5133c",
+          "seconds": 196.58,
+          "suite": "FIXR"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "4c2014e25a12fd907448106054ecd173b83cf67b748d9b80d1b8f87555d52ca3",
+          "outcomes": {
+            "failed": 3,
+            "passed": 11
+          },
+          "results_sha256": "e61058c079529722dc26aea7ce220c5a25c9a92cf4f50b673df864fa9e7bff8b",
+          "seconds": 95.42,
+          "suite": "FIXROUND"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "fa1a8f0e8a5e34779edd1f1649fa6b19c61036195ab243002ca388478c6a20ea",
+          "outcomes": {
+            "failed": 1,
+            "passed": 1
+          },
+          "results_sha256": "a91d9af1a4c3f30fe9eaa27179d7c4eaa8b4687b0db9b2ef49610b40f130505a",
+          "seconds": 47.45,
+          "suite": "FIXPUMP"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "fa1a8f0e8a5e34779edd1f1649fa6b19c61036195ab243002ca388478c6a20ea",
+          "outcomes": {
+            "passed": 2
+          },
+          "results_sha256": "44d9692f9a99b9dc6039a36b5362f01e80c2fdb0180aafb8d34507ced5348ce5",
+          "seconds": 44.66,
+          "suite": "FIXPUMP2"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "6a5a7112923754ad754befce8943d2253de22265521609db80354642ed7d2688",
+          "outcomes": {
+            "passed": 48
+          },
+          "results_sha256": "5ac5ad7e75206376e964a61ad331c96213c3d93e3bef814d984ed959b601eb78",
+          "seconds": 2092.5,
+          "suite": "FIXALL"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 0,
+          "missing_schema": 0,
+          "node_digest": "b1760188e3c16a4882334d426902bcdc0d8537818fc522238113349474f1bec0",
+          "outcomes": {
+            "passed": 38
+          },
+          "results_sha256": "907204cf14cad006dcf942c2f05d0f6137dd2ef138a07e8640bf7ea9339e4281",
+          "seconds": 814.91,
+          "suite": "CADOTHER"
+        },
+        {
+          "excluded_by_marker": 0,
+          "exit": 1,
+          "missing_schema": 0,
+          "node_digest": "274dc8b18f6463d9efc34c36772010dcd72d04b729060dd8e7f5a14e310cb396",
+          "outcomes": {
+            "failed": 4,
+            "passed": 2
+          },
+          "results_sha256": "056b71cfa94f6e8fbf568b6e4c6a305203e6299a84a70acbfa18208d2e98ff73",
+          "seconds": 804.11,
+          "suite": "REPRO"
+        },
+        {
+          "outcomes": {
+            "passed": 10
+          },
+          "proof": {
+            "collection_hash": "acec78af579ab44db6854ec3375685088f5fcdb800436aee091596f00e09f687",
+            "completed_node_ids": [
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_manifest_schema_v3",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_building_id_differs_from_design_run_id",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_source_status_is_preliminary_not_verified",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_dim_source_map_exists_per_floor",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_dim_source_map_has_entries",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_proof_hash_matches",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_source_status_by_discipline_present",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_supported_batch_b_uses_physical_eave_seats",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_cad_quality_oracle_passes",
+              "tests/generators/test_batch_b_source_dims.py::TestBatchBPositive::test_cad_quality_oracle_requires_paired_pdf"
+            ],
+            "progress": [
+              88,
+              {
+                "passed": 10
+              }
+            ],
+            "scope": "Original pytest job progress and console for first 10 nodes only. The remaining nodes are covered independently by CADOTHER and FIXALL.",
+            "stdout_prefix": "..........",
+            "time": "2026-12-14T17:02:27.170733+07:00"
+          },
+          "suite": "TAIL first 10"
+        }
+      ],
+      "non_pass": [
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[one-floor-wet-core]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-solar]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-three-phase]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[necessary_vehicle_width]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[east]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[north]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[south]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[west]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[installed]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bedroom_access]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[utility_access]",
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_two_floor_brief_snapshot_canvas_export"
+      ],
+      "total": 1504,
+      "unique": {
+        "failed": 13,
+        "passed": 1491
+      }
+    },
+    "rf01_qualification": {
+      "passed": 451
+    },
+    "scope": "Local D:/Linux_Work/SCAFFOLD_canvas_detail W4 plus C001 working tree. Only non-live and non-post_test. Latest complete execution per pytest node ID wins. Suites overlap.",
+    "setup": {
+      "database_readback": "Read only local history on 56631, no edits to W4, Neon or production.",
+      "local_db_stopped": {
+        "local_only": true,
+        "mode": "fast",
+        "port": 55826,
+        "readyExit": 2,
+        "statusExit": 3,
+        "time": "2026-12-14T17:08:44.3885170+07:00"
+      }
+    },
+    "typecheck": {
+      "added": [],
+      "after": 270,
+      "before": 270,
+      "by_file": {
+        "tests\\integration\\test_phase28h_design_run_roundtrip.py": 82,
+        "tests\\services\\test_phase28_mep_dxf_mapper.py": 188
+      },
+      "removed": []
+    },
+    "typecheck_scope": "7 modified Python files under src/backend, --explicit-package-bases --follow-imports=silent, integration helper and MEP oracle compared with HEAD shadow files",
+    "vitest": {
+      "numFailedTestSuites": 0,
+      "numFailedTests": 0,
+      "numPassedTestSuites": 29,
+      "numPassedTests": 119,
+      "numPendingTestSuites": 0,
+      "numPendingTests": 0,
+      "numTodoTests": 0,
+      "numTotalTestSuites": 29,
+      "numTotalTests": 119
+    }
+  },
+  "workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail"
+}

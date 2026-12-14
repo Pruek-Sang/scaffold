@@ -26,6 +26,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import CatalogEntry
+from app.models.geometry_runtime import Opening, RoomBoundaryVertex, WallSegment
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.architecture_snapshot import ANCILLARY_GEOMETRY_FIELDS
 from app.services.design_runs import (
@@ -166,7 +167,7 @@ def _room_geometry_fixture(
     )
     coordinates = [(0.0, 0.0), (4.0, 0.0), (4.0, 5.0), (0.0, 5.0)]
     boundaries = [
-        SimpleNamespace(
+        RoomBoundaryVertex(
             id=uuid.uuid4(),
             room_id=room_id,
             project_id=project_id,
@@ -188,7 +189,7 @@ def _room_geometry_fixture(
         zip(coordinates, coordinates[1:] + coordinates[:1], strict=True)
     ):
         walls.append(
-            SimpleNamespace(
+            WallSegment(
                 id=uuid.uuid4(),
                 room_id=room_id,
                 project_id=project_id,
@@ -213,7 +214,7 @@ def _room_geometry_fixture(
                 confidence=0.82,
             )
         )
-    opening = SimpleNamespace(
+    opening = Opening(
         id=uuid.uuid4(),
         wall_segment_id=walls[0].id,
         room_id=room_id,
@@ -269,11 +270,16 @@ class TestCreateDesignRun:
         mock_spec = SimpleNamespace(
             id=sample_spec_id,
             project_id=sample_project_id,
+            spec_json={},
         )
+        # The default run looks for a separate, optional preliminary edition.
+        no_draft = MagicMock()
+        no_draft.mappings.return_value.all.return_value = []
         fake_db.execute = AsyncMock(side_effect=[
             _scalar_result(first=mock_spec),
             _scalar_result(first=mock_profile),
             _scalar_result(first=mock_price_book),
+            no_draft,
         ])
 
         # Mock commit + refresh
@@ -294,6 +300,8 @@ class TestCreateDesignRun:
         assert run.created_by == sample_user_id
         assert run.standard_profile_id == mock_profile.id
         assert run.price_book_id == mock_price_book.id
+        assert "preliminary_price_book" not in run.input_snapshot
+        assert "preliminary_price_origin" not in run.input_snapshot
 
     async def test_create_run_with_price_book(
         self,
@@ -689,7 +697,7 @@ class TestExecuteDesignRun:
         mock_calc_house.return_value = calc_result
 
         # ── Execute ───────────────────────────────────────────────────
-        empty_ancillary = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
+        empty_ancillary: dict[str, list[object]] = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
         priced_catalog = MagicMock(spec=CatalogEntry)
         priced_catalog.id = uuid.uuid4()
         with (
@@ -873,7 +881,7 @@ class TestExecuteDesignRun:
         # Calculator raises ValueError AFTER DB queries succeed
         mock_calc_house.side_effect = ValueError("Mock calculator failure")
 
-        empty_ancillary = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
+        empty_ancillary: dict[str, list[object]] = {key: [] for key in ANCILLARY_GEOMETRY_FIELDS}
         with (
             patch(
                 "app.services.geometry_selection.load_atomic_room_geometry",

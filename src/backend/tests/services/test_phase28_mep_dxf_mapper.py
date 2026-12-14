@@ -4581,13 +4581,18 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     manifest = json.loads(bundle["manifest.json"])
     package_contract = json.loads(bundle["proofs/cad_package_contract.json"])
     coordinate = package_contract["coordinate_system"]
+    # The access edge faces local -Y. To face east (+X), rotate 270 degrees
+    # clockwise about the WCS origin. The point transform is (x,y) -> (-y,x).
     assert coordinate == {
         "units": "millimeters",
         "x_axis": "EAST",
         "y_axis": "NORTH",
         "origin": [0.0, 0.0, 0.0],
         "orientation": "east",
-        "building_rotation_deg": 90.0,
+        "building_rotation_deg": 270.0,
+        "orientation_basis": "source_access_frontage",
+        "frontage_edge": [0, 1],
+        "local_front_vector": [0.0, -1.0],
         "source_status": "explicit_design_input",
         "export_tolerance_mm": 1.0,
     }
@@ -4613,13 +4618,13 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     )
     fixture_center = fixture_entity.dxf.center
     assert float(fixture_center.x) == pytest.approx(
-        float(source_fixture.y_mm), abs=1.0
+        -float(source_fixture.y_mm), abs=1.0
     )
     assert float(fixture_center.y) == pytest.approx(
-        -float(source_fixture.x_mm), abs=1.0
+        float(source_fixture.x_mm), abs=1.0
     )
     assert _xdata(fixture_entity)["coordinate_frame"] == "WCS"
-    assert _xdata(fixture_entity)["wcs_rotation_deg"] == "90"
+    assert _xdata(fixture_entity)["wcs_rotation_deg"] == "270"
 
     detail_sheets = [
         row for file_contract in package_contract["files"]
@@ -4629,7 +4634,7 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     for detail in detail_sheets:
         source_id = detail["viewport_crop_source_id"]
         expected = {
-            fixture.fixture_id: (float(fixture.y_mm), -float(fixture.x_mm))
+            fixture.fixture_id: (-float(fixture.y_mm), float(fixture.x_mm))
             for fixture in input_data.dxf_composition.fixtures if fixture.room_id == source_id
         }
         actual = {
@@ -6716,12 +6721,17 @@ async def test_live_scenario_b_room_program_fits_readable_sanitary_scales(tmp_pa
     electrical_contract = next(row for row in manifest["cad_package_contract"]["discipline_files"]
                                if row["file_name"] == "E-ELECTRICAL.dxf")
 
+    # Source frontage points south. East is a clockwise 270-degree rotation.
+    frame = json.loads(original_bundle["proofs/cad_package_contract.json"])["coordinate_system"]
+    assert frame["local_front_vector"] == [0.0, -1.0]
+    assert frame["building_rotation_deg"] == 270.0
+
     def inspect_rcp(document: Any) -> tuple[list[dict[str, Any]], list[str]]:
         checks: list[dict[str, Any]] = []
         errors: list[str] = []
         _verify_rcp_room_annotations(
             document=document, file_name="E-ELECTRICAL.dxf", composition=drawing_set["composition"],
-            contract=electrical_contract, building_rotation_deg=90., tolerance_mm=1.,
+            contract=electrical_contract, building_rotation_deg=270., tolerance_mm=1.,
             checks=checks, errors=errors,
         )
         return checks, errors
@@ -7059,6 +7069,10 @@ async def test_oversized_wet_room_subdivides_into_fixture_backed_details_at_1_25
     assert len(fixture_truth) == 2 and all(row["pass"] for row in fixture_truth), fixture_truth
     with zipfile.ZipFile(io.BytesIO(generated.content)) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
+        frame = json.loads(bundle.read("proofs/cad_package_contract.json"))["coordinate_system"]
+        assert frame["orientation"] == "north"
+        assert frame["local_front_vector"] == [0.0, -1.0]
+        assert frame["building_rotation_deg"] == 180.0
         engineering_gaps = json.loads(
             bundle.read("proofs/engineering_gaps.json")
         )["gaps"]
@@ -7097,11 +7111,13 @@ async def test_oversized_wet_room_subdivides_into_fixture_backed_details_at_1_25
         if fixture.room_id == wet_room["id"]
     ]
     assert fixtures
+    # Bounds are in WCS. The source fixture coordinates are in the local frame.
+    # A half turn maps each (x, y) to (-x, -y) about the WCS origin.
     detail_bounds = [tuple(row["viewport_crop"]["bounds_mm"]) for row in details]
     assert all(
         any(
-            bounds[0] <= float(fixture.x_mm) <= bounds[2]
-            and bounds[1] <= float(fixture.y_mm) <= bounds[3]
+            bounds[0] <= -float(fixture.x_mm) <= bounds[2]
+            and bounds[1] <= -float(fixture.y_mm) <= bounds[3]
             for bounds in detail_bounds
         )
         for fixture in fixtures
@@ -7112,8 +7128,8 @@ async def test_oversized_wet_room_subdivides_into_fixture_backed_details_at_1_25
         expected_ids = {
             fixture.fixture_id
             for fixture in fixtures
-            if bounds[0] <= float(fixture.x_mm) <= bounds[2]
-            and bounds[1] <= float(fixture.y_mm) <= bounds[3]
+            if bounds[0] <= -float(fixture.x_mm) <= bounds[2]
+            and bounds[1] <= -float(fixture.y_mm) <= bounds[3]
         }
         assert expected_ids
         actual_ids = {

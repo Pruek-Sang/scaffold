@@ -9,9 +9,17 @@ from app.services.architecture_snapshot import load_architecture_geometry_snapsh
 from app.services.generators.base import DXFCompositionInput
 
 
-def roof_host_readback(architecture: dict[str, Any], composition: DXFCompositionInput) -> list[dict[str, Any]]:
+def roof_host_readback(
+    architecture: dict[str, Any],
+    composition: DXFCompositionInput,
+    *,
+    civil_method_version: str | None = None,
+) -> list[dict[str, Any]]:
     before = deepcopy((architecture, composition))
-    snapshot = load_architecture_geometry_snapshot({"architecture_geometry": architecture},
+    # Preserve the bound version. The loader rejects incomplete Civil V2
+    # collections and must not infer a version from the fields present.
+    snapshot = load_architecture_geometry_snapshot(
+        {"architecture_geometry": architecture, "civil_method_version": civil_method_version},
         project_id=uuid.UUID(architecture["project_id"]), spec_id=uuid.UUID(architecture["spec_id"]),
         design_run_id=uuid.UUID(architecture["design_run_id"]))
     assert snapshot is not None and composition.roof is not None

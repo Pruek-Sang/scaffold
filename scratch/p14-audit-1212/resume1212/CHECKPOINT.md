@@ -1,5 +1,57 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## RF00 #126 · DONE · 2026-12-14 17:09 ICT
+
+RF00 #126 [x] DONE · verified baseline on 1a9f53b · pytest 1491/1504, Vitest 119/119, smoke 6/6, 22/22 negative controls. CAD 17/22 FAIL, H13 3 vs 1, construction 13/40. Cloud 98544c22 FAIL (L3 visual-tablet). See src/docs/outputs/SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md. Next #127 RF01.01–04 in 5 commits (15 / ST03 / EL02 / 3 / 16). Local PostgreSQL 55826 stopped. No deployment.
+
+
+## RF00 #126 · 2026-12-14 16:58 ICT · ทวน CAD, ZIP และผลหลังปรับตัวอ่าน
+
+- ผลบนดิสก์ {'ROUND': {'failed': 16, 'passed': 49}, 'TAIL': "Counter({'.': 9})", 'CADOTHER': {'passed': 36}, 'FIXALL': "Counter({'.': 44})", 'REPRO': {'passed': 1}, 'FIXROUND': {'failed': 3, 'passed': 11}, 'FIXPUMP2': {'passed': 2}} · ROUND 65 เคสแรก 49 ผ่าน 16 ตก หลังส่งต่อเวอร์ชันจริงให้ตัวทดสอบหลังคาและทวน A4 จริงผ่านเพิ่ม 4 เคส มี REPRO อีก 6 เคสห้ามนับซ้ำ
+- คำสั่งตรวจ MyPy ภายใต้ src/backend พร้อม explicit-package-bases และ follow-imports=silent เทียบกับ shadow-file ของ HEAD 270 เดิม / 270 ล่าสุด ไม่เพิ่มข้อผิดพลาดใหม่ ตรวจ Ruff ทั้ง 7 ไฟล์ผ่าน
+- ทวน schema จาก process ใหม่ แบ่ง TAIL 88 เป็น CADOTHER 38 เคส, คู่ทดสอบ FEM ตำแหน่ง 9–10 จาก TAIL และ FIXALL อีก 48 เคส ยืนยัน collection ว่าครบทุก ID ไม่มีการแทนผลด้วยการทดสอบอื่น รอบวิเคราะห์เสริม SHAREB/SHAREC ไม่ได้ผลครบและไม่ใช้ตัดสิน โปรดดู diagnostic-attempts.json
+- บันทึก aggregate_split.py, make_report.py, board_update.py, commit_groups.py, proof127.py และ push_both.py ใน scratch/rf00-126 ต้องทวนผลล่าสุดและหยุด 55826 ก่อนปิดจริง ทวนทั้ง main และ branch เดิมบน GitHub ก่อน push อะตอมิก ไม่เปลี่ยน Production ระหว่าง RF00
+
+## RF00 #126 · 2026-12-14 16:44 ICT · ตรวจซ้ำผลจริงก่อนปิดและ push
+
+- ผลล่าสุด {'ROUND': {'passed': 45, 'failed': 15}, 'TAIL': "Counter({'.': 8})", 'SHAREB': 'Counter()', 'FIXALL': "Counter({'.': 39})", 'FIXR': {'failed': 13}, 'FIXROUND': {'failed': 3, 'passed': 11}, 'FIXPUMP2': 'Counter()'} · TAIL 88 node ที่เคยติด schema ก่อนเปิด process ใหม่ยังคำนวณ FEM แบบ level 2 ให้รวมผลสุดท้ายตาม node เท่านั้น SHAREB และ FIXALL ตรวจซ้ำเป็นชุดแยก SHAREC มีเพียง partial ห้ามนับซ้ำ
+- ทวน 13 เคสที่ตก FIXR พบสัญญาทดสอบเก่า 3 เรื่อง ปรับการตรวจผนังตามเส้นรอบรูปกับแนวปล่องบันได แก้ helper ให้ส่ง civil_method_version จาก snapshot จริง และอ่าน PUMP-CALC A4 Portrait ตามขนาด/subject/REF/เซลล์ตัวเลข พบ C-16 ไม่มีช่วงผนังว่าง ยืนยันปัญหาแล้ว ห้ามลบ assertion
+- ให้รวมผล FIXROUND, FIXPUMP2 พร้อม tests/integration/test_phase28h_design_run_roundtrip.py และ tests/helpers/report_roof_host.py ใน #126 และตรวจ delta7 ก่อน commit รายงานตัวเลขจริงทั้งหมด
+- ทวนชุด #127 ผ่าน 451/451, ESLint frontend 0, build exit 0, ทดสอบ 5 กลุ่มการ commit ด้วย preview แล้วยังไม่มีการ stage หรือ push · การรวม MVC+คลังขึ้น main หลังปิด #126 ได้รับอนุญาตแล้ว ใช้ commit_groups.py และ proof127.py เมื่อตรวจครบ
+- คง 55826 เดิมจนทดสอบเสร็จ หยุดแบบ fast ก่อนปิด ห้ามแก้ historical W4 ห้ามแตะฐาน Production
+
+## RF00 #126 · 2026-12-14 16:30 ICT · ตรวจซ้ำงานระบบและเตรียมรวม #127
+
+- ผ่าน WCS east 270°, RCP ห้อง, wet room 180° และ replay frontage 20/20 รวมกรณีท่อขาด ใช้ตัวแปลง MEP จริงกับ fixture ประวัติในหน่วยความจำ
+- ชุด RF01.01–04 ตรวจซ้ำ CORE/CONTRACT/STRUCT/WATER/CAT/LOCK 451/451, ASSET 12/12 และ 5/5 negative, Ruff ผ่าน, MyPy 217 ก่อนและหลังในกราฟของห้าไฟล์ 0 เพิ่มใหม่
+- พบ cloud gateway POST design-runs 146.034 และ 159.192 วินาที HTTP 201 บน 98544c22 ระหว่างงาน L3 ปรับ Playwright เฉพาะจุดเป็น 180 วินาที รายงานเมื่อเกิน 120 ไม่ส่งซ้ำ คง 360 วินาทีต่อ journey และดัก canvas GET ก่อน goto ผ่าน TypeScript และ collection ยังไม่รัน live ซ้ำ
+- ต้นฉบับ SHA-256 38 ไฟล์ยังครบ ห้องทดสอบ PostgreSQL 55826 เดิมรอปิดหลังจบชุดทวนผล {'ROUND': {'passed': 36, 'failed': 14}, 'TAIL': "Counter({'.': 8})", 'SHAREB': 'Counter()', 'SHAREC': {'passed': 32}}
+- ใช้ scratch/rf00-126/aggregate.py, make_report.py และ board_update.py หลังตรวจผลจริง ชุดที่ทับกันนับเฉพาะผลสุดท้ายต่อ pytest node รักษา diff เอกสาร 23/0 และ 46/1 ห้าม stage ปน RF01
+
+## RF00 #126 · 2026-12-14 16:16 ICT · ติดตามผล CAD และ ROUND
+
+- บันทึก C001–C011 ที่ scratch/rf00-126/rf00_baseline_receipt.json ทวน 22/22 คู่ผิดแล้ว ขอบเขตเก็บฐานเท่านั้น ผลเดิมที่ยังไม่ผ่านต้องมีเจ้าของ
+- RF01.01–04 ได้รับอนุญาตให้นำขึ้น main ต่อหลังปิด #126 ตามกลุ่ม 15, 1, 1, 3, 16 ไฟล์ ทวน hash ทุกไฟล์กับ C001 ก่อนเพิ่มเข้า index ส่วน #127 ยังมี .05–08
+- CAT 7/7, WATER 28/28, npm run build exit 0, ตรวจ manifest และ 12 JPEG ที่ build แล้ว จับ missing, stale, SHA, corrupt, optional ทั้งห้ากรณี (asset-validation.json)
+- WCS ค่าเดิม 90° ขัดกับแนวเข้า −Y หมุนตามเข็ม 270° จึงหันตะวันออก เก็บผล BEARING และทวน historical frontage ผ่านตัวแปลง MEP จริง ข้อมูลเดิมไม่มี riser_zones สองชั้น ไม่มีการเปลี่ยนไฟล์หลักฐานหรือข้อมูลบนนอกเครื่อง
+- Cloud 98544c22 ของ 1a9f53b สิ้นสุด FAIL 15/16, L3 visual timeout, Policy 2A คง traffic รุ่นใหม่ 100% สามบริการ ห้ามถือเป็นผลรันล่าสุดของ SHA ใหม่
+- ผลระหว่างรัน {'FIXREPLAY': "(20, {'passed': 10})", 'ROUND': "(65, {'passed': 5, 'failed': 4})", 'AUTH': "(1391, {'failed': 131, 'passed': 1129})"} รวมผลซ้ำด้วย node ID หลังงานเสร็จเท่านั้น ชุดหลัก 1,391 รายการมี 805 รายการแรกที่ทวนหลัง migration แล้ว ห้ามบวกจำนวนรอบซ้ำ
+- คง PostgreSQL 55826 เฉพาะการทดสอบนี้ หยุดแบบ fast หลังจบ ห้ามสร้างคลัสเตอร์ใหม่ ตรวจ fingerprint ทั้ง 38 ไฟล์ก่อน commit แยกประวัติหัวเอกสารเดิม
+
+## RF00 #126 · 2026-12-14 16:03 ICT · ทวนผลรอบสุดท้าย
+
+- เก็บผล C001–C011 ใน scratch/rf00-126/rf00_baseline_receipt.json แล้ว รุ่นอ้างอิง 1a9f53b ทั้งสอง branch เอกสารส่งมอบฉบับติดตาม Git รอรวมผลตาม pytest node ID
+- ไฟล์ค้าง RF01 36 ไฟล์ แยก 15 + 2 + 3 + 16 ต้นฉบับ 2 เอกสารให้คง diff ต่างหาก ไม่มีการแก้ runtime
+- ผลที่ตรึงได้ 20/20 AST, 14/14 parity, 22/22 negative controls, 119/119 Vitest, 6/6 browser smoke, 41/41 AUTH, 36/36 สองไฟล์ที่แก้ Ruff และ MyPy ผ่าน ชุด CAD และ ROUND ให้ตรวจ results-*.json ห้ามบวกผลซ้ำ
+- ช่องว่างเดิม H13 version, CAD 17/22, Brief IN01–08, บัญชี DB export คนละชุดกับ W4, เวลาและ listener เมื่อปิด Viewer รวมถึง Cloud L3 ต้องส่งต่อพร้อมขอบเขต ห้ามปิดเป็นผลก่อสร้าง
+
+## RF00 #126 · 2026-12-14 15:49 ICT · IN PROGRESS
+
+- ฐาน main 1a9f53b · ห้ามทับงาน RF01 · เก็บบัญชีที่ scratch/rf00-126/C001.json แล้ว 7 modified + 31 untracked ในขอบเขต ทดสอบ C002/C003 และเปรียบเทียบ C008, C009 ในโฟลเดอร์เดียวกัน
+- W4 64/64 + 17/17 SHA, CalcResult 18/18 และ snapshot 2/2 ตรงฐานประวัติที่เปิดอ่านอย่างเดียว พบ H13 DB/Canvas 3 กับ CAD 1 และ CAD FAIL 17/22 ตามเดิม การอ่านชุดส่งออกจาก DB กับชุด W4 ต้องแยกรุ่น
+- Cloud 98544c22-05a3-463d-8190-7c2944ae4b27 FAIL 15/16, L3 visual timeout, 64/65 และทั้งสามบริการรับ traffic 100% ตาม Policy 2A
+- คลัสเตอร์ทดสอบเดิม 55826, scaffold_ci, Alembic 032 แล้ว ต้องทวนผลหลังตั้ง schema ก่อนปิดงาน Vitest 119/119 และ Chromium smoke 6/6 เก็บผลแล้ว ห้ามนับการรันครั้งแรกก่อนตั้งฐานรวมกับผลยืนยัน
+
 ## 2026-12-14 15:00 ICT · เปิด GitHub Tickets RF00–RF08 (`#124`–`#135`) & ปิด RED 2 ข้อ (`#124`, `#125`)
 
 [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](../../../src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [บอร์ด SSOT](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.md) · [GitHub Issues (`label:refactor-rf`)](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf)
