@@ -49,6 +49,20 @@ def _calculator_spec(record: dict[str, Any]) -> dict[str, Any]:
     return spec
 
 
+def _placement_context(record: dict[str, Any]) -> dict[str, Any]:
+    """Use the same frozen wall geometry and mounting units as mep_materializer."""
+    snapshot = record["runtime_snapshot"]
+    geometry = snapshot["architecture_geometry"]
+    outlet = snapshot["electrical"]["outlets.height_default"]
+    switch = snapshot["electrical"]["lighting.switch_height"]
+    assert outlet["unit"] == switch["unit"] == "mm"
+    return {
+        "rooms": _placement_rooms(record), "walls": geometry["walls"], "openings": geometry["openings"],
+        "outlet_mounting_height_m": outlet["value"] / 1000,
+        "switch_mounting_height_m": switch["value"] / 1000,
+    }
+
+
 def _placement_rooms(record: dict[str, Any]) -> list[dict[str, Any]]:
     rooms = deepcopy(record["room_payload"])
     vertices = record["geometry_input"]["room_boundary_vertices"]
@@ -107,7 +121,7 @@ async def test_actual_recorded_pump_is_site_owned_through_engine_and_placement(a
     else:
         model = build_electrical_placement_model(
             design_run_id=uuid.UUID(record["provenance"]["design_run_id"]),
-            circuits=enriched["electrical"]["circuits"], rooms=_placement_rooms(record),
+            circuits=enriched["electrical"]["circuits"], **_placement_context(record),
             source_model_hash=sha256(json.dumps(enriched["electrical"], sort_keys=True).encode()).hexdigest(),
         )
         assert model.issues == ()
@@ -187,6 +201,6 @@ async def test_explicit_pump_room_quantity_power_and_circuit_id_override_site_de
     assert pump["room_ids"] == pump["source_room_ids"] == [kitchen["id"]]
     assert pump.get("spatial_placements", []) == []
     placement = build_electrical_placement_model(design_run_id=uuid.UUID(record["provenance"]["design_run_id"]),
-        circuits=result.electrical["circuits"], rooms=_placement_rooms(record), source_model_hash="actual-explicit-input")
+        circuits=result.electrical["circuits"], source_model_hash="actual-explicit-input", **_placement_context(record))
     assert placement.issues == ()
     assert sum(row.device_type == "pump" and row.room_id == kitchen["id"] for row in placement.placements) == 2
