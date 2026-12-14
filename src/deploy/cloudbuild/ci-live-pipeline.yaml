@@ -107,6 +107,9 @@ steps:
           tests/db/test_ci_test_data_maintenance.py \
           tests/calculators/test_wall_surface_takeoff.py \
           tests/unit/test_list_exports_metadata_query.py \
+          tests/unit/test_export_and_design_run_responsiveness.py \
+          tests/unit/test_brief_conversation_concurrency.py \
+          tests/unit/test_canvas_cased_opening_circulation.py \
           tests/unit/civil/test_civil_v2_benchmarks.py \
           tests/unit/civil/test_civil_v2_documents_readback.py \
           tests/unit/bim_lapin/test_bim_lapin_bridge.py \

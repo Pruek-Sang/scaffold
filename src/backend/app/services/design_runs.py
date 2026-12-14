@@ -17,6 +17,7 @@ Design:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -866,8 +867,13 @@ async def execute_design_run(
                     build_level2_preliminary_roof_profile,
                 )
 
-                level2_profile = build_level2_preliminary_roof_profile(architecture_snapshot)
-                architecture_snapshot = propose_roof_framing(architecture_snapshot, level2_profile)
+                def _build_level2_roof_draft(snapshot: dict[str, Any]) -> dict[str, Any]:
+                    level2_profile = build_level2_preliminary_roof_profile(snapshot)
+                    return propose_roof_framing(snapshot, level2_profile)
+
+                architecture_snapshot = await asyncio.to_thread(
+                    _build_level2_roof_draft, architecture_snapshot,
+                )
             except (FileNotFoundError, KeyError, ValueError):
                 # Never reuse a mismatched 3D FEM receipt on different roof geometry.
                 pass
@@ -1085,8 +1091,12 @@ async def execute_design_run(
         _raise_for_blocking_calculation_errors(calc_dict)
         if foundation_policy is not None:
             _require_foundation_basis(calc_dict)
-            aligned_geometry, foundation_assumption = align_preliminary_foundations(
-                architecture_snapshot, calc_dict["civil"], foundation_policy)
+            aligned_geometry, foundation_assumption = await asyncio.to_thread(
+                align_preliminary_foundations,
+                architecture_snapshot,
+                calc_dict["civil"],
+                foundation_policy,
+            )
             if has_level2_wall_catalog and not aligned_geometry["ancillary_geometry"]["grade_beams"]:
                 from app.services.calculators.grade_beam_source import (
                     grade_beam_bearing_screen, grade_beam_service_reactions, propose_grade_beams,
@@ -1094,7 +1104,7 @@ async def execute_design_run(
 
                 civil = calc_dict["civil"]
                 profile = civil["calculation_profile"]
-                beam_design = propose_grade_beams(aligned_geometry, profile)
+                beam_design = await asyncio.to_thread(propose_grade_beams, aligned_geometry, profile)
                 aligned_geometry["grade_beam_design"] = beam_design
                 aligned_geometry["ancillary_geometry"]["grade_beams"] = beam_design["beams"]
                 runtime_snapshot["preliminary_grade_beam_parameter_register"] = [
@@ -1102,16 +1112,19 @@ async def execute_design_run(
                 ]
                 calc_dict["civil"]["warnings"].extend(beam_design["findings"])
                 if beam_design["beams"]:
-                    realign_preliminary_footings_for_grade_beams(
-                        aligned_geometry, foundation_assumption,
-                        building_service_kn=civil["total_dead_load_kn"] + civil["total_live_load_kn"],
-                        reactions_by_pad=grade_beam_service_reactions(beam_design["beams"]),
-                        concrete_weight_kn_m3=profile["reinforced_concrete_unit_weight_kn_m3"],
-                    )
-                    bearing = grade_beam_bearing_screen(
-                        aligned_geometry, beam_design["beams"], profile, civil["total_dead_load_kn"],
-                        civil["total_live_load_kn"], civil["footing"]["soil_bearing_kpa"],
-                    )
+                    def _screen_grade_beams() -> dict[str, Any]:
+                        realign_preliminary_footings_for_grade_beams(
+                            aligned_geometry, foundation_assumption,
+                            building_service_kn=civil["total_dead_load_kn"] + civil["total_live_load_kn"],
+                            reactions_by_pad=grade_beam_service_reactions(beam_design["beams"]),
+                            concrete_weight_kn_m3=profile["reinforced_concrete_unit_weight_kn_m3"],
+                        )
+                        return grade_beam_bearing_screen(
+                            aligned_geometry, beam_design["beams"], profile, civil["total_dead_load_kn"],
+                            civil["total_live_load_kn"], civil["footing"]["soil_bearing_kpa"],
+                        )
+
+                    bearing = await asyncio.to_thread(_screen_grade_beams)
                     aligned_geometry["grade_beam_bearing_screen"] = bearing
                     calc_dict["civil"]["grade_beam_bearing_screen"] = bearing
                     runtime_snapshot["preliminary_grade_beam_bearing_parameter_register"] = bearing
@@ -1159,7 +1172,8 @@ async def execute_design_run(
                     if isinstance(wind_ref, dict) and wind_ref.get("value_kn_m2") is not None
                     else 0.60
                 )
-                v2_out = run_civil_v2_pipeline(
+                v2_out = await asyncio.to_thread(
+                    run_civil_v2_pipeline,
                     spec=house_spec,
                     architecture_geometry=v2_geometry_src,
                     water_tank_volume_l=tank_vol_l,
@@ -1525,18 +1539,21 @@ async def execute_design_run(
             }, runtime_snapshot)
 
             # Use the workbook's quantity and conflict checks before freezing a separate draft subtotal.
-            review = estimate_review(GeneratorInput(
-                project_id=run.project_id, project_name=project.name, project_code=project.code,
-                design_run_id=run.id, spec_id=run.spec_id, spec_version=int(runtime_snapshot.get("version", 1)),
-                rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
-                boq_items=[{
-                    "discipline": row.discipline, "section": row.section, "description": row.description,
-                    "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
-                    "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
-                    "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
-                    "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
-                } for row in priced_rows],
-            ))
+            review = await asyncio.to_thread(
+                estimate_review,
+                GeneratorInput(
+                    project_id=run.project_id, project_name=project.name, project_code=project.code,
+                    design_run_id=run.id, spec_id=run.spec_id, spec_version=int(runtime_snapshot.get("version", 1)),
+                    rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
+                    boq_items=[{
+                        "discipline": row.discipline, "section": row.section, "description": row.description,
+                        "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
+                        "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
+                        "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
+                        "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
+                    } for row in priced_rows],
+                ),
+            )
             runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
             run.input_snapshot = deepcopy(runtime_snapshot)
         economy_requested = program.get("economical_design_requested") or {}

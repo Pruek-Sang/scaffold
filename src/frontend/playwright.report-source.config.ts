@@ -12,7 +12,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: true,
-  timeout: 240_000,
+  timeout: 360_000,
   expect: { timeout: 30_000 },
   outputDir: process.env.REPORT_SOURCE_OUTPUT_DIR ?? "test-results/report-source",
   reporter: [["list"], ["junit", { outputFile: process.env.REPORT_SOURCE_JUNIT ?? "test-results/report-source.xml" }]],

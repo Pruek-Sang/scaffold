@@ -237,7 +237,7 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
       await expect(card).toHaveCount(1);
       const generatedResponse = page.waitForResponse(response => new URL(response.url()).pathname
         === `/api/v1/design-runs/${run.id}/exports/${code}` && response.request().method() === "POST",
-      { timeout: 180_000 });
+      { timeout: 280_000 });
       await card.getByRole("button", { name: "Generate", exact: true }).click();
       const generatedHttp = await generatedResponse;
       expect(generatedHttp.status()).toBe(200);

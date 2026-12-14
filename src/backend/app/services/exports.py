@@ -38,6 +38,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.generators import (
@@ -2261,7 +2262,30 @@ class ExportService:
         if "A-00" in ordered_codes:
             ordered_codes.remove("A-00")
             ordered_codes.append("A-00")
+        cancelled = False
         for doc_code in ordered_codes:
+            if release_read_transaction:
+                project_status = await db.scalar(
+                    select(Project.status).where(Project.id == project_id)
+                )
+                await db.rollback()
+                if project_status is None or project_status == "archived":
+                    logger.info(
+                        "Stopping background export batch=%s for archived/missing project %s before %s",
+                        batch_id,
+                        project_id,
+                        doc_code,
+                    )
+                    await self._finish_batch(
+                        db,
+                        design_run_id,
+                        batch_id,
+                        status="cancelled",
+                        failed_codes=[row["document_code"] for row in errors],
+                    )
+                    await db.commit()
+                    cancelled = True
+                    break
             if doc_code == "A-00":
                 source.drawing_index_files = tuple(
                     (row.export_metadata["document_code"], row.file_path.rsplit("/", 1)[-1])
@@ -2295,17 +2319,18 @@ class ExportService:
 
         # Keep the database connection free while queued or rendering.
         started = loop.time()
-        if release_read_transaction:
-            if not await self._finish_batch(
-                db, design_run_id, batch_id, status="failed" if errors else "completed",
-                failed_codes=[row["document_code"] for row in errors],
-            ):
-                raise RuntimeError("Export batch was superseded during rendering")
-            await db.commit()
-        else:
-            db.add_all(exports)
-            await db.flush()
-            await db.commit()
+        if not cancelled:
+            if release_read_transaction:
+                if not await self._finish_batch(
+                    db, design_run_id, batch_id, status="failed" if errors else "completed",
+                    failed_codes=[row["document_code"] for row in errors],
+                ):
+                    raise RuntimeError("Export batch was superseded during rendering")
+                await db.commit()
+            else:
+                db.add_all(exports)
+                await db.flush()
+                await db.commit()
         logger.info(
             "Generated %d/%d documents for run %s batch=%s load=%.3fs write=%.3fs",
             len(exports), len(DOCUMENT_GENERATORS), design_run_id, batch_id, load_seconds,

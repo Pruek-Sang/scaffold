@@ -17,6 +17,7 @@ Output: HouseCalculationResult (aggregated results from all disciplines)
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import math
 import time
@@ -74,11 +75,14 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
     start = time.monotonic()
 
     async def _run_discipline(name: str, func: Any, *args: Any, **kwargs: Any) -> None:
-        """Run a single discipline, capture errors."""
+        """Run a single discipline off the event loop when synchronous, capturing errors."""
         try:
-            output = func(*args, **kwargs)
-            if asyncio.iscoroutine(output):
-                output = await output
+            if inspect.iscoroutinefunction(func):
+                output = await func(*args, **kwargs)
+            else:
+                output = await asyncio.to_thread(func, *args, **kwargs)
+                if asyncio.iscoroutine(output):
+                    output = await output
             setattr(result, name, output)
             result.discipline_results[name] = "ok"
             result.discipline_count += 1
@@ -87,27 +91,21 @@ async def calculate_house(spec: dict[str, Any]) -> HouseCalculationResult:
             result.errors.append({"discipline": name, "error": str(exc)})
             result.discipline_results[name] = "error"
 
-    # ── Pass 1: Independent disciplines (parallel) ───────────────────────
-    await asyncio.gather(
-        _run_discipline("architecture", _calc_architecture, spec),
-        _run_discipline("sanitary", _calc_sanitary, spec),
-        _run_discipline("hvac", _calc_hvac, spec),
-        _run_discipline("earthing", _calc_earthing, spec),
-    )
+    # ── Pass 1: Independent disciplines (deterministic order off event loop) ──
+    await _run_discipline("architecture", _calc_architecture, spec)
+    await _run_discipline("sanitary", _calc_sanitary, spec)
+    await _run_discipline("hvac", _calc_hvac, spec)
+    await _run_discipline("earthing", _calc_earthing, spec)
 
     # Electrical is the source consumed by Solar, SLD and schedules.
     await _run_discipline("electrical", _calc_electrical, spec, result)
-    await asyncio.gather(
-        _run_discipline("solar", _calc_solar, spec, result),
-        _run_discipline("rcd_compliance", _calc_rcd, spec, result.electrical),
-    )
+    await _run_discipline("solar", _calc_solar, spec, result)
+    await _run_discipline("rcd_compliance", _calc_rcd, spec, result.electrical)
 
     # Civil and BOQ consume completed discipline outputs. They do not repeat
     # electrical or sanitary engineering calculations.
-    await asyncio.gather(
-        _run_discipline("civil", _calc_civil, spec, result),
-        _run_discipline("boq", _calc_boq, spec, result),
-    )
+    await _run_discipline("civil", _calc_civil, spec, result)
+    await _run_discipline("boq", _calc_boq, spec, result)
 
     result.duration_ms = int((time.monotonic() - start) * 1000)
 
