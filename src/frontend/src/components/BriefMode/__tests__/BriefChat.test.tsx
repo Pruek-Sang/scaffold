@@ -113,6 +113,7 @@ describe("BriefChat", () => {
     };
     const first: api.BriefTurnResponse = {
       ...nestedBriefResponse,
+      project_id: projectId,
       mapping,
       spec_generated: false,
       spec_id: null,
@@ -156,6 +157,7 @@ describe("BriefChat", () => {
       expect(submit).toHaveBeenLastCalledWith(projectId, {
         preliminary: true,
         conversation_id: first.conversation_id,
+        previous_assistant_id: first.assistant_message_id,
         input: { type: "text", content: left },
       }),
     );
@@ -178,6 +180,7 @@ describe("BriefChat", () => {
     const answer = "เว้นทางรถเข้าฝั่งซ้าย";
     vi.spyOn(api, "submitBriefTurn").mockResolvedValue({
       ...nestedBriefResponse,
+      project_id: "unconfirmed-region-test",
       spec_generated: false,
       spec_id: null,
       mapping: {
@@ -245,13 +248,17 @@ describe("BriefChat", () => {
       .spyOn(api, "submitBriefTurn")
       .mockResolvedValueOnce({
         ...nestedBriefResponse,
+        project_id: "access-choice-test",
         spec_generated: false,
         spec_id: null,
         unresolved: ["vehicle_access_side"],
         follow_up_questions: [question],
         follow_up_choices: { [question]: [answer, "เว้นทางรถเข้าฝั่งขวา"] },
       })
-      .mockResolvedValue(nestedBriefResponse);
+      .mockResolvedValue({
+        ...nestedBriefResponse,
+        project_id: "access-choice-test",
+      });
     render(<BriefChat projectId="access-choice-test" />, {
       wrapper: createWrapper(),
     });
@@ -264,6 +271,7 @@ describe("BriefChat", () => {
     expect(submit).toHaveBeenLastCalledWith("access-choice-test", {
       preliminary: true,
       conversation_id: nestedBriefResponse.conversation_id,
+      previous_assistant_id: nestedBriefResponse.assistant_message_id,
       input: { type: "text", content: answer },
     });
   });
@@ -275,6 +283,7 @@ describe("BriefChat", () => {
   it("keeps the six region choices synchronized with the run and labels their provenance", async () => {
     vi.spyOn(api, "submitBriefTurn").mockResolvedValue({
       ...nestedBriefResponse,
+      project_id: "proj-regions",
       draft_reference: {
         edition: "test edition",
         regions: {
@@ -587,6 +596,7 @@ describe("BriefChat", () => {
         "proj-001",
         "spec-002",
         "south",
+        "spec-002",
       );
     });
   });

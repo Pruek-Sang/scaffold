@@ -11,14 +11,17 @@ Endpoints:
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.core.money import sum_thb
 from app.models.admin import User
-from app.models.bim_core import Project
+from app.models.bim_core import Project, ProjectSpec
 from app.models.run_results import DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -65,6 +68,35 @@ async def create_and_run_design(
     current_user: User = Depends(get_current_user),
 ) -> DesignRun:
     """Create a design run and execute all discipline calculators."""
+    reserved_id = None
+    if payload.request_id is not None:
+        # The scoped primary key survives replacement of pending input_snapshot.
+        # Serialize the lookup and pending INSERT only; calculation runs unlocked.
+        bound = await db.scalar(
+            select(ProjectSpec.id)
+            .where(ProjectSpec.id == payload.spec_id, ProjectSpec.project_id == project.id)
+            .with_for_update()
+        )
+        if bound is None:
+            raise HTTPException(status_code=404, detail="ProjectSpec does not belong to the requested project")
+        scope = (project.id, current_user.id, payload.spec_id, payload.price_book_id,
+                 payload.region_code, payload.panel_profile, payload.request_id)
+        reserved_id = uuid.uuid5(uuid.NAMESPACE_URL, "scaffold/design-run/" + "/".join(map(str, scope)))
+        existing = await db.scalar(
+            select(DesignRun).where(
+                DesignRun.id == reserved_id, DesignRun.project_id == project.id,
+                DesignRun.spec_id == bound, DesignRun.created_by == current_user.id,
+            )
+        )
+        if existing is not None:
+            if existing.status == "completed":
+                return existing
+            failed = existing.status == "failed"
+            raise HTTPException(status_code=409, detail={
+                "code": "RUN_FAILED" if failed else "RUN_IN_PROGRESS",
+                "message": "Run failed; start a new attempt" if failed else "Run already in progress",
+            })
+
     # Create pending run
     run = await create_design_run(
         db=db,
@@ -74,6 +106,7 @@ async def create_and_run_design(
         price_book_id=payload.price_book_id,
         region_code=payload.region_code,
         panel_profile=payload.panel_profile,
+        reserved_id=reserved_id,
     )
 
     # Execute (may raise; partial disciplines still saved)

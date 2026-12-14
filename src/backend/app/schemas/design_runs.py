@@ -17,6 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class CreateDesignRunRequest(BaseModel):
     """Payload for creating a new design run."""
 
+    request_id: uuid.UUID | None = Field(
+        default=None, description="Stable intent per actor, project, spec and options. Reuse after a lost response."
+    )
     region_code: Literal["central_bkk", "north", "northeast", "east", "west", "south"] | None = None
     panel_profile: Literal["thai_standard_plugon", "full_rcbo_din_rail", "three_phase_load_center"] | None = None
     spec_id: uuid.UUID = Field(

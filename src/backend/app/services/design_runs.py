@@ -501,6 +501,7 @@ async def create_design_run(
     price_book_id: uuid.UUID | None = None,
     region_code: str | None = None,
     panel_profile: str | None = None,
+    reserved_id: uuid.UUID | None = None,
 ) -> DesignRun:
     """Create a new DesignRun with status='pending'.
 
@@ -584,6 +585,8 @@ async def create_design_run(
             "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
         },
     )
+    if reserved_id is not None:
+        run.id = reserved_id
     db.add(run)
     await db.commit()
     await db.refresh(run)

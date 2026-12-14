@@ -29,6 +29,7 @@ import {
 } from "./briefMappingAdapter";
 import type { BriefStats } from "./briefMappingAdapter";
 import { toggleBriefPreset, type BriefPresetGroup } from "./briefPresets";
+import { useBriefGuard } from "./useBriefGuard";
 import { readSiteAccessPlan } from "./BriefSiteAccessPlan";
 
 let messageCounter = 0;
@@ -60,6 +61,10 @@ interface DesignRunMutationInput {
 
 function describeDesignRunError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === "RUN_IN_PROGRESS")
+      return "รอบเดิมกำลังคำนวณ กรุณาตรวจอีกครั้งเมื่อคำนวณเสร็จ";
+    if (error.code === "RUN_FAILED")
+      return "รอบเดิมล้มเหลว กดอีกครั้งเพื่อสร้างรอบใหม่";
     if (error.code === "NEEDS_ENGINEER_RECONFIRMATION") {
       return "ข้อมูล geometry ที่ยืนยันไว้ยังไม่ครบ จึงสร้าง design model ต่ออัตโนมัติไม่ได้ค่ะ กรุณาเปิด Engineer Review เพื่อตรวจห้องที่ระบุ แล้วรันใหม่";
     }
@@ -71,16 +76,8 @@ function describeDesignRunError(error: unknown): string {
   return "สร้าง design model ไม่สำเร็จค่ะ ระบบไม่สามารถสร้างจากข้อมูลปัจจุบันได้ โปรดลองอีกครั้งหรือตรวจ Engineer Review";
 }
 
-// Bug #0: persist the brief conversation per project so a page refresh (F5)
-// does not wipe an in-progress brief. localStorage snapshot is intentionally
-// client-only here; full server-side rehydrate is a tracked follow-up.
-const BRIEF_STORAGE_PREFIX = "scaffold.brief.v1.";
-
-function briefStorageKey(projectId: string): string {
-  return `${BRIEF_STORAGE_PREFIX}${projectId}`;
-}
-
 interface PersistedBrief {
+  assistantId?: string | null;
   conversationId: string | null;
   messages: ChatMessage[];
   properties: ExtractedProperty[];
@@ -213,6 +210,10 @@ export function useBriefConversation(
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef<string | null>(null);
+  const assistantId = useRef<string | null>(null);
+  const guard = useBriefGuard(projectId, setDesignRunError);
+  const [savedRevision, setSavedRevision] = useState(0);
+  const intents = useRef(new Map<string, string>());
 
   const addErrorMessage = useCallback((errorText: string) => {
     setMessages((previous) => [
@@ -228,15 +229,26 @@ export function useBriefConversation(
 
   const turnMutation = useMutation({
     mutationFn: (content: string) =>
-      submitBriefTurn(projectId, {
-        preliminary: true,
-        conversation_id: conversationIdRef.current,
-        input: {
-          type: "text" as const,
-          content,
-        },
-      }),
+      guard.send(() =>
+        submitBriefTurn(projectId, {
+          ...(assistantId.current
+            ? { previous_assistant_id: assistantId.current }
+            : {}),
+          preliminary: true,
+          conversation_id: conversationIdRef.current,
+          input: {
+            type: "text" as const,
+            content,
+          },
+        }),
+      ),
+    onSettled: () => {
+      guard.finish("turn");
+      if (guard.current()) setSavedRevision((n) => n + 1);
+    },
     onSuccess: (data: BriefTurnResponse) => {
+      if (!guard.current() || data.project_id !== projectId) return;
+      assistantId.current = data.assistant_message_id;
       if (data.conversation_id) {
         conversationIdRef.current = data.conversation_id;
       }
@@ -305,7 +317,8 @@ export function useBriefConversation(
       queryClient.invalidateQueries({ queryKey: ["project"] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
-    onError: () => {
+    onError: (error) => {
+      if (!guard.accept(error)) return;
       addErrorMessage(
         "ระบบ brief API ตอบกลับไม่สำเร็จค่ะ ค่าที่อ่านได้ก่อนหน้านี้ยังคงอยู่ ลองส่งอีกครั้งหรือเติมข้อมูลให้สั้นลง",
       );
@@ -330,11 +343,12 @@ export function useBriefConversation(
     }
     hydratedRef.current = true;
     try {
-      const raw = window.localStorage.getItem(briefStorageKey(projectId));
+      const raw = guard.load();
       if (!raw) {
         return;
       }
       const snapshot = JSON.parse(raw) as PersistedBrief;
+      assistantId.current = snapshot.assistantId ?? null;
       if (snapshot.conversationId) {
         conversationIdRef.current = snapshot.conversationId;
       }
@@ -371,7 +385,7 @@ export function useBriefConversation(
     } catch {
       // Corrupt/unavailable snapshot — fall back to a fresh conversation.
     }
-  }, [projectId]);
+  }, [projectId, guard]);
 
   // Bug #0: persist the snapshot whenever the conversation advances. Guarded by
   // conversationIdRef so the initial welcome-only state never clobbers a
@@ -379,6 +393,7 @@ export function useBriefConversation(
   useEffect(() => {
     if (
       !projectId ||
+      savedRevision === 0 ||
       !conversationIdRef.current ||
       typeof window === "undefined"
     ) {
@@ -387,6 +402,7 @@ export function useBriefConversation(
     try {
       const snapshot: PersistedBrief = {
         conversationId: conversationIdRef.current,
+        assistantId: assistantId.current,
         messages,
         properties,
         unresolvedLabels: latestUnresolvedLabels,
@@ -395,15 +411,14 @@ export function useBriefConversation(
         regionChosen,
         savedAt: Date.now(),
       };
-      window.localStorage.setItem(
-        briefStorageKey(projectId),
-        JSON.stringify(snapshot),
-      );
+      guard.save(JSON.stringify(snapshot));
     } catch {
       // Storage full/disabled — non-fatal; conversation continues in memory.
     }
   }, [
     projectId,
+    guard,
+    savedRevision,
     messages,
     properties,
     latestUnresolvedLabels,
@@ -418,13 +433,46 @@ export function useBriefConversation(
     stats.landAreaSqw > 0;
   const canvasHref = projectId ? `/projects/${projectId}/canvas` : "/canvas";
 
+  // The first intent is tied to the selected spec. Only a confirmed result
+  // advances the next intentional run. A lost response reuses the same key.
+  const runKey = (id: string) => `${guard.key}.run.${id}.${region}`;
   const designRunMutation = useMutation({
     mutationFn: ({ specId }: DesignRunMutationInput) =>
-      createDesignRun(projectId, specId, region),
+      guard.send(() => {
+        const key = runKey(specId);
+        let intent = intents.current.get(key);
+        if (!intent) {
+          try {
+            intent = window.localStorage.getItem(key) ?? undefined;
+          } catch {
+            /* in-memory mode */
+          }
+          intent ??= specId;
+          intents.current.set(key, intent);
+        }
+        return createDesignRun(projectId, specId, region, intent);
+      }),
+    onSettled: () => {
+      guard.finish("run");
+      if (guard.current()) setSavedRevision((n) => n + 1);
+    },
     onMutate: () => {
       setDesignRunError(null);
     },
     onSuccess: async (data, variables) => {
+      if (
+        !guard.current() ||
+        data.project_id !== projectId ||
+        data.status !== "completed"
+      )
+        return;
+      const key = runKey(variables.specId);
+      intents.current.set(key, data.id);
+      try {
+        window.localStorage.setItem(key, data.id);
+      } catch {
+        /* in-memory mode */
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["canvas-data", projectId] }),
         queryClient.invalidateQueries({
@@ -437,6 +485,7 @@ export function useBriefConversation(
           queryKey: ["engineer-review", projectId],
         }),
       ]);
+      if (!guard.current()) return;
       if (variables.navigateToCanvas) {
         navigate(`/projects/${projectId}/canvas`);
         return;
@@ -452,7 +501,18 @@ export function useBriefConversation(
         },
       ]);
     },
-    onError: (error: unknown) => {
+    onError: (error: unknown, variables) => {
+      if (!guard.accept(error)) return;
+      if (error instanceof ApiError && error.code === "RUN_FAILED") {
+        const key = runKey(variables.specId);
+        const retry = crypto.randomUUID();
+        intents.current.set(key, retry);
+        try {
+          window.localStorage.setItem(key, retry);
+        } catch {
+          /* in-memory mode */
+        }
+      }
       const userMessage = describeDesignRunError(error);
       setDesignRunError(userMessage);
       addErrorMessage(userMessage);
@@ -465,14 +525,20 @@ export function useBriefConversation(
       setDesignRunError("กรุณา generate spec ก่อนรัน design model ค่ะ");
       return;
     }
-    if (!designRunMutation.isPending) {
+    if (!designRunMutation.isPending && guard.begin("run")) {
       designRunMutation.mutate({
         specId: latestSpec.specId,
         navigateToCanvas: true,
         reason: "manual",
       });
     }
-  }, [designRunMutation, latestSpec.generated, latestSpec.specId, projectId]);
+  }, [
+    guard,
+    designRunMutation,
+    latestSpec.generated,
+    latestSpec.specId,
+    projectId,
+  ]);
 
   const handleEngineerReview = useCallback(() => {
     if (projectId) {
@@ -483,7 +549,12 @@ export function useBriefConversation(
   const sendAnswer = useCallback(
     (answer: string) => {
       const trimmed = answer.trim();
-      if (!trimmed || !projectId || turnMutation.isPending) {
+      if (
+        !trimmed ||
+        !projectId ||
+        turnMutation.isPending ||
+        !guard.begin("turn")
+      ) {
         return;
       }
 
@@ -497,14 +568,14 @@ export function useBriefConversation(
         },
       ]);
       turnMutation.mutate(trimmed);
+      return true;
     },
-    [projectId, turnMutation],
+    [guard, projectId, turnMutation],
   );
 
   const handleSubmit = useCallback(() => {
     if (!projectId || !inputValue.trim() || turnMutation.isPending) return;
-    sendAnswer(inputValue);
-    setInputValue("");
+    if (sendAnswer(inputValue)) setInputValue("");
   }, [projectId, inputValue, sendAnswer, turnMutation.isPending]);
 
   const handleInputChange = useCallback(
@@ -573,7 +644,7 @@ export function useBriefConversation(
       },
       accepted: boolean,
     ) => {
-      if (turnMutation.isPending || !projectId) {
+      if (turnMutation.isPending || !projectId || !guard.begin("turn")) {
         return;
       }
 
@@ -592,11 +663,11 @@ export function useBriefConversation(
       ]);
       turnMutation.mutate(content);
     },
-    [projectId, markCorrectionHandled, turnMutation],
+    [guard, projectId, markCorrectionHandled, turnMutation],
   );
 
   const handleConfirmAll = useCallback(() => {
-    if (!projectId || turnMutation.isPending) {
+    if (!projectId || turnMutation.isPending || !guard.begin("turn")) {
       return;
     }
     const content = "Confirm all extracted BIM parameters";
@@ -610,7 +681,7 @@ export function useBriefConversation(
       },
     ]);
     turnMutation.mutate(content);
-  }, [projectId, turnMutation]);
+  }, [guard, projectId, turnMutation]);
 
   const [isEditingProperty, setIsEditingProperty] = useState(false);
 
@@ -621,11 +692,16 @@ export function useBriefConversation(
     }: {
       specId: string;
       edits: Record<string, unknown>;
-    }) => reviseSpec(projectId, specId, edits),
+    }) => guard.send(() => reviseSpec(projectId, specId, edits)),
+    onSettled: () => {
+      guard.finish("edit");
+      if (guard.current()) setSavedRevision((n) => n + 1);
+    },
     onMutate: () => {
       setIsEditingProperty(true);
     },
     onSuccess: async (data: ProjectSpecRead) => {
+      if (!guard.current() || data.project_id !== projectId) return;
       setIsEditingProperty(false);
       setLatestSpec({
         generated: true,
@@ -642,7 +718,8 @@ export function useBriefConversation(
           queryKey: ["engineer-review", projectId],
         }),
       ]);
-      if (!designRunMutation.isPending) {
+      guard.finish("edit");
+      if (!designRunMutation.isPending && guard.begin("run")) {
         designRunMutation.mutate({
           specId: data.id,
           navigateToCanvas: false,
@@ -650,7 +727,8 @@ export function useBriefConversation(
         });
       }
     },
-    onError: () => {
+    onError: (error) => {
+      if (!guard.accept(error)) return;
       setIsEditingProperty(false);
       addErrorMessage(
         "แก้ไขค่า parameters ไม่สำเร็จ ค่าเดิมยังคงอยู่ ลองใหม่อีกครั้ง",
@@ -660,7 +738,12 @@ export function useBriefConversation(
 
   const handlePropertyEdit = useCallback(
     (property: ExtractedProperty, newValue: string) => {
-      if (!projectId || !latestSpec.specId || reviseMutation.isPending) {
+      if (
+        !projectId ||
+        !latestSpec.specId ||
+        reviseMutation.isPending ||
+        !guard.begin("edit")
+      ) {
         return;
       }
 
@@ -681,7 +764,7 @@ export function useBriefConversation(
 
       reviseMutation.mutate({ specId: latestSpec.specId, edits });
     },
-    [projectId, latestSpec.specId, reviseMutation],
+    [guard, projectId, latestSpec.specId, reviseMutation],
   );
 
   // The newest successful accumulated response owns the active choices.
@@ -701,7 +784,10 @@ export function useBriefConversation(
     setInputValue,
     inputRef,
     chatEndRef,
-    isPending: turnMutation.isPending,
+    isPending:
+      turnMutation.isPending ||
+      reviseMutation.isPending ||
+      designRunMutation.isPending,
     properties,
     stats,
     isReadyForCanvas,
@@ -712,6 +798,7 @@ export function useBriefConversation(
     setRegion: (next) => {
       setRegion(next);
       setRegionChosen(true);
+      setSavedRevision((n) => n + 1);
     },
     handleRunDesignModel,
     handleEngineerReview,

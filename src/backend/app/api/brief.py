@@ -199,6 +199,29 @@ async def create_brief_turn(
             detail=governance.block_reason or "AI request blocked",
         )
 
+    claim = None
+    if payload.previous_assistant_id is not None:
+        if payload.conversation_id is None:
+            raise HTTPException(status_code=422, detail="A Brief head requires a conversation")
+        # RAG may commit the user message before the assistant reply exists.
+        # A durable, unique child id covers that gap and a dropped HTTP response.
+        claim = uuid.uuid5(payload.conversation_id, f"scaffold/turn/{payload.previous_assistant_id}")
+        if await db.scalar(select(Conversation.id).where(
+            Conversation.project_id == project_id, Conversation.id == payload.conversation_id,
+        ).with_for_update()) is not None:
+            latest = await db.scalar(
+                select(Message.id)
+                .join(Conversation, Conversation.id == Message.conversation_id)
+                .where(Conversation.project_id == project_id, Conversation.id == payload.conversation_id,
+                       Message.role == "assistant")
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(1)
+            )
+            if latest != payload.previous_assistant_id or await db.get(Message, claim) is not None:
+                raise HTTPException(status_code=409, detail={
+                    "code": "STALE_BRIEF", "message": "Another turn has already updated this conversation",
+                })
+
     conversation = await _get_or_create_conversation(project_id, payload.conversation_id, db)
     user_message = Message(
         conversation_id=conversation.id,
@@ -207,8 +230,18 @@ async def create_brief_turn(
         content=payload.input.content,
         message_metadata={"input_type": payload.input.type, "source": "brief_mode"},
     )
+    if claim is not None:
+        user_message.id = claim
     db.add(user_message)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        if claim is None or await db.get(Message, claim) is None:
+            raise
+        raise HTTPException(status_code=409, detail={
+            "code": "STALE_BRIEF", "message": "This turn is already being processed",
+        }) from exc
 
     # ── Step 1: Load conversation state from latest mapping_run ────────
     state = await _load_or_create_state(project_id, conversation.id, db)

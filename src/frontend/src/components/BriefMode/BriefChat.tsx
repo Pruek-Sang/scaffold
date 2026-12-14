@@ -6,6 +6,7 @@ import { briefPresetGroups, exampleHouseBrief } from "./briefPresets";
 import { ChatBubble } from "./ChatBubble";
 import { BriefComposer } from "./BriefComposer";
 import { BriefPreviewPanel } from "./BriefPreviewPanel";
+import { useAuthStore } from "../../stores/authStore";
 import { useBriefConversation } from "./useBriefConversation";
 
 interface BriefChatProps {
@@ -15,9 +16,14 @@ interface BriefChatProps {
 
 export { BriefChat as default };
 
-export const BriefChat: FC<BriefChatProps> = (props) => (
-  <ProjectBriefChat key={props.projectId} {...props} />
-);
+export const BriefChat: FC<BriefChatProps> = (props) => {
+  const session = useAuthStore((state) => state.session);
+  const awaitingOwner = useAuthStore((state) =>
+    Boolean(state.accessToken && !state.user),
+  );
+  if (awaitingOwner) return null;
+  return <ProjectBriefChat key={`${session}:${props.projectId}`} {...props} />;
+};
 
 const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
   const {

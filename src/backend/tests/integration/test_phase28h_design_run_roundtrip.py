@@ -2919,3 +2919,66 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
         assert portal_id in elevation["metadata"]["source_unframed_opening_ids"]
         assert "OPENING_ASSEMBLY_MISSING" not in elevation["metadata"]["gaps"]
         (tmp_path / "elevation.pdf").write_bytes(elevation["content"])
+
+
+async def test_rf01_version_three_and_lost_run_response(
+    async_client: AsyncClient, auth_headers_fixture: dict[str, str], project_factory: Any,
+    canonical_standard_profile: str, test_engine: AsyncEngine, tmp_path: Path,
+) -> None:
+    """Exercise the browser's retry key against a real calculator, database and CAD export."""
+    from app.services.exports import ExportService, _build_generator_input
+
+    assert canonical_standard_profile
+    headers = auth_headers_fixture
+    project = await project_factory(name="RF01 third version retry")
+    pid = project["id"]
+    brief = await _create_brief_spec(
+        async_client, headers, pid,
+        content="1 floor house 2 bedrooms 1 bathrooms land 50 sq.wah width 10 m depth 20 m facing north "
+                "budget 2.5 million 4 people parking 1 car architecture electrical sanitary structural BOQ hip roof",
+    )
+    second = await _revise_spec(async_client, headers, pid, brief["spec_id"], {"program.layout_variant": "area_rows"})
+    # Match the explicit room owners of the one-floor-basic source above.
+    loads = [{"id": key, "name": name, "type": "air_conditioner",
+              "power_w": 1800., "quantity": 1, "source": "user"} for key, name in (
+                  ("AC-LIVING", "AC Living"), ("AC-BED-1", "AC Bedroom 1"), ("AC-BED-2", "AC Bedroom 2"),
+              )]
+    spec = await _revise_spec(async_client, headers, pid, second["id"], {
+        "electrical.phases": 1, "electrical.voltage": 230., "electrical.voltage_ll": 230.,
+        "electrical.loads": loads, "solar.intent": "none", "solar.system_type": "on_grid",
+    })
+    assert spec["version"] == 3
+    url = f"/api/v1/projects/{pid}/design-runs"
+    payload = {"spec_id": spec["id"], "request_id": spec["id"], "region_code": "central_bkk"}
+    first = await async_client.post(url, headers=headers, json=payload)
+    assert first.status_code == 201, first.text[:500]
+    retry = await async_client.post(url, headers=headers, json=payload)
+    assert retry.status_code == 201, retry.text[:500]
+    run = retry.json()
+    assert run["status"] == "completed" and run["id"] == first.json()["id"]
+    assert (await async_client.get(url, headers=headers)).json()["total"] == 1
+    canvas = await async_client.get(f"/api/v1/projects/{pid}/canvas-data",
+                                    headers=headers, params={"run_id": run["id"]})
+    assert canvas.status_code == 200
+    async with async_sessionmaker(test_engine, expire_on_commit=False)() as db:
+        loaded = await ExportService()._load_generation_data(db, uuid.UUID(run["id"]))
+        source = _build_generator_input(*loaded)
+        assert str(source.spec_id) == spec["id"]
+        assert source.spec_version == canvas.json()["spec_version"] == run["input_snapshot"]["version"] == 3
+        # Isolate a legacy missing pin and a bad pin in memory. Never flush either.
+        row = loaded[0]
+        with db.no_autoflush:
+            row.input_snapshot = {k: v for k, v in row.input_snapshot.items() if k != "version"}
+            recovered = _build_generator_input(*await ExportService()._load_generation_data(db, row.id))
+            assert recovered.spec_version == 3 and "version" not in row.input_snapshot
+            row.input_snapshot = {**row.input_snapshot, "version": 1}
+            with pytest.raises(ValueError, match="conflicts"):
+                await ExportService()._load_generation_data(db, row.id)
+        await db.rollback()
+    artifact = await _generate_export(async_client, headers, run["id"], "FLR-PLAN-DXF")
+    with zipfile.ZipFile(io.BytesIO(artifact["content"])) as bundle:
+        assert bundle.testzip() is None
+        manifest = json.loads(bundle.read("manifest.json"))
+        assert manifest["design_run_id"] == run["id"] and manifest["spec_id"] == spec["id"]
+        assert str(manifest["spec_version"]) == "3"
+    (tmp_path / "rf01-v3.zip").write_bytes(artifact["content"])

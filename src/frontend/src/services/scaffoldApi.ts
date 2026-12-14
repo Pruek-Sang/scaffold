@@ -460,6 +460,7 @@ export async function submitBriefTurn(
   projectId: string,
   payload: {
     conversation_id?: string | null;
+    previous_assistant_id?: string | null;
     preliminary?: boolean;
     input: BriefInputPayload;
   },
@@ -548,10 +549,12 @@ export async function createDesignRun(
   projectId: string,
   specId: string,
   region?: DraftRegion,
+  requestId?: string,
 ): Promise<DesignRunResponse> {
   return apiRequest<DesignRunResponse>(`/projects/${projectId}/design-runs`, {
     body: {
       spec_id: specId,
+      ...(requestId && { request_id: requestId }),
       ...(region && { region_code: region }),
     },
     method: "POST",

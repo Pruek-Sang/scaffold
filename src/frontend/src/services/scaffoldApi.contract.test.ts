@@ -457,6 +457,19 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(init.method).toBe("GET");
   });
 
+  it("transports a retry intent once without changing legacy creation", async () => {
+    const spy = mockFetch(jsonResponse({ id: "saved" }));
+    await createDesignRun("proj", "spec", "south", "intent");
+    const { url, init } = firstRequest(spy);
+    expect(url).toBe("/api/v1/projects/proj/design-runs");
+    expect(JSON.parse(String(init.body))).toEqual({
+      spec_id: "spec",
+      region_code: "south",
+      request_id: "intent",
+    });
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
   it("creates a design run through the project-scoped design-run endpoint", async () => {
     const fetchMock = mockFetch(
       jsonResponse({
