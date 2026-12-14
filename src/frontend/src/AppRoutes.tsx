@@ -1,6 +1,6 @@
 import { KeyRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
 import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
 import {
   Link,
@@ -20,6 +20,8 @@ import {
 import { useAuthStore } from "./stores/authStore";
 import { WorkspaceShell, FullPageStatus } from "./WorkspaceShell";
 
+const HouseGallery = lazy(() => import("./components/HouseGallery/HouseGallery"));
+
 export default function AppRoutes() {
   return (
     <Routes>
@@ -28,6 +30,14 @@ export default function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<WorkspaceShell />} />
         <Route path="/catalog" element={<WorkspaceShell />} />
+        <Route
+          path="/houses"
+          element={
+            <Suspense fallback={<FullPageStatus label="กำลังเปิดคลังแบบบ้าน" />}>
+              <HouseGallery />
+            </Suspense>
+          }
+        />
         <Route path="/projects/:projectId" element={<WorkspaceShell />} />
         {/* UX #5: friendly entry URL — /p/:code redirects to the canonical route */}
         <Route path="/p/:projectCode" element={<ProjectCodeRedirect />} />

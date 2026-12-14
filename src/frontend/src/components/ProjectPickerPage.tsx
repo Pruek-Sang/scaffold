@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, FolderOpen, Loader2, Plus } from "lucide-react";
 import { type FC, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import {
   archiveProject,
@@ -84,6 +84,11 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
   }
 
   const projects = projectsQuery.data?.items ?? [];
+  const gallery = target === "brief" && (
+    <Link className="secondary-action" to="/houses" state={{ from: "/brief" }}>
+      เลือกภาพจากคลังแบบบ้าน
+    </Link>
+  );
 
   if (projects.length === 0 && !showCreateForm) {
     return (
@@ -94,6 +99,7 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
       >
         <p className="eyebrow">{TARGET_LABELS[target]}</p>
         <strong>ยังไม่มีโปรเจกต์</strong>
+        {gallery}
         <p>สร้างโปรเจกต์ใหม่ก่อนเริ่มใช้งาน {TARGET_LABELS[target]}</p>
         <button
           className="primary-action"
@@ -133,6 +139,7 @@ export const ProjectPickerPage: FC<ProjectPickerPageProps> = ({ target }) => {
       <div className="panel-heading">
         <p className="eyebrow">{TARGET_LABELS[target]}</p>
         <h2>เลือกโปรเจกต์</h2>
+        {gallery}
         <span className="panel-note">{projects.length} รายการ</span>
       </div>
       <button

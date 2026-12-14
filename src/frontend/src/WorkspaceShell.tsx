@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   Database,
   FileText,
+  House,
   LayoutDashboard,
   LogOut,
   MessageSquareText,
@@ -405,6 +406,10 @@ function Sidebar({
             </NavLink>
           );
         })}
+        <NavLink className="nav-item" to="/houses">
+          <House aria-hidden="true" size={17} />
+          <span>คลังแบบบ้าน</span>
+        </NavLink>
       </nav>
     </aside>
   );

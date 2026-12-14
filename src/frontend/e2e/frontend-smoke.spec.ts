@@ -415,6 +415,23 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  test("houses is optional, protected and read-only before project choice", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.goto("/brief");
+    await page.getByRole("link", { name: "เลือกภาพจากคลังแบบบ้าน" }).click();
+    await expect(page).toHaveURL(/\/houses$/);
+    await expect(page.getByRole("heading", { name: "คลังแบบบ้าน" })).toBeVisible();
+    await page.getByRole("link", { name: "ย้อนกลับ" }).click();
+    await expect(page).toHaveURL(/\/brief$/);
+    await page.goto("/houses");
+    await page.getByRole("link", { name: "ข้ามไป Brief" }).click();
+    await expect(page.getByTestId("project-picker")).toBeVisible();
+    expect(calls.filter(call => call.startsWith("POST") && !call.endsWith("/auth/refresh"))).toEqual([]);
+    await page.route("**/api/v1/auth/refresh", route => fulfillJson(route, {}, 401));
+    await page.goto("/houses");
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
   test("loads protected core routes with mocked API and no 1024px horizontal overflow", async ({
     page,
   }) => {
