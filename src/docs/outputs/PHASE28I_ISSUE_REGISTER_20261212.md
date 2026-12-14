@@ -1,5 +1,13 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
+## RF02 · #128 · DONE 4/4 · 2026-12-14 20:45 ICT
+
+ปิด C020–C023 บน main รวม 5/12 Tickets และ 23/61 ใบงานย่อย เหลือ 7 Tickets และ 38 ใบงานย่อย ถัดไป #129 RF03.01 (C024) ตกลงสัญญาข้อมูล SC ถึง Spec และตรวจรหัสกับรุ่นที่เซิร์ฟเวอร์ก่อนใช้ ห้ามส่งรหัสให้ LLM คง payload เดิมเมื่อข้าม
+
+ตรวจที่ src/docs/outputs/SCAFFOLD_RF02_01_04_20261214.md และ /houses บน Canvas เดิม เลือกได้ 12 ภาพ จัดเก็บเฉพาะภาพแนวคิดในแท็บตามบัญชีกับโปรเจกต์ คง /catalog, Brief และ Night CAD เดิม ผลในเครื่อง CAT + LOCK 256/256, UI + BRIEF 108/108, Chromium 14/14, VISUAL 6/6 และ Gallery ต่อ API ในเครื่อง 6 มุมมอง ตรวจ CircleCI ตาม SHA ที่ส่งจริง ห้ามสั่งรันซ้ำหรือเปิด Google Cloud Build ฐานทดสอบ 55826 ปิดแล้ว
+
+คงปัญหาเดิม 11 เคสที่ #130 / #131 / #133 งานซอฟต์แวร์และตัวอย่าง 40/40 เสร็จแล้ว ทะเบียนก่อสร้าง 13/40 ยังแยกต่างหาก ห้ามใช้แบบตัวอย่างยื่นอนุญาตหรือก่อสร้าง
+
 ## RF01 #127 · 4/8 · next RF01.05 · 2026-12-14 17:11 ICT
 
 [x] RF01.01–04 · MVC, ST03, EL02, Brief and House Catalog V1 (12 JPEGs) on main. See src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md. [ ] RF01.05–08 still open. Keep legacy URLs, rights, formulas and history. H13 QA02 remains 3 vs 1. Construction 13/40. No deployment.
