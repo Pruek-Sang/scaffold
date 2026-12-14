@@ -109,3 +109,54 @@ def test_invalid_dynamic_segment_fails_closed(ink):
     with pytest.raises(ValueError, match="Invalid"):
         route_orthogonal_annotation(((10., 10.),), (50., 10.),
             bounds=(0., 0., 60., 40.), obstacles=(), parallel_obstacles=(ink,))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mixed_room_device_reserves_single_exit_before_multi_port_selection(reverse, monkeypatch):
+    from app.services.generators import orthogonal_annotation_route as routing
+
+    device = AnnotationRouteRequest("lamp", ((1., 4.),), (11., 4.),
+                                    preferred_routes=(((1., 4.), (11., 4.)),), obstacles=())
+    room = AnnotationRouteRequest("room", ((3., 4.), (3., 8.)), (9., 8.),
+        preferred_routes=(((3., 4.), (9., 4.), (9., 8.)), ((3., 8.), (9., 8.))), obstacles=())
+    order = [room, device] if reverse else [device, room]
+
+    def unexpected_grid(*args, **kwargs):
+        pytest.fail("The compatible measured ports should need no visibility grid")
+
+    monkeypatch.setattr(routing, "route_orthogonal_annotation", unexpected_grid)
+    routes = route_orthogonal_annotations(order, bounds=(0., 0., 12., 12.),
+        repair_future_conflicts=True, allow_leader_crossings=True,
+        leader_trunk_tolerance_mm=.5, max_plan_attempts=2)
+    assert routes == {"lamp": device.preferred_routes[0], "room": room.preferred_routes[1]}
+
+
+def test_mixed_routes_must_still_reject_blocked_landing_and_expired_budget():
+    from app.services.generators import orthogonal_annotation_route as routing
+
+    pinned = AnnotationRouteRequest("device", ((1., 4.),), (11., 4.), obstacles=())
+    blocked = AnnotationRouteRequest("room", ((3., 4.), (3., 8.)), (9., 8.),
+        preferred_routes=(((3., 8.), (9., 8.)),), obstacles=((8., 7., 10., 9.),))
+    with pytest.raises(AnnotationJointPlanningExceeded, match="room"):
+        route_orthogonal_annotations([pinned, blocked], bounds=(0., 0., 12., 12.),
+            repair_future_conflicts=True, allow_leader_crossings=True, max_plan_attempts=2)
+    expired = AnnotationSearchBudget(max_expansions=1)
+    expired.consume("fixture", "device")
+    with pytest.raises(routing.AnnotationSheetBudgetExceeded):
+        route_orthogonal_annotations([pinned, blocked], bounds=(0., 0., 12., 12.),
+            repair_future_conflicts=True, allow_leader_crossings=True, search_budget=expired)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("distance", [.499, .5, .501])
+def test_parallel_axis_index_retains_each_exact_clearance_boundary(axis, distance):
+    def point(x, y):
+        return (x, y) if axis == 0 else (y, x)
+
+    a, b = point(1., 3.), point(11., 3.)
+    fence = (*point(4., 3.+distance), *point(6., 3.+distance))
+    route = route_orthogonal_annotation((a,), b, bounds=(0., 0., 12., 12.),
+        obstacles=(), parallel_obstacles=(fence,), parallel_clearance_mm=.5)
+    assert route is not None
+    assert (route == (a, b)) == (distance >= .5)
+    assert LineString(route).distance(LineString([fence[:2], fence[2:]])) >= .5-1e-9

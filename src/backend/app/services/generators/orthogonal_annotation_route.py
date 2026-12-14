@@ -942,6 +942,36 @@ def route_orthogonal_annotations(
             options = plan_options(row, row.obstacles, parallel_obstacles=tuple(sorted(dynamic)))
         return None
 
+    if (repair_future_conflicts and allow_leader_crossings and max_plan_attempts > 1
+            and any(len(row.anchors) > 1 for row in requests)
+            and any(len(row.anchors) == 1 for row in requests)):
+        # Reserve one existing plan for a constrained-first pass. Power devices
+        # often have just one exit while rooms have many measured edge ports.
+        # Avoid enumerating a full grid per unused port or rebuilding global
+        # conflict masks for every individual pair of parallel leaders.
+        attempted += 1
+        quick: dict[str, Route] = {}
+        occupied: list[Bounds] = []
+        for index in sorted(initial, key=lambda i: (
+                len(requests[i].anchors), len(requests[i].preferred_routes), i)):
+            row = requests[index]
+            try:
+                ranked = sorted(preferred_options(row, row.obstacles), key=lambda path: (
+                    sum(math.dist(a, b) for a, b in zip(path, path[1:])), path))
+                candidate = next((path for path in ranked if _parallel_ink_clear(
+                    path, occupied, leader_trunk_tolerance_mm)), None)
+                if candidate is None:
+                    candidate = plan_fixed_landing(row, row.obstacles, checked_preferred=(),
+                                                   parallel_obstacles=tuple(occupied))
+            except AnnotationRoutingBudgetExceeded:
+                break
+            if candidate is None:
+                break
+            quick[row.source_id] = candidate
+            occupied.extend(_route_bounds(candidate))
+        else:
+            return complete_result(quick)
+
     if repair_future_conflicts and requests:
         # Choose compatible routes jointly before committing a greedy fence.
         # Every option is a real bounded route against its owner's fixed ink;
@@ -1229,9 +1259,19 @@ def route_orthogonal_annotation(
     def circles_on_axis(axis: int, coordinate: float) -> tuple[tuple[Point, float], ...]:
         return tuple((center, limit) for center, limit in circle_limits if abs(center[axis] - coordinate) <= limit)
 
+    @lru_cache(maxsize=2048)
+    def parallel_on_axis(axis: int, coordinate: float) -> tuple[Bounds, ...]:
+        # Filter only by the exact perpendicular distance used by the final
+        # parallel-ink test. Never collapse the endpoints of short segments.
+        return tuple(box for box in parallel_obstacles
+                     if box[axis] == box[axis + 2]
+                     and abs(coordinate - box[axis]) < parallel_clearance_mm - 1e-9)
+
     def clear_edge(a: Point, b: Point) -> bool:
-        if parallel_obstacles and not _parallel_ink_clear((a, b), parallel_obstacles, parallel_clearance_mm):
-            return False
+        if parallel_obstacles and a != b:
+            axis = 1 if a[1] == b[1] else 0
+            if not _parallel_ink_clear((a, b), parallel_on_axis(axis, a[axis]), parallel_clearance_mm):
+                return False
         # Point checks and lattice misses supply ordered orthogonal endpoints.
         x0, y0 = a
         x1, y1 = b
