@@ -1,5 +1,19 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## RF02 #128 · CLOSED · CircleCI ผ่านครบ · 2026-12-14 21:31 ICT
+
+ตรวจ [โค้ด 0e8a526b887b59fc67a5dfbb58b554e6a5b652bd](https://github.com/Pruek-Sang/scaffold/commit/0e8a526b887b59fc67a5dfbb58b554e6a5b652bd) จากสถานะ GitHub แยกตาม workflow และงาน ผลล่าสุดสำเร็จครบ [main 10/10](https://app.circleci.com/workflow/c24c2484-ce6e-400b-8d1a-e2158908ccc7) รวม L1, L3, L2 และ [verdict](https://app.circleci.com/workflow/c24c2484-ce6e-400b-8d1a-e2158908ccc7/job/2f81678e-f89b-421b-a950-3503c432f7af) กับ [codex/phase28-engineer-ready-cad 5/5](https://app.circleci.com/workflow/8098acdb-0b45-4234-8583-ca3345a50054) ตัวเลขนี้นับสถานะงาน ไม่ใช้ยืนยันการเปลี่ยนรุ่น Production ไม่มีการสั่งรันซ้ำหรือเปิด Google Cloud Build คอมมิตบันทึกผลเป็นเอกสาร [skip ci]
+
+ต่อ [#129 RF03.01](https://github.com/Pruek-Sang/scaffold/issues/129) · C024 สัญญา SC ถึง Spec · เสร็จ 5/12 Tickets และ 23/61 ใบงานย่อย เหลือ 7 Tickets และ 38 ใบงานย่อย อ่าน src/docs/outputs/SCAFFOLD_RF02_01_04_20261214.md และแผนหลัก คงข้อผิดเดิม 11 เคสที่ #130 / #131 / #133 งานซอฟต์แวร์ 40/40 และหลักฐานก่อสร้าง 13/40 อยู่คนละทะเบียน
+
+## RF02 #128 · 2026-12-14 21:19 ICT · รอ CircleCI
+
+SHA 0e8a526b ทั้งสองสาขา ไม่เปลี่ยนโค้ดระหว่างติดตาม L3 Browser ยังเป็น pending ตั้งแต่ 21:03:05 ICT ตามรายการสถานะของ GitHub ตรวจแล้วไม่มีการเปลี่ยนไฟล์ CI/CD, backend หรือภาพต้นทางเทียบ 87196db0 ติดตาม workflow เดิมเท่านั้น
+
+## RF02 #128 · CircleCI · 2026-12-14 21:05 ICT
+
+GitHub CLOSED 4/4 ทั้งสองสาขาตรง 0e8a526b887b59fc67a5dfbb58b554e6a5b652bd ตรวจรายงานแยก workflow แล้ว งานก่อน CD ทั้ง 5 ขั้นผ่านทั้ง [main](https://app.circleci.com/workflow/c24c2484-ce6e-400b-8d1a-e2158908ccc7) และ [codex/phase28-engineer-ready-cad](https://app.circleci.com/workflow/8098acdb-0b45-4234-8583-ca3345a50054) ที่ main ขั้น CD และ L1 รายงาน success ขณะนี้รอ L3 ต่อด้วย L2 และผลรวม ห้ามส่งซ้ำ ไม่มีการเปิด Google Cloud Build และไม่มีการยืนยันเปลี่ยนรุ่น Production จากสถานะงานเพียงอย่างเดียว
+
 ## #128 CLOSED · RF02.01 ตรวจการย้อนกลับ · 2026-12-14 20:51 ICT
 
 แก้การย้อนกลับผ่านเมนูให้คง URL เดิมพร้อมคำค้น ธีม และ hash ทดสอบกรณีเดิมตกก่อนแก้ แล้ว Chromium 15/15, Vitest 108/108 และ build + ASSET ผ่าน ดู src/docs/outputs/SCAFFOLD_RF02_01_04_20261214.md สถานะ CircleCI เดิม 5e701455 เข้าเงื่อนไขเอกสารล้วน ให้ตรวจ SHA คอมมิตแก้การย้อนกลับแทน ไม่ trigger ซ้ำ ถัดไป #129 RF03.01 · 5/12 Tickets · 23/61
