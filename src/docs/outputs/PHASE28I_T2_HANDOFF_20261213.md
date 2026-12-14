@@ -1,6 +1,12 @@
 # SCAFFOLD Phase 28I · ส่งต่องานแบบตัวอย่าง
 
-## Handoff · Canvas Detail · 40/40 DONE · ถัดไป #128 RF02.01 · 2026-12-14 19:57 ICT
+## Handoff · Canvas Detail · 40/40 DONE · ถัดไป #128 RF02.01 · 2026-12-14 20:06 ICT
+
+> **CI สำหรับผู้รับช่วง · ใช้ [CircleCI ของ Pruek-Sang/scaffold](https://app.circleci.com/pipelines/github/Pruek-Sang/scaffold) เป็นหลัก** ทดสอบส่วนที่แก้ในเครื่องก่อน push แล้วตรวจผลตาม SHA หากมี workflow ของ SHA เดิมกำลังทำงานอยู่ ให้ติดตามผลก่อนสั่งซ้ำ
+>
+> พัก Google Cloud Build เพื่อควบคุมค่าใช้จ่ายจนกว่าจะมีคำสั่งเปิดอีกครั้ง ห้ามเปิด trigger หรือตารางเวลาเดิม ห้ามส่ง Google Build เองหรือใช้เป็นระบบสำรองเมื่อ CircleCI ล้มเหลว ให้ตรวจ log และแก้ในเครื่องก่อน คงบริการ Cloud Run และฐานข้อมูลที่ใช้งานอยู่
+>
+> สถานะที่ตรวจ 14 ธ.ค. 2026 เวลา 20:04 ICT ปิด trigger 5/5 รายการ งานประเมิน RAG ตามเวลาอยู่ที่ PAUSED ไม่มี Build รันหรือรอคิว ตรวจ [workflow ของ b2bfb037](https://app.circleci.com/workflow/c38b436f-4a79-4497-9ba0-7b7ffe1046ef) ก่อนเริ่มงาน ผล Google Cloud Build 16/16 ด้านล่างเป็นประวัติของ 7e3824a8 เท่านั้น
 
 - ซอฟต์แวร์และแบบตัวอย่างปิดครบ 40/40 ค้าง 0 ข้อ (13 เดิม + 27 ที่ปิดแล้ว) งาน Relay 15/15 และงานภาพ 7/7 ปิดแล้ว ห้ามเปิด 27 ข้อซ้ำ ยอด 13/40 ใช้ติดตามหลักฐานอนุมัติก่อสร้างเท่านั้น แบบตัวอย่างใช้ทบทวนและแก้ไข
 - ใช้ D:/Linux_Work/SCAFFOLD_canvas_detail บน main เดิม ตรวจ git status และอ่าน AGENTS.md กับ src/docs/outputs/ACTIVE_RELAY_BOARD.md และ .json ก่อนทำงาน ห้ามสร้างโครงการ สาขา หรือ worktree ซ้ำ
