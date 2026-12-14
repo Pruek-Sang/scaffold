@@ -184,3 +184,16 @@ def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> N
             assert "<<" not in cleaned, (
                 f".circleci/config.yml:{lineno} contains raw '<<' outside CircleCI parameter syntax: {line.strip()}"
             )
+
+    # Never attach_workspace into `.` before `checkout` (git clone fails on non-empty `.`).
+    for job_name, job_def in jobs.items():
+        steps = job_def.get("steps") or []
+        seen_checkout = False
+        for step in steps:
+            if step == "checkout":
+                seen_checkout = True
+            elif isinstance(step, dict) and "attach_workspace" in step and not seen_checkout:
+                target = str((step["attach_workspace"] or {}).get("at", "")).strip()
+                assert target not in {".", "./"}, (
+                    f"CircleCI job '{job_name}' attaches workspace to '{target}' before checkout"
+                )

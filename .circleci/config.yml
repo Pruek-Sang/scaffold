@@ -39,12 +39,25 @@ commands:
   halt-if-doc-only:
     description: "Halt job cleanly (green) when verify-source marked this commit doc-only"
     steps:
+      - attach_workspace:
+          at: /tmp/workspace
       - run:
           name: Skip if doc-only commit
           command: |
-            if [ -f _cb_live_report/doc_only.skip ]; then
+            if [ -f /tmp/workspace/_cb_live_report/doc_only.skip ]; then
               echo "[SKIP] Doc-only commit detected by verify-source — preserving free CircleCI credits."
               circleci-agent step halt
+            fi
+
+  restore-report-workspace:
+    description: "Copy persisted _cb_live_report workspace into repo root AFTER checkout"
+    steps:
+      - run:
+          name: Restore _cb_live_report from workspace
+          command: |
+            mkdir -p _cb_live_report
+            if [ -d /tmp/workspace/_cb_live_report ]; then
+              cp -a /tmp/workspace/_cb_live_report/. _cb_live_report/
             fi
 
   install-and-auth-gcloud:
@@ -137,10 +150,9 @@ jobs:
       - image: cimg/python:3.12
     resource_class: medium
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - restore_cache:
           keys:
             - py312-deps-v1-{{ checksum "src/backend/requirements.txt" }}-{{ checksum "scratch/ci/requirements.txt" }}
@@ -251,10 +263,9 @@ jobs:
     environment:
       WEB_API_BASE_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - restore_cache:
           keys:
             - fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
@@ -296,10 +307,9 @@ jobs:
       image: ubuntu-2204:current
     resource_class: medium
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - restore_cache:
           keys:
             - verapdf-1.30.4-v1
@@ -482,10 +492,9 @@ jobs:
     environment:
       GITHUB_REPO: "Pruek-Sang/scaffold"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - run:
           name: Pre-Deploy Fail-Closed JUnit Verdict
           command: |
@@ -529,10 +538,9 @@ jobs:
       WEB_API_BASE_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
       EVIDENCE_BUCKET: "scaffold-cd-evidence-gen-lang-client-0658701327"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - run:
           name: Check CD activation gate (failover-safe)
           command: |
@@ -633,10 +641,9 @@ jobs:
       LIVE_FRONTEND_URL: "https://scaffold-web-portal-rc5mtgajza-as.a.run.app"
       LIVE_RAG_URL: "https://scaffold-rag-rc5mtgajza-as.a.run.app"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - run:
           name: On-Production Track L1 (Health + RAG 403 + Brief Convergence + Citations)
           command: |
@@ -683,8 +690,6 @@ jobs:
       SCAFFOLD_LIVE_E2E: "1"
       SCAFFOLD_VISUAL_LIVE_GATE: "1"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - run:
           name: Ensure SSH & Git for checkout in Playwright container
@@ -693,6 +698,7 @@ jobs:
               apt-get update -qq && apt-get install -y --no-install-recommends openssh-client git ca-certificates
             fi
       - checkout
+      - restore-report-workspace
       - restore_cache:
           keys:
             - fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
@@ -745,10 +751,9 @@ jobs:
     environment:
       LIVE_API_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - restore_cache:
           keys:
             - py312-deps-v1-{{ checksum "src/backend/requirements.txt" }}-{{ checksum "scratch/ci/requirements.txt" }}
@@ -817,10 +822,9 @@ jobs:
       GITHUB_REPO: "Pruek-Sang/scaffold"
       EVIDENCE_BUCKET: "scaffold-cd-evidence-gen-lang-client-0658701327"
     steps:
-      - attach_workspace:
-          at: .
       - halt-if-doc-only
       - checkout
+      - restore-report-workspace
       - run:
           name: Skip verdict if neither CD deploy nor standalone On-Prod LiveTest ran
           command: |
