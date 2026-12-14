@@ -281,6 +281,12 @@ export function useBriefConversation(
         conversationIdRef.current = data.conversation_id;
       }
 
+      const program = data.mapping.program as Record<string, unknown> | undefined;
+      const requested = program?.region_code;
+      if (typeof requested === "string" && Object.hasOwn(draftRegions, requested)) {
+        setRegion(requested as DraftRegion);
+        setRegionChosen(true);
+      }
       const parsed = parseApiResponse(data);
       const assistantMessage: ChatMessage = {
         id: nextMessageId(),

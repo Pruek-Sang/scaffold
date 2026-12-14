@@ -135,3 +135,62 @@ def test_card_confirmation_changes_one_field_and_keeps_zero_and_false() -> None:
     for key, value in [("program.has_ev", 0), ("site.road_width_m", False), ("engineering.engineer_ack", True)]:
         with pytest.raises(HTTPException):
             configure_turn(state, map_brief_text(""), CardEdits(fields={key: value}))
+
+
+@pytest.mark.parametrize("region,kpa", [
+    ("central_bkk", 80), ("north", 120), ("northeast", 120), ("east", 100), ("west", 100), ("south", 90),
+])
+@pytest.mark.parametrize("panel", [None, "thai_standard_plugon", "full_rcbo_din_rail", "three_phase_load_center"])
+def test_region_and_panel_matrix(region: str, kpa: int, panel: str | None) -> None:
+    from app.schemas.brief import CardEdits
+    from app.services.brief_configuration import configure_turn
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_factors
+    from app.services.design_runs import _brief_panel_profile
+    from app.services.runtime_spec import apply_regional_soil
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(UUID(int=1))
+    phase = 3 if panel == "three_phase_load_center" else 1
+    fields = {"program.region_code": region, "program.electrical_phases": phase, "program.panel_profile": panel}
+    preview = configure_turn(state, map_brief_text("บ้าน 2 ชั้น"), CardEdits(fields=fields), preview=True)
+    assert not preview["conflicts"]
+    spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+    assert _brief_panel_profile(spec) == panel
+    basis = preliminary_basis(region, panel or "full_rcbo_din_rail")
+    assert basis["spread_bearing_kpa"] == kpa
+    assert (basis["region"]["material_factor"], basis["region"]["labor_factor"]) == regional_factors()[region]
+    declared = {"civil": {"soil_bearing_kpa": 159.25}}
+    assert apply_regional_soil(declared, basis) is None
+    assert declared == {"civil": {"soil_bearing_kpa": 159.25}}
+    if panel:
+        fields["program.electrical_phases"] = 4 - phase
+        other = create_initial_state(UUID(int=2))
+        check = configure_turn(other, map_brief_text(""), CardEdits(fields=fields), preview=True)
+        assert "panel_phase_mismatch" in check["conflicts"]
+
+
+def test_explicit_advanced_engineering_survives_room_edits() -> None:
+    from types import SimpleNamespace
+
+    from app.services.runtime_spec import compile_runtime_house_spec
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    text = ("บ้าน 2 ชั้น พื้นถึงพื้น 3.2 เมตร ฝ้าสูง 2.8 เมตร ผนังนอก 200 มม. ผนังใน 100 มม. "
+            "กำลังดิน 125 kPa เฮดปั๊ม 24 เมตร tank=1250 L septic=1600 L ติดโซลาร์ 450 W ต่อแผง "
+            "ติดแอร์ห้องนอนทุกห้อง ไม่ติด EV สร้างที่ภาคเหนือ")
+    first = map_brief_text(text)
+    compiler = SpecCompiler([])
+    spec = compiler.compile(first.mapping, first.confidence)
+    assert spec["program"]["region_code"]["value"] == "north"
+    runtime = compile_runtime_house_spec(SimpleNamespace(spec_json=spec, version=1, id=UUID(int=1)), [])
+    assert runtime.civil["soil_bearing_kpa"] == 125 and runtime.solar["panel_watt"] == 450
+    assert runtime.hvac["ac_target_rooms"] == ["bedroom"] and runtime.has_ev.value is False
+    spec["engineering"]["pump_head_m"] = {"value": 28, "source": "engineer", "unit": "m"}
+    edit = map_brief_text("บ้าน 3 ห้องนอน เฮดปั๊ม 18 เมตร")
+    revised = compiler.compile(edit.mapping, edit.confidence, previous_spec=spec)
+    for field in ("floor_to_floor_m", "ceiling_height_m", "wall_exterior_mm", "wall_interior_mm",
+                  "soil_bearing_kpa", "pump_head_m", "water_tank_l", "septic_l"):
+        assert revised["engineering"][field] == spec["engineering"][field], field

@@ -187,6 +187,10 @@ def configure_turn(
             conflicts.append(path)
         rows.append(dict(path=path, group=group, label=label, unit=unit, options=options,
                          saved=saved, text=text, value=value, conflict=conflict))
+    proposed = {row["path"]: row["value"] for row in rows}
+    panel = proposed["program.panel_profile"]
+    if panel and proposed["program.electrical_phases"] != (3 if panel == "three_phase_load_center" else 1):
+        conflicts.append("panel_phase_mismatch")
     if conflicts and not preview:
         raise HTTPException(status_code=409, detail={"code": "BRIEF_CONFLICT", "fields": conflicts})
 
@@ -256,3 +260,21 @@ def refresh_configuration(state: ConversationState) -> None:
     for key, entry in list(state.configuration.get("fields", {}).items()):
         if entry["value"] != _extract(mapping, key):
             del state.configuration["fields"][key]
+
+
+def prior_for_cards(
+    prior: dict[str, Any] | None, configuration: dict[str, Any],
+) -> dict[str, Any] | None:
+    """An explicit clear must not silently inherit a removed input."""
+    if not prior or "fields" not in configuration:
+        return prior
+    base = deepcopy(prior)
+    for path, change in configuration["fields"].items():
+        section, key = path.split(".")
+        entry = base.get(section, {}).get(key)
+        if isinstance(entry, dict) and entry.get("source") == "engineer":
+            if change["value"] != entry.get("value"):
+                raise HTTPException(status_code=409, detail="ต้องให้วิศวกรทวนค่าที่กำหนดไว้")
+        elif change["value"] is None:
+            base.get(section, {}).pop(key, None)
+    return base

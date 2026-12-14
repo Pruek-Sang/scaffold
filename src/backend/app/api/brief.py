@@ -34,7 +34,7 @@ from app.schemas.brief import (
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
 from app.services.brief_configuration import (
-    configure_turn, freeze_configuration, refresh_configuration, resolve_reference,
+    configure_turn, freeze_configuration, prior_for_cards, refresh_configuration, resolve_reference,
 )
 from app.services.rag import RagClient, RagClientError, RagService
 from src.ai.nlp.conversation_state import (
@@ -378,7 +378,7 @@ async def create_brief_turn(
                     }
                 previous_json = {**previous_spec.spec_json, "program": previous_program}
             spec_json = compiler.compile(
-                state.merged_mapping, state.confidence, previous_spec=previous_json,
+                state.merged_mapping, state.confidence, previous_spec=prior_for_cards(previous_json, state.configuration),
             )
             freeze_configuration(spec_json, state.configuration)
 

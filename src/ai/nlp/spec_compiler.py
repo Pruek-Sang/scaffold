@@ -283,11 +283,14 @@ class SpecCompiler:
                 roof["roof_material"] = dict(roof["material"])
 
         # Unrelated revisions must not turn declared inputs back into assumptions.
-        for key in ("pump_head_m", "soil_bearing_kpa"):
-            if mapping.get("engineering", {}).get(key) is None:
-                prior = ((previous_spec or {}).get("engineering") or {}).get(key)
-                if isinstance(prior, dict) and prior.get("source") in {"engineer", "user"}:
-                    spec["engineering"][key] = deepcopy(prior)
+        for key in ("pump_head_m", "soil_bearing_kpa", "water_tank_l", "septic_l", "ceiling_height_m",
+                    "wall_exterior_mm", "wall_interior_mm", "floor_to_floor_m"):
+            prior = ((previous_spec or {}).get("engineering") or {}).get(key)
+            if isinstance(prior, dict) and (
+                prior.get("source") == "engineer" or
+                (prior.get("source") == "user" and mapping.get("engineering", {}).get(key) is None)
+            ):
+                spec["engineering"][key] = deepcopy(prior)
 
         # Freeze the existing preliminary height before stairs/roof use it.
         # An unrelated Brief revision retains the previous resolved choice.
@@ -350,7 +353,7 @@ class SpecCompiler:
             # when the caller did not explicitly fix floor_to_floor_m. For 2+ storey houses with enclosed
             # default parking, keep the stair-compatible 3.00 m storey height unless the caller requested more.
             if (mapping.get("engineering", {}).get("floor_to_floor_m") is None
-                    and spec["engineering"].get("floor_to_floor_m", {}).get("source") != "user"):
+                    and spec["engineering"].get("floor_to_floor_m", {}).get("source") not in {"user", "engineer"}):
                 if floor_count <= 1:
                     required_f2f: float | None = 3.35 if has_parking else 3.20
                 elif not has_parking:
@@ -365,7 +368,7 @@ class SpecCompiler:
                             "value": required_f2f,
                         }
             brief_height = spec["engineering"].get("ceiling_height_m", {})
-            if brief_height.get("source") == "user" and brief_height.get("value") is not None:
+            if brief_height.get("source") in {"user", "engineer"} and brief_height.get("value") is not None:
                 spec["architecture"]["ceiling_height_m"] = brief_height["value"]
             spec["electrical"].setdefault("protect_all_branch_circuits", {
                 "value": True, "source": "system_default", "confidence": 0.6,

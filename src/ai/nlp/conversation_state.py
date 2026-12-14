@@ -157,7 +157,7 @@ class ConversationState:
         # Counts and individually confirmed dimensions retain their existing policy.
         if mapping.get("program", {}).get("electrical_phases") is not None:
             self.merged_mapping["program"].pop("panel_profile", None)
-        for preference in ("ac_target_rooms", "electrical_phases", "panel_profile", "has_ev",
+        for preference in ("region_code", "ac_target_rooms", "electrical_phases", "panel_profile", "has_ev",
                            "public_zone_partition_mode"):
             incoming = mapping.get("program", {}).get(preference)
             if incoming is not None:

@@ -82,6 +82,8 @@ function Editor({ inputValue, previewCards, submitCards, isPending, close }: Pro
           onChange={e => {setText(e.target.value); setCards(prev => ({...prev, resolved: []}));}}/>
       </label>
       <small>ทวนค่ากับเซิร์ฟเวอร์โดยไม่บันทึก การ์ดที่แก้จะแนบไปกับข้อความเดิมแยกทีละช่อง</small>
+      {data?.conflicts.includes("panel_phase_mismatch") &&
+        <p role="alert">เลือกเฟสให้ตรงกับตู้ LP-1 หรือใช้ตู้แบบอัตโนมัติ</p>}
       {error && <p role="alert">{error}</p>}
       <nav aria-label="หมวดข้อมูล">{groups.map(name =>
         <button type="button" key={name} aria-pressed={name === selected} onClick={() => setGroup(name)}>

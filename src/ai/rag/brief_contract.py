@@ -406,6 +406,12 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
         program["has_ev"] = charger.pop()
     elif charger:
         program["ev_conflict"] = True
+    region = re.search(r"สร้างที่\s*(?:ภาค)?(กรุงเทพฯ?|กลาง|เหนือ|อีสาน|ตะวันออกเฉียงเหนือ|ตะวันออก|ตะวันตก|ใต้)", text)
+    if region:
+        program["region_code"] = {
+            "เหนือ": "north", "ตะวันออกเฉียงเหนือ": "northeast", "อีสาน": "northeast",
+            "ตะวันออก": "east", "ตะวันตก": "west", "ใต้": "south",
+        }.get(region[1], "central_bkk")
     # BQ-7: narrow-lot priority (default extend depth)
     if re.search(r"(?:ลดขนาดห้อง|ชุด\s*compact|คงความลึก)", text, re.I):
         program["narrow_lot_priority"] = "compact_rooms"
@@ -1345,7 +1351,7 @@ def _orientation(text: str) -> str | None:
     directions = re.sub(_NORTH_BEARING, " ", text.lower())
     directions = re.sub(r"\b(north|south)[ -](east|west)\b", r"\1\2", directions)
     directions = re.sub(r"(?:ทิศ)?เหนือ(?:จริง)?\s*ไม่\s*ตรง|(?:true\s+)?north\s+(?:does\s+)?not\b", " ", directions)
-    directions = re.sub(r"ใต้\s*(?:ชั้น|ห้อง|บันได|ถุน)|ภาค(?:เหนือ|ใต้|ตะวันออก|ตะวันตก)", " ", directions)
+    directions = re.sub(r"ใต้\s*(?:ชั้น|ห้อง|บันได|ถุน)|ภาค(?:เหนือ|ใต้|ตะวันออกเฉียงเหนือ|ตะวันออก|ตะวันตก)", " ", directions)
     facing = _FRONT_FACING.search(directions)
     if facing:
         return orientations[facing[1] or facing[2]]
