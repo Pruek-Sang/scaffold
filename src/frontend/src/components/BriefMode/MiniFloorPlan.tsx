@@ -18,6 +18,7 @@ export const MiniFloorPlan: FC<MiniFloorPlanProps> = ({ isPending, stats }) => {
       <div className="brief-panel-heading">
         <div>
           <p className="eyebrow">Mini plan</p>
+          <small>ภาพผังแนวคิดเท่านั้น ห้ามวัดระยะหรือยืนยันที่ดินจากภาพ</small>
           <h2>
             {stats.orientation !== "-"
               ? `Facing ${stats.orientation}`

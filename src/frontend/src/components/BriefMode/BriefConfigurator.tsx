@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import type { CardEdits, CardPreview, CardRow, CardValue } from "../../services/scaffoldApi";
 import type { UseBriefConversationReturn } from "./useBriefConversation";
+import { SitePad } from "./BriefSiteAccessPlan";
 import "./briefConfigurator.css";
 
 type Props = Pick<UseBriefConversationReturn, "inputValue" | "previewCards" | "submitCards" | "isPending">;
@@ -86,6 +87,9 @@ function Editor({ inputValue, previewCards, submitCards, isPending, close }: Pro
         <button type="button" key={name} aria-pressed={name === selected} onClick={() => setGroup(name)}>
           {name}{data?.rows.some(row => row.group === name && row.conflict) ? " !" : ""}
         </button>)}</nav>
+      {selected === "ที่ดินและทิศ" && data && <fieldset className="pad-fields" disabled={isPending}>
+        <SitePad rows={data.rows} area={data.area} onEdit={edit} />
+      </fieldset>}
       <fieldset className="config-fields" disabled={isPending}>
         {data?.rows.filter(row => row.group === selected).map(row => {
           const key = row.path;

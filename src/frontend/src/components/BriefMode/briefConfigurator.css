@@ -27,3 +27,11 @@
 .brief-config .config-summary {font-size:14px; margin-top:16px; padding:12px; background:#809f8c20; border-radius:8px}
 .brief-config :focus-visible {outline:3px solid #ce8a3a;outline-offset:1px}
 @media(max-width:540px){.brief-config :is(header,footer,.config-body){padding:10px 14px}.brief-config footer span{width:100%}}
+
+
+.brief-config .pad-fields {border:0;padding:0;margin:0;min-width:0}
+.brief-config .config-pad {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));align-items:center;gap:18px;margin-bottom:16px;background:#809f8c14;border-radius:12px;padding:14px}
+.config-pad svg {max-height:210px;width:100%;display:block;fill:currentColor;font-size:13px}
+.config-pad button {margin:2px}
+.config-pad small {display:block;margin-top:8px}
+.config-compass span {display:inline-block;line-height:1;margin-right:10px;font-size:20px}
