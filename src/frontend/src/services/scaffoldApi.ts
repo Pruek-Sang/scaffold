@@ -463,6 +463,7 @@ export async function submitBriefTurn(
     previous_assistant_id?: string | null;
     preliminary?: boolean;
     input: BriefInputPayload;
+    reference?: { archetype_id: string; catalog_version: string } | null;
   },
 ): Promise<BriefTurnResponse> {
   return apiRequest<BriefTurnResponse>(`/brief/projects/${projectId}/turns`, {

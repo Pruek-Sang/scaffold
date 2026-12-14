@@ -92,6 +92,8 @@ class ConversationState:
     # NEW: pending correction that needs user confirmation
     pending_correction: dict[str, Any] | None = None
 
+    configuration: dict[str, Any] = field(default_factory=dict)
+
     def merge_turn(self, result: BriefMappingResult) -> None:
         """Merge a new turn's ``BriefMappingResult`` into accumulated state.
 
@@ -722,6 +724,7 @@ def state_from_mapping_run(run: object) -> ConversationState:
         turn_count=turn_count,
         is_ready=False,
         pending_correction=pending_correction,
+        configuration=copy.deepcopy(state_data.get("configuration", {})),
     )
     state.is_ready = state._check_ready()
     return state
@@ -749,5 +752,7 @@ def state_to_mapping_json(state: ConversationState) -> dict[str, Any]:
     }
     if state.pending_correction is not None:
         state_dict["pending_correction"] = dict(state.pending_correction)
+    if state.configuration:
+        state_dict["configuration"] = copy.deepcopy(state.configuration)
     result["__conversation_state"] = state_dict
     return result

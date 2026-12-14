@@ -795,6 +795,8 @@ async def execute_design_run(
         from app.services.spec_version import verified_spec_version
 
         runtime_snapshot["version"] = verified_spec_version(initial_snapshot or {}, spec.version)
+        if "brief_configuration" in spec.spec_json:
+            runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,

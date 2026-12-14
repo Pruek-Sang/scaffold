@@ -16,7 +16,13 @@ class BriefInputPayload(BaseModel):
     explicit_tier: Literal["brief", "detailed", "structured"] | None = None
 
 
+class HouseReference(BaseModel, extra="forbid", strict=True):
+    archetype_id: str = Field(max_length=64)
+    catalog_version: str = Field(max_length=24)
+
+
 class BriefTurnRequest(BaseModel):
+    reference: HouseReference | None = None
     previous_assistant_id: uuid.UUID | None = None
     preliminary: bool = False
     conversation_id: uuid.UUID | None = None

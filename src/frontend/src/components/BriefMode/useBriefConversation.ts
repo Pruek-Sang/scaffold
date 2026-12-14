@@ -1,3 +1,5 @@
+import { selectedReference } from "../HouseGallery/draft";
+import { useAuthStore } from "../../stores/authStore";
 import { runExportsKey, scheduleKey } from "../../services/projectQueryKeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -227,10 +229,13 @@ export function useBriefConversation(
     ]);
   }, []);
 
+  const referenceSent = useRef(false);
   const turnMutation = useMutation({
     mutationFn: (content: string) =>
-      guard.send(() =>
-        submitBriefTurn(projectId, {
+      guard.send(async () => {
+        const reference = selectedReference(useAuthStore.getState().user?.id, projectId);
+        const response = await submitBriefTurn(projectId, {
+          ...(reference || referenceSent.current ? { reference } : {}),
           ...(assistantId.current
             ? { previous_assistant_id: assistantId.current }
             : {}),
@@ -240,8 +245,10 @@ export function useBriefConversation(
             type: "text" as const,
             content,
           },
-        }),
-      ),
+        });
+        referenceSent.current = !!reference;
+        return response;
+      }),
     onSettled: () => {
       guard.finish("turn");
       if (guard.current()) setSavedRevision((n) => n + 1);

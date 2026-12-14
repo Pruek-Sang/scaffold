@@ -75,7 +75,8 @@ def load_reference_catalog(path: Path = REGISTRY) -> dict[str, dict[str, Any]]:
     for row in data["archetypes"]:
         key = row["archetype_id"]
         if (
-            key in index
+            row["version"] != data["catalog_version"]
+            or key in index
             or key in pending
             or row["visual_reference_status"] != "CONCEPT_REFERENCE_ONLY"
         ):

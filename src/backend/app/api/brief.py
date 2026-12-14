@@ -31,6 +31,7 @@ from app.security.project_access import (
 from app.schemas.brief import BriefDraftReference, BriefRegionReference, BriefTurnRequest, BriefTurnResponse
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
+from app.services.brief_configuration import freeze_configuration, resolve_reference
 from app.services.rag import RagClient, RagClientError, RagService
 from src.ai.nlp.conversation_state import (
     ConversationState,
@@ -180,6 +181,7 @@ async def create_brief_turn(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> BriefTurnResponse:
     project_id = project.id
+    reference = resolve_reference(payload.reference) if payload.reference else None
 
     governance = await AIGovernanceService(db).evaluate_request(
         current_user,
@@ -245,6 +247,10 @@ async def create_brief_turn(
 
     # ── Step 1: Load conversation state from latest mapping_run ────────
     state = await _load_or_create_state(project_id, conversation.id, db)
+    if reference:
+        state.configuration["reference"] = reference
+    elif "reference" in payload.model_fields_set:
+        state.configuration.pop("reference", None)
 
     # ── Step 2: Run the 3-tier NLP pipeline ────────────────────────────
     pipeline = _get_pipeline()
@@ -349,6 +355,7 @@ async def create_brief_turn(
             spec_json = compiler.compile(
                 state.merged_mapping, state.confidence, previous_spec=previous_json,
             )
+            freeze_configuration(spec_json, state.configuration)
 
             # ── Clear is_latest on existing specs for this project ──
             # This enforces ADR-002's "single latest spec" semantics.
