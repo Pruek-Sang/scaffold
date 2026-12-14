@@ -415,6 +415,67 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  test("gallery filters the manifest, supports keys, zoom, swipe and no matches", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.goto("/houses");
+    const cards = page.locator("[data-house]");
+    await expect(cards).toHaveCount(12);
+    await expect(page.getByText("SC-2F-COMPACT")).toHaveCount(0);
+    await cards.last().scrollIntoViewIfNeeded();
+    await expect(cards.last().locator("img")).toHaveJSProperty("complete", true);
+    const open = cards.first().getByRole("button", { name: /ดูภาพ/ });
+    await open.click();
+    const preview = page.getByRole("dialog");
+    await expect(preview).toContainText("SC-1F-MUJI");
+    await page.keyboard.press("ArrowRight");
+    await expect(preview).toContainText("SC-1F-NORDIC");
+    await preview.getByRole("button", { name: "ขยายภาพ" }).click();
+    expect(await preview.locator(".house-zoom").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    await preview.getByRole("button", { name: "ย่อภาพ" }).click();
+    await preview.locator("img").evaluate(el => {
+      for (const [name, x] of [["touchstart", 40], ["touchend", 240]] as const) {
+        const touch = new Touch({ identifier: 1, target: el, clientX: x, clientY: 50 });
+        el.dispatchEvent(new TouchEvent(name, { bubbles: true, touches: [touch], changedTouches: [touch] }));
+      }
+    });
+    await expect(preview).toContainText("SC-1F-MUJI");
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+    await page.getByRole("button", { name: "ตัวกรอง" }).click();
+    await page.getByLabel("จำนวนชั้น").selectOption("1");
+    await expect(cards).toHaveCount(6);
+    await page.getByLabel("ห้องนอน").selectOption("2");
+    await expect(cards).toHaveCount(1);
+    await page.getByLabel("ที่จอดรถ").selectOption("2");
+    await expect(page.getByText(/ไม่พบแบบบ้าน/)).toBeVisible();
+    await page.getByText("ล้างตัวกรอง").click();
+    await page.getByRole("combobox", { name: "สไตล์" }).selectOption("ร่วมสมัยปั้นหยา");
+    await page.getByRole("combobox", { name: "หลังคา" }).selectOption("ปั้นหยา");
+    await page.getByLabel("เป้าหมายไม่เกิน").selectOption("128");
+    await page.getByLabel("ที่ดินไม่เกิน").selectOption("59.5");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toHaveAttribute("data-house", "SC-1F-HIP");
+    await expect(page.getByLabel("งบประมาณ")).toBeDisabled();
+    expect(calls.filter(call => call.startsWith("POST") && !call.endsWith("/auth/refresh"))).toEqual([]);
+  });
+
+  test("gallery contains slow and broken photos and rejects stale catalog data", async ({ page }) => {
+    await mockScaffoldApi(page);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/SC-1F-MUJI.jpg", async route => { await hold; await route.abort(); });
+    await page.goto("/houses", { waitUntil: "domcontentloaded" });
+    const first = page.locator("[data-house]").first();
+    await expect(first.getByText("กำลังโหลดภาพ…")).toBeVisible();
+    release();
+    await expect(first.getByText("ภาพไม่พร้อมใช้งาน")).toBeVisible();
+    await expect(page.locator("[data-house]")).toHaveCount(12);
+    await page.route("**/archetypes/v1/manifest.json", route => fulfillJson(route, { catalog_version: "0" }));
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("เปิดคลังไม่ได้");
+    await expect(page.getByRole("link", { name: "ข้ามไป Brief" })).toBeVisible();
+  });
+
   test("houses is optional, protected and read-only before project choice", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/brief");

@@ -1,20 +1,164 @@
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bath,
+  BedDouble,
+  CarFront,
+  SlidersHorizontal,
+} from "lucide-react";
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { filters, matches, roof, useHouseCatalog, type House } from "./catalog";
+import { HousePhoto, HousePreview } from "./HousePreview";
+import "./houseGallery.css";
 
 export default function HouseGallery() {
   const { state } = useLocation();
+  const catalog = useHouseCatalog();
   return (
     <main className="house-gallery">
       <header>
         <Link to={state?.from === "/brief" ? "/brief" : "/"}>
           <ArrowLeft aria-hidden="true" size={18} /> ย้อนกลับ
         </Link>
+        <b>SCAFFOLD</b>
         <Link to="/brief">
           ข้ามไป Brief <ArrowRight aria-hidden="true" size={18} />
         </Link>
       </header>
-      <h1>คลังแบบบ้าน</h1>
-      <p>เลือกภาพแนวคิดเพื่อประกอบ Brief หรือข้ามไปเขียนความต้องการได้เลย</p>
+      <section className="house-collection">
+        <h1>คลังแบบบ้าน</h1>
+        <p>
+          ภาพแนวคิดเท่านั้น · ขนาดและพื้นที่เป็นค่าเบื้องต้น
+          ต้องตรวจผังจริงก่อนใช้
+        </p>
+        {catalog.isPending ? (
+          <p role="status">กำลังโหลดคลังแบบบ้าน…</p>
+        ) : catalog.isError ? (
+          <div role="alert">
+            เปิดคลังไม่ได้ กรุณาตรวจรุ่นและการเชื่อมต่อ{" "}
+            <button onClick={() => void catalog.refetch()}>ลองใหม่</button>
+          </div>
+        ) : (
+          <Collection houses={catalog.data.archetypes} />
+        )}
+      </section>
     </main>
+  );
+}
+
+function Collection({ houses }: { houses: House[] }) {
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const results = houses.filter((h) => matches(h, choices));
+  const count = Object.values(choices).filter(Boolean).length;
+  return (
+    <>
+      <div className="house-row house-summary">
+        <button
+          aria-expanded={expanded}
+          aria-controls="house-filters"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal aria-hidden="true" size={17} /> ตัวกรอง{" "}
+          {count ? `(${count})` : ""}
+        </button>
+        {count > 0 && (
+          <button onClick={() => setChoices({})}>ล้างตัวกรอง</button>
+        )}
+        <span role="status">
+          {results.length} จาก {houses.length} แบบ
+        </span>
+      </div>
+      <div id="house-filters" hidden={!expanded}>
+        {filters.map(({ label, read }) => (
+          <label key={label}>
+            {label}
+            <select
+              value={choices[label] ?? ""}
+              onChange={(e) =>
+                setChoices({ ...choices, [label]: e.target.value })
+              }
+            >
+              <option value="">ทั้งหมด</option>
+              {Array.from(new Set(houses.map((h) => read(h))))
+                .sort((a, b) =>
+                  String(a).localeCompare(String(b), "th", { numeric: true }),
+                )
+                .map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ))}
+        <label>
+          งบประมาณ
+          <select disabled>
+            <option>ยังไม่มีฐานราคา</option>
+          </select>
+        </label>
+      </div>
+      {!results.length && (
+        <p>ไม่พบแบบบ้านที่ตรงกับตัวกรอง ลองลดเงื่อนไขการค้นหา</p>
+      )}
+      <div className="house-grid">
+        {results.map((house, i) => {
+          const specs = house.inferred_engineering_defaults;
+          const lot = specs.min_lot_m;
+          return (
+            <article key={house.archetype_id} data-house={house.archetype_id}>
+              <button
+                className="house-open"
+                aria-label={`ดูภาพ ${house.name_th}`}
+                onClick={() => setPreview(i)}
+              >
+                <HousePhoto house={house} />
+              </button>
+              <div className="house-info">
+                <div className="house-row">
+                  <small>{house.archetype_id}</small>
+                  <span>หลังคา{roof(house)}</span>
+                </div>
+                <h2>{house.name_th}</h2>
+                <div className="house-specs">
+                  <span>
+                    <BedDouble aria-hidden="true" size={17} />
+                    {specs.bedrooms} ห้องนอน
+                  </span>
+                  <span>
+                    <Bath aria-hidden="true" size={17} />
+                    {specs.bathrooms} ห้องน้ำ
+                  </span>
+                  <span>
+                    <CarFront aria-hidden="true" size={17} />
+                    {specs.parking_count} คัน
+                  </span>
+                </div>
+                <p>
+                  ที่ดินขั้นต่ำ {lot.width} × {lot.depth} ม. ({lot.area_sqw}{" "}
+                  ตร.ว.)
+                </p>
+                <p>พื้นที่เป้าหมาย {specs.target_usable_area_m2} ตร.ม.</p>
+                <small className="house-warning">
+                  {house.area_review.status.startsWith("EXCEEDS_")
+                    ? "พื้นที่เป้าหมายเกินกรอบเบื้องต้น"
+                    : "รอตรวจพื้นที่จากผัง"}
+                </small>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {preview !== null && (
+        <HousePreview
+          houses={results}
+          initial={preview}
+          onClose={() => setPreview(null)}
+        />
+      )}
+    </>
   );
 }

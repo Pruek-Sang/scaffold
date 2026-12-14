@@ -1,0 +1,210 @@
+.house-gallery {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  font-size: 15px;
+  padding: 0 clamp(16px, 4vw, 72px) 56px;
+}
+.house-gallery > header,
+.house-collection {
+  max-width: 1440px;
+  margin: auto;
+}
+.house-gallery > header,
+.house-row,
+.house-specs,
+.house-specs span,
+.house-gallery :is(button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.house-gallery > header {
+  border-bottom: 1px solid var(--line);
+  padding-block: 14px;
+}
+.house-gallery > header b,
+.house-info .house-row small {
+  letter-spacing: 0.12em;
+  font: 600 13px var(--font-mono);
+  color: var(--gold);
+}
+.house-gallery :is(button, a, select) {
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--panel);
+  padding: 8px 13px;
+  text-decoration: none;
+  min-height: 44px;
+  font: inherit;
+  justify-content: center;
+}
+.house-gallery button:disabled {
+  cursor: default;
+}
+.house-gallery :is(button, a):hover:not(:disabled) {
+  border-color: var(--gold);
+}
+.house-gallery h1 {
+  font-size: clamp(30px, 3vw, 48px);
+  margin: 28px 0 0;
+  letter-spacing: -0.025em;
+}
+.house-gallery p {
+  margin: 0;
+  color: var(--text-soft);
+}
+.house-gallery .house-summary {
+  margin-block: 20px;
+  flex-wrap: wrap;
+}
+.house-summary [role="status"] {
+  margin-left: auto;
+}
+#house-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+#house-filters label {
+  font-size: 14px;
+  min-width: 0;
+}
+#house-filters select {
+  width: 100%;
+  margin-top: 4px;
+}
+.house-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.house-grid article {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.house-gallery .house-open {
+  padding: 0;
+  border: 0;
+  width: 100%;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.house-photo {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: var(--panel-3);
+}
+.house-photo img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.house-photo > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 1;
+}
+.house-expand {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  color: white;
+  filter: drop-shadow(0 1px 3px black);
+}
+.house-info {
+  padding: 18px 20px 22px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.house-info h2 {
+  margin: 8px 0 16px;
+  font-size: 19px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.house-specs {
+  margin-top: auto;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.house-specs span {
+  gap: 5px;
+}
+.house-warning {
+  color: var(--orange);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.house-preview {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  width: min(95vw, 1150px, 130dvh);
+  max-height: 95dvh;
+}
+.house-preview::backdrop {
+  background: #050912d9;
+}
+.house-zoom {
+  margin-block: 12px;
+  overflow: auto;
+  aspect-ratio: 16/9;
+  touch-action: pan-y pinch-zoom;
+}
+.house-zoom.enlarged {
+  touch-action: auto;
+}
+.house-zoom.enlarged .house-photo {
+  width: 200%;
+}
+@media (max-width: 1080px) {
+  .house-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  #house-filters:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .house-info {
+    padding: 16px;
+  }
+}
+@media (max-width: 700px) {
+  .house-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .house-gallery > header b {
+    display: none;
+  }
+  .house-gallery :is(button, a, select):not(.house-open) {
+    padding-inline: 10px;
+  }
+  .house-summary {
+    font-size: 14px;
+  }
+}
+@media (max-width: 380px) {
+  #house-filters:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
+}
