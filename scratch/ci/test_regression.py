@@ -1,0 +1,195 @@
+"""Negative controls for offline regression checks. No network or test DB required."""
+
+import json
+import xml.etree.ElementTree as ET
+
+import pytest
+import yaml
+
+import regression
+import ticket_gate
+from round_guard import BASELINE, check_round, signature
+
+
+def test_checked_in_test_inventory():
+    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
+    names = [p for group in suites.values() for p in group]
+    assert len(names) == len(set(names))
+    assert all((regression.ROOT / path).is_file() for path in names)
+    assert all(
+        any(path.endswith(name) for path in suites["fast"])
+        for name in (
+            "test_brief_configuration.py",
+            "test_rbac.py",
+            "test_boq.py",
+            "test_parity.py",
+            "test_viewer_scene.py",
+            "test_archetype_catalog.py",
+            "test_civil_v2_boq_parity.py",
+        )
+    )
+    records = json.loads(BASELINE.read_text(encoding="utf8"))
+    assert len(records) >= 65
+    known = [entry for entry in records.values() if entry is not None]
+    assert len(known) <= 11
+    assert all(entry["issues"] and len(entry["signature"]) == 64 for entry in known)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["same", "swapped", "missing", "skip", "changed", "error", "duplicate", "fixed"],
+)
+def test_round_changes_are_visible(tmp_path, kind):
+    old = tmp_path / "expected.json"
+    old.write_text(
+        json.dumps(
+            {
+                "t.py::a": {"signature": signature("bad 0x12a")},
+                "t.py::b": None,
+            }
+        ),
+        encoding="utf8",
+    )
+    xml = ET.Element("testsuite")
+    a = ET.SubElement(xml, "testcase", classname="t", name="a")
+    if kind not in ("fixed", "swapped"):
+        ET.SubElement(
+            a, "failure", message="wrong" if kind == "changed" else "bad 0x33d"
+        )
+    if kind != "missing":
+        b = ET.SubElement(xml, "testcase", classname="t", name="b")
+        if kind == "swapped":
+            ET.SubElement(b, "failure", message="bad 0x123")
+        if kind in ("skip", "error"):
+            ET.SubElement(b, "skipped" if kind == "skip" else "error")
+        if kind == "duplicate":
+            ET.SubElement(xml, "testcase", classname="t", name="b")
+    report = tmp_path / "actual.xml"
+    ET.ElementTree(xml).write(report)
+    result = check_round([report], old)
+    assert bool(result["regressions"]) == (kind not in ("same", "fixed"))
+    assert bool(result["resolved"]) == (kind in ("fixed", "swapped"))
+    if kind == "same":
+        assert result["known_failures"] == ["t.py::a"]
+
+
+def test_worker_rejects_external_database(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+asyncpg://example.invalid/scaffold_ci"
+    )
+    with pytest.raises(RuntimeError, match="loopback"):
+        regression.offline_worker("fast", tmp_path / "never.xml")
+
+
+@pytest.mark.parametrize("args", [["fast"], ["full", "--backend-only"]])
+def test_partial_runs_cannot_create_ticket_receipt(monkeypatch, args):
+    monkeypatch.setattr("sys.argv", ["regression.py", *args, "--ticket", "130"])
+    with pytest.raises(SystemExit) as exc:
+        regression.main()
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Closes #130",
+        "FIXES: Pruek-Sang/scaffold#130",
+        "resolved https://github.com/Pruek-Sang/scaffold/issues/130",
+    ],
+)
+def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
+    counts = dict(fast=268, full=2224, round=65, vitest=242, smoke=16, regressions=0)
+    proof = dict(ticket=130, source_sha256="expected", counts=counts)
+
+    def fake_git(*args):
+        if args[0] == "log":
+            return "docs\0update handoff\0code\0" + phrase + "\0"
+        if args[0] == "show":
+            assert args[1] == "code:scratch/ci/receipts/130.json"
+            return json.dumps(proof)
+        assert args[0] == "merge-base"
+        return ""
+
+    monkeypatch.setattr(ticket_gate, "git", fake_git)
+    monkeypatch.setattr(
+        ticket_gate, "fingerprint", lambda sha: "expected" if sha == "code" else "docs"
+    )
+    ticket_gate.verify("docs")
+    for key, value in (("regressions", 1), ("round", 64), ("smoke", 0)):
+        previous = counts[key]
+        counts[key] = value
+        with pytest.raises(RuntimeError):
+            ticket_gate.verify("docs")
+        counts[key] = previous
+    proof["source_sha256"] = "stale"
+    with pytest.raises(RuntimeError):
+        ticket_gate.verify("docs")
+
+
+def test_every_push_keeps_isolated_gates_and_no_production_default():
+    raw = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
+    assert "doc_only.skip" not in raw and "HEAD~1" not in raw
+    cfg = yaml.safe_load(raw)
+    assert not any(param["default"] for param in cfg["parameters"].values())
+    for job_name, commands in (
+        (
+            "backend-lint-and-fast-tests",
+            [
+                "ticket_gate.py check",
+                "mode=fast",
+                "mode=full",
+                "regression.py",
+                "pipeline.parameters.force_full_run",
+            ],
+        ),
+        (
+            "frontend-verify-and-build",
+            ["vitest run", "frontend-smoke.spec.ts", "--retries=0"],
+        ),
+    ):
+        job = cfg["jobs"][job_name]
+        commands_text = "\n".join(
+            s["run"]["command"]
+            for s in job["steps"]
+            if isinstance(s, dict) and "run" in s
+        )
+        assert "step halt" not in commands_text
+        assert all(c in commands_text for c in commands)
+
+
+def test_report_upload_preserves_failure_and_removes_payload(tmp_path):
+    path = tmp_path / "junit.xml"
+    tree = ET.ElementTree(
+        ET.fromstring(
+            '<testsuite tests="1" failures="1"><testcase name="a"><failure message="private info">'
+            "private info</failure><system-out>private info</system-out></testcase></testsuite>"
+        )
+    )
+    regression.publish_summary(path, tree)
+    assert "private info" not in path.read_text(encoding="utf8")
+    assert len(list(ET.parse(path).iter("failure"))) == 1
+
+
+def test_receipt_covers_program_data_but_permits_handoff_notes():
+    assert ticket_gate.included(
+        "src/backend/app/assets/boq/thai-preliminary-2026-q2.json"
+    )
+    assert ticket_gate.included(
+        "src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md"
+    )
+    assert ticket_gate.included("src/frontend/src/App.tsx")
+    assert not ticket_gate.included(".planning/STATE.md")
+    assert not ticket_gate.included("scratch/ci/receipts/130.json")
+
+
+def test_missing_smoke_cannot_hide_behind_a_large_vitest_run(tmp_path):
+    for count, filename in [
+        (270, "regression-fast.xml"),
+        (500, "01b-frontend-vitest.xml"),
+        (15, "01d-frontend-smoke.xml"),
+    ]:
+        (tmp_path / filename).write_text(
+            "<testsuite>" + "<testcase/>" * count + "</testsuite>"
+        )
+    with pytest.raises(RuntimeError, match="smoke"):
+        ticket_gate.check_reports(tmp_path)

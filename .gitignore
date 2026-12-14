@@ -102,3 +102,6 @@ scratch/checkout-sync-*/
 scratch/upstream-ingetrazo-*/
 scratch/ingecad-v066-source-*/
 scratch/measurement-before-helper-*/
+
+# Local offline CI results and machine-specific ticket receipts
+/scratch/ci-regression-local/

@@ -18,21 +18,13 @@ parameters:
   force_full_run:
     type: boolean
     default: false
-    description: "Bypass doc-only skip check and run all stages"
+    description: "Run the full isolated regression matrix, without opting into production"
 
 commands:
-  halt-if-doc-only:
-    description: "Halt job cleanly (green) when verify-source marked this commit doc-only"
+  attach-reports:
     steps:
       - attach_workspace:
           at: /tmp/workspace
-      - run:
-          name: Skip if doc-only commit
-          command: |
-            if [ -f /tmp/workspace/_cb_live_report/doc_only.skip ]; then
-              echo "[SKIP] Doc-only commit detected by verify-source — preserving free CircleCI credits."
-              circleci-agent step halt
-            fi
 
   restore-report-workspace:
     description: "Copy persisted _cb_live_report workspace into repo root AFTER checkout"
@@ -86,7 +78,7 @@ commands:
             - ~/google-cloud-sdk
 
 jobs:
-  # ── Stage 0: Exact SHA Verification + Doc-Only Credit Guard ──────────────
+  # ── Stage 0: Exact SHA Verification ──────────────
   verify-source:
     docker:
       - image: cimg/base:stable
@@ -96,33 +88,15 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Verify exact commit SHA and detect doc-only commits
+          name: Verify exact commit SHA
           command: |
             set -euo pipefail
             mkdir -p _cb_live_report
             test -n "$CIRCLE_SHA1"
             test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
 
-            FORCE_FULL="<< pipeline.parameters.force_full_run >>"
-            DEPLOY_PARAM="<< pipeline.parameters.deploy_production >>"
-            LIVE_PARAM="<< pipeline.parameters.run_onprod_livetest >>"
-
-            if [ "$FORCE_FULL" != "true" ] \
-              && [ "${CIRCLE_FORCE_FULL_RUN:-false}" != "true" ] \
-              && [ "$DEPLOY_PARAM" != "true" ] \
-              && [ "$LIVE_PARAM" != "true" ] \
-              && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-              CHANGED_FILES="$(git diff --name-only HEAD~1..HEAD)"
-              if [ -n "$CHANGED_FILES" ]; then
-                NON_DOC="$(printf '%s\n' "$CHANGED_FILES" | grep -Ev '(^|/)[^/]+\.md$|^src/docs/|^\.planning/|^scratch/' || true)"
-                if [ -z "$NON_DOC" ]; then
-                  echo "[INFO] All changed files are documentation/scratch only:"
-                  printf '%s\n' "$CHANGED_FILES"
-                  printf 'doc-only\n' > _cb_live_report/doc_only.skip
-                fi
-              fi
-            fi
-
+            # The final commit may only update a handoff after code changes in the same push.
+            printf '%s\n' "$CIRCLE_SHA1" > _cb_live_report/source.sha
             echo "[OK] Verified exact commit $CIRCLE_SHA1 (branch=$CIRCLE_BRANCH)"
       - persist_to_workspace:
           root: .
@@ -133,9 +107,14 @@ jobs:
   backend-lint-and-fast-tests:
     docker:
       - image: cimg/python:3.12
+      # Ephemeral service in this job only. No published ports or external DB credentials.
+      - image: pgvector/pgvector:pg16
+        environment:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
     resource_class: medium
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - restore_cache:
@@ -185,6 +164,7 @@ jobs:
             cd src/backend
             PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
               ../../scratch/ci/test_cad_shards.py \
+              ../../scratch/ci/test_regression.py \
               ../deploy/test/test_cloudbuild_reporter.py \
               ../deploy/test/test_gcs_evidence_fallback.py \
               ../deploy/test/test_cloud_run_release.py \
@@ -231,6 +211,23 @@ jobs:
 
             printf '%s\n' "$rc" > "$REPO_ROOT/_cb_live_report/stage1.exit"
             exit "$rc"
+      - run:
+          name: Isolated regression tests (Fast on every push, Full on request or before live checks)
+          no_output_timeout: 90m
+          command: |
+            set -euo pipefail
+            . .venv-ci/bin/activate
+            python scratch/ci/ticket_gate.py check
+            mode=fast
+            if [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
+               [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
+               [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]; then
+              mode=full
+            fi
+            python scratch/ci/regression.py "$mode" --backend-only --port 5432 --output _cb_live_report
+      - store_artifacts:
+          path: _cb_live_report
+          destination: regression
       - store_test_results:
           path: _cb_live_report
       - persist_to_workspace:
@@ -238,6 +235,7 @@ jobs:
           paths:
             - _cb_live_report/01-backend-fast.xml
             - _cb_live_report/01c-backend-catalog-sld.xml
+            - _cb_live_report/regression-fast.xml
             - _cb_live_report/stage1.exit
 
   # ── Stage 1B: Frontend Lint, Format, Type-Check, Vitest & Prod Build ──────
@@ -248,13 +246,16 @@ jobs:
     environment:
       WEB_API_BASE_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - restore_cache:
           keys:
             - fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
             - fe-npm-v1-
+      - restore_cache:
+          keys:
+            - chromium-v1-{{ arch }}-{{ checksum "src/frontend/package-lock.json" }}
       - run:
           name: Frontend lint, format, tsc, Vitest & production build
           command: |
@@ -270,10 +271,21 @@ jobs:
               npx tsc --noEmit || rc=1
               npx vitest run --reporter=default --reporter=junit \
                 --outputFile="$REPO_ROOT/_cb_live_report/01b-frontend-vitest.xml" || rc=1
+              unset LIVE_API_URL LIVE_FRONTEND_URL PLAYWRIGHT_BASE_URL
+              export CI=true SCAFFOLD_LIVE_E2E=0 SCAFFOLD_VISUAL_LIVE_GATE=0
+              export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$REPO_ROOT/_cb_live_report/01d-frontend-smoke.xml"
+              npx playwright install --with-deps --only-shell chromium || rc=1
+              npm run e2e -- e2e/frontend-smoke.spec.ts --project=chromium \
+                --workers=2 --retries=0 --reporter=junit || rc=1
+              test -s "$PLAYWRIGHT_JUNIT_OUTPUT_FILE" || rc=1
               VITE_SCAFFOLD_API_BASE_URL="$WEB_API_BASE_URL" npm run build || rc=1
             fi
             printf '%s\n' "$rc" > "$REPO_ROOT/_cb_live_report/stage2.exit"
             exit "$rc"
+      - save_cache:
+          key: chromium-v1-{{ arch }}-{{ checksum "src/frontend/package-lock.json" }}
+          paths:
+            - ~/.cache/ms-playwright
       - save_cache:
           key: fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
           paths:
@@ -284,6 +296,7 @@ jobs:
           root: .
           paths:
             - _cb_live_report/01b-frontend-vitest.xml
+            - _cb_live_report/01d-frontend-smoke.xml
             - _cb_live_report/stage2.exit
 
   # ── Stage 1C + Stage 2: Gateway 1 GiB Build + PG16 Migration + 32-Doc Audit
@@ -292,7 +305,7 @@ jobs:
       image: ubuntu-2204:current
     resource_class: medium
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - restore_cache:
@@ -477,7 +490,7 @@ jobs:
     environment:
       GITHUB_REPO: "Pruek-Sang/scaffold"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - run:
@@ -490,9 +503,11 @@ jobs:
             echo "=================================================================="
             echo "PRE-DEPLOY STAGE EXITS: stage1_backend=$s1 | stage2_frontend=$s2 | stage4_ephemeral32=$s4"
             echo "=================================================================="
+            python scratch/ci/ticket_gate.py reports
             report_rc=0
             python src/deploy/cloudbuild/summarize_junit.py \
               --junit-glob="_cb_live_report/01*.xml" \
+              --junit-glob="_cb_live_report/regression-fast.xml" \
               --junit-glob="_cb_live_report/02-*.xml" \
               --context="circleci/pre-deploy-gate" \
               --min-tests=150 \
@@ -523,7 +538,7 @@ jobs:
       WEB_API_BASE_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
       EVIDENCE_BUCKET: "scaffold-cd-evidence-gen-lang-client-0658701327"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - run:
@@ -621,7 +636,7 @@ jobs:
       LIVE_FRONTEND_URL: "https://scaffold-web-portal-rc5mtgajza-as.a.run.app"
       LIVE_RAG_URL: "https://scaffold-rag-rc5mtgajza-as.a.run.app"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - run:
@@ -669,7 +684,7 @@ jobs:
       SCAFFOLD_LIVE_E2E: "1"
       SCAFFOLD_VISUAL_LIVE_GATE: "1"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - run:
           name: Ensure SSH & Git for checkout in Playwright container
           command: |
@@ -729,7 +744,7 @@ jobs:
     environment:
       LIVE_API_URL: "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - restore_cache:
@@ -799,7 +814,7 @@ jobs:
       GITHUB_REPO: "Pruek-Sang/scaffold"
       EVIDENCE_BUCKET: "scaffold-cd-evidence-gen-lang-client-0658701327"
     steps:
-      - halt-if-doc-only
+      - attach-reports
       - checkout
       - restore-report-workspace
       - run:

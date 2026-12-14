@@ -1,0 +1,127 @@
+{
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g": {
+    "issues": [
+      131
+    ],
+    "signature": "941e77fbe1a9c44590c82392a1fa4d137805bbba846515e4d0d281675184d44a"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_actual_site_alias_revision_roundtrip[land_area_sqw-aliases0-55.0]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_actual_site_alias_revision_roundtrip[side_setback_m-aliases1-1.75]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[one-floor-basic]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[one-floor-wet-core]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-solar]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-three-phase]": {
+    "issues": [
+      131,
+      133
+    ],
+    "signature": "ad7c5603d415e93fa2dfbf150d888f4c42c7b9864dd01efc2a434b8156ce5c1a"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_price_book_mutation_changes_only_price_derived_outputs": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_architectural_contributors[counter_clearance]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_architectural_contributors[dimensions_floor1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_architectural_contributors[dimensions_floor2]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_complete_power_export[brief-default-one-floor-1-2-1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_complete_power_export[canonical-basic-1-2-1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_complete_power_export[protected-expanded-hallway-2-4-3]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_complete_power_export[report-two-floor-2-3-2]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_panel_download_and_cad_component[1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_panel_download_and_cad_component[3]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[necessary_vehicle_width]": {
+    "issues": [
+      130,
+      131
+    ],
+    "signature": "ae5bdf2e99494bcdf78cba855659eccd3c146cc8821614f5a19960163bbcdc7a"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[source_geometry]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_main_branch_roles[main32-branch20]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_main_branch_roles[main32-branch25]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_main_branch_roles[original]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[layout]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_pump_pdf_roundtrip[numeric]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_rcp_contributors[control_identity]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_rcp_contributors[dimension_clearance]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_rcp_control_convention[curved]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_rcp_control_convention[dashed]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_contributors[dimension_clearance]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_contributors[source_geometry]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[False]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_floor_identity_transport[True]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_view_coordination_gaps[elevation_gaps]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_roof_view_coordination_gaps[section_gaps]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_sanitary_plan_component[monochrome_pipe_distinction]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_sanitary_plan_component[own_label_overlap]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[east]": {
+    "issues": [
+      133
+    ],
+    "signature": "9f75a430e4f1bb8c6339682bd40109421a523ba9faac0ca516d49933547d8f78"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[north]": {
+    "issues": [
+      133
+    ],
+    "signature": "9f75a430e4f1bb8c6339682bd40109421a523ba9faac0ca516d49933547d8f78"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[south]": {
+    "issues": [
+      133
+    ],
+    "signature": "9f75a430e4f1bb8c6339682bd40109421a523ba9faac0ca516d49933547d8f78"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[west]": {
+    "issues": [
+      133
+    ],
+    "signature": "9f75a430e4f1bb8c6339682bd40109421a523ba9faac0ca516d49933547d8f78"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_source_constraints[building_setback]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_source_constraints[roof_lot_containment]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_source_constraints[runtime_area]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_source_constraints[single_frontage]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_sld_pdf_readability_and_ports[1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_sld_pdf_readability_and_ports[3]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[installed]": {
+    "issues": [
+      131
+    ],
+    "signature": "edfcf078d5674265b8e917230bbbcd7067ce10b0ec57be9d001ae78803a51404"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[none]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[ready]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_lighting_inventory[controlled_stair_light_ids-1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_lighting_inventory[controlled_stair_light_ids-2]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_lighting_inventory[light_ids-1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_lighting_inventory[light_ids-2]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_surface_approach[1]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_stair_surface_approach[2]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bathroom_access]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bedroom_access]": {
+    "issues": [
+      130,
+      131
+    ],
+    "signature": "d3eece9379f5621fcf3a4267b4fd8397aed721727236f63de3270fc6ccad271d"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[implicit_ac]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[public_status]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[pump_membership]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[utility_access]": {
+    "issues": [
+      130,
+      131
+    ],
+    "signature": "baa686a731298f900f389d4bb95f0348a9e67766baadbd37fb9c4bd1ce6ea774"
+  },
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[wire_minimum]": null,
+  "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_two_floor_brief_snapshot_canvas_export": {
+    "issues": [
+      131,
+      133
+    ],
+    "signature": "b7a53152bcd893e619a45811e09d655e51ab57ea9810e559a5123f18c5fca463"
+  },
+  "tests/semantic/test_design_run_geometry_recovery.py::test_design_run_repairs_legacy_preliminary_openings_from_brief": null,
+  "tests/semantic/test_design_run_geometry_recovery.py::test_design_run_repairs_legacy_preliminary_room_geometry": null
+}
