@@ -1462,11 +1462,11 @@ test.describe("SCAFFOLD visual live gate", () => {
 
       const runButton = page.getByTestId("brief-run-design-model-button");
       await expect(runButton).toBeEnabled({ timeout: 30_000 });
-      const designRunResponse = await test.step(
-        "Create one design run and wait for its response",
-        async () => {
-          // The deployed gateway can take >120 s. Keep the six-minute journey
-          // bound, surface slow responses and never submit a second POST.
+      const designRunResponse =
+        await test.step("Create one design run and wait for its response", async () => {
+          // The tablet run on build f5aa373b returned 201 after 183.743 s.
+          // Allow four minutes for this single POST within the six-minute
+          // journey. Keep the slow-response warning and never resubmit.
           const start = Date.now();
           const [response] = await Promise.all([
             page.waitForResponse(
@@ -1474,7 +1474,7 @@ test.describe("SCAFFOLD visual live gate", () => {
                 apiPath(r.url()) ===
                   `/api/v1/projects/${projectId}/design-runs` &&
                 r.request().method() === "POST",
-              { timeout: 180_000 },
+              { timeout: 240_000 },
             ),
             runButton.click(),
           ]);
@@ -1483,8 +1483,7 @@ test.describe("SCAFFOLD visual live gate", () => {
             console.warn(`[visual-gate] slow design-runs POST: ${elapsed} ms`);
           }
           return response;
-        },
-      );
+        });
       const designRunResponseText = await designRunResponse.text();
       expect(designRunResponse.ok(), designRunResponseText).toBe(true);
       const designRunBody = JSON.parse(designRunResponseText) as {
