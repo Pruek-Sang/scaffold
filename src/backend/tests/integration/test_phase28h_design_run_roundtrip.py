@@ -588,6 +588,7 @@ async def test_phase28i_complete_source_brief_variation(
     async with factory() as session:
         data = await ExportService()._load_generation_data(session, uuid.UUID(run["id"]))
         generator_input = _build_generator_input(*data)
+    assert generator_input.spec_version == run["input_snapshot"]["version"] == canvas["spec_version"] == spec["version"]
     (tmp_path / "source-input.json").write_text(json.dumps(asdict(generator_input), indent=2, default=str), encoding="utf-8")
     source_before = asdict(generator_input)
     expected_trace = json.loads(json.dumps(build_sanitary_artifact_trace(build_sanitary_route_model(generator_input))))
@@ -630,6 +631,7 @@ async def test_phase28i_complete_source_brief_variation(
     assert parity["verdict"] == "PASS", parity["errors"]
     with zipfile.ZipFile(io.BytesIO(package)) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
+        assert str(manifest["spec_version"]) == str(generator_input.spec_version)
         assert manifest["export_id"] == artifacts["FLR-PLAN-DXF"]["export_id"]
         assert manifest["design_run_id"] == run["id"]
         model = json.loads(bundle.read(manifest["drawing_set"]["proofs"]["model"]))

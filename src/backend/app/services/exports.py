@@ -41,6 +41,7 @@ from sqlalchemy.orm import selectinload
 from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
 from app.models.run_results import BOQItem, CalcResult, DesignRun
+from app.services.spec_version import verified_spec_version
 from app.services.generators import (
     GeneratorInput,
     generate_arch_boq,
@@ -1656,6 +1657,7 @@ def _build_generator_input(
     calc_results: Sequence[CalcResult],
     boq_items: Sequence[BOQItem],
     geom_data: dict[str, Any] | None = None,
+    bound_spec_version: int | None = None,
 ) -> GeneratorInput:
     """Build a GeneratorInput from database objects."""
     calc_results_dict: dict[str, Any] = {}
@@ -1760,6 +1762,13 @@ def _build_generator_input(
     elif hasattr(design_run, "spec_json"):
         spec_json = design_run.spec_json
 
+    # Offline callers need an explicit frozen pin. Database reads always supply
+    # the version of this run's exact (project_id, spec_id) pair.
+    spec_version = verified_spec_version(
+        spec_json, bound_spec_version if bound_spec_version is not None else spec_json.get("version")
+    )
+    spec_json = {**spec_json, "version": spec_version}
+
     # Map geometry payload if available
     dxf_comp = _map_dxf_composition(
         design_run,
@@ -1808,7 +1817,6 @@ def _build_generator_input(
     project_id = project.id if hasattr(project, "id") else design_run.project_id
     project_name = project.name if hasattr(project, "name") else ""
     project_code = project.code if hasattr(project, "code") else ""
-    spec_version = int(spec_json.get("version", 1))
     from app.services.mep_geometry_enrichment import (
         enrich_mep_calculations_with_geometry,
     )
@@ -2050,13 +2058,14 @@ class ExportService:
         Sequence[CalcResult],
         Sequence[BOQItem],
         dict[str, Any],
+        int,
     ]:
         """Load all data needed for generation in one pass.
 
         Returns:
-            Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items, geom_data).
+            Tuple of (design_run, project, rooms_with_floors, calc_results, boq_items, geom_data, spec_version).
         """
-        from app.models.bim_core import Project
+        from app.models.bim_core import Project, ProjectSpec
 
         # Load design run
         stmt = select(DesignRun).where(DesignRun.id == design_run_id)
@@ -2080,6 +2089,15 @@ class ExportService:
             raise ValueError(
                 f"DesignRun {design_run.id} has no spec_id; source lineage cannot be verified"
             )
+
+        # Read only identity metadata. Never use latest, spec_json or live geometry.
+        version = await db.scalar(
+            select(ProjectSpec.version).where(
+                ProjectSpec.id == design_run.spec_id,
+                ProjectSpec.project_id == design_run.project_id,
+            )
+        )
+        spec_version = verified_spec_version(design_run.input_snapshot or {}, version)
 
         # Exports are reproducible run artifacts. Mutable spec rows are never a
         # fallback for a completed run.
@@ -2201,7 +2219,7 @@ class ExportService:
             RouteVertex.vertex_order,
         )
 
-        return design_run, project, rooms, calc_results, boq_items, geom_data
+        return design_run, project, rooms, calc_results, boq_items, geom_data, spec_version
 
     async def generate_all(
         self,
@@ -2394,6 +2412,7 @@ class ExportService:
             calc_results,
             boq_items,
             geom_data,
+            spec_version,
         ) = await self._load_generation_data(
             db,
             design_run_id,
@@ -2407,6 +2426,7 @@ class ExportService:
             calc_results,
             boq_items,
             geom_data,
+            spec_version,
         )
 
         if doc_code == "A-00":

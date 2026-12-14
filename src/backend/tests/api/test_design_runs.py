@@ -513,6 +513,7 @@ class TestExecuteDesignRun:
 
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
+        mock_spec.version = 3
         mock_spec.spec_json = {
             "program": {
                 "floor_count": 1,
@@ -799,6 +800,7 @@ class TestExecuteDesignRun:
 
         # ── Mock ProjectSpec ──────────────────────────────────────────
         mock_spec = MagicMock()
+        mock_spec.version = 3
         mock_spec.spec_json = {
             "program": {
                 "floor_count": 1,

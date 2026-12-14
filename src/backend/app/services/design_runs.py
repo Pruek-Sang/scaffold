@@ -787,6 +787,11 @@ async def execute_design_run(
             )
             house_spec = runtime_spec.to_calculator_payload()
             runtime_snapshot = runtime_spec.model_dump(mode="json")
+        # Both runtime paths above reconstruct the payload. Pin only after the
+        # final reconstruction, before calculations freeze the run.
+        from app.services.spec_version import verified_spec_version
+
+        runtime_snapshot["version"] = verified_spec_version(initial_snapshot or {}, spec.version)
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,
@@ -1543,7 +1548,7 @@ async def execute_design_run(
                 estimate_review,
                 GeneratorInput(
                     project_id=run.project_id, project_name=project.name, project_code=project.code,
-                    design_run_id=run.id, spec_id=run.spec_id, spec_version=int(runtime_snapshot.get("version", 1)),
+                    design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],
                     rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
                     boq_items=[{
                         "discipline": row.discipline, "section": row.section, "description": row.description,
