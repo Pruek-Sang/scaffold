@@ -1,5 +1,13 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## RF04 #130 · ff8c09f6 · 2026-12-15 00:55 ICT
+
+RF04 #130 OPEN. ff8c09f6 includes bbba9334 and fa8b75cb. CircleCI job #109 found 8 MyPy errors. Fix checked locally using exact CI Ruff and MyPy 379 files; Fast 272/272; warning-strict two-hand replay 2/2. DXF E-201 timed out at 64s for both hands. Legacy roof geometry clearance reproduced on 377c19e7. See src/docs/outputs/RF04_MUJI_20261215/README.md. Do not bypass either check. Check subsequent SHA on both workflows. Keep HIP gated. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 2 successful, 1 pending, 1 failed, 2 successful, 1 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · ff8c09f6 · 2026-12-15 00:48 ICT
+
+Both remote branches confirmed at ff8c09f6 via ticket_gate. Includes fa8b75cb (replay test) and bbba9334 (MUJI). Check both CircleCI workflow IDs for that SHA, no rerun. Local API mirror and normal passed through saved run, Canvas, BOQ reconciliation. 50/77 priced in isolated fixture, see src/docs/outputs/RF04_MUJI_20261215/README.md. #130 OPEN. Inspect arc9 (started on earlier source), ROOF and CAD failures; HIP remains gated. Keep local PG 55826 until tests exit and verify no clients. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 1 successful, 3 pending, 0 failed, 1 successful, 3 pending, 0 failed. CircleCI only. Protected historical diffs excluded.
+
 ## RF04 #130 · bbba9334 · 2026-12-15 00:45 ICT
 
 #130 RF04 in progress. e8ba7a89 fixed fresh DB seeding. CircleCI main passed, codex failed BriefReplay timing on that SHA. fa8b75cb fixes the race. MUJI explicit measured pilot, grid, roof and geometry through Brief. Net 63.21 m² on 16 × 22 m lot. No 105 m² promise. Preliminary only. Confirmed geometry stays locked. Frontend 243/243 and smoke 16/16. Local scaffold_ci only. Open HIP, CAD/sections, full gate and CircleCI verification. No construction approval. Backend bbba9334. See src/docs/outputs/RF04_MUJI_20261215/README.md. Price coverage 50/77 in fixture. Check arc9 XML when finished, earlier in-progress source reported failures. No live/deploy. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.

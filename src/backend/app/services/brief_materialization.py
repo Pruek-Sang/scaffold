@@ -34,7 +34,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Sequence, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol, Sequence, TypedDict
 
 if TYPE_CHECKING:
     from app.services.calculators.civil_v2.framing_load_path import FramingGrid
@@ -1022,6 +1022,21 @@ _ROOF_EAVE_WALL_DATUM = "ROOF-EAVE-SOURCE-EXTERIOR-WALL-TOP/1"
 _ROOF_EAVE_WALL_CONTACT_DATUM = "ROOF-EAVE-FROM-EXTERIOR-WALL-CONTACT/1"
 
 
+class _RoofSolver(Protocol):
+    """Keyword arguments shared by the primary and attached roof solvers."""
+
+    def __call__(
+        self,
+        *,
+        footprint_mm: Sequence[tuple[float, float]],
+        roof_type: str,
+        slope_deg: float,
+        eave_elevation_mm: float,
+        overhang_mm: float,
+        slope_direction_deg: float,
+    ) -> dict[str, Any]: ...
+
+
 async def _ensure_roof_plane(
     db: AsyncSession,
     project: Project,
@@ -1218,6 +1233,7 @@ async def _ensure_roof_plane(
                                      "source_spec_id": str(project_spec.id)}
     from functools import partial
 
+    solver: _RoofSolver
     if pilot:
         if extent is None or attached_carport_box is None or not anchor_walls:
             raise reject("Cannot tie the carport roof to an exterior gable face.")
@@ -1384,7 +1400,7 @@ async def _ensure_roof_plane(
             attached_walls = [wall for wall in anchor_walls if wall_axis is not None
                               and abs(float(wall.start_x_m) - wall_axis) < 1e-7
                               and abs(float(wall.end_x_m) - wall_axis) < 1e-7]
-            cp_solve = solve_rectangular_roof
+            cp_solve: _RoofSolver = solve_rectangular_roof
             cp_roof_fp, cp_overhang = cp_fp, 300.0
             cp_host: dict[str, Any] = {}
             if attached_walls and wall_axis is not None:

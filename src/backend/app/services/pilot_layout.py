@@ -268,12 +268,10 @@ def pilot_selection(
             x, right = reflect_span(w, x, right)
         row = rows[code]
         a, b = round(right - x, 4), round(back - y, 4)
-        row.update(
-            width_m=a,
-            length_m=b,
-            dimension_rule=key,
-            dimension_source="standard_preliminary",
-        )
+        row["width_m"] = a
+        row["length_m"] = b
+        row["dimension_rule"] = key
+        row["dimension_source"] = "standard_preliminary"
         layout.rooms.append(
             RoomLayout(
                 uuid.uuid5(fid, code),
