@@ -27,6 +27,7 @@ import {
   humanKey,
 } from "./briefMappingAdapter";
 import type { BriefStats } from "./briefMappingAdapter";
+import { toggleBriefPreset, type BriefPresetGroup } from "./briefPresets";
 import { readSiteAccessPlan } from "./BriefSiteAccessPlan";
 
 let messageCounter = 0;
@@ -151,6 +152,8 @@ export function parseApiResponse(response: BriefTurnResponse): {
 export interface UseBriefConversationReturn {
   messages: ChatMessage[];
   inputValue: string;
+  activeMessageId: string | undefined;
+  handlePresetClick: (group: BriefPresetGroup, text: string) => void;
   setInputValue: React.Dispatch<React.SetStateAction<string>>;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   chatEndRef: React.RefObject<HTMLDivElement | null>;
@@ -522,6 +525,14 @@ export function useBriefConversation(
     [handleSubmit],
   );
 
+  const handlePresetClick = useCallback(
+    (group: BriefPresetGroup, text: string) => {
+      setInputValue((draft) => toggleBriefPreset(draft, group, text));
+      inputRef.current?.focus();
+    },
+    [],
+  );
+
   const handleFollowUpClick = useCallback((question: string) => {
     setInputValue(question);
     inputRef.current?.focus();
@@ -672,9 +683,20 @@ export function useBriefConversation(
     [projectId, latestSpec.specId, reviseMutation],
   );
 
+  // The newest successful accumulated response owns the active choices.
+  // Historical questions remain readable, but cannot submit stale choices.
+  const activeMessageId = [...messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === "assistant" && message.properties !== undefined,
+    )?.id;
+
   return {
     messages,
     inputValue,
+    activeMessageId,
+    handlePresetClick,
     setInputValue,
     inputRef,
     chatEndRef,
