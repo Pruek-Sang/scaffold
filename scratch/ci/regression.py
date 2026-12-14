@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import runpy
 import shutil
 import socket
 import subprocess
@@ -23,13 +24,17 @@ SUITES = Path(__file__).with_name("regression_suites.json")
 FRONT = ROOT / "src/frontend"
 
 
-def local_database(port: int, password_file: Path | None) -> None:
+def local_database(
+    port: int, password_file: Path | None, database: str = "scaffold_ci"
+) -> None:
     # Build the URL here. Never inherit DATABASE_URL, a pooler, or production credentials.
     import psycopg2
 
     password = (
         password_file.read_text(encoding="utf-8-sig").strip() if password_file else ""
     )
+    if database not in ("scaffold_test", "scaffold_ci"):
+        raise ValueError("Only local regression databases are allowed")
     if not 1 <= port <= 65535:
         raise ValueError("Invalid PostgreSQL test port")
     for name in list(os.environ):
@@ -38,7 +43,7 @@ def local_database(port: int, password_file: Path | None) -> None:
     conn = psycopg2.connect(
         host="127.0.0.1",
         port=port,
-        dbname="scaffold_ci",
+        dbname=database,
         user="postgres",
         password=password,
         gssencmode="disable",
@@ -47,13 +52,13 @@ def local_database(port: int, password_file: Path | None) -> None:
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT current_database(), inet_server_port()")
-            if cur.fetchone() != ("scaffold_ci", port):
+            if cur.fetchone() != (database, port):
                 raise RuntimeError("Unexpected test database or port")
     finally:
         conn.close()
     user = "postgres" + (":" + quote(password, safe="") if password else "")
     os.environ.update(
-        DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/scaffold_ci",
+        DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/{database}",
         DATABASE_SSL="false",
         SCAFFOLD_ALLOW_PROD_LIVE_TESTS="0",
         SCAFFOLD_SKIP_DB_SEED="0",
@@ -73,7 +78,7 @@ def offline_worker(action: str, report: Path) -> int:
     if (
         db.scheme != "postgresql+asyncpg"
         or db.hostname != "127.0.0.1"
-        or db.path != "/scaffold_ci"
+        or db.path not in ("/scaffold_ci", "/scaffold_test")
         or db.query
     ):
         raise RuntimeError("Regression workers require a loopback scaffold_ci DB")
@@ -102,6 +107,12 @@ def offline_worker(action: str, report: Path) -> int:
         cfg = Config(str(directory / "alembic.ini"))
         cfg.set_main_option("script_location", str(directory))
         command.upgrade(cfg, "head")
+        # Alembic installs the price book, but a fresh PG service has no active
+        # StandardProfile. Use the same idempotent seed as the isolated export audit.
+        runpy.run_path(
+            str(directory.parent / "seeds/seed_standard_profiles.py"),
+            run_name="__main__",
+        )
         return 0
 
     import pytest
@@ -158,7 +169,7 @@ def run_suite(action: str, out: Path) -> int:
         str(report),
     ]
     # Do not publish the environment, DB URL, test payloads or rendered tracebacks.
-    print(f"Running {action} on isolated scaffold_ci", flush=True)
+    print(f"Running {action} on isolated PostgreSQL", flush=True)
     process = subprocess.run(
         cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     )

@@ -1,5 +1,10 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## CircleCI · Fresh DB repair · 2026-12-14 23:56 ICT
+
+- `377c19e7` both workflows caught a missing active StandardProfile in the replay case. Fresh local DB reproduced 267/268. Reuse the official profile seed after migration. Two bootstraps produce one active profile, 268/268 passed, contracts 26/26 + Ruff and MyPy green. Temporary scaffold_test removed.
+- Check the new SHA on both branches. Continue #130 C032 after CI. At 2026-12-15 00:04 ICT PIDs 29444/22936 had exited without regression-full.xml. Stopped the idle local PG on 55826. No Full receipt. Re-run Full on the finished RF04 source. No production work or ticket closure.
+
 ## CircleCI e27c09fd · Fast verified · 2026-12-14 23:46 ICT
 
 - Read [SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md](../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md). Fast 268/268 (27.259 s), Vitest 242/242, Chromium 16/16, regression/CI contracts 26/26, Ruff + MyPy 4 files. Shell 18, branch guards 8, mode flags 8, legacy flags 4. RF01 replay 11 known/0 new, RF03 first run 11 known/1 new as expected.
