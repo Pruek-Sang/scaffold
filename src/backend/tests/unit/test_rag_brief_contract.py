@@ -262,3 +262,12 @@ def test_shared_lot_units_do_not_borrow_road_or_invent_dimensions() -> None:
         candidate = map_brief_text(text).mapping["site"]
         assert calculated_lot_area(candidate) is None
         assert candidate["plot_width_m"] is None
+
+
+def test_rear_north_is_not_a_parking_level_or_province() -> None:
+    for text in ("จอดรถ 2 คันใต้ชั้น 2", "สร้างที่ภาคเหนือ", "โรงรถใต้ห้องนอน"):
+        assert map_brief_text(text).mapping["site"]["front_orientation"] is None
+    site = map_brief_text("หน้าบ้านหันทิศใต้ ทิศเหนืออยู่หลังบ้าน").mapping["site"]
+    assert (site["front_orientation"], site["north_direction"]) == ("south", 0)
+    assert "direction_conflict" in map_brief_text("หน้าบ้านหันทิศเหนือ ทิศเหนืออยู่หลังบ้าน").unresolved
+    assert "direction_conflict" in map_brief_text("หน้าบ้านหันทิศเหนือ หน้าบ้านหันทิศใต้").unresolved

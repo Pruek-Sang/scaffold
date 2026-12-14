@@ -126,6 +126,10 @@ class ConversationState:
 
         turn_site = mapping.get("site", {})
         merged_site = self.merged_mapping["site"]
+        if turn_site.get("direction_conflict"):
+            merged_site["direction_conflict"] = True
+        elif turn_site.get("front_orientation") and turn_site.get("north_direction") is not None:
+            merged_site.pop("direction_conflict", None)
         # A new pair must not certify a mix of old and new dimensions.
         if turn_site.get("explicit_lot_rectangle") is False:
             merged_site["explicit_lot_rectangle"] = False
@@ -285,7 +289,7 @@ class ConversationState:
         if not preliminary and self.unresolved == ["engineer_default_confirmation"]:
             return False
         blocking_fields = {
-            "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "direction_conflict", "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
             "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }

@@ -930,6 +930,8 @@ def _site_area_conflict(mapping: dict[str, Any]) -> dict[str, float] | None:
 def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = False) -> list[str]:
     unresolved: list[str] = []
     site = mapping.get("site", {})
+    if site.get("direction_conflict"):
+        unresolved.append("direction_conflict")
     if site.get("vehicle_access_requested") and site.get("vehicle_access_side") not in ("left", "right"):
         unresolved.append("vehicle_access_side")
     program = mapping.get("program", {})
@@ -1074,6 +1076,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
         "site_shape": "เลือกที่ดินหนึ่งแปลงค่ะ ถ้าเป็นสี่เหลี่ยมผืนผ้าให้ระบุขนาดกว้าง × ลึกเป็นเมตร ถ้าเป็นรูปอื่นต้องตรวจแนวเขตก่อนออกผังค่ะ",
         "land_area_sqw": "ที่ดินกี่ตารางวาคะ",
         "site_area_consistency": "พื้นที่ที่ดินไม่ตรงกับหน้ากว้างคูณความลึก กรุณายืนยันพื้นที่หรือขนาดด้านที่ถูกต้องค่ะ",
+        "direction_conflict": "ทิศหน้าบ้านกับทิศเหนือขัดกัน โปรดยืนยันทั้งสองทิศอีกครั้งค่ะ",
         "road_orientation": "ถนนอยู่ทิศไหนของแปลงคะ",
         "north_direction": "ทิศเหนือจริงของแปลงตรงกับหน้าบ้านหรือไม่คะ",
         # Engineering review stays in the internal status, never a customer question.
@@ -1284,6 +1287,14 @@ def _budget_million(text: str) -> float | None:
 _NORTH_BEARING = r"(?:ทิศเหนือ(?:จริง)?|(?:true\s+)?north)\s*(\d+(?:\.\d+)?)\s*(?:องศา|degrees?|deg|°)"
 
 
+_NORTH_BEHIND = re.compile(r"ทิศเหนือ(?:จริง)?\s*อยู่\s*(?:ด้าน)?หลังบ้าน")
+_FRONT_FACING = re.compile(
+    r"(?:หน้าบ้าน|บ้านหัน|หันหน้า|หันไปทาง)\s*(?:หัน)?(?:ไป)?(?:ทาง)?\s*(?:ทิศ)?\s*"
+    r"(เหนือ|ใต้|ตะวัน(?:ออก|ตก)(?:เฉียง(?:เหนือ|ใต้))?)|"
+    r"\b(?:facing|faces|front\s+is)\s+((?:north|south)(?:east|west)?|east|west)\b",
+)
+
+
 def _orientation(text: str) -> str | None:
     orientations = {
         "ตะวันออกเฉียงเหนือ": "northeast", "ตะวันออกเฉียงใต้": "southeast",
@@ -1303,14 +1314,12 @@ def _orientation(text: str) -> str | None:
     directions = re.sub(_NORTH_BEARING, " ", text.lower())
     directions = re.sub(r"\b(north|south)[ -](east|west)\b", r"\1\2", directions)
     directions = re.sub(r"(?:ทิศ)?เหนือ(?:จริง)?\s*ไม่\s*ตรง|(?:true\s+)?north\s+(?:does\s+)?not\b", " ", directions)
-    facing = re.search(
-        r"(?:หน้าบ้าน|บ้านหัน|หันหน้า|หันไปทาง)\s*(?:หัน)?(?:ไป)?(?:ทาง)?\s*(?:ทิศ)?\s*"
-        r"(เหนือ|ใต้|ตะวัน(?:ออก|ตก)(?:เฉียง(?:เหนือ|ใต้))?)|"
-        r"\b(?:facing|faces|front\s+is)\s+((?:north|south)(?:east|west)?|east|west)\b",
-        directions,
-    )
+    directions = re.sub(r"ใต้\s*(?:ชั้น|ห้อง|บันได|ถุน)|ภาค(?:เหนือ|ใต้|ตะวันออก|ตะวันตก)", " ", directions)
+    facing = _FRONT_FACING.search(directions)
     if facing:
         return orientations[facing[1] or facing[2]]
+    if _NORTH_BEHIND.search(directions):
+        return "south"
     for key, value in orientations.items():
         if (key in directions if not key.isascii() else re.search(rf"\b{key}\b", directions)):
             return value
@@ -1361,6 +1370,14 @@ def _parse_north_direction(text: str, site: dict[str, Any]) -> float | None:
         text,
         [_NORTH_BEARING],
     )
+    behind = _NORTH_BEHIND.search(text)
+    if (len({m[1] or m[2] for m in _FRONT_FACING.finditer(text.lower())}) > 1
+            or behind and (site.get("front_orientation") != "south" or deg not in (None, 0)
+                           or any(p in text for p in _NORTH_ALIGN_PHRASES))):
+        site["direction_conflict"] = True
+        return None
+    if behind:
+        return 0.0
     if deg is not None:
         return deg
     lower = text.lower()
