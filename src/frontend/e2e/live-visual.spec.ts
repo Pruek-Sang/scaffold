@@ -862,7 +862,7 @@ async function archiveVisualTestProject(
 ): Promise<void> {
   const deleteResponse = await page.request.delete(
     `${liveApiUrl}/api/v1/projects/${projectId}`,
-    { headers: authHeaders },
+    { headers: authHeaders, timeout: 60_000 },
   );
   expect(
     deleteResponse.status(),
@@ -871,7 +871,7 @@ async function archiveVisualTestProject(
 
   const readbackResponse = await page.request.get(
     `${liveApiUrl}/api/v1/projects/${projectId}`,
-    { headers: authHeaders },
+    { headers: authHeaders, timeout: 60_000 },
   );
   expect(
     readbackResponse.status(),

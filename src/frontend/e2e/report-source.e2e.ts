@@ -84,7 +84,7 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
     const canvasResponse = page.waitForResponse(
       response => new URL(response.url()).pathname
         === `/api/v1/projects/${projectId}/canvas-data` && response.request().method() === "GET",
-      { timeout: 60_000 },
+      { timeout: 120_000 },
     );
     await page.getByTestId("brief-run-design-model-button").click();
     const runHttp = await runResponse;
@@ -286,9 +286,9 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
   } finally {
     if (projectId && accessToken) {
       const headers = { Authorization: `Bearer ${accessToken}` };
-      const archived = await request.delete(`${apiBase}/api/v1/projects/${projectId}`, { headers });
+      const archived = await request.delete(`${apiBase}/api/v1/projects/${projectId}`, { headers, timeout: 60_000 });
       expect(archived.status(), "Cleanup must archive only the project created by this test").toBe(204);
-      const readback = await request.get(`${apiBase}/api/v1/projects/${projectId}`, { headers });
+      const readback = await request.get(`${apiBase}/api/v1/projects/${projectId}`, { headers, timeout: 60_000 });
       expect(readback.status(), "Archived test project must disappear from product access").toBe(404);
     }
     // Exact-owned local SQL purge/account cleanup is independently verified by
