@@ -4,7 +4,13 @@
 >
 > ไม่มีงานค้างในชุดนี้ ห้ามเปิด 27 ข้อเดิมซ้ำจากยอด 13/40 ซึ่งใช้ติดตามหลักฐานก่อสร้างจริงเท่านั้น แบบตัวอย่างใช้ดูและแก้ต่อได้ ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง
 >
-> อัปเดต 2026-12-14 12:17 ICT
+> อัปเดต 2026-12-14 15:00 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · ถัดไป **`RF00` (`#126`)**
+> **GitHub Issue Tracker — แผน Refactor RF00–RF08 (`label:refactor-rf`):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf (`#124`–`#135`)
+> **สถานะ Git** · MVC โค้ดและชุดคลังบ้าน 12 ภาพยังอยู่ใน Working Tree บน `main` (ห้าม stage เหมารวมและห้ามดึงทับไฟล์ใหม่ · แยกจัดการใน `RF00` `#126` / `RF01` `#127`)
+> **แหล่งบันทึก Handoff หลัก:** ไฟล์ใน Repo (`CHECKPOINT.md`, `.planning/STATE.md`, `PHASE28I_T2_HANDOFF_20261213.md`, `ACTIVE_RELAY_BOARD.json`) *(การซิงก์เข้า Obsidian เป็นทางเลือกเมื่อกำหนดพาธ Vault เท่านั้น)*
+>
+> **วัตถุดิบผัง RF04 แยกจาก 40 ข้อ** · READY_FOR_2D_PILOT · [แผนและ Handoff](./SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md) · [ทะเบียนตรวจ 48 รายการ](./SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md)
+>
 > **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
@@ -44,6 +50,28 @@
 
 ## 3. งานที่ปิดแล้ว (Wave 0–4)
 
+- [x] DONE_LOCAL · แยก MVC ส่วนคำนวณ 9 สาขาและตัวเลือกหน้า Brief แล้ว
+- [x] DONE_LOCAL · รับภาพและตรวจข้อมูล V1 เท่านั้น · รับภาพ 12/12 · ดัชนี 1.0.1 ตรงกัน · เกินเต็มกรอบ 2 แบบ เกินเมื่อหักจอดเพิ่ม 5 แบบ อีก 5 แบบต้องวัดจากผัง
+- [x] PLAN_READY · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ข้อย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#delivery)
+- [x] **RF-RED-01 (`#124`)** · ปิดบั๊ก `A-00` ไม่ออกบน Cloud Build (`exports.py` `release_read_transaction=True` + `db.rollback()` expired ORM)
+- [x] **RF-RED-02 (`#125`)** · เชื่อมแผน 225 KB + คิว GitHub Tickets (`#124`–`#135`) เข้า SSOT ครบ 4 ไฟล์
+- [ ] คิว GitHub Tickets แผน Refactor เรียง Priority & Sequence (`#126`–`#135` · 61 ใบงานย่อย · 48 รหัส MVC · ครบ 6 ช่องว่าง):
+
+| Ticket | GitHub Issue | Priority | Seq | สถานะ | ขอบเขตหลัก (อ้างอิง `SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md`) |
+|---|---|---|---:|---|---|
+| **RF-RED-01** | `#124` | 🔴 **P0-RED** | RED-01 | ✅ **DONE** | แก้บั๊ก Cloud Build `f2df1963` (`A-00` ไม่ออกเพราะ expired ORM หลัง `db.rollback()`) + regression test |
+| **RF-RED-02** | `#125` | 🔴 **P0-RED** | RED-02 | ✅ **DONE** | เชื่อมแผน 225 KB + GitHub Tickets `#124`–`#135` เข้า SSOT + มาตรฐาน Handoff ใน Repo |
+| **RF00** | `#126` | 🟠 **P0** | 01 | ⬜ **OPEN** | Baseline Capture, แผนแบ่ง Commit Working Tree 49 ไฟล์ (Gap #3), พิสูจน์ H13 `spec_version`, ล็อก AI/Secret (`RF00.01`–`RF00.11`) |
+| **RF01** | `#127` | 🟠 **P0** | 02 | ⬜ **OPEN** | Commit ฐาน MVC/ST03/EL02/Catalog v1.0.1, แยก `App.tsx`, แก้ `spec_version` export (`QA02`), กันส่งซ้ำ (`RF01.01`–`RF01.08`) |
+| **RF02** | `#128` | 🟡 **P1** | 03 | ⬜ **OPEN** | Opt-in Gallery `/houses` (12 ภาพ), ธีม Day Light / Night CAD (`UX01`/`UX04`) & Responsive Wireframes (Gap #6) (`RF02.01`–`RF02.04`) |
+| **RF03** | `#129` | 🟠 **P0** | 04 | ⬜ **OPEN** | Two-Way Configurator, SC-to-Spec Contract, แก้บั๊กภาษาไทย `IN01`–`IN09`, Site Pad & Readiness Meter (`UX02`) (`RF03.01`–`RF03.08`) |
+| **RF04** | `#130` | 🟠 **P0** | 05 | ⬜ **OPEN** | นำร่อง 2D-First (`SC-1F-MUJI` → `SC-2F-HIP`), เคาะพื้นที่สุทธิ (Gap #5), Mirror/Stretch/Roof/Section (`AR01`–`AR09`, `RF04.01`–`RF04.06`) |
+| **RF05** | `#131` | 🟠 **P0** | 06 | ⬜ **OPEN** | Structural, 3D MEP Z-Axis (ไม่เติม Z=0 หลอก), Clash, Single-ID BOQ & Frozen Pricing (`ST/PL/AC/EL/PV/QS`, `RF05.01`–`RF05.09`) |
+| **RF06** | `#132` | 🟡 **P1** | 07 | ⬜ **OPEN** | Unified Three.js PBR + Lapin IFC4 (เปิด 3D อัตโนมัติ, หมุน 360°, ตัดทึบ, ตกแต่งซ่อนได้, 6 X-Ray, ≥30 FPS) (`BIM01`–`06`, `RF06.01`–`05`) |
+| **RF07** | `#133` | 🟠 **P0** | 08 | ⬜ **OPEN** | Run-Pinned Studio Workspace, 32-Doc RBAC (`QA01`), ปิด 17/22 CAD Scorecard Gaps & Single-Edit Ripple (`RF07.01`–`RF07.05`) |
+| **RF08-A** | `#134` | 🟡 **P1** | 09 | ⬜ **OPEN** | Pilot Full E2E Gate (`QA03`) + ขยาย 6 แบบหลังคาร่วม (`1F-HIP`, `TROPICAL`, `NORDIC`, `MODERN`, `2F-SHED`, `MODGABLE`) (`RF08.01`–`02`) |
+| **RF08-B** | `#135` | 🟢 **P2** | 10 | ⬜ **OPEN** | ขยาย 4 แบบซับซ้อน (`COURTYARD`, `LOFT`, `SPLIT`, `DBLVOL` / `AR10`), Docker/Rollback & Staged Release (`QA04`, `RF08.03`–`05`) |
+
 - [x] DONE · 15/15 Tickets · ชุดตัวอย่าง `4ea5c28` ผ่าน pytest 41 และ Vitest 108
 
 | Ticket | GitHub Issue | Wave | สถานะ | ขอบเขตงานหลัก & หลักฐานยืนยัน | เกี่ยวข้องกับข้อ |
@@ -67,6 +95,9 @@
 ---
 
 ## 4. ปิดครบแล้ว 40/40 สำหรับงานซอฟต์แวร์และแบบตัวอย่าง
+
+- [x] DONE_LOCAL · [หลักฐาน MVC](./SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md) · AST ตรง 20/20 เทียบผล 14/14 กรณี ผลทดสอบรวมหลังตรวจซ้ำ Backend 590 และ Frontend 48 ผ่าน ไม่รวมงานเรนเดอร์ CAD เต็มชุด ฐานข้อมูล และ Cloud
+- [x] ตรวจข้อมูล V1 แยกจาก 40 ข้อ · pytest เฉพาะคลังบ้าน 7/7 · Ruff และ MyPy ผ่าน 2 ไฟล์ · [ดูผลรายแบบ](./SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md#area)
 
 - [x] DONE · ตรวจเลขข้อ 1–40 ครบและไม่ซ้ำตามทะเบียนเดิม 13 ข้อและบอร์ดซอฟต์แวร์ 27 ข้อ งานภาพ 7/7 นับแยก
 - [x] ปิดเดิมตามทะเบียนข้อ 11, 12, 13, 14, 15, 16, 26, 30, 31, 33, 38, 39, 40
@@ -122,9 +153,13 @@
 ## 5. ข้อความ Copy-Paste ส่งให้ Codex บัญชีถัดไปรับช่วงทันที
 
 ```text
+
+[x] ตรวจดัชนีและภาพ 12/12 แล้ว · pytest เฉพาะคลังบ้าน 7/7 · Ruff และ MyPy ผ่าน 2 ไฟล์
+[ ] เริ่ม RF00 ใน SCAFFOLD_HOUSE_3D_V1_REPORT.md ก่อนย้ายโค้ด เก็บ URL สิทธิ์ สูตร งานเก่าและทางพิมพ์เดิม เพิ่มทางเลือกรูปโดยไม่เปลี่ยน /catalog
+[ ] RF04 · READY_FOR_2D_PILOT · SC-1F-MUJI → SC-2F-HIP · อ่าน SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md · ยังไม่ Commit รวมถึง MVC เดิม
 ทำต่อบน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
 
-1. รัน git pull --ff-only origin main แล้วอ่านไฟล์กลาง 2 ไฟล์นี้ก่อนเริ่ม:
+1. ตรวจ git status -sb -uno และไฟล์ใหม่ที่เกี่ยวข้องก่อน ห้าม pull ทับงานในเครื่อง อ่านไฟล์กลางต่อไปนี้
    - src/docs/outputs/ACTIVE_RELAY_BOARD.json
    - src/docs/outputs/ACTIVE_RELAY_BOARD.md
    (ปิด W4-01 #123 ในเครื่องแล้ว 27/27 + ภาพ 7/7 อ่าน PHASE28I_W4_01_WALKTHROUGH_20261214.md)

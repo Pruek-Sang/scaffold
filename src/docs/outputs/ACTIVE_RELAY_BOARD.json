@@ -1,6 +1,176 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T12:17:57+07:00",
+  "updated_at_ict": "2026-12-14T15:00:00+07:00",
+  "system_refactor": {
+    "status": "PLAN_READY",
+    "delivery": "SSOT_AND_RED_CLOSED_RF00_TO_RF08_OPEN",
+    "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
+    "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
+    "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
+    "handoff_canonical_files": [
+      "scratch/p14-audit-1212/resume1212/CHECKPOINT.md",
+      ".planning/STATE.md",
+      "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.json"
+    ],
+    "obsidian_sync_policy": "optional_when_vault_path_configured",
+    "source": "Pasted text(1).txt",
+    "source_sha256": "6cf3578338effaad22c785368f2f29271e284b0624ed91c5b88d50897347ad9b",
+    "next": "RF00",
+    "next_github_issue": 126,
+    "implementation_started": false,
+    "preserve_legacy_behavior": true,
+    "red_blockers": [
+      {
+        "id": "RF-RED-01",
+        "github_issue": 124,
+        "priority": "P0",
+        "title": "Fix Cloud Build f2df1963 missing A-00 export after db.rollback() in exports.py",
+        "status": "DONE"
+      },
+      {
+        "id": "RF-RED-02",
+        "github_issue": 125,
+        "priority": "P0",
+        "title": "Wire RF00-RF08 225KB execution review and prioritized GitHub ticket tracker into SSOT",
+        "status": "DONE"
+      }
+    ],
+    "work_packages": [
+      {
+        "id": "RF00",
+        "github_issue": 126,
+        "priority": "P0",
+        "sequence": 1,
+        "sub_tickets": 11,
+        "title": "เก็บพฤติกรรมตั้งต้น & แผนแบ่ง Commit Working Tree (Gap #3)",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF01",
+        "github_issue": 127,
+        "priority": "P0",
+        "sequence": 2,
+        "sub_tickets": 8,
+        "title": "แยกส่วนที่รับผิดชอบ, Commit ฐาน MVC/Catalog, แก้ spec_version & กันส่งซ้ำ",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF02",
+        "github_issue": 128,
+        "priority": "P1",
+        "sequence": 3,
+        "sub_tickets": 4,
+        "title": "Gallery (/houses), ธีม Day Light / Night CAD & Wireframes (Gap #6)",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF03",
+        "github_issue": 129,
+        "priority": "P0",
+        "sequence": 4,
+        "sub_tickets": 8,
+        "title": "ร่าง การ์ด สองทาง & แก้บั๊กภาษาไทย IN01-IN09",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF04",
+        "github_issue": 130,
+        "priority": "P0",
+        "sequence": 5,
+        "sub_tickets": 6,
+        "title": "ผังนำร่อง 2D-First (SC-1F-MUJI -> SC-2F-HIP) & เคาะพื้นที่ (Gap #5)",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF05",
+        "github_issue": 131,
+        "priority": "P0",
+        "sequence": 6,
+        "sub_tickets": 9,
+        "title": "วิศวกรรม, 3D MEP Z-Axis, Clash & BOQ/ราคาตรึง",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF06",
+        "github_issue": 132,
+        "priority": "P1",
+        "sequence": 7,
+        "sub_tickets": 5,
+        "title": "Three.js PBR + Lapin IFC4 3D (360°, ตัดทึบ, X-Ray, >=30 FPS)",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF07",
+        "github_issue": 133,
+        "priority": "P0",
+        "sequence": 8,
+        "sub_tickets": 5,
+        "title": "Studio ผูก Run เดียว, 32 เอกสาร RBAC & ปิด 17/22 CAD Scorecard",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF08-A",
+        "github_issue": 134,
+        "priority": "P1",
+        "sequence": 9,
+        "sub_tickets": 2,
+        "title": "E2E คู่แรก & ขยาย 6 แบบหลังคาร่วม",
+        "status": "NOT_STARTED"
+      },
+      {
+        "id": "RF08-B",
+        "github_issue": 135,
+        "priority": "P2",
+        "sequence": 10,
+        "sub_tickets": 3,
+        "title": "ขยาย 4 แบบซับซ้อน (COURTYARD/LOFT/SPLIT/DBLVOL), Docker/Rollback & Staged Release",
+        "status": "NOT_STARTED"
+      }
+    ]
+  },
+  "archetype_mvc_review": {
+    "status": "DONE_LOCAL",
+    "delivery": "UNCOMMITTED",
+    "base_commit": "a7b931d",
+    "modified_files": 12,
+    "untracked_files": 16,
+    "done": true,
+    "sw_ready": true,
+    "next_status": "READY_FOR_2D_PILOT",
+    "audit": "src/docs/outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md",
+    "verified_receipt": "AST ตรง 20/20 เทียบผล 14/14 กรณี ผลทดสอบรวมหลังตรวจซ้ำ Backend 590 และ Frontend 48 ผ่าน ไม่รวมงานเรนเดอร์ CAD เต็มชุด ฐานข้อมูล และ Cloud"
+  },
+  "house_catalog_v1": {
+    "status": "READY_FOR_2D_PILOT",
+    "delivery": "UNCOMMITTED",
+    "base_commit": "a7b931d",
+    "plan": "src/docs/outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md",
+    "root_report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
+    "registry": "src/backend/app/assets/archetypes/catalog_v1.json",
+    "manifest": "src/frontend/public/archetypes/v1/manifest.json",
+    "catalog_version": "1.0.1",
+    "reference_review": {
+      "status": "DONE_LOCAL",
+      "done": true,
+      "sw_ready": true,
+      "count": 12,
+      "registry_and_manifest_sha256_local": "77e0e985540aae89b2a4a5d00fea4587b020457b09480b25fff28d0a1e6463ec",
+      "verified_receipt": "รับภาพ 12/12 · ดัชนี 1.0.1 ตรงกัน · เกินเต็มกรอบ 2 แบบ เกินเมื่อหักจอดเพิ่ม 5 แบบ อีก 5 แบบต้องวัดจากผัง · pytest เฉพาะคลังบ้าน 7/7 · Ruff และ MyPy ผ่าน 2 ไฟล์"
+    },
+    "geometry": {
+      "status": "NOT_STARTED",
+      "done": false,
+      "sw_ready": false,
+      "pilot_order": [
+        "SC-1F-MUJI",
+        "SC-2F-HIP"
+      ],
+      "basis": "2D_FIRST",
+      "verified_receipt": null
+    },
+    "release": "PRELIMINARY_ONLY"
+  },
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",

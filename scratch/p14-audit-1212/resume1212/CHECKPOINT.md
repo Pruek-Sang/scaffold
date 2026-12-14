@@ -1,5 +1,37 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
+## 2026-12-14 15:00 ICT · เปิด GitHub Tickets RF00–RF08 (`#124`–`#135`) & ปิด RED 2 ข้อ (`#124`, `#125`)
+
+[แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](../../../src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [บอร์ด SSOT](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.md) · [GitHub Issues (`label:refactor-rf`)](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf)
+
+- [x] **RF-RED-01 (`#124` · CLOSED):** แก้บั๊ก Cloud Build `f2df1963` (`31/32 missing=['A-00']`) ใน `src/backend/app/services/exports.py` ไม่ให้อ่าน expired ORM attributes หลัง `await db.rollback()` ทั้งรอบ `A-00` และ `return` + เพิ่ม expired-ORM regression unit test (`4 passed`, Ruff 0, MyPy 0)
+- [x] **RF-RED-02 (`#125` · CLOSED):** เปิด GitHub Labels (`priority:P0`/`P1`/`P2`, `refactor-rf`) + เปิดครบ 12 GitHub Tickets (`#124`–`#135`) และเชื่อมแผน 225 KB เข้า SSOT ครบ 4 ไฟล์ (`AGENTS.md`, `ACTIVE_RELAY_BOARD.json`, `ACTIVE_RELAY_BOARD.md`, `SCAFFOLD_HOUSE_3D_V1_REPORT.md`) + มาตรฐาน Handoff ใน Repo (Obsidian เป็นทางเลือก)
+- [ ] **คิวถัดไปที่เปิดค้างไว้บน GitHub (`OPEN` เรียง Priority/Sequence):** `#126` (`[P0][Seq 01] RF00`) → `#127` (`[P0][Seq 02] RF01`) → `#128` (`[P1][Seq 03] RF02`) → `#129` (`[P0][Seq 04] RF03`) → `#130` (`[P0][Seq 05] RF04`) → `#131` (`[P0][Seq 06] RF05`) → `#132` (`[P1][Seq 07] RF06`) → `#133` (`[P0][Seq 08] RF07`) → `#134` (`[P1][Seq 09] RF08-A`) → `#135` (`[P2][Seq 10] RF08-B`)
+- โค้ด MVC และชุดคลังบ้าน 12 ภาพ (runtime/assets) ยังคงอยู่ใน Working Tree ครบทุกไฟล์ไม่ถูกทับหรือ stage ปะปน เพื่อแยกจัดการใน `RF00` (`#126`) / `RF01` (`#127`)
+
+## 2026-12-14 13:50 ICT · แผน Refactor ทั้งระบบ · PLAN_READY · ถัดไป RF00
+
+[รายงานรวมที่ Root](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · [ลำดับงานและเกณฑ์ Regression](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#delivery)
+
+- [x] ทวนไฟล์แนบ Pasted text(1).txt กับโค้ดจริงและรวมแผน RF00–RF08 แล้ว ทะเบียน MVC 48 รายการเป็นส่วนหนึ่งของแผน
+- [ ] RF00 เก็บผลเดิมเทียบก่อนย้ายโค้ด รวมโครงการเก่า URL สิทธิ์ สูตร ราคา และไฟล์ จากนั้นแยก shell → เลือกภาพ → การ์ดกับ Prompt ไทย → ผัง → งานระบบ → 3D → Studio → ตรวจขยาย 12 แบบ คงทางพิมพ์และ /catalog เดิม
+- รอบนี้ปรับเอกสารเท่านั้น ยังไม่เปิด UI หรือเรนเดอร์ใหม่ สถานะ READY_FOR_2D_PILOT เฉพาะข้อมูลสำหรับ RF04
+
+[แผนและ Handoff 2D → Three.js / Lapin](../../../src/docs/outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md) · รับภาพ 12/12 · ดัชนี 1.0.1 ตรงกัน · เกินเต็มกรอบ 2 แบบ เกินเมื่อหักจอดเพิ่ม 5 แบบ อีก 5 แบบต้องวัดจากผัง
+
+- [x] ตรวจภาพและแก้ดัชนี · pytest เฉพาะคลังบ้าน 7/7 · Ruff และ MyPy ผ่าน 2 ไฟล์ · รายการตรวจ MVC 48 ข้ออยู่ในแผน
+- [ ] RF04 ทำผัง SC-1F-MUJI → SC-2F-HIP ใช้ 2D เดิมช่วยร่างภายใน เก็บที่มาของค่าประมาณ ยังไม่มีโมเดลใหม่หรือผลทดสอบ Cloud รอบนี้
+- main ฐาน a7b931d · งาน MVC เดิมและคลังบ้านยังไม่ Commit/Push ห้ามดึงทับหรือ Stage รวม · ซอฟต์แวร์เดิม 40/40 · PRELIMINARY ใช้ดูและแก้ต่อ ห้ามยื่นขออนุญาตหรือก่อสร้าง
+
+## 2026-12-14 13:20 ICT · หลักฐาน MVC ก่อนรับภาพ
+
+งาน MVC อยู่ในเครื่องบน main ที่ฐาน a7b931d ยังไม่ Stage, Commit หรือ Push รวม 28 ไฟล์ (แก้ 12 ใหม่ 16) ต้องเก็บไฟล์ใหม่คู่กับไฟล์ที่แก้ ห้ามดึงงานทับ
+
+แยก MVC ส่วนคำนวณ 9 สาขาและตัวเลือกหน้า Brief แล้ว · รับภาพแล้วตามบันทึกด้านบน [อ่านผลตรวจ 48 รายการและจุดแก้แยกตามสาขา](../../../src/docs/outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md)
+
+ฐานก่อนแก้ `a7b931d` · AST ตรง 20/20 เทียบผล 14/14 กรณี ผลทดสอบรวมหลังตรวจซ้ำ Backend 590 และ Frontend 48 ผ่าน ไม่รวมงานเรนเดอร์ CAD เต็มชุด ฐานข้อมูล และ Cloud งานเดิม 40/40 คงเดิม ห้ามใช้แบบตัวอย่างยื่นขออนุญาตหรือก่อสร้าง
+
+
 **ปิดครบแล้ว 40/40 สำหรับงานซอฟต์แวร์และแบบตัวอย่าง · DONE** · 2026-12-14 12:17 ICT
 
 ตรวจเลขข้อ 1–40 ครบและไม่ซ้ำตามทะเบียนเดิม 13 ข้อและบอร์ดซอฟต์แวร์ 27 ข้อ งานภาพ 7/7 นับแยก ชุดตัวอย่าง `4ea5c28` ผ่าน pytest 41 และ Vitest 108 ตามผลที่บันทึกไว้
