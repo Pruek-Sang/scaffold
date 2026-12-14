@@ -2,6 +2,15 @@
 
 **#130 remains open.** This is an opt-in preliminary design in the existing Brief → ProjectSpec → design run → Canvas Detail workflow. Selecting a gallery image alone does not generate geometry. The default is reference only. Consent applies to one turn. No release for construction.
 
+## ผลรูปตัดและทางน้ำจากรอบ section ทั้งสองด้าน
+
+[หลักฐานเทียบสองด้าน](section-pair.json) จับคู่ Run, Spec, Canvas และ SHA-256 ของ ZIP ที่ดาวน์โหลดจริง การกลับซ้ายขวาตรงกัน 9 หมวด ตรวจเสา 10 ต้น ช่องเปิด 20 จุด และที่จอดสุทธิ 3.00 × 5.50 ม. ในผัง ไม่รับรองระยะสูงใต้คาน
+
+- ประตู 10 และหน้าต่างเลื่อน 6 ชุดใช้ค่าร่างที่อนุมัติ ช่องวงกลม 1 และช่องโล่ง 3 แยกออก รหัส ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP หายไปทั้งสองด้าน เหลือ 17 รหัสต่อด้านจากเดิม 18
+- ราง จุดลง และแนวไหลอย่างละ 3 ต่อด้าน ได้ 5/5 ด้านการแสดงผล ยังไม่มีผลคำนวณน้ำฝนและโครงที่ใช้กับผืนนี้ได้
+- ผ่าน SITE-PLAN กับ RCP-F1 รวม 2/10 ต่อด้าน อีก 8 แผ่นติดการยืนยันต้นทาง E-SLD ติดเมน รูปตัดและรูปด้านติดหลังคา ROOF-PLAN ติดโครงและน้ำฝน คงคำเตือนจริงและล็อก HIP
+- planArc 544/544 รวม Brief API 56 ข้อ Fast 285/285, Vitest 246/246, Chromium 16/16, ส่งออกใหม่ 2/2 ผ่าน Ruff และ MyPy 380 ไฟล์ ผ่านเฉพาะชุดที่ระบุ ยังไม่ได้ใบรับผล Full ของ #130
+
 ## สถานะหลังใช้ค่าร่าง • 15 ธันวาคม 2569
 
 อ่าน [ข้อกำหนดที่รากโครงการ](../../../../SCAFFOLD_RF04_MUJI_PRELIMINARY.md) และ [ใบตรวจหลังใช้ค่ากลาง](preliminary-checks.json) ก่อนใช้ผลเดิมด้านล่าง

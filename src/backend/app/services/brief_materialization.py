@@ -2517,6 +2517,11 @@ async def _refresh_preliminary_floor_openings(
                 layouts, col_coords, framing_column_section_m, selected_pilot.mirror_x,
                 vehicle_front_y_m, veh_opening_h, effective_partition_mode, ac_target_types,
             ), selections)
+            from app.services.muji_preliminary import apply_draft_sections, frozen_defaults
+
+            draft = frozen_defaults(project_spec.spec_json or {})
+            if draft:
+                proposed = apply_draft_sections(proposed, selections, draft)
         else:
             proposed = apply_opening_assembly_selections([
                 opening for opening in derive_preliminary_openings(layouts, reserved_wall_spans=merged_reserved,

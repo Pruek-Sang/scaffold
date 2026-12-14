@@ -368,6 +368,91 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert sum(r["code"] == "ARCH-DOOR-D01" for r in references.values()) == 1
     assert [r["fixed_circular_infill"]["rough_opening_mm"] for r in references.values()
             if "fixed_circular_infill" in r] == [[1200, 1200]]
+    with_depth = []
+    for opening in source["openings"]:
+        depth = opening["properties"].get("section_assembly_profile")
+        if opening["opening_type"] == "opening" or opening["opening_subtype"] == "fixed_circular_infill":
+            assert depth is None
+            continue
+        kind = opening["opening_type"]
+        assert depth == draft["joinery"]["review_section_profiles"][kind]
+        assert depth["source_status"] == "derived_preliminary" and depth["units"] == "mm"
+        assert depth["frame_depth_mm"] == 100 and depth["sash_depth_mm"] == 60
+        assert depth["center_offset_mm"] == 10
+        assert depth["infill_depth_mm"] == (6 if kind == "window" else 35)
+        assert references[opening["id"]]["section_checksum"] == depth["checksum"]
+        with_depth.append(kind)
+    assert with_depth.count("window") == 6 and with_depth.count("door") == 10
+
+    from copy import deepcopy
+
+    from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+    from app.services.muji_preliminary import with_draft_gutters
+    from app.services.pilot_area_ledger import verify_muji_plan
+    from app.services.site_spec_fields import SiteInputError
+
+    measured = ledger["floors"][0]
+    assert measured["areas_m2"] == {
+        "interior": 63.21, "carport": 17.7975, "walls": 8.9475, "thresholds": 3.12,
+        "stairs": 0, "void": 0, "terrace": 0, "courtyard": 0,
+    }
+    assert sum(measured["areas_m2"].values()) == pytest.approx(measured["gross_m2"])
+    assert measured["circulation"] == "complete" and len(measured["adjacency"]) == 16
+    review_plan = frozen["muji_plan_review"]
+    assert review_plan == verify_muji_plan(source, ledger)
+    assert set(review_plan["opening_ids"]) == {o["id"] for o in source["openings"]}
+    assert len(review_plan["column_ids"]) == 10
+    assert review_plan["vehicle_front_width_m"] == 3.1
+    assert review_plan["checked_bay_bounds_m"] == (
+        [9.275, 3.15, 12.275, 8.65] if mirror else [2.225, 3.15, 5.225, 8.65]
+    )
+    for o in source["openings"]:
+        if o["opening_type"] == "door":
+            entry = o["opening_subtype"] == "entry_single_swing"
+            assert o["swing_side"] == ("right" if entry != mirror else "left")
+    changed = deepcopy(source)
+    changed["ancillary_geometry"]["columns"][0]["x_m"] += 0.01
+    with pytest.raises(SiteInputError, match="off grid"):
+        verify_muji_plan(changed, ledger)
+    changed = deepcopy(source)
+    next(c for c in changed["ancillary_geometry"]["columns"] if c["column_label"] == "C-A1")[
+        "section_width_m"
+    ] = 0.25
+    with pytest.raises(SiteInputError, match="intrudes"):
+        verify_muji_plan(changed, ledger)
+    changed = deepcopy(ledger)
+    changed["floors"][0]["cuts"][0]["head_wcs_m"] += 0.5
+    with pytest.raises(SiteInputError, match="differs"):
+        verify_muji_plan(source, changed)
+
+    bare = without_verified_eave_drainage(source)
+    previous = deepcopy(draft)
+    previous["roof"]["rainwater"].pop("plan_rule")
+    assert with_draft_gutters(bare, previous) is bare
+    assert with_draft_gutters(source, draft) is source
+    assert with_draft_gutters(bare, draft) == source
+    expected = {
+        "R1": [(5337.5 if mirror else 9162.5, y) for y in (2475, 14025)],
+        "R2-CARPORT": [(12725 if mirror else 1775, 5975)],
+    }
+    for plane in source["ancillary_geometry"]["roof_planes"]:
+        props = plane["properties"]
+        assert "drainage_hydraulics" not in props
+        assert "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" in props["gaps"]
+        layout = props["drainage_layout"]
+        assert layout["roof_plane_id"] == plane["id"]
+        assert layout["roof_geometry_sha256"] == props["solved_geometry"]["geometry_sha256"]
+        coords = expected[plane["plane_label"]]
+        assert len(layout["gutters"]) == len(layout["flow_paths"]) == len(coords)
+        for outlet, xy in zip(layout["outlets"], coords, strict=True):
+            assert outlet["position_mm"] == pytest.approx(xy)
+            assert outlet["diameter_mm"] == 100
+    changed = deepcopy(source)
+    changed["ancillary_geometry"]["roof_planes"][0]["properties"]["drainage_layout"][
+        "outlets"
+    ][0]["position_mm"][0] += 1
+    with pytest.raises(ValueError):
+        without_verified_eave_drainage(changed)
     electrical = calculations["electrical"]
     assert draft["lp1_reference"]["main_breaker_type"] == "RCBO_2P_50A_30mA_10kA"
     assert electrical["main_breaker_a"] == 80
@@ -561,6 +646,22 @@ def test_pilot_floor_measures_concave_boundaries_and_real_apertures() -> None:
     assert measured["soffit_m"] == 3.0
     assert measured["cuts"][1]["sill_wcs_m"] == 4.1
     assert measured["cuts"][1]["head_wcs_m"] == 5.3
+    # Distinguish stacked cuts from a door and window occupying the same volume.
+    window.position_along_wall_m = 0.5
+    with pytest.raises(SiteInputError, match="Overlapping wall openings"):
+        measure()
+    window.sill_height_m = entry.height_m
+    window.height_m = 0.5
+    assert measure()["areas_m2"] == measured["areas_m2"]
+    window.id = entry.id
+    with pytest.raises(SiteInputError, match="duplicate opening"):
+        measure()
+    window.id = 2
+    original_level = floor.level_z_m
+    floor.level_z_m = float("nan")
+    with pytest.raises(SiteInputError, match="datum"):
+        measure()
+    floor.level_z_m = original_level
     entry.position_along_wall_m = 3.5
     with pytest.raises(SiteInputError):
         measure()
@@ -633,3 +734,23 @@ def test_muji_draft_requires_opt_in_and_preserves_declared_road() -> None:
     config["muji_preliminary"]["payable"] = True
     with pytest.raises(ValueError, match="preliminary review only"):
         frozen_defaults(spec)
+
+
+def test_muji_review_depth_preserves_history_and_selection() -> None:
+    from app.services.calculators.opening_layout import DerivedOpening, OpeningAssemblyProfile
+    from app.services.muji_preliminary import apply_draft_sections, draft_defaults
+
+    face = OpeningAssemblyProfile("win", "window", 40, 25, 50, 2, True)
+    row = DerivedOpening(UUID(int=1), 1, "window", "sliding", 1.2, 1.2, 0.9, 1, assembly_profile=face)
+    draft = draft_defaults()
+    assert apply_draft_sections([row], {"window": {"face": face.as_dict()}}, draft) == [row]
+    assert apply_draft_sections([row], {}, {"joinery": {}}) == [row]
+    original, = apply_draft_sections([row], {}, draft)
+    assert original.assembly_profile == face
+    draft["joinery"]["review_section_profiles"]["window"]["infill_depth_mm"] = 4.0
+    assert apply_draft_sections([original], {}, draft) == [original]
+    with pytest.raises(ValueError, match="checksum"):
+        apply_draft_sections([row], {}, draft)
+    draft["joinery"]["review_section_profiles"]["window"]["source_status"] = "engineer_verified"
+    with pytest.raises(ValueError, match="preliminary"):
+        apply_draft_sections([row], {}, draft)

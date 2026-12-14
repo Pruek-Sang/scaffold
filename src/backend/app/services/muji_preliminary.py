@@ -6,6 +6,11 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.archetype_catalog import load_reference_catalog
+from app.services.calculators.opening_layout import (
+    DerivedOpening,
+    OpeningSectionAssemblyProfile,
+    apply_opening_assembly_selections,
+)
 from app.services.calculators.estimate_reference import (
     preliminary_basis,
     preliminary_price_data,
@@ -93,10 +98,25 @@ def draft_defaults() -> dict[str, Any]:
                 "material": "PVC",
                 "diameter_range_mm": [75, 100],
                 "outfall": "manhole",
+                "plan_rule": "muji_eave_midpoint_v1",
+                "draft_diameter_mm": 100,
                 "review": "NEEDS_ENGINEER_INPUT",
             },
         },
         "joinery": {
+            "review_section_profiles": {
+                kind: OpeningSectionAssemblyProfile(
+                    profile_id=f"MUJI-{kind.upper()}-SECTION-PRELIM-v1",
+                    opening_type=kind,
+                    frame_depth_mm=100.0,
+                    sash_depth_mm=60.0,
+                    infill_depth_mm=6.0 if kind == "window" else 35.0,
+                    center_offset_mm=10.0,
+                    source_status="derived_preliminary",
+                    source_rule=f"{REFERENCE}#3",
+                ).as_dict()
+                for kind in ("door", "window")
+            },
             "entry": "ARCH-DOOR-D01",
             "internal": "ARCH-DOOR-D02",
             "wet": "ARCH-DOOR-D03",
@@ -202,6 +222,41 @@ def ceiling_references(draft: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def apply_draft_sections(
+    openings: list[DerivedOpening], selections: dict[str, Any], draft: dict[str, Any]
+) -> list[DerivedOpening]:
+    """Use only the selected MUJI draft. A face-only override also wins."""
+    profiles = draft["joinery"].get("review_section_profiles", {})
+    result = []
+    for opening in openings:
+        kind = opening.opening_type
+        if (
+            kind in selections
+            or kind not in profiles
+            or opening.opening_subtype
+            not in ("sliding", "single_swing", "entry_single_swing")
+            or opening.section_assembly_profile is not None
+            or opening.assembly_profile is None
+        ):
+            result.append(opening)
+            continue
+        profile = profiles[kind]
+        if profile.get("source_status") != "derived_preliminary":
+            raise ValueError("MUJI review sections must remain preliminary")
+        result.extend(
+            apply_opening_assembly_selections(
+                [opening],
+                {
+                    kind: {
+                        "face": opening.assembly_profile.as_dict(),
+                        "section": profile,
+                    }
+                },
+            )
+        )
+    return result
+
+
 def opening_references(
     draft: dict[str, Any], geometry: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
@@ -230,10 +285,71 @@ def opening_references(
             values = {"code": code, "nominal_mm": [900, 2100 if entry else 2000]}
         else:
             continue
+        depth = (opening.get("properties") or {}).get("section_assembly_profile")
         result[opening["id"]] = {
             **values,
             "room_id": opening["room_id"],
             "source_status": "derived_preliminary",
-            "section_review": "NEEDS_EVIDENCE",
+            "section_review": "NEEDS_EVIDENCE"
+            if not depth
+            else (
+                "PRELIMINARY"
+                if depth["source_status"] == "derived_preliminary"
+                else depth["source_status"]
+            ),
+            **({"section_checksum": depth["checksum"]} if depth else {}),
         }
     return result
+
+
+def with_draft_gutters(
+    snapshot: dict[str, Any], draft: dict[str, Any]
+) -> dict[str, Any]:
+    """Route each rectangular MUJI face to its low eave for plan review only."""
+    from shapely.geometry import LineString, Polygon
+
+    from app.services.calculators.roof_drainage_draft import (
+        KEY as DRAINAGE_KEY,
+        freeze_eave_drainage,
+    )
+
+    rain = draft["roof"]["rainwater"]
+    if DRAINAGE_KEY in snapshot or "plan_rule" not in rain:
+        return snapshot
+    roofs = snapshot["ancillary_geometry"]["roof_planes"]
+    if any(
+        roof.get("source") != "ai"
+        or roof.get("status") != "preliminary"
+        or roof.get("design_run_id") is not None
+        or {"drainage_layout", "drainage_hydraulics"}.intersection(roof["properties"])
+        for roof in roofs
+    ):
+        return snapshot
+    if (
+        rain["plan_rule"] != "muji_eave_midpoint_v1"
+        or rain["draft_diameter_mm"] != 100
+        or len(roofs) != 2
+        or {r["plane_label"] for r in roofs} != {"R1", "R2-CARPORT"}
+    ):
+        raise ValueError("Invalid MUJI draft drainage basis")
+    declarations: dict[str, Any] = {}
+    for roof in roofs:
+        geometry = roof["properties"]["solved_geometry"]
+        family, count = (
+            ("gable", 2) if roof["plane_label"] == "R1" else ("mono_pitch", 1)
+        )
+        if geometry["roof_family"] != family or len(geometry["faces"]) != count:
+            raise ValueError("Unexpected MUJI roof topology")
+        edges = [LineString([v[:2] for v in edge]) for edge in geometry["eaves"]]
+        outlets = {}
+        for face in geometry["faces"]:
+            area = Polygon([v[:2] for v in face["vertices_mm"]])
+            eaves = [edge for edge in edges if area.boundary.buffer(1e-6).covers(edge)]
+            if len(eaves) != 1:
+                raise ValueError("MUJI drainage needs one low eave per face")
+            midpoint = eaves[0].interpolate(0.5, normalized=True)
+            outlets[face["id"]] = [[midpoint.x, midpoint.y], rain["draft_diameter_mm"]]
+        declarations[roof["id"]] = outlets
+    # This preserves the roof hash and checks the boundary, eave and flow geometry.
+    # No rainfall, capacity, ground route or verified discharge is inferred.
+    return freeze_eave_drainage(snapshot, declarations)

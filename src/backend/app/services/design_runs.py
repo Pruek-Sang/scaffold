@@ -859,6 +859,16 @@ async def execute_design_run(
         pilot_config = spec.spec_json.get("brief_configuration") or {}
         if isinstance(pilot_config,dict) and pilot_config.get("pilot_layout"):
             architecture_snapshot["pilot_layout"] = deepcopy(pilot_config["pilot_layout"])
+        from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
+
+        draft = frozen_defaults(spec.spec_json)
+        if draft:
+            from app.services.pilot_area_ledger import verify_muji_plan
+
+            runtime_snapshot["muji_plan_review"] = verify_muji_plan(
+                architecture_snapshot, pilot_config["pilot_area_ledger"]
+            )
+            architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}
@@ -924,9 +934,8 @@ async def execute_design_run(
         declared_architecture = spec.spec_json.get("architecture")
         if not isinstance(declared_architecture, dict):
             declared_architecture = {}
-        from app.services.muji_preliminary import ceiling_references, frozen_defaults, opening_references
+        from app.services.muji_preliminary import ceiling_references, opening_references
 
-        draft = frozen_defaults(spec.spec_json)
         if draft:
             runtime_snapshot["muji_opening_references"] = opening_references(draft, architecture_snapshot)
             if "ceiling_height_m" not in declared_architecture and "ceiling_finishes" not in declared_architecture:

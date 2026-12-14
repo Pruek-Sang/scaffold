@@ -1,5 +1,35 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF04 #130 · section-pair · 2026-12-15 03:21 ICT
+
+- Reviewed section exports produced after source edits on b128ea25. See src/docs/outputs/RF04_MUJI_20261215/section-pair.json. Mirror 9/9, planArc 544 incl. 56 Brief API, Fast 285, Vitest 246, Chromium 16, paired exports 2/2, Ruff + MyPy 380 clean. Preliminary section profiles 10 doors / 6 windows. Eave graphics 5/5.
+- 17 gaps per hand (was 18). SITE-PLAN + RCP-F1 pass 2/10. Resolve roof proof and main breaker conflicts without dropping markers. Investigate seven prior framing cases. HIP locked. No closure, Full receipt or live action. PG 55826 PID 27620.
+
+## RF04 #130 · b128ea25 · 2026-12-15 03:09 ICT
+
+SW and preview 40/40 confirmed. RF04 #130 OPEN. Owner accepted MUJI preliminary 100/60/35/+10 and 6 mm glass. Added section profiles, grid/column/bay replay and mid-eave plan points at 100 mm. See SCAFFOLD_RF04_MUJI_PRELIMINARY.md. First exports (gutter-*) precede depth inputs, rerun section-* after planArc and Fast. Unvalidated engineering remains open. HIP locked. No live traffic. Historical CI below only. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## 2026-12-15 03:02 ICT | RF04 #130 | b128ea25
+
+SW and preview 40/40 confirmed. RF04 #130 OPEN. Owner accepted MUJI preliminary 100/60/35/+10 and 6 mm glass. Added section profiles, grid/column/bay replay and mid-eave plan points at 100 mm. See SCAFFOLD_RF04_MUJI_PRELIMINARY.md. First exports (gutter-*) precede depth inputs, rerun section-* after planArc and Fast. Unvalidated engineering remains open. HIP locked. No live traffic. Historical CI below only.
+
+
+## RF04 #130 · b128ea25 · 2026-12-15 02:55 ICT
+
+RF04 #130 C032/C033 in progress after b128ea25. SW+preview verified 40/40 unique, no software backlog. Checking floor openings, columns and actual R1/R2 frozen edges. Keep HIP locked. Historical CI only. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## 2026-12-15 02:42 ICT | #130 RF04 · Verified remote b128ea25
+
+RF04 #130 C032 OPEN. b128ea25 pushed to main and codex/phase28-engineer-ready-cad. CircleCI 5/5 each (5148c048, 31c95970). See SCAFFOLD_RF04_MUJI_PRELIMINARY.md and src/docs/outputs/RF04_MUJI_20261215/README.md. Both hands exported, 2/10 local sheets pass each. 18 gaps per hand. LP-1 plan clear, 50 A remains reference vs 80 A calculated. C-12 explains 162.45 THB difference in 50 test-priced rows, 37 pending. Fast 284/284, 246/246, 16/16. Extended 601/601 last run, earlier intermittent annotation timeout and protected room identity error. Separate legacy roof framing failures 7 open. Read scratch/rf04-1215/b128ea25-final-receipt.json. Keep HIP locked. Full has not run for closeout. No production or construction release.
+
+## RF04 #130 · b128ea25 · 2026-12-15 02:41 ICT
+
+RF04 #130 OPEN. MUJI draft defaults in root SCAFFOLD_RF04_MUJI_PRELIMINARY.md. Panel code 758f4bc6 screens cabinet and working space. Both hands clear of door swings on plan only. Still 50 A reference vs 80 A calculation. API exports 2/2, local sheets 2/10 each. Keep HIP locked. See src/docs/outputs/RF04_MUJI_20261215/README.md, preliminary-checks.json and lp1-placement.json. Local tests panelCore 94/94 and Fast green. Earlier stable CAD 3/3, drainage 2/2, old framing clearance failures 7 outstanding. Recheck CircleCI by SHA. No Full closeout, no production or construction release. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## RF04 #130 · b128ea25 · 2026-12-15 02:27 ICT
+
+RF04 #130 OPEN. MUJI draft defaults in root SCAFFOLD_RF04_MUJI_PRELIMINARY.md. Panel code 758f4bc6 screens cabinet and working space. Both hands clear of door swings on plan only. Still 50 A reference vs 80 A calculation. API exports 2/2, local sheets 2/10 each. Keep HIP locked. See src/docs/outputs/RF04_MUJI_20261215/README.md, preliminary-checks.json and lp1-placement.json. Local tests panelCore 94/94 and Fast green. Earlier stable CAD 3/3, drainage 2/2, old framing clearance failures 7 outstanding. Recheck CircleCI by SHA. No Full closeout, no production or construction release. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
 ## 2026-12-15 02:26 ICT | #130 RF04 · MUJI · IN PROGRESS
 
 RF04 #130 OPEN. MUJI draft defaults in root SCAFFOLD_RF04_MUJI_PRELIMINARY.md. Panel code 758f4bc6 screens cabinet and working space. Both hands clear of door swings on plan only. Still 50 A reference vs 80 A calculation. API exports 2/2, local sheets 2/10 each. Keep HIP locked. See src/docs/outputs/RF04_MUJI_20261215/README.md, preliminary-checks.json and lp1-placement.json. Local tests panelCore 94/94 and Fast green. Earlier stable CAD 3/3, drainage 2/2, old framing clearance failures 7 outstanding. Recheck CircleCI by SHA. No Full closeout, no production or construction release.

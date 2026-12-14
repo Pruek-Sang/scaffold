@@ -98,6 +98,14 @@ def measure_pilot_floor(
     thresholds: list[Any] = []
     connections = []
     ffl, ssl = float(floor.level_z_m), float(floor.z_top_m)
+    slab = float(floor.slab_thickness_m)
+    if not all(math.isfinite(v) for v in (ffl, ssl, slab)) or slab <= 0:
+        raise reject("Invalid floor datum or slab thickness.")
+    if len({o.id for o in openings}) != len(openings) or any(
+        o.id is None for o in openings
+    ):
+        raise reject("Missing or duplicate opening identifiers.")
+    intervals: list[tuple[LineString, float, float]] = []
     for op in sorted(
         openings,
         key=lambda o: (
@@ -119,10 +127,20 @@ def measure_pilot_floor(
             or min(sill, start) < 0
             or min(height, width) <= 0
             or start + width > axis.length + EPS
+            or not math.isfinite(float(wall.height_m))
             or sill + height > float(wall.height_m) + EPS
         ):
             raise reject("Opening extends beyond its host.", room=codes.get(u))
         span = LineString([axis.interpolate(start), axis.interpolate(start + width)])
+        # Shared partitions can have two host IDs. Compare the actual spans in
+        # plan and height. A transom above a door is a distinct valid cut.
+        if any(
+            min(sill + height, top) - max(sill, bottom) > EPS
+            and span.intersection(other).length > EPS
+            for other, bottom, top in intervals
+        ):
+            raise reject("Overlapping wall openings.", room=codes[u])
+        intervals.append((span, sill, sill + height))
         if v is not None and (
             u == v
             or v not in axes
@@ -225,7 +243,7 @@ def measure_pilot_floor(
         floor_number=floor.floor_number,
         ffl_m=ffl,
         ssl_m=ssl,
-        soffit_m=round(ssl - float(floor.slab_thickness_m), 6),
+        soffit_m=round(ssl - slab, 6),
         gross_m2=round(gross.area, 8),
         areas_m2={k: round(v, 8) for k, v in totals.items()},
         rooms=rows,
@@ -233,3 +251,107 @@ def measure_pilot_floor(
         cuts=cuts,
         circulation=circulation.status,
     )
+
+
+def verify_muji_plan(
+    snapshot: dict[str, Any], ledger: dict[str, Any]
+) -> dict[str, Any]:
+    """Replay the single-storey takeoff and check plan clearances against actual RC faces."""
+    from types import SimpleNamespace
+
+    from shapely.geometry import box
+
+    if len(snapshot["floors"]) != 1 or ledger["source_spec_id"] != snapshot["spec_id"]:
+        raise reject("MUJI requires one floor from this spec.")
+    floor = snapshot["floors"][0]
+    parts = ("rooms", "boundaries", "walls", "openings")
+    if floor["floor_number"] != 1 or any(
+        row["floor_id"] != floor["id"] for key in parts for row in snapshot[key]
+    ):
+        raise reject("MUJI geometry references the wrong floor.")
+
+    def rows(key: str) -> list[SimpleNamespace]:
+        return [SimpleNamespace(**row) for row in snapshot[key]]
+
+    measured = measure_pilot_floor(
+        SimpleNamespace(**floor),
+        rows("rooms"),
+        rows("boundaries"),
+        rows("walls"),
+        rows("openings"),
+    )
+    net = measured["areas_m2"]["interior"]
+    if (
+        ledger["floors"] != [measured]
+        or ledger["net_interior_m2"] != net
+        or ledger["shortfall_m2"]
+        != round(max(0.0, ledger["catalog_target_m2"] - net), 8)
+    ):
+        raise reject("MUJI takeoff differs from frozen geometry.")
+
+    ancillary = snapshot["ancillary_geometry"]
+    grids = {grid["id"]: grid for grid in ancillary["structural_grids"]}
+    columns = ancillary["columns"]
+    if not columns or len(grids) != len(ancillary["structural_grids"]):
+        raise reject("Missing columns or duplicate grid IDs.")
+    footprints: dict[str, Polygon] = {}
+    for column in columns:
+        x, y = _point(column["x_m"], column["y_m"])
+        width, depth = _point(column["section_width_m"], column["section_depth_m"])
+        if (
+            column["floor_id"] != floor["id"]
+            or column["id"] in footprints
+            or column["section_type"] != "rectangular"
+            or min(width, depth) <= 0
+        ):
+            raise reject("Invalid MUJI column.", column_id=column["id"])
+        for axis, value in (("x", x), ("y", y)):
+            grid = grids.get(column[f"grid_{axis}_id"])
+            if (
+                not grid
+                or grid["axis_direction"] != axis.upper()
+                or not math.isclose(value, grid["position_m"], rel_tol=0, abs_tol=EPS)
+            ):
+                raise reject("Column is off grid.", column_id=column["id"])
+        face = box(x - width / 2, y - depth / 2, x + width / 2, y + depth / 2)
+        if any(face.intersection(other).area > EPS for other in footprints.values()):
+            raise reject("Overlapping MUJI columns.", column_id=column["id"])
+        footprints[column["id"]] = face
+    obstacles = unary_union(list(footprints.values()))
+    walls = {wall["id"]: wall for wall in snapshot["walls"]}
+    for cut in measured["cuts"]:
+        axis = LineString(cut["axis_m"])
+        recess = axis.buffer(walls[cut["wall_id"]]["thickness_m"] / 2, cap_style=2)
+        if obstacles.intersection(recess).area > EPS:
+            raise reject(
+                "Column intrudes into an opening.", opening_id=cut["opening_id"]
+            )
+
+    bays = [r for r in measured["rooms"] if r["category"] == "carport"]
+    fronts = [c for c in measured["cuts"] if c["subtype"] == "vehicle_open_front"]
+    if len(bays) != 1 or len(fronts) != 1 or fronts[0]["room"] != bays[0]["code"]:
+        raise reject("MUJI requires one vehicle entrance on its bay.")
+    clear = Polygon(bays[0]["clear_polygon_m"])
+    front = LineString(fronts[0]["axis_m"])
+    x0, y0, x1, y1 = front.bounds
+    cx = (x0 + x1) / 2
+    start = clear.bounds[1]
+    # South-facing bay. Measure the whole rectangle, not just the bounding box.
+    required = box(cx - 1.5, start, cx + 1.5, start + 5.5)
+    if (
+        abs(y0 - y1) > EPS
+        or y0 > start + EPS
+        or x1 - x0 < 3 - EPS
+        or required.difference(clear).area > EPS
+        or obstacles.intersection(box(cx - 1.5, y0, cx + 1.5, start + 5.5)).area > EPS
+    ):
+        raise reject("MUJI bay lacks a continuous clear rectangle.")
+    return {
+        "scope": "preliminary_plan_only",
+        "floor_id": floor["id"],
+        "column_ids": sorted(footprints),
+        "opening_ids": sorted(c["opening_id"] for c in measured["cuts"]),
+        "vehicle_front_id": fronts[0]["opening_id"],
+        "checked_bay_bounds_m": [round(n, 6) for n in required.bounds],
+        "vehicle_front_width_m": round(front.length, 6),
+    }

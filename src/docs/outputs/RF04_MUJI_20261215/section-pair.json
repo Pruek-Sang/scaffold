@@ -1,0 +1,382 @@
+{
+  "scope": "SC-1F-MUJI 1.0.1 PRELIMINARY | local FLR-PLAN-DXF | no construction release",
+  "mirrored_both_directions": {
+    "axis_rings": true,
+    "measured_rooms": true,
+    "room_adjacency": true,
+    "walls": true,
+    "columns": true,
+    "openings": true,
+    "outlets": true,
+    "site": true,
+    "orientation": true
+  },
+  "left": {
+    "run_id": "2737fd20-0b71-4f4c-807a-549f2442acf8",
+    "spec_id": "cd783371-0e89-48de-9797-f74ef95006de",
+    "zip_sha256": "61bb1f6088d670dcd85971b430515e132b3a8db6b498f8ba80df9d4134f971d0",
+    "floor_id": "32377d54-bc1e-4dbf-a048-a159b442b3e2",
+    "areas_m2": {
+      "void": 0.0,
+      "walls": 8.9475,
+      "stairs": 0.0,
+      "carport": 17.7975,
+      "terrace": 0.0,
+      "interior": 63.21,
+      "courtyard": 0.0,
+      "thresholds": 3.12
+    },
+    "gross_m2": 93.075,
+    "ffl_m": 0.5,
+    "ssl_m": 0.5,
+    "soffit_m": 0.35,
+    "checked_bay_bounds_m": [
+      2.225,
+      3.15,
+      5.225,
+      8.65
+    ],
+    "vehicle_front_width_m": 3.1,
+    "roofs": {
+      "R1": {
+        "roof_id": "962e54e8-dfc8-47fb-9d65-b4b72f8ff720",
+        "geometry_sha256": "3c5c87d35e51188eec51c3aa6b93288bc01851423c6371f6cfa8f8ca6bfee4f0",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              9162.5,
+              2475.0
+            ]
+          },
+          {
+            "id": "DP-F2",
+            "gutter_id": "G-F2",
+            "diameter_mm": 100,
+            "position_mm": [
+              9162.5,
+              14025.0
+            ]
+          }
+        ],
+        "gutters": 2,
+        "flow_paths": 2
+      },
+      "R2-CARPORT": {
+        "roof_id": "e253707b-843a-47a4-a94c-30f5613e605e",
+        "geometry_sha256": "6d2decd785e1eedc8d9bf76dec254f05fc210c9a41663fe1db81100f528fb617",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              1775.0000000000002,
+              5975.0
+            ]
+          }
+        ],
+        "gutters": 1,
+        "flow_paths": 1
+      }
+    },
+    "drainage_criterion": {
+      "category": "engineering_completeness",
+      "earned": 5,
+      "evidence": {
+        "present_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ],
+        "required_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ]
+      },
+      "name": "drainage_system",
+      "pass": true,
+      "weight": 5
+    },
+    "roof_markers": {
+      "ROOF_AREA": 2,
+      "ROOF_DIMENSION": 16,
+      "ROOF_DOWNSPOUT": 3,
+      "ROOF_DRAINAGE_NEEDS_DATA": 2,
+      "ROOF_DRAIN_FLOW": 3,
+      "ROOF_EAVE": 3,
+      "ROOF_FACE": 3,
+      "ROOF_GUTTER": 3,
+      "ROOF_MATERIAL": 3,
+      "ROOF_MATERIAL_NOTE": 2,
+      "ROOF_NOTE": 2,
+      "ROOF_PLANE": 2,
+      "ROOF_RIDGE": 1,
+      "ROOF_SLOPE": 3,
+      "ROOF_SLOPE_HEAD": 6,
+      "ROOF_STRUCTURE_NEEDS_DATA": 2,
+      "ROOF_VERGE": 7
+    },
+    "gates": {
+      "semantic_presence": "FAIL",
+      "truth": "PASS",
+      "drafting": "NEEDS_EVIDENCE",
+      "native": "NEEDS_EVIDENCE",
+      "human": "NEEDS_EVIDENCE"
+    },
+    "cross_artifact": "NEEDS_EVIDENCE",
+    "sheets": {
+      "E-SLD": "FAIL",
+      "RCP-F1": "PASS",
+      "ROOF-PLAN": "FAIL",
+      "SITE-PLAN": "PASS",
+      "SECTION-A-A": "FAIL",
+      "SECTION-B-B": "FAIL",
+      "ELEV-SOUTH": "FAIL",
+      "ELEV-NORTH": "FAIL",
+      "ELEV-WEST": "FAIL",
+      "ELEV-EAST": "FAIL"
+    },
+    "gap_codes": [
+      "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+      "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+      "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+      "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+      "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+      "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+      "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+      "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+      "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+      "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+      "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+      "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+      "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+      "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+      "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+      "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+      "STRUCTURAL_PRELIMINARY_ONLY"
+    ],
+    "removed_gap_codes": [
+      "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP"
+    ],
+    "blocking_markers": {
+      "E-SLD": [
+        "E_SLD_MAIN_BREAKER"
+      ],
+      "ROOF-PLAN": [
+        "ROOF_DRAINAGE_NEEDS_DATA",
+        "ROOF_STRUCTURE_NEEDS_DATA"
+      ],
+      "SECTION-A-A": [
+        "SECTION_ROOF_SOURCE_GAP"
+      ],
+      "SECTION-B-B": [
+        "SECTION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-SOUTH": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-NORTH": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-WEST": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-EAST": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ]
+    },
+    "draft_section_counts": {
+      "door": 10,
+      "open_or_round": 4,
+      "window": 6
+    }
+  },
+  "right": {
+    "run_id": "2a85b908-403e-45b8-bc2f-fb3a29577f21",
+    "spec_id": "c58ab5f2-7652-4c48-9526-ded066eff4b0",
+    "zip_sha256": "dce3aec68d80de7d5cf90cd32c60da434cf22f7de4e3b7d51e351d063d9b04b3",
+    "floor_id": "060040ba-b44c-46c7-b7d0-441d78cf22dc",
+    "areas_m2": {
+      "void": 0.0,
+      "walls": 8.9475,
+      "stairs": 0.0,
+      "carport": 17.7975,
+      "terrace": 0.0,
+      "interior": 63.21,
+      "courtyard": 0.0,
+      "thresholds": 3.12
+    },
+    "gross_m2": 93.075,
+    "ffl_m": 0.5,
+    "ssl_m": 0.5,
+    "soffit_m": 0.35,
+    "checked_bay_bounds_m": [
+      9.275,
+      3.15,
+      12.275,
+      8.65
+    ],
+    "vehicle_front_width_m": 3.1,
+    "roofs": {
+      "R1": {
+        "roof_id": "d1cc6d8d-88cd-4959-9d09-2e401df0a3be",
+        "geometry_sha256": "db04c9a84bb7c28727d3b822c403fbf30df9fa9a9206ffa1fb8257f22d4e62e5",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              5337.5,
+              2475.0
+            ]
+          },
+          {
+            "id": "DP-F2",
+            "gutter_id": "G-F2",
+            "diameter_mm": 100,
+            "position_mm": [
+              5337.5,
+              14025.0
+            ]
+          }
+        ],
+        "gutters": 2,
+        "flow_paths": 2
+      },
+      "R2-CARPORT": {
+        "roof_id": "7c7c5a72-66d9-4a84-aae9-8c7d6bd24d71",
+        "geometry_sha256": "c4ad609f004d87d16c8e3a2a22f02134141e0d8c039d9d71e7e5bba947d521f1",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              12725.000000000002,
+              5975.0
+            ]
+          }
+        ],
+        "gutters": 1,
+        "flow_paths": 1
+      }
+    },
+    "drainage_criterion": {
+      "category": "engineering_completeness",
+      "earned": 5,
+      "evidence": {
+        "present_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ],
+        "required_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ]
+      },
+      "name": "drainage_system",
+      "pass": true,
+      "weight": 5
+    },
+    "roof_markers": {
+      "ROOF_AREA": 2,
+      "ROOF_DIMENSION": 16,
+      "ROOF_DOWNSPOUT": 3,
+      "ROOF_DRAINAGE_NEEDS_DATA": 2,
+      "ROOF_DRAIN_FLOW": 3,
+      "ROOF_EAVE": 3,
+      "ROOF_FACE": 3,
+      "ROOF_GUTTER": 3,
+      "ROOF_MATERIAL": 3,
+      "ROOF_MATERIAL_NOTE": 2,
+      "ROOF_NOTE": 2,
+      "ROOF_PLANE": 2,
+      "ROOF_RIDGE": 1,
+      "ROOF_SLOPE": 3,
+      "ROOF_SLOPE_HEAD": 6,
+      "ROOF_STRUCTURE_NEEDS_DATA": 2,
+      "ROOF_VERGE": 7
+    },
+    "gates": {
+      "semantic_presence": "FAIL",
+      "truth": "PASS",
+      "drafting": "NEEDS_EVIDENCE",
+      "native": "NEEDS_EVIDENCE",
+      "human": "NEEDS_EVIDENCE"
+    },
+    "cross_artifact": "NEEDS_EVIDENCE",
+    "sheets": {
+      "E-SLD": "FAIL",
+      "RCP-F1": "PASS",
+      "ROOF-PLAN": "FAIL",
+      "SITE-PLAN": "PASS",
+      "SECTION-A-A": "FAIL",
+      "SECTION-B-B": "FAIL",
+      "ELEV-SOUTH": "FAIL",
+      "ELEV-NORTH": "FAIL",
+      "ELEV-WEST": "FAIL",
+      "ELEV-EAST": "FAIL"
+    },
+    "gap_codes": [
+      "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+      "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+      "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+      "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+      "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+      "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+      "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+      "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+      "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+      "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+      "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+      "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+      "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+      "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+      "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+      "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+      "STRUCTURAL_PRELIMINARY_ONLY"
+    ],
+    "removed_gap_codes": [
+      "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP"
+    ],
+    "blocking_markers": {
+      "E-SLD": [
+        "E_SLD_MAIN_BREAKER"
+      ],
+      "ROOF-PLAN": [
+        "ROOF_DRAINAGE_NEEDS_DATA",
+        "ROOF_STRUCTURE_NEEDS_DATA"
+      ],
+      "SECTION-A-A": [
+        "SECTION_ROOF_SOURCE_GAP"
+      ],
+      "SECTION-B-B": [
+        "SECTION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-SOUTH": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-NORTH": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-WEST": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ],
+      "ELEV-EAST": [
+        "ELEVATION_ROOF_SOURCE_GAP"
+      ]
+    },
+    "draft_section_counts": {
+      "door": 10,
+      "open_or_round": 4,
+      "window": 6
+    }
+  }
+}
