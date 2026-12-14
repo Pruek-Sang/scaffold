@@ -154,8 +154,17 @@ export function parseApiResponse(response: BriefTurnResponse): {
 }
 
 export interface UseBriefConversationReturn {
-  previewCards: (text: string, cards: CardEdits, signal: AbortSignal) => Promise<CardPreview>;
-  submitCards: (text: string, cards: CardEdits, done: () => void, failed: () => void) => void;
+  previewCards: (
+    text: string,
+    cards: CardEdits,
+    signal: AbortSignal,
+  ) => Promise<CardPreview>;
+  submitCards: (
+    text: string,
+    cards: CardEdits,
+    done: () => void,
+    failed: () => void,
+  ) => void;
   messages: ChatMessage[];
   inputValue: string;
   activeMessageId: string | undefined;
@@ -236,26 +245,49 @@ export function useBriefConversation(
   }, []);
 
   const referenceSent = useRef(false);
-  const previewCards = useCallback(async (content: string, cards: CardEdits, signal: AbortSignal) =>
-    previewBrief(projectId, {
-      content, ...cards,
-      reference: selectedReference(useAuthStore.getState().user?.id, projectId),
-      conversation_id: conversationIdRef.current,
-    }, signal), [projectId]);
+  const lastBriefRegion = useRef<string | null>(null);
+  const previewCards = useCallback(
+    async (content: string, cards: CardEdits, signal: AbortSignal) =>
+      previewBrief(
+        projectId,
+        {
+          content,
+          ...cards,
+          reference: selectedReference(
+            useAuthStore.getState().user?.id,
+            projectId,
+          ),
+          conversation_id: conversationIdRef.current,
+        },
+        signal,
+      ),
+    [projectId],
+  );
   const turnMutation = useMutation({
-    mutationFn: (turn: string | { content: string; configuration: CardEdits }) =>
+    mutationFn: (
+      turn: string | { content: string; configuration: CardEdits },
+    ) =>
       guard.send(async () => {
-        const reference = selectedReference(useAuthStore.getState().user?.id, projectId);
+        const reference = selectedReference(
+          useAuthStore.getState().user?.id,
+          projectId,
+        );
         const content = typeof turn === "string" ? turn : turn.content;
         // A legacy server would silently discard unknown fields. Check support
         // only on the optional path before sending a selected reference.
         if (reference && typeof turn === "string") {
           await previewBrief(projectId, {
-            reference, content: "", conversation_id: null, fields: {}, resolved: [],
+            reference,
+            content: "",
+            conversation_id: null,
+            fields: {},
+            resolved: [],
           });
         }
         const response = await submitBriefTurn(projectId, {
-          ...(typeof turn === "string" ? {} : {configuration: turn.configuration}),
+          ...(typeof turn === "string"
+            ? {}
+            : { configuration: turn.configuration }),
           ...(reference || referenceSent.current ? { reference } : {}),
           ...(assistantId.current
             ? { previous_assistant_id: assistantId.current }
@@ -281,9 +313,16 @@ export function useBriefConversation(
         conversationIdRef.current = data.conversation_id;
       }
 
-      const program = data.mapping.program as Record<string, unknown> | undefined;
+      const program = data.mapping.program as
+        | Record<string, unknown>
+        | undefined;
       const requested = program?.region_code;
-      if (typeof requested === "string" && Object.hasOwn(draftRegions, requested)) {
+      if (
+        typeof requested === "string" &&
+        Object.hasOwn(draftRegions, requested) &&
+        (!regionChosen || requested !== lastBriefRegion.current)
+      ) {
+        lastBriefRegion.current = requested;
         setRegion(requested as DraftRegion);
         setRegionChosen(true);
       }
@@ -583,7 +622,12 @@ export function useBriefConversation(
   }, [projectId, navigate]);
 
   const sendAnswer = useCallback(
-    (answer: string, cards?: CardEdits, done?: () => void, failed?: () => void) => {
+    (
+      answer: string,
+      cards?: CardEdits,
+      done?: () => void,
+      failed?: () => void,
+    ) => {
       const trimmed = answer.trim();
       if (
         !trimmed ||
@@ -604,9 +648,13 @@ export function useBriefConversation(
         },
       ]);
       if (cards) {
-        turnMutation.mutate({content: trimmed, configuration: cards}, {
-          onSuccess: done, onError: failed,
-        });
+        turnMutation.mutate(
+          { content: trimmed, configuration: cards },
+          {
+            onSuccess: done,
+            onError: failed,
+          },
+        );
       } else {
         turnMutation.mutate(trimmed);
       }
@@ -851,10 +899,18 @@ export function useBriefConversation(
     handleAnswerChoice: (answer) => sendAnswer(answer),
     previewCards,
     submitCards: (text, cards, done, failed) => {
-      if (!sendAnswer(text.trim() || "บันทึกร่างจากการ์ด", cards, () => {
-        setInputValue("");
-        done();
-      }, failed)) failed();
+      if (
+        !sendAnswer(
+          text.trim() || "บันทึกร่างจากการ์ด",
+          cards,
+          () => {
+            setInputValue("");
+            done();
+          },
+          failed,
+        )
+      )
+        failed();
     },
     sendCorrection,
     handleConfirmAll,

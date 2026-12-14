@@ -551,11 +551,12 @@ async def create_design_run(
     if resolved_price_book_id == PRELIMINARY_BOOK_ID:
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
+    spec_json = getattr(project_spec, "spec_json", None)
     # Explicit payable-only runs remain available for independently verified projects.
     if region_code or panel_profile or price_book_id is None:
         if panel_profile is None:
             try:
-                panel_profile = _brief_panel_profile(project_spec.spec_json)
+                panel_profile = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         price_data, origin = await resolve_preliminary_book(db, use_bundled=bool(region_code or panel_profile))
@@ -567,6 +568,8 @@ async def create_design_run(
         draft["preliminary_basis"] = preliminary_basis(
             region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
         )
+    if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
+        draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
     run = DesignRun(
         project_id=project_id,

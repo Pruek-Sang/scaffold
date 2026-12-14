@@ -97,7 +97,9 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
             <p className="eyebrow">Brief conversation</p>
             <h2>Natural language to BIM draft</h2>
             <HouseDraft projectId={projectId} />
-            <BriefConfigurator {...{inputValue, previewCards, submitCards, isPending}} />
+            <BriefConfigurator
+              {...{ inputValue, previewCards, submitCards, isPending }}
+            />
           </div>
           <button
             type="button"

@@ -14,6 +14,7 @@ from src.ai.rag.brief_contract import (
     _baseline_defaults,
     _calculate_setbacks,
     _derive_structure,
+    _follow_up_questions,
     _merge_engineering_defaults,
     calculated_lot_area,
     roof_input_fields,
@@ -163,6 +164,50 @@ def _extract(mapping: dict[str, Any], path: str) -> Any:
     return "metal_sheet" if value == "metal_sheet_solar_ready" else value
 
 
+def _review(
+    rows: list[dict[str, Any]], state: ConversationState, conflicts: list[str],
+) -> dict[str, Any]:
+    """Count inputs for owner review only. Existing readiness still gates materialization."""
+    values = {row["path"]: row["value"] for row in rows}
+    required = {
+        "program.floor_count", "program.bedroom_count", "program.bathroom_count", "program.occupant_count",
+        "program.target_house_area_m2", "program.budget_million_thb", "program.parking_count",
+        "site.plot_width_m", "site.plot_depth_m", "site.front_orientation", "site.north_direction",
+        "site.road_width_m", "program.region_code", "solar.intent",
+    }
+    if (values["program.parking_count"] or 0) > 0:
+        required.update({"program.parking_side", "program.parking_included_in_target_area"})
+    if values["solar.intent"] == "installed":
+        required.add("solar.panel_watt")
+    if state.merged_mapping["site"].get("vehicle_access_requested"):
+        required.add("site.vehicle_access_side")
+    if values["program.panel_profile"]:
+        required.add("program.electrical_phases")
+
+    for reason in ("direction_conflict", "site_area_consistency", "ev_conflict", "solar_input_watt_basis"):
+        if reason in state.unresolved:
+            conflicts.append(reason)
+    confirmed, draft, missing = [], [], []
+    effects: list[str] = []
+    for row in rows:
+        key, value = row["path"], row["value"]
+        row["required"] = key in required
+        if row["required"] and not row["conflict"]:
+            if value is None:
+                missing.append(row["label"])
+            elif row["saved"] == value:
+                confirmed.append(row["label"])
+            else:
+                draft.append(row["label"])
+        if value != row["saved"] and row["group"] not in effects:
+            effects.append(row["group"])
+    return {
+        "required": len(required), "confirmed": confirmed, "draft": draft, "missing": missing,
+        "effects": effects, "questions": _follow_up_questions(state.unresolved, state.merged_mapping),
+        "preliminary": not conflicts and state.pending_correction is None and state.can_generate_preliminary(),
+    }
+
+
 def configure_turn(
     state: ConversationState, result: BriefMappingResult, edits: CardEdits, *, preview: bool = False,
 ) -> dict[str, Any]:
@@ -170,8 +215,8 @@ def configure_turn(
     if (any(not _valid(path, value) for path, value in edits.fields.items())
             or set(edits.resolved) - edits.fields.keys()):
         raise HTTPException(status_code=422, detail="ข้อมูลการ์ดหรือหน่วยไม่ถูกต้อง")
-    rows = []
-    conflicts = []
+    rows: list[dict[str, Any]] = []
+    conflicts: list[str] = []
     mapping = result.mapping
     previous = state.merged_mapping
     updates = dict(edits.fields)
@@ -183,14 +228,26 @@ def configure_turn(
             (path in updates and text is not None and value != text)
             or (saved is not None and value != saved)
         )
-        if conflict:
-            conflicts.append(path)
         rows.append(dict(path=path, group=group, label=label, unit=unit, options=options,
                          saved=saved, text=text, value=value, conflict=conflict))
     proposed = {row["path"]: row["value"] for row in rows}
     panel = proposed["program.panel_profile"]
     if panel and proposed["program.electrical_phases"] != (3 if panel == "three_phase_load_center" else 1):
         conflicts.append("panel_phase_mismatch")
+    if proposed["solar.intent"] == "none":
+        for key in ("solar.panel_watt", "solar.ac_hours_per_day", "solar.ev_kwh_per_day"):
+            if key in updates and updates[key] is not None:
+                conflicts.append("solar_disabled")
+    for row in rows:
+        path = row["path"]
+        if ((proposed["solar.intent"] == "none" and path.startswith("solar.") and path != "solar.intent")
+                or (proposed["program.parking_count"] == 0 and path.startswith("program.parking_")
+                    and path != "program.parking_count")):
+            # The owner reviews the removal, not a conflict on a hidden control.
+            row["value"] = None
+            row["conflict"] = False
+        if row["conflict"]:
+            conflicts.append(path)
     if conflicts and not preview:
         raise HTTPException(status_code=409, detail={"code": "BRIEF_CONFLICT", "fields": conflicts})
 
@@ -223,6 +280,8 @@ def configure_turn(
                     bucket[alias] = value
                 bucket["input_fields"] = sorted(selected)
                 bucket["material_selection_assumed"] = False
+            if key == "program.has_ev" and value is not None:
+                bucket.pop("ev_conflict", None)
             if key == "solar.panel_watt" and value is not None:
                 bucket.pop("unconfirmed_watt", None)
                 previous.get("solar", {}).pop("unconfirmed_watt", None)
@@ -239,10 +298,13 @@ def configure_turn(
         updates[k] for k in ("site.plot_width_m", "site.plot_depth_m")
     ) and mapping["site"].get("explicit_lot_rectangle") is not False:
         mapping["site"]["explicit_lot_rectangle"] = True
+    if mapping.get("solar", {}).get("intent") == "none":
+        mapping["solar"] = {"intent": "none", "system_type": "on_grid"}
     if preview:
         state.merge_turn(result)
         refresh_configuration(state)
     return {"rows": rows, "conflicts": conflicts, "unresolved": state.unresolved,
+            "review": _review(rows, state, conflicts) if preview else {},
             "area": calculated_lot_area(state.merged_mapping["site"])}
 
 

@@ -1,37 +1,185 @@
 .brief-config {
-  --paper:#fffcf6; --ink:#233c37; --line:#ccc8bb; --muted:#596860; --active:#12604f;
-  background:var(--paper); color:var(--ink); padding:0; border:1px solid var(--line);
-  width:min(880px,96vw); max-height:92dvh; border-radius:18px;
-  box-shadow:0 22px 70px #14221d55; margin:auto;
+  --paper: #fffcf6;
+  --ink: #233c37;
+  --line: #ccc8bb;
+  --muted: #596860;
+  --active: #12604f;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0;
+  border: 1px solid var(--line);
+  width: min(880px, 96vw);
+  max-height: 92dvh;
+  border-radius: 18px;
+  box-shadow: 0 22px 70px #14221d55;
+  margin: auto;
 }
-[data-theme="night"] .brief-config {--paper:#192727;--ink:#f2f3eb;--line:#57706c;--muted:#bbcfc9;--active:#176959}
-.brief-config[open] {display:flex; flex-direction:column}
-.brief-config::backdrop {background:#0a222599}
-.brief-config :is(header,footer,nav) {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
-.brief-config :is(header,footer) {padding:14px 22px; border-block:1px solid var(--line)}
-.brief-config :is(h2,p) {margin:0; color:inherit}
-.brief-config header div, .brief-config footer span {margin-right:auto}
-.brief-config .config-body {padding:18px 22px; overflow:auto; overscroll-behavior:contain}
-.brief-config :is(input,textarea,select,button) {padding:8px 10px; min-height:40px; border-radius:8px;
-  border:1px solid var(--line); color:inherit; font:inherit; background:var(--paper); max-width:100%}
-.brief-config :is(input,textarea,select) {width:100%; display:block; margin-top:5px; box-sizing:border-box}
-.brief-config textarea {min-height:74px; resize:vertical}
-.brief-config button {cursor:pointer; font-size:14px}
-.brief-config button:disabled {opacity:.58;cursor:default}
-.brief-config :is(.config-ok,[aria-pressed="true"]) {background:var(--active); color:white}
-.brief-config small {color:var(--muted)}
-.brief-config nav {margin:16px 0}
-.brief-config .config-fields {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:14px; min-width:0; border:0; padding:0; margin:0}
-.brief-config .config-fields>div {min-width:0}
-.brief-config .config-conflict {display:grid; gap:6px; padding:8px; border-left:3px solid #bf8535}
-.brief-config .config-summary {font-size:14px; margin-top:16px; padding:12px; background:#809f8c20; border-radius:8px}
-.brief-config :focus-visible {outline:3px solid #ce8a3a;outline-offset:1px}
-@media(max-width:540px){.brief-config :is(header,footer,.config-body){padding:10px 14px}.brief-config footer span{width:100%}}
+[data-theme="night"] .brief-config {
+  --paper: #192727;
+  --ink: #f2f3eb;
+  --line: #57706c;
+  --muted: #bbcfc9;
+  --active: #176959;
+}
+.brief-config[open] {
+  display: flex;
+  flex-direction: column;
+}
+.brief-config::backdrop {
+  background: #0a222599;
+}
+.brief-config :is(header, footer, nav) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.brief-config :is(header, footer) {
+  padding: 14px 22px;
+  border-block: 1px solid var(--line);
+}
+.brief-config :is(h2, p) {
+  margin: 0;
+  color: inherit;
+}
+.brief-config header div,
+.brief-config footer span {
+  margin-right: auto;
+}
+.brief-config .config-body {
+  padding: 18px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.brief-config :is(input, textarea, select, button) {
+  padding: 8px 10px;
+  min-height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: inherit;
+  font: inherit;
+  background: var(--paper);
+  max-width: 100%;
+}
+.brief-config :is(input, textarea, select) {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+  box-sizing: border-box;
+}
+.brief-config textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+.brief-config button {
+  cursor: pointer;
+  font-size: 14px;
+}
+.brief-config button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.brief-config :is(.config-ok, [aria-pressed="true"]) {
+  background: var(--active);
+  color: white;
+}
+.brief-config small {
+  color: var(--muted);
+}
+.brief-config nav {
+  margin: 16px 0;
+}
+.brief-config .config-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.brief-config .config-fields > div {
+  min-width: 0;
+}
+.brief-config .config-conflict {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-left: 3px solid #bf8535;
+}
+.brief-config .config-summary {
+  font-size: 14px;
+  margin-top: 16px;
+  padding: 12px;
+  background: #809f8c20;
+  border-radius: 8px;
+}
+.brief-config :focus-visible {
+  outline: 3px solid #ce8a3a;
+  outline-offset: 1px;
+}
+@media (max-width: 540px) {
+  .brief-config :is(header, footer, .config-body) {
+    padding: 10px 14px;
+  }
+  .brief-config footer span {
+    width: 100%;
+  }
+}
 
+.brief-config .pad-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.brief-config .config-pad {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 16px;
+  background: #809f8c14;
+  border-radius: 12px;
+  padding: 14px;
+}
+.config-pad svg {
+  max-height: 210px;
+  width: 100%;
+  display: block;
+  fill: currentColor;
+  font-size: 13px;
+}
+.config-pad button {
+  margin: 2px;
+}
+.config-pad small {
+  display: block;
+  margin-top: 8px;
+}
+.config-compass span {
+  display: inline-block;
+  line-height: 1;
+  margin-right: 10px;
+  font-size: 20px;
+}
 
-.brief-config .pad-fields {border:0;padding:0;margin:0;min-width:0}
-.brief-config .config-pad {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));align-items:center;gap:18px;margin-bottom:16px;background:#809f8c14;border-radius:12px;padding:14px}
-.config-pad svg {max-height:210px;width:100%;display:block;fill:currentColor;font-size:13px}
-.config-pad button {margin:2px}
-.config-pad small {display:block;margin-top:8px}
-.config-compass span {display:inline-block;line-height:1;margin-right:10px;font-size:20px}
+.brief-config .config-meter {
+  margin-top: 12px;
+  border-left: 4px solid #b89652;
+  background: #bc985214;
+  padding: 10px 14px;
+}
+.brief-config .config-meter p {
+  margin: 4px 0;
+  font-size: 14px;
+}
+.brief-config .config-meter small {
+  display: block;
+}
+.brief-config .config-review {
+  margin-top: 12px;
+}
+.brief-config .config-review p {
+  padding: 4px 0;
+}

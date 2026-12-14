@@ -398,7 +398,7 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
     # A vehicle or parking space alone is not a request for a charging circuit.
     charger = {
         not match[1].startswith("ไม่") for match in re.finditer(
-            r"(?:^|[\s,;])(ไม่ติด(?:ตั้ง)?|ไม่มี|ติด(?:ตั้ง)?|มี)\s*"
+            r"(?:^|[\s,;])(ไม่ติด(?:ตั้ง)?|ไม่มี(?=\s*(?:จุด|ที่)ชาร์จ)|ติด(?:ตั้ง)?|มี(?=\s*(?:จุด|ที่)ชาร์จ))\s*"
             r"(?:(?:จุด|ที่)ชาร์จ\s*(?:รถไฟฟ้า|EV\b)|EV\b)", text, re.I,
         )
     }
@@ -590,7 +590,7 @@ def _parse_solar(text: str) -> dict[str, Any]:
     """Extract explicit Solar intent and sizing inputs without inventing defaults."""
 
     lower = text.casefold()
-    if not re.search(r"\bsolar\b|โซลาร์|โซลาเซลล์|โซล่าเซลล์", lower):
+    if not re.search(r"\bsolar\b|โซลาร์|โซลาเซลล์|โซล่าเซลล์|แผงละ|ต่อแผง", lower):
         return {}
 
     explicit_none = bool(

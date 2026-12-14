@@ -462,6 +462,7 @@ export type CardEdits = {
   resolved: string[];
 };
 export type CardRow = {
+  required: boolean;
   group: string;
   path: string;
   label: string;
@@ -474,6 +475,15 @@ export type CardRow = {
 };
 export type CardPreview = {
   rows: CardRow[];
+  review: {
+    required: number;
+    confirmed: string[];
+    draft: string[];
+    missing: string[];
+    effects: string[];
+    questions: string[];
+    preliminary: boolean;
+  };
   conflicts: string[];
   unresolved: string[];
   area: number | null;
@@ -487,9 +497,14 @@ export async function previewBrief(
   },
   signal?: AbortSignal,
 ) {
-  return apiRequest<CardPreview>(`/brief/projects/${projectId}/configuration-preview`, {
-    method: "POST", body, signal,
-  });
+  return apiRequest<CardPreview>(
+    `/brief/projects/${projectId}/configuration-preview`,
+    {
+      method: "POST",
+      body,
+      signal,
+    },
+  );
 }
 
 export async function submitBriefTurn(

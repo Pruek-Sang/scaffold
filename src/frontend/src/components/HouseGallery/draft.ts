@@ -33,7 +33,8 @@ export function selectedReference(owner: string | undefined, project: string) {
     draft?.visual_reference_status !== "CONCEPT_REFERENCE_ONLY" ||
     typeof draft.archetype_id !== "string" ||
     typeof draft.catalog_version !== "string"
-  ) throw new Error("กรุณาล้างภาพหรือเลือกภาพใหม่");
+  )
+    throw new Error("กรุณาล้างภาพหรือเลือกภาพใหม่");
   return {
     archetype_id: draft.archetype_id as string,
     catalog_version: draft.catalog_version as string,

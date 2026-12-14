@@ -1,9 +1,9 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T20:45:33+07:00",
+  "updated_at_ict": "2026-12-14T22:24:00+07:00",
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF02_DONE_RF03_01_NEXT",
+    "delivery": "RF03_DONE_RF04_01_NEXT",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -16,8 +16,8 @@
     "obsidian_sync_policy": "optional_when_vault_path_configured",
     "source": "Pasted text(1).txt",
     "source_sha256": "6cf3578338effaad22c785368f2f29271e284b0624ed91c5b88d50897347ad9b",
-    "next": "RF03",
-    "next_github_issue": 129,
+    "next": "RF04",
+    "next_github_issue": 130,
     "implementation_started": true,
     "preserve_legacy_behavior": true,
     "red_blockers": [
@@ -134,7 +134,46 @@
         "sequence": 4,
         "sub_tickets": 8,
         "title": "ร่าง การ์ด สองทาง & แก้บั๊กภาษาไทย IN01-IN09",
-        "status": "NOT_STARTED"
+        "status": "DONE",
+        "done": true,
+        "sw_ready": true,
+        "completed": [
+          "RF03.01",
+          "RF03.02",
+          "RF03.03",
+          "RF03.04",
+          "RF03.05",
+          "RF03.06",
+          "RF03.07",
+          "RF03.08"
+        ],
+        "commits": {
+          "RF03.01": "01556a7ba8857b452d37f10a236d6366d9e97b76",
+          "RF03.02": "02725426fe5f02d213222d9814db2b480ba2af9f",
+          "RF03.03": [
+            "16cb0516f12ec6f05a1c90096bccf41c547bdb65",
+            "ee7731f7e35444546c0cf8578fca30037efe88e3"
+          ],
+          "RF03.04": [
+            "b82afd388235c5062cc3779eaba6b586005b03c1",
+            "852158c9a4fd00793d33ec0a0434cc31c455cb7c",
+            "53c8fa94f2ce059e89a4964bb08bfa07e894ed13"
+          ],
+          "RF03.05": "076bab66c2c082bea8257e259009f0642723f120",
+          "RF03.06": "0757e698b67559d1f5d429d610662781327bc615",
+          "RF03.07": "97cd8934ff75d7bd7e752c1b8499302267057864",
+          "RF03.08": "RF03 #129 031"
+        },
+        "report": "src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md",
+        "verified_receipt": {
+          "base": "97cd8934",
+          "backend_passed": 1110,
+          "round": "53/65 รอบแรก · two-floor-solar ผ่านซ้ำ 2/2 แยกเคส · สรุปตามรหัส 54/65 เหลือ 11 เคสเดิม",
+          "vitest": 108,
+          "chromium": 16,
+          "quality_checks": "Ruff, MyPy 377, ESLint, Prettier, TypeScript, build passed",
+          "construction_evidence": "13/40 separate"
+        }
       },
       {
         "id": "RF04",
@@ -191,7 +230,7 @@
         "status": "NOT_STARTED"
       }
     ],
-    "next_sub_ticket": "RF03.01"
+    "next_sub_ticket": "RF04.01"
   },
   "archetype_mvc_review": {
     "status": "DONE_LOCAL",

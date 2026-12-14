@@ -202,7 +202,6 @@ async def create_brief_turn(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> BriefTurnResponse:
     project_id = project.id
-    reference = resolve_reference(payload.reference) if payload.reference else None
 
     governance = await AIGovernanceService(db).evaluate_request(
         current_user,
@@ -222,6 +221,8 @@ async def create_brief_turn(
             detail=governance.block_reason or "AI request blocked",
         )
 
+    # Preserve permission and quota decisions before resolving any catalog data.
+    reference = resolve_reference(payload.reference) if payload.reference else None
     claim = None
     if payload.previous_assistant_id is not None:
         if payload.conversation_id is None:

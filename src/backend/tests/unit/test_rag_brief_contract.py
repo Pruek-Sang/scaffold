@@ -280,7 +280,7 @@ def test_bedrooms_only_is_not_whole_house(scope: str) -> None:
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-    ("มีจุดชาร์จ EV", True), ("ไม่ติด EV", False), ("มีรถ EV", None),
+    ("มีจุดชาร์จ EV", True), ("ไม่ติด EV", False), ("มีรถ EV", None), ("มี EV", None),
     ("จอดรถ 0 คัน", None), ("ติดตั้งที่ชาร์จรถไฟฟ้า", True), ("ไม่มีจุดชาร์จ EV", False),
 ])
 def test_ev_is_explicit_or_absent(text: str, expected: bool | None) -> None:

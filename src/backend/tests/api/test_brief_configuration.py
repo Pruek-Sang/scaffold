@@ -27,6 +27,9 @@ def test_only_a_pictured_selection_adds_provenance() -> None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
 async def test_reference_contract(async_client: AsyncClient, auth_headers_fixture, project_factory, test_session):
+    from unittest.mock import patch
+
+    from app.api import brief
     from app.models.bim_core import Message, ProjectSpec
 
     project = await project_factory(name="Gallery selection")
@@ -39,7 +42,15 @@ async def test_reference_contract(async_client: AsyncClient, auth_headers_fixtur
         response = await async_client.post(url, headers=auth_headers_fixture,
             json={**payload, "reference": {**REFERENCE, **bad}})
         assert response.status_code == 422
-    response = await async_client.post(url, headers=auth_headers_fixture, json={**payload, "reference": REFERENCE})
+    pipeline = brief._get_pipeline()
+    with (
+        patch.object(pipeline, "process", wraps=pipeline.process) as parse,
+        patch.object(brief, "_search_rag_for_brief", wraps=brief._search_rag_for_brief) as search,
+    ):
+        response = await async_client.post(url, headers=auth_headers_fixture, json={**payload, "reference": REFERENCE})
+    parse.assert_awaited_once_with(text, explicit_tier=None, input_type="text")
+    search.assert_awaited_once()
+    assert search.await_args.args == (text,)
     assert response.status_code == 201, response.text
     data = response.json()
     assert data["spec_generated"], data["unresolved"]
@@ -194,3 +205,65 @@ def test_explicit_advanced_engineering_survives_room_edits() -> None:
     for field in ("floor_to_floor_m", "ceiling_height_m", "wall_exterior_mm", "wall_interior_mm",
                   "soil_bearing_kpa", "pump_head_m", "water_tank_l", "septic_l"):
         assert revised["engineering"][field] == spec["engineering"][field], field
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
+    async_client: AsyncClient, auth_headers_fixture, project_factory, test_session,
+) -> None:
+    from sqlalchemy import func, select
+
+    from app.models.bim_core import BriefMappingRun, ProjectSpec
+
+    project = await project_factory(name="Preview and save cards")
+    root = f"/api/v1/brief/projects/{project['id']}"
+    fields = {"program.parking_count": 0, "program.has_ev": False, "site.road_width_m": 8,
+              "site.vehicle_access_side": "left", "site.wastewater_tank_side": "right", "solar.intent": "none"}
+    text = "บ้านชั้นเดียว 2 ห้องนอน 1 ห้องน้ำ อยู่ 3 คน ที่ดิน กว้าง 12 ลึก 20 เมตร หน้าบ้านหันทิศใต้ งบ 3 ล้านบาท"
+    query = select(func.count(BriefMappingRun.id)).where(BriefMappingRun.project_id == UUID(project["id"]))
+    for intent in ("installed", "none"):
+        preview = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture,
+            json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})
+        assert preview.status_code == 200, preview.text
+        data = preview.json()
+        assert data["area"] == 60 and not data["conflicts"]
+        assert ("กำลังต่อแผง" in data["review"]["missing"]) is (intent == "installed")
+        assert "นับที่จอดในพื้นที่" not in data["review"]["missing"]
+        assert (await test_session.execute(query)).scalar_one() == 0
+    response = await async_client.post(root + "/turns", headers=auth_headers_fixture, json={
+        "input": {"content": text}, "configuration": {"fields": fields}, "reference": REFERENCE, "preliminary": True,
+    })
+    assert response.status_code == 201, response.text
+    assert (await test_session.execute(query)).scalar_one() == 1
+    turn = response.json()
+    assert turn["mapping"]["program"]["has_ev"] is False
+    assert turn["mapping"]["site"]["vehicle_access_side"] == "left"
+    assert turn["spec_generated"], turn["unresolved"]
+    spec = (await test_session.get(ProjectSpec, UUID(turn["spec_id"]))).spec_json
+    assert spec["brief_configuration"]["fields"]["site.road_width_m"] == {"value": 8, "source": "card", "unit": "ม."}
+    assert spec["site"]["land_area_sqw"]["value"] == 60
+    assert spec["program"]["parking_count"]["value"] == 0
+
+
+def test_review_removes_inactive_draft_and_stale_solar_values() -> None:
+    from app.schemas.brief import CardEdits
+    from app.services.brief_configuration import configure_turn
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.rag.brief_contract import map_brief_text
+
+    state = create_initial_state(UUID(int=5))
+    state.merge_turn(map_brief_text("บ้าน ติดโซลาร์ 450 W ต่อแผง จอดรถ 2 คันฝั่งซ้าย"))
+    fields = {"solar.intent": "none", "program.parking_count": 0}
+    # Disabling a feature supersedes stale values in the text, including
+    # controls that will no longer be visible to resolve a conflict.
+    text = map_brief_text("ติดโซลาร์ 550 W ต่อแผง จอดรถ 2 คันฝั่งขวา")
+    out = configure_turn(state, text, CardEdits(fields=fields, resolved=list(fields)), preview=True)
+    values = {row["path"]: row["value"] for row in out["rows"]}
+    assert not out["conflicts"]
+    assert values["solar.panel_watt"] is None and values["program.parking_side"] is None
+    assert "panel_watt" not in state.merged_mapping["solar"]
+    assert "parking_side" not in state.merged_mapping["program"]
+    review = out["review"]
+    assert review["required"] == sum(len(review[key]) for key in ("confirmed", "draft", "missing"))
+    assert "กำลังต่อแผง" not in review["missing"]

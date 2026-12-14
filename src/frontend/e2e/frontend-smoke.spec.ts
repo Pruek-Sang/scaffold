@@ -415,6 +415,60 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
+  test("configured Brief previews locally, cancels and submits one reviewed card with the original text", async ({ page }, info) => {
+    const calls = await mockScaffoldApi(page);
+    const runs: string[] = [];
+    page.on("request", req => {
+      if (req.method() === "POST" && /\/(?:design-)?runs(?:\?|$)/.test(req.url())) runs.push(req.url());
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/configuration-preview", async route => {
+      const { fields } = route.request().postDataJSON();
+      const edited = fields["program.parking_count"];
+      await fulfillJson(route, {
+        rows: [{ group: "รูปแบบและการใช้งาน", path: "program.parking_count", label: "ที่จอดรถ",
+          unit: "คัน", required: true, options: [], saved: null, text: null, value: edited ?? null, conflict: false }],
+        review: { required: 1, confirmed: [], draft: edited == null ? [] : ["ที่จอดรถ"], missing: edited == null ? ["ที่จอดรถ"] : [],
+          questions: [], effects: ["รูปแบบและการใช้งาน"], preliminary: false },
+        area: null, conflicts: [], unresolved: [],
+      });
+    });
+    await page.goto(`/projects/${projectId}/brief`);
+    const prompt = page.getByTestId("brief-input");
+    await prompt.fill("ขอพื้นที่สำหรับคุณแม่");
+    const open = page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "ตั้งค่าบ้าน" });
+    await dialog.getByLabel("ที่จอดรถ · คัน").fill("1");
+    await dialog.getByRole("button", { name: "ยกเลิก" }).click();
+    await expect(prompt).toHaveValue("ขอพื้นที่สำหรับคุณแม่");
+    expect(calls.filter(call => call.endsWith("/turns"))).toHaveLength(0);
+    await open.click();
+    await expect(dialog).toContainText("ยังขาด ที่จอดรถ");
+    await dialog.getByLabel("ที่จอดรถ · คัน").fill("0");
+    await dialog.getByRole("button", { name: "ทวนผลกระทบ" }).click();
+    await expect(dialog).toContainText("ร่าง 1 · ขาด 0");
+    await expect(dialog).toContainText("หลังคา การจัดห้อง และที่จอดรถ");
+    await dialog.getByRole("button", { name: "กลับไปแก้" }).click();
+    await expect(dialog.getByLabel("ที่จอดรถ · คัน")).toHaveValue("0");
+    await dialog.getByRole("button", { name: "ทวนผลกระทบ" }).click();
+    expect(calls.filter(call => call.endsWith("/turns"))).toHaveLength(0);
+    await expect(dialog).toContainText("0 คัน");
+    await expect(dialog).toContainText("ยังไม่อนุมัติการก่อสร้าง");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+    await page.screenshot({ path: info.outputPath("review.png") });
+    const request = page.waitForRequest(req => req.url().endsWith("/turns"));
+    await dialog.getByRole("button", { name: "ยืนยันส่งร่าง" }).click();
+    expect((await request).postDataJSON()).toEqual({
+      conversation_id: null, preliminary: true,
+      input: { type: "text", content: "ขอพื้นที่สำหรับคุณแม่" },
+      configuration: { fields: { "program.parking_count": 0 }, resolved: [] },
+    });
+    await expect(dialog).toHaveCount(0);
+    expect(calls.filter(call => call.endsWith("/turns"))).toHaveLength(1);
+    expect(runs).toEqual([]);
+  });
+
   test("gallery Back restores the exact workspace URL after a theme switch", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/catalog?theme=day&q=cement#materials");

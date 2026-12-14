@@ -1,5 +1,13 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF03 #129 · DONE 8/8 · 2026-12-14 22:24 ICT
+
+C024–C030 บน main 01556a7b ถึง 97cd8934 และ C031 ในคอมมิตนี้ · 6/12 Tickets · 31/61 ใบงานย่อย · เหลือ 6 Tickets และ 30 ใบงานย่อย ตรวจใบรับที่ src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md
+
+Backend 1,110/1,110 รวม A/B/C × 3 และการใช้สมุดราคากับข้อมูลเก่า · ROUND 53/65 รอบแรก · two-floor-solar ผ่านซ้ำ 2/2 แยกเคส · สรุปตามรหัส 54/65 เหลือ 11 เคสเดิม · Ruff, MyPy 377, ESLint, Prettier, TypeScript, Build ผ่าน · Vitest 108/108 · Chromium 16/16 · หยุด PostgreSQL ในเครื่อง 55826 แล้ว
+
+ตรวจ GitHub #129 และ CircleCI จาก SHA ของ C031 ทั้งสองสาขาให้ผ่านก่อน #130 RF04.01 · เริ่ม Gap #5 ที่ SC-1F-MUJI แล้ว SC-2F-HIP ห้ามเพิ่มขนาดอาคารเอง · คง 11 เคสเดิมไว้ที่ #130/#131/#133 · Software & Preview 40/40 แยกจากหลักฐานอนุมัติก่อสร้าง 13/40 · ห้ามเปิด Google Cloud Build หรือสั่ง Deploy
+
 ## RF02 #128 · CLOSED · CircleCI ผ่านครบ · 2026-12-14 21:31 ICT
 
 ตรวจ [โค้ด 0e8a526b887b59fc67a5dfbb58b554e6a5b652bd](https://github.com/Pruek-Sang/scaffold/commit/0e8a526b887b59fc67a5dfbb58b554e6a5b652bd) จากสถานะ GitHub แยกตาม workflow และงาน ผลล่าสุดสำเร็จครบ [main 10/10](https://app.circleci.com/workflow/c24c2484-ce6e-400b-8d1a-e2158908ccc7) รวม L1, L3, L2 และ [verdict](https://app.circleci.com/workflow/c24c2484-ce6e-400b-8d1a-e2158908ccc7/job/2f81678e-f89b-421b-a950-3503c432f7af) กับ [codex/phase28-engineer-ready-cad 5/5](https://app.circleci.com/workflow/8098acdb-0b45-4234-8583-ca3345a50054) ตัวเลขนี้นับสถานะงาน ไม่ใช้ยืนยันการเปลี่ยนรุ่น Production ไม่มีการสั่งรันซ้ำหรือเปิด Google Cloud Build คอมมิตบันทึกผลเป็นเอกสาร [skip ci]
