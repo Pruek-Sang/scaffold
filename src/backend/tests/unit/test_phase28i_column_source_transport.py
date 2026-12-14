@@ -240,7 +240,7 @@ def test_actual_structural_label_anchor_uses_the_true_source_footing_center():
 def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_column():
     from app.services.generators.cad_quality import _drawing_source_target_errors
     from app.services.generators.cad_truth_gate import _verify_structural_footings
-    from app.services.generators.discipline_dxf_package import _draw_structural_v2
+    from app.services.generators.discipline_dxf_package import _draw_member_details, _draw_structural_v2
     from app.services.generators.drawing_set_model import _build_source_map, _structural_v2_source
     from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
 
@@ -259,14 +259,33 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
     document = ezdxf.new("R2018")
     document.appids.new(APPID_SCAFFOLD)
     for sheet in contract.sheets[1:]:
-        _draw_structural_v2(document, document.modelspace(), sheet=sheet, source=v2)
+        if sheet.model_kind == "civil_v2_detail":
+            _draw_member_details(document, document.modelspace(), sheet, v2)
+        else:
+            assert sheet.model_kind in {"foundation_preliminary", "civil_v2_beam_plan"}
+            _draw_structural_v2(document, document.modelspace(), sheet=sheet, source=v2)
     assert len(document.modelspace().query('LWPOLYLINE[layer=="S-FOOT"]')) == len(civil["foundations"])
-    columns = document.modelspace().query('LWPOLYLINE[layer=="S-COLS"]')
+    # Detail drawings reuse the member layers but are not additional WCS members.
+    def plan_members(layer_prefix, marker):
+        members = []
+        for entity in document.modelspace().query("LWPOLYLINE"):
+            if not entity.dxf.layer.startswith(layer_prefix):
+                continue
+            source = entity.get_xdata(APPID_SCAFFOLD)[0].value
+            if source == "RC_DETAIL_SOURCE":
+                continue
+            assert source == marker
+            members.append(entity)
+        return members
+
+    all_columns = plan_members("S-COLS", "STRUCTURAL_COLUMN_SOURCE")
+    columns = [entity for entity in all_columns if entity.dxf.layer == "S-COLS"]
     assert len(columns) == civil["framing"]["column_count_floor1"]
-    upper_columns = document.modelspace().query('LWPOLYLINE[layer=="S-COLS-F2"]')
+    upper_columns = [entity for entity in all_columns if entity.dxf.layer == "S-COLS-F2"]
+    assert len(all_columns) == civil["framing"]["column_count_total"]
     assert len(upper_columns) == civil["framing"]["column_count_total"] - len(columns)
     assert len(upper_columns) > 0
-    beams = [entity for entity in document.modelspace().query("LWPOLYLINE") if entity.dxf.layer.startswith("S-BEAM")]
+    beams = plan_members("S-BEAM", "STRUCTURAL_BEAM_SOURCE")
     assert len(beams) == civil["framing"]["beam_count"]
     beam_rows = {row["code"]: row for row in v2["beams"] if row["floor_number"] != v2["ground_floor"]}
     for label in document.modelspace().query('TEXT[layer=="S-ANNO-F2"]'):
