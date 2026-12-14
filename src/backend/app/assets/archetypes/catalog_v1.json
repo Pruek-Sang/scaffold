@@ -1,0 +1,849 @@
+{
+  "catalog_version": "1.0.1",
+  "generated_at": "2026-12-14",
+  "status": "CONCEPT_REFERENCES_REVIEWED_PENDING_PILOT_GEOMETRY",
+  "policy_notice": "PRELIMINARY. Exterior references only. Area targets are requests. Ceilings are optimistic bounds, never measured, priced or approved areas. Resolve each footprint, void and parking basis in 2D first.",
+  "docs": {
+    "catalog_showcase": "src/docs/outputs/SCAFFOLD_ORIGINAL_HOUSE_CATALOG_V1.md",
+    "master_spec": "src/docs/outputs/SCAFFOLD_ARCHETYPE_3D_MEP_UI_MASTER_SPEC.md",
+    "mvc_audit": "src/docs/outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md",
+    "plan_handoff": "src/docs/outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md"
+  },
+  "optional_unrendered_slots": [
+    {
+      "archetype_id": "SC-2F-COMPACT",
+      "name_en": "Ultra-Compact Urban Hip 1-Car 2F",
+      "name_th": "บ้าน 2 ชั้นกะทัดรัดที่ดินแคบ 35-40 ตร.ว. จอดรถ 1 คัน",
+      "visual_reference_status": "PENDING_RENDER",
+      "min_lot_m": {
+        "width": 9.0,
+        "depth": 16.0,
+        "area_sqw": 36
+      }
+    }
+  ],
+  "archetypes": [
+    {
+      "archetype_id": "SC-1F-MUJI",
+      "version": "1.0.1",
+      "name_en": "Minimal Muji Gable 1F",
+      "name_th": "บ้านชั้นเดียวมินิมอลมูจิ จั่วอบอุ่น",
+      "style_family": "minimal_muji",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-MUJI.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-MUJI.jpg",
+      "image_sha256": "4ed54963d6ca901d71c205b60edbfc711edb1028a29655b7f0e58f0e6a0765af",
+      "image_size_bytes": 755394,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "symmetrical_gable",
+        "ridge_orientation": "parallel_to_front_facade",
+        "eaves_style": "medium_eaves_with_oak_soffit",
+        "carport_visible_bays": 1,
+        "carport_position": "left_flat_canopy",
+        "openings_visible": [
+          "left_sliding_glass_door",
+          "recessed_timber_entry_door",
+          "right_circular_wood_window"
+        ],
+        "exterior_materials_visible": [
+          "warm_cream_stucco",
+          "charcoal_standing_seam_roof",
+          "vertical_oak_wood_cladding",
+          "light_grey_plinth"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 12.0,
+          "depth": 17.0,
+          "area_sqw": 51.0
+        },
+        "footprint_including_carport_m": {
+          "width": 10.5,
+          "depth": 10.5
+        },
+        "target_usable_area_m2": 105,
+        "bedrooms": 2,
+        "bathrooms": 2,
+        "parking_count": 1,
+        "carport_clear_m": {
+          "width": 3.0,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 26.0,
+        "eaves_m": 0.6,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "single_wet_core_rear",
+        "floor_profile": "single"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 110.25,
+        "nonparking_ceiling_m2": 93.75,
+        "status": "EXCEEDS_NONPARKING_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-1F-NORDIC",
+      "version": "1.0.1",
+      "name_en": "Nordic Twin-Gable 1F",
+      "name_th": "บ้านชั้นเดียวนอร์ดิกจั่วคู่ + โรงรถแบน 2 คัน",
+      "style_family": "nordic_gable",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-NORDIC.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-NORDIC.jpg",
+      "image_sha256": "d22bd95869426d31614ad426c70fcee59ae546e54039655c8a10b4883ea68454",
+      "image_size_bytes": 852663,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "twin_steep_gable_with_flat_carport",
+        "ridge_orientation": "perpendicular_to_front_facade",
+        "eaves_style": "minimal_nordic_eaves_with_window_drip_hood",
+        "carport_visible_bays": 2,
+        "carport_position": "left_flat_parapet_frame",
+        "openings_visible": [
+          "triangular_clerestory_gable_glass",
+          "front_black_sliding_glass_doors",
+          "recessed_teak_entry_door"
+        ],
+        "exterior_materials_visible": [
+          "matte_white_stucco",
+          "anthracite_standing_seam_roof",
+          "vertical_cedar_slats",
+          "charcoal_stacked_stone_pier"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 14.0,
+          "depth": 17.0,
+          "area_sqw": 59.5
+        },
+        "footprint_including_carport_m": {
+          "width": 11.5,
+          "depth": 11.0
+        },
+        "target_usable_area_m2": 125,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 36.0,
+        "eaves_m": 0.15,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "single_wet_core_rear_right",
+        "floor_profile": "single"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 126.5,
+        "nonparking_ceiling_m2": 96.25,
+        "status": "EXCEEDS_NONPARKING_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-1F-HIP",
+      "version": "1.0.1",
+      "name_en": "Contemporary Thai Hip 1F",
+      "name_th": "บ้านชั้นเดียวร่วมสมัยปั้นหยา + โรงรถ 2 คัน",
+      "style_family": "contemporary_hip",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-HIP.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-HIP.jpg",
+      "image_sha256": "029082be42d8dde1a9ed4de51d64c9c7f5af54e5c8b1d997a170df853c838287",
+      "image_size_bytes": 747961,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "layered_hip_with_flat_carport_canopy",
+        "ridge_orientation": "multi_hip_parallel",
+        "eaves_style": "generous_1m_eaves_white_soffit",
+        "carport_visible_bays": 2,
+        "carport_position": "left_flat_slab_canopy",
+        "openings_visible": [
+          "front_sliding_glass_doors",
+          "teak_entry_door",
+          "corner_black_framed_windows"
+        ],
+        "exterior_materials_visible": [
+          "alabaster_and_greige_stucco",
+          "dark_graphite_flat_tiles",
+          "grey_stacked_slate_piers",
+          "dark_charcoal_plinth",
+          "wood_slat_carport_soffit"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 14.0,
+          "depth": 17.0,
+          "area_sqw": 59.5
+        },
+        "footprint_including_carport_m": {
+          "width": 11.5,
+          "depth": 10.5
+        },
+        "target_usable_area_m2": 128,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 24.0,
+        "eaves_m": 1.0,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "single_wet_core_rear",
+        "floor_profile": "single"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 120.75,
+        "nonparking_ceiling_m2": 90.5,
+        "status": "EXCEEDS_GROSS_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-1F-MODERN",
+      "version": "1.0.1",
+      "name_en": "Modern Dual-Tier Mono-Pitch 1F",
+      "name_th": "บ้านชั้นเดียวโมเดิร์นเพิงหมาแหงน 2 ระดับ",
+      "style_family": "modern_box",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-MODERN.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-MODERN.jpg",
+      "image_sha256": "9facce0cff5685b331ed3476e6f08733590bef89ffbc1620e922cc65ebaedf57",
+      "image_size_bytes": 834991,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "dual_tier_mono_pitch_and_flat_frame",
+        "ridge_orientation": "front_high_slope_to_rear",
+        "eaves_style": "deep_front_walnut_soffit_overhang",
+        "carport_visible_bays": 1,
+        "carport_position": "left_white_l_frame_canopy",
+        "openings_visible": [
+          "clerestory_transom_window_band",
+          "double_front_sliding_glass_doors",
+          "side_vertical_windows"
+        ],
+        "exterior_materials_visible": [
+          "off_white_stucco",
+          "charcoal_vertical_accent_wall",
+          "walnut_wood_soffit",
+          "dark_grey_plinth"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 12.0,
+          "depth": 17.0,
+          "area_sqw": 51.0
+        },
+        "footprint_including_carport_m": {
+          "width": 10.5,
+          "depth": 11.5
+        },
+        "target_usable_area_m2": 112,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "parking_count": 1,
+        "carport_clear_m": {
+          "width": 3.0,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 10.0,
+        "eaves_m": 0.8,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "single_wet_core_rear",
+        "floor_profile": "single"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 120.75,
+        "nonparking_ceiling_m2": 104.25,
+        "status": "EXCEEDS_NONPARKING_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-1F-TROPICAL",
+      "version": "1.0.1",
+      "name_en": "Modern Tropical Wide Resort 1F",
+      "name_th": "บ้านชั้นเดียวทรอปิคอลหน้ากว้าง รีสอร์ท",
+      "style_family": "modern_tropical",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-TROPICAL.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-TROPICAL.jpg",
+      "image_sha256": "22bcecf341d607aab60dec48a16525a3c20f9c499cf299fe6f1000ca0ed3dcd2",
+      "image_size_bytes": 796096,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_wide_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "multi_hip_low_tropical",
+        "ridge_orientation": "wide_horizontal_hip_wings",
+        "eaves_style": "deep_1_2m_teak_wood_soffit_eaves",
+        "carport_visible_bays": 2,
+        "carport_position": "left_integrated_hip_wing",
+        "openings_visible": [
+          "central_floor_to_ceiling_sliding_glass",
+          "transom_clerestory_glass",
+          "right_teak_louvered_veranda"
+        ],
+        "exterior_materials_visible": [
+          "sand_white_stucco",
+          "bronze_brown_flat_roof_tiles",
+          "natural_sandstone_plinth_and_piers",
+          "vertical_teak_louvers"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 17.0,
+          "depth": 18.0,
+          "area_sqw": 76.5
+        },
+        "footprint_including_carport_m": {
+          "width": 15.0,
+          "depth": 10.0
+        },
+        "target_usable_area_m2": 155,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 20.0,
+        "eaves_m": 1.2,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "dual_wet_zones_rear",
+        "floor_profile": "single"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 150.0,
+        "nonparking_ceiling_m2": 119.75,
+        "status": "EXCEEDS_GROSS_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-1F-COURTYARD",
+      "version": "1.0.1",
+      "name_en": "Modern U-Shape Courtyard Villa 1F",
+      "name_th": "วิลล่าชั้นเดียวตัว U โอบสวนกลางบ้าน",
+      "style_family": "modern_courtyard",
+      "storeys": 1,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-1F-COURTYARD.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-1F-COURTYARD.jpg",
+      "image_sha256": "fa485cd8d944aedccc17f7766ec45dd6ee6d39cbcf44df4fa05bfb86dfaacc4d",
+      "image_size_bytes": 763782,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1,
+        "primary_roof_form": "flat_parapet_stepped_pavilions",
+        "ridge_orientation": "concealed_low_slope",
+        "eaves_style": "deep_boxed_white_parapet_with_teak_soffit",
+        "carport_visible_bays": 2,
+        "carport_position": "left_integrated_pavilion_wing",
+        "openings_visible": [
+          "full_height_courtyard_curtain_glass",
+          "teak_colonnade_open_bays",
+          "right_master_veranda_sliding_glass"
+        ],
+        "exterior_materials_visible": [
+          "matte_white_stucco",
+          "golden_teak_columns_and_soffits",
+          "grey_concrete_plinth",
+          "black_aluminum_glass_walls"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 18.0,
+          "depth": 19.0,
+          "area_sqw": 85.5
+        },
+        "footprint_including_carport_m": {
+          "width": 16.0,
+          "depth": 12.0
+        },
+        "target_usable_area_m2": 175,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 6.0
+        },
+        "roof_pitch_deg": 6.0,
+        "eaves_m": 0.8,
+        "allow_mirror_x": true,
+        "intentional_courtyard_notch": true,
+        "pipe_shaft_strategy": "dual_wing_wet_cores",
+        "floor_profile": "courtyard"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 192.0,
+        "nonparking_ceiling_m2": 159.0,
+        "status": "EXCEEDS_NONPARKING_ENVELOPE"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-LOFT",
+      "version": "1.0.1",
+      "name_en": "Nordic 1.5-Storey Loft Gable",
+      "name_th": "บ้าน 1.5 ชั้น ลอฟท์นอร์ดิก + โรงรถโครงเหล็กดำ",
+      "style_family": "nordic_loft",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-LOFT.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-LOFT.jpg",
+      "image_sha256": "71e0a8ad800467d42c2a18e0663b3fad5d982c4ff2599eb0d4618ae733ccf0cf",
+      "image_size_bytes": 843629,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 1.5,
+        "primary_roof_form": "asymmetric_steep_gable_plus_flat_wing",
+        "ridge_orientation": "perpendicular_to_front_right_wing",
+        "eaves_style": "minimal_nordic_eaves_plus_black_steel_canopy",
+        "carport_visible_bays": 1,
+        "carport_position": "left_black_steel_flat_canopy",
+        "openings_visible": [
+          "tall_gable_loft_glazing",
+          "recessed_timber_double_door",
+          "breeze_block_porch_screen"
+        ],
+        "exterior_materials_visible": [
+          "charcoal_standing_seam_roof_and_cladding",
+          "vertical_cedar_gable_slats",
+          "white_brick_veneer",
+          "white_breeze_block",
+          "black_steel_canopy"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 12.0,
+          "depth": 18.0,
+          "area_sqw": 54.0
+        },
+        "footprint_including_carport_m": {
+          "width": 10.0,
+          "depth": 11.5
+        },
+        "target_usable_area_m2": 168,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 1,
+        "carport_clear_m": {
+          "width": 3.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 38.0,
+        "eaves_m": 0.15,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "stacked_f1_f2_rear_right",
+        "floor_profile": "loft"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 230.0,
+        "nonparking_ceiling_m2": 210.75,
+        "status": "NEEDS_PLAN"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-HIP",
+      "version": "1.0.1",
+      "name_en": "Contemporary Family Hip 2F",
+      "name_th": "บ้าน 2 ชั้นร่วมสมัยปั้นหยา + ระเบียงใหญ่บนโรงรถ 2 คัน",
+      "style_family": "contemporary_hip",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-HIP.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-HIP.jpg",
+      "image_sha256": "3f2b7f04587b51fd24bd54a595e723cdbf9f72bd7a8a81c6541b9db24a06398e",
+      "image_size_bytes": 790567,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 2,
+        "primary_roof_form": "layered_contemporary_hip",
+        "ridge_orientation": "multi_hip_balanced",
+        "eaves_style": "generous_1m_white_soffit_eaves",
+        "carport_visible_bays": 2,
+        "carport_position": "left_under_upper_terrace",
+        "openings_visible": [
+          "central_double_height_stair_window",
+          "upper_glass_terrace_doors",
+          "right_ground_porch_sliding_glass"
+        ],
+        "exterior_materials_visible": [
+          "alabaster_and_taupe_stucco",
+          "dark_slate_flat_tiles",
+          "vertical_teak_upper_accent",
+          "clear_glass_balcony_rail",
+          "white_floor_division_cornice"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 12.0,
+          "depth": 20.0,
+          "area_sqw": 60.0
+        },
+        "footprint_including_carport_m": {
+          "width": 10.5,
+          "depth": 11.0
+        },
+        "target_usable_area_m2": 192,
+        "bedrooms": 4,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 25.0,
+        "eaves_m": 1.0,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "stacked_f1_f2_rear_left",
+        "floor_profile": "two_storey"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 231.0,
+        "nonparking_ceiling_m2": 200.75,
+        "status": "NEEDS_PLAN"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-SPLIT",
+      "version": "1.0.1",
+      "name_en": "Asymmetric Split 1+2 Storey Resort Hip",
+      "name_th": "บ้านเล่นระดับ 1+2 ชั้น สไตล์รีสอร์ท",
+      "style_family": "resort_split_hip",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-SPLIT.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-SPLIT.jpg",
+      "image_sha256": "2eeb133c4dda51adc9ed23f1439d4e5a3d5bbb8a9d7d6c0348bbdd159f82b923",
+      "image_size_bytes": 810622,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_right",
+        "storeys_visible": 2,
+        "primary_roof_form": "two_level_cascading_hip",
+        "ridge_orientation": "left_1f_pavilion_right_2f_wing",
+        "eaves_style": "deep_1_1m_wood_soffit_eaves",
+        "carport_visible_bays": null,
+        "carport_position": "right_under_2f_master_wing",
+        "openings_visible": [
+          "left_veranda_sliding_glass",
+          "right_upper_balcony_sliding_glass",
+          "stone_clad_garage_opening"
+        ],
+        "exterior_materials_visible": [
+          "warm_white_stucco",
+          "dark_charcoal_flat_hip_tiles",
+          "dark_slate_stone_cladding",
+          "wood_soffits_and_accents",
+          "glass_upper_balcony_rail"
+        ],
+        "cars_visible": 1
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 14.0,
+          "depth": 18.0,
+          "area_sqw": 63.0
+        },
+        "footprint_including_carport_m": {
+          "width": 12.5,
+          "depth": 11.5
+        },
+        "target_usable_area_m2": 182,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 22.0,
+        "eaves_m": 1.1,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "stacked_f1_f2_right_wing",
+        "floor_profile": "split_wings"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 287.5,
+        "nonparking_ceiling_m2": 257.25,
+        "status": "NEEDS_PLAN"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-DBLVOL",
+      "version": "1.0.1",
+      "name_en": "Double-Volume Modern Contemporary 2F",
+      "name_th": "บ้าน 2 ชั้นโมเดิร์นหรู โถง Double-Volume",
+      "style_family": "modern_contemporary",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-DBLVOL.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-DBLVOL.jpg",
+      "image_sha256": "d19d437085692168f96fe46ba064add70af3812ad62d5fe94143820e92f133a5",
+      "image_size_bytes": 798930,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 2,
+        "primary_roof_form": "split_low_hip_with_central_portal",
+        "ridge_orientation": "balanced_low_hip",
+        "eaves_style": "1m_white_fascia_eaves_plus_flat_carport",
+        "carport_visible_bays": 2,
+        "carport_position": "left_flat_slab_canopy",
+        "openings_visible": [
+          "central_double_height_curtain_wall",
+          "teak_double_entry_door",
+          "right_cantilevered_glass_balcony"
+        ],
+        "exterior_materials_visible": [
+          "warm_ivory_stucco",
+          "charcoal_portal_frame",
+          "dark_grey_stone_ground_cladding",
+          "wood_slat_carport_soffit"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 13.0,
+          "depth": 19.0,
+          "area_sqw": 61.75
+        },
+        "footprint_including_carport_m": {
+          "width": 11.0,
+          "depth": 11.0
+        },
+        "target_usable_area_m2": 205,
+        "bedrooms": 4,
+        "bathrooms": 4,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 22.0,
+        "eaves_m": 1.0,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "dual_stacked_shafts_left_right",
+        "floor_profile": "double_height"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 242.0,
+        "nonparking_ceiling_m2": 211.75,
+        "status": "NEEDS_PLAN"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-SHED",
+      "version": "1.0.1",
+      "name_en": "Modern Mono-Pitch Warm Wood 2F",
+      "name_th": "บ้าน 2 ชั้นโมเดิร์นเพิงหมาแหงน + ฝ้าไม้สัก",
+      "style_family": "modern_shed",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-SHED.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-SHED.jpg",
+      "image_sha256": "6707d1618473086c952813e80597c9943f6fb139dad583f0e5f7d22e944a53b9",
+      "image_size_bytes": 844360,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 2,
+        "primary_roof_form": "single_slope_mono_pitch_plus_flat_carport",
+        "ridge_orientation": "single_slope_right_high_to_left",
+        "eaves_style": "boxed_teak_slat_overhang",
+        "carport_visible_bays": 2,
+        "carport_position": "left_projecting_flat_concrete_frame",
+        "openings_visible": [
+          "recessed_framed_upper_balcony",
+          "ground_living_sliding_glass",
+          "vertical_upper_slot_windows"
+        ],
+        "exterior_materials_visible": [
+          "alabaster_white_stucco",
+          "medium_slate_grey_panels",
+          "warm_teak_wood_accents_and_soffit",
+          "dark_charcoal_metal_roof"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 12.0,
+          "depth": 18.0,
+          "area_sqw": 54.0
+        },
+        "footprint_including_carport_m": {
+          "width": 9.5,
+          "depth": 11.0
+        },
+        "target_usable_area_m2": 176,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 10.0,
+        "eaves_m": 0.85,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "stacked_f1_f2_rear",
+        "floor_profile": "two_storey"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 209.0,
+        "nonparking_ceiling_m2": 178.75,
+        "status": "NEEDS_PLAN"
+      }
+    },
+    {
+      "archetype_id": "SC-2F-MODGABLE",
+      "version": "1.0.1",
+      "name_en": "Compact Urban Modern Gable-Box 2F",
+      "name_th": "บ้าน 2 ชั้นโมเดิร์นกะทัดรัด จอดรถ 2 คันใต้ตัวบ้าน",
+      "style_family": "modern_gable_box",
+      "storeys": 2,
+      "visual_reference_status": "CONCEPT_REFERENCE_ONLY",
+      "copyright_status": "ORIGINAL_SCAFFOLD_IP",
+      "image_public_url": "/archetypes/v1/SC-2F-MODGABLE.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-MODGABLE.jpg",
+      "image_sha256": "305c1e991fa57802e6fb6a307aaff3df2c353ac6080af0047ae4b46c50ed99bf",
+      "image_size_bytes": 793732,
+      "image_dimensions_px": {
+        "width": 1344,
+        "height": 756
+      },
+      "observed_visual_traits": {
+        "camera_angle": "eye_level_3_4_front_left",
+        "storeys_visible": 2,
+        "primary_roof_form": "low_pitched_standing_seam_gable",
+        "ridge_orientation": "parallel_to_front_facade",
+        "eaves_style": "deep_teak_slat_overhang",
+        "carport_visible_bays": 2,
+        "carport_position": "left_tucked_under_upper_floor",
+        "openings_visible": [
+          "right_framed_glass_balcony",
+          "ground_living_glass_door",
+          "tall_left_upper_windows"
+        ],
+        "exterior_materials_visible": [
+          "alabaster_white_stucco",
+          "slate_grey_feature_panels",
+          "warm_teak_vertical_slats_and_soffit",
+          "dark_standing_seam_roof"
+        ]
+      },
+      "inferred_engineering_defaults": {
+        "source_status": "preliminary_archetype_default",
+        "min_lot_m": {
+          "width": 10.0,
+          "depth": 18.0,
+          "area_sqw": 45.0
+        },
+        "footprint_including_carport_m": {
+          "width": 9.0,
+          "depth": 10.0
+        },
+        "target_usable_area_m2": 162,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "parking_count": 2,
+        "carport_clear_m": {
+          "width": 5.5,
+          "depth": 5.5
+        },
+        "roof_pitch_deg": 20.0,
+        "eaves_m": 0.8,
+        "allow_mirror_x": true,
+        "pipe_shaft_strategy": "stacked_f1_f2_center_rear",
+        "floor_profile": "two_storey"
+      },
+      "area_review": {
+        "gross_ceiling_m2": 180.0,
+        "nonparking_ceiling_m2": 149.75,
+        "status": "EXCEEDS_NONPARKING_ENVELOPE"
+      }
+    }
+  ]
+}
