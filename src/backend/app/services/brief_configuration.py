@@ -219,6 +219,9 @@ def configure_turn(
                     bucket[alias] = value
                 bucket["input_fields"] = sorted(selected)
                 bucket["material_selection_assumed"] = False
+            if key == "solar.panel_watt" and value is not None:
+                bucket.pop("unconfirmed_watt", None)
+                previous.get("solar", {}).pop("unconfirmed_watt", None)
             if key == "site.vehicle_access_side":
                 bucket["vehicle_access_requested"] = value is not None
             if key == "catalog.accessibility_profile" and value == "elder_friendly":

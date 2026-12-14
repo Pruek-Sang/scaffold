@@ -147,6 +147,10 @@ class ConversationState:
             destination = self.merged_mapping["solar"]
             if solar["intent"] == "none":
                 destination.clear()
+            if "panel_watt" in solar or "requested_total_watt" in solar:
+                destination.pop("unconfirmed_watt", None)
+            elif "unconfirmed_watt" in solar:
+                destination.pop("panel_watt", None)
             destination.update(solar)
 
         # A new explicit selection replaces only the reversible preference.

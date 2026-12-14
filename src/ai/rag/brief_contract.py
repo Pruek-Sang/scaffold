@@ -670,6 +670,22 @@ def _parse_solar(text: str) -> dict[str, Any]:
         if value is not None:
             result[key] = value
 
+    # A bare capacity next to "solar" could describe a system or one module.
+    # Preserve the request separately and never turn totals/counts into a rating.
+    if intent != "none":
+        total = _first_float(text, [
+            r"(?:กำลังรวม|รวมทั้งระบบ|รวม|total)\s*(\d+(?:\.\d+)?)\s*(?:วัตต์|W\b)",
+            r"(\d+(?:\.\d+)?)\s*(?:วัตต์|W)\s*(?:รวมทั้งระบบ|total)",
+        ])
+        count = _first_int(text, [r"(\d+)\s*(?:แผง|panels?\b)"])
+        if total is not None:
+            result["requested_total_watt"] = total
+        if count is not None:
+            result["requested_panel_count"] = count
+        bare = _first_float(text, [r"(?:โซลาร์|\bsolar)\s*(\d+(?:\.\d+)?)\s*(?:วัตต์|W\b)"])
+        if bare is not None and total is None and "panel_watt" not in result:
+            result["unconfirmed_watt"] = bare
+
     if "ev_kwh_per_day" not in result and re.search(r"ไม่ชาร์จรถไฟฟ้า|ไม่ชาร์จ\s*EV\b", text, re.I):
         result["ev_kwh_per_day"] = 0.0
     efficiency = re.search(
@@ -953,6 +969,8 @@ def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = Fals
         unresolved.append("solar_target_load")
     solar = mapping.get("solar") or {}
     if solar.get("intent") in {"installed", "ready"}:
+        if "unconfirmed_watt" in solar and "panel_watt" not in solar:
+            unresolved.append("solar_input_watt_basis")
         for field, minimum, maximum in (
             ("ac_hours_per_day", 0, 24), ("ev_kwh_per_day", 0, None),
             ("peak_sun_hours", 0, 24), ("panel_watt", 0, None),
@@ -1074,6 +1092,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
         "solar_input_ac_hours_per_day": "เปิดแอร์วันละกี่ชั่วโมง (0 ถึง 24) โปรดระบุพร้อมคำว่าโซลาร์ค่ะ",
         "solar_input_ev_kwh_per_day": "โปรดระบุพลังงานชาร์จรถไฟฟ้าต่อวันสำหรับโซลาร์ เป็น kWh ตั้งแต่ 0 ขึ้นไปค่ะ",
         "solar_input_peak_sun_hours": "โปรดระบุชั่วโมงแดดเทียบเท่าสำหรับโซลาร์ มากกว่า 0 ถึง 24 ชั่วโมงต่อวันค่ะ",
+        "solar_input_watt_basis": "กำลังโซลาร์ที่ระบุเป็นวัตต์ต่อแผงหรือกำลังรวมทั้งระบบคะ",
         "solar_input_panel_watt": "แผงโซลาร์มีกำลังกี่วัตต์ต่อแผง โปรดระบุค่ามากกว่า 0 ค่ะ",
         "solar_input_roof_area_m2": "พื้นที่หลังคาสำหรับโซลาร์กี่ตารางเมตร โปรดระบุค่ามากกว่า 0 ค่ะ",
         "solar_input_derate": "โปรดระบุประสิทธิผลระบบโซลาร์มากกว่า 0 ถึง 100 เปอร์เซ็นต์ค่ะ",

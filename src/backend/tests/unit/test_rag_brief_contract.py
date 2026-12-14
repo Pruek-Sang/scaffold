@@ -286,3 +286,19 @@ def test_bedrooms_only_is_not_whole_house(scope: str) -> None:
 def test_ev_is_explicit_or_absent(text: str, expected: bool | None) -> None:
     assert map_brief_text(text).mapping["program"].get("has_ev") is expected
     assert "ev_conflict" in map_brief_text("มีจุดชาร์จ EV ไม่ติด EV").unresolved
+
+
+@pytest.mark.parametrize("watt", [450, 550, 575])
+def test_solar_rating_must_be_per_panel(watt: int) -> None:
+    from src.ai.nlp.spec_compiler import SpecCompiler
+
+    explicit = map_brief_text(f"ติดโซลาร์ {watt} W ต่อแผง")
+    spec = SpecCompiler([]).compile(explicit.mapping, explicit.confidence)
+    assert spec["solar"]["panel_watt"]["value"] == watt
+    assert spec["solar"]["panel_watt"]["source"] == "user"
+    ambiguous = map_brief_text(f"ติดโซลาร์ {watt}W")
+    assert "panel_watt" not in ambiguous.mapping["solar"]
+    assert "solar_input_watt_basis" in ambiguous.unresolved
+    total = map_brief_text("ติดโซลาร์กำลังรวม 5500 W จำนวน 10 แผง").mapping["solar"]
+    assert "panel_watt" not in total
+    assert (total["requested_total_watt"], total["requested_panel_count"]) == (5500, 10)
