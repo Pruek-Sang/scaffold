@@ -1,7 +1,7 @@
 # SCAFFOLD — Agent Constitution
 
-**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-14 11:20 ICT):**
-- **W4-01 #123 and W2-02 DONE in scoped local software QA.** All 15 relay tickets complete, 27/27 software items plus 7/7 visual findings. Construction sign-off remains 13/40. Check GitHub and Cloud Build separately by SHA. Read src/docs/outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md and the latest PHASE28I_T2_HANDOFF_20261213.md receipt. No duplicate projects, branches or worktrees.
+**ACTIVE MULTI-AGENT RELAY SSOT (2026-12-14 12:17 ICT):**
+- **ปิดครบแล้ว 40/40 สำหรับงานซอฟต์แวร์และแบบตัวอย่าง · DONE**. No pending software items. The original 13 and the 27 completed software checks cover IDs 1–40 exactly once. All 15 relay tickets and 7/7 separate visual findings are done. Preview ZIP `4ea5c28` is for review and editing only. Construction evidence (13/40) does not reopen software tasks. No permit or construction release. Check GitHub and Cloud Build separately by SHA. Read src/docs/outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md and the latest PHASE28I_T2_HANDOFF_20261213.md receipt. No duplicate projects, branches or worktrees.
 - Canonical workspace & branch: `D:/Linux_Work/SCAFFOLD_canvas_detail` on **`main`** (`codex/phase28-engineer-ready-cad` synced to match `main`; never create duplicate branches/worktrees).
 - **READ FIRST:** `src/docs/outputs/ACTIVE_RELAY_BOARD.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md` before any edit or test run.
 - **GitHub Issue Tracker (`label:relay-board`):** `#116` (`W1-02A`), `#117` (`W1-05`), `#118` (`W1-07`), `#119` (`W2-01`), `#120` (`W3-01`), `#121` (`W3-02`), `#122` (`W3-03`), `#123` (`W4-01`).

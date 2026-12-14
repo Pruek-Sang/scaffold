@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-14T11:20:57+07:00",
+  "updated_at_ict": "2026-12-14T12:17:57+07:00",
   "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
@@ -21,7 +21,35 @@
     "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
   ],
   "dual_level_closure": {
+    "software_and_preview": {
+      "status": "DONE",
+      "done": true,
+      "sw_ready": true,
+      "closed": 40,
+      "total": 40,
+      "open": 0,
+      "prior_closed_issue_ids": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        26,
+        30,
+        31,
+        33,
+        38,
+        39,
+        40
+      ],
+      "preview_commit": "4ea5c28",
+      "construction_release": false,
+      "verified_receipt": "ปิดครบแล้ว 40/40 สำหรับงานซอฟต์แวร์และแบบตัวอย่าง · ตรวจเลขข้อ 1–40 ครบและไม่ซ้ำตามทะเบียนเดิม 13 ข้อและบอร์ดซอฟต์แวร์ 27 ข้อ งานภาพ 7/7 นับแยก · pytest 41, Vitest 108"
+    },
     "construction_signoff_baseline": {
+      "blocks_preview": false,
+      "scope": "Permit and construction evidence only. Do not reopen software tickets from this count.",
       "closed": 13,
       "open": 27,
       "total": 40,
