@@ -1,0 +1,886 @@
+{
+  "scope": "PRELIMINARY / NOT FOR CONSTRUCTION",
+  "construction_release": false,
+  "review": "MUJI draft data and drawing review only. Keep raw verdicts. No manufacturer, native or engineering approval.",
+  "mirror_both_directions": [
+    "axis_rings",
+    "columns",
+    "measured_rooms",
+    "openings",
+    "orientation",
+    "outlets",
+    "room_adjacency",
+    "site",
+    "walls"
+  ],
+  "panel_layout": {
+    "circuit_slots": {
+      "C-01": [
+        1
+      ],
+      "C-02": [
+        2
+      ],
+      "C-03": [
+        3
+      ],
+      "C-04": [
+        4
+      ],
+      "C-05": [
+        5
+      ],
+      "C-06": [
+        6
+      ],
+      "C-07": [
+        7
+      ],
+      "C-08": [
+        8
+      ],
+      "C-09": [
+        9
+      ],
+      "C-10": [
+        10
+      ],
+      "C-11": [
+        11
+      ],
+      "C-12": [
+        12
+      ]
+    },
+    "layout_kind": "din_rail_two_rows",
+    "main": {
+      "modules": 3,
+      "row": 1,
+      "start_module": 1
+    },
+    "modules_per_row": 18,
+    "profile_id": "muji_din_36_v1",
+    "rows": 2,
+    "source_id": "e8557b5bab109a6834ea6c51c30476e416e6f45dcd9bd3abe8d2fdec1f143b96",
+    "source_ref": {
+      "source_id": "e8557b5bab109a6834ea6c51c30476e416e6f45dcd9bd3abe8d2fdec1f143b96",
+      "source_path": "calc_results.electrical.panel_basis.way_layout"
+    },
+    "source_status": "derived_preliminary",
+    "unplaced_circuit_ids": [],
+    "ways": [
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 1,
+        "start_module": 4
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 2,
+        "start_module": 6
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 3,
+        "start_module": 8
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 4,
+        "start_module": 10
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 5,
+        "start_module": 12
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 6,
+        "start_module": 14
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 1,
+        "slot": 7,
+        "start_module": 16
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 2,
+        "slot": 8,
+        "start_module": 1
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 2,
+        "slot": 9,
+        "start_module": 3
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 2,
+        "slot": 10,
+        "start_module": 5
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 2,
+        "slot": 11,
+        "start_module": 7
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": false,
+        "row": 2,
+        "slot": 12,
+        "start_module": 9
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": true,
+        "row": 2,
+        "slot": 13,
+        "start_module": 11
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": true,
+        "row": 2,
+        "slot": 14,
+        "start_module": 13
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": true,
+        "row": 2,
+        "slot": 15,
+        "start_module": 15
+      },
+      {
+        "modules": 2,
+        "phase": "L1",
+        "reserved": true,
+        "row": 2,
+        "slot": 16,
+        "start_module": 17
+      }
+    ]
+  },
+  "left": {
+    "run_id": "47275cc5-47e1-4c20-8cf1-0994945c3d28",
+    "spec_id": "538bcbbc-5990-461a-bd2c-c1c6b176b4be",
+    "zip_sha256": "dd13fd8eec901983dca05d14051e4a76e16f2a64c8be9463260a28202adbcc41",
+    "floor_id": "e4098753-b046-4ca6-a4df-4e46b49561cb",
+    "areas_m2": {
+      "void": 0.0,
+      "walls": 8.9475,
+      "stairs": 0.0,
+      "carport": 17.7975,
+      "terrace": 0.0,
+      "interior": 63.21,
+      "courtyard": 0.0,
+      "thresholds": 3.12
+    },
+    "gross_m2": 93.075,
+    "ffl_m": 0.5,
+    "ssl_m": 0.5,
+    "soffit_m": 0.35,
+    "checked_bay_bounds_m": [
+      2.225,
+      3.15,
+      5.225,
+      8.65
+    ],
+    "vehicle_front_width_m": 3.1,
+    "roofs": {
+      "R1": {
+        "roof_id": "dce23b1c-4588-43aa-91ed-24d9ea19568d",
+        "geometry_sha256": "3c5c87d35e51188eec51c3aa6b93288bc01851423c6371f6cfa8f8ca6bfee4f0",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              9162.5,
+              2475.0
+            ]
+          },
+          {
+            "id": "DP-F2",
+            "gutter_id": "G-F2",
+            "diameter_mm": 100,
+            "position_mm": [
+              9162.5,
+              14025.0
+            ]
+          }
+        ],
+        "gutters": 2,
+        "flow_paths": 2
+      },
+      "R2-CARPORT": {
+        "roof_id": "f031f51e-7b34-479d-ad9e-aaf19839d733",
+        "geometry_sha256": "6d2decd785e1eedc8d9bf76dec254f05fc210c9a41663fe1db81100f528fb617",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              1775.0000000000002,
+              5975.0
+            ]
+          }
+        ],
+        "gutters": 1,
+        "flow_paths": 1
+      }
+    },
+    "drainage_criterion": {
+      "category": "engineering_completeness",
+      "earned": 5,
+      "evidence": {
+        "present_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ],
+        "required_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ]
+      },
+      "name": "drainage_system",
+      "pass": true,
+      "weight": 5
+    },
+    "roof_markers": {
+      "ROOF_AREA": 2,
+      "ROOF_DIMENSION": 16,
+      "ROOF_DOWNSPOUT": 3,
+      "ROOF_DRAINAGE_NEEDS_DATA": 2,
+      "ROOF_DRAIN_FLOW": 3,
+      "ROOF_EAVE": 3,
+      "ROOF_FACE": 3,
+      "ROOF_GUTTER": 3,
+      "ROOF_MATERIAL": 3,
+      "ROOF_MATERIAL_NOTE": 2,
+      "ROOF_NOTE": 2,
+      "ROOF_PLANE": 2,
+      "ROOF_RIDGE": 1,
+      "ROOF_SLOPE": 3,
+      "ROOF_SLOPE_HEAD": 6,
+      "ROOF_STRUCTURE_NEEDS_DATA": 2,
+      "ROOF_VERGE": 7
+    },
+    "gates": {
+      "semantic_presence": "FAIL",
+      "truth": "PASS",
+      "drafting": "NEEDS_EVIDENCE",
+      "native": "NEEDS_EVIDENCE",
+      "human": "NEEDS_EVIDENCE"
+    },
+    "cross_artifact": "NEEDS_EVIDENCE",
+    "sheets": {
+      "E-SLD": "PASS",
+      "RCP-F1": "PASS",
+      "ROOF-PLAN": "FAIL",
+      "SITE-PLAN": "PASS",
+      "SECTION-A-A": "FAIL",
+      "SECTION-B-B": "FAIL",
+      "ELEV-SOUTH": "FAIL",
+      "ELEV-NORTH": "FAIL",
+      "ELEV-WEST": "FAIL",
+      "ELEV-EAST": "FAIL"
+    },
+    "gap_codes": [
+      "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+      "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+      "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+      "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+      "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+      "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+      "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+      "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+      "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+      "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+      "STRUCTURAL_PRELIMINARY_ONLY"
+    ],
+    "electrical_model_sha256": "b8988753dd456fb2eab6edb345b0db588aac9097a01aac3d4c517c797776efe4",
+    "panel_model_sha256": "2e7282d66148ada23b169408a8aaf8c1a36abfe75499fdc40fb6aa700abb7cdf",
+    "meter": {
+      "basis": "MEA/PEA residential demand sizing",
+      "rating": "30(100)A",
+      "phase_count": 1,
+      "sizing_current_a": 80.0
+    },
+    "placement": {
+      "status": "plan_screened",
+      "profile": "muji_din_36_v1",
+      "top_z_m": 2.191,
+      "floor_id": "e4098753-b046-4ca6-a4df-4e46b49561cb",
+      "panel_id": "LP-1",
+      "obstacles": [],
+      "bottom_z_m": 1.809,
+      "cabinet_xy_m": [
+        [
+          5.45,
+          4.431
+        ],
+        [
+          5.45,
+          4.049
+        ],
+        [
+          5.57,
+          4.049
+        ],
+        [
+          5.57,
+          4.431
+        ]
+      ],
+      "working_xy_m": [
+        [
+          5.57,
+          4.615
+        ],
+        [
+          5.57,
+          3.865
+        ],
+        [
+          6.57,
+          3.865
+        ],
+        [
+          6.57,
+          4.615
+        ]
+      ],
+      "source_sha256": "b4ad0530d0d73e4514cb15fea3dcdd8b5072335bca452a63360ac78568754c33",
+      "door_swing_deg": 90,
+      "host_wall_segment_id": "14b4d9c0-f438-4e81-84db-0e2159366a59",
+      "installation_verified": false,
+      "mounting_center_above_floor_m": 1.5
+    },
+    "carport": {
+      "roofs": {
+        "R1": {
+          "kind": "roof_projection",
+          "source_id": "dce23b1c-4588-43aa-91ed-24d9ea19568d",
+          "geometry_sha256": "3c5c87d35e51188eec51c3aa6b93288bc01851423c6371f6cfa8f8ca6bfee4f0"
+        },
+        "R2-CARPORT": {
+          "kind": "roof_projection",
+          "source_id": "f031f51e-7b34-479d-ad9e-aaf19839d733",
+          "geometry_sha256": "6d2decd785e1eedc8d9bf76dec254f05fc210c9a41663fe1db81100f528fb617"
+        }
+      },
+      "status": "NEEDS_EVIDENCE",
+      "floor_id": "e4098753-b046-4ca6-a4df-4e46b49561cb",
+      "head_wcs_m": 3.3,
+      "opening_id": "bf29440d-c323-4f59-a3b7-38a209452eb3",
+      "sill_wcs_m": 0.5,
+      "head_checks": [
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "431b46b9-3c21-4378-a962-a34bcece65bd",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3697.813,
+          "surface_minus_head_mm": -2.187
+        },
+        {
+          "plane": "R1",
+          "column_id": "5df1c8b3-1e93-445f-9c1c-8ef5570b86e7",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R1",
+          "column_id": "615ea442-4b9b-4554-81e0-2fb5f885f98b",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "63789db5-e07b-4a30-8a60-16de77aa8439",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "63789db5-e07b-4a30-8a60-16de77aa8439",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3986.525,
+          "surface_minus_head_mm": 286.525
+        },
+        {
+          "plane": "R1",
+          "column_id": "6f54b0a2-2080-4760-a442-859b54b7a2dd",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "6f54b0a2-2080-4760-a442-859b54b7a2dd",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3986.525,
+          "surface_minus_head_mm": 286.525
+        },
+        {
+          "plane": "R1",
+          "column_id": "96968233-5850-4f2a-9238-dda7648005ba",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "a1308470-c5b2-4450-990f-29678925ffb8",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "ca0a92e1-aa87-477c-8503-523874e8d185",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "e089d67a-0134-4832-9d58-5f015049b476",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "f64c9dc4-f20e-47be-9d52-1d1865139f6f",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3697.813,
+          "surface_minus_head_mm": -2.187
+        }
+      ],
+      "joint_length_mm": 6400.0,
+      "roof_min_wcs_mm": 3719.685,
+      "overhead_beam_ids": [],
+      "parking_target_wcs_m": 0.15,
+      "required_clearance_m": 2.6,
+      "sill_above_target_mm": 350.0,
+      "under_beam_clearance_m": null,
+      "r2_above_r1_at_joint_mm": 398.452
+    },
+    "sheet_scores": {
+      "E-SLD": 100.0,
+      "RCP-F1": 100.0,
+      "ROOF-PLAN": 92.86,
+      "SITE-PLAN": 100.0,
+      "SECTION-A-A": 92.86,
+      "SECTION-B-B": 92.86,
+      "ELEV-SOUTH": 92.86,
+      "ELEV-NORTH": 92.86,
+      "ELEV-WEST": 92.86,
+      "ELEV-EAST": 92.86
+    },
+    "source_disclosures": [
+      "ROOF-PLAN",
+      "SECTION-A-A",
+      "SECTION-B-B",
+      "ELEV-SOUTH",
+      "ELEV-NORTH",
+      "ELEV-WEST",
+      "ELEV-EAST"
+    ],
+    "warnings": [
+      "MUJI ระดับช่องรถ +0.500 ม. ต่างจากพื้นจอดเป้าหมาย +0.150 ม. อยู่ +350 มม. รอตรวจระดับพื้นและระยะใต้คาน",
+      "MUJI แนวต่อหลังคาโรงรถ R2-CARPORT สูงกว่า R1 สูงสุด 398.452 มม. รอตรวจรายละเอียดรอยต่อ",
+      "MUJI R1 ผิวหัวเสาร่าง 5 ตำแหน่งสูงเกินผิวหลังคา สูงสุด 12.193 มม. รอตรวจระดับรับโครง",
+      "MUJI R2-CARPORT ผิวหัวเสาร่าง 2 ตำแหน่งสูงเกินผิวหลังคา สูงสุด 2.187 มม. รอตรวจระดับรับโครง",
+      "[electrical] LP-1 DIN 36M · PRELIMINARY / NOT FOR CONSTRUCTION · รอวิศวกรตรวจรุ่นตู้ อุปกรณ์ สายเมน และการติดตั้ง"
+    ]
+  },
+  "right": {
+    "run_id": "29c86c73-ea88-41b9-a836-7f8024712a1b",
+    "spec_id": "8dc0e1f8-440c-4a1d-a4fc-2fbb590c9658",
+    "zip_sha256": "ef3f8f156715ae8c6feb0e95693be621add49d7b73b3a8cf22e5dbe49c4d8dbb",
+    "floor_id": "598c01f8-3f9c-4eee-98fa-58cc3582a804",
+    "areas_m2": {
+      "void": 0.0,
+      "walls": 8.9475,
+      "stairs": 0.0,
+      "carport": 17.7975,
+      "terrace": 0.0,
+      "interior": 63.21,
+      "courtyard": 0.0,
+      "thresholds": 3.12
+    },
+    "gross_m2": 93.075,
+    "ffl_m": 0.5,
+    "ssl_m": 0.5,
+    "soffit_m": 0.35,
+    "checked_bay_bounds_m": [
+      9.275,
+      3.15,
+      12.275,
+      8.65
+    ],
+    "vehicle_front_width_m": 3.1,
+    "roofs": {
+      "R1": {
+        "roof_id": "a7853b8b-e121-4c43-913f-e193e614b712",
+        "geometry_sha256": "db04c9a84bb7c28727d3b822c403fbf30df9fa9a9206ffa1fb8257f22d4e62e5",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              5337.5,
+              2475.0
+            ]
+          },
+          {
+            "id": "DP-F2",
+            "gutter_id": "G-F2",
+            "diameter_mm": 100,
+            "position_mm": [
+              5337.5,
+              14025.0
+            ]
+          }
+        ],
+        "gutters": 2,
+        "flow_paths": 2
+      },
+      "R2-CARPORT": {
+        "roof_id": "476a87b6-3e18-424d-b5e4-91692a267032",
+        "geometry_sha256": "c4ad609f004d87d16c8e3a2a22f02134141e0d8c039d9d71e7e5bba947d521f1",
+        "outlets": [
+          {
+            "id": "DP-F1",
+            "gutter_id": "G-F1",
+            "diameter_mm": 100,
+            "position_mm": [
+              12725.000000000002,
+              5975.0
+            ]
+          }
+        ],
+        "gutters": 1,
+        "flow_paths": 1
+      }
+    },
+    "drainage_criterion": {
+      "category": "engineering_completeness",
+      "earned": 5,
+      "evidence": {
+        "present_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ],
+        "required_markers": [
+          "ROOF_DOWNSPOUT",
+          "ROOF_DRAIN_FLOW",
+          "ROOF_GUTTER"
+        ]
+      },
+      "name": "drainage_system",
+      "pass": true,
+      "weight": 5
+    },
+    "roof_markers": {
+      "ROOF_AREA": 2,
+      "ROOF_DIMENSION": 16,
+      "ROOF_DOWNSPOUT": 3,
+      "ROOF_DRAINAGE_NEEDS_DATA": 2,
+      "ROOF_DRAIN_FLOW": 3,
+      "ROOF_EAVE": 3,
+      "ROOF_FACE": 3,
+      "ROOF_GUTTER": 3,
+      "ROOF_MATERIAL": 3,
+      "ROOF_MATERIAL_NOTE": 2,
+      "ROOF_NOTE": 2,
+      "ROOF_PLANE": 2,
+      "ROOF_RIDGE": 1,
+      "ROOF_SLOPE": 3,
+      "ROOF_SLOPE_HEAD": 6,
+      "ROOF_STRUCTURE_NEEDS_DATA": 2,
+      "ROOF_VERGE": 7
+    },
+    "gates": {
+      "semantic_presence": "FAIL",
+      "truth": "PASS",
+      "drafting": "NEEDS_EVIDENCE",
+      "native": "NEEDS_EVIDENCE",
+      "human": "NEEDS_EVIDENCE"
+    },
+    "cross_artifact": "NEEDS_EVIDENCE",
+    "sheets": {
+      "E-SLD": "PASS",
+      "RCP-F1": "PASS",
+      "ROOF-PLAN": "FAIL",
+      "SITE-PLAN": "PASS",
+      "SECTION-A-A": "FAIL",
+      "SECTION-B-B": "FAIL",
+      "ELEV-SOUTH": "FAIL",
+      "ELEV-NORTH": "FAIL",
+      "ELEV-WEST": "FAIL",
+      "ELEV-EAST": "FAIL"
+    },
+    "gap_codes": [
+      "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+      "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+      "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+      "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+      "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+      "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+      "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+      "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+      "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+      "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+      "STRUCTURAL_PRELIMINARY_ONLY"
+    ],
+    "electrical_model_sha256": "95c25353f5bdaf09af7c5fc313b1d09e5937e1b00acaa2aec97c99750c847ad7",
+    "panel_model_sha256": "41492d0e301facedc6443f07e9a896794a0f235705f55d318461f8c6f478923f",
+    "meter": {
+      "basis": "MEA/PEA residential demand sizing",
+      "rating": "30(100)A",
+      "phase_count": 1,
+      "sizing_current_a": 80.0
+    },
+    "placement": {
+      "status": "plan_screened",
+      "profile": "muji_din_36_v1",
+      "top_z_m": 2.191,
+      "floor_id": "598c01f8-3f9c-4eee-98fa-58cc3582a804",
+      "panel_id": "LP-1",
+      "obstacles": [],
+      "bottom_z_m": 1.809,
+      "cabinet_xy_m": [
+        [
+          9.05,
+          4.049
+        ],
+        [
+          9.05,
+          4.431
+        ],
+        [
+          8.930000000000001,
+          4.431
+        ],
+        [
+          8.930000000000001,
+          4.049
+        ]
+      ],
+      "working_xy_m": [
+        [
+          8.930000000000001,
+          3.865
+        ],
+        [
+          8.930000000000001,
+          4.615
+        ],
+        [
+          7.930000000000001,
+          4.615
+        ],
+        [
+          7.930000000000001,
+          3.865
+        ]
+      ],
+      "source_sha256": "b4ad0530d0d73e4514cb15fea3dcdd8b5072335bca452a63360ac78568754c33",
+      "door_swing_deg": 90,
+      "host_wall_segment_id": "a211a99d-00dc-46ae-9bc9-24c9b79d7e1e",
+      "installation_verified": false,
+      "mounting_center_above_floor_m": 1.5
+    },
+    "carport": {
+      "roofs": {
+        "R1": {
+          "kind": "roof_projection",
+          "source_id": "a7853b8b-e121-4c43-913f-e193e614b712",
+          "geometry_sha256": "db04c9a84bb7c28727d3b822c403fbf30df9fa9a9206ffa1fb8257f22d4e62e5"
+        },
+        "R2-CARPORT": {
+          "kind": "roof_projection",
+          "source_id": "476a87b6-3e18-424d-b5e4-91692a267032",
+          "geometry_sha256": "c4ad609f004d87d16c8e3a2a22f02134141e0d8c039d9d71e7e5bba947d521f1"
+        }
+      },
+      "status": "NEEDS_EVIDENCE",
+      "floor_id": "598c01f8-3f9c-4eee-98fa-58cc3582a804",
+      "head_wcs_m": 3.3,
+      "opening_id": "6950b48e-11d3-4500-afca-ef00f1755dec",
+      "sill_wcs_m": 0.5,
+      "head_checks": [
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "03fbeb56-dc8f-4327-85df-c07e01f79c9c",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3697.813,
+          "surface_minus_head_mm": -2.187
+        },
+        {
+          "plane": "R1",
+          "column_id": "16b7033f-c921-4b17-bf02-84c3161e91cd",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "16b7033f-c921-4b17-bf02-84c3161e91cd",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3986.525,
+          "surface_minus_head_mm": 286.525
+        },
+        {
+          "plane": "R1",
+          "column_id": "27782592-a4c3-46eb-b8c9-1ed2a47a52ce",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R1",
+          "column_id": "3e1cdb2d-6d03-419e-a357-7886fcedb850",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "7aab9481-218a-44cd-9063-b1ec44bb3b0c",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "823d1b0d-0d1f-4868-a9d2-b72028cca922",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R1",
+          "column_id": "9f69d6bd-ac85-4fde-a838-e5fb47a4aa1a",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R1",
+          "column_id": "af5fa2c3-06b1-483b-ba86-204f9cb47602",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 5906.99,
+          "surface_minus_head_mm": 2206.99
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "af5fa2c3-06b1-483b-ba86-204f9cb47602",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3986.525,
+          "surface_minus_head_mm": 286.525
+        },
+        {
+          "plane": "R1",
+          "column_id": "ea7d9ed3-f463-40cb-aaa0-42d8ee220e18",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3687.807,
+          "surface_minus_head_mm": -12.193
+        },
+        {
+          "plane": "R2-CARPORT",
+          "column_id": "f8e0cc0f-3073-4bdc-bec3-ef03be6f50d4",
+          "head_wcs_mm": 3700.0,
+          "roof_min_wcs_mm": 3697.813,
+          "surface_minus_head_mm": -2.187
+        }
+      ],
+      "joint_length_mm": 6400.0,
+      "roof_min_wcs_mm": 3719.685,
+      "overhead_beam_ids": [],
+      "parking_target_wcs_m": 0.15,
+      "required_clearance_m": 2.6,
+      "sill_above_target_mm": 350.0,
+      "under_beam_clearance_m": null,
+      "r2_above_r1_at_joint_mm": 398.452
+    },
+    "sheet_scores": {
+      "E-SLD": 100.0,
+      "RCP-F1": 100.0,
+      "ROOF-PLAN": 92.86,
+      "SITE-PLAN": 100.0,
+      "SECTION-A-A": 92.86,
+      "SECTION-B-B": 92.86,
+      "ELEV-SOUTH": 92.86,
+      "ELEV-NORTH": 92.86,
+      "ELEV-WEST": 92.86,
+      "ELEV-EAST": 92.86
+    },
+    "source_disclosures": [
+      "ROOF-PLAN",
+      "SECTION-A-A",
+      "SECTION-B-B",
+      "ELEV-SOUTH",
+      "ELEV-NORTH",
+      "ELEV-WEST",
+      "ELEV-EAST"
+    ],
+    "warnings": [
+      "MUJI ระดับช่องรถ +0.500 ม. ต่างจากพื้นจอดเป้าหมาย +0.150 ม. อยู่ +350 มม. รอตรวจระดับพื้นและระยะใต้คาน",
+      "MUJI แนวต่อหลังคาโรงรถ R2-CARPORT สูงกว่า R1 สูงสุด 398.452 มม. รอตรวจรายละเอียดรอยต่อ",
+      "MUJI R1 ผิวหัวเสาร่าง 5 ตำแหน่งสูงเกินผิวหลังคา สูงสุด 12.193 มม. รอตรวจระดับรับโครง",
+      "MUJI R2-CARPORT ผิวหัวเสาร่าง 2 ตำแหน่งสูงเกินผิวหลังคา สูงสุด 2.187 มม. รอตรวจระดับรับโครง",
+      "[electrical] LP-1 DIN 36M · PRELIMINARY / NOT FOR CONSTRUCTION · รอวิศวกรตรวจรุ่นตู้ อุปกรณ์ สายเมน และการติดตั้ง"
+    ]
+  }
+}

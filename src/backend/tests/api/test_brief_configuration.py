@@ -557,7 +557,53 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert electrical["main_current_a"] == pytest.approx(electrical["total_demand_va"] / electrical["voltage_ln"], abs=0.005)
     assert electrical["meter"]["phase_count"] == 1 and electrical["meter"]["rating"] == "30(100)A"
     assert electrical["meter"]["sizing_current_a"] == electrical["main_breaker_a"]
-    assert electrical["preliminary_panel"]["status"] == "reference_only"
+    assert electrical["preliminary_panel"]["status"] == "derived_preliminary"
+    assert electrical["preliminary_panel"]["construction_release"] is False
+    assert electrical["preliminary_panel"]["occupied_by_row"] == [17, 10]
+    assert electrical["preliminary_panel"]["remaining_modules"] == 9
+    assert electrical["preliminary_panel"]["spare_ways"] == [13, 14, 15, 16]
+    assert frozen["preliminary_basis"]["panel"]["main_breaker_type"] == "MCB_2P_80A_10kA"
+    assert electrical["service_equipment"]["main_breaker_type"] == "MCB"
+    assert electrical["service_equipment"]["main_breaker_poles"] == 2
+    basis = electrical["panel_basis"]
+    assert [basis[k] for k in ("main_ic_ka", "bus_rating_a", "usable_ways", "module_capacity")] == [10, 100, 16, 36]
+    layout = basis["way_layout"]
+    assert layout["layout_kind"] == "din_rail_two_rows"
+    assert layout["circuit_slots"] == {f"C-{n:02}": [n] for n in range(1, 13)}
+    occupied = {(1, m) for m in (1, 2, 3)}
+    for slot, way in enumerate(layout["ways"], 1):
+        assert way["slot"] == slot and way["phase"] == "L1" and way["modules"] == 2
+        assert way["row"] == (1 if slot <= 7 else 2) and way["reserved"] == (slot > 12)
+        for module in (way["start_module"], way["start_module"] + 1):
+            assert 1 <= module <= 18 and (way["row"], module) not in occupied
+            occupied.add((way["row"], module))
+    assert len(occupied) == 35 and (1, 18) not in occupied
+    from app.services.calculators import din_panel
+    from app.services.generators.electrical_models import ElectricalModelError, _resolve_panel_basis
+    from types import SimpleNamespace
+    model_input = SimpleNamespace(calc_results={"electrical": electrical}, house_ledger={},
+                                  mep_design_basis=frozen["mep_design_basis"])
+    model_rows = [SimpleNamespace(**c) for c in electrical["circuits"]]
+    _, resolved = _resolve_panel_basis(model_input, model_rows, {})
+    assert resolved["unplaced_circuit_ids"] == [] and resolved["ways"] == layout["ways"]
+    for key, value in (("phase_count", 3), ("main_breaker_a", 50), ("main_breaker_a", 100)):
+        assert not din_panel.matches({**electrical, key: value})
+    for key, value in (("breaker_type", "MCB"), ("phase", "L2"), ("circuit_id", "C-02"),
+                       ("requires_rcd", False), ("load_type", "pump")):
+        changed_row = deepcopy(electrical)
+        changed_row["circuits"][0][key] = value
+        assert not din_panel.matches(changed_row)
+    for field, value in (("start_module", 3), ("modules", 3), ("row", 2), ("reserved", True)):
+        tampered = deepcopy(model_input)
+        tampered.calc_results["electrical"]["panel_basis"]["way_layout"]["ways"][0][field] = value
+        with pytest.raises(ElectricalModelError, match="DIN layout"):
+            _resolve_panel_basis(tampered, model_rows, {})
+    from app.services.mep_design_basis import apply_preliminary_panel
+    custom = {**electrical, "service_equipment": {"main_breaker_type": "MCCB"}}
+    custom.pop("panel_basis")
+    apply_preliminary_panel(custom, frozen["mep_design_basis"])
+    assert custom["service_equipment"] == {"main_breaker_type": "MCCB"}
+    assert "panel_basis" not in custom
     assert len(electrical["circuits"]) == 12
     assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])
     panel = electrical["service_panel_placement"]
@@ -565,8 +611,12 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert review["status"] == "plan_screened" and review["obstacles"] == []
     assert review["installation_verified"] is False
     assert review["host_wall_segment_id"] == panel["host_wall_segment_id"]
-    assert review["bottom_z_m"] == pytest.approx(1.897)
-    assert review["top_z_m"] == pytest.approx(2.103)
+    assert review["bottom_z_m"] == pytest.approx(1.809)
+    assert review["top_z_m"] == pytest.approx(2.191)
+    assert review["door_swing_deg"] == 90
+    from shapely.geometry import Polygon
+    assert Polygon(review["working_xy_m"]).area == pytest.approx(0.75)
+    assert Polygon(review["cabinet_xy_m"]).area == pytest.approx(0.382 * 0.12)
 
     # A clear point on the hallway wall still puts the work area in the door swing.
     from app.services.electrical_placement_model import locate_main_panel, review_panel_space

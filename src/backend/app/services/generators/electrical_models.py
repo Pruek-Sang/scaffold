@@ -603,6 +603,27 @@ def _resolve_panel_basis(
         return fields, layout
     if not isinstance(raw, dict) or not isinstance(raw.get("ways"), list) or not isinstance(raw.get("circuit_slots"), dict):
         raise ElectricalModelError("Panel way_layout requires ways and circuit_slots objects.")
+    from app.services.calculators import din_panel
+
+    if raw.get("layout_kind") == din_panel.KIND:
+        # DIN rows are linear. Do not translate positions into odd/even slots.
+        calc = input_data.calc_results.get("electrical") or {}
+        service = calc.get("service_equipment") or {}
+        expected_din = din_panel.layout()
+        if (json.dumps(raw, sort_keys=True) != json.dumps(expected_din, sort_keys=True)
+                or not din_panel.matches(calc)
+                or service.get("main_breaker_type") != "MCB" or service.get("main_breaker_poles") != 2
+                or [fields[k]["value"] for k in ("usable_ways", "module_capacity", "bus_rating_a", "main_ic_ka")]
+                != [16, 36, 100, 10]
+                or len(circuit_ids) != 12 or set(circuit_ids) != set(expected_din["circuit_slots"])
+                or any(c.poles != 1 or c.phase != "L1" or c.load_type != din_panel.CIRCUITS[c.circuit_id]
+                       or c.breaker_type != "RCBO" or c.rcd_type != "RCBO 30mA" or c.ic_ka != 6
+                       for c in circuits)):
+            raise ElectricalModelError("LP-1 DIN layout differs from its preliminary source or circuit schedule.")
+        return fields, {
+            **expected_din, "source_ref": {"source_path": path + "way_layout", "source_id": raw["source_id"]},
+            "unplaced_circuit_ids": [],
+        }
     if raw.get("layout_kind") != "odd_even_per_pole":
         raise ElectricalModelError("Panel layout_kind is unsupported; no factory positions may be assumed.")
     capacity = fields["usable_ways"]["value"]

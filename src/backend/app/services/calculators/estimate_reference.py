@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from app.services.calculators import din_panel
+
 _LEGACY = "TH-2026-12-12-v1"
 _V2 = "TH-2026-12-13-v2"
 EDITION = "TH-2026-12-13-v3"
@@ -458,6 +460,8 @@ def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     source = _regional_document()
     region = next((row for row in source["regional_profiles"] if row["region_code"] == region_code), None)
     panel = _load_center() if panel_profile == THREE_PHASE_PANEL else source["lp1_panel_profiles"].get(panel_profile)
+    if panel_profile == din_panel.PROFILE:
+        panel = din_panel.profile()
     if not region or not panel:
         raise ValueError("Unknown preliminary design profile")
     return {
@@ -580,6 +584,10 @@ def _electrical_alternative(held, source, spec, calc):
             if amps not in (10, 16):
                 return None
             return "ELEC-RCBO-QOVS", "ตู้ปลั๊กออน เทียบ 1 ขั้วกับ 1P+N รอตรวจรุ่นและขนาดช่อง"
+        if basis.get("panel_profile") == din_panel.PROFILE:
+            if basis.get("panel") != din_panel.profile():
+                return None
+            return "ELEC-RCBO-DIN", "LP-1 DIN 36M ร่าง 1P+N เฉพาะลูกย่อย รอทวนรุ่นตู้และอุปกรณ์"
         if basis.get("panel_profile") != "full_rcbo_din_rail":
             return None
     return "ELEC-RCBO-DIN", "Profile B เทียบ 1 ขั้วกับ 1P+N ต้องทวนตู้ก่อนเลือกใช้"

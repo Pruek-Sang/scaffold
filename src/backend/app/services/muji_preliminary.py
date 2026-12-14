@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.archetype_catalog import load_reference_catalog
+from app.services.calculators import din_panel
 from app.services.calculators.opening_layout import (
     DerivedOpening,
     OpeningSectionAssemblyProfile,
@@ -141,6 +142,7 @@ def draft_defaults() -> dict[str, Any]:
             "parking_code": "ARCH-SOFFIT-V3",
         },
         "lp1_reference": preliminary_basis("central_bkk", DEFAULT_PANEL)["panel"],
+        "lp1_candidate": din_panel.PROFILE,
         "sanitary": {
             "source": "SCAFFOLD_ARCHETYPE_3D_MEP_UI_MASTER_SPEC.md#4.4",
             "review": "REFERENCE_ONLY",

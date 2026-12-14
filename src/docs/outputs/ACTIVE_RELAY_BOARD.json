@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-15T03:54:57+07:00",
+  "updated_at_ict": "2026-12-15T04:38:00+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "code_commit": "e27c09fd",
@@ -198,10 +198,10 @@
         "local_progress": {
           "commit": "82a1307deebd43ed7ee4ff1a08c98ed51d467b1b",
           "part": "C032",
-          "scope": "MUJI preliminary. Measured 61.9775 m² at the minimum and 63.21 m² at the maximum, both hands. Section source gap removed at 82a1307d. Reference 50 A vs calculated 80 A unresolved. 2/10 local sheets per hand pass.",
+          "scope": "MUJI preliminary. Measured 61.9775 m² at the minimum and 63.21 m² at the maximum, both hands. Section source gap removed at 82a1307d. Calculated 80 A DIN E-SLD passes for both hands. 3/10 strict sheets and 11 open roof codes per hand. See RF04_MUJI_20261215/din-evidence.json.",
           "evidence": "src/docs/outputs/RF04_MUJI_20261215/section-pair.json",
           "handoff": "SCAFFOLD_RF04_MUJI_PRELIMINARY.md",
-          "next": "17 gap codes per hand. E-SLD needs a compatible sourced panel and main. R1 and R2-CARPORT lack structural and hydraulic proofs. Eight sheets still blocked. Keep HIP locked. Full receipt required before closing #130.",
+          "next": "Owner policy 2026-12-15. Use calculated main and phase. Review MUJI DIN 36M, proceed to HIP after preliminary drawing and geometry checks. Keep all actual CAD verdicts, roof, hydraulic and approval gaps. Full required for #130 closure.",
           "panel_evidence": "src/docs/outputs/RF04_MUJI_20261215/lp1-placement.json",
           "verification": "src/docs/outputs/RF04_MUJI_20261215/roof-review.json"
         }

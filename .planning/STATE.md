@@ -1,5 +1,12 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF04 #130 · 2026-12-15 04:46 ICT
+
+เจ้าของอนุมัติใช้ค่ากลางในร่างทุกหลังตั้งแต่ 15 ธ.ค. ใช้โหลดและเฟสที่คำนวณจริงก่อนค่าอ้างอิง 50 A รักษาต้นทางผู้ใช้ ป้าย PRELIMINARY / NOT FOR CONSTRUCTION และผลตรวจเข้มตามจริง ไม่ต้องรอใบรับรองก่อสร้างเพื่อเริ่ม HIP
+- ต่อจาก de82f4a7 และ 642ebbce ดู src/docs/outputs/RF04_MUJI_20261215/LP1_MUJI.md และ din-evidence.json ทั้งสองด้าน 14,856.70 VA ÷ 230 V = 64.59 A เลือก 80 A อัตโนมัติ ตู้ DIN 27/36M และ 12 วงจร ส่งออก E-SLD 100/100 ทั้งคู่ ใบตรวจเข้ม 3/10 ต่อด้าน เก็บอีก 7 แผ่นและ 11 รหัสหลังคาไว้ รับรองก่อสร้าง 13/40 แยกจากซอฟต์แวร์ 40/40
+- Local PG 127.0.0.1:55826 scaffold_ci, dinFocus 243 ผ่าน, dinCad 2 ผ่าน 219.23s และอ่านกลับ ZIP คู่ตรงกับ Canvas + โหลด, Ruff และ MyPy 381 ผ่าน, dinFast 286/286 + Vitest 246/246 + Smoke 16/16 ไม่มีข้าม
+- ขั้นถัดไปส่งทั้งสองสาขาผ่าน ticket_gate.py เท่านั้น ตรวจ CircleCI ที่ SHA จริง จากนั้นทำ HIP วัดทีละชั้น เป้า 192 เพดาน 170.50 ทดสอบบันได ระเบียงเหนือที่จอด แกนเปียก จอดซ้ายขวา ขอบเขตและรูปตัด ยังไม่ปิด #130 ต้องตรวจ Full พร้อมใบรับผลก่อนปิด คงเอกสารเก่าสองไฟล์นอก index ห้ามแตะบริการจริง
+
 ## RF04 #130 · 2026-12-15 04:34 ICT
 
 CAD replay 2/2 generated, truth PASS and mirror parity in 9 categories. Strict score stays 2/10 with 17 disclosed gaps per hand before LP-1. Source warnings on both hands record +350 mm sill to target, R2 up to 398.452 mm above R1, 5 and 2 column-head projections above the respective control surfaces (max 12.193 and 2.187 mm). No beam soffit claim. ARC/STRUCT/Brief 325, minimum 1, Ruff and MyPy 380 clean. 409 restored. Follow owner's preliminary workflow for the new DIN LP-1 and then HIP. Do not edit the old result, source elevations or clearance thresholds.

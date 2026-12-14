@@ -1268,11 +1268,20 @@ async def execute_design_run(
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
         if selected and isinstance(electrical, dict) and electrical.get("circuits"):
+            from app.services.calculators import din_panel
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.mep_design_basis import apply_preliminary_panel
+            from app.services.mep_design_basis import apply_preliminary_panel, has_explicit_panel
 
             if (initial_snapshot or {}).get("auto_panel") and electrical.get("phase_count") == 3:
                 selected = preliminary_basis(selected["region"]["region_code"], THREE_PHASE_PANEL)
+                runtime_snapshot["preliminary_basis"] = selected
+                runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
+            elif (draft and draft.get("lp1_candidate") == din_panel.PROFILE
+                  and (initial_snapshot or {}).get("auto_panel", True)
+                  and not _brief_panel_profile(spec.spec_json)
+                  and not has_explicit_panel(electrical, runtime_snapshot["mep_design_basis"])
+                  and din_panel.matches(electrical)):
+                selected = preliminary_basis(selected["region"]["region_code"], din_panel.PROFILE)
                 runtime_snapshot["preliminary_basis"] = selected
                 runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
             apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])

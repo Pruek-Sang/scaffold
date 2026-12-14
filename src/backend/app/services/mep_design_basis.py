@@ -294,8 +294,20 @@ def preliminary_rail_review(loads: list[tuple[str, str]]) -> dict[str, Any]:
     }
 
 
+def has_explicit_panel(electrical: dict[str, Any], basis: dict[str, Any]) -> bool:
+    rules = basis["effective_rules"]["electrical"]
+    return any(
+        key in owner for owner in (electrical, basis.get("electrical") or {})
+        for key in ("service_equipment", "panel_basis")
+    ) or "panel_basis" in rules or any(
+        (rules.get("service_equipment") or {}).get(key) is not None
+        for key in ("main_breaker_type", "main_breaker_poles")
+    )
+
+
 def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -> None:
     """Project a compatible LP-1 reference without changing any circuit or a supplied panel."""
+    from app.services.calculators import din_panel
     from app.services.calculators.estimate_reference import THREE_PHASE_PANEL
 
     choice = basis["preliminary_panel"]
@@ -318,18 +330,16 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
         "layout": profile["panel_layout"], "source_sha256": choice["sha256"],
     }
     electrical["preliminary_panel"] = summary
-    rules = basis["effective_rules"]["electrical"]
-    explicit = any(
-        key in owner for owner in (electrical, basis.get("electrical") or {})
-        for key in ("service_equipment", "panel_basis")
-    ) or "panel_basis" in rules or any(
-        (rules.get("service_equipment") or {}).get(key) is not None
-        for key in ("main_breaker_type", "main_breaker_poles")
-    )
+    explicit = has_explicit_panel(electrical, basis)
     reason = ""
     ids = [c["circuit_id"] for c in circuits if "circuit_id" in c]
     if explicit:
         reason = "คงข้อมูลตู้ไฟที่ระบุไว้ในโครงการ"
+    elif choice["panel_profile"] == din_panel.PROFILE:
+        if profile != din_panel.profile():
+            raise ValueError("NEEDS_ENGINEER_INPUT: changed LP-1 DIN design assumptions")
+        din_panel.apply(electrical, summary)
+        return
     elif not circuits or (ids and (len(ids) != branch_count or
                                     any(not isinstance(i, str) or not i.strip() or i != i.strip() for i in ids)
                                     or len(set(ids)) != branch_count)):
