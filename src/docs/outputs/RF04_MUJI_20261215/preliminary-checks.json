@@ -3,9 +3,9 @@
   "run_type": "API to DB readback and FLR-PLAN-DXF download",
   "results": {
     "left": {
-      "design_run_id": "b5d92d27-6181-401f-a85d-6a3213016e86",
-      "spec_id": "1de4f421-223a-4eac-a5a5-70f4e5c25a25",
-      "zip_sha256": "d785ab15e6299a3545c1974f3d676ae470c1a96cff5a6b494c7ffa88932dc44f",
+      "design_run_id": "34c4fe2c-0d24-42c7-8021-f2763ab77d9d",
+      "spec_id": "690e2d6e-964e-4bf6-974a-f6ef0500a80e",
+      "zip_sha256": "417140f9ef9f0efb2f1c2f80514d12bb29a7cd743597d0221ac586b79aa91913",
       "zip_members": 30,
       "calculation_truth": "PASS",
       "cad_truth": "PASS",
@@ -130,9 +130,9 @@
       },
       "opening_refs": {
         "ARCH-WIN-ALU": 7,
+        "ARCH-DOOR-D03": 2,
         "ARCH-DOOR-D02": 7,
-        "ARCH-DOOR-D01": 1,
-        "ARCH-DOOR-D03": 2
+        "ARCH-DOOR-D01": 1
       },
       "panel": {
         "selection": "thai_standard_plugon",
@@ -214,7 +214,65 @@
             "RCBO 30mA",
             6.0
           ]
-        ]
+        ],
+        "placement": {
+          "source": "derived_preliminary",
+          "room": "Living Room",
+          "xy_m": [
+            5.54,
+            4.24
+          ],
+          "clearance_review": {
+            "status": "plan_screened",
+            "profile": "thai_standard_plugon",
+            "top_z_m": 2.103,
+            "floor_id": "0c79c5c0-b54b-4362-9c7b-65f9309f812d",
+            "panel_id": "LP-1",
+            "obstacles": [],
+            "bottom_z_m": 1.897,
+            "cabinet_xy_m": [
+              [
+                5.45,
+                4.4355
+              ],
+              [
+                5.45,
+                4.0445
+              ],
+              [
+                5.5520000000000005,
+                4.0445
+              ],
+              [
+                5.5520000000000005,
+                4.4355
+              ]
+            ],
+            "working_xy_m": [
+              [
+                5.5520000000000005,
+                4.615
+              ],
+              [
+                5.5520000000000005,
+                3.865
+              ],
+              [
+                6.5520000000000005,
+                3.865
+              ],
+              [
+                6.5520000000000005,
+                4.615
+              ]
+            ],
+            "source_sha256": "b4ad0530d0d73e4514cb15fea3dcdd8b5072335bca452a63360ac78568754c33",
+            "door_swing_deg": 90,
+            "host_wall_segment_id": "6aeba314-004d-4b29-91f7-61cee8516eef",
+            "installation_verified": false,
+            "mounting_center_above_floor_m": 1.5
+          }
+        }
       },
       "area": {
         "shortfall_m2": 41.79,
@@ -224,11 +282,20 @@
       "boq": {
         "boq_item_count": 87,
         "boq_priced_row_count": 50,
-        "boq_pending_rate_count": 37
+        "boq_pending_rate_count": 37,
+        "sum_test_book_thb": 171234.17,
+        "construction_estimate": false
+      },
+      "sanitary": {
+        "route_count": 26,
+        "missing_z_count": 95,
+        "length_basis": {
+          "plan_projection_only": 26
+        }
       },
       "fascia_review": [
         {
-          "roof_plane_id": "c4b33a88-f3a4-4261-aaba-281e94d5092e",
+          "roof_plane_id": "aa1f046a-11b2-4a75-87fe-51a75f8d63b3",
           "label": "R1",
           "length_m": 41.15110482497687,
           "code": "ARCH-FASCIA-8",
@@ -238,7 +305,7 @@
           "edge_overlap_review": "NEEDS_EVIDENCE"
         },
         {
-          "roof_plane_id": "2b959351-6b3f-4dbc-b15a-b0be05da455c",
+          "roof_plane_id": "cdb00d9c-77e1-489e-8e2e-705dabcb493d",
           "label": "R2-CARPORT",
           "length_m": 19.8769298546806,
           "code": "ARCH-FASCIA-8",
@@ -250,9 +317,9 @@
       ]
     },
     "right": {
-      "design_run_id": "c287d6ee-2ff2-4e53-a688-c6ba554006f1",
-      "spec_id": "5cfad57f-fa74-4443-a673-3842c29f016b",
-      "zip_sha256": "d94e1695cb8e38a299c9d7d8399cd4b32cb84efeece3a795a805fd539ebde155",
+      "design_run_id": "6fda9331-6973-404f-947f-4535f846ae9b",
+      "spec_id": "acdb5cf3-5521-4e09-9eda-1a580db9d122",
+      "zip_sha256": "9fe5bb7738e63714abfae0c1284efc0363552704ffecd67462be0c01bfe9cf76",
       "zip_members": 30,
       "calculation_truth": "PASS",
       "cad_truth": "PASS",
@@ -376,9 +443,9 @@
         "ARCH-SOFFIT-V3": 1
       },
       "opening_refs": {
-        "ARCH-DOOR-D02": 7,
-        "ARCH-WIN-ALU": 7,
         "ARCH-DOOR-D01": 1,
+        "ARCH-WIN-ALU": 7,
+        "ARCH-DOOR-D02": 7,
         "ARCH-DOOR-D03": 2
       },
       "panel": {
@@ -461,7 +528,65 @@
             "RCBO 30mA",
             6.0
           ]
-        ]
+        ],
+        "placement": {
+          "source": "derived_preliminary",
+          "room": "Living Room",
+          "xy_m": [
+            8.96,
+            4.24
+          ],
+          "clearance_review": {
+            "status": "plan_screened",
+            "profile": "thai_standard_plugon",
+            "top_z_m": 2.103,
+            "floor_id": "7b125c9a-82a1-40c3-ad44-e6cc7ca4b0fb",
+            "panel_id": "LP-1",
+            "obstacles": [],
+            "bottom_z_m": 1.897,
+            "cabinet_xy_m": [
+              [
+                9.05,
+                4.0445
+              ],
+              [
+                9.05,
+                4.4355
+              ],
+              [
+                8.948,
+                4.4355
+              ],
+              [
+                8.948,
+                4.0445
+              ]
+            ],
+            "working_xy_m": [
+              [
+                8.948,
+                3.865
+              ],
+              [
+                8.948,
+                4.615
+              ],
+              [
+                7.948,
+                4.615
+              ],
+              [
+                7.948,
+                3.865
+              ]
+            ],
+            "source_sha256": "b4ad0530d0d73e4514cb15fea3dcdd8b5072335bca452a63360ac78568754c33",
+            "door_swing_deg": 90,
+            "host_wall_segment_id": "6e7d1469-69a1-47c9-ac18-b4810ec1c3d6",
+            "installation_verified": false,
+            "mounting_center_above_floor_m": 1.5
+          }
+        }
       },
       "area": {
         "shortfall_m2": 41.79,
@@ -471,11 +596,20 @@
       "boq": {
         "boq_item_count": 87,
         "boq_priced_row_count": 50,
-        "boq_pending_rate_count": 37
+        "boq_pending_rate_count": 37,
+        "sum_test_book_thb": 171396.62,
+        "construction_estimate": false
+      },
+      "sanitary": {
+        "route_count": 26,
+        "missing_z_count": 95,
+        "length_basis": {
+          "plan_projection_only": 26
+        }
       },
       "fascia_review": [
         {
-          "roof_plane_id": "6bbf4b0f-cde2-4350-89a2-fa9bd2c2c3a6",
+          "roof_plane_id": "59294f58-e225-4e30-9dab-93df7dad8b78",
           "label": "R1",
           "length_m": 41.15110482497687,
           "code": "ARCH-FASCIA-8",
@@ -485,7 +619,7 @@
           "edge_overlap_review": "NEEDS_EVIDENCE"
         },
         {
-          "roof_plane_id": "cb052d0a-4474-431a-b5f9-3d7d0705505b",
+          "roof_plane_id": "eac2bb2f-48eb-41c6-b201-30406bf48392",
           "label": "R2-CARPORT",
           "length_m": 19.876929854680604,
           "code": "ARCH-FASCIA-8",

@@ -1,5 +1,21 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## 2026-12-15 02:26 ICT | #130 RF04 · MUJI · IN PROGRESS
+
+RF04 #130 OPEN. MUJI draft defaults in root SCAFFOLD_RF04_MUJI_PRELIMINARY.md. Panel code 758f4bc6 screens cabinet and working space. Both hands clear of door swings on plan only. Still 50 A reference vs 80 A calculation. API exports 2/2, local sheets 2/10 each. Keep HIP locked. See src/docs/outputs/RF04_MUJI_20261215/README.md, preliminary-checks.json and lp1-placement.json. Local tests panelCore 94/94 and Fast green. Earlier stable CAD 3/3, drainage 2/2, old framing clearance failures 7 outstanding. Recheck CircleCI by SHA. No Full closeout, no production or construction release.
+
+## RF04 #130 · 6cec6a36 · 2026-12-15 02:13 ICT
+
+RF04 #130 IN PROGRESS. 6cec6a36 synchronized to main and codex, CircleCI 5/5 on each workflow. See SCAFFOLD_RF04_MUJI_PRELIMINARY.md. MUJI draft 63.21 m² both hands. Check panel positioning next. The hallway working zone intersected a door sweep on both runs. The reference main 50 A must stay separate from computed 80 A. Partial prices 168691.47 vs 168343.66 THB before panel relocation (cable +269.69, conduit +78.12). Inspect scratch/rf04-1215/{cadRepeat,drainRepeat,panelRun,panelCore,fast-panel} receipts. Keep HIP and Full closeout gated on actual results, no deployment. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
+## 2026-12-15 02:06 ICT | #130 RF04 · MUJI · IN PROGRESS
+
+RF04 #130 IN PROGRESS. 6cec6a36 synchronized to main and codex, CircleCI 5/5 on each workflow. See SCAFFOLD_RF04_MUJI_PRELIMINARY.md. MUJI draft 63.21 m² both hands. Check panel positioning next. The hallway working zone intersected a door sweep on both runs. The reference main 50 A must stay separate from computed 80 A. Partial prices 168691.47 vs 168343.66 THB before panel relocation (cable +269.69, conduit +78.12). Inspect scratch/rf04-1215/{cadRepeat,drainRepeat,panelRun,panelCore,fast-panel} receipts. Keep HIP and Full closeout gated on actual results, no deployment.
+
+## RF04 #130 · 6cec6a36 · 2026-12-15 01:59 ICT
+
+RF04 #130 open. SC-1F-MUJI measured 63.21 m2, both hands. Root SCAFFOLD_RF04_MUJI_PRELIMINARY.md records approved draft-only assumptions. Local 55/55 brief tests, 377/377 routing checks. E-201 original timeout fixed within budget. Two API ZIP exports PASS truth. SITE-PLAN + RCP-F1 pass local scorecards, eight sheets still fail per hand. LP-1 reference 50 A conflicts with calculated 80 A. Keep HIP locked. No production, no construction release. See src/docs/outputs/RF04_MUJI_20261215/preliminary-checks.json. Code 428b52da. Fast 284/284, Vitest 246/246, smoke 16/16. See RF04_MUJI_20261215/README.md and scratch/rf04-1215/{fast-rev,rev1.xml,newtests.xml,routing2.xml,arc9.xml,cadRepeat.log}. Verify CircleCI by SHA. No Full closeout. circle-e8ba7a89: 5 successful, 0 pending, 0 failed, 3 successful, 0 pending, 1 failed · circle-ff8c09f6: 3 successful, 0 pending, 1 failed, 3 successful, 0 pending, 1 failed. CircleCI only. Protected historical diffs excluded.
+
 ## 2026-12-15 01:51 ICT | #130 RF04 · MUJI · IN PROGRESS
 
 RF04 #130 open. SC-1F-MUJI measured 63.21 m2, both hands. Root SCAFFOLD_RF04_MUJI_PRELIMINARY.md records approved draft-only assumptions. Local 55/55 brief tests, 377/377 routing checks. E-201 original timeout fixed within budget. Two API ZIP exports PASS truth. SITE-PLAN + RCP-F1 pass local scorecards, eight sheets still fail per hand. LP-1 reference 50 A conflicts with calculated 80 A. Keep HIP locked. No production, no construction release. See src/docs/outputs/RF04_MUJI_20261215/preliminary-checks.json. Code 428b52da. Fast 284/284, Vitest 246/246, smoke 16/16. See RF04_MUJI_20261215/README.md and scratch/rf04-1215/{fast-rev,rev1.xml,newtests.xml,routing2.xml,arc9.xml,cadRepeat.log}. Verify CircleCI by SHA. No Full closeout.

@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-15T01:51:05+07:00",
+  "updated_at_ict": "2026-12-15T02:26:21+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "code_commit": "e27c09fd",
@@ -196,12 +196,13 @@
         "done": false,
         "current_sub_ticket": "RF04.01",
         "local_progress": {
-          "commit": "428b52da3be1a50a9842b5f48b15daa43227e7c1",
+          "commit": "758f4bc619838c072461e4fddafd67f45253564f",
           "part": "C032",
-          "scope": "MUJI 1.0.1 opt-in, 63.21 m² measured, mirrored run/Canvas and both FLR-PLAN-DXF downloads. PRELIMINARY only. SITE-PLAN and RCP-F1 local checks pass. LP-1 50 A does not match calculated 80 A.",
+          "scope": "MUJI 1.0.1 opt-in 63.21 m². Both hands: LP-1 work zone moved clear of doors on plan, 50 A reference vs 80 A calculation retained. PRELIMINARY only. 2/10 local sheets PASS. No construction release.",
           "evidence": "src/docs/outputs/RF04_MUJI_20261215/preliminary-checks.json",
           "handoff": "SCAFFOLD_RF04_MUJI_PRELIMINARY.md",
-          "next": "Resolve remaining 8 local sheet failures per hand and 18 gap codes. HIP gated. Full regression required before closing #130."
+          "next": "Resolve remaining 8 local sheet failures per hand and 18 gap codes. HIP gated. Full regression required before closing #130.",
+          "panel_evidence": "src/docs/outputs/RF04_MUJI_20261215/lp1-placement.json"
         }
       },
       {

@@ -4,7 +4,7 @@
 
 ## สถานะหลังใช้ค่าร่าง • 15 ธันวาคม 2569
 
-อ่าน [ข้อกำหนดที่รากโครงการ](../../../SCAFFOLD_RF04_MUJI_PRELIMINARY.md) และ [ใบตรวจหลังใช้ค่ากลาง](preliminary-checks.json) ก่อนใช้ผลเดิมด้านล่าง
+อ่าน [ข้อกำหนดที่รากโครงการ](../../../../SCAFFOLD_RF04_MUJI_PRELIMINARY.md) และ [ใบตรวจหลังใช้ค่ากลาง](preliminary-checks.json) ก่อนใช้ผลเดิมด้านล่าง
 
 | หัวข้อตรวจ | จอดซ้ายและจอดขวา |
 |---|---|
@@ -29,6 +29,25 @@
 | R2-CARPORT | 19.876930 | 165 | 3,279.69 |
 
 ทั้งสองด้านให้ความยาวตรงกันที่ทศนิยม 6 ตำแหน่ง คำนวณจากความยาวเต็มก่อนปัดเศษ ราคานี้ใช้ตรวจทานรายผืน ยังไม่ได้ตัดขอบติดผนังและตรวจแนวซ้อนระหว่างหลังคา ห้ามรวมเป็นยอดจัดซื้อหรือบวกซ้ำกับรายการเดิม รหัส FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW จึงยังเปิดอยู่
+
+## ตรวจพื้นที่หน้าตู้ LP-1 และ BOQ หลังปรับตำแหน่ง
+
+ระบบเดิมตรวจเฉพาะจุดยึดตู้บนผนัง แต่พื้นที่ทำงานซ้อนวงเปิดประตูในโถง ในร่าง MUJI ใหม่จึงตรวจรูปตู้และพื้นที่ทำงานทุกตำแหน่งก่อนเลือก ตรวจเสาและขอบห้องด้วยกติกาเดิม หากไม่พบตำแหน่งที่ผ่าน ยังคงคำเตือนและส่งให้ทบทวน
+
+| จอดรถ | พื้นที่ซ้อนเดิม (ตร.ม.) | ตำแหน่งใหม่ X, Y (ม.) | พื้นที่ซ้อนใหม่ (ตร.ม.) | ยอดทดสอบก่อน (บาท) | ยอดทดสอบหลัง (บาท) |
+|---|---:|---|---:|---:|---:|
+| ซ้าย | 0.096202 | 5.54, 4.24 | 0 | 168,691.47 | 171,234.17 |
+| ขวา | 0.388479 | 8.96, 4.24 | 0 | 168,343.66 | 171,396.62 |
+
+ตรวจวงเปิด 10 บานต่อแบบ ระยะห่างที่สั้นที่สุดในผังจากวงเปิดถึงขอบตู้หรือพื้นที่ทำงาน 356.87 มม. ตำแหน่งห้องรับแขกทั้งสองผ่านการตรวจผังของตู้ตัวอย่างเท่านั้น คง installation_verified = false ต้องตรวจขนาดและระยะทำงานใหม่เมื่อได้รุ่นที่รองรับโหลดจริง
+
+ตรวจ [รายการสายและท่อพร้อมผลพื้นที่หน้าตู้](lp1-placement.json) และ [ผลอ่านกลับรอบใหม่](preliminary-checks.json) ยอดจากฐานทดสอบเฉพาะ 50 รายการต่อด้าน ตรวจปริมาณคูณราคาครบทุกรายการ ส่วนต่างซ้ายลบขวาเดิม 347.81 บาท หลังปรับ -162.45 บาท จากสายไฟ -128.25 บาท และท่อร้อยสาย -34.20 บาท คู่ที่ต่างกันคือ C-12 วงจรปั๊มน้ำ เส้นทางคำนวณจากข้อมูลอุปกรณ์บนที่ดินด้วย design_run_site_equipment_manhattan จอดซ้าย 9.97 ม. จอดขวา 12.56 ม. ปริมาณสาย 32.90 และ 41.45 ม. ปริมาณท่อ 10.97 และ 13.82 ม. ตามลำดับ ยังขาดราคาอีก 37 รายการ ห้ามใช้ยอดทดสอบเป็นงบก่อสร้าง
+
+## Regression evidence for 758f4bc6
+
+- The MUJI selection and coordination suites passed 94 cases, including the original obstructed hallway as a negative control. Both new API exports and ZIP integrity checks passed. Ruff and MyPy passed.
+- Local Fast passed 284 backend tests, 246 Vitest tests and 16 Chromium checks. CircleCI on the earlier 6cec6a36 was green in both workflows. Check the new tip by SHA before the next push.
+- Before the placement change, the interrupted producer checks passed on stable input. The CAD pair suite passed 3/3 and the drainage suite passed 2/2. The seven other framing failures below remain open. Full closeout has not been run.
 
 ## Regression evidence for 428b52da
 
