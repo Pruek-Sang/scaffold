@@ -374,6 +374,25 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert electrical["preliminary_panel"]["status"] == "reference_only"
     assert len(electrical["circuits"]) == 12
     assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])
+    panel = electrical["service_panel_placement"]
+    review = panel["placement_review"]
+    assert review["status"] == "plan_screened" and review["obstacles"] == []
+    assert review["installation_verified"] is False
+    assert review["host_wall_segment_id"] == panel["host_wall_segment_id"]
+    assert review["bottom_z_m"] == pytest.approx(1.897)
+    assert review["top_z_m"] == pytest.approx(2.103)
+
+    # A clear point on the hallway wall still puts the work area in the door swing.
+    from app.services.electrical_placement_model import locate_main_panel, review_panel_space
+
+    rooms = [{**room, "type": room["room_type"], "floor_number": 1} for room in source["rooms"]]
+    original = locate_main_panel(rooms=rooms, architecture=source, panel_id="LP-1")
+    assert original is not None
+    choice = frozen["preliminary_basis"]
+    assert "door_swing" in review_panel_space(original, source, choice)["obstacles"]
+    assert panel["host_wall_segment_id"] != original["host_wall_segment_id"]
+    assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
+    assert panel["y_m"] == pytest.approx(4.24)
     road = source["ancillary_geometry"]["site_boundary_vertices"][0]["properties"]["road_frontage"][0]
     assert road["road_width_m"] == 6 and road["source_status"] == "derived_preliminary"
     _assert_boq_truth(boq)

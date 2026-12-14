@@ -452,6 +452,7 @@ def review_panel_space(
 def locate_main_panel(
     *, rooms: Sequence[dict[str, Any]], architecture: dict[str, Any], panel_id: str,
     column_coords: Sequence[tuple[float, float]] = (),
+    panel_choice: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Pick one preliminary source-backed ground-floor position for the service panel."""
     by_room: dict[str, list[dict[str, Any]]] = {}
@@ -464,6 +465,10 @@ def locate_main_panel(
         if room["floor_number"] == 1 and room.get("type") in priority and str(room["id"]) in by_room
     ]
     floor_columns = structural_columns_by_floor(architecture)
+    # The symbol can miss a swing while the cabinet or its working space still intersects it.
+    # Keep the original candidate visible for review if every alternative is obstructed.
+    fallback = None
+    mirror = bool(panel_choice and (architecture.get("pilot_layout") or {}).get("mirror_x"))
     for room in sorted(eligible, key=lambda row: (priority[row["type"]], row["name"], str(row["id"]))):
         room_id = str(room["id"])
         vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))
@@ -471,13 +476,14 @@ def locate_main_panel(
         if len(polygon) < 3:
             continue
         room_walls = [wall for wall in walls.values() if str(wall["room_id"]) == room_id]
-        options = _receptacle_hosts(
+        options = _wall_device_candidates(
             room_id, polygon, room_walls, walls, architecture.get("openings") or [],
-            floor_columns.get(str(room["floor_id"]), column_coords), None, 1, sample_spacing_m=0.60,
+            floor_columns.get(str(room["floor_id"]), column_coords), None, sample_spacing_m=0.60,
         )
-        if options:
-            (x_m, y_m), host = options[0]
-            return {
+        # Rank in plan space. A mirrored floor should also mirror the X tie-break.
+        options.sort(key=lambda opt: (opt[0][1], -opt[0][0] if mirror else opt[0][0]))
+        for (x_m, y_m), host in options:
+            candidate = {
                 "schema": "scaffold.service_panel_placement/1",
                 "panel_id": panel_id, "floor_number": 1, "floor_id": str(room["floor_id"]),
                 "room_id": room_id, "room_name": room["name"],
@@ -488,7 +494,14 @@ def locate_main_panel(
                 "mounting_height_status": "needs_data",
                 "placement_basis": "clear_ground_floor_wall",
             }
-    return None
+            if panel_choice is None:
+                return candidate
+            review = review_panel_space(candidate, architecture, panel_choice)
+            if review["status"] == "plan_screened":
+                return candidate
+            if fallback is None:
+                fallback = candidate
+    return fallback
 
 
 def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:

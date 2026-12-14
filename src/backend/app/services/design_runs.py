@@ -1267,6 +1267,7 @@ async def execute_design_run(
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
             panel = locate_main_panel(
                 rooms=room_payload, architecture=architecture, panel_id=panel_id,
+                panel_choice=selected if draft and electrical.get("preliminary_panel") else None,
                 column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
