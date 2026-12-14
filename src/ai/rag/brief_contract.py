@@ -412,6 +412,17 @@ def _parse_site_wide(text: str) -> dict[str, Any]:
 
     road_widths = {float(value) for value in _ROAD_WIDTH.findall(text)}
     lot_text = _ROAD_WIDTH.sub(" ", text)
+    # Shared final unit ("กว้าง 12 ลึก 20 เมตร"). Normalize a lot pair into
+    # the existing rectangle path, leaving declared area and shape guards intact.
+    lot_text = re.sub(
+        r"(?:ถนน|ห้อง|อาคาร|โรงรถ|ตัวบ้าน)[^\s,]{0,12}\s*กว้าง\s*\d+(?:\.\d+)?\s*"
+        r"ลึก\s*\d+(?:\.\d+)?\s*(?:เมตร|ม\.|m\b)", " ", lot_text, flags=re.I,
+    )
+    lot_text = re.sub(
+        r"(?:ที่ดิน|แปลง|(?<!\S)|(?<=\.))(?:หน้า)?กว้าง\s*(\d+(?:\.\d+)?)\s*"
+        r"ลึก\s*(\d+(?:\.\d+)?)\s*(เมตร(?!\s*ยกกำลัง)|ม\.(?![²2])|m\b)",
+        r"ที่ดิน \1×\2 \3", lot_text, flags=re.I,
+    )
     site = _parse_site(lot_text)
     rectangles = list(re.finditer(
         r"(?:ที่ดิน|แปลง|ขนาดแปลง|\b(?:lot|plot|land)\b)\s*(?:ขนาด|กว้าง)?\s*"

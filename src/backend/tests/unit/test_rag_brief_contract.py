@@ -248,3 +248,17 @@ def test_revise_solar_without_replacing_roof(cover: str) -> None:
         assert spec["roof"]["solar_ready"]["value"] is ready
         assert spec["roof"]["material"]["value"] == spec["roof"]["roof_material"]["value"] == expected
         assert "panel_watt" not in state.merged_mapping["solar"]
+
+
+def test_shared_lot_units_do_not_borrow_road_or_invent_dimensions() -> None:
+    from src.ai.rag.brief_contract import calculated_lot_area
+
+    site = map_brief_text("ที่ดิน กว้าง 12 ลึก 20 เมตร ถนนหน้าบ้านกว้าง 8 เมตร").mapping["site"]
+    assert (site["plot_width_m"], site["plot_depth_m"], site["road_width_m"]) == (12, 20, 8)
+    assert calculated_lot_area(site) == 60
+    assert "site_area_consistency" in map_brief_text("ที่ดิน 50 ตร.ว. กว้าง 12 ลึก 20 เมตร").unresolved
+    for text in ("ที่ดิน 60 ตร.ว. ถนนกว้าง 8 เมตร", "ห้องกว้าง 12 ลึก 20 เมตร",
+                 "ถนนกว้าง 12 ลึก 20 เมตร", "ที่ดินรูปตัวแอล กว้าง 12 ลึก 20 เมตร"):
+        candidate = map_brief_text(text).mapping["site"]
+        assert calculated_lot_area(candidate) is None
+        assert candidate["plot_width_m"] is None
