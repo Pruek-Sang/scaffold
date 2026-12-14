@@ -4,9 +4,9 @@
 >
 > ไม่มีงานค้างในชุดนี้ ห้ามเปิด 27 ข้อเดิมซ้ำจากยอด 13/40 ซึ่งใช้ติดตามหลักฐานก่อสร้างจริงเท่านั้น แบบตัวอย่างใช้ดูและแก้ต่อได้ ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง
 >
-> อัปเดต 2026-12-14 17:09 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · ถัดไป **RF01 #127**
+> อัปเดต 2026-12-14 17:11 ICT · [แผนลงมือ RF00–RF08 ฉบับเต็ม (61 ใบงานย่อย)](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) · [รายงาน Refactor รวม](../../../SCAFFOLD_HOUSE_3D_V1_REPORT.md#refactor) · **ปิด RED #124 (`RF-RED-01`) & #125 (`RF-RED-02`) แล้ว** · **RF00 #126 DONE** · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · **RF01 #127 4/8** · ถัดไป RF01.05
 > **GitHub Issue Tracker — แผน Refactor RF00–RF08 (`label:refactor-rf`):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf (`#124`–`#135`)
-> **สถานะ Git** · #127 รอรวม MVC, ST03, EL02, Brief และคลัง 12 ภาพ แยก 5 commits ตาม C001 บน main
+> **สถานะ Git** · [RF01.01–04 บน main แล้ว](./SCAFFOLD_RF01_01_04_20261214.md) · ลำดับถัดไป RF01.05–08
 > **แหล่งบันทึก Handoff หลัก:** ไฟล์ใน Repo (`CHECKPOINT.md`, `.planning/STATE.md`, `PHASE28I_T2_HANDOFF_20261213.md`, `ACTIVE_RELAY_BOARD.json`) *(การซิงก์เข้า Obsidian เป็นทางเลือกเมื่อกำหนดพาธ Vault เท่านั้น)*
 >
 > **วัตถุดิบผัง RF04 แยกจาก 40 ข้อ** · READY_FOR_2D_PILOT · [แผนและ Handoff](./SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md) · [ทะเบียนตรวจ 48 รายการ](./SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md)
@@ -62,7 +62,7 @@
 | **RF-RED-01** | `#124` | 🔴 **P0-RED** | RED-01 | ✅ **DONE** | แก้บั๊ก Cloud Build `f2df1963` (`A-00` ไม่ออกเพราะ expired ORM หลัง `db.rollback()`) + regression test |
 | **RF-RED-02** | `#125` | 🔴 **P0-RED** | RED-02 | ✅ **DONE** | เชื่อมแผน 225 KB + GitHub Tickets `#124`–`#135` เข้า SSOT + มาตรฐาน Handoff ใน Repo |
 | **RF00** | `#126` | 🟠 **P0** | 01 | [x] **DONE** | RF00.01–11 เก็บฐานและทดสอบตัวตรวจจับ 22/22 · 7 modified + 31 untracked · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · ไม่อนุมัติแบบ |
-| **RF01** | `#127` | 🟠 **P0** | 02 | ⬜ **OPEN** | Commit ฐาน MVC/ST03/EL02/Catalog v1.0.1, แยก `App.tsx`, แก้ `spec_version` export (`QA02`), กันส่งซ้ำ (`RF01.01`–`RF01.08`) |
+| **RF01** | `#127` | 🟠 **P0** | 02 | **IN PROGRESS 4/8** | [x] RF01.01–04 รวม MVC, ST03, EL02, Brief และ Catalog แล้ว · [ ] RF01.05–08 App shell, API, spec_version, race guards |
 | **RF02** | `#128` | 🟡 **P1** | 03 | ⬜ **OPEN** | Opt-in Gallery `/houses` (12 ภาพ), ธีม Day Light / Night CAD (`UX01`/`UX04`) & Responsive Wireframes (Gap #6) (`RF02.01`–`RF02.04`) |
 | **RF03** | `#129` | 🟠 **P0** | 04 | ⬜ **OPEN** | Two-Way Configurator, SC-to-Spec Contract, แก้บั๊กภาษาไทย `IN01`–`IN09`, Site Pad & Readiness Meter (`UX02`) (`RF03.01`–`RF03.08`) |
 | **RF04** | `#130` | 🟠 **P0** | 05 | ⬜ **OPEN** | นำร่อง 2D-First (`SC-1F-MUJI` → `SC-2F-HIP`), เคาะพื้นที่สุทธิ (Gap #5), Mirror/Stretch/Roof/Section (`AR01`–`AR09`, `RF04.01`–`RF04.06`) |

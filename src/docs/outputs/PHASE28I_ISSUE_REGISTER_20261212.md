@@ -1,5 +1,10 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
+## RF01 #127 · 4/8 · next RF01.05 · 2026-12-14 17:11 ICT
+
+[x] RF01.01–04 · MVC, ST03, EL02, Brief and House Catalog V1 (12 JPEGs) on main. See src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md. [ ] RF01.05–08 still open. Keep legacy URLs, rights, formulas and history. H13 QA02 remains 3 vs 1. Construction 13/40. No deployment.
+
+
 ## RF00 #126 · DONE · 2026-12-14 17:09 ICT
 
 RF00 #126 [x] DONE · verified baseline on 1a9f53b · pytest 1491/1504, Vitest 119/119, smoke 6/6, 22/22 negative controls. CAD 17/22 FAIL, H13 3 vs 1, construction 13/40. Cloud 98544c22 FAIL (L3 visual-tablet). See src/docs/outputs/SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md. Next #127 RF01.01–04 in 5 commits (15 / ST03 / EL02 / 3 / 16). Local PostgreSQL 55826 stopped. No deployment.
