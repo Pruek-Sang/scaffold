@@ -137,18 +137,27 @@ it("reuses a lost run intent across reload and advances only on success", async 
   session();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
+  // Hold the replay open until React has observed the pending transition.
+  // An immediately resolved mock can leave the previous idle render visible.
+  let finishReplay!: () => void;
+  const replay = new Promise<void>((resolve) => {
+    finishReplay = resolve;
+  });
   const run = vi
     .spyOn(api, "createDesignRun")
     .mockRejectedValueOnce(new Error("post-commit timeout"))
-    .mockResolvedValue({
-      id: "saved",
-      project_id: "p",
-      status: "completed",
-      input_snapshot: {},
-      result_summary: null,
-      started_at: null,
-      finished_at: null,
-      created_at: null,
+    .mockImplementation(async () => {
+      await replay;
+      return {
+        id: "saved",
+        project_id: "p",
+        status: "completed",
+        input_snapshot: {},
+        result_summary: null,
+        started_at: null,
+        finished_at: null,
+        created_at: null,
+      };
     });
   const first = mount();
   act(() => first.result.current.handleAnswerChoice("go"));
@@ -171,10 +180,15 @@ it("reuses a lost run intent across reload and advances only on success", async 
   expect(run.mock.calls[0]).toEqual(["p", "spec", "central_bkk", "spec"]);
   expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
   await waitFor(() =>
+    expect(next.result.current.isRunningDesignModel).toBe(true),
+  );
+  await act(async () => finishReplay());
+  await waitFor(() =>
     expect(next.result.current.isRunningDesignModel).toBe(false),
   );
   act(() => next.result.current.handleRunDesignModel());
-  await waitFor(() => expect(run.mock.calls[2]?.[3]).toBe("saved"));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+  expect(run.mock.calls[2]).toEqual(["p", "spec", "central_bkk", "saved"]);
 });
 it("does not change another tab's saved revision on mount", async () => {
   session();
