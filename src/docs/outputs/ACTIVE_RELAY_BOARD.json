@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-15T04:38:00+07:00",
+  "updated_at_ict": "2026-12-15T12:09:00+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "code_commit": "e27c09fd",
@@ -12,7 +12,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF03_DONE_RF04_01_IN_PROGRESS",
+    "delivery": "RF03_DONE_RF04_06_IN_PROGRESS",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -194,14 +194,17 @@
         "title": "ผังนำร่อง 2D-First (SC-1F-MUJI -> SC-2F-HIP) & เคาะพื้นที่ (Gap #5)",
         "status": "IN_PROGRESS",
         "done": false,
-        "current_sub_ticket": "RF04.01",
+        "current_sub_ticket": "RF04.06",
         "local_progress": {
           "commit": "82a1307deebd43ed7ee4ff1a08c98ed51d467b1b",
-          "part": "C032",
+          "part": "C032-C037",
+          "hip_source": "b6953a8344ec32b528d5c065fc7e89413c5ce0bf",
+          "hip_evidence": "src/docs/outputs/RF04_HIP_20261215/audit.json",
+          "hip_status": "0a1c79e0. Both hands CAD truth passes, 1/12 strict and 22 open codes each. Measured 121.8289 m2, 78 priced lines verified. Construction sign-off remains separate.",
           "scope": "MUJI preliminary. Measured 61.9775 m² at the minimum and 63.21 m² at the maximum, both hands. Section source gap removed at 82a1307d. Calculated 80 A DIN E-SLD passes for both hands. 3/10 strict sheets and 11 open roof codes per hand. See RF04_MUJI_20261215/din-evidence.json.",
           "evidence": "src/docs/outputs/RF04_MUJI_20261215/section-pair.json",
           "handoff": "SCAFFOLD_RF04_MUJI_PRELIMINARY.md",
-          "next": "Owner policy 2026-12-15. Use calculated main and phase. Review MUJI DIN 36M, proceed to HIP after preliminary drawing and geometry checks. Keep all actual CAD verdicts, roof, hydraulic and approval gaps. Full required for #130 closure.",
+          "next": "Check the matching #130 Full receipt before closing. Then #131 C038, investigate Civil V2 slab transfer across collinear spans and retest both designs in both hands.",
           "panel_evidence": "src/docs/outputs/RF04_MUJI_20261215/lp1-placement.json",
           "verification": "src/docs/outputs/RF04_MUJI_20261215/roof-review.json"
         }
@@ -252,7 +255,7 @@
         "status": "NOT_STARTED"
       }
     ],
-    "next_sub_ticket": "RF04.01"
+    "next_sub_ticket": "RF04.06"
   },
   "archetype_mvc_review": {
     "status": "DONE_LOCAL",
