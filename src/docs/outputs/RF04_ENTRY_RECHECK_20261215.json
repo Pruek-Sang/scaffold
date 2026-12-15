@@ -1,0 +1,2595 @@
+{
+  "status": "PRELIMINARY / NOT FOR CONSTRUCTION",
+  "construction_release": false,
+  "source_commit": "75bf360a10005125992aea9ec904bb3fc7b52849",
+  "before_commit": "da2d61a864167ac292ad9b57f06dac4c7b3c80b3",
+  "scope": "RF04 C034–C037. Reference style review remains open for RF06. CAD, architectural and civil views only. No measured vehicle envelope, no LP-1 mounting height approval, no MEP clearance claim.",
+  "formula_source": "src/backend/app/services/calculators/quantity_evidence.py, lines 357–361 and 412. [quantity, rate, amount] per cable and conduit in THB, with 1.10 factor. Excludes unpriced work.",
+  "units": "m and m² unless otherwise indicated",
+  "variants": {
+    "close-left": {
+      "archetype": "SC-2F-HIP",
+      "mirror_x": false,
+      "old_run": "70ce8fc5-4642-4835-b5fe-b227055c6ac8",
+      "run": "925df8e5-6685-456a-b8b7-b14ac3601be4",
+      "spec_id": "cf3daa26-8bfb-47d4-94c5-c5a2cb8d4a49",
+      "CAD": {
+        "sha256": "3434db41d02d6b6b28840c50f1d68f05793188f0d9fbb1a0de5e50fd026bb4cd",
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "overall": "NEEDS_EVIDENCE",
+        "cross_artifact": "NEEDS_EVIDENCE",
+        "strict_passed": 1,
+        "sheets": 12,
+        "gaps": [
+          "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "ARCH_STAIR_DETAIL_SOURCE_GAP",
+          "CEILING_FINISH_SOURCE_GAP",
+          "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY",
+          "stair_coordination_source_gap"
+        ]
+      },
+      "geometry": {
+        "doors": 13,
+        "front_entry": {
+          "id": "5c775bce-5eb5-44f6-bdec-3d227688d9f4",
+          "kind": "entry_single_swing",
+          "source": "Entry Hall",
+          "target": "exterior",
+          "width_mm": 900.0,
+          "center_m": [
+            11.41,
+            3.075
+          ],
+          "sector_bbox_mm": [
+            10959.9,
+            3074.9,
+            11860.1,
+            3975.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 3235.58,
+          "LP1_anchor_gap_mm": 500.06,
+          "hits": []
+        },
+        "porch_slab_xy_m": [
+          11.41,
+          2.45
+        ],
+        "parking_link": {
+          "id": "0d088ff7-75f1-41d0-9fc4-974de4a5e144",
+          "kind": "single_swing",
+          "source": "Parking",
+          "target": "Living Room",
+          "width_mm": 900.0,
+          "center_m": [
+            7.875,
+            8.095
+          ],
+          "sector_bbox_mm": [
+            7874.9,
+            7644.9,
+            8775.1,
+            8545.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 149.9,
+          "LP1_anchor_gap_mm": 4425.82,
+          "hits": []
+        },
+        "bay_m": [
+          2.2249999999999996,
+          3.1500000000000004,
+          7.725,
+          8.65
+        ],
+        "previous_swing_overlap_m2": 0.50196,
+        "overlapping_pairs": 0,
+        "column_and_presentation_furniture_hits": 0,
+        "LP1_anchor": {
+          "x_m": 10.56,
+          "y_m": 3.595,
+          "host_wall_segment_id": "5c3b6655-5390-4b24-9e5c-581617d4670e",
+          "mounting_height_status": "needs_data"
+        }
+      },
+      "boq": {
+        "priced_rows": 78,
+        "changed_electrical_rows": 42,
+        "before_thb": 299919.0,
+        "after_thb": 299061.03,
+        "before": {
+          "C-01": {
+            "length_m": 15.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.24,
+              9.5,
+              496.28
+            ],
+            "conduit": [
+              17.41,
+              12.0,
+              208.92
+            ]
+          },
+          "C-02": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              9.5,
+              547.11
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-03": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              9.5,
+              621.68
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-04": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              9.5,
+              542.36
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-05": {
+            "length_m": 13.93,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              45.97,
+              15.0,
+              689.55
+            ],
+            "conduit": [
+              15.32,
+              12.0,
+              183.84
+            ]
+          },
+          "C-06": {
+            "length_m": 13.93,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              45.97,
+              15.0,
+              689.55
+            ],
+            "conduit": [
+              15.32,
+              12.0,
+              183.84
+            ]
+          },
+          "C-07": {
+            "length_m": 15.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.24,
+              15.0,
+              783.6
+            ],
+            "conduit": [
+              17.41,
+              12.0,
+              208.92
+            ]
+          },
+          "C-08": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              15.0,
+              863.85
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-09": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-10": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              15.0,
+              981.6
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-11": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-12": {
+            "length_m": 11.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              38.64,
+              15.0,
+              579.6
+            ],
+            "conduit": [
+              12.88,
+              12.0,
+              154.56
+            ]
+          },
+          "C-13": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              9.5,
+              547.11
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-14": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              15.0,
+              863.85
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-15": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              15.0,
+              981.6
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-16": {
+            "length_m": 15.86,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.34,
+              15.0,
+              785.1
+            ],
+            "conduit": [
+              17.45,
+              12.0,
+              209.4
+            ]
+          },
+          "C-17": {
+            "length_m": 9.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              32.44,
+              15.0,
+              486.6
+            ],
+            "conduit": [
+              10.81,
+              12.0,
+              129.72
+            ]
+          },
+          "C-18": {
+            "length_m": 9.66,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              31.88,
+              15.0,
+              478.2
+            ],
+            "conduit": [
+              10.63,
+              12.0,
+              127.56
+            ]
+          },
+          "C-19": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-20": {
+            "length_m": 12.91,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              42.6,
+              15.0,
+              639.0
+            ],
+            "conduit": [
+              14.2,
+              12.0,
+              170.4
+            ]
+          },
+          "C-21": {
+            "length_m": 17.64,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              58.21,
+              15.0,
+              873.15
+            ],
+            "conduit": [
+              19.4,
+              12.0,
+              232.8
+            ]
+          }
+        },
+        "after": {
+          "C-01": {
+            "length_m": 15.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.8,
+              9.5,
+              473.1
+            ],
+            "conduit": [
+              16.6,
+              12.0,
+              199.2
+            ]
+          },
+          "C-02": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              9.5,
+              523.83
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-03": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              9.5,
+              598.5
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-04": {
+            "length_m": 16.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.65,
+              9.5,
+              519.18
+            ],
+            "conduit": [
+              18.22,
+              12.0,
+              218.64
+            ]
+          },
+          "C-05": {
+            "length_m": 13.19,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              43.53,
+              15.0,
+              652.95
+            ],
+            "conduit": [
+              14.51,
+              12.0,
+              174.12
+            ]
+          },
+          "C-06": {
+            "length_m": 13.19,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              43.53,
+              15.0,
+              652.95
+            ],
+            "conduit": [
+              14.51,
+              12.0,
+              174.12
+            ]
+          },
+          "C-07": {
+            "length_m": 15.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.8,
+              15.0,
+              747.0
+            ],
+            "conduit": [
+              16.6,
+              12.0,
+              199.2
+            ]
+          },
+          "C-08": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              15.0,
+              827.1
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-09": {
+            "length_m": 16.57,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.68,
+              15.0,
+              820.2
+            ],
+            "conduit": [
+              18.23,
+              12.0,
+              218.76
+            ]
+          },
+          "C-10": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              15.0,
+              945.0
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-11": {
+            "length_m": 16.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.65,
+              15.0,
+              819.75
+            ],
+            "conduit": [
+              18.22,
+              12.0,
+              218.64
+            ]
+          },
+          "C-12": {
+            "length_m": 10.96,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              36.17,
+              15.0,
+              542.55
+            ],
+            "conduit": [
+              12.06,
+              12.0,
+              144.72
+            ]
+          },
+          "C-13": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              9.5,
+              523.83
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-14": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              15.0,
+              827.1
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-15": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              15.0,
+              945.0
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-16": {
+            "length_m": 15.12,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.9,
+              15.0,
+              748.5
+            ],
+            "conduit": [
+              16.63,
+              12.0,
+              199.56
+            ]
+          },
+          "C-17": {
+            "length_m": 9.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.0,
+              15.0,
+              450.0
+            ],
+            "conduit": [
+              10.0,
+              12.0,
+              120.0
+            ]
+          },
+          "C-18": {
+            "length_m": 9.69,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              31.98,
+              15.0,
+              479.7
+            ],
+            "conduit": [
+              10.66,
+              12.0,
+              127.92
+            ]
+          },
+          "C-19": {
+            "length_m": 16.57,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.68,
+              15.0,
+              820.2
+            ],
+            "conduit": [
+              18.23,
+              12.0,
+              218.76
+            ]
+          },
+          "C-20": {
+            "length_m": 12.17,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.16,
+              15.0,
+              602.4
+            ],
+            "conduit": [
+              13.39,
+              12.0,
+              160.68
+            ]
+          },
+          "C-21": {
+            "length_m": 16.9,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.77,
+              15.0,
+              836.55
+            ],
+            "conduit": [
+              18.59,
+              12.0,
+              223.08
+            ]
+          }
+        }
+      },
+      "threejs": {
+        "run": "925df8e5-6685-456a-b8b7-b14ac3601be4",
+        "rev": "180",
+        "size": [
+          12.750000059604645,
+          13.595000147819519,
+          9.468115448951721
+        ],
+        "triangles": 4984,
+        "draws": 31
+      },
+      "comparison": {
+        "file": "src/docs/outputs/RF04_HIP_20261215/entry-left-review.png",
+        "sha256": "e4adcdbc7c94768298e997ed8f132596c857483febfd6d14999a04fcd301ae60"
+      },
+      "plan": {
+        "file": "src/docs/outputs/RF04_HIP_20261215/entry-left-plan.png",
+        "sha256": "3d6384dd3b7b9ab9c42dd4838b3134443b614cd12763a29226b1de7b5c2f2d39"
+      }
+    },
+    "close-right": {
+      "archetype": "SC-2F-HIP",
+      "mirror_x": true,
+      "old_run": "8e943c40-18f4-4369-a642-142782dbbdc2",
+      "run": "49d0fae4-e5cc-4105-801c-54aa65c25be1",
+      "spec_id": "c70bbfa2-c016-4fc5-97f2-866862321477",
+      "CAD": {
+        "sha256": "04a306fb9e957c25baaf8ca2d20da0c2a4c67705f7b9fb1504a3d84172374a2b",
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "overall": "NEEDS_EVIDENCE",
+        "cross_artifact": "NEEDS_EVIDENCE",
+        "strict_passed": 1,
+        "sheets": 12,
+        "gaps": [
+          "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "ARCH_STAIR_DETAIL_SOURCE_GAP",
+          "CEILING_FINISH_SOURCE_GAP",
+          "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY",
+          "stair_coordination_source_gap"
+        ]
+      },
+      "geometry": {
+        "doors": 13,
+        "front_entry": {
+          "id": "48e65e6e-46b1-4f56-8134-d49bf8d4f863",
+          "kind": "entry_single_swing",
+          "source": "Entry Hall",
+          "target": "exterior",
+          "width_mm": 900.0,
+          "center_m": [
+            3.09,
+            3.075
+          ],
+          "sector_bbox_mm": [
+            2639.9,
+            3074.9,
+            3540.1,
+            3975.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 3235.58,
+          "LP1_anchor_gap_mm": 500.06,
+          "hits": []
+        },
+        "porch_slab_xy_m": [
+          3.09,
+          2.45
+        ],
+        "parking_link": {
+          "id": "5c14fb6d-f59a-4ce0-baba-e02f50185fe9",
+          "kind": "single_swing",
+          "source": "Parking",
+          "target": "Living Room",
+          "width_mm": 900.0,
+          "center_m": [
+            6.625,
+            8.095
+          ],
+          "sector_bbox_mm": [
+            5724.9,
+            7644.9,
+            6625.1,
+            8545.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 149.9,
+          "LP1_anchor_gap_mm": 4425.82,
+          "hits": []
+        },
+        "bay_m": [
+          6.774999999999999,
+          3.1500000000000004,
+          12.274999999999999,
+          8.65
+        ],
+        "previous_swing_overlap_m2": 0.50196,
+        "overlapping_pairs": 0,
+        "column_and_presentation_furniture_hits": 0,
+        "LP1_anchor": {
+          "x_m": 3.94,
+          "y_m": 3.595,
+          "host_wall_segment_id": "f85672c2-2b5e-4720-87ab-86b1a71c600a",
+          "mounting_height_status": "needs_data"
+        }
+      },
+      "boq": {
+        "priced_rows": 78,
+        "changed_electrical_rows": 42,
+        "before_thb": 299919.0,
+        "after_thb": 299061.03,
+        "before": {
+          "C-01": {
+            "length_m": 15.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.24,
+              9.5,
+              496.28
+            ],
+            "conduit": [
+              17.41,
+              12.0,
+              208.92
+            ]
+          },
+          "C-02": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              9.5,
+              547.11
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-03": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              9.5,
+              621.68
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-04": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              9.5,
+              542.36
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-05": {
+            "length_m": 13.93,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              45.97,
+              15.0,
+              689.55
+            ],
+            "conduit": [
+              15.32,
+              12.0,
+              183.84
+            ]
+          },
+          "C-06": {
+            "length_m": 13.93,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              45.97,
+              15.0,
+              689.55
+            ],
+            "conduit": [
+              15.32,
+              12.0,
+              183.84
+            ]
+          },
+          "C-07": {
+            "length_m": 15.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.24,
+              15.0,
+              783.6
+            ],
+            "conduit": [
+              17.41,
+              12.0,
+              208.92
+            ]
+          },
+          "C-08": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              15.0,
+              863.85
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-09": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-10": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              15.0,
+              981.6
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-11": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-12": {
+            "length_m": 11.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              38.64,
+              15.0,
+              579.6
+            ],
+            "conduit": [
+              12.88,
+              12.0,
+              154.56
+            ]
+          },
+          "C-13": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              9.5,
+              547.11
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-14": {
+            "length_m": 17.45,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.59,
+              15.0,
+              863.85
+            ],
+            "conduit": [
+              19.2,
+              12.0,
+              230.4
+            ]
+          },
+          "C-15": {
+            "length_m": 19.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              65.44,
+              15.0,
+              981.6
+            ],
+            "conduit": [
+              21.81,
+              12.0,
+              261.72
+            ]
+          },
+          "C-16": {
+            "length_m": 15.86,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              52.34,
+              15.0,
+              785.1
+            ],
+            "conduit": [
+              17.45,
+              12.0,
+              209.4
+            ]
+          },
+          "C-17": {
+            "length_m": 9.83,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              32.44,
+              15.0,
+              486.6
+            ],
+            "conduit": [
+              10.81,
+              12.0,
+              129.72
+            ]
+          },
+          "C-18": {
+            "length_m": 9.66,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              31.88,
+              15.0,
+              478.2
+            ],
+            "conduit": [
+              10.63,
+              12.0,
+              127.56
+            ]
+          },
+          "C-19": {
+            "length_m": 17.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              57.09,
+              15.0,
+              856.35
+            ],
+            "conduit": [
+              19.03,
+              12.0,
+              228.36
+            ]
+          },
+          "C-20": {
+            "length_m": 12.91,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              42.6,
+              15.0,
+              639.0
+            ],
+            "conduit": [
+              14.2,
+              12.0,
+              170.4
+            ]
+          },
+          "C-21": {
+            "length_m": 17.64,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              58.21,
+              15.0,
+              873.15
+            ],
+            "conduit": [
+              19.4,
+              12.0,
+              232.8
+            ]
+          }
+        },
+        "after": {
+          "C-01": {
+            "length_m": 15.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.8,
+              9.5,
+              473.1
+            ],
+            "conduit": [
+              16.6,
+              12.0,
+              199.2
+            ]
+          },
+          "C-02": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              9.5,
+              523.83
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-03": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              9.5,
+              598.5
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-04": {
+            "length_m": 16.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.65,
+              9.5,
+              519.18
+            ],
+            "conduit": [
+              18.22,
+              12.0,
+              218.64
+            ]
+          },
+          "C-05": {
+            "length_m": 13.19,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              43.53,
+              15.0,
+              652.95
+            ],
+            "conduit": [
+              14.51,
+              12.0,
+              174.12
+            ]
+          },
+          "C-06": {
+            "length_m": 13.19,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              43.53,
+              15.0,
+              652.95
+            ],
+            "conduit": [
+              14.51,
+              12.0,
+              174.12
+            ]
+          },
+          "C-07": {
+            "length_m": 15.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.8,
+              15.0,
+              747.0
+            ],
+            "conduit": [
+              16.6,
+              12.0,
+              199.2
+            ]
+          },
+          "C-08": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              15.0,
+              827.1
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-09": {
+            "length_m": 16.57,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.68,
+              15.0,
+              820.2
+            ],
+            "conduit": [
+              18.23,
+              12.0,
+              218.76
+            ]
+          },
+          "C-10": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              15.0,
+              945.0
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-11": {
+            "length_m": 16.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.65,
+              15.0,
+              819.75
+            ],
+            "conduit": [
+              18.22,
+              12.0,
+              218.64
+            ]
+          },
+          "C-12": {
+            "length_m": 10.96,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              36.17,
+              15.0,
+              542.55
+            ],
+            "conduit": [
+              12.06,
+              12.0,
+              144.72
+            ]
+          },
+          "C-13": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              9.5,
+              523.83
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-14": {
+            "length_m": 16.71,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.14,
+              15.0,
+              827.1
+            ],
+            "conduit": [
+              18.38,
+              12.0,
+              220.56
+            ]
+          },
+          "C-15": {
+            "length_m": 19.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              63.0,
+              15.0,
+              945.0
+            ],
+            "conduit": [
+              21.0,
+              12.0,
+              252.0
+            ]
+          },
+          "C-16": {
+            "length_m": 15.12,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              49.9,
+              15.0,
+              748.5
+            ],
+            "conduit": [
+              16.63,
+              12.0,
+              199.56
+            ]
+          },
+          "C-17": {
+            "length_m": 9.09,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.0,
+              15.0,
+              450.0
+            ],
+            "conduit": [
+              10.0,
+              12.0,
+              120.0
+            ]
+          },
+          "C-18": {
+            "length_m": 9.69,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              31.98,
+              15.0,
+              479.7
+            ],
+            "conduit": [
+              10.66,
+              12.0,
+              127.92
+            ]
+          },
+          "C-19": {
+            "length_m": 16.57,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              54.68,
+              15.0,
+              820.2
+            ],
+            "conduit": [
+              18.23,
+              12.0,
+              218.76
+            ]
+          },
+          "C-20": {
+            "length_m": 12.17,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.16,
+              15.0,
+              602.4
+            ],
+            "conduit": [
+              13.39,
+              12.0,
+              160.68
+            ]
+          },
+          "C-21": {
+            "length_m": 16.9,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              55.77,
+              15.0,
+              836.55
+            ],
+            "conduit": [
+              18.59,
+              12.0,
+              223.08
+            ]
+          }
+        }
+      },
+      "threejs": {
+        "run": "49d0fae4-e5cc-4105-801c-54aa65c25be1",
+        "rev": "180",
+        "size": [
+          12.750000059604645,
+          13.595000147819519,
+          9.468115448951721
+        ],
+        "triangles": 4984,
+        "draws": 31
+      },
+      "comparison": {
+        "file": "src/docs/outputs/RF04_HIP_20261215/entry-right-review.png",
+        "sha256": "92c7aa3929b123eb7e513e34480d618538533739423c0f108b1600c020fba64c"
+      },
+      "plan": {
+        "file": "src/docs/outputs/RF04_HIP_20261215/entry-right-plan.png",
+        "sha256": "614d72d78a85192d0d608c188fdabb4e60bff54767ab026c52f0a89d884a4a14"
+      }
+    },
+    "din-left": {
+      "archetype": "SC-1F-MUJI",
+      "mirror_x": false,
+      "old_run": "47275cc5-47e1-4c20-8cf1-0994945c3d28",
+      "run": "4419e6ac-aaa0-4d02-8584-23db07e35cd9",
+      "spec_id": "7bd468c4-86d2-4e66-ae68-f67672c05ac3",
+      "CAD": {
+        "sha256": "8f1295de907e571411acc2be072934cc59c02b14d6bf23e1449e432e2daf2007",
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "overall": "NEEDS_EVIDENCE",
+        "cross_artifact": "NEEDS_EVIDENCE",
+        "strict_passed": 3,
+        "sheets": 10,
+        "gaps": [
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY"
+        ]
+      },
+      "geometry": {
+        "doors": 10,
+        "front_entry": {
+          "id": "f8ef7110-0df5-4a42-83dc-785c522bb82e",
+          "kind": "entry_single_swing",
+          "source": "Living Room",
+          "target": "exterior",
+          "width_mm": 900.0,
+          "center_m": [
+            8.075,
+            3.675
+          ],
+          "sector_bbox_mm": [
+            7624.9,
+            3674.9,
+            8525.1,
+            4575.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 2399.9,
+          "LP1_anchor_gap_mm": 2137.9,
+          "hits": []
+        },
+        "porch_slab_xy_m": [
+          8.075,
+          3.05
+        ],
+        "parking_link": {
+          "id": "c3ed8c07-57cc-4a5a-a14b-ceff634378df",
+          "kind": "single_swing",
+          "source": "Parking",
+          "target": "Living Room",
+          "width_mm": 900.0,
+          "center_m": [
+            5.375,
+            5.375
+          ],
+          "sector_bbox_mm": [
+            5374.9,
+            4924.9,
+            6275.1,
+            5825.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 149.9,
+          "LP1_anchor_gap_mm": 684.9,
+          "hits": []
+        },
+        "bay_m": [
+          2.225,
+          3.15,
+          5.225,
+          8.65
+        ],
+        "previous_swing_overlap_m2": 0.50196,
+        "overlapping_pairs": 0,
+        "column_and_presentation_furniture_hits": 0,
+        "LP1_anchor": {
+          "x_m": 5.54,
+          "y_m": 4.24,
+          "host_wall_segment_id": "bf9d3844-1b9f-463e-a70c-e5acedd9f220",
+          "mounting_height_status": "needs_data"
+        }
+      },
+      "boq": {
+        "priced_rows": 50,
+        "changed_electrical_rows": 0,
+        "before_thb": 171234.17,
+        "after_thb": 171234.17,
+        "before": {
+          "C-01": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              9.5,
+              337.63
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-02": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              9.5,
+              442.04
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-03": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-04": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-05": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              15.0,
+              533.1
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-06": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-07": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-08": {
+            "length_m": 12.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.59,
+              15.0,
+              608.85
+            ],
+            "conduit": [
+              13.53,
+              12.0,
+              162.36
+            ]
+          },
+          "C-09": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-10": {
+            "length_m": 5.82,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              19.21,
+              15.0,
+              288.15
+            ],
+            "conduit": [
+              6.4,
+              12.0,
+              76.8
+            ]
+          },
+          "C-11": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-12": {
+            "length_m": 9.97,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              32.9,
+              15.0,
+              493.5
+            ],
+            "conduit": [
+              10.97,
+              12.0,
+              131.64
+            ]
+          }
+        },
+        "after": {
+          "C-01": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              9.5,
+              337.63
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-02": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              9.5,
+              442.04
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-03": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-04": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-05": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              15.0,
+              533.1
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-06": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-07": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-08": {
+            "length_m": 12.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.59,
+              15.0,
+              608.85
+            ],
+            "conduit": [
+              13.53,
+              12.0,
+              162.36
+            ]
+          },
+          "C-09": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-10": {
+            "length_m": 5.82,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              19.21,
+              15.0,
+              288.15
+            ],
+            "conduit": [
+              6.4,
+              12.0,
+              76.8
+            ]
+          },
+          "C-11": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-12": {
+            "length_m": 9.97,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              32.9,
+              15.0,
+              493.5
+            ],
+            "conduit": [
+              10.97,
+              12.0,
+              131.64
+            ]
+          }
+        }
+      },
+      "threejs": {
+        "run": "4419e6ac-aaa0-4d02-8584-23db07e35cd9",
+        "rev": "180",
+        "size": [
+          11.574999570846558,
+          12.094999551773071,
+          6.880596160888672
+        ],
+        "triangles": 3792,
+        "draws": 34
+      },
+      "comparison": {
+        "file": "src/docs/outputs/RF04_MUJI_20261215/entry-left-review.png",
+        "sha256": "77fb96c454ecfecb007bd4fe6556676e8c1812d61c3218900bc5eb18da80eafb"
+      },
+      "plan": {
+        "file": "src/docs/outputs/RF04_MUJI_20261215/entry-left-plan.png",
+        "sha256": "def52aa05f25dad7abd6778cee9bae8cf45ab34fea9fbb86d795d82fdfb0a001"
+      }
+    },
+    "din-right": {
+      "archetype": "SC-1F-MUJI",
+      "mirror_x": true,
+      "old_run": "29c86c73-ea88-41b9-a836-7f8024712a1b",
+      "run": "d8f8ddd7-512f-4ede-8965-a13182cb4adc",
+      "spec_id": "312851ee-7b25-46e8-8588-8e3c68508f63",
+      "CAD": {
+        "sha256": "feca2e72e1dffca1e012eff7cef94de29f760979ceb21caaba0bc9c6b180a154",
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "overall": "NEEDS_EVIDENCE",
+        "cross_artifact": "NEEDS_EVIDENCE",
+        "strict_passed": 3,
+        "sheets": 10,
+        "gaps": [
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY"
+        ]
+      },
+      "geometry": {
+        "doors": 10,
+        "front_entry": {
+          "id": "7e2af0dd-225f-40aa-8fb7-a2978b44258f",
+          "kind": "entry_single_swing",
+          "source": "Living Room",
+          "target": "exterior",
+          "width_mm": 900.0,
+          "center_m": [
+            6.425,
+            3.675
+          ],
+          "sector_bbox_mm": [
+            5974.9,
+            3674.9,
+            6875.1,
+            4575.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 2399.9,
+          "LP1_anchor_gap_mm": 2137.9,
+          "hits": []
+        },
+        "porch_slab_xy_m": [
+          6.425,
+          3.05
+        ],
+        "parking_link": {
+          "id": "7ea54061-2870-4025-8155-94d028d8e0e5",
+          "kind": "single_swing",
+          "source": "Parking",
+          "target": "Living Room",
+          "width_mm": 900.0,
+          "center_m": [
+            9.125,
+            5.375
+          ],
+          "sector_bbox_mm": [
+            8224.9,
+            4924.9,
+            9125.1,
+            5825.1
+          ],
+          "bay_sector_intersection_m2": 0.0,
+          "bay_distance_mm": 149.9,
+          "LP1_anchor_gap_mm": 684.9,
+          "hits": []
+        },
+        "bay_m": [
+          9.275,
+          3.15,
+          12.275,
+          8.65
+        ],
+        "previous_swing_overlap_m2": 0.50196,
+        "overlapping_pairs": 0,
+        "column_and_presentation_furniture_hits": 0,
+        "LP1_anchor": {
+          "x_m": 8.96,
+          "y_m": 4.24,
+          "host_wall_segment_id": "30e9053d-9637-407a-a826-c928e3874cf3",
+          "mounting_height_status": "needs_data"
+        }
+      },
+      "boq": {
+        "priced_rows": 50,
+        "changed_electrical_rows": 0,
+        "before_thb": 171396.62,
+        "after_thb": 171396.62,
+        "before": {
+          "C-01": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              9.5,
+              337.63
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-02": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              9.5,
+              442.04
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-03": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-04": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-05": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              15.0,
+              533.1
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-06": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-07": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-08": {
+            "length_m": 12.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.59,
+              15.0,
+              608.85
+            ],
+            "conduit": [
+              13.53,
+              12.0,
+              162.36
+            ]
+          },
+          "C-09": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-10": {
+            "length_m": 5.82,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              19.21,
+              15.0,
+              288.15
+            ],
+            "conduit": [
+              6.4,
+              12.0,
+              76.8
+            ]
+          },
+          "C-11": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-12": {
+            "length_m": 12.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              41.45,
+              15.0,
+              621.75
+            ],
+            "conduit": [
+              13.82,
+              12.0,
+              165.84
+            ]
+          }
+        },
+        "after": {
+          "C-01": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              9.5,
+              337.63
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-02": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              9.5,
+              442.04
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-03": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-04": {
+            "length_m": 9.05,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              29.87,
+              15.0,
+              448.05
+            ],
+            "conduit": [
+              9.96,
+              12.0,
+              119.52
+            ]
+          },
+          "C-05": {
+            "length_m": 10.77,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              35.54,
+              15.0,
+              533.1
+            ],
+            "conduit": [
+              11.85,
+              12.0,
+              142.2
+            ]
+          },
+          "C-06": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-07": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-08": {
+            "length_m": 12.3,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              40.59,
+              15.0,
+              608.85
+            ],
+            "conduit": [
+              13.53,
+              12.0,
+              162.36
+            ]
+          },
+          "C-09": {
+            "length_m": 14.1,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              46.53,
+              15.0,
+              697.95
+            ],
+            "conduit": [
+              15.51,
+              12.0,
+              186.12
+            ]
+          },
+          "C-10": {
+            "length_m": 5.82,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              19.21,
+              15.0,
+              288.15
+            ],
+            "conduit": [
+              6.4,
+              12.0,
+              76.8
+            ]
+          },
+          "C-11": {
+            "length_m": 9.32,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              30.76,
+              15.0,
+              461.4
+            ],
+            "conduit": [
+              10.25,
+              12.0,
+              123.0
+            ]
+          },
+          "C-12": {
+            "length_m": 12.56,
+            "conductors": 3,
+            "status": "derived_preliminary",
+            "wiring": [
+              41.45,
+              15.0,
+              621.75
+            ],
+            "conduit": [
+              13.82,
+              12.0,
+              165.84
+            ]
+          }
+        }
+      },
+      "threejs": {
+        "run": "d8f8ddd7-512f-4ede-8965-a13182cb4adc",
+        "rev": "180",
+        "size": [
+          11.725000143051147,
+          12.069999933242798,
+          6.880596160888672
+        ],
+        "triangles": 3804,
+        "draws": 35
+      },
+      "comparison": {
+        "file": "src/docs/outputs/RF04_MUJI_20261215/entry-right-review.png",
+        "sha256": "077176edcadd1826135fb6bca71f5910f68e403c2dbc8d39da4b9a3e8f045e17"
+      },
+      "plan": {
+        "file": "src/docs/outputs/RF04_MUJI_20261215/entry-right-plan.png",
+        "sha256": "e6ea47e6e6d4c79ef4ee596308476cf4b79363d9595933af9728478d7311c2f9"
+      }
+    }
+  },
+  "MUJI_exception": "Existing site water pump C-12, 9.97 vs 12.56 m, 162.45 THB on two lines, unchanged. Recheck equipment positioning and route source in RF05. Do not force quantities equal.",
+  "mirror_HIP": {
+    "rooms": {
+      "count": 19,
+      "mirror_both_directions": true,
+      "max_delta_m2": 1.0897949209720536e-14,
+      "method": "Axis and finished-face polygons compared by symmetric difference at 1e-8 m2, both directions"
+    },
+    "walls": {
+      "count": 78,
+      "mirror_both_directions": true
+    },
+    "cuts": {
+      "count": 36,
+      "mirror_both_directions": true
+    },
+    "columns": {
+      "count": 18,
+      "mirror_both_directions": true
+    },
+    "footings": {
+      "count": 9,
+      "mirror_both_directions": true
+    },
+    "landings": {
+      "count": 3,
+      "mirror_both_directions": true
+    },
+    "treads": {
+      "count": 15,
+      "mirror_both_directions": true
+    },
+    "sections": {
+      "count": 2,
+      "mirror_both_directions": true
+    },
+    "boq": {
+      "count": 78,
+      "mirror_both_directions": true
+    },
+    "LP-1": {
+      "count": 1,
+      "mirror_both_directions": true
+    },
+    "site_vertices": {
+      "count": 4,
+      "mirror_both_directions": true
+    },
+    "roof": {
+      "count": 1,
+      "mirror_both_directions": true
+    },
+    "void": {
+      "count": 1,
+      "mirror_both_directions": true
+    }
+  },
+  "mirror_MUJI": [
+    "axis_rings",
+    "columns",
+    "measured_rooms",
+    "openings",
+    "orientation",
+    "outlets",
+    "room_adjacency",
+    "site",
+    "walls"
+  ],
+  "scope_note": "The costing comparison uses the current priced extract only. 3D screenshots include a presentation-only preview of procedural surfaces and lighting via the same Three.js buildModel. Simulated ground is 150 mm below local FFL, not site data. Original left reference reflected horizontally when reviewing the right-hand plan. No modeled or certified vehicle or equipment envelope.",
+  "visual_findings": {
+    "HIP": "The relocated entrance faces the street. The model still has a single hip, a solid terrace edge, two stair window openings, a narrow canopy and different facade openings. The stepped roof, rail and glazing require coordinated design across the shared model.",
+    "MUJI": "Gable, carport hand, entry and circular opening are present. Verify the entry recess, timber detailing, carport fascia, soffits and windows against the reference.",
+    "overall": "FAIL - reference fidelity pending RF06. No alteration of the original C032-C037 evidence."
+  }
+}
