@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-15T12:09:00+07:00",
+  "updated_at_ict": "2026-12-15T17:37:00+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "code_commit": "e27c09fd",
@@ -12,7 +12,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF03_DONE_RF04_06_IN_PROGRESS",
+    "delivery": "RF04_DONE_RF05_NEXT",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -25,8 +25,8 @@
     "obsidian_sync_policy": "optional_when_vault_path_configured",
     "source": "Pasted text(1).txt",
     "source_sha256": "6cf3578338effaad22c785368f2f29271e284b0624ed91c5b88d50897347ad9b",
-    "next": "RF04",
-    "next_github_issue": 130,
+    "next": "RF05",
+    "next_github_issue": 131,
     "implementation_started": true,
     "preserve_legacy_behavior": true,
     "red_blockers": [
@@ -192,9 +192,8 @@
         "sequence": 5,
         "sub_tickets": 6,
         "title": "ผังนำร่อง 2D-First (SC-1F-MUJI -> SC-2F-HIP) & เคาะพื้นที่ (Gap #5)",
-        "status": "IN_PROGRESS",
-        "done": false,
-        "current_sub_ticket": "RF04.06",
+        "status": "DONE",
+        "done": true,
         "local_progress": {
           "commit": "82a1307deebd43ed7ee4ff1a08c98ed51d467b1b",
           "part": "C032-C037",
@@ -204,9 +203,44 @@
           "scope": "MUJI preliminary. Measured 61.9775 m² at the minimum and 63.21 m² at the maximum, both hands. Section source gap removed at 82a1307d. Calculated 80 A DIN E-SLD passes for both hands. 3/10 strict sheets and 11 open roof codes per hand. See RF04_MUJI_20261215/din-evidence.json.",
           "evidence": "src/docs/outputs/RF04_MUJI_20261215/section-pair.json",
           "handoff": "SCAFFOLD_RF04_MUJI_PRELIMINARY.md",
-          "next": "Check the matching #130 Full receipt before closing. Then #131 C038, investigate Civil V2 slab transfer across collinear spans and retest both designs in both hands.",
+          "next": "RF05.01 #131 C038. Verify mirrored Civil V2 load paths, slab-edge transfer and wall strips in both pilots.",
           "panel_evidence": "src/docs/outputs/RF04_MUJI_20261215/lp1-placement.json",
-          "verification": "src/docs/outputs/RF04_MUJI_20261215/roof-review.json"
+          "verification": "src/docs/outputs/RF04_MUJI_20261215/roof-review.json",
+          "entry_recheck": {
+            "file": "src/docs/outputs/RF04_ENTRY_RECHECK_20261215.json",
+            "sha256": "44a27d79e08760ea7722442108710043af6b282b4761da90df71f9f549b2ccde",
+            "door_leaves": 46,
+            "against_reserved_bay_m2": 0,
+            "hip_per_hand_thb": 299061.03,
+            "reference_visual": "FAIL / RF06",
+            "construction_release": false
+          },
+          "source_after_recheck": "75bf360a"
+        },
+        "sw_ready": true,
+        "completed": [
+          "RF04.01",
+          "RF04.02",
+          "RF04.03",
+          "RF04.04",
+          "RF04.05",
+          "RF04.06"
+        ],
+        "verified_receipt": {
+          "file": "scratch/ci/receipts/130.json",
+          "source_sha256": "75d3287f1d0d13d5eb5c9bedef5fab944650d4a143f7f3e2dd395dc217cc0351",
+          "source_commit": "2792ad82",
+          "counts": {
+            "vitest": 249,
+            "smoke": 16,
+            "fast": 286,
+            "full": 2231,
+            "round": 66,
+            "regressions": 0
+          },
+          "round_raw_passed": 55,
+          "round_known_failures": 11,
+          "construction_evidence": "13/40"
         }
       },
       {
@@ -255,7 +289,7 @@
         "status": "NOT_STARTED"
       }
     ],
-    "next_sub_ticket": "RF04.06"
+    "next_sub_ticket": "RF05.01"
   },
   "archetype_mvc_review": {
     "status": "DONE_LOCAL",

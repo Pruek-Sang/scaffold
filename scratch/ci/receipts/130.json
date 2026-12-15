@@ -1,0 +1,12 @@
+{
+  "ticket": 130,
+  "source_sha256": "75d3287f1d0d13d5eb5c9bedef5fab944650d4a143f7f3e2dd395dc217cc0351",
+  "counts": {
+    "vitest": 249,
+    "smoke": 16,
+    "fast": 286,
+    "full": 2231,
+    "round": 66,
+    "regressions": 0
+  }
+}
