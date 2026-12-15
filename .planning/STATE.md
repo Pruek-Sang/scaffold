@@ -1,5 +1,33 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF04 #130 · 2026-12-15 12:05 ICT · main b6953a83
+
+HIP source b6953a83. See src/docs/outputs/RF04_HIP_20261215/README.md and audit.json. Mirror, CAD archives, 78 priced BOQ lines (299919 THB per hand), 19 rooms and 36 cuts verified. Both CAD truth gates PASS, strict 1/12 per hand, 22 open engineering codes per hand. No construction release. HIP and LP-1 35/35, protected 3/3, diagnostic 414/415 with sole missing veraPDF retested PASS 1/1 on 1.30.4. Fast 286, Vitest 249, Chromium 16 passed. Full #130 use SCAFFOLD_VERAPDF=scratch/tooling/verapdf/installed/verapdf.bat with local scaffold_ci port 55826. Inspect scratch/rf04-1215/hipFull.log, hipFull.exit and scratch/ci/receipts/130.json before closure. Do not rerun active tests. Keep #130 open until the matching Full receipt.
+
+Local scoped results in scratch/rf04-1215, latest first · hip18R 1/1, hip18L 1/1, hipArchive 1/1, hipProtected 3/3, hip18Panel 35/35. See individual XML for earlier revisions. Keep historical PHASE28I diffs unstaged. Preliminary only. Construction 13/40.
+
+
+## RF04 #130 · 2026-12-15 11:58 ICT · main 9ef3a877
+
+RF04 #130 HIP left/right two-storey trial runs. Floor ledgers 61.6757 and 60.1532 m2 net, target 192 m2 unresolved by design. Paired exports retesting after bath swing and terrace cuts. All four live-data Canvas floor renders have linked stair and access, 15 treads, no page errors. Ruff and MyPy green. Never promote preliminary sheets to construction release. Full and branch checks pending.
+
+Local scoped results in scratch/rf04-1215, latest first · hipFinal 188/188, hipMuji 2/2, hip12L 1/1, hip12R 1/1, hip14 2/2. See individual XML for earlier revisions. Keep historical PHASE28I diffs unstaged. Preliminary only. Construction 13/40.
+
+
+## RF04 #130 · 2026-12-15 11:44 ICT · main 9ef3a877
+
+HIP stair between parking and entry wing, F1 living → F2 indoor foyer, two glazed panels. Vehicle head adjusted to 2.40 m after two 2.45 m beam soffits. Added HIP frozen geometry replay after Civil V2. Check hip11, hip8L and hip8R. Earlier E-201 right-hand failure identifies pump PMP-C-21-1. Need final paired exports, min/max, regression before closure. #130 still open.
+
+Local scoped results in scratch/rf04-1215, latest first · hip13 2/2, hip8L 1/1, hip11 3/3, hip8R 0/1, hip9 2/2. See individual XML for earlier revisions. Keep historical PHASE28I diffs unstaged. Preliminary only. Construction 13/40.
+
+
+## RF04 #130 · 2026-12-15 11:30 ICT · main 9ef3a877
+
+HIP รับช่วงจาก 9ef3a877 พบไฟล์ทดสอบใหม่ test_hip_pilot.py นอก index รวมงานเดิม 10 ไฟล์. BriefPilot 2/2, Ruff และ MyPy 381 ผ่านหลังแก้ชนิดข้อมูลและข้อความเตือน. ตรวจเอกสาร CAD สองด้านที่ติดป้ายโถงชั้นบนและตรวจตำแหน่งบันไดต่อในฐานทดสอบ 127.0.0.1:55826/scaffold_ci. ยังไม่มีใบรับผล Full.
+
+Local scoped results in scratch/rf04-1215, latest first · hipCad 0/2, hip1 2/2, hipRed 0/1. See individual XML for earlier revisions. Keep historical PHASE28I diffs unstaged. Preliminary only. Construction 13/40.
+
+
 ## RF04 #130 · 2026-12-15 04:46 ICT
 
 เจ้าของอนุมัติใช้ค่ากลางในร่างทุกหลังตั้งแต่ 15 ธ.ค. ใช้โหลดและเฟสที่คำนวณจริงก่อนค่าอ้างอิง 50 A รักษาต้นทางผู้ใช้ ป้าย PRELIMINARY / NOT FOR CONSTRUCTION และผลตรวจเข้มตามจริง ไม่ต้องรอใบรับรองก่อสร้างเพื่อเริ่ม HIP

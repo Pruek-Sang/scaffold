@@ -1,0 +1,1383 @@
+{
+  "scope": "SC-2F-HIP 1.0.1 PRELIMINARY / NOT FOR CONSTRUCTION",
+  "source_commit": "b6953a8344ec32b528d5c065fc7e89413c5ce0bf",
+  "catalog_target_m2": 192,
+  "catalog_interior_ceiling_m2": 170.5,
+  "comparison": {
+    "rooms": {
+      "count": 19,
+      "mirror_both_directions": true,
+      "max_delta_m2": 1.0897949209720536e-14,
+      "method": "Axis and finished-face polygons compared by symmetric difference at 1e-8 m2, both directions"
+    },
+    "walls": {
+      "count": 78,
+      "mirror_both_directions": true
+    },
+    "cuts": {
+      "count": 36,
+      "mirror_both_directions": true
+    },
+    "columns": {
+      "count": 18,
+      "mirror_both_directions": true
+    },
+    "footings": {
+      "count": 9,
+      "mirror_both_directions": true
+    },
+    "landings": {
+      "count": 3,
+      "mirror_both_directions": true
+    },
+    "treads": {
+      "count": 15,
+      "mirror_both_directions": true
+    },
+    "sections": {
+      "count": 2,
+      "mirror_both_directions": true
+    },
+    "boq": {
+      "count": 78,
+      "mirror_both_directions": true
+    },
+    "LP-1": {
+      "count": 1,
+      "mirror_both_directions": true
+    },
+    "site_vertices": {
+      "count": 4,
+      "mirror_both_directions": true
+    },
+    "roof": {
+      "count": 1,
+      "mirror_both_directions": true
+    },
+    "void": {
+      "count": 1,
+      "mirror_both_directions": true
+    }
+  },
+  "results": {
+    "left": {
+      "run_id": "70ce8fc5-4642-4835-b5fe-b227055c6ac8",
+      "spec_id": "55c59bb9-7476-4401-ad9c-79544e2ad010",
+      "net_m2": 121.8289,
+      "shortfall_m2": 70.1711,
+      "floors": [
+        {
+          "floor_number": 1,
+          "gross_m2": 115.5,
+          "areas_m2": {
+            "void": 0.0,
+            "walls": 9.231,
+            "stairs": 9.6933,
+            "carport": 31.9225,
+            "terrace": 0.0,
+            "interior": 61.6757,
+            "courtyard": 0.0,
+            "thresholds": 2.9775
+          },
+          "entry_room": [
+            "LIV-01"
+          ],
+          "ffl_m": 0.0,
+          "ssl_m": 0.0,
+          "soffit_m": -0.15,
+          "rooms": 8,
+          "cuts": 17
+        },
+        {
+          "floor_number": 2,
+          "gross_m2": 115.5,
+          "areas_m2": {
+            "void": 8.348325,
+            "walls": 11.8245,
+            "stairs": 1.344975,
+            "carport": 0.0,
+            "terrace": 31.9225,
+            "interior": 60.1532,
+            "courtyard": 0.0,
+            "thresholds": 1.9065
+          },
+          "entry_room": [
+            "FOYER-02"
+          ],
+          "ffl_m": 3.0,
+          "ssl_m": 3.0,
+          "soffit_m": 2.85,
+          "rooms": 11,
+          "cuts": 19
+        }
+      ],
+      "review": {
+        "status": "PRELIMINARY",
+        "shaft_id": "e7925375-46e6-53d4-9bdf-bd60df4d1283",
+        "stair_gaps": [
+          "STAIR_HEADROOM_SOURCE_GAP",
+          "STAIR_GUARD_ASSEMBLY_SOURCE_GAP",
+          "STAIR_STRUCTURE_FINISH_SOURCE_GAP",
+          "STAIR_ACCESS_COORDINATION_GAP",
+          "STAIR_SLAB_QUANTITY_COORDINATION_GAP"
+        ],
+        "measured_bay_m": [
+          2.2249999999999996,
+          3.1500000000000004,
+          7.725,
+          8.65
+        ],
+        "source_spec_id": "55c59bb9-7476-4401-ad9c-79544e2ad010",
+        "headroom_status": "needs_data",
+        "net_interior_m2": 121.8289,
+        "vehicle_opening_id": "7d6dc493-0019-4e43-8942-7af93a3d7680",
+        "vehicle_head_to_beam_m": 0.05
+      },
+      "roof": [
+        [
+          "R1",
+          "hip_roof",
+          25.0
+        ]
+      ],
+      "sections": [
+        [
+          "A-A",
+          1.075,
+          8.5,
+          13.425,
+          8.5
+        ],
+        [
+          "B-B",
+          8.535,
+          2.075,
+          8.535,
+          14.925
+        ]
+      ],
+      "cad": {
+        "overall": "NEEDS_EVIDENCE",
+        "sha256": "c7d7d608026f764b78246dbd52bd061b8116094d3d2afcd8d66666fa85a1ac0e",
+        "files": [
+          "A-ARCH.dxf",
+          "E-ELECTRICAL.dxf",
+          "P-SANITARY.dxf",
+          "S-STRUCTURAL-PRELIM.dxf",
+          "dxf/floor-1.dxf",
+          "dxf/floor-2.dxf"
+        ],
+        "sheet_verdicts": {
+          "E-SLD": "FAIL",
+          "RCP-F1": "FAIL",
+          "SAN-RISER": "PASS",
+          "SITE-PLAN": "FAIL",
+          "SECTION-A-A": "FAIL",
+          "SECTION-B-B": "FAIL",
+          "ELEV-SOUTH": "FAIL",
+          "ELEV-NORTH": "FAIL",
+          "ELEV-WEST": "FAIL",
+          "ELEV-EAST": "FAIL",
+          "RCP-F2": "FAIL",
+          "ROOF-PLAN": "FAIL"
+        },
+        "sheet_scores": {
+          "E-SLD": 92.86,
+          "RCP-F1": 92.86,
+          "SAN-RISER": 100.0,
+          "SITE-PLAN": 92.86,
+          "SECTION-A-A": 92.86,
+          "SECTION-B-B": 92.86,
+          "ELEV-SOUTH": 92.86,
+          "ELEV-NORTH": 92.86,
+          "ELEV-WEST": 92.86,
+          "ELEV-EAST": 92.86,
+          "RCP-F2": 92.86,
+          "ROOF-PLAN": 85.71
+        },
+        "hard_failures": {
+          "E-SLD": [
+            "electrical_source_unresolved:service_equipment.main_breaker_type",
+            "electrical_source_unresolved:service_equipment.main_breaker_poles",
+            "electrical_source_unresolved:panel_basis.bus_rating_a",
+            "electrical_source_unresolved:panel_basis.usable_ways",
+            "electrical_source_unresolved:panel_basis.module_capacity",
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "RCP-F1": [
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "SAN-RISER": [],
+          "SITE-PLAN": [
+            "unresolved_entity_source_status"
+          ],
+          "SECTION-A-A": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "SECTION-B-B": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-SOUTH": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-NORTH": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-WEST": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-EAST": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "RCP-F2": [
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "ROOF-PLAN": [
+            "unresolved_source_markers"
+          ]
+        },
+        "engineering_gap_codes": [
+          "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "ARCH_STAIR_DETAIL_SOURCE_GAP",
+          "CEILING_FINISH_SOURCE_GAP",
+          "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY",
+          "stair_coordination_source_gap"
+        ],
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "cross_artifact": "NEEDS_EVIDENCE"
+      },
+      "boq": {
+        "rows": 78,
+        "unpriced": {},
+        "line_amount_mismatches": [],
+        "sums_thb": {
+          "architecture": 96030.0,
+          "door_window": 104000.0,
+          "electrical": 59219.0,
+          "sanitary": 40670.0
+        },
+        "total_thb": 299919.0
+      },
+      "orientation": "south",
+      "verified_floor_charge_basis": "priced BOQ extract only",
+      "delivery": {
+        "shaft_axis_m2": 10.6848,
+        "clear_shaft_m2": 9.6933,
+        "slab_cut_m2": 9.1602,
+        "net_void_m2": 8.348325,
+        "upper_stair_m2": 1.344975,
+        "treads": 15
+      },
+      "panel": {
+        "panel_id": "LP-1",
+        "room_name": "Entry Hall",
+        "x_m": 10.945,
+        "y_m": 3.24,
+        "mounting_height_status": "needs_data",
+        "host_wall_segment_id": "99269eb2-ca88-4f2d-a0b9-a2dfa054282f"
+      }
+    },
+    "right": {
+      "run_id": "8e943c40-18f4-4369-a642-142782dbbdc2",
+      "spec_id": "59bdc4de-4525-4c28-9f33-fc7fc4cb0d44",
+      "net_m2": 121.8289,
+      "shortfall_m2": 70.1711,
+      "floors": [
+        {
+          "floor_number": 1,
+          "gross_m2": 115.5,
+          "areas_m2": {
+            "void": 0.0,
+            "walls": 9.231,
+            "stairs": 9.6933,
+            "carport": 31.9225,
+            "terrace": 0.0,
+            "interior": 61.6757,
+            "courtyard": 0.0,
+            "thresholds": 2.9775
+          },
+          "entry_room": [
+            "LIV-01"
+          ],
+          "ffl_m": 0.0,
+          "ssl_m": 0.0,
+          "soffit_m": -0.15,
+          "rooms": 8,
+          "cuts": 17
+        },
+        {
+          "floor_number": 2,
+          "gross_m2": 115.5,
+          "areas_m2": {
+            "void": 8.348325,
+            "walls": 11.8245,
+            "stairs": 1.344975,
+            "carport": 0.0,
+            "terrace": 31.9225,
+            "interior": 60.1532,
+            "courtyard": 0.0,
+            "thresholds": 1.9065
+          },
+          "entry_room": [
+            "FOYER-02"
+          ],
+          "ffl_m": 3.0,
+          "ssl_m": 3.0,
+          "soffit_m": 2.85,
+          "rooms": 11,
+          "cuts": 19
+        }
+      ],
+      "review": {
+        "status": "PRELIMINARY",
+        "shaft_id": "3cb655e5-d7c4-5494-a349-adc7e7bd19fa",
+        "stair_gaps": [
+          "STAIR_HEADROOM_SOURCE_GAP",
+          "STAIR_GUARD_ASSEMBLY_SOURCE_GAP",
+          "STAIR_STRUCTURE_FINISH_SOURCE_GAP",
+          "STAIR_ACCESS_COORDINATION_GAP",
+          "STAIR_SLAB_QUANTITY_COORDINATION_GAP"
+        ],
+        "measured_bay_m": [
+          6.774999999999999,
+          3.1500000000000004,
+          12.274999999999999,
+          8.65
+        ],
+        "source_spec_id": "59bdc4de-4525-4c28-9f33-fc7fc4cb0d44",
+        "headroom_status": "needs_data",
+        "net_interior_m2": 121.8289,
+        "vehicle_opening_id": "4c71916c-645d-4495-b88d-eb626c03e6ee",
+        "vehicle_head_to_beam_m": 0.05
+      },
+      "roof": [
+        [
+          "R1",
+          "hip_roof",
+          25.0
+        ]
+      ],
+      "sections": [
+        [
+          "A-A",
+          1.075,
+          8.5,
+          13.425,
+          8.5
+        ],
+        [
+          "B-B",
+          5.965,
+          2.075,
+          5.965,
+          14.925
+        ]
+      ],
+      "cad": {
+        "overall": "NEEDS_EVIDENCE",
+        "sha256": "659fecd2dfe853cc3ce12e2724b0be6a51e5d4fed54b620e686d0b7581f15775",
+        "files": [
+          "A-ARCH.dxf",
+          "E-ELECTRICAL.dxf",
+          "P-SANITARY.dxf",
+          "S-STRUCTURAL-PRELIM.dxf",
+          "dxf/floor-1.dxf",
+          "dxf/floor-2.dxf"
+        ],
+        "sheet_verdicts": {
+          "E-SLD": "FAIL",
+          "RCP-F1": "FAIL",
+          "SAN-RISER": "PASS",
+          "SITE-PLAN": "FAIL",
+          "SECTION-A-A": "FAIL",
+          "SECTION-B-B": "FAIL",
+          "ELEV-SOUTH": "FAIL",
+          "ELEV-NORTH": "FAIL",
+          "ELEV-WEST": "FAIL",
+          "ELEV-EAST": "FAIL",
+          "RCP-F2": "FAIL",
+          "ROOF-PLAN": "FAIL"
+        },
+        "sheet_scores": {
+          "E-SLD": 92.86,
+          "RCP-F1": 92.86,
+          "SAN-RISER": 100.0,
+          "SITE-PLAN": 92.86,
+          "SECTION-A-A": 92.86,
+          "SECTION-B-B": 92.86,
+          "ELEV-SOUTH": 92.86,
+          "ELEV-NORTH": 92.86,
+          "ELEV-WEST": 92.86,
+          "ELEV-EAST": 92.86,
+          "RCP-F2": 92.86,
+          "ROOF-PLAN": 85.71
+        },
+        "hard_failures": {
+          "E-SLD": [
+            "electrical_source_unresolved:service_equipment.main_breaker_type",
+            "electrical_source_unresolved:service_equipment.main_breaker_poles",
+            "electrical_source_unresolved:panel_basis.bus_rating_a",
+            "electrical_source_unresolved:panel_basis.usable_ways",
+            "electrical_source_unresolved:panel_basis.module_capacity",
+            "electrical_source_unresolved:panel_layout",
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "RCP-F1": [
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "SAN-RISER": [],
+          "SITE-PLAN": [
+            "unresolved_entity_source_status"
+          ],
+          "SECTION-A-A": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "SECTION-B-B": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-SOUTH": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-NORTH": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-WEST": [
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "ELEV-EAST": [
+            "unresolved_source_status:needs_data",
+            "unresolved_source_markers",
+            "unresolved_entity_source_status"
+          ],
+          "RCP-F2": [
+            "unresolved_source_status:needs_data",
+            "unresolved_entity_source_status"
+          ],
+          "ROOF-PLAN": [
+            "unresolved_source_markers"
+          ]
+        },
+        "engineering_gap_codes": [
+          "ARCH_ROAD_WIDTH_SOURCE_GAP",
+          "ARCH_SECTION_OPENING_ASSEMBLY_SOURCE_GAP",
+          "ARCH_STAIR_DETAIL_SOURCE_GAP",
+          "CEILING_FINISH_SOURCE_GAP",
+          "ELECTRICAL_PANEL_BUS_RATING_A_GAP",
+          "ELECTRICAL_PANEL_MODULE_CAPACITY_GAP",
+          "ELECTRICAL_PANEL_USABLE_WAYS_GAP",
+          "ELECTRICAL_PANEL_WAY_LAYOUT_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_POLES_GAP",
+          "ELECTRICAL_SERVICE_MAIN_BREAKER_TYPE_GAP",
+          "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW",
+          "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT",
+          "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT",
+          "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT",
+          "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT",
+          "SANITARY_FIXTURE_HOST_SOURCE_GAP",
+          "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP",
+          "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
+          "SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",
+          "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT",
+          "STRUCTURAL_PRELIMINARY_ONLY",
+          "stair_coordination_source_gap"
+        ],
+        "gates": {
+          "semantic_presence": "FAIL",
+          "truth": "PASS",
+          "drafting": "NEEDS_EVIDENCE",
+          "native": "NEEDS_EVIDENCE",
+          "human": "NEEDS_EVIDENCE"
+        },
+        "cross_artifact": "NEEDS_EVIDENCE"
+      },
+      "boq": {
+        "rows": 78,
+        "unpriced": {},
+        "line_amount_mismatches": [],
+        "sums_thb": {
+          "architecture": 96030.0,
+          "door_window": 104000.0,
+          "electrical": 59219.0,
+          "sanitary": 40670.0
+        },
+        "total_thb": 299919.0
+      },
+      "orientation": "south",
+      "verified_floor_charge_basis": "priced BOQ extract only",
+      "delivery": {
+        "shaft_axis_m2": 10.6848,
+        "clear_shaft_m2": 9.6933,
+        "slab_cut_m2": 9.1602,
+        "net_void_m2": 8.348325,
+        "upper_stair_m2": 1.344975,
+        "treads": 15
+      },
+      "panel": {
+        "panel_id": "LP-1",
+        "room_name": "Entry Hall",
+        "x_m": 3.555,
+        "y_m": 3.24,
+        "mounting_height_status": "needs_data",
+        "host_wall_segment_id": "bfaa3969-d06b-40d8-b95b-8900f5b90872"
+      }
+    }
+  },
+  "priced_lines_common_to_both": [
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bath Hall",
+      "quantity": 3.53,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 1588.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bathroom 1",
+      "quantity": 4.62,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2079.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bathroom 2",
+      "quantity": 7.51,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 3379.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bathroom 3",
+      "quantity": 5.0,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2250.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bedroom 1",
+      "quantity": 15.76,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 7092.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bedroom 2",
+      "quantity": 7.64,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 3438.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bedroom 3",
+      "quantity": 9.72,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 4374.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Bedroom 4",
+      "quantity": 12.35,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 5557.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Cross Hall",
+      "quantity": 4.78,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2151.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Dining Room",
+      "quantity": 17.36,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 7812.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Entry Hall",
+      "quantity": 9.04,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 4068.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Hallway Floor 2",
+      "quantity": 6.03,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2713.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Kitchen",
+      "quantity": 5.89,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2650.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Landing",
+      "quantity": 5.79,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 2605.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Living Room",
+      "quantity": 15.81,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 7114.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Parking",
+      "quantity": 35.32,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 15894.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Stair Hall",
+      "quantity": 9.04,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 4068.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Terrace",
+      "quantity": 35.32,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 15894.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "architecture",
+      "section": "floor_finish",
+      "description": "Floor finish - Utility Room",
+      "quantity": 2.89,
+      "unit": "m2",
+      "rate_thb": 450.0,
+      "amount_thb": 1300.5,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "doors",
+      "description": "D01 Door entry_single_swing; 900x2100 mm (0.9 x 2.1 m)",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 5000.0,
+      "amount_thb": 5000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "doors",
+      "description": "D02 Door single_swing; 900x2000 mm (0.9 x 2 m)",
+      "quantity": 9.0,
+      "unit": "each",
+      "rate_thb": 5000.0,
+      "amount_thb": 45000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "windows",
+      "description": "W01 Window sliding_window; 1800x1500 mm (1.8 x 1.5 m)",
+      "quantity": 2.0,
+      "unit": "each",
+      "rate_thb": 4500.0,
+      "amount_thb": 9000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "windows",
+      "description": "W02 Window sliding; 1800x1200 mm (1.8 x 1.2 m)",
+      "quantity": 2.0,
+      "unit": "each",
+      "rate_thb": 4500.0,
+      "amount_thb": 9000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "windows",
+      "description": "W03 Window sliding; 1200x1200 mm (1.2 x 1.2 m)",
+      "quantity": 4.0,
+      "unit": "each",
+      "rate_thb": 4500.0,
+      "amount_thb": 18000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "windows",
+      "description": "W04 Window sliding; 850x1200 mm (0.85 x 1.2 m)",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 4500.0,
+      "amount_thb": 4500.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "door_window",
+      "section": "windows",
+      "description": "W05 Window sliding; 600x600 mm (0.6 x 0.6 m)",
+      "quantity": 3.0,
+      "unit": "each",
+      "rate_thb": 4500.0,
+      "amount_thb": 13500.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-01",
+      "quantity": 17.41,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 208.92,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-02",
+      "quantity": 19.2,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 230.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-03",
+      "quantity": 21.81,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 261.72,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-04",
+      "quantity": 19.03,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 228.36,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-05",
+      "quantity": 15.32,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 183.84,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-06",
+      "quantity": 15.32,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 183.84,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-07",
+      "quantity": 17.41,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 208.92,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-08",
+      "quantity": 19.2,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 230.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-09",
+      "quantity": 19.03,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 228.36,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-10",
+      "quantity": 21.81,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 261.72,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-11",
+      "quantity": 19.03,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 228.36,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-12",
+      "quantity": 12.88,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 154.56,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-13",
+      "quantity": 19.2,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 230.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-14",
+      "quantity": 19.2,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 230.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-15",
+      "quantity": 21.81,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 261.72,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-16",
+      "quantity": 17.45,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 209.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-17",
+      "quantity": 10.81,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 129.72,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-18",
+      "quantity": 10.63,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 127.56,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-19",
+      "quantity": 19.03,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 228.36,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-20",
+      "quantity": 14.2,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 170.4,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "conduit",
+      "description": "PVC conduit 16 mm for C-21",
+      "quantity": 19.4,
+      "unit": "m",
+      "rate_thb": 12.0,
+      "amount_thb": 232.8,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "connected_equipment",
+      "description": "Water Heater Bathroom 1",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 3290.0,
+      "amount_thb": 3290.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "connected_equipment",
+      "description": "Water Heater Bathroom 2",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 3290.0,
+      "amount_thb": 3290.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "connected_equipment",
+      "description": "Water Heater Bathroom 3",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 3290.0,
+      "amount_thb": 3290.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "connected_equipment",
+      "description": "เครื่องปรับอากาศ 12000 บีทียู วงจร C-17",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 14900.0,
+      "amount_thb": 14900.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "panel",
+      "description": "Main distribution panel with main protective device",
+      "quantity": 1.0,
+      "unit": "set",
+      "rate_thb": 15000.0,
+      "amount_thb": 15000.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-01 - Lighting Floor 1-1 - 3C x 1.5 mm2",
+      "quantity": 52.24,
+      "unit": "m",
+      "rate_thb": 9.5,
+      "amount_thb": 496.28,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-02 - Lighting Floor 1-2 - 3C x 1.5 mm2",
+      "quantity": 57.59,
+      "unit": "m",
+      "rate_thb": 9.5,
+      "amount_thb": 547.11,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-03 - Lighting Floor 2-1 - 3C x 1.5 mm2",
+      "quantity": 65.44,
+      "unit": "m",
+      "rate_thb": 9.5,
+      "amount_thb": 621.68,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-04 - Lighting Floor 2-2 - 3C x 1.5 mm2",
+      "quantity": 57.09,
+      "unit": "m",
+      "rate_thb": 9.5,
+      "amount_thb": 542.36,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-05 - Receptacles Floor 1-1 - 3C x 2.5 mm2",
+      "quantity": 45.97,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 689.55,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-06 - Receptacles Floor 1-2 - 3C x 2.5 mm2",
+      "quantity": 45.97,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 689.55,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-07 - Receptacles Floor 1-3 - 3C x 2.5 mm2",
+      "quantity": 52.24,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 783.6,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-08 - Receptacles Floor 1-4 - 3C x 2.5 mm2",
+      "quantity": 57.59,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 863.85,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-09 - Receptacles Floor 2-1 - 3C x 2.5 mm2",
+      "quantity": 57.09,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 856.35,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-10 - Receptacles Floor 2-2 - 3C x 2.5 mm2",
+      "quantity": 65.44,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 981.6,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-11 - Receptacles Floor 2-3 - 3C x 2.5 mm2",
+      "quantity": 57.09,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 856.35,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-12 - Receptacles Floor 2-4 - 3C x 2.5 mm2",
+      "quantity": 38.64,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 579.6,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-13 - Stair Lighting STAIR-F01-F02 - 3C x 1.5 mm2",
+      "quantity": 57.59,
+      "unit": "m",
+      "rate_thb": 9.5,
+      "amount_thb": 547.11,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-14 - Water Heater Bathroom 1 - 3C x 2.5 mm2",
+      "quantity": 57.59,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 863.85,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-15 - Water Heater Bathroom 2 - 3C x 2.5 mm2",
+      "quantity": 65.44,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 981.6,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-16 - Water Heater Bathroom 3 - 3C x 2.5 mm2",
+      "quantity": 52.34,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 785.1,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-17 - AC Bedroom 1 - 3C x 2.5 mm2",
+      "quantity": 32.44,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 486.6,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-18 - AC Bedroom 2 - 3C x 2.5 mm2",
+      "quantity": 31.88,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 478.2,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-19 - AC Bedroom 3 - 3C x 2.5 mm2",
+      "quantity": 57.09,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 856.35,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-20 - AC Bedroom 4 - 3C x 2.5 mm2",
+      "quantity": 42.6,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 639.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "electrical",
+      "section": "wiring",
+      "description": "Cable C-21 - Water Pump - 3C x 2.5 mm2",
+      "quantity": 58.21,
+      "unit": "m",
+      "rate_thb": 15.0,
+      "amount_thb": 873.15,
+      "occurrences": 1
+    },
+    {
+      "discipline": "sanitary",
+      "section": "fixtures",
+      "description": "Sanitary fixture: floor_drain",
+      "quantity": 3.0,
+      "unit": "each",
+      "rate_thb": 250.0,
+      "amount_thb": 750.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "sanitary",
+      "section": "fixtures",
+      "description": "Sanitary fixture: kitchen_sink",
+      "quantity": 1.0,
+      "unit": "each",
+      "rate_thb": 2900.0,
+      "amount_thb": 2900.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "sanitary",
+      "section": "fixtures",
+      "description": "Sanitary fixture: lavatory",
+      "quantity": 3.0,
+      "unit": "each",
+      "rate_thb": 3250.0,
+      "amount_thb": 9750.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "sanitary",
+      "section": "fixtures",
+      "description": "Sanitary fixture: shower",
+      "quantity": 3.0,
+      "unit": "each",
+      "rate_thb": 1500.0,
+      "amount_thb": 4500.0,
+      "occurrences": 1
+    },
+    {
+      "discipline": "sanitary",
+      "section": "fixtures",
+      "description": "Sanitary fixture: water_closet",
+      "quantity": 3.0,
+      "unit": "each",
+      "rate_thb": 7590.0,
+      "amount_thb": 22770.0,
+      "occurrences": 1
+    }
+  ],
+  "local_test_counts_not_additive": {
+    "hipArchive": 1,
+    "hipFinal": 188,
+    "hipMuji": 2,
+    "hip18L": 1,
+    "hip18R": 1,
+    "hip18Panel": 35,
+    "hipProtected": 3,
+    "regression-fast": 286,
+    "smoke": 16,
+    "vitest": 249
+  },
+  "MUJI_control": {
+    "mirror": {
+      "axis_rings": true,
+      "measured_rooms": true,
+      "room_adjacency": true,
+      "walls": true,
+      "columns": true,
+      "openings": true,
+      "outlets": true,
+      "site": true,
+      "orientation": true
+    },
+    "archives": {
+      "left": "faa1ce6d243a976a7417b2c1db1355d370e9137d0c7c5d1ac50c1162e4d2c2bc",
+      "right": "53172a088f6f85594eaf447e50a6d539fb22db8f701e00f8633f6a74905a4841"
+    }
+  }
+}
