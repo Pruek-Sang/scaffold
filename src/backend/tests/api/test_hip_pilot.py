@@ -69,11 +69,22 @@ async def test_hip_pair(
     if not minimum:
         panel = results["electrical"]["service_panel_placement"]
         assert panel["room_name"] == "Entry Hall"
-        assert panel["x_m"] == pytest.approx(14.5 - 10.945 if mirror else 10.945)
-        assert panel["y_m"] == pytest.approx(3.24)
+        # The front leaf occupies the previous LP-1 host. The panel moves
+        # to the wall beside the stair and must still mirror about x=7.25.
+        assert panel["x_m"] == pytest.approx(14.5 - 10.56 if mirror else 10.56)
+        assert panel["y_m"] == pytest.approx(3.595)
+        assert panel["wall_inward_normal_xy"] == pytest.approx([-1 if mirror else 1, 0])
+        geometry = snapshot["architecture_geometry"]
+        (entry,) = [
+            o for o in geometry["openings"] if o["opening_subtype"] == "entry_single_swing"
+        ]
+        assert panel["host_wall_segment_id"] != entry["wall_segment_id"]
         assert panel["mounting_height_status"] == "needs_data"
     assert snapshot["brief_configuration"]["pilot_area_ledger"] == ledger
     assert "muji_plan_review" not in snapshot
+    from tests.helpers.pilot_openings import assert_pilot_entries
+
+    assert_pilot_entries(snapshot["architecture_geometry"])
     response = await async_client.get(
         f"/api/v1/projects/{project['id']}/canvas-data",
         params={"run_id": run["id"]},

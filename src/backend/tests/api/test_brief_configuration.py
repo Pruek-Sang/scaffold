@@ -380,6 +380,9 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     frozen = run["input_snapshot"]
     source = frozen[ARCHITECTURE_SNAPSHOT_KEY]
     assert source["pilot_layout"]["mirror_x"] is mirror
+    from tests.helpers.pilot_openings import assert_pilot_entries
+
+    assert_pilot_entries(source)
     assert source["design_run_id"] == run["id"]
     assert source["spec_id"] == data["spec_id"]
     assert frozen["brief_configuration"]["pilot_area_ledger"] == ledger

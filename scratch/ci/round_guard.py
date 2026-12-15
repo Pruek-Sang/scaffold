@@ -12,6 +12,9 @@ BASELINE = Path(__file__).with_name("round_baseline.json")
 
 
 def signature(message: str) -> str:
+    # Pytest can colour assertion diffs even when stdout is redirected.
+    # Its JUnit serializer writes ESC as "#x1B". Strip SGR only for hashing.
+    message = re.sub(r"(?:\x1b|#x1B)\[[0-9;]*m", "", message)
     # The same test run produces different row UUIDs and Python object addresses.
     stable = re.sub(
         r"[a-fA-F\d]{8}(?:-[a-fA-F\d]{4}){3}-[a-fA-F\d]{12}|0x[0-9a-fA-F]+",

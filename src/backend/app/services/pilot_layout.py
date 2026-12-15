@@ -6,6 +6,7 @@ import uuid
 from dataclasses import replace
 from app.services.calculators.opening_layout import (
     DerivedOpening,
+    _fit_opening_position,
     derive_preliminary_openings,
 )
 from typing import Any
@@ -64,6 +65,27 @@ def reflect_opening(op: DerivedOpening, room: RoomLayout) -> DerivedOpening:
             op.swing_side or "", op.swing_side
         ),
     )
+
+
+def _clear_parking_bay(
+    openings: list[DerivedOpening], rooms: dict[uuid.UUID, RoomLayout]
+) -> list[DerivedOpening]:
+    """Swing the generated internal link toward living, away from the parking bay."""
+    return [
+        replace(
+            op,
+            swing_direction=(
+                "outward" if rooms[op.room_id].room_type == "parking" else "inward"
+            ),
+        )
+        if op.opening_type == "door"
+        and op.opening_subtype == "single_swing"
+        and op.connects_to_room_id is not None
+        and {rooms[op.room_id].room_type, rooms[op.connects_to_room_id].room_type}
+        == {"parking", "living_room"}
+        else op
+        for op in openings
+    ]
 
 
 def pilot_openings(
@@ -166,6 +188,7 @@ def pilot_openings(
             ),
         ]
     )
+    openings = _clear_parking_bay(openings, by_id)
     if not mirror_x:
         return openings
     return [reflect_opening(op, by_id[op.room_id]) for op in openings]
@@ -235,7 +258,34 @@ def hip_openings(
         else op
         for op in proposed
     ]
-    if not ground:
+    if ground:
+        # In this template the street and carport face wall 1. The generic
+        # longest exterior wall is the side of the foyer, behind the frontage.
+        entries = [op for op in proposed if op.opening_subtype == "entry_single_swing"]
+        if len(entries) != 1 or by_id[entries[0].room_id].room_type != "foyer":
+            raise reject("HIP requires one exterior entry in the front foyer.")
+        entry = entries[0]
+        foyer = by_id[entry.room_id]
+        occupied = list(reserved.get((entry.room_id, 1), ()))
+        occupied.extend(
+            (op.position_along_wall_m, op.position_along_wall_m + op.width_m)
+            for op in proposed
+            if op is not entry and op.room_id == entry.room_id and op.wall_order == 1
+        )
+        position = _fit_opening_position(
+            available_start=0.0,
+            available_length=foyer.width,
+            width=entry.width_m,
+            occupied=occupied,
+        )
+        if position is None:
+            raise reject("HIP front entrance conflicts with a reserved span.")
+        proposed[proposed.index(entry)] = replace(
+            entry, wall_order=1, position_along_wall_m=position,
+            source_rule="SC-2F-HIP/front-entry-v1",
+        )
+        proposed = _clear_parking_bay(proposed, by_id)
+    else:
         (terrace,) = [room for room in rooms if room.room_type == "terrace"]
         # These are open bands above a preliminary solid edge. Neither a
         # pedestrian exit nor a specification for a certified glass railing.

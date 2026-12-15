@@ -73,6 +73,16 @@ def test_round_changes_are_visible(tmp_path, kind):
         assert result["known_failures"] == ["t.py::a"]
 
 
+@pytest.mark.parametrize("escape", ["#x1B", "\x1b"])
+def test_round_signature_ignores_only_terminal_colours(escape):
+    def coloured(label):
+        return f"missing {escape}[33m{label}{escape}[39;49;00m"
+
+    assert signature(coloured("solar_inverter")) == signature("missing solar_inverter")
+    assert signature(coloured("pv_module")) != signature("missing solar_inverter")
+    assert signature(f"missing {escape}[2Ksolar_inverter") != signature("missing solar_inverter")
+
+
 def test_worker_rejects_external_database(monkeypatch, tmp_path):
     monkeypatch.setenv(
         "DATABASE_URL", "postgresql+asyncpg://example.invalid/scaffold_ci"

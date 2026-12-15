@@ -131,6 +131,7 @@ def offline_worker(action: str, report: Path) -> int:
                 "no:cacheprovider",
                 "-q",
                 "--tb=short",
+                "--color=no",
                 "--disable-warnings",
                 "-m",
                 "not live and not post_test",
