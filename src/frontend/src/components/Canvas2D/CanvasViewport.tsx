@@ -19,6 +19,68 @@ import type { DisciplineFilter, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 import { DISCIPLINE_COLORS } from "./types";
 import type { Scene } from "../Viewer3D/scene";
 
+function StairPlan({ stair }: { stair: NonNullable<FloorLayoutDTO["stair"]> }) {
+  const coords = (points: [number, number][]) =>
+    points.flatMap(([x, y]) => [x * METERS_TO_PX, y * METERS_TO_PX]);
+  const path = stair.path_m;
+  const tip = path.at(-1);
+  const base = path.at(-2);
+  if (!tip || !base) return null;
+  const angle = Math.atan2(tip[1] - base[1], tip[0] - base[0]);
+  const ink = "#146477";
+  return (
+    <Group listening={false} name="run-stair">
+      {stair.landings_m.map((polygon, i) => (
+        <Line
+          key={"pad" + i}
+          points={coords(polygon)}
+          closed
+          fill="#e3edea"
+          stroke="#527778"
+          strokeWidth={0.9}
+        />
+      ))}
+      {stair.treads_m.map((polygon, i) => (
+        <Line
+          key={"step" + i}
+          points={coords(polygon)}
+          closed
+          fill="#f4f7f7"
+          stroke="#546975"
+          strokeWidth={0.9}
+        />
+      ))}
+      {stair.void_m.length > 0 && (
+        <Line
+          points={coords(stair.void_m)}
+          closed
+          stroke="#aa5b11"
+          strokeWidth={1.2}
+          dash={[5, 3]}
+        />
+      )}
+      <Line
+        points={coords(path)}
+        stroke={ink}
+        strokeWidth={1.7}
+        lineJoin="round"
+      />
+      <Group
+        x={tip[0] * METERS_TO_PX}
+        y={tip[1] * METERS_TO_PX}
+        rotation={(angle * 180) / Math.PI}
+      >
+        <Line
+          points={[0, 0, -8, -3.5, -8, 3.5]}
+          closed
+          fill={ink}
+          stroke={ink}
+        />
+      </Group>
+    </Group>
+  );
+}
+
 interface CanvasViewportProps {
   blueprint?: Scene;
   floor: FloorLayoutDTO | null;
@@ -420,6 +482,11 @@ export default function CanvasViewport({
         floor?.geometry_lineage_status ?? "incomplete"
       }
       data-layout-variant={floor?.layout_variant ?? "none"}
+      data-stair-id={floor?.stair?.shaft_id}
+      data-stair-treads={floor?.stair?.treads_m.length ?? 0}
+      data-stair-direction={
+        floor?.stair ? (floor.stair.rising ? "up" : "down") : undefined
+      }
       data-circulation-status={floor?.circulation_status ?? "incomplete"}
       data-circulation-room-count={floor?.circulation_room_count ?? 0}
       data-circulation-connected-room-count={
@@ -629,6 +696,7 @@ export default function CanvasViewport({
                   />
                 ))}
                 <Group {...projected.geometry}>
+                  {floor.stair && <StairPlan stair={floor.stair} />}
                   {floor.wall_segments.map((wall) => (
                     <WallShape key={wall.wall_segment_id} wall={wall} />
                   ))}

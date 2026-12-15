@@ -106,6 +106,64 @@ export default function RoomPlanDetail({
     { x, y, width, height },
     doorSweeps,
   );
+  if (kind === "parking" && room.net_area_m2 != null && room.width >= 5.5) {
+    const carW = width * 0.22,
+      carH = height * 0.38;
+    const startY = y + height * 0.08;
+    const safe = [startY, y + height * 0.54].find((top) =>
+      [0.28, 0.72].every((fraction) => {
+        const left = x + width * fraction - carW / 2;
+        return doorSweeps.every(
+          (d) =>
+            d.x + d.width <= left ||
+            d.x >= left + carW ||
+            d.y + d.height <= top ||
+            d.y >= top + carH,
+        );
+      }),
+    );
+    return (
+      <Group
+        listening={false}
+        name="room-plan-detail intent-plan-detail:parking"
+      >
+        <FloorPattern height={height} kind={kind} width={width} x={x} y={y} />
+        <Line
+          points={[
+            x + width / 2,
+            y + height * 0.14,
+            x + width / 2,
+            y + height * 0.4,
+          ]}
+          stroke="#9ca9ae"
+          strokeWidth={1}
+          dash={[4, 4]}
+        />
+        {safe != null &&
+          [0.28, 0.72].map((fraction) => (
+            <Group key={fraction} x={x + width * fraction - carW / 2} y={safe}>
+              <Rect
+                width={carW}
+                height={carH}
+                stroke="#34434D"
+                strokeWidth={1}
+                fill="#F2F6F7"
+                cornerRadius={6}
+              />
+              <Rect
+                x={carW * 0.12}
+                y={carH * 0.19}
+                width={carW * 0.76}
+                height={carH * 0.5}
+                fill="#d7e4e8"
+                stroke="#71808a"
+                strokeWidth={0.7}
+              />
+            </Group>
+          ))}
+      </Group>
+    );
+  }
   const detailX = corner?.x ?? x;
   const detailY = corner?.y ?? y;
   const ink = "#34434D";

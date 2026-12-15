@@ -192,7 +192,7 @@ async def preview_configuration(
     preview: dict[str, Any] = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
     if reference and "interior_review" in reference:
         preview["review"]["interior"] = reference["interior_review"]
-        if payload.reference and payload.reference.archetype_id == "SC-1F-MUJI":
+        if payload.reference and payload.reference.archetype_id in {"SC-1F-MUJI", "SC-2F-HIP"}:
             preview["review"]["pilot"] = payload.reference.model_dump()
     return preview
 
@@ -230,7 +230,7 @@ async def create_brief_turn(
     if payload.pilot_layout is not None and (
         reference is None or payload.pilot_layout.archetype_id != reference["archetype_id"]
         or payload.pilot_layout.catalog_version != reference["catalog_version"]
-        or payload.pilot_layout.archetype_id != "SC-1F-MUJI"
+        or payload.pilot_layout.archetype_id not in {"SC-1F-MUJI", "SC-2F-HIP"}
     ):
         raise HTTPException(status_code=422, detail="Choose the matching pilot and review its area policy.")
     claim = None

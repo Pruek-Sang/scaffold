@@ -108,7 +108,7 @@ from app.services.calculators.stair_geometry import (
 )
 from app.models.catalog import CatalogEntry
 from app.services.protected_layout_source import ProtectedIncomingAperture, is_protected, load_protected_program_source
-from app.services.pilot_layout import pilot_selection, reject, requested_pilot
+from app.services.pilot_layout import HIP, MUJI, pilot_selection, reject, requested_pilot
 from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
 from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
@@ -201,6 +201,7 @@ def _plan_brief_stairs(
     default_framing_allowance_mm: float = 0.0,
     default_guard_allowance_mm: float = 0.0,
     default_guard_post_setback_mm: float = 0.0,
+    mirror_x: bool = False,
 ) -> list[dict[str, Any]]:
     """Resolve preliminary stair surfaces before room packing or DB mutation."""
     program = spec_json.get("program", {})
@@ -239,6 +240,7 @@ def _plan_brief_stairs(
             bottom_level_mm=round((bottom_number - 1) * floor_to_floor_m, 3) * 1000,
             top_level_mm=round(bottom_number * floor_to_floor_m, 3) * 1000,
             profile=profile,
+            mirror_x=mirror_x,
             default_framing_allowance_mm=default_framing_allowance_mm if default_stack else 0.0,
             default_guard_allowance_mm=default_guard_allowance_mm if default_stack else 0.0,
             default_guard_post_setback_mm=default_guard_post_setback_mm if default_stack else 0.0,
@@ -1130,15 +1132,21 @@ async def _ensure_roof_plane(
     direction = roof_input("slope_direction_deg", 90.0)
     footprint = roof_input("footprint_mm", None)
     pilot = requested_pilot(spec_json)
+    muji = pilot is not None and pilot.archetype_id == MUJI
     if pilot:
+        from app.services.archetype_catalog import load_reference_catalog
+
+        cfg = load_reference_catalog()[pilot.archetype_id]["inferred_engineering_defaults"]
+        expected_type = "gable" if muji else "hip"
         if (footprint is not None or (provenance["type"]["status"] == "explicit_design_input"
-                and roof_type not in ("gable","gable_roof")) or float(direction)%180 != 90):
-            raise reject("Reconcile the roof footprint and parallel gable with the selected pilot.")
-        roof_type = "gable_roof"
+                and roof_type not in (expected_type, expected_type + "_roof"))
+                or (muji and float(direction)%180 != 90) or is_parapet_roof):
+            raise reject("Reconcile the roof footprint and type with the selected pilot.")
+        roof_type = expected_type + "_roof"
         if provenance["slope"]["status"] == "profile_default":
-            slope = 26.0
+            slope = 26.0 if muji else cfg["roof_pitch_deg"]
         if provenance["overhang_m"]["status"] == "profile_default":
-            overhang = 0.6
+            overhang = 0.6 if muji else cfg["eaves_m"]
         for key in ("type", "slope", "overhang_m"):
             if provenance[key]["status"] == "profile_default":
                 provenance[key]["profile_id"] = pilot.archetype_id
@@ -1190,7 +1198,7 @@ async def _ensure_roof_plane(
             if top_floor is not None and floor_count >= 2
             else None
         )
-        if pilot and top_floor is not None:
+        if muji and top_floor is not None:
             top_extent = await _project_wall_extent(db, project.id, project_spec.id,
                 floor_id=top_floor.id, interior_only=True)
         # If Floor 1 has an attached open-side carport projecting beyond Floor 2's walls,
@@ -1247,7 +1255,7 @@ async def _ensure_roof_plane(
     from functools import partial
 
     solver: _RoofSolver
-    if pilot:
+    if muji:
         if extent is None or attached_carport_box is None or not anchor_walls:
             raise reject("Cannot tie the carport roof to an exterior gable face.")
         right_bay = attached_carport_box[2] > extent[2]
@@ -1432,7 +1440,7 @@ async def _ensure_roof_plane(
                 cp_host = {"source_wall_ids": sorted(str(wall.id) for wall in attached_walls),
                            "exterior_face_x_mm": face_x*1000., "free_edge_overhang_mm": 300.,
                            "parking_outline_mm": cp_fp}
-            if pilot:
+            if muji:
                 if not cp_host or f1_floor is None or f1_floor.level_z_m is None:
                     raise reject("The secondary roof needs a host wall and floor datum.")
                 # Keep the existing secondary pitch. Set the low edge by the
@@ -2508,7 +2516,23 @@ async def _refresh_preliminary_floor_openings(
             else None
         )
         selected_pilot = requested_pilot(project_spec.spec_json or {})
-        if selected_pilot:
+        if selected_pilot and selected_pilot.archetype_id == HIP:
+            from app.services.pilot_layout import hip_openings
+
+            if retained or protected_room_ids or len(stair_sources) != 1:
+                raise reject("Review existing openings and the single HIP stair before applying the pilot.")
+            # HIP preliminary bay reservation: 550 mm beam at the 5.8 m bay
+            # plus 50 mm allowance. Recheck against the actual run's beam soffits.
+            storey_m = _extract_float(project_spec.spec_json, "engineering", "floor_to_floor_m", default=3.0)
+            bay_limit = round(float(storey_m or 3.0) - 0.60, 4)
+            if bay_limit < 2.1:
+                raise reject("Insufficient height below the HIP parking beam reservation.")
+            proposed = apply_opening_assembly_selections(hip_openings(
+                layouts, merged_reserved, selected_pilot.mirror_x,
+                ground=floor.floor_number == 1, frontage=vehicle_front_y_m,
+                height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
+            ), selections)
+        elif selected_pilot and selected_pilot.archetype_id == MUJI:
             from app.services.pilot_layout import pilot_openings
 
             if retained or protected_room_ids or stair_sources:
@@ -2696,6 +2720,12 @@ async def _refresh_preliminary_floor_openings(
                     "layout_variant": layout_variant,
                     "source_status": "derived_preliminary",
                     "source_rule": opening_spec.source_rule,
+                    **({"edge_basis": "preliminary_solid_upstand",
+                        "engineering_review": ["TERRACE_GUARD", "EDGE_CONNECTION", "DRAINAGE"]}
+                       if opening_spec.opening_subtype == "terrace_open_side" else {}),
+                    **({"hip_bay_reservation_m": 0.60, "review": "preliminary_check_beam_soffit"}
+                       if selected_pilot and selected_pilot.archetype_id == HIP
+                       and opening_spec.opening_subtype in {"vehicle_open_front", "carport_open_side"} else {}),
                     **({"vehicle_divider_mm": framing_column_section_m * 1000}
                        if opening_spec.opening_subtype == "vehicle_open_front"
                        and disclosed_bays.get(opening_spec.room_id) == 2 else {}),
@@ -2743,9 +2773,16 @@ async def _refresh_preliminary_floor_openings(
             setback_ok = dist_edge >= 2.00 - 1e-4
         if not setback_ok:
             continue
-        win_h = 1.20
+        # Two aligned glazing panels retain each floor's own head and sill.
+        # Keep the slab edge between the panels and preserve explicit assemblies.
+        hip_glass = bool(
+            selected_pilot and selected_pilot.archetype_id == HIP
+            and abs(wy1 - wy0) < 1e-4 and "window" not in selections
+        )
+        win_h = 1.50 if hip_glass else 1.20
         win_sill = 1.10
-        if float(wall.height_m) < win_sill + win_h + 0.20:
+        # Compare in millimetres to avoid dropping an exactly fitting 2.80 m panel.
+        if round(float(wall.height_m) * 1000, 6) < round((win_sill + win_h + 0.20) * 1000, 6):
             continue
         # Respect structural column clearance on stairwell exterior enclosure walls (P2-02)
         from app.services.calculators.wall_span_ledger import free_wall_intervals
@@ -2760,7 +2797,7 @@ async def _refresh_preliminary_floor_openings(
                 col_spans.append((max(0.0, t_c - 0.22), min(wlen, t_c + 0.22)))
         clear_spans = free_wall_intervals(wlen, col_spans, edge_clearance_m=0.15)
         chosen_win: tuple[float, float] | None = None
-        for cand_w in (1.00, 0.80, 0.60):
+        for cand_w in ((1.8, 1.6, 1.4) if hip_glass else (1.00, 0.80, 0.60)):
             fitting = [
                 (lo, hi) for lo, hi in clear_spans if (hi - lo) + 1e-6 >= cand_w
             ]
@@ -2812,6 +2849,9 @@ async def _refresh_preliminary_floor_openings(
                     "source_status": "derived_preliminary",
                     "source_rule": "SCAFFOLD-STAIRWELL-EXTERIOR-WINDOW/1",
                     "stairwell_window": True,
+                    **({"preliminary_glazing": "HIP_ALIGNED_PANELS",
+                        "engineering_review": ["GLAZING_SAFETY", "FALL_PROTECTION", "FRAME_CONNECTION"]}
+                       if hip_glass else {}),
                     "assembly_profile": win_derived.assembly_profile.as_dict()
                     if win_derived.assembly_profile is not None else None,
                     **({"assembly_input_ref": {
@@ -3101,7 +3141,9 @@ async def materialize_brief_to_rooms(
         site_selection = pilot_selection(pilot, per_floor_rooms, site_bounds.size,
             (site_bounds.lot_width, site_bounds.lot_depth), float(BRIEF_WALL_THICKNESS_M),
             (floor_count, bedroom_count, bathroom_count, car_count),
-            _extract_scalar(spec_json, "program", "parking_side", default=None))
+            _extract_scalar(spec_json, "program", "parking_side", default=None),
+            (float(stair_plans[0]["width_m"]), float(stair_plans[0]["length_m"]))
+            if len(stair_plans) == 1 else None)
         open_carport_sides = True
     if protected_source is not None:
         per_floor_rooms = protected_source.program
@@ -3185,6 +3227,8 @@ async def materialize_brief_to_rooms(
                 stair_plans = _plan_brief_stairs(spec_json, floor_count, floor_to_floor_m,
                     default_origin_m=(round(origin_x+sx, 4), round(origin_y+sy, 4)),
                     default_rotation_deg=site_selection.stair_rotation_deg,
+                    # The return flight exits toward the indoor foyer, never onto the terrace.
+                    mirror_x=bool(pilot and pilot.archetype_id == HIP and not pilot.mirror_x),
                     default_framing_allowance_mm=stair_framing_allowance_mm,
                     default_guard_allowance_mm=stair_guard_allowance_mm,
                     default_guard_post_setback_mm=stair_guard_post_setback_mm)
@@ -3667,10 +3711,19 @@ async def materialize_brief_to_rooms(
 
         openings = (await db.scalars(select(Opening).where(
             Opening.floor_id.in_(floor_ids), Opening.design_run_id.is_(None)))).all()
-        measurement = measure_pilot_floor(source_floors[1], framing_rooms, vertices, walls, openings)
+        measurements = []
+        for _, source_floor in sorted(source_floors.items()):
+            measurements.append(measure_pilot_floor(
+                source_floor,
+                [r for r in framing_rooms if r.floor_id == source_floor.id],
+                [v for v in vertices if v.floor_id == source_floor.id],
+                [w for w in walls if w.floor_id == source_floor.id],
+                [o for o in openings if o.floor_id == source_floor.id],
+                stair=persisted_stairs[0] if pilot.archetype_id == HIP else None,
+            ))
         config = spec_json["brief_configuration"]
         review = config["reference"]["interior_review"]
-        measured_net = measurement["areas_m2"]["interior"]
+        measured_net = round(sum(m["areas_m2"]["interior"] for m in measurements), 8)
         ledger = {
             "source_spec_id": str(project_spec.id),
             "status": "derived_preliminary",
@@ -3680,7 +3733,7 @@ async def materialize_brief_to_rooms(
             "catalog_target_m2": review["catalog_target_m2"],
             "net_interior_m2": measured_net,
             "shortfall_m2": round(max(0.0,review["catalog_target_m2"]-measured_net),8),
-            "floors": [measurement],
+            "floors": measurements,
         }
         project_spec.spec_json = {**spec_json,
             "brief_configuration": {**config, "pilot_area_ledger": ledger}}

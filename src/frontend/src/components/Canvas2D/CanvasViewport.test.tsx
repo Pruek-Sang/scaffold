@@ -131,6 +131,44 @@ function completeFloor(): FloorLayoutDTO {
 }
 
 describe("CanvasViewport architectural contract", () => {
+  it.each([true, false])(
+    "binds the frozen stair to the active floor (rising=%s)",
+    (rising) => {
+      const floor = completeFloor();
+      floor.stair = {
+        shaft_id: "sample-shaft",
+        rising,
+        treads_m: [
+          [
+            [1, 1],
+            [2, 1],
+            [2, 1.26],
+            [1, 1.26],
+          ],
+        ],
+        landings_m: [],
+        path_m: [
+          [1.5, 1.1],
+          [1.5, 2],
+        ],
+        void_m: [],
+      };
+      render(
+        <CanvasViewport
+          floor={floor}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+        />,
+      );
+      const view = screen.getByTestId("canvas-viewport-fill");
+      expect(view).toHaveAttribute("data-stair-treads", "1");
+      expect(view).toHaveAttribute("data-stair-id", "sample-shaft");
+      expect(view).toHaveAttribute(
+        "data-stair-direction",
+        rising ? "up" : "down",
+      );
+    },
+  );
   afterEach(cleanup);
 
   it("projects south frontage to the bottom without reversing doors or changing world geometry", () => {

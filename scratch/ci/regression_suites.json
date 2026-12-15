@@ -16,6 +16,7 @@
     "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py"
   ],
   "full": [
+    "src/backend/tests/api/test_hip_pilot.py",
     "src/backend/tests/services/test_brief_materialization.py",
     "src/backend/tests/test_architecture_snapshot.py",
     "src/backend/tests/unit/test_phase28i_direct_source_geometry.py",

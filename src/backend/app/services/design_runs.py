@@ -1231,6 +1231,12 @@ async def execute_design_run(
                 runtime_snapshot["formwork_scope_version"] = 1
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
+        if (architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+            from app.services.pilot_area_ledger import verify_hip_plan
+
+            runtime_snapshot["hip_plan_review"] = verify_hip_plan(
+                runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], pilot_config["pilot_area_ledger"]
+            )
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 

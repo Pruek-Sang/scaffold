@@ -1,6 +1,11 @@
 # SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
 
-## 2026-12-15 ICT · #130 ยังเปิด
+## 2026-12-15 ICT · RF04
+
+- [หลักฐาน HIP ชั้น 1 และ 2 ทั้งสองด้าน](src/docs/outputs/RF04_HIP_20261215/README.md) ตรวจการสะท้อน LP-1 และ BOQ จากผลคำนวณจริง ชุด Full รวม `test_hip_pilot.py` แล้ว ดูสถานะปิดงานจาก ACTIVE_RELAY_BOARD และใบรับผลของ SHA ปัจจุบัน
+- การตรวจ PDF/A ในชุด CAD ต้องใช้ veraPDF 1.30.4 บนเครื่องทดสอบ ตั้งค่าตัวตรวจในโปรเซสเดียวกับ Full หากผลเป็น `PDFA_VALIDATOR_MISSING` ให้แก้พาธก่อนทวนการทดสอบ ห้ามข้าม
+
+### ประวัติช่วง MUJI
 
 - ส่งการเติม StandardProfile หลัง migration แล้วที่ `e8ba7a89` ทั้งสองสาขา รอบนี้รวมการแก้ BriefReplay ที่ `fa8b75cb` และการทดสอบผัง MUJI ที่ `bbba9334` บน Canvas Detail
 - [หลักฐานผัง รหัสรายการที่ยังไม่มีราคา และผลทดสอบ](src/docs/outputs/RF04_MUJI_20261215/README.md) ใช้รหัสภาพพร้อมยืนยันนโยบายพื้นที่ใน Brief เท่านั้น ตรวจ CircleCI ทั้งสอง workflow ตาม SHA ล่าสุดก่อนสรุป
@@ -53,6 +58,7 @@ Push ที่ปิดท้ายด้วยเอกสารเคยทำ
 
 ```powershell
 $py = '.\scratch\tooling\phase28i-ci312\Scripts\python.exe'
+$env:SCAFFOLD_VERAPDF = (Resolve-Path -LiteralPath '.\scratch\tooling\verapdf\installed\verapdf.bat' -ErrorAction Stop).Path
 & $py -B scratch/ci/regression.py full --ticket 130 --password-file "$env:TEMP/scaffold-rf00-126-local-only.pw"
 if ($LASTEXITCODE -ne 0) { throw 'Full regression failed' }
 ```
@@ -77,7 +83,7 @@ gh api "repos/Pruek-Sang/scaffold/commits/$sha/statuses?per_page=100" --jq '.[] 
 
 ## ขอบเขตของหลักฐาน
 
-- `scratch/ci/regression_suites.json` ระบุชุด Backend 14 + 71 + 2 ไฟล์ แยกตามลำดับ Fast, Full เพิ่มเติม และ ROUND เงื่อนไขขั้นต่ำต่อชุดคือ 268, 2,224, 65 เคส รวมกับ Vitest 242 และ Smoke 16 เฉพาะผลที่ตรวจจริงเท่านั้นที่นับว่าผ่าน
+- `scratch/ci/regression_suites.json` ระบุชุด Backend 14 + 72 + 2 ไฟล์ แยกตามลำดับ Fast, Full เพิ่มเติม และ ROUND เงื่อนไขขั้นต่ำต่อชุดคือ 268, 2,224, 65 เคส รวมกับ Vitest 242 และ Smoke 16 เฉพาะผลที่ตรวจจริงเท่านั้นที่นับว่าผ่าน
 - `scratch/ci/round_baseline.json` เทียบชื่อและลายเซ็นข้อความผิดพลาดรายเคส โดยปรับเฉพาะ UUID, ตำแหน่งหน่วยความจำและช่องว่างที่เปลี่ยนตามรอบ งานเดิม 11 เคสอยู่ใน #130, #131, #133 หากแก้ได้ให้เปลี่ยนค่าของเคสนั้นเป็น `null` เพื่อบังคับให้ผ่านต่อไป ห้ามลบเคสหรือยอมรับข้อผิดใหม่เพื่อทำให้เขียว
 - `ticket_gate.py` ตรวจข้อความปิดในประวัติหลัง `6cc7e911` รวม Commit ระหว่างทาง และเทียบ SHA-256 ของไฟล์ Git กับใบรับผล ยกเว้นรายการส่งต่อที่กำหนดไว้และโฟลเดอร์ใบรับผล ใช้คำสั่ง Push ที่ระบุเพื่อกั้นก่อนส่ง หากใช้ git push โดยตรง GitHub อาจปิด Issue ก่อน CircleCI แจ้งผล การปิดผ่านหน้า GitHub อยู่นอกการควบคุมนี้ ไม่มีการแก้ Git hook ส่วนกลางหรือสิทธิ์ GitHub
 - ใบรับผลเป็นหลักฐานจากเครื่องผู้ทดสอบ ไม่มีลายเซ็นจากบริการภายนอก ชุดทดสอบนี้ไม่ครอบคลุมทุกกรณีที่อาจเกิดในระบบจริง และไม่มีการออกใบรับผล #130 จากการทดสอบระบบ CI ครั้งนี้

@@ -468,7 +468,10 @@ def locate_main_panel(
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
     # Keep the original candidate visible for review if every alternative is obstructed.
     fallback = None
-    mirror = bool(panel_choice and (architecture.get("pilot_layout") or {}).get("mirror_x"))
+    pilot = architecture.get("pilot_layout") or {}
+    # HIP can run before a cabinet is chosen. Reflect its wall ranking even then,
+    # so LP-1 and the downstream circuit lengths share the same handedness.
+    mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))
     for room in sorted(eligible, key=lambda row: (priority[row["type"]], row["name"], str(row["id"]))):
         room_id = str(room["id"])
         vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))

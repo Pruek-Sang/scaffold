@@ -57,7 +57,17 @@ export interface OpeningLayoutDTO {
   design_run_id: string | null;
 }
 
+export interface StairPlanDTO {
+  shaft_id: string;
+  rising: boolean;
+  treads_m: [number, number][][];
+  landings_m: [number, number][][];
+  path_m: [number, number][];
+  void_m: [number, number][];
+}
+
 export interface FloorLayoutDTO {
+  stair?: StairPlanDTO;
   floor_id: string;
   floor_name: string;
   floor_number: number;

@@ -103,6 +103,7 @@ def solve_u_stair(
     origin_x_mm: float = 0.0,
     origin_y_mm: float = 0.0,
     rotation_deg: int = 0,
+    mirror_x: bool = False,
     profile: StairDesignProfile | None = None,
     default_framing_allowance_mm: float = 0.0,
     default_guard_allowance_mm: float = 0.0,
@@ -184,6 +185,8 @@ def solve_u_stair(
             x, y = total_width - x, total_length - y
         elif rotation_deg == 270:
             x, y = y, total_width - x
+        if mirror_x:
+            x = rotated_width - x
         result = [ox + x, oy + y, z]
         if not all(math.isfinite(value) for value in result):
             raise StairGeometryInputError("NEEDS_ENGINEER_INPUT: stair coordinate overflow")
@@ -277,6 +280,8 @@ def solve_u_stair(
             "STAIR_STRUCTURE_FINISH_SOURCE_GAP", "STAIR_ACCESS_COORDINATION_GAP",
             "STAIR_SLAB_QUANTITY_COORDINATION_GAP"],
     }
+    if mirror_x:
+        payload["mirror_x"] = True
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     payload["geometry_sha256"] = hashlib.sha256(encoded).hexdigest()
     return payload

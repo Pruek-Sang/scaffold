@@ -195,6 +195,9 @@ def _electrical_spatial_source(runtime_snapshot: dict[str, Any]) -> dict[str, An
         "schema": "scaffold.electrical_spatial_source/1",
         "source_schema": architecture["schema"],
     }
+    pilot = architecture.get("pilot_layout")
+    if isinstance(pilot, dict) and pilot.get("archetype_id") == "SC-2F-HIP":
+        source["pilot_layout"] = deepcopy(pilot)
     for name in ("floors", "rooms", "boundaries", "walls", "openings",
                  "stair_shafts", "site_boundary_vertices"):
         rows = ancillary.get(name) if name in {"stair_shafts", "site_boundary_vertices"} else architecture.get(name)

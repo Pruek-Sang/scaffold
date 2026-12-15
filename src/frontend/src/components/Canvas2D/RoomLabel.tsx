@@ -109,6 +109,18 @@ export default function RoomLabel({
     Math.min(availableWidth - 12, 160),
     Math.min(availableWidth, 24),
   );
+  if (net != null) {
+    // A side door can leave a narrow strip that cannot contain the text.
+    const half = labelWidth / 2 + 5;
+    centerX = Math.max(x + half, Math.min(x + roomWidthPx - half, centerX));
+    if (roomWidthPx < 95) {
+      centerY = freeLabelY(
+        { x, y, width: roomWidthPx, height: roomLengthPx },
+        doorSweeps,
+      );
+      centerY = Math.max(y + 20, Math.min(y + roomLengthPx - 20, centerY));
+    }
+  }
   const screenSafeFontSize = (baseSize: number, minimumScreenPx: number) =>
     Math.min(
       baseSize * 2.75,
@@ -117,7 +129,7 @@ export default function RoomLabel({
   const nameFontSize = Math.min(
     screenSafeFontSize(isSmallRoom ? 12 : 14, 10),
     roomLengthPx / 4,
-    labelWidth / 5,
+    labelWidth / (net != null ? 6.4 : 5),
   );
   const areaFontSize = Math.min(
     screenSafeFontSize(isSmallRoom ? 10 : 12, 9),

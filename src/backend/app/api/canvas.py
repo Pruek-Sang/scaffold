@@ -37,6 +37,7 @@ from app.schemas.canvas import (
     FloorLayoutDTO,
     OpeningLayoutDTO,
     RoomLayoutDTO,
+    StairPlanDTO,
     WallLayoutDTO,
 )
 from app.services.calculators.layout_engine import (
@@ -58,6 +59,41 @@ from app.services.geometry_selection import load_atomic_room_geometry
 logger = logging.getLogger("scaffold.api.canvas")
 
 router = APIRouter(tags=["Canvas"])
+
+
+def _hip_stair(run: DesignRun | None, floor_id: uuid.UUID) -> StairPlanDTO | None:
+    if run is None:
+        return None
+    state = run.input_snapshot or {}
+    frozen = state.get("architecture_geometry") or {}
+    if (frozen.get("pilot_layout") or {}).get("archetype_id") != "SC-2F-HIP":
+        return None
+    from app.services.calculators.stair_access import validate_stair_access_snapshot
+
+    def xy(vertices: Sequence[Sequence[float]]) -> list[tuple[float, float]]:
+        return [(x / 1000, y / 1000) for x, y, _z in vertices]
+
+    try:
+        validate_stair_access_snapshot(frozen)
+        shaft, = frozen["ancillary_geometry"]["stair_shafts"]
+        floor, = [row for row in frozen["floors"] if row["id"] == str(floor_id)]
+        if (str(run.id) != frozen["design_run_id"]
+                or str(run.spec_id) != shaft["source_spec_id"]
+                or state["hip_plan_review"]["shaft_id"] != shaft["id"]):
+            raise ValueError("stale shaft")
+        g = shaft["properties"]["stair_geometry"]
+        rising = floor["floor_number"] == shaft["bottom_floor_number"]
+        path = xy(g["travel_path_mm"])
+        return StairPlanDTO(
+            shaft_id=shaft["id"], rising=rising,
+            treads_m=[xy(tread["vertices_mm"]) for flight in g["flights"] for tread in flight["treads"]],
+            landings_m=[xy(item["vertices_mm"]) for item in g["landings"]
+                        if item["role"] == "intermediate" or abs(item["level_mm"]/1000 - floor["level_z_m"]) < 1e-7],
+            path_m=path if rising else path[::-1],
+            void_m=[] if rising else xy(g["upper_void_vertices_mm"]),
+        )
+    except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
+        raise HTTPException(status_code=409, detail="HIP stair disagrees with frozen run") from exc
 
 
 def _measured_pilot(
@@ -644,6 +680,7 @@ async def get_canvas_data(
                 total_length=floor_layout.total_length,
                 origin_x=round(origin_x, 4),
                 origin_y=round(origin_y, 4),
+                stair=_hip_stair(target_run, floor_layout.floor_id) if measured else None,
                 layout_variant=measured[0] if measured else floor_layout.layout_variant,
                 layout_source_status=floor_layout.source_status,
                 geometry_lineage_status=floor_lineage_status,

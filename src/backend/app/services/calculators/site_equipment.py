@@ -115,10 +115,19 @@ def site_equipment_locations(
                                   round(start[1] + dy * index / subdivisions + side * dx / length * offset, 4))
                     if site.contains(point) and not exclusions.covers(point):
                         candidates.add((point.x, point.y))
-    ordered = sorted(candidates, key=lambda point: (
-        -round((point[0] - midpoint[0]) * direction[0] + (point[1] - midpoint[1]) * direction[1], 8),
-        min(Point(point).distance(polygon) for _identity, polygon in service), point,
-    ))
+    pilot = source.get("pilot_layout") or {}
+    hip = pilot.get("archetype_id") == "SC-2F-HIP"
+    mirrored = hip and pilot.get("mirror_x") is True
+
+    def rank(point: tuple[float, float]) -> tuple[float, float, tuple[float, float]]:
+        # Rear distance stays site-relative. Break physical ties in template
+        # coordinates so a mirrored wet core keeps the same service anchor.
+        rear = (point[0] - midpoint[0]) * direction[0] + (point[1] - midpoint[1]) * direction[1]
+        distance = min(Point(point).distance(polygon) for _identity, polygon in service)
+        return (-round(rear, 8), round(distance, 8) if hip else distance,
+                (-point[0], point[1]) if mirrored else point)
+
+    ordered = sorted(candidates, key=rank)
     selected: list[tuple[float, float]] = []
     for point in ordered:
         if all(math.dist(point, other) >= offset for other in selected):

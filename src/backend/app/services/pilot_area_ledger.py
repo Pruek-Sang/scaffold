@@ -39,6 +39,8 @@ def measure_pilot_floor(
     vertices: Sequence[Any],
     walls: Sequence[Any],
     openings: Sequence[Any],
+    *,
+    stair: Any | None = None,
 ) -> dict[str, Any]:
     rooms = sorted(rooms, key=lambda r: r.room_code)
     codes = {r.id: r.room_code for r in rooms}
@@ -60,6 +62,19 @@ def measure_pilot_floor(
         if not shape.is_valid or shape.area <= EPS:
             raise reject("Invalid room boundary.", room=room.room_code)
         axes[room.id] = shape
+    stair_zone = None
+    access: set[Any] = set()
+    if stair is not None:
+        from shapely.geometry import box
+
+        geometry = stair.properties["stair_geometry"]
+        x0, y0 = _point(stair.x_m, stair.y_m)
+        sw, sl = _point(stair.width_m, stair.length_m)
+        stair_zone = box(x0, y0, round(x0 + sw, 4), round(y0 + sl, 4))
+        if min(sw, sl) <= 0 or any(
+            poly.intersection(stair_zone).area > EPS for poly in axes.values()
+        ):
+            raise reject("Stair reservation overlaps rooms.")
     neighbors: list[dict[str, Any]] = []
     for a, b in combinations(axes, 2):
         if axes[a].intersection(axes[b]).area > EPS:
@@ -81,7 +96,14 @@ def measure_pilot_floor(
             or axis.length <= EPS
             or not math.isfinite(half)
             or half <= 0
-            or axis.difference(axes[wall.room_id].boundary).length > EPS
+            or axis.difference(
+                stair_zone.boundary
+                if stair_zone is not None
+                and getattr(wall, "wall_type_code", "")
+                == "stairwell_exterior_enclosure"
+                else axes[wall.room_id].boundary
+            ).length
+            > EPS
             or wall.id in lines
         ):
             raise reject("Invalid, duplicate or unhosted wall.", wall_id=str(wall.id))
@@ -155,7 +177,16 @@ def measure_pilot_floor(
             if rid != u
         ):
             raise reject("Exterior opening faces another room.", room=codes[u])
-        if op.opening_type == "door" or op.opening_subtype == "cased_opening":
+        if op.opening_subtype == "stair_passage":
+            if (
+                stair_zone is None
+                or sill > EPS
+                or v is not None
+                or span.difference(stair_zone.boundary.buffer(EPS)).length > EPS
+            ):
+                raise reject("Passage misses the selected stair.")
+            access.add(u)
+        elif op.opening_type == "door" or op.opening_subtype == "cased_opening":
             if sill > EPS:
                 raise reject("Raised sill on circulation path.")
             connections.append((u, v))
@@ -188,10 +219,16 @@ def measure_pilot_floor(
         {room.id: room.room_type for room in rooms},
         connections,
         floor_number=floor.floor_number,
+        stair_access_rooms=frozenset(access) if stair is not None else None,
     )
     if circulation.status != "complete":
         raise reject("The pilot has no complete public door path.")
-    gross = unary_union([*axes.values(), wall_union])
+    parts = [*axes.values(), wall_union]
+    if stair_zone is not None:
+        if len(access) != 1:
+            raise reject("Missing stair access on the pilot floor.")
+        parts.append(stair_zone)
+    gross = unary_union(parts)
     if gross.geom_type != "Polygon" or gross.interiors:
         raise reject("Unclassified hole or disconnected footprint.")
     threshold = unary_union(thresholds)
@@ -205,6 +242,35 @@ def measure_pilot_floor(
         "walls": wall_union.difference(threshold).area,
         "thresholds": threshold.area,
     }
+    stair_basis: dict[str, Any] = {}
+    bay_width = 3.0
+    if stair_zone is not None and stair is not None:
+        bay_width = 5.5
+        net_zone = stair_zone.difference(wall_union)
+        void = Polygon()
+        if floor.floor_number == stair.top_floor_number:
+            void = Polygon(
+                [
+                    (round(x / 1000, 6), round(y / 1000, 6))
+                    for x, y, z in geometry["upper_void_vertices_mm"]
+                ]
+            )
+            if (
+                not void.is_valid
+                or void.area <= EPS
+                or void.difference(stair_zone).area > EPS
+            ):
+                raise reject("Upper void exceeds stair envelope.")
+        totals["stairs"] = net_zone.difference(void).area
+        totals["void"] = net_zone.intersection(void).area
+        stair_basis = {
+            "stair": {
+                "shaft_id": str(stair.id),
+                "reservation_polygon_m": list(map(list, stair_zone.exterior.coords)),
+                "slab_opening_polygon_m": list(map(list, void.exterior.coords)),
+                "access": sorted(codes[room_id] for room_id in access),
+            }
+        }
     rows = []
     for room in rooms:
         kind = CATEGORIES.get(room.room_type, "interior")
@@ -215,12 +281,12 @@ def measure_pilot_floor(
         totals[kind] += clear.area
         x, y, right, back = clear.bounds
         if kind == "carport" and (
-            right - x < 3 - EPS
+            right - x < bay_width - EPS
             or back - y < 5.5 - EPS
             or not any(
                 c["room"] == room.room_code
                 and c["subtype"] == "vehicle_open_front"
-                and c["width_m"] >= 3 - EPS
+                and c["width_m"] >= bay_width - EPS
                 for c in cuts
             )
         ):
@@ -250,7 +316,150 @@ def measure_pilot_floor(
         adjacency=neighbors,
         cuts=cuts,
         circulation=circulation.status,
+        **stair_basis,
     )
+
+
+def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[str, Any]:
+    """Rebuild two takeoffs after framing. Reject outdated or obstructed sources."""
+    from types import SimpleNamespace
+
+    from shapely.geometry import box
+
+    from app.services.calculators.stair_access import validate_stair_access_snapshot
+
+    floors = sorted(snapshot["floors"], key=lambda f: f["floor_number"])
+    ancillary = snapshot["ancillary_geometry"]
+    shafts = ancillary.get("stair_shafts", [])
+    if (
+        ledger.get("source_spec_id") != snapshot["spec_id"]
+        or ledger.get("archetype_id") != "SC-2F-HIP"
+        or ledger.get("catalog_target_m2") != 192
+        or [f["floor_number"] for f in floors] != [1, 2]
+        or len(shafts) != 1
+    ):
+        raise reject("HIP requires a single two-floor stair and the selected spec.")
+    shaft = shafts[0]
+    validate_stair_access_snapshot(snapshot)
+    geometry = shaft["properties"]["stair_geometry"]
+    levels = [round(float(f["level_z_m"]) * 1000, 6) for f in floors]
+    if levels != [geometry["bottom_level_mm"], geometry["top_level_mm"]]:
+        raise reject("HIP floor datums differ from the stair.")
+    ids = {f["id"] for f in floors}
+    if len(ids) != 2 or any(
+        row["floor_id"] not in ids
+        for k in ("rooms", "walls", "boundaries", "openings")
+        for row in snapshot[k]
+    ):
+        raise reject("HIP geometry references another floor.")
+
+    def rows(key: str, fid: str) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(**row) for row in snapshot[key] if row["floor_id"] == fid
+        ]
+
+    actual = [
+        measure_pilot_floor(
+            SimpleNamespace(**f),
+            rows("rooms", f["id"]),
+            rows("boundaries", f["id"]),
+            rows("walls", f["id"]),
+            rows("openings", f["id"]),
+            stair=SimpleNamespace(**shaft),
+        )
+        for f in floors
+    ]
+    net = round(sum(f["areas_m2"]["interior"] for f in actual), 8)
+    if (
+        actual != ledger["floors"]
+        or net != ledger["net_interior_m2"]
+        or net > 170.5
+        or ledger["shortfall_m2"] != round(192 - net, 8)
+    ):
+        raise reject("HIP takeoff differs from frozen geometry.")
+    lower, upper = actual
+    shapes = [
+        {row["code"]: Polygon(row["clear_polygon_m"]) for row in f["rooms"]}
+        for f in actual
+    ]
+    bay = shapes[0]["PARK-01"]
+    if (
+        bay.symmetric_difference(shapes[1]["TERR-02"]).area > EPS
+        or shapes[0]["BATH-01"].difference(shapes[1]["BATH-02"]).area > EPS
+        or upper["areas_m2"]["void"] <= 0
+        or lower["areas_m2"]["void"] != 0
+        or upper["stair"]["access"] != ["FOYER-02"]
+    ):
+        raise reject("HIP terrace, stair landing or wet core lost alignment.")
+    fronts = [v for v in lower["cuts"] if v["subtype"] == "vehicle_open_front"]
+    if len(fronts) != 1:
+        raise reject("HIP requires one continuous two-car entrance.")
+    front = fronts[0]
+    x0, y0, x1, _ = LineString(front["axis_m"]).bounds
+    mid = (x0 + x1) / 2
+    clear = box(mid - 2.75, bay.bounds[1], mid + 2.75, bay.bounds[1] + 5.5)
+    if clear.difference(bay).area > EPS or abs(y0 - float(shaft["y_m"])) > EPS:
+        raise reject("HIP parking lacks the complete clear bay.")
+    gaps: list[float] = []
+    for f in actual:
+        columns = [
+            c for c in ancillary.get("columns_v2", []) if c["floor_id"] == f["floor_id"]
+        ]
+        faces = []
+        for c in columns:
+            x, y = _point(c["x_m"], c["y_m"])
+            w, d = _point(c["section_width_m"], c["section_depth_m"])
+            if min(w, d) <= 0:
+                raise reject("Invalid HIP column geometry.")
+            face = box(x - w / 2, y - d / 2, x + w / 2, y + d / 2)
+            if face.intersection(clear).area > EPS:
+                raise reject(
+                    "Column intrudes into HIP bay or terrace.", column_id=c["id"]
+                )
+            faces.append(face)
+        for cut in f["cuts"]:
+            line = LineString(cut["axis_m"])
+            if any(line.intersection(face).length > EPS for face in faces):
+                raise reject(
+                    "Column intrudes into a HIP opening.", opening_id=cut["opening_id"]
+                )
+            for beam in ancillary.get("beams_v2", []):
+                if beam["top_z_m"] <= cut["sill_wcs_m"] + EPS:
+                    continue
+                axis = LineString(
+                    [
+                        (beam["start_x_m"], beam["start_y_m"]),
+                        (beam["end_x_m"], beam["end_y_m"]),
+                    ]
+                )
+                if (
+                    line.intersection(
+                        axis.buffer(beam["width_m"] / 2, cap_style=2)
+                    ).length
+                    <= EPS
+                ):
+                    continue
+                gap = beam["top_z_m"] - beam["depth_m"] - cut["head_wcs_m"]
+                if gap < -EPS:
+                    raise reject(
+                        "Beam intrudes into a HIP opening.",
+                        opening_id=cut["opening_id"],
+                        beam=beam["beam_code"],
+                    )
+                if cut is front:
+                    gaps.append(round(gap, 6))
+
+    return {
+        "status": "PRELIMINARY",
+        "source_spec_id": snapshot["spec_id"],
+        "shaft_id": shaft["id"],
+        "net_interior_m2": net,
+        "measured_bay_m": list(clear.bounds),
+        "vehicle_opening_id": front["opening_id"],
+        "vehicle_head_to_beam_m": min(gaps, default=None),
+        "headroom_status": geometry["headroom"]["status"],
+        "stair_gaps": geometry["engineering_gaps"],
+    }
 
 
 def verify_muji_plan(

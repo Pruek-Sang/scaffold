@@ -363,7 +363,7 @@ def build_framing_grid(
     # The greedy selector walks from the low coordinate. Choose bays in
     # template space, then map axes back to world X without reflecting the site.
     pilot = architecture_geometry.get("pilot_layout") or {}
-    reflect = (pilot.get("archetype_id") == "SC-1F-MUJI" and pilot.get("mirror_x") is True)
+    reflect = (pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"} and pilot.get("mirror_x") is True)
     axis_sum = min(wall_xs) + max(wall_xs)
     if reflect:
         wall_xs = [round(axis_sum - x, 4) for x in wall_xs]

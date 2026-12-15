@@ -1,0 +1,236 @@
+"""RF04 opt-in HIP checks against real geometry, runs and canvas readback."""
+
+from uuid import UUID
+
+import pytest
+
+REFERENCE = {"archetype_id": "SC-2F-HIP", "catalog_version": "1.0.1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("minimum", [False, True], ids=["catalog", "lower_bound"])
+@pytest.mark.parametrize("mirror", [False, True])
+async def test_hip_pair(
+    mirror, minimum, async_client, auth_headers_fixture, project_factory, test_session
+):
+    from app.models.bim_core import ProjectSpec
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from tests.integration.test_phase28h_design_run_roundtrip import _run_design
+
+    project = await project_factory(name="HIP two storey pilot")
+    root = f"/api/v1/brief/projects/{project['id']}"
+    text = (
+        "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
+        "depth 22 m facing south north aligns with front budget 5 million "
+        "6 people parking 2 cars architecture electrical sanitary structural BOQ"
+    )
+    payload = {
+        "input": {"content": text},
+        "configuration": {"fields": {"program.parking_count": 2}},
+        "reference": REFERENCE,
+        "pilot_layout": {
+            **REFERENCE,
+            "area_policy": "measured_preliminary",
+            "mirror_x": mirror,
+        },
+        "preliminary": True,
+    }
+    if minimum:
+        payload["pilot_layout"].update(footprint_width_m=10.40, footprint_depth_m=10.90)
+    response = await async_client.post(
+        root + "/turns", headers=auth_headers_fixture, json=payload
+    )
+    assert response.status_code == 201, response.text[:1600]
+    data = response.json()
+    assert data["spec_generated"], data["unresolved"]
+    config = (await test_session.get(ProjectSpec, UUID(data["spec_id"]))).spec_json[
+        "brief_configuration"
+    ]
+    assert "muji_preliminary" not in config
+    ledger = config["pilot_area_ledger"]
+    assert ledger["catalog_target_m2"] == 192
+    assert config["reference"]["interior_review"]["interior_ceiling_m2"] == 170.5
+    assert 0 < ledger["net_interior_m2"] < 170.5
+    assert ledger["shortfall_m2"] == pytest.approx(192 - ledger["net_interior_m2"])
+    lower, upper = ledger["floors"]
+    for floor in (lower, upper):
+        assert floor["circulation"] == "complete"
+        assert floor["areas_m2"]["stairs"] > 0
+        assert sum(floor["areas_m2"].values()) == pytest.approx(floor["gross_m2"])
+        assert any(c["subtype"] == "stair_passage" for c in floor["cuts"])
+    assert lower["areas_m2"]["carport"] == upper["areas_m2"]["terrace"] >= 30.25
+    assert upper["areas_m2"]["void"] > 0 == lower["areas_m2"]["void"]
+    await seed_standard_profiles(test_session)
+    run, results, _ = await _run_design(
+        async_client, auth_headers_fixture, project["id"], data["spec_id"]
+    )
+    snapshot = run["input_snapshot"]
+    if not minimum:
+        panel = results["electrical"]["service_panel_placement"]
+        assert panel["room_name"] == "Entry Hall"
+        assert panel["x_m"] == pytest.approx(14.5 - 10.945 if mirror else 10.945)
+        assert panel["y_m"] == pytest.approx(3.24)
+        assert panel["mounting_height_status"] == "needs_data"
+    assert snapshot["brief_configuration"]["pilot_area_ledger"] == ledger
+    assert "muji_plan_review" not in snapshot
+    response = await async_client.get(
+        f"/api/v1/projects/{project['id']}/canvas-data",
+        params={"run_id": run["id"]},
+        headers=auth_headers_fixture,
+    )
+    assert response.status_code == 200, response.text[:500]
+    canvas = response.json()
+    hand = "mirror_x" if mirror else "original"
+    assert len(canvas["floors"]) == 2
+    assert all(f["layout_variant"] == f"SC-2F-HIP:{hand}" for f in canvas["floors"])
+    assert {
+        r["room_id"]: r["net_area_m2"] for f in canvas["floors"] for r in f["rooms"]
+    } == {r["room_id"]: r["net_m2"] for f in ledger["floors"] for r in f["rooms"]}
+
+    from copy import deepcopy
+    from app.services.pilot_area_ledger import verify_hip_plan
+    from app.services.site_spec_fields import SiteInputError
+
+    frozen = snapshot["architecture_geometry"]
+    review = snapshot["hip_plan_review"]
+    assert review == verify_hip_plan(frozen, ledger)
+    ground, top = (fl["stair"] for fl in canvas["floors"])
+    assert ground["shaft_id"] == top["shaft_id"] == review["shaft_id"]
+    assert ground["rising"] and not top["rising"]
+    assert ground["path_m"] == top["path_m"][::-1]
+    assert not ground["void_m"] and len(top["void_m"]) == 6
+    shaft = frozen["ancillary_geometry"]["stair_shafts"][0]
+    geometry = shaft["properties"]["stair_geometry"]
+    expected_treads = [
+        [[x / 1000, y / 1000] for x, y, _z in tread["vertices_mm"]]
+        for flight in geometry["flights"]
+        for tread in flight["treads"]
+    ]
+    assert ground["treads_m"] == top["treads_m"] == expected_treads
+    assert review["vehicle_head_to_beam_m"] == pytest.approx(0.05)
+    assert review["net_interior_m2"] == ledger["net_interior_m2"]
+    expected = (59.6707, 58.1632) if minimum else (61.6757, 60.1532)
+    assert review["net_interior_m2"] == pytest.approx(sum(expected))
+    assert lower["stair"]["access"] == ["LIV-01"]
+    assert upper["stair"]["access"] == ["FOYER-02"]
+    assert lower["areas_m2"]["interior"] == pytest.approx(expected[0])
+    assert upper["areas_m2"]["interior"] == pytest.approx(expected[1])
+    from app.services.calculators.site_equipment import site_equipment_locations
+
+    basis = snapshot["mep_design_basis"]
+    src = basis["electrical_spatial_source"]
+    assert src["pilot_layout"] == frozen["pilot_layout"]
+    placement = site_equipment_locations(
+        src,
+        {
+            "profile_id": "residential-rear-service-anchor/1",
+            "anchor_offset_m": 0.4,
+            "service_room_types": ["utility", "utility_room", "kitchen"],
+        },
+        quantity=1,
+    )[0]
+    xs = [c["x_m"] for c in frozen["ancillary_geometry"]["columns"]]
+    assert placement["x_m"] == pytest.approx(
+        max(xs) - 2.3125 if mirror else min(xs) + 2.3125
+    )
+    assert placement["physical_clearance_status"] == "needs_data"
+    assert upper["ffl_m"] == 3.0
+    assert len([r for r in lower["rooms"] if r["code"].startswith("BED-")]) == 1
+    assert len([r for r in upper["rooms"] if r["code"].startswith("BED-")]) == 3
+    assert [
+        sum(r["code"].startswith("BATH-") for r in fl["rooms"]) for fl in (lower, upper)
+    ] == [1, 2]
+    assert len(lower["cuts"]) + len(upper["cuts"]) == 36
+    edges = [c for c in upper["cuts"] if c["subtype"] == "terrace_open_side"]
+    assert len(edges) == 2
+    assert all(
+        c["room"] == "TERR-02" and c["sill_wcs_m"] == pytest.approx(4.10) for c in edges
+    )
+    hall = next(r["room_id"] for r in upper["rooms"] if r["code"] == "WET-HALL-02")
+    leaves = [
+        o
+        for o in frozen["openings"]
+        if o["room_id"] == hall and o["opening_type"] == "door"
+    ]
+    assert len(leaves) == 2 and all(o["swing_direction"] == "outward" for o in leaves)
+    glass = [o for o in frozen["openings"] if o["properties"].get("stairwell_window")]
+    assert len(glass) == 2 and all(
+        o["height_m"] == 1.5 and o["width_m"] == 1.8 for o in glass
+    )
+    assert {o["floor_id"] for o in glass} == {fl["floor_id"] for fl in (lower, upper)}
+    ancillary = frozen["ancillary_geometry"]
+    assert [p["roof_type_code"] for p in ancillary["roof_planes"]] == ["hip_roof"]
+    assert {x["section_id"] for x in ancillary["section_lines"]} == {"A-A", "B-B"}
+    section = next(x for x in ancillary["section_lines"] if x["section_id"] == "B-B")
+    assert section["properties"]["stair_shaft_id"] == review["shaft_id"]
+    assert any(
+        c["room"] == "LAND-02" and c["connects_to"] == "LINK-02" for c in upper["cuts"]
+    )
+    with pytest.raises(SiteInputError, match="takeoff"):
+        verify_hip_plan(frozen, {**ledger, "net_interior_m2": 192})
+    bad = deepcopy(frozen)
+    for beam in bad["ancillary_geometry"]["beams_v2"]:
+        if beam["floor_number"] == 2:
+            beam["depth_m"] += 0.2
+    with pytest.raises(SiteInputError, match="Beam intrudes"):
+        verify_hip_plan(bad, ledger)
+
+
+def test_hip_stretch_and_reflection():
+    from app.schemas.brief import PilotLayoutRequest
+    from app.services.calculators.room_program import build_residential_room_program
+    from app.services.pilot_layout import pilot_selection, reflect_span
+    from app.services.site_spec_fields import SiteInputError
+
+    program = build_residential_room_program(
+        floor_count=2, bedroom_count=4, bathroom_count=3, car_count=2
+    )
+
+    def plan(width, depth, mirror=False, bounds=(11, 12), parking=None):
+        request = PilotLayoutRequest(
+            **REFERENCE,
+            area_policy="measured_preliminary",
+            mirror_x=mirror,
+            footprint_width_m=width,
+            footprint_depth_m=depth,
+        )
+        return pilot_selection(
+            request,
+            program,
+            bounds,
+            (16.0, 22.0),
+            0.15,
+            (2, 4, 3, 2),
+            parking,
+            (2.52, 4.24),
+        )
+
+    for width, depth in ((10.40, 10.90), (10.50, 11.0)):
+        left, right = plan(width, depth), plan(width, depth, True)
+        assert len(left.layouts) == len(right.layouts) == 2
+        for a, b in zip(left.layouts, right.layouts, strict=True):
+            assert a.total_width == pytest.approx(width - 0.15)
+            assert a.total_length == pytest.approx(depth - 0.15)
+            for u, v in zip(a.rooms, b.rooms, strict=True):
+                assert (u.name, u.y, u.length, u.width) == (
+                    v.name,
+                    v.y,
+                    v.length,
+                    v.width,
+                )
+                assert reflect_span(a.total_width, v.x, v.x + v.width) == (
+                    u.x,
+                    round(u.x + u.width, 4),
+                )
+        assert left.stair_origin_m[0] + right.stair_origin_m[0] + 2.52 == pytest.approx(
+            width - 0.15
+        )
+
+    for width, depth in ((10.39, 10.90), (10.50, 10.89), (10.51, 11), (10.50, 11.01)):
+        with pytest.raises(SiteInputError):
+            plan(width, depth)
+    with pytest.raises(SiteInputError):
+        plan(10.50, 11, parking="right")
+    with pytest.raises(SiteInputError):
+        plan(10.50, 11, bounds=(10.30, 11))

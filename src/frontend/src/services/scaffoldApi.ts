@@ -458,7 +458,7 @@ export async function runRagGoldenEval(
 
 export type CardValue = number | boolean | string | string[] | null;
 export type PilotLayoutRequest = {
-  archetype_id: "SC-1F-MUJI";
+  archetype_id: "SC-1F-MUJI" | "SC-2F-HIP";
   catalog_version: "1.0.1";
   area_policy: "measured_preliminary";
   mirror_x: boolean;
@@ -931,6 +931,7 @@ export interface CanvasDataDTO {
     total_length: number;
     origin_x: number;
     origin_y: number;
+    stair?: import("../components/Canvas2D/types").StairPlanDTO;
     layout_variant: string;
     layout_source_status: string;
     geometry_lineage_status:

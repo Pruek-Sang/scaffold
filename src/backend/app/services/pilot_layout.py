@@ -18,6 +18,7 @@ from app.services.calculators.room_program import RoomProgramDefinition
 from app.services.site_spec_fields import SiteInputError
 
 MUJI = "SC-1F-MUJI"
+HIP = "SC-2F-HIP"
 
 
 def reject(message: str, **details: Any) -> SiteInputError:
@@ -34,7 +35,7 @@ def requested_pilot(spec: dict[str, Any]) -> PilotLayoutRequest | None:
     reference = config.get("reference") or {}
     row = load_reference_catalog().get(request.archetype_id)
     if (
-        request.archetype_id != MUJI
+        request.archetype_id not in {MUJI, HIP}
         or not row
         or request.catalog_version != "1.0.1"
         or row["version"] != request.catalog_version
@@ -170,6 +171,93 @@ def pilot_openings(
     return [reflect_opening(op, by_id[op.room_id]) for op in openings]
 
 
+def hip_openings(
+    rooms: list[RoomLayout],
+    reserved: dict[tuple[uuid.UUID, int], list[tuple[float, float]]],
+    mirror_x: bool,
+    *,
+    ground: bool,
+    frontage: float | None,
+    height: float,
+    partitions: str | None,
+    targets: frozenset[str] | None,
+) -> list[DerivedOpening]:
+    """Pick hosts once in template coordinates, including actual stair reservations."""
+    by_id = {room.room_id: room for room in rooms}
+    if mirror_x:
+        total = min(room.x for room in rooms) + max(
+            room.x + room.width for room in rooms
+        )
+        rooms = [
+            replace(room, x=round(total - room.x - room.width, 4)) for room in rooms
+        ]
+        reflected = {}
+        for (rid, order), intervals in reserved.items():
+            room = by_id[rid]
+            extent = room.width if order in (1, 3) else room.length
+            key = (rid, {2: 4, 4: 2}.get(order, order))
+            reflected[key] = sorted(
+                reflect_span(extent, lo, hi) for lo, hi in intervals
+            )
+        reserved = reflected
+    # Use the same persisted precision for adjacency ranking on either hand.
+    rooms = [
+        replace(
+            room,
+            x=round(room.x, 4),
+            y=round(room.y, 4),
+            width=round(room.width, 4),
+            length=round(room.length, 4),
+        )
+        for room in rooms
+    ]
+    reserved = {
+        k: sorted((round(a, 4), round(b, 4)) for a, b in spans)
+        for k, spans in reserved.items()
+    }
+    proposed = derive_preliminary_openings(
+        rooms,
+        reserved_wall_spans=reserved,
+        vehicle_front_y_m=frontage,
+        allow_exterior_entry=ground,
+        open_carport_sides=True,
+        vehicle_opening_height_m=height,
+        public_zone_partition_mode=partitions,
+        ac_target_room_types=targets,
+    )
+    # Keep the two opposing bathroom leaves out of the narrow hall.
+    proposed = [
+        replace(op, swing_direction="outward")
+        if op.opening_type == "door"
+        and op.connects_to_room_id is not None
+        and by_id[op.room_id].room_type == "hallway"
+        and by_id[op.connects_to_room_id].room_type in {"bathroom", "bedroom"}
+        else op
+        for op in proposed
+    ]
+    if not ground:
+        (terrace,) = [room for room in rooms if room.room_type == "terrace"]
+        # These are open bands above a preliminary solid edge. Neither a
+        # pedestrian exit nor a specification for a certified glass railing.
+        for order, span in ((1, terrace.width), (4, terrace.length)):
+            proposed.append(
+                DerivedOpening(
+                    room_id=terrace.room_id,
+                    wall_order=order,
+                    opening_type="opening",
+                    opening_subtype="terrace_open_side",
+                    width_m=round(span - 0.4, 4),
+                    height_m=1.50,
+                    sill_height_m=1.10,
+                    position_along_wall_m=0.20,
+                    source_rule="SC-2F-HIP/terrace-edge-v1",
+                )
+            )
+    if mirror_x:
+        return [reflect_opening(op, by_id[op.room_id]) for op in proposed]
+    return proposed
+
+
 def reflect_span(width: float, start: float, end: float) -> tuple[float, float]:
     return round(width - end, 4), round(width - start, 4)
 
@@ -182,11 +270,12 @@ def pilot_selection(
     wall_m: float,
     counts: tuple[int, int, int, int],
     parking_side: Any,
+    stair_size: tuple[float, float] | None = None,
 ) -> SiteProgramSelection:
     key = pilot.archetype_id
     cfg = load_reference_catalog()[key]["inferred_engineering_defaults"]
-    if key != MUJI or counts != (
-        1,
+    if key not in {MUJI, HIP} or counts != (
+        2 if key == HIP else 1,
         cfg["bedrooms"],
         cfg["bathrooms"],
         cfg["parking_count"],
@@ -208,6 +297,21 @@ def pilot_selection(
     px = round(bay["width"] + 0.3, 4)
     py = round(bay["depth"] + 0.3, 4)
     w, d = round(width - wall_m, 4), round(depth - wall_m, 4)
+    if key == HIP:
+        if (
+            width > box["width"]
+            or depth > box["depth"]
+            or width != round(width, 2)
+            or depth != round(depth, 2)
+            or w > bounds[0] + 1e-8
+            or d > bounds[1] + 1e-8
+            or lot[0] < cfg["min_lot_m"]["width"]
+            or lot[1] < cfg["min_lot_m"]["depth"]
+        ):
+            raise reject(
+                "The HIP footprint and setbacks do not fit this site or catalog envelope."
+            )
+        return _hip_selection(pilot, program, w, d, px, py, stair_size)
     if (
         width > box["width"]
         or depth > box["depth"]
@@ -291,4 +395,123 @@ def pilot_selection(
         (layout,),
         key,
         f"Measured preliminary plan {width:g} x {depth:g} m, mirror_x={pilot.mirror_x}",
+    )
+
+
+def _hip_selection(
+    pilot: PilotLayoutRequest,
+    program: list[list[RoomProgramDefinition]],
+    w: float,
+    d: float,
+    px: float,
+    py: float,
+    stair_size: tuple[float, float] | None,
+) -> SiteProgramSelection:
+    """Ground elder bedroom, vertically aligned rear wet rooms and covered terrace."""
+    if stair_size is None or len(program) != 2:
+        raise reject("A solved two-floor stair is required.")
+    sw, sy = stair_size
+    sx = round(px + sw, 4)
+    # Maintain the entry, cross-hall, upper bedrooms and rear wet block.
+    if w - sx < 1.85 - 1e-7 or not 4 <= sy <= 4.4 or w < 10.25 or d < 10.75:
+        raise reject(
+            "HIP dimensions do not accommodate the bay, stair and bedroom clearances."
+        )
+    rows = {r["room_code"]: r.copy() for floor in program for r in floor}
+    for code, name, kind, number in (
+        ("ENTRY-01", "Entry Hall", "foyer", 1),
+        ("FOYER-02", "Stair Hall", "hallway", 2),
+        ("LINK-02", "Cross Hall", "hallway", 2),
+        ("LAND-02", "Landing", "hallway", 2),
+        ("WET-HALL-02", "Bath Hall", "hallway", 2),
+        ("TERR-02", "Terrace", "terrace", 2),
+    ):
+        rows[code] = RoomProgramDefinition(
+            room_code=code,
+            name=name,
+            room_type=kind,
+            floor_number=number,
+            sort_order=len(rows) + 1,
+            width_m=0,
+            length_m=0,
+            dimension_source="standard_preliminary",
+            dimension_rule=HIP,
+        )
+    # The glazed shaft separates the garage/terrace and the entry wing.
+    # Its upper landing connects the front hall and both bedroom corridors.
+    rear, wet = 7.55, 8.65
+    landing, upper_rear = 5.45, 8.05
+    spans = (
+        [
+            ("PARK-01", 0.0, 0.0, px, py),
+            ("ENTRY-01", sx, 0.0, w, sy),
+            ("LIV-01", px, sy, w, rear),
+            ("DIN-01", 0.0, py, px, wet),
+            ("BATH-01", 0.0, wet, 2.0, d),
+            ("UTL-01", 2.0, wet, 3.25, d),
+            ("KIT-01", 3.25, wet, px, d),
+            ("BED-01", px, rear, w, d),
+        ],
+        [
+            ("TERR-02", 0.0, 0.0, px, py),
+            ("FOYER-02", sx, 0.0, w, sy),
+            ("LAND-02", px, sy, w, landing),
+            ("BED-02", 7.55, landing, w, upper_rear),
+            ("LINK-02", px, landing, 7.55, upper_rear),
+            ("BED-03", 0.0, py, 3.25, wet),
+            ("HALL-02", 3.25, py, px, upper_rear),
+            ("WET-HALL-02", 3.25, upper_rear, 4.45, d),
+            ("BATH-02", 0.0, wet, 3.25, d),
+            ("BATH-03", 4.45, upper_rear, 6.15, d),
+            ("BED-04", 6.15, upper_rear, w, d),
+        ],
+    )
+    programs: list[list[RoomProgramDefinition]] = [[], []]
+    layouts = []
+    for n, level in enumerate(spans, 1):
+        fid = uuid.uuid5(uuid.NAMESPACE_URL, f"{HIP}/{n}")
+        layout = FloorLayout(
+            fid,
+            "Ground Floor" if n == 1 else "Floor 2",
+            n,
+            total_width=w,
+            total_length=d,
+            layout_variant=HIP,
+        )
+        for code, x, y, right, back in level:
+            if pilot.mirror_x:
+                x, right = reflect_span(w, x, right)
+            a, b = round(right - x, 4), round(back - y, 4)
+            row = rows.pop(code)
+            row["floor_number"] = n
+            row["width_m"] = a
+            row["length_m"] = b
+            row["dimension_rule"] = HIP
+            row["dimension_source"] = "standard_preliminary"
+            programs[n - 1].append(row)
+            layout.rooms.append(
+                RoomLayout(
+                    uuid.uuid5(fid, code),
+                    row["name"],
+                    round(x, 4),
+                    round(y, 4),
+                    a,
+                    b,
+                    round(a * b, 8),
+                    row["room_type"],
+                    fid,
+                    a,
+                )
+            )
+        layouts.append(layout)
+    if rows:
+        raise reject("The HIP pilot would omit requested rooms.", rooms=sorted(rows))
+    return SiteProgramSelection(
+        programs,
+        tuple(layouts),
+        HIP,
+        f"Preliminary covered terrace over parking, axes {w:g} x {d:g} m, mirror_x={pilot.mirror_x}",
+        stair_origin_m=(round(w - sx, 4) if pilot.mirror_x else px, 0.0),
+        stair_rotation_deg=180,
+        enclosed_storeys=True,
     )

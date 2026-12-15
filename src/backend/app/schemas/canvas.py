@@ -98,6 +98,17 @@ class OpeningLayoutDTO(BaseModel):
     design_run_id: uuid.UUID | None = Field(default=None)
 
 
+class StairPlanDTO(BaseModel):
+    """Run-bound plan polygons in project metres. No additional floor offset."""
+
+    shaft_id: uuid.UUID
+    rising: bool
+    treads_m: list[list[tuple[float, float]]]
+    landings_m: list[list[tuple[float, float]]]
+    path_m: list[tuple[float, float]]
+    void_m: list[tuple[float, float]]
+
+
 class FloorLayoutDTO(BaseModel):
     """A floor containing positioned rooms."""
 
@@ -106,6 +117,7 @@ class FloorLayoutDTO(BaseModel):
     floor_id: uuid.UUID = Field(..., description="Floor UUID")
     floor_name: str = Field(..., description="Floor display name")
     floor_number: int = Field(..., description="Floor number (1-based)")
+    stair: StairPlanDTO | None = Field(default=None, exclude_if=lambda v: v is None)
     rooms: list[RoomLayoutDTO] = Field(
         default_factory=list, description="Positioned rooms on this floor"
     )
