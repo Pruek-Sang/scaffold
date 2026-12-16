@@ -205,6 +205,11 @@ jobs:
               # Catch the four HIP API failures early on ordinary pushes only.
               # Full owns these exact parameter IDs on all Full/Live/CD runs.
               python -u scratch/ci/regression.py hip || rc=1
+              # Opt in to the two failed export scenarios without scheduling Full.
+              if [ "$CIRCLE_BRANCH" = "main" ] && [[ "$(git log -1 --format=%s)" == "ci: replay ROUND exports "* ]]; then
+                OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+                  python -u scratch/ci/regression.py export-replay || rc=1
+              fi
             fi
             cd src/backend
             PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \

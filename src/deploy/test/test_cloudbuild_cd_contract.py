@@ -174,12 +174,31 @@ def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> N
     assert "SCAFFOLD_LIVE_E2E=1" in raw or 'SCAFFOLD_LIVE_E2E: "1"' in raw
     assert "test_v1_1_catalog_guard.py" in raw
 
-    # CircleCI 2.1 parses every `<<` as a template expression; bash heredocs
-    # (`<<'EOF'`) or here-strings (`<<<`) break CircleCI config compilation.
+    # Permit commit metadata only in the declarative receipt condition.
+    # A raw heredoc or a commit subject interpolated in a shell must fail.
     import re
 
+    receipt_condition = (
+        '- equal: ["ci: request isolated Full and ROUND on main", '
+        '<< pipeline.git.commit.subject >>]'
+    )
+    assert sum(line.strip() == receipt_condition for line in raw.splitlines()) == 1
+    receipt_step, = [
+        s["when"] for s in jobs["master-red-ledger"]["steps"]
+        if isinstance(s, dict) and "when" in s
+    ]
+    assert receipt_step["condition"] == {"or": [
+        {"equal": ["ci: request isolated Full and ROUND on main", "<< pipeline.git.commit.subject >>"]},
+        "<< pipeline.parameters.force_full_run >>",
+        "<< pipeline.parameters.deploy_production >>",
+        "<< pipeline.parameters.run_onprod_livetest >>",
+    ]}
+    assert receipt_step["steps"] == [{"store_artifacts": {
+        "path": "_cb_live_report/full-receipt.json",
+        "destination": "full-receipt.json",
+    }}]
     for lineno, line in enumerate(raw.splitlines(), start=1):
-        if "<<" in line:
+        if "<<" in line and line.strip() != receipt_condition:
             cleaned = re.sub(r"<<\s*(?:pipeline\.)?parameters\.[a-zA-Z0-9_]+\s*>>", "", line)
             assert "<<" not in cleaned, (
                 f".circleci/config.yml:{lineno} contains raw '<<' outside CircleCI parameter syntax: {line.strip()}"
@@ -219,9 +238,11 @@ def test_circleci_pushes_do_not_run_production_jobs() -> None:
         if name.startswith(("cd-", "onprod-")):
             assert options["filters"] == gate
         elif name == "full-regression":
-            assert options["filters"] == gate.replace(
-                "(pipeline.parameters.deploy_production",
-                "(pipeline.parameters.force_full_run or pipeline.parameters.deploy_production",
+            assert options["filters"] == (
+                'pipeline.git.branch == "main" and '
+                '(pipeline.git.commit.subject == "ci: request isolated Full and ROUND on main" or '
+                'pipeline.parameters.force_full_run or pipeline.parameters.deploy_production or '
+                'pipeline.parameters.run_onprod_livetest)'
             )
         else:
             assert "filters" not in options

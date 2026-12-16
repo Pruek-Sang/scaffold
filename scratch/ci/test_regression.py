@@ -282,6 +282,32 @@ def test_hip_scope_is_ordinary_only():
     assert run.strip().startswith("|| rc=1")
 
 
+def test_export_diagnostics_identify_permutations_without_reporting_values():
+    a, b = {"item_id": "private A"}, {"item_id": "private B"}
+    info = {
+        "document_code": "FLR-PLAN-DXF", "source_before": {"boq_items": [a, b]},
+        "source_after": {"boq_items": [b, a], "private": "private C"},
+    }
+    assert regression.export_failure_fields(info) == ["FLR-PLAN-DXF", "boq_items", "boq-permutation"]
+    info.update(document_code="private D", source_after={"boq_items": [a, a]})
+    assert regression.export_failure_fields(info) == ["boq_items"]
+
+
+def test_export_scenarios_have_a_single_round_owner_and_an_opt_in_replay():
+    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
+    baseline = json.loads(regression.SUITES.with_name("round_baseline.json").read_text(encoding="utf8"))
+    module = regression.ROUND_MODULE
+    assert [t for t, files in suites.items() if module in files] == ["round"]
+    assert len(set(regression.EXPORT_SCENARIOS)) == 2
+    for name in regression.EXPORT_SCENARIOS:
+        assert baseline[module.removeprefix("src/backend/") + "::" + name] is None
+    config = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
+    assert config.count("regression.py export-replay") == 1
+    ordinary = config.split("regression.py hip || rc=1")[1].split("cd src/backend")[0]
+    assert 'if [ "$CIRCLE_BRANCH" = "main" ] && [[ "$(git log -1 --format=%s)" == "ci: replay ROUND exports "* ]]; then' in ordinary
+    assert "regression.py export-replay || rc=1" in ordinary
+
+
 def test_handled_service_failure_records_site_without_payload(monkeypatch):
     import logging
 

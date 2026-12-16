@@ -31,26 +31,29 @@ def test_parallel_contract():
     assert not any(p["default"] for p in cfg["parameters"].values())
 
 
-def test_explicit_main_subject_only_requests_isolated_full():
+def test_full_mode_commands_use_the_same_strict_main_selector():
     cfg = yaml.safe_load((matrix.ROOT / ".circleci/config.yml").read_text(encoding="utf8"))
-    entries = cfg["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
-    jobs = {k: v for entry in entries if isinstance(entry, dict) for k, v in entry.items()}
     subject = "ci: request isolated Full and ROUND on main"
-    selector = jobs["full-regression"]["filters"]
-    assert selector.startswith('pipeline.git.branch == "main" and (')
-    assert f'pipeline.git.commit.subject == "{subject}"' in selector
-    for name, job in jobs.items():
-        if name.startswith(("onprod-", "cd-")):
-            assert job["filters"].strip() == (
-                'pipeline.git.branch == "main" and '
-                '(pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)'
-            )
+    # The workflow filters and artifact condition are covered by the CD contract.
+    # Independently ensure the two shell selectors keep the matching case owners.
+    selector = [
+        'if [ "$CIRCLE_BRANCH" = "main" ] && {',
+        f'[ "$(git log -1 --format=%s)" = "{subject}" ] ||',
+        '[ "<< pipeline.parameters.force_full_run >>" = "true" ] ||',
+        '[ "<< pipeline.parameters.deploy_production >>" = "true" ] ||',
+        '[ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]',
+        '}; then',
+    ]
     for name in ("backend-lint-and-fast-tests", "master-red-ledger"):
         steps = cfg["jobs"][name]["steps"]
         cmd, = [step["run"]["command"] for step in steps if isinstance(step, dict)
                 and "run" in step and subject in step["run"]["command"]]
-        assert 'if [ "$CIRCLE_BRANCH" = "main" ] && {' in cmd
-        assert f'[ "$(git log -1 --format=%s)" = "{subject}" ] ||' in cmd
+        lines = [line.strip() for line in cmd.splitlines()]
+        start = lines.index(selector[0])
+        assert lines[start:start + len(selector)] == selector
+        assert lines[start + len(selector)] == (
+            "extra=()" if name == "backend-lint-and-fast-tests" else "flags+=(--full)"
+        )
         assert "<< pipeline.git.commit.subject >>" not in cmd
 
 
@@ -159,6 +162,18 @@ def test_matrix_rejects_bad_evidence(reports, defect):
         xml.write(path)
     with pytest.raises(ValueError):
         matrix.audit(root, stamp, "fast")
+
+
+def test_larger_inventory_cannot_replace_a_baseline_parameter():
+    a, b, c, d = [f"tests/a.py::test_case[{key}]" for key in "abcd"]
+    history = {"count": 2, "inventory": matrix.digest(list(map(matrix.case_name, [a, b])))}
+    with pytest.raises(ValueError):
+        matrix.verify_inventory("full", [b, c, d], history)
+    history["additions"] = [d]
+    matrix.verify_inventory("full", [b, d, a], history)
+    for changed in ([b, c, d], [b, a], [b, d, d, a]):
+        with pytest.raises(ValueError):
+            matrix.verify_inventory("full", changed, history)
 
 
 def test_full_receipt_cannot_mix_or_omit_teams():

@@ -1,18 +1,24 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 05:12 ICT
+## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 06:13 ICT
 
 [บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และอีก 3 ใบเสริม รวมปิด 7/15 ใบ งานภาพผ่าน 0/12 แบบ
 
 | ลำดับ | ใบงาน | เกณฑ์ส่งต่อ |
 | --- | --- | --- |
-| กำลังทำ | [#131](https://github.com/Pruek-Sang/scaffold/issues/131) C038–046 | ระบุสาเหตุ HIP ที่ตกบน CircleCI ตรวจผลจากผัง 4 Run หลังแก้กรอบบ้าน ทวนโครงสร้าง ระบบ การชน และปริมาณตาม ID |
+| กำลังทำ | [#131](https://github.com/Pruek-Sang/scaffold/issues/131) C038–046 | แก้ปัญหา ROUND ที่พบหลัง HIP ผ่าน ตรวจผลจากผัง 4 Run หลังแก้กรอบบ้าน ทวนโครงสร้าง ระบบ การชน และปริมาณตาม ID |
 | กรอบบ้านก่อนสรุป #131 | [#138](https://github.com/Pruek-Sang/scaffold/issues/138) | MUJI/HIP ซ้ายขวา ตรวจมุมกล้อง สัดส่วน ระเบียง ชายคา เสาและช่องเปิด ส่งส่วนต่างพื้นที่กับราคาจากปริมาณจริง ห้ามยึดกรอบภาพทดลองเป็นผังอนุมัติ |
 | รอส่งต่อ | [#132](https://github.com/Pruek-Sang/scaffold/issues/132) → [#133](https://github.com/Pruek-Sang/scaffold/issues/133) | ตรวจภาพจริง 360° กับ Prompt ก่อนและหลัง เทียบผังและเอกสารจาก Run เดียวกัน ตรวจ Live เฉพาะเอกสารและ 2D เลื่อน Live A/B จนสเปกนิ่งและมีหลักฐานภาพ |
 | หลังงานนำร่อง | [#134](https://github.com/Pruek-Sang/scaffold/issues/134) → [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | ตรวจครบทุกสาขาทุกแผ่นอีก 6+4 แบบ แยกผลก่อนเปิดทีละแบบ |
 | คู่ขนาน | [#136](https://github.com/Pruek-Sang/scaffold/issues/136) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137) | คืนพื้นที่ไดรฟ์ D และใช้ CircleCI ทันที ไม่มีผลต่อการปิดใบหลักโดยอัตโนมัติ |
 
-**ผลล่าสุดก่อนแก้** [Pipeline 46 · Backend 254](https://app.circleci.com/workflow/479a3eda-1060-4ea8-a7ef-73acf3b79942/job/9dd7692c-ced2-45f6-867f-6c8d69643c3a) ที่ `09f55d78` รับรายงานเข้า Tests ครบ 806 เคส ผ่าน 802 ตก HIP 4 เคสที่ `verify_hip_plan` เปรียบเทียบกับบัญชีพื้นที่ ตำแหน่งเดิม `pilot_area_ledger.py:379` เก็บผลตกก่อนแก้และตรวจพิกัดโดยไม่ลดความแม่นยำ ทวนทั้ง 2 ขนาดและ 2 ทิศบนฐานข้อมูลแยกก่อนขอ Full ครั้งถัดไป ตั้ง Full และ ROUND ให้เริ่มพร้อมกันในแต่ละกลุ่ม ใช้ฐานข้อมูลและไฟล์ชั่วคราวแยกกัน รอหลักฐานบน CircleCI ก่อนปิดใบ ห้ามใช้ผลเดิมมารับรองโค้ดใหม่
+**FAIL · [Pipeline 48](https://app.circleci.com/workflow/88273280-f89e-4c23-aa5a-a2ae92108819)** ยืนยัน SHA `508a2061` ผ่าน CircleCI CLI · 05:24:38–06:12:28 ICT งานชุดหนัก 47 นาที 50 วินาที Full ผ่าน 671 + 564 + 828 + 523 = 2,586/2,586 รวม HIP ทั้ง 4 เคส Fast ผ่าน 306/306 และ ROUND ผ่าน 64/66 รายชื่อและพารามิเตอร์ทั้งสามชุดตรงกับ JUnit ที่ 66b8c0f3 ไม่มีเคสหาย เก็บผลจริงที่ `.tmp/lean-136-1217/pipeline48-audit.json` ไม่มีใบรับผลปิดงาน เพราะกลุ่ม 2 ตก ROUND สองเคส และตัวตรวจ CI ตกอีกสองข้อ
+
+1. ทวน one-floor-wet-core ที่ test_phase28h_design_run_roundtrip.py:725 และ A→G ที่ 1291,527 ผ่านคำสั่งเจาะเฉพาะสองเคสบน CircleCI ตรวจข้อมูลก่อนกับหลังส่งออกและ HTTP 400 โดยไม่เปิดเผยเนื้อหาคำขอหรือเปลี่ยนเกณฑ์
+2. ตรวจ selector ของ Full กับจุดเก็บใบรับผลที่ test_cloudbuild_cd_contract.py:184,222 และปิดช่องที่การเพิ่มจำนวนเคสอาจบดบังเคสที่หาย เปิด Full อีกครั้งหลังแก้และผ่านชุดเฉพาะเท่านั้น ดู [วิธีเรียก CLI](../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137)
+3. [Pipeline 47](https://app.circleci.com/workflow/331e7bd8-4d64-422e-acff-c73d462f9dce) ที่ `25b616aa` ผ่านปกติ 6/6 งาน Backend 807/807 หลังอ่านผัง HIP ที่บันทึกจริงและจัดลำดับผนัง ยังคงตรวจพิกัดทุกจุด พบสุขภัณฑ์ที่สะท้อนตรง 13/13 คู่แต่ปลายท่อเชิงผังตรง 0/6 คู่ใน Run เดิมทั้ง 2 ฝั่ง ดู `scratch/rf05-1215/check-1216/review-1217/hip-mirror-evidence.csv` ในเครื่อง ยังต้องแก้แนวร่วมและระดับใน #131
+
+**ประวัติ HIP ก่อนแก้** [Pipeline 46 · Backend 254](https://app.circleci.com/workflow/479a3eda-1060-4ea8-a7ef-73acf3b79942/job/9dd7692c-ced2-45f6-867f-6c8d69643c3a) ที่ `09f55d78` รับรายงานเข้า Tests ครบ 806 เคส ผ่าน 802 ตก HIP 4 เคสที่ `verify_hip_plan` เปรียบเทียบกับบัญชีพื้นที่ ตำแหน่งเดิม `pilot_area_ledger.py:379` เก็บผลตกก่อนแก้และตรวจพิกัดโดยไม่ลดความแม่นยำ ทวนทั้ง 2 ขนาดและ 2 ทิศบนฐานข้อมูลแยกก่อนขอ Full ครั้งถัดไป ตั้ง Full และ ROUND ให้เริ่มพร้อมกันในแต่ละกลุ่ม ใช้ฐานข้อมูลและไฟล์ชั่วคราวแยกกัน รอหลักฐานบน CircleCI ก่อนปิดใบ ห้ามใช้ผลเดิมมารับรองโค้ดใหม่
 
 **หลักฐานรอบก่อน** ที่ main และ origin/main `7fb8f1aa` เก็บสาขาซิงก์ที่ `ce97c35f` จนผ่านเกณฑ์ [Pipeline 43](https://app.circleci.com/workflow/c96e23a3-0b40-4f69-a6c3-5d71e1f70183) ผ่าน 6/6 งาน [Pipeline 44](https://app.circleci.com/pipelines/github/Pruek-Sang/scaffold/44/workflows/63979c78-4d1b-4d12-8fa9-a99e258c9da9/jobs/242) กลุ่ม 1 ผ่าน Full 564/564 และ ROUND 17/17 ใน 47 นาที กลุ่ม 2 ผ่าน Full 824/828 ตก test_hip_pair ทั้ง catalog และ lower_bound สองฝั่ง จึงยังไม่ได้รัน ROUND ของกลุ่ม 2 กลุ่ม 3 ผ่าน Full 523/523 และ ROUND 17/17 ใน 55 นาที 28 วินาที กลุ่ม 0 หมดเวลาที่ 1 ชั่วโมง 7 วินาที ไม่มีผลครบชุด เลือกสี่เคส HIP แยกใน backend ของ push ปกติเพื่อระบุตำแหน่งที่ล้ม เก็บเจ้าของเดิมใน Full เมื่อร้องขอชุดใหญ่ ห้ามใช้ผล Fast หรือใบเดิมของ #131 ปิดใบ ยังไม่มีการ Deploy หรือ Live รอบนี้
 

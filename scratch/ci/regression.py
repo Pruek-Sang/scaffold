@@ -71,6 +71,11 @@ def local_database(
 
 
 HIP_MODULE = "src/backend/tests/api/test_hip_pilot.py"
+ROUND_MODULE = "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py"
+EXPORT_SCENARIOS = (
+    "test_phase28i_complete_source_brief_variation[one-floor-wet-core]",
+    "test_phase28h_api_db_roundtrip_a_to_g",
+)
 HIP_CASES = {
     f"tests.api.test_hip_pilot::test_hip_pair[{hand}-{plan}]"
     for hand in ("False", "True")
@@ -130,6 +135,29 @@ class DesignErrorSites(logging.Handler):
             error = error.__cause__ or error.__context__
 
 
+def export_failure_fields(context: dict) -> list[str]:
+    """Keep only static section and document names. Never expose run data."""
+    fields = []
+    code = context.get("document_code")
+    if code in ("FLR-PLAN-DXF", "BOQ-ELEC", "SLD", "PIPE-LAYOUT", "LOAD-SCHEDULE"):
+        fields.append(code)
+    before, after = context.get("source_before"), context.get("source_after")
+    if isinstance(before, dict) and isinstance(after, dict):
+        for section in (
+            "boq_items", "calc_results", "spec_json", "rooms", "dxf_composition",
+            "geometry_data", "house_ledger", "house_manifest", "document_contracts",
+        ):
+            if before.get(section) != after.get(section):
+                fields.append(section)
+        a, b = before.get("boq_items"), after.get("boq_items")
+        if isinstance(a, list) and isinstance(b, list) and a != b:
+            def rows(items):
+                return sorted(json.dumps(row, sort_keys=True, default=str) for row in items)
+            if rows(a) == rows(b):
+                fields.append("boq-permutation")
+    return fields
+
+
 class SuiteProgress:
     """Expose progress counts without forwarding worker output or credentials."""
 
@@ -140,8 +168,29 @@ class SuiteProgress:
         self.last = 0.0
         self.design_errors = DesignErrorSites()
         self._log_state = {}
+        self._monitor = None
+
+    def _export_error(self, code, offset, error):
+        if code.co_name != "generate_single_export" or not isinstance(error, ValueError):
+            return
+        if not code.co_filename.replace("\\", "/").endswith("/app/api/exports.py"):
+            return
+        sites = [source_location(f.f_code.co_filename, n - 1)
+                 for f, n in traceback.walk_tb(error.__traceback__)]
+        self.design_errors.sites.append(" ".join(["export", *[s for s in sites if s][-6:]]))
+        if type(error).__name__ == "AnnotationSheetBudgetExceeded":
+            self.design_errors.sites.append("sheet-search-limit")
 
     def pytest_runtest_call(self, item):
+        if self.path.stem == "regression-export-replay" and item.name in EXPORT_SCENARIOS:
+            # Python 3.12 observer only. Do not wrap the API, generator, or clock.
+            tool = next((i for i in (3, 4) if sys.monitoring.get_tool(i) is None), None)
+            if tool is not None:
+                sys.monitoring.use_tool_id(tool, "scaffold-export-sites")
+                self._monitor = tool
+                event = sys.monitoring.events.EXCEPTION_HANDLED
+                sys.monitoring.register_callback(tool, event, self._export_error)
+                sys.monitoring.set_events(tool, event)
         # Module setup may run Alembic fileConfig. Attach only after setup and
         # restore both loggers before the next test. No product hooks or mocks.
         if self.path.stem != "regression-hip":
@@ -155,6 +204,11 @@ class SuiteProgress:
             logger.addHandler(self.design_errors)
 
     def pytest_runtest_teardown(self, item):
+        if self._monitor is not None:
+            sys.monitoring.set_events(self._monitor, 0)
+            sys.monitoring.register_callback(self._monitor, sys.monitoring.events.EXCEPTION_HANDLED, None)
+            sys.monitoring.free_tool_id(self._monitor)
+            self._monitor = None
         for logger, (disabled, propagate, level) in self._log_state.items():
             logger.removeHandler(self.design_errors)
             logger.disabled = disabled
@@ -182,6 +236,10 @@ class SuiteProgress:
             site = source_location(str(frame.path), frame.lineno)
             if site:
                 locations.append(site)
+                if site.startswith(ROUND_MODULE + ":"):
+                    fields = export_failure_fields(frame.frame.f_locals)
+                    if fields:
+                        self.design_errors.sites.append("fields " + " ".join(fields))
         kind = call.excinfo.type.__name__
         if not re.fullmatch(r"[A-Za-z_]{1,60}(?:Error|Exception|Failure)", kind):
             kind = "Exception"
@@ -256,6 +314,10 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
         if HIP_MODULE not in suites["full"] or HIP_MODULE in suites["fast"]:
             raise ValueError("HIP scope requires a single Full owner")
         files = [HIP_MODULE]
+    elif action == "export-replay":
+        if ROUND_MODULE not in suites["round"] or part is not None:
+            raise ValueError("Expected unsplit ROUND export scenarios")
+        files = [ROUND_MODULE]
     else:
         files = suites[action]
     plugins = [SuiteProgress(report)]
@@ -286,7 +348,8 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
                 "-m",
                 "not live and not post_test",
                 f"--junitxml={report}",
-                *files,
+                *([f"{ROUND_MODULE}::{case}" for case in EXPORT_SCENARIOS]
+                  if action == "export-replay" else files),
                 *(["-k", "test_hip_pair"] if action == "hip" else []),
             ],
             plugins=plugins,
@@ -368,10 +431,13 @@ def run_suite(
     if locations.is_file():
         for line in locations.read_text(encoding="utf8").splitlines()[:16]:
             print("  failure location:", line)
-    if action == "hip":
+    if action in ("hip", "export-replay"):
         actual = [c.attrib["classname"] + "::" + c.attrib["name"] for c in cases]
-        if len(actual) != len(HIP_CASES) or set(actual) != HIP_CASES:
-            raise RuntimeError("Missing or repeated HIP pilot case")
+        expected = HIP_CASES if action == "hip" else {
+            "tests.integration.test_phase28h_design_run_roundtrip::" + name for name in EXPORT_SCENARIOS
+        }
+        if len(actual) != len(expected) or set(actual) != expected:
+            raise RuntimeError(f"Missing or repeated {action} case")
     elif not cases or (part is None and len(cases) < MINIMUM[action]):
         raise RuntimeError(
             f"{action}: got {len(cases)} tests, expected at least {MINIMUM[action]}"
@@ -411,6 +477,18 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if (sys.argv[1:] == ["export-replay"] and os.environ.get("CIRCLECI") == "true"
+            and os.environ.get("CIRCLE_BRANCH") == "main"):
+        from full_matrix import identity
+
+        # The ordinary main HIP check has already migrated scaffold_ci, cloned
+        # it, and exercised the clone. Use the untouched original for ROUND.
+        stamp = identity()
+        local_database(5432, None)
+        run_suite("export-replay", ROOT / "_cb_live_report")
+        if stamp != identity():
+            raise RuntimeError("Source changed during export replay")
+        sys.exit(0)
     if sys.argv[1:] == ["hip"] and os.environ.get("CIRCLECI") == "true":
         from full_matrix import full_environments, identity
 

@@ -10,6 +10,45 @@
 - เปิด Live บน main ตามคำสั่งตรวจเอกสารและแบบ 2D เท่านั้น ตรวจเนื้อหา ข้อมูลจาก Run เดียวกัน การเปิดไฟล์ มาตราส่วนและตัวอักษร ตรวจสิทธิ์และการล้างงานตามเดิม งด deploy และ Cloud Build ในรอบนี้
 - ตรวจบ้าน 3D และแก้ห้องด้วย Prompt ด้วยตา เก็บภาพก่อนและหลัง เทียบผังกับโมเดลซ้ายขวาและ Ref รอบบ้าน ดูตำแหน่งห้อง ประตู ทางเดิน แสงเงา วัสดุ และผลกระทบต่อพื้นที่ ตรวจ MUJI/HIP ก่อนอีก 10 แบบ ใช้ Live A/B หลังสเปกคงที่ ระบุเวอร์ชันสเปก หลักฐานตรวจภาพ และเกณฑ์ A/B ก่อนเริ่ม ห้ามนับ CI เป็นการผ่านสายตา
 
+### อ่าน CircleCI จาก PowerShell โดยไม่ต้องต่อแท็บ Chrome
+
+ตรวจจริงวันที่ 17 ธ.ค. 2569 ด้วย CircleCI CLI 1.23.0 และบัญชีที่ได้รับอนุญาตใน Windows ใช้ `circleci auth login` เฉพาะกรณีสิทธิ์หมดอายุหรือยังไม่เคยเชื่อม ให้เจ้าของบัญชียืนยันในเบราว์เซอร์ ห้ามคัดลอกคีย์ ไฟล์สิทธิ์ หรือ URL อนุญาตลง Git และแชท
+
+```powershell
+$cc = (Get-Command circleci.exe -ErrorAction SilentlyContinue).Source
+if (-not $cc) {
+  $cc = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\CircleCI.CLI_Microsoft.Winget.Source_8wekyb3d8bbwe\circleci.exe"
+}
+$sha = git rev-parse HEAD
+gh api "repos/Pruek-Sang/scaffold/commits/$sha/statuses?per_page=100" --jq '.[] | [.updated_at,.context,.state,.target_url] | @tsv'
+# ตัวอย่างประวัติ Pipeline 48 เท่านั้น เปลี่ยนเป็น URL ของ pipeline ที่ตรงกับ SHA ที่ต้องการ
+$run = "https://app.circleci.com/pipelines/gh/Pruek-Sang/scaffold/48"
+& $cc run get $run --json --jq '.workflows[] | [.id, (.jobs[] | [.name,.phase,.outcome,.id])]'
+& $cc run get $run --failure-report 2>&1 | Select-String '^FAILED .*test_|[0-9]+ failed,'
+```
+
+ใช้ UUID งาน `full-regression` จากผลที่ตรงกับ workflow นั้น หา step ของงานก่อนเปิดผลทีละกลุ่ม หมายเลข step เปลี่ยนได้เมื่อ config เปลี่ยน ดูเฉพาะชื่อเคส ตำแหน่ง และจำนวนที่ผ่าน
+
+```powershell
+# ตัวอย่าง Pipeline 48
+$job = "043f6e31-a795-4dd4-8324-87a641d2fd42"
+& $cc job output list $job --execution 0 --tail 2 | Select-String 'Execute full regression group'
+$step = 107
+foreach ($node in 0..3) {
+  Write-Output "node $node"
+  & $cc job output get $job --execution $node --step-num $step --strip-ansi |
+    Select-String '^(full|round): (running|[0-9]+/[0-9]+ passed)|failure location:'
+}
+```
+
+ใช้ `circleci job artifact <ledger-job-uuid> --output <empty-directory>` กับงาน master-red-ledger ที่ผ่าน ตรวจ SHA และ workflow กับใบรับผลก่อนนำเข้า ระวัง pipeline หลายรอบบน SHA เดียวกัน ห้ามนับจำนวนสถานะจากคนละรอบรวมกัน
+
+### ทวนก่อนสั่ง Full
+
+- ถ้าต้องเจาะเฉพาะปัญหาส่งออกสองเคสจากรอบ 48 ใช้ชื่อ commit ขึ้นต้นด้วย `ci: replay ROUND exports ` ตามด้วยรายละเอียด บน main รอบปกติ ระบบจะใช้ PostgreSQL ที่เตรียมแยกจาก HIP เปิดเคส one-floor-wet-core และ A ถึง G โดยระบุพารามิเตอร์ครบ ไม่มีการออกใบ Full จากชุดนี้
+- เมื่อเพิ่มเคสให้ใส่ ID ที่ตรวจทวนแล้วใน `tiers.<tier>.additions` ของ `scratch/ci/regression_timings.json` เป็นรายการ pytest node ID เต็มรวมพารามิเตอร์ ใช้เส้นทางจาก `tests/` เก็บจำนวนและแฮชแรกเริ่มของรายการเดิมไว้ เวลารวมผลต้องยังพบรายการเดิมทุกตัว รวมถึงรายการใหม่ครบชุด
+- เมื่อรอบปกติผ่านและยืนยันว่าไม่มี Full ซ้ำที่ SHA นี้ เลือกสั่ง Full ผ่าน CLI ด้วย `circleci run trigger --project gh/Pruek-Sang/scaffold --branch main --param force_full_run=true` ตรวจ revision ของงานที่เริ่มอีกครั้ง เก็บ Live และ Deploy ปิดไว้
+
 ### การปิดใบโดยหลักฐานบน CircleCI
 
 กรณีสั่งผ่านหน้า CircleCI ไม่ได้ ให้ใช้ชื่อ commit บรรทัดแรกตรงกับ `ci: request isolated Full and ROUND on main` บน main เฉพาะรอบที่ต้องตรวจ Full เท่านั้น ใช้ช่องทางนี้หรือ `force_full_run=true` เพียงครั้งเดียวต่อรอบ ใช้ผลจากสี่กลุ่มเดิม แต่ละกลุ่มแยกฐาน Full และ ROUND จากฐานชั่วคราวที่ผ่าน migration และ seed ก่อนเริ่มกระบวนการทั้งสองพร้อมกัน ห้ามใช้ข้อความนี้สั่ง Live หรือ Deploy การส่งงานทั่วไปยังรัน Fast ตามเดิม

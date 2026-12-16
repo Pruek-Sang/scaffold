@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T05:12:13+07:00",
+  "updated_at_ict": "2026-12-17T06:13:41+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -25,7 +25,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF04_DONE_RF05_HOSTED_HIP_AND_FULL_OPEN",
+    "delivery": "RF04_DONE_RF05_HIP_PASS_ROUND_AND_CI_OPEN",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -1683,13 +1683,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T05:12:13+07:00",
+    "updated_at_ict": "2026-12-17T06:13:41+07:00",
     "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "09f55d78fcea1d568d99b5221e1bcc1f89999bdc",
+    "head": "508a20614fb19329156ebf09a1eb364961bdc2ca",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "09f55d78fcea1d568d99b5221e1bcc1f89999bdc",
+    "origin_main_at_review": "508a20614fb19329156ebf09a1eb364961bdc2ca",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1813,9 +1813,50 @@
         "failed": 4,
         "skipped": 0,
         "location": "src/backend/app/services/pilot_area_ledger.py:379",
-        "fix_verification": "PENDING"
+        "fix_verification": "PASS_PIPELINES_47_AND_48"
       },
-      "full_retry_policy": "Verify targeted HIP and clone. Full on main only after targeted recovery. Keep four isolated groups, start Full and ROUND concurrently with separate databases. Require same-SHA merged evidence."
+      "full_retry_policy": "Replay two ROUND export failures on CircleCI, check backend and Fast, then request Full once. Require an aggregate receipt on the same main revision and workflow.",
+      "last_ordinary": {
+        "pipeline": 47,
+        "revision": "25b616aa",
+        "passed_jobs": 6,
+        "backend_passed": 807,
+        "hip_passed": 4
+      },
+      "last_full_attempt": {
+        "pipeline": 48,
+        "revision": "508a20614fb19329156ebf09a1eb364961bdc2ca",
+        "workflow": "88273280-f89e-4c23-aa5a-a2ae92108819",
+        "status": "FAIL",
+        "seconds": 2870,
+        "fast": 306,
+        "full": [
+          671,
+          564,
+          828,
+          523
+        ],
+        "round_pass": [
+          19,
+          17,
+          11,
+          17
+        ],
+        "round_total": [
+          19,
+          17,
+          13,
+          17
+        ],
+        "receipt": false,
+        "full_case_inventory_matches": true,
+        "errors": [
+          "backend_ci_contract:184,222",
+          "one-floor-wet-core:725",
+          "api_db_roundtrip_a_to_g:1291,527 HTTP 400"
+        ],
+        "audit": ".tmp/lean-136-1217/pipeline48-audit.json"
+      }
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",

@@ -203,6 +203,20 @@ def junit(path: Path) -> list[str]:
     return [c.attrib["classname"] + "::" + c.attrib["name"] for c in cases]
 
 
+def verify_inventory(tier: str, nodes: list[str], original: dict) -> None:
+    # Adding two cases must never mask a deleted parameter. Permit reviewed
+    # additions by exact node ID and keep the entire frozen inventory digest.
+    additions = original.get("additions", [])
+    added = set(additions)
+    if len(added) != len(additions) or not added.issubset(nodes):
+        raise ValueError(f"{tier} reviewed additions are missing or duplicated")
+    base = [case_name(node) for node in nodes if node not in added]
+    if (len(nodes) != len(set(nodes)) or len(base) != original["count"]
+            or digest(base) != original["inventory"]):
+        raise ValueError(f"{tier} baseline changed without an inventory review")
+    print(f"{tier} verified {len(base)} original cases and {len(added)} reviewed additions")
+
+
 def audit(root: Path, stamp: dict, mode: str) -> dict:
     if {p.name for p in root.iterdir()} != {str(i) for i in range(PARTS)}:
         raise ValueError("Expected exactly four groups")
@@ -235,11 +249,7 @@ def audit(root: Path, stamp: dict, mode: str) -> dict:
     if Counter(expected) != Counter(list(seen)):
         raise ValueError("Partition did not cover the original inventory exactly once")
     for tier, nodes in inventory.items():
-        original = history[tier]
-        same = digest(list(map(case_name, nodes))) == original["inventory"]
-        print(f"{tier} {len(nodes)} cases, identical to initial #131 inventory: {same}")
-        if len(nodes) < original["count"] or (len(nodes) == original["count"] and not same):
-            raise ValueError(f"{tier} baseline changed without an inventory review")
+        verify_inventory(tier, nodes, history[tier])
     if mode == "full":
         paths = [root / str(i) / "regression-round.xml" for i in range(PARTS)]
         baseline = json.loads(BASELINE.read_text(encoding="utf8"))
