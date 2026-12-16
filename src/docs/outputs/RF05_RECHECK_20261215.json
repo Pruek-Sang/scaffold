@@ -1,0 +1,537 @@
+{
+  "ticket": 131,
+  "status": "IN_PROGRESS",
+  "baseline": "1e223cd6355609ac5ff27378e27e692f83715397",
+  "updated_at_ict": "2026-12-15T19:05:44+07:00",
+  "use": "PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง",
+  "scope": "Civil, fixture and pump replay on frozen RF04 inputs. Prior provisional prices are separate from revised quantities. No new issued documents or price approval.",
+  "tests": {
+    "initial_civil": {
+      "tests": 67,
+      "failures": 6,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "f84dc4becc77e0626dddcab6812b271b0e327d2c457bdf19970ab99315c791ca"
+    },
+    "broader_civil_before_riser_fix": {
+      "tests": 302,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "91d6ec7f865b08414d380b4b7c56b6ce7b0304af5770f77566ccee7dade907a8"
+    },
+    "pipe_water_electrical_model_stair": {
+      "tests": 492,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "939713a06582926d9eb666f9875d63f6d44bfec2868d4a8f13c030ea92d77810"
+    },
+    "pipe_axis_controls": {
+      "tests": 84,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "ad65ad9df77b76ca9c79658f43ca326e6b5a0ad357bb114c75c3d307022a31af"
+    },
+    "frontend_documents": {
+      "tests": 113,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "559a8c9cec0c6bdd0b1aa4f95684c49edec2989422462820b8510c3018fd740c"
+    }
+  },
+  "sources": {
+    "src/backend/app/services/mep_design_basis.py": "da7224312c03a0b25aafe3a5b9aef16c69ad43d05546d8641c8b5879cce01aad",
+    "src/backend/app/services/mep_materializer.py": "55e8dd434840140de0567491ad2e3072bae4771ae1a349e25637f3e169c9d208",
+    "src/backend/app/services/bim_lapin/sanitary_coordination.py": "520cdb80541af964c2e97f82aabd3c8c28927dc07521f804052baae70adc1134",
+    "src/backend/app/services/generators/sanitary_route_model.py": "a3b2d471efbb1fcdcc1babccec6c216e87814a2b38f511b4e06fe6b450ea9792",
+    "src/backend/app/services/calculators/sanitary_placement.py": "ad85e9d0bf77977b2459469116ff127ff6683c1963bb3e5ab63126fed6b8a76d",
+    "src/backend/app/services/calculators/civil_v2/support_transfer.py": "abc24956ace48c637800226641e55eb81f2ce270022a4a750ff078afb976aeb0",
+    "src/backend/app/services/calculators/civil_v2/pipeline.py": "2152b9d091d5d0fe337a0e0c2579c5c28195ece285c562e662422531a62f9f43",
+    "src/backend/app/services/calculators/civil_v2/framing_load_path.py": "91a9035eab40ed4e01fe00eceda90f2aa2eb85ece84d604470c57048abe6eef9",
+    "src/backend/tests/unit/civil/test_civil_v2_benchmarks.py": "89772d4d47b72653f9dfabf455dd8b43f85fa4be8348075a7966a18fd86d69a9",
+    "src/backend/tests/unit/civil/test_support_transfer.py": "eb74cbf95125b79ffa3857314cf0d032b40378bb83e503200e44cd332bda6424",
+    "src/backend/tests/unit/bim_lapin/test_sanitary_ifc.py": "ec2147d80f206513b364a82d9214dc2f6b0921afd86c979d56129b217eb4374d",
+    "src/backend/tests/unit/test_phase28i_floor_plate_stair_support.py": "53d6b7cf0b6eb29dd8fe50c8ba9f13848ea42fafe88bdd5c65f82704739cf7b8",
+    "src/backend/tests/calculators/test_phase28i_sanitary_fixture_placement.py": "1b64a3ff67cbeea236105f329afbf7cf0192ff471cb8f52fe4454960049e10ff",
+    "src/backend/app/services/bim_lapin/scene_compiler.py": "88b4a050dba24cee78689703f72b871dedf5e1c1f8fa23ec951500b94525dfc6",
+    "src/backend/app/api/bim_lapin.py": "b17ff3c90eed90aafbf87197302ff48786d7171dd06f096dfb019e5a3df32946",
+    "src/backend/app/services/generators/bim_model_generator.py": "e2ebbe6175c5b60b64954d1a08a4581e5b22d8bf1f2d8b7e7fa4f849c084690c",
+    "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py": "949a23365897abb011a579db112dffa0077dc1905496361275f63bd78d2a5837",
+    "src/backend/app/services/bim_lapin/pipe_axis_review.py": "fbea6a10666832125620a07d12368c0271b5b5cd57304b41fa6c9cfa99796e53"
+  },
+  "runs": {
+    "close-left": {
+      "archetype": "SC-2F-HIP",
+      "hand": "left",
+      "run": "925df8e5-6685-456a-b8b7-b14ac3601be4",
+      "input_sha256": "11304b3695fc8dff1a08956fb6c0bb52af26ddd5c504bdab762da267d19b3424",
+      "preliminary_replay": {
+        "soil": {
+          "allowable_bearing_kpa": 80.0,
+          "basis": "gross",
+          "source_status": "profile_assumed",
+          "soil_test_required": true,
+          "soft_clay_pile_threshold_kpa": 50.0,
+          "default_pile_safe_load_kn": 200.0,
+          "default_pile_diameter_mm": 220.0,
+          "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction."
+        },
+        "foundation_count": 9,
+        "beam_count": 24,
+        "equilibrium": {
+          "applied_dead_kn": 2826.2802836472747,
+          "footings_dead_kn": 2654.716283647275,
+          "slab_on_ground_dead_kn": 171.564,
+          "dead_error_kn": 0.0,
+          "applied_live_kn": 438.1488800000001,
+          "footings_live_kn": 339.18,
+          "slab_on_ground_live_kn": 98.96888000000001,
+          "live_error_kn": 5.684341886080802e-14,
+          "balanced": true
+        },
+        "support_review": "NEEDS_EVIDENCE",
+        "walls_kn": {
+          "coincident_removed_kn": 524.9448,
+          "preliminary_panel_allowance_kn": 403.9281,
+          "unassigned_kn": 0.0
+        },
+        "civil_quantities": {
+          "boq.civil_v2.concrete.footing": [
+            21.3327,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.column": [
+            2.088,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.grade_beam": [
+            5.8615,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.floor_beam": [
+            6.394,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.suspended_slab": [
+            25.4378,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.slab_on_ground": [
+            5.046,
+            "m3"
+          ],
+          "boq.civil_v2.rebar.SD40.12": [
+            3581.7,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SR24.9": [
+            975.94,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.16": [
+            1051.75,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.25": [
+            105.13,
+            "kg"
+          ],
+          "boq.civil_v2.formwork.grade_beam": [
+            58.615,
+            "m2"
+          ]
+        },
+        "totals": {
+          "total_net_concrete_m3": 66.16,
+          "total_formwork_m2": 382.2504,
+          "total_rebar_kg": 5714.52
+        },
+        "fixture_count": 13,
+        "pump_power_w": 332.4,
+        "tank_recommended_l": 1500
+      },
+      "rf04_original": {
+        "pump_circuit_count": 1,
+        "circuits": 21,
+        "missing_z_vertices": 146,
+        "route_segments": 41,
+        "schematic_risers": 3,
+        "equipment_weight_basis": "Aggregate outdoor unit mass, location preliminary",
+        "solar": "ready",
+        "solar_installed_total_thb": "0.00",
+        "quantity_rows": 116,
+        "priced_rows": 78,
+        "unpriced_rows": 38,
+        "provisional_total_thb": "299061.03",
+        "row_discrepancies": [],
+        "cad_axes": {
+          "axis_digest_mismatches": 0,
+          "plan_projection_rows": {
+            "drain": 10,
+            "supply": 10,
+            "vent": 14,
+            "soil": 4
+          },
+          "xyz_complete": 0,
+          "working_clearance": "missing",
+          "clash_status": "NEEDS_EVIDENCE"
+        }
+      }
+    },
+    "close-right": {
+      "archetype": "SC-2F-HIP",
+      "hand": "right",
+      "run": "49d0fae4-e5cc-4105-801c-54aa65c25be1",
+      "input_sha256": "2a0f7db86bf559cd2943e43fd152f5f6cd00df8feb2720de735c138d0029c7e6",
+      "preliminary_replay": {
+        "soil": {
+          "allowable_bearing_kpa": 80.0,
+          "basis": "gross",
+          "source_status": "profile_assumed",
+          "soil_test_required": true,
+          "soft_clay_pile_threshold_kpa": 50.0,
+          "default_pile_safe_load_kn": 200.0,
+          "default_pile_diameter_mm": 220.0,
+          "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction."
+        },
+        "foundation_count": 9,
+        "beam_count": 24,
+        "equilibrium": {
+          "applied_dead_kn": 2826.2802836472747,
+          "footings_dead_kn": 2654.716283647275,
+          "slab_on_ground_dead_kn": 171.564,
+          "dead_error_kn": 0.0,
+          "applied_live_kn": 438.1488800000001,
+          "footings_live_kn": 339.17999999999995,
+          "slab_on_ground_live_kn": 98.96888000000001,
+          "live_error_kn": 1.1368683772161603e-13,
+          "balanced": true
+        },
+        "support_review": "NEEDS_EVIDENCE",
+        "walls_kn": {
+          "coincident_removed_kn": 524.9448,
+          "preliminary_panel_allowance_kn": 403.9281,
+          "unassigned_kn": 0.0
+        },
+        "civil_quantities": {
+          "boq.civil_v2.concrete.footing": [
+            21.3327,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.column": [
+            2.088,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.grade_beam": [
+            5.8615,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.floor_beam": [
+            6.394,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.suspended_slab": [
+            25.4378,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.slab_on_ground": [
+            5.046,
+            "m3"
+          ],
+          "boq.civil_v2.rebar.SD40.12": [
+            3581.7,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SR24.9": [
+            975.94,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.16": [
+            1051.75,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.25": [
+            105.13,
+            "kg"
+          ],
+          "boq.civil_v2.formwork.grade_beam": [
+            58.615,
+            "m2"
+          ]
+        },
+        "totals": {
+          "total_net_concrete_m3": 66.16,
+          "total_formwork_m2": 382.2504,
+          "total_rebar_kg": 5714.52
+        },
+        "fixture_count": 13,
+        "pump_power_w": 332.4,
+        "tank_recommended_l": 1500
+      },
+      "rf04_original": {
+        "pump_circuit_count": 1,
+        "circuits": 21,
+        "missing_z_vertices": 147,
+        "route_segments": 41,
+        "schematic_risers": 3,
+        "equipment_weight_basis": "Aggregate outdoor unit mass, location preliminary",
+        "solar": "ready",
+        "solar_installed_total_thb": "0.00",
+        "quantity_rows": 115,
+        "priced_rows": 78,
+        "unpriced_rows": 37,
+        "provisional_total_thb": "299061.03",
+        "row_discrepancies": [],
+        "cad_axes": {
+          "axis_digest_mismatches": 0,
+          "plan_projection_rows": {
+            "drain": 10,
+            "supply": 10,
+            "vent": 14,
+            "soil": 4
+          },
+          "xyz_complete": 0,
+          "working_clearance": "missing",
+          "clash_status": "NEEDS_EVIDENCE"
+        }
+      }
+    },
+    "din-left": {
+      "archetype": "SC-1F-MUJI",
+      "hand": "left",
+      "run": "4419e6ac-aaa0-4d02-8584-23db07e35cd9",
+      "input_sha256": "b6f90a6fc8123c7e63269ead2f55ef4569e89aad7a8e5e0b30e6271f3a019da2",
+      "preliminary_replay": {
+        "soil": {
+          "allowable_bearing_kpa": 80.0,
+          "basis": "gross",
+          "source_status": "profile_assumed",
+          "soil_test_required": true,
+          "soft_clay_pile_threshold_kpa": 50.0,
+          "default_pile_safe_load_kn": 200.0,
+          "default_pile_diameter_mm": 220.0,
+          "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction."
+        },
+        "foundation_count": 10,
+        "beam_count": 13,
+        "equilibrium": {
+          "applied_dead_kn": 1309.7820000000002,
+          "footings_dead_kn": 1212.168,
+          "slab_on_ground_dead_kn": 97.61399999999999,
+          "dead_error_kn": 2.2737367544323206e-13,
+          "applied_live_kn": 197.74988000000002,
+          "footings_live_kn": 141.44000000000003,
+          "slab_on_ground_live_kn": 56.30988000000001,
+          "live_error_kn": 0.0,
+          "balanced": true
+        },
+        "support_review": "NEEDS_EVIDENCE",
+        "walls_kn": {
+          "coincident_removed_kn": 338.688,
+          "preliminary_panel_allowance_kn": 302.4,
+          "unassigned_kn": 0.0
+        },
+        "civil_quantities": {
+          "boq.civil_v2.concrete.footing": [
+            6.4054,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.column": [
+            1.12,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.grade_beam": [
+            5.133,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.suspended_slab": [
+            10.6076,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.slab_on_ground": [
+            2.871,
+            "m3"
+          ],
+          "boq.civil_v2.rebar.SD40.12": [
+            1380.78,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SR24.9": [
+            461.39,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.16": [
+            347.97,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.20": [
+            284.07,
+            "kg"
+          ],
+          "boq.civil_v2.formwork.grade_beam": [
+            51.33,
+            "m2"
+          ]
+        },
+        "totals": {
+          "total_net_concrete_m3": 26.137,
+          "total_formwork_m2": 162.0975,
+          "total_rebar_kg": 2474.21
+        },
+        "fixture_count": 9,
+        "pump_power_w": 291.8,
+        "tank_recommended_l": 1000
+      },
+      "rf04_original": {
+        "pump_circuit_count": 1,
+        "circuits": 12,
+        "missing_z_vertices": 95,
+        "route_segments": 26,
+        "schematic_risers": 0,
+        "equipment_weight_basis": "Aggregate outdoor unit mass, location preliminary",
+        "solar": "ready",
+        "solar_installed_total_thb": "0.00",
+        "quantity_rows": 87,
+        "priced_rows": 50,
+        "unpriced_rows": 37,
+        "provisional_total_thb": "171234.17",
+        "row_discrepancies": [],
+        "cad_axes": {
+          "axis_digest_mismatches": 0,
+          "plan_projection_rows": {
+            "drain": 7,
+            "supply": 7,
+            "vent": 9,
+            "soil": 3
+          },
+          "xyz_complete": 0,
+          "working_clearance": "plan_only",
+          "clash_status": "NEEDS_EVIDENCE"
+        }
+      }
+    },
+    "din-right": {
+      "archetype": "SC-1F-MUJI",
+      "hand": "right",
+      "run": "d8f8ddd7-512f-4ede-8965-a13182cb4adc",
+      "input_sha256": "fd6edf121fd7cca638ed4bb3adbe6e1d3d729645f0d535781b68a6e9c95ae5e4",
+      "preliminary_replay": {
+        "soil": {
+          "allowable_bearing_kpa": 80.0,
+          "basis": "gross",
+          "source_status": "profile_assumed",
+          "soil_test_required": true,
+          "soft_clay_pile_threshold_kpa": 50.0,
+          "default_pile_safe_load_kn": 200.0,
+          "default_pile_diameter_mm": 220.0,
+          "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction."
+        },
+        "foundation_count": 10,
+        "beam_count": 13,
+        "equilibrium": {
+          "applied_dead_kn": 1309.7820000000002,
+          "footings_dead_kn": 1212.168,
+          "slab_on_ground_dead_kn": 97.61399999999999,
+          "dead_error_kn": 2.2737367544323206e-13,
+          "applied_live_kn": 197.74988000000002,
+          "footings_live_kn": 141.44,
+          "slab_on_ground_live_kn": 56.30988000000001,
+          "live_error_kn": 0.0,
+          "balanced": true
+        },
+        "support_review": "NEEDS_EVIDENCE",
+        "walls_kn": {
+          "coincident_removed_kn": 338.688,
+          "preliminary_panel_allowance_kn": 302.4,
+          "unassigned_kn": 0.0
+        },
+        "civil_quantities": {
+          "boq.civil_v2.concrete.footing": [
+            6.4054,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.column": [
+            1.12,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.grade_beam": [
+            5.133,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.suspended_slab": [
+            10.6076,
+            "m3"
+          ],
+          "boq.civil_v2.concrete.slab_on_ground": [
+            2.871,
+            "m3"
+          ],
+          "boq.civil_v2.rebar.SD40.12": [
+            1380.78,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SR24.9": [
+            461.39,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.16": [
+            347.97,
+            "kg"
+          ],
+          "boq.civil_v2.rebar.SD40.20": [
+            284.07,
+            "kg"
+          ],
+          "boq.civil_v2.formwork.grade_beam": [
+            51.33,
+            "m2"
+          ]
+        },
+        "totals": {
+          "total_net_concrete_m3": 26.137,
+          "total_formwork_m2": 162.0975,
+          "total_rebar_kg": 2474.21
+        },
+        "fixture_count": 9,
+        "pump_power_w": 291.8,
+        "tank_recommended_l": 1000
+      },
+      "rf04_original": {
+        "pump_circuit_count": 1,
+        "circuits": 12,
+        "missing_z_vertices": 95,
+        "route_segments": 26,
+        "schematic_risers": 0,
+        "equipment_weight_basis": "Aggregate outdoor unit mass, location preliminary",
+        "solar": "ready",
+        "solar_installed_total_thb": "0.00",
+        "quantity_rows": 87,
+        "priced_rows": 50,
+        "unpriced_rows": 37,
+        "provisional_total_thb": "171396.62",
+        "row_discrepancies": [],
+        "cad_axes": {
+          "axis_digest_mismatches": 0,
+          "plan_projection_rows": {
+            "drain": 7,
+            "supply": 7,
+            "vent": 9,
+            "soil": 3
+          },
+          "xyz_complete": 0,
+          "working_clearance": "plan_only",
+          "clash_status": "NEEDS_EVIDENCE"
+        }
+      }
+    }
+  },
+  "open": [
+    "Complete roof integration and fresh paired API, CAD and BOQ readback.",
+    "Confirm site supports, soil, missing pipe elevations and installation clearance separately. No construction approval.",
+    "Remaining C041–C046 checks and RF06 visual parity pending."
+  ],
+  "test_note": "Scopes overlap. The 492-test suite includes both prior drawing failures. The 84 tests include current model controls. Counts are not additive."
+}

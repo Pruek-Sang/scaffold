@@ -1,0 +1,1081 @@
+{
+  "scope": "PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง",
+  "ticket": 131,
+  "baseline": "1e223cd6",
+  "date_ict": "2026-12-16",
+  "source_note": "Local API captures before adding pair coverage to the viewer. Recompiled structures against each stored axis set and panel. All earlier pipe review fields match. Scope counts overlap. No hosted, construction or Full verdict here.",
+  "scoped_runs": {
+    "c038-api": {
+      "passed": 26,
+      "junit_sha256": "33e8f1a1a0bd4525ffc2444cbda8e077cea780ef4b7d3d8ca9d536704032e358"
+    },
+    "paired": {
+      "passed": 4,
+      "junit_sha256": "3c84440f24885f3e9fa3854c218603f521fc28d560c776e10e2416638b8bae27"
+    },
+    "c039-040-current": {
+      "passed": 492,
+      "junit_sha256": "939713a06582926d9eb666f9875d63f6d44bfec2868d4a8f13c030ea92d77810"
+    },
+    "c044-integrated": {
+      "passed": 84,
+      "junit_sha256": "ad65ad9df77b76ca9c79658f43ca326e6b5a0ad357bb114c75c3d307022a31af"
+    },
+    "c046-doc": {
+      "passed": 113,
+      "junit_sha256": "559a8c9cec0c6bdd0b1aa4f95684c49edec2989422462820b8510c3018fd740c"
+    },
+    "review1216": {
+      "passed": 723,
+      "junit_sha256": "9adeaf0e0217e33e1beea98ccabd8ff95d35b018805ca28d78f7afcd33a74413"
+    },
+    "pumpMirrorPair": {
+      "passed": 10,
+      "junit_sha256": "23b24f612ef586fdafa9f3b1e44cde8b088a9421922e924f18a411333d4ba0fd"
+    },
+    "newPumpCad": {
+      "passed": 2,
+      "junit_sha256": "70b2715c2db7627e58b663c932ee98f3f426e84928dc7ba88d61e7d8ac9d6abc"
+    },
+    "pairCoverage": {
+      "passed": 84,
+      "junit_sha256": "45c70992081de5e66c4e8464a8bbe5f8035b8488d8c74f62bf77187e0bb0764f"
+    }
+  },
+  "current": {
+    "close-left": {
+      "run": "0f13563b-527f-4122-8846-340e65cfdf0d",
+      "spec": "bbe1891c-144f-47b3-b08c-d0366ab110ef",
+      "input_sha256": "774a4f5255b4ec532a48fb450e67ce96347168c0877bf4a7d667549157cebb20",
+      "export_register_sha256": "5e0c1ce0f2341617ab00c70909cf9df9dfc5fbec9f566c7f298c0c825a2e3d1d",
+      "checked_sha256": "639a9559436a580f974e9e20da7020e9ca27f6885e8f003233eafc7196b0d2d1",
+      "files": 16,
+      "cad_truth": "PASS",
+      "clean_dxf": 6,
+      "pdfa_2b": 4,
+      "ifc_inventory": {
+        "step_fixtures": 13,
+        "step_pipes": 38
+      },
+      "soil_kpa_assumed": 80.0,
+      "soil_test_required": true,
+      "load_balance": {
+        "balanced": true,
+        "dead_error_kn": 0.0,
+        "live_error_kn": 5.684341886080802e-14,
+        "applied_dead_kn": 2826.2802836472747,
+        "applied_live_kn": 438.1488800000001,
+        "footings_dead_kn": 2654.716283647275,
+        "footings_live_kn": 339.18,
+        "slab_on_ground_dead_kn": 171.564,
+        "slab_on_ground_live_kn": 98.96888000000001
+      },
+      "takeoff": {
+        "total_rebar_kg": 5714.52,
+        "rebar_by_grade_kg": {
+          "SD40": 4738.58,
+          "SR24": 975.94
+        },
+        "total_formwork_m2": 382.2504,
+        "deduplication_note": "Column heights stop at slab soffits and beams use net clear span between column faces; zero double counting.",
+        "total_net_concrete_m3": 66.16,
+        "concrete_by_category_m3": {
+          "column": 2.088,
+          "footing": 21.3327,
+          "floor_beam": 6.394,
+          "grade_beam": 5.8615,
+          "slab_on_ground": 5.046,
+          "suspended_slab": 25.4378
+        },
+        "formwork_by_category_m2": {
+          "column": 41.76,
+          "footing": 36.11,
+          "floor_beam": 76.18,
+          "grade_beam": 58.615,
+          "slab_on_ground": 0.0,
+          "suspended_slab": 169.5854
+        }
+      },
+      "fixtures": 13,
+      "routes": 41,
+      "missing_z": 146,
+      "complete_axes": 0,
+      "schematic_risers": 3,
+      "clash": "NEEDS_EVIDENCE",
+      "air_conditioning": [
+        {
+          "id": "b08b06a6-8b6c-451c-ba9d-a5df9e0ccb4d",
+          "btu": 12000,
+          "power_w": 1200.0
+        },
+        {
+          "id": "353b7865-2226-41a2-97a3-546bf76a916e",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "2fc87611-1c5d-4ee1-8b15-9df427ef7038",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "8b6bd7ec-8be5-461e-8113-6c728b5b1b9f",
+          "btu": 9000,
+          "power_w": 900.0
+        }
+      ],
+      "outdoor_kg": 48.2,
+      "solar": "ready",
+      "phases": 3,
+      "circuits": 21,
+      "main_current_a": 35.55,
+      "main_a": 40.0,
+      "meter": "15(45)A 3P",
+      "panel_basis_present": false,
+      "pump": {
+        "circuit": "C-21",
+        "power_w": 332.4,
+        "panel_x": 10.56,
+        "panel_y": 3.595,
+        "pump_x": 4.3875,
+        "pump_y": 14.325,
+        "estimated_route_m": 16.9
+      },
+      "estimate_edition": "TH-2026-12-13-v3",
+      "rate_hash": "bb00cf6a097833d522c14a43af11acb963f2a39319f0ed44d16eb8b74a54e2ac",
+      "currency": "THB",
+      "price_status": "PROVISIONAL",
+      "quantity_ids": 116,
+      "priced": 78,
+      "unpriced": 38,
+      "priced_subtotal": "299061.03",
+      "unpriced_by_kind": {
+        "air_conditioner": 3,
+        "branch_breaker": 21,
+        "concrete": 6,
+        "door": 1,
+        "formwork": 1,
+        "pump": 1,
+        "rebar": 4,
+        "wall_head_joint": 1
+      },
+      "excel": {
+        "A3": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "A4": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "FIXTURE-SCHEDULE": {
+          "cells": 4,
+          "issued_state": "xlDone"
+        },
+        "LOAD-SCHEDULE": {
+          "cells": 24,
+          "issued_state": "xlDone"
+        },
+        "REBAR-SCHEDULE": {
+          "cells": 3,
+          "issued_state": "xlDone"
+        },
+        "BOQ-ARCH": {
+          "cells": 351,
+          "issued_state": "xlPending",
+          "verified_total_thb": "96030.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-CONC": {
+          "cells": 103,
+          "issued_state": "xlPending",
+          "verified_total_thb": "0.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-DW": {
+          "cells": 55,
+          "issued_state": "xlPending",
+          "verified_total_thb": "104000.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-ELEC": {
+          "cells": 330,
+          "issued_state": "xlPending",
+          "verified_total_thb": "58361.03",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-SAN": {
+          "cells": 38,
+          "issued_state": "xlPending",
+          "verified_total_thb": "40670.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        }
+      },
+      "pair_coverage_replay": {
+        "beams": {
+          "tested": 0,
+          "missing": 2304,
+          "not_applicable": 0
+        },
+        "roof_tie_beams": {
+          "tested": 0,
+          "missing": 1152,
+          "not_applicable": 0
+        },
+        "slabs": {
+          "tested": 0,
+          "missing": 192,
+          "not_applicable": 0
+        },
+        "ceilings": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "columns": {
+          "tested": 0,
+          "missing": 1728,
+          "not_applicable": 0
+        },
+        "pedestals": {
+          "tested": 0,
+          "missing": 864,
+          "not_applicable": 0
+        },
+        "foundations": {
+          "tested": 0,
+          "missing": 864,
+          "not_applicable": 0
+        },
+        "cabinet": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "outer_diameters_and_insulation": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "conduit_and_tray_xyz": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "shaft_and_sleeve_authorization": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "service_access_heights": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "fixture_ports_and_connections": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "panel_plan": {
+          "tested": 0,
+          "missing": 96,
+          "not_applicable": 0
+        },
+        "schematic_risers": {
+          "tested": 0,
+          "missing": 0,
+          "not_applicable": 3
+        }
+      }
+    },
+    "close-right": {
+      "run": "cdf98b75-d07c-4a76-9b70-57fb9e13e422",
+      "spec": "11d51173-5268-48ea-8719-facfbd3c48e6",
+      "input_sha256": "645f492539b7ce5b461b44d5ac5d93c6f969cdc36e2f07cc5cfb92900c5b443f",
+      "export_register_sha256": "a33d9ef55c2dd870c7151438e8e9ccdc185959feeaa962df2839a7151ca59c46",
+      "checked_sha256": "63a9204aff64aaf9adf2e351901d8fe2c80a175daf47ddd4258717046841c829",
+      "files": 16,
+      "cad_truth": "PASS",
+      "clean_dxf": 6,
+      "pdfa_2b": 4,
+      "ifc_inventory": {
+        "step_fixtures": 13,
+        "step_pipes": 38
+      },
+      "soil_kpa_assumed": 80.0,
+      "soil_test_required": true,
+      "load_balance": {
+        "balanced": true,
+        "dead_error_kn": 0.0,
+        "live_error_kn": 1.1368683772161603e-13,
+        "applied_dead_kn": 2826.2802836472747,
+        "applied_live_kn": 438.1488800000001,
+        "footings_dead_kn": 2654.716283647275,
+        "footings_live_kn": 339.17999999999995,
+        "slab_on_ground_dead_kn": 171.564,
+        "slab_on_ground_live_kn": 98.96888000000001
+      },
+      "takeoff": {
+        "total_rebar_kg": 5714.52,
+        "rebar_by_grade_kg": {
+          "SD40": 4738.58,
+          "SR24": 975.94
+        },
+        "total_formwork_m2": 382.2504,
+        "deduplication_note": "Column heights stop at slab soffits and beams use net clear span between column faces; zero double counting.",
+        "total_net_concrete_m3": 66.16,
+        "concrete_by_category_m3": {
+          "column": 2.088,
+          "footing": 21.3327,
+          "floor_beam": 6.394,
+          "grade_beam": 5.8615,
+          "slab_on_ground": 5.046,
+          "suspended_slab": 25.4378
+        },
+        "formwork_by_category_m2": {
+          "column": 41.76,
+          "footing": 36.11,
+          "floor_beam": 76.18,
+          "grade_beam": 58.615,
+          "slab_on_ground": 0.0,
+          "suspended_slab": 169.5854
+        }
+      },
+      "fixtures": 13,
+      "routes": 41,
+      "missing_z": 148,
+      "complete_axes": 0,
+      "schematic_risers": 3,
+      "clash": "NEEDS_EVIDENCE",
+      "air_conditioning": [
+        {
+          "id": "506017be-49f9-4768-9fe2-992be1a652ab",
+          "btu": 12000,
+          "power_w": 1200.0
+        },
+        {
+          "id": "a193354d-6218-4127-84b4-80a38b6db9d5",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "9c831c68-e36d-4f90-a6ea-09d2c5469293",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "5c1e60ba-7746-4984-8ed7-98495fcb47e9",
+          "btu": 9000,
+          "power_w": 900.0
+        }
+      ],
+      "outdoor_kg": 48.2,
+      "solar": "ready",
+      "phases": 3,
+      "circuits": 21,
+      "main_current_a": 35.55,
+      "main_a": 40.0,
+      "meter": "15(45)A 3P",
+      "panel_basis_present": false,
+      "pump": {
+        "circuit": "C-21",
+        "power_w": 332.4,
+        "panel_x": 3.94,
+        "panel_y": 3.595,
+        "pump_x": 10.1125,
+        "pump_y": 14.325,
+        "estimated_route_m": 16.9
+      },
+      "estimate_edition": "TH-2026-12-13-v3",
+      "rate_hash": "bb00cf6a097833d522c14a43af11acb963f2a39319f0ed44d16eb8b74a54e2ac",
+      "currency": "THB",
+      "price_status": "PROVISIONAL",
+      "quantity_ids": 116,
+      "priced": 78,
+      "unpriced": 38,
+      "priced_subtotal": "299061.03",
+      "unpriced_by_kind": {
+        "air_conditioner": 3,
+        "branch_breaker": 21,
+        "concrete": 6,
+        "door": 1,
+        "formwork": 1,
+        "pump": 1,
+        "rebar": 4,
+        "wall_head_joint": 1
+      },
+      "excel": {
+        "A3": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "A4": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "FIXTURE-SCHEDULE": {
+          "cells": 4,
+          "issued_state": "xlDone"
+        },
+        "LOAD-SCHEDULE": {
+          "cells": 24,
+          "issued_state": "xlDone"
+        },
+        "REBAR-SCHEDULE": {
+          "cells": 3,
+          "issued_state": "xlDone"
+        },
+        "BOQ-ARCH": {
+          "cells": 351,
+          "issued_state": "xlPending",
+          "verified_total_thb": "96030.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-CONC": {
+          "cells": 103,
+          "issued_state": "xlPending",
+          "verified_total_thb": "0.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-DW": {
+          "cells": 55,
+          "issued_state": "xlPending",
+          "verified_total_thb": "104000.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-ELEC": {
+          "cells": 330,
+          "issued_state": "xlPending",
+          "verified_total_thb": "58361.03",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-SAN": {
+          "cells": 38,
+          "issued_state": "xlPending",
+          "verified_total_thb": "40670.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        }
+      },
+      "pair_coverage_replay": {
+        "beams": {
+          "tested": 0,
+          "missing": 2280,
+          "not_applicable": 0
+        },
+        "roof_tie_beams": {
+          "tested": 0,
+          "missing": 1140,
+          "not_applicable": 0
+        },
+        "slabs": {
+          "tested": 0,
+          "missing": 190,
+          "not_applicable": 0
+        },
+        "ceilings": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "columns": {
+          "tested": 0,
+          "missing": 1710,
+          "not_applicable": 0
+        },
+        "pedestals": {
+          "tested": 0,
+          "missing": 855,
+          "not_applicable": 0
+        },
+        "foundations": {
+          "tested": 0,
+          "missing": 855,
+          "not_applicable": 0
+        },
+        "cabinet": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "outer_diameters_and_insulation": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "conduit_and_tray_xyz": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "shaft_and_sleeve_authorization": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "service_access_heights": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "fixture_ports_and_connections": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "panel_plan": {
+          "tested": 0,
+          "missing": 95,
+          "not_applicable": 0
+        },
+        "schematic_risers": {
+          "tested": 0,
+          "missing": 0,
+          "not_applicable": 3
+        }
+      }
+    },
+    "din-left": {
+      "run": "0f265e1f-76af-4ca5-adb1-93f10a95b145",
+      "spec": "a709517a-59a0-44b9-9051-262da8c27e09",
+      "input_sha256": "72dc8fed2b1cb8d6ad5b150938d3ae7cafdc6293ea8cc88a39f1e169f6e04bcb",
+      "export_register_sha256": "e37137b5f8a021afb7527c23bd4a0b1ea44c05947e4c3ebec25bedd171de26d7",
+      "checked_sha256": "88fd1f696538ca87672d6c42908eb25a4e1094d94b891576b624a59b37c4168d",
+      "files": 16,
+      "cad_truth": "PASS",
+      "clean_dxf": 5,
+      "pdfa_2b": 4,
+      "ifc_inventory": {
+        "step_fixtures": 9,
+        "step_pipes": 26
+      },
+      "soil_kpa_assumed": 80.0,
+      "soil_test_required": true,
+      "load_balance": {
+        "balanced": true,
+        "dead_error_kn": 2.2737367544323206e-13,
+        "live_error_kn": 0.0,
+        "applied_dead_kn": 1309.7820000000002,
+        "applied_live_kn": 197.74988000000002,
+        "footings_dead_kn": 1212.168,
+        "footings_live_kn": 141.44000000000003,
+        "slab_on_ground_dead_kn": 97.61399999999999,
+        "slab_on_ground_live_kn": 56.30988000000001
+      },
+      "takeoff": {
+        "total_rebar_kg": 2474.21,
+        "rebar_by_grade_kg": {
+          "SD40": 2012.82,
+          "SR24": 461.39
+        },
+        "total_formwork_m2": 162.0975,
+        "deduplication_note": "Column heights stop at slab soffits and beams use net clear span between column faces; zero double counting.",
+        "total_net_concrete_m3": 26.137,
+        "concrete_by_category_m3": {
+          "column": 1.12,
+          "footing": 6.4054,
+          "grade_beam": 5.133,
+          "slab_on_ground": 2.871,
+          "suspended_slab": 10.6076
+        },
+        "formwork_by_category_m2": {
+          "column": 22.4,
+          "footing": 17.65,
+          "grade_beam": 51.33,
+          "slab_on_ground": 0.0,
+          "suspended_slab": 70.7175
+        }
+      },
+      "fixtures": 9,
+      "routes": 26,
+      "missing_z": 95,
+      "complete_axes": 0,
+      "schematic_risers": 0,
+      "clash": "NEEDS_EVIDENCE",
+      "air_conditioning": [
+        {
+          "id": "c0621c57-c924-4565-9a72-bcfd4348acf8",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "5c9868fa-1cf6-45b2-92e8-f6c30484d025",
+          "btu": 9000,
+          "power_w": 900.0
+        }
+      ],
+      "outdoor_kg": 25.5,
+      "solar": "ready",
+      "phases": 1,
+      "circuits": 12,
+      "main_current_a": 64.59,
+      "main_a": 80.0,
+      "meter": "30(100)A",
+      "panel_basis_present": true,
+      "pump": {
+        "circuit": "C-12",
+        "power_w": 291.8,
+        "panel_x": 5.54,
+        "panel_y": 4.24,
+        "pump_x": 5.925,
+        "pump_y": 13.825,
+        "estimated_route_m": 9.97
+      },
+      "estimate_edition": "TH-2026-12-13-v3",
+      "rate_hash": "bb00cf6a097833d522c14a43af11acb963f2a39319f0ed44d16eb8b74a54e2ac",
+      "currency": "THB",
+      "price_status": "PROVISIONAL",
+      "quantity_ids": 86,
+      "priced": 50,
+      "unpriced": 36,
+      "priced_subtotal": "171234.17",
+      "unpriced_by_kind": {
+        "air_conditioner": 2,
+        "branch_breaker": 12,
+        "ceiling_finish": 10,
+        "concrete": 5,
+        "door": 1,
+        "formwork": 1,
+        "pump": 1,
+        "rebar": 4
+      },
+      "excel": {
+        "A3": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "A4": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "FIXTURE-SCHEDULE": {
+          "cells": 4,
+          "issued_state": "xlDone"
+        },
+        "LOAD-SCHEDULE": {
+          "cells": 22,
+          "issued_state": "xlDone"
+        },
+        "REBAR-SCHEDULE": {
+          "cells": 3,
+          "issued_state": "xlDone"
+        },
+        "BOQ-ARCH": {
+          "cells": 270,
+          "issued_state": "xlPending",
+          "verified_total_thb": "42457.50",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-CONC": {
+          "cells": 93,
+          "issued_state": "xlPending",
+          "verified_total_thb": "0.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-DW": {
+          "cells": 59,
+          "issued_state": "xlPending",
+          "verified_total_thb": "71500.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-ELEC": {
+          "cells": 210,
+          "issued_state": "xlPending",
+          "verified_total_thb": "29196.67",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-SAN": {
+          "cells": 38,
+          "issued_state": "xlPending",
+          "verified_total_thb": "28080.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        }
+      },
+      "pair_coverage_replay": {
+        "beams": {
+          "tested": 0,
+          "missing": 897,
+          "not_applicable": 0
+        },
+        "roof_tie_beams": {
+          "tested": 0,
+          "missing": 897,
+          "not_applicable": 0
+        },
+        "slabs": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "ceilings": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "columns": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "pedestals": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "foundations": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "cabinet": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "outer_diameters_and_insulation": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "conduit_and_tray_xyz": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "shaft_and_sleeve_authorization": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "service_access_heights": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "fixture_ports_and_connections": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "panel_plan": {
+          "tested": 69,
+          "missing": 0,
+          "not_applicable": 0
+        },
+        "schematic_risers": {
+          "tested": 0,
+          "missing": 0,
+          "not_applicable": 0
+        }
+      }
+    },
+    "din-right": {
+      "run": "30b129f9-216e-4b45-af0c-3204920e242a",
+      "spec": "a05f7733-96da-488a-b549-5961be114141",
+      "input_sha256": "fb6a2d3819cd1ae44964da0296d843104d1d604e816d0a2f3217e4201e1ead61",
+      "export_register_sha256": "eb63a62a35cc94c406a2b6ba609e661caa964f25cd065c87bbf7dc38341a2729",
+      "checked_sha256": "8e559e6fafc574e6915921bf395b48aa896dd441c34e341a5b4911018eca4f0a",
+      "files": 16,
+      "cad_truth": "PASS",
+      "clean_dxf": 5,
+      "pdfa_2b": 4,
+      "ifc_inventory": {
+        "step_fixtures": 9,
+        "step_pipes": 26
+      },
+      "soil_kpa_assumed": 80.0,
+      "soil_test_required": true,
+      "load_balance": {
+        "balanced": true,
+        "dead_error_kn": 2.2737367544323206e-13,
+        "live_error_kn": 0.0,
+        "applied_dead_kn": 1309.7820000000002,
+        "applied_live_kn": 197.74988000000002,
+        "footings_dead_kn": 1212.168,
+        "footings_live_kn": 141.44,
+        "slab_on_ground_dead_kn": 97.61399999999999,
+        "slab_on_ground_live_kn": 56.30988000000001
+      },
+      "takeoff": {
+        "total_rebar_kg": 2474.21,
+        "rebar_by_grade_kg": {
+          "SD40": 2012.82,
+          "SR24": 461.39
+        },
+        "total_formwork_m2": 162.0975,
+        "deduplication_note": "Column heights stop at slab soffits and beams use net clear span between column faces; zero double counting.",
+        "total_net_concrete_m3": 26.137,
+        "concrete_by_category_m3": {
+          "column": 1.12,
+          "footing": 6.4054,
+          "grade_beam": 5.133,
+          "slab_on_ground": 2.871,
+          "suspended_slab": 10.6076
+        },
+        "formwork_by_category_m2": {
+          "column": 22.4,
+          "footing": 17.65,
+          "grade_beam": 51.33,
+          "slab_on_ground": 0.0,
+          "suspended_slab": 70.7175
+        }
+      },
+      "fixtures": 9,
+      "routes": 26,
+      "missing_z": 95,
+      "complete_axes": 0,
+      "schematic_risers": 0,
+      "clash": "NEEDS_EVIDENCE",
+      "air_conditioning": [
+        {
+          "id": "b8a71a29-d04a-444a-8989-03ea0cda5546",
+          "btu": 9000,
+          "power_w": 900.0
+        },
+        {
+          "id": "cbf4f823-efee-4c61-9c99-b6b2eee846ee",
+          "btu": 9000,
+          "power_w": 900.0
+        }
+      ],
+      "outdoor_kg": 25.5,
+      "solar": "ready",
+      "phases": 1,
+      "circuits": 12,
+      "main_current_a": 64.59,
+      "main_a": 80.0,
+      "meter": "30(100)A",
+      "panel_basis_present": true,
+      "pump": {
+        "circuit": "C-12",
+        "power_w": 291.8,
+        "panel_x": 8.96,
+        "panel_y": 4.24,
+        "pump_x": 8.575,
+        "pump_y": 13.825,
+        "estimated_route_m": 9.97
+      },
+      "estimate_edition": "TH-2026-12-13-v3",
+      "rate_hash": "bb00cf6a097833d522c14a43af11acb963f2a39319f0ed44d16eb8b74a54e2ac",
+      "currency": "THB",
+      "price_status": "PROVISIONAL",
+      "quantity_ids": 86,
+      "priced": 50,
+      "unpriced": 36,
+      "priced_subtotal": "171234.17",
+      "unpriced_by_kind": {
+        "air_conditioner": 2,
+        "branch_breaker": 12,
+        "ceiling_finish": 10,
+        "concrete": 5,
+        "door": 1,
+        "formwork": 1,
+        "pump": 1,
+        "rebar": 4
+      },
+      "excel": {
+        "A3": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "A4": {
+          "cells": 1,
+          "issued_state": "xlDone"
+        },
+        "FIXTURE-SCHEDULE": {
+          "cells": 4,
+          "issued_state": "xlDone"
+        },
+        "LOAD-SCHEDULE": {
+          "cells": 22,
+          "issued_state": "xlDone"
+        },
+        "REBAR-SCHEDULE": {
+          "cells": 3,
+          "issued_state": "xlDone"
+        },
+        "BOQ-ARCH": {
+          "cells": 270,
+          "issued_state": "xlPending",
+          "verified_total_thb": "42457.50",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-CONC": {
+          "cells": 93,
+          "issued_state": "xlPending",
+          "verified_total_thb": "0.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-DW": {
+          "cells": 59,
+          "issued_state": "xlPending",
+          "verified_total_thb": "71500.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-ELEC": {
+          "cells": 210,
+          "issued_state": "xlPending",
+          "verified_total_thb": "29196.67",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        },
+        "BOQ-SAN": {
+          "cells": 38,
+          "issued_state": "xlPending",
+          "verified_total_thb": "28080.00",
+          "control": "xlDone, all formula addresses, expressions and results identical"
+        }
+      },
+      "pair_coverage_replay": {
+        "beams": {
+          "tested": 0,
+          "missing": 897,
+          "not_applicable": 0
+        },
+        "roof_tie_beams": {
+          "tested": 0,
+          "missing": 897,
+          "not_applicable": 0
+        },
+        "slabs": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "ceilings": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "columns": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "pedestals": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "foundations": {
+          "tested": 0,
+          "missing": 690,
+          "not_applicable": 0
+        },
+        "cabinet": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "outer_diameters_and_insulation": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "conduit_and_tray_xyz": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "shaft_and_sleeve_authorization": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "service_access_heights": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "fixture_ports_and_connections": {
+          "tested": 0,
+          "missing": 69,
+          "not_applicable": 0
+        },
+        "panel_plan": {
+          "tested": 69,
+          "missing": 0,
+          "not_applicable": 0
+        },
+        "schematic_risers": {
+          "tested": 0,
+          "missing": 0,
+          "not_applicable": 0
+        }
+      }
+    }
+  },
+  "superseded_muji": {
+    "din-left": {
+      "run": "7b60b8e1-913e-4365-aa34-bf3bbca8ab76",
+      "spec": "df675ff7-1d50-4225-9088-5a2c32b632f0",
+      "input_sha256": "beb1f24cac6c56ab45f434f6a6f8a2599a0c20ef11dea1a4938bd26f111f43b9",
+      "export_register_sha256": "c065823153918c6139f6334a0b7421de15e5bb696902086fc33f07d53de9ad99",
+      "checked_sha256": "8cfdb4dcbafa936546a893b9fba72cd65112f86e1900ef006b553e573a8d4437",
+      "pump": {
+        "circuit": "C-12",
+        "power_w": 291.8,
+        "panel_x": 5.54,
+        "panel_y": 4.24,
+        "pump_x": 5.925,
+        "pump_y": 13.825,
+        "estimated_route_m": 9.97
+      },
+      "priced_subtotal": "171234.17",
+      "quantity_ids": 86,
+      "priced": 50,
+      "unpriced": 36
+    },
+    "din-right": {
+      "run": "3b57ad16-85f4-487e-947f-60fd8774244e",
+      "spec": "710b8435-efb8-41a7-94fb-5684defa35a0",
+      "input_sha256": "87c918ccc2c04e4ed1e95b388391380abf166b6f3d852627b75643834ddf8ea6",
+      "export_register_sha256": "1879608ced601073a012f2e259be00e9e834a06bbba6daeaf7c8cd1f3f05ff7f",
+      "checked_sha256": "a4e36793a7d45d8e9b9f5f7f33837d7e52bffcac5938057c9c92d37fcbd1bc61",
+      "pump": {
+        "circuit": "C-12",
+        "power_w": 291.8,
+        "panel_x": 8.96,
+        "panel_y": 4.24,
+        "pump_x": 5.9875,
+        "pump_y": 13.825,
+        "estimated_route_m": 12.56
+      },
+      "priced_subtotal": "171396.62",
+      "quantity_ids": 86,
+      "priced": 50,
+      "unpriced": 36
+    }
+  },
+  "source_sha256": {
+    "src/backend/app/api/bim_lapin.py": "b17ff3c90eed90aafbf87197302ff48786d7171dd06f096dfb019e5a3df32946",
+    "src/backend/app/services/bim_lapin/pipe_axis_review.py": "89070b0ddab34bac07146e16d2c77a6f6ba9b4185346011c12892d3d02089848",
+    "src/backend/app/services/bim_lapin/sanitary_coordination.py": "bb615bcdb6576bd9aa827e14626a24727c8c0e415003cf54310284aee559b206",
+    "src/backend/app/services/bim_lapin/scene_compiler.py": "88b4a050dba24cee78689703f72b871dedf5e1c1f8fa23ec951500b94525dfc6",
+    "src/backend/app/services/calculators/civil_v2/framing_load_path.py": "91a9035eab40ed4e01fe00eceda90f2aa2eb85ece84d604470c57048abe6eef9",
+    "src/backend/app/services/calculators/civil_v2/pipeline.py": "2152b9d091d5d0fe337a0e0c2579c5c28195ece285c562e662422531a62f9f43",
+    "src/backend/app/services/calculators/civil_v2/support_transfer.py": "abc24956ace48c637800226641e55eb81f2ce270022a4a750ff078afb976aeb0",
+    "src/backend/app/services/calculators/sanitary_placement.py": "ad85e9d0bf77977b2459469116ff127ff6683c1963bb3e5ab63126fed6b8a76d",
+    "src/backend/app/services/calculators/site_equipment.py": "99dfb77a638fc03909925796a912646fc810a8f2dda4f84d6422e4dd6972906d",
+    "src/backend/app/services/design_runs.py": "d83e90bf9576a73b96dcdd4444afa01069024a7724b750e6e02aa5708cd0807a",
+    "src/backend/app/services/generators/bim_model_generator.py": "e2ebbe6175c5b60b64954d1a08a4581e5b22d8bf1f2d8b7e7fa4f849c084690c",
+    "src/backend/app/services/generators/sanitary_route_model.py": "a3b2d471efbb1fcdcc1babccec6c216e87814a2b38f511b4e06fe6b450ea9792",
+    "src/backend/app/services/mep_design_basis.py": "6f724fdf8cd50c1073b5a704a6a30c5215746800e5af077937016d158d2c8847",
+    "src/backend/app/services/mep_materializer.py": "55e8dd434840140de0567491ad2e3072bae4771ae1a349e25637f3e169c9d208",
+    "src/backend/tests/api/test_brief_configuration.py": "356b3eb51d4518804d5f86eec94359d37d19ab9cd2affe42c49238ed6e731788",
+    "src/backend/tests/calculators/test_phase28i_sanitary_fixture_placement.py": "1b64a3ff67cbeea236105f329afbf7cf0192ff471cb8f52fe4454960049e10ff",
+    "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py": "ef9423088599e9a60278757d3e690e578b60553933b078f488dbc8df04ce0e86",
+    "src/backend/tests/unit/bim_lapin/test_sanitary_ifc.py": "ec2147d80f206513b364a82d9214dc2f6b0921afd86c979d56129b217eb4374d",
+    "src/backend/tests/unit/civil/test_civil_v2_benchmarks.py": "89772d4d47b72653f9dfabf455dd8b43f85fa4be8348075a7966a18fd86d69a9",
+    "src/backend/tests/unit/civil/test_support_transfer.py": "eb74cbf95125b79ffa3857314cf0d032b40378bb83e503200e44cd332bda6424",
+    "src/backend/tests/unit/test_phase28i_floor_plate_stair_support.py": "53d6b7cf0b6eb29dd8fe50c8ba9f13848ea42fafe88bdd5c65f82704739cf7b8"
+  },
+  "local_evidence": {
+    "offline_reconcile.py": "937cc8f40323d1f8e4ce76566509c0064d86d17067e0a61352052f196050e2d5",
+    "excel-native.ps1": "11c8abdf7cd534a8a24f2920e6d0181f2da0237ebd1a2e62274b65741c7d66fd",
+    "readback131.py": "763a82673ea73eeec86995a8458e98c2d919e3937aaa8391289ecc2a70e1b187",
+    "capture_pump1216.py": "1732ce7071ddbdb65f13e30de4dfff20dddd932d9ebf9458d1dc760b90e51364",
+    "check-1216/issued-review.json": "acf8e7999f179874a16eeebf63fe322a9e88e51a3475847339d0e2d26255b72a",
+    "check-1216/revised-review.json": "b07637977e449633ba9426a4be0df1a1e65b949d2e61ed92b036b72c4528e1e5",
+    "check-1216/revised.sources.json": "f6bb11f2a44b1b3549f5c30f04b9fa0aecffaff117043590ef8c7617c5139f92"
+  }
+}
