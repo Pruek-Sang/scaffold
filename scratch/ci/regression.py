@@ -118,6 +118,15 @@ class DesignErrorSites(logging.Handler):
                     frames.append(site)
             if frames:
                 self.sites.append(" ".join([kind, *frames[-5:]]))
+                if kind == "SiteInputError" and frames[-1].startswith(
+                    "src/backend/app/services/pilot_area_ledger.py:"
+                ):
+                    details = getattr(error, "detail", {}).get("values", {})
+                    field = details.get("takeoff_field", "")
+                    reason = details.get("mismatch", "")
+                    if (isinstance(field, str) and re.fullmatch(r"[a-z0-9_.\[\]]{1,96}", field)
+                            and reason in ("missing", "extra", "length", "numeric", "precision", "value")):
+                        self.sites.append(f"takeoff {field} {reason}")
             error = error.__cause__ or error.__context__
 
 
@@ -299,7 +308,9 @@ def publish_summary(report: Path, tree: ET.ElementTree[ET.Element]) -> None:
     tree.write(report, encoding="utf-8", xml_declaration=True)
 
 
-def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
+def run_suite(
+    action: str, out: Path, *, part: int | None = None, env: dict[str, str] | None = None
+) -> int:
     report = out / f"regression-{action}.xml"
     report.unlink(missing_ok=True)
     if action == "round":
@@ -323,7 +334,7 @@ def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
         marker.unlink(missing_ok=True)
     last = ""
     with subprocess.Popen(
-        cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        cmd, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     ) as process:
         while True:
             try:
@@ -401,13 +412,15 @@ def main() -> None:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["hip"] and os.environ.get("CIRCLECI") == "true":
-        from full_matrix import identity
+        from full_matrix import full_environments, identity
 
         stamp = identity()
         output = ROOT / "_cb_live_report"
         local_database(5432, None)
         run_suite("migrate", output)
-        run_suite("hip", output)
+        # Exercise the secondary database on a normal main push before Full.
+        isolated = full_environments()["round"] if os.environ.get("CIRCLE_BRANCH") == "main" else None
+        run_suite("hip", output, env=isolated)
         if stamp != identity():
             raise RuntimeError("Source changed during HIP check")
         sys.exit(0)

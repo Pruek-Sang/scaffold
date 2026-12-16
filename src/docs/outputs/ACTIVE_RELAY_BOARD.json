@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T04:48:00+07:00",
+  "updated_at_ict": "2026-12-17T05:12:13+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -25,7 +25,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF04_DONE_RF05_LOCAL_REGRESSION_PASS_SCOPE_OPEN",
+    "delivery": "RF04_DONE_RF05_HOSTED_HIP_AND_FULL_OPEN",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -1683,13 +1683,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T04:48:00+07:00",
+    "updated_at_ict": "2026-12-17T05:12:13+07:00",
     "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
+    "head": "09f55d78fcea1d568d99b5221e1bcc1f89999bdc",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
+    "origin_main_at_review": "09f55d78fcea1d568d99b5221e1bcc1f89999bdc",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1801,7 +1801,21 @@
       },
       "full_draft_applied": "replaced_by_measured_matrix",
       "overlap_normal_selectors": 13,
-      "standalone_solar_sld_preserved": true
+      "standalone_solar_sld_preserved": true,
+      "focused_hip": {
+        "revision": "09f55d78fcea1d568d99b5221e1bcc1f89999bdc",
+        "pipeline": 46,
+        "workflow": "479a3eda-1060-4ea8-a7ef-73acf3b79942",
+        "job": 254,
+        "result": "FAIL",
+        "received": 806,
+        "passed": 802,
+        "failed": 4,
+        "skipped": 0,
+        "location": "src/backend/app/services/pilot_area_ledger.py:379",
+        "fix_verification": "PENDING"
+      },
+      "full_retry_policy": "Verify targeted HIP and clone. Full on main only after targeted recovery. Keep four isolated groups, start Full and ROUND concurrently with separate databases. Require same-SHA merged evidence."
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",

@@ -106,6 +106,16 @@ async def test_hip_pair(
     frozen = snapshot["architecture_geometry"]
     review = snapshot["hip_plan_review"]
     assert review == verify_hip_plan(frozen, ledger)
+    reordered = {**frozen, "walls": frozen["walls"][::-1]}
+    assert review == verify_hip_plan(reordered, ledger)
+    bad_ledger = deepcopy(ledger)
+    bad_ledger["floors"][0]["rooms"][0]["clear_polygon_m"][0][0] += 1e-9
+    with pytest.raises(SiteInputError, match="takeoff") as detected:
+        verify_hip_plan(frozen, bad_ledger)
+    assert detected.value.detail["values"] == {
+        "takeoff_field": "floors[0].rooms[0].clear_polygon_m[0][0]",
+        "mismatch": "precision",
+    }
     ground, top = (fl["stair"] for fl in canvas["floors"])
     assert ground["shaft_id"] == top["shaft_id"] == review["shaft_id"]
     assert ground["rising"] and not top["rising"]

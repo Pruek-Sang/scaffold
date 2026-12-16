@@ -31,6 +31,34 @@ def test_parallel_contract():
     assert not any(p["default"] for p in cfg["parameters"].values())
 
 
+def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
+    import threading
+    import regression
+
+    barrier = threading.Barrier(2, timeout=10)
+    called = []
+    envs = {
+        tier: {key: f"{tier}-{key}" for key in ("DATABASE_URL", "TMPDIR", "XDG_CACHE_HOME")}
+        for tier in ("full", "round")
+    }
+
+    def run(tier, out, *, part, env):
+        assert env == envs[tier] and out == tmp_path and part == 2
+        barrier.wait()
+        called.append(tier)
+        if tier == "round":
+            raise RuntimeError("round failed")
+
+    monkeypatch.setattr(regression, "run_suite", run)
+    with pytest.raises(RuntimeError, match="round failed"):
+        matrix.parallel_full(tmp_path, 2, envs)
+    assert sorted(called) == ["full", "round"]
+    for key in envs["round"]:
+        shared = {**envs["round"], key: envs["full"][key]}
+        with pytest.raises(ValueError, match="Shared regression resource"):
+            matrix.parallel_full(tmp_path, 2, {**envs, "round": shared})
+
+
 def test_schedule_on_measured_groups():
     history = json.loads(matrix.TIMINGS.read_text(encoding="utf8"))["tiers"]
     for mode, tiers in matrix.TIERS.items():

@@ -289,6 +289,11 @@ jobs:
   full-regression:
     parallelism: 4
     resource_class: medium
+    # Keep native solvers inside the executor CPU quota during CAD and FEM.
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
     docker:
       - image: cimg/python:3.12-node
       - image: pgvector/pgvector:pg16

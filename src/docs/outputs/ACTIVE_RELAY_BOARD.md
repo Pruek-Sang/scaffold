@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 04:48 ICT
+## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 05:12 ICT
 
 [บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และอีก 3 ใบเสริม รวมปิด 7/15 ใบ งานภาพผ่าน 0/12 แบบ
 
@@ -12,7 +12,9 @@
 | หลังงานนำร่อง | [#134](https://github.com/Pruek-Sang/scaffold/issues/134) → [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | ตรวจครบทุกสาขาทุกแผ่นอีก 6+4 แบบ แยกผลก่อนเปิดทีละแบบ |
 | คู่ขนาน | [#136](https://github.com/Pruek-Sang/scaffold/issues/136) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137) | คืนพื้นที่ไดรฟ์ D และใช้ CircleCI ทันที ไม่มีผลต่อการปิดใบหลักโดยอัตโนมัติ |
 
-**หลักฐานล่าสุด** ที่ main และ origin/main `7fb8f1aa` เก็บสาขาซิงก์ที่ `ce97c35f` จนผ่านเกณฑ์ [Pipeline 43](https://app.circleci.com/workflow/c96e23a3-0b40-4f69-a6c3-5d71e1f70183) ผ่าน 6/6 งาน [Pipeline 44](https://app.circleci.com/pipelines/github/Pruek-Sang/scaffold/44/workflows/63979c78-4d1b-4d12-8fa9-a99e258c9da9/jobs/242) กลุ่ม 1 ผ่าน Full 564/564 และ ROUND 17/17 ใน 47 นาที กลุ่ม 2 ผ่าน Full 824/828 ตก test_hip_pair ทั้ง catalog และ lower_bound สองฝั่ง จึงยังไม่ได้รัน ROUND ของกลุ่ม 2 กลุ่ม 3 ผ่าน Full 523/523 และ ROUND 17/17 ใน 55 นาที 28 วินาที กลุ่ม 0 หมดเวลาที่ 1 ชั่วโมง 7 วินาที ไม่มีผลครบชุด เลือกสี่เคส HIP แยกใน backend ของ push ปกติเพื่อระบุตำแหน่งที่ล้ม เก็บเจ้าของเดิมใน Full เมื่อร้องขอชุดใหญ่ ห้ามใช้ผล Fast หรือใบเดิมของ #131 ปิดใบ ยังไม่มีการ Deploy หรือ Live รอบนี้
+**ผลล่าสุดก่อนแก้** [Pipeline 46 · Backend 254](https://app.circleci.com/workflow/479a3eda-1060-4ea8-a7ef-73acf3b79942/job/9dd7692c-ced2-45f6-867f-6c8d69643c3a) ที่ `09f55d78` รับรายงานเข้า Tests ครบ 806 เคส ผ่าน 802 ตก HIP 4 เคสที่ `verify_hip_plan` เปรียบเทียบกับบัญชีพื้นที่ ตำแหน่งเดิม `pilot_area_ledger.py:379` เก็บผลตกก่อนแก้และตรวจพิกัดโดยไม่ลดความแม่นยำ ทวนทั้ง 2 ขนาดและ 2 ทิศบนฐานข้อมูลแยกก่อนขอ Full ครั้งถัดไป ตั้ง Full และ ROUND ให้เริ่มพร้อมกันในแต่ละกลุ่ม ใช้ฐานข้อมูลและไฟล์ชั่วคราวแยกกัน รอหลักฐานบน CircleCI ก่อนปิดใบ ห้ามใช้ผลเดิมมารับรองโค้ดใหม่
+
+**หลักฐานรอบก่อน** ที่ main และ origin/main `7fb8f1aa` เก็บสาขาซิงก์ที่ `ce97c35f` จนผ่านเกณฑ์ [Pipeline 43](https://app.circleci.com/workflow/c96e23a3-0b40-4f69-a6c3-5d71e1f70183) ผ่าน 6/6 งาน [Pipeline 44](https://app.circleci.com/pipelines/github/Pruek-Sang/scaffold/44/workflows/63979c78-4d1b-4d12-8fa9-a99e258c9da9/jobs/242) กลุ่ม 1 ผ่าน Full 564/564 และ ROUND 17/17 ใน 47 นาที กลุ่ม 2 ผ่าน Full 824/828 ตก test_hip_pair ทั้ง catalog และ lower_bound สองฝั่ง จึงยังไม่ได้รัน ROUND ของกลุ่ม 2 กลุ่ม 3 ผ่าน Full 523/523 และ ROUND 17/17 ใน 55 นาที 28 วินาที กลุ่ม 0 หมดเวลาที่ 1 ชั่วโมง 7 วินาที ไม่มีผลครบชุด เลือกสี่เคส HIP แยกใน backend ของ push ปกติเพื่อระบุตำแหน่งที่ล้ม เก็บเจ้าของเดิมใน Full เมื่อร้องขอชุดใหญ่ ห้ามใช้ผล Fast หรือใบเดิมของ #131 ปิดใบ ยังไม่มีการ Deploy หรือ Live รอบนี้
 
 **จุดแก้ C040 / C044** ใน [ตารางปลายท่อ](../../../scratch/rf05-1215/check-1216/review-1217/hip-ends.csv) HIP จอดซ้ายเหลื่อม 0.040 ม. จอดขวา 4.184767 ม. จุดที่เลือกมาจากผนังเปียกรายชั้น ต้องทวนการกลับด้านและการเลือกแนวร่วม รวม VENT กับ B2-05/06 คงผังต้นทาง แยก 457 จุดบนแนวกับ 27 จุดสัญลักษณ์ นับ 974 รายการทาบ XY เป็น 515 คู่ ยังไม่ให้ผลชน XYZ
 

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from time import monotonic
 import xml.etree.ElementTree as ET
 
@@ -121,6 +123,51 @@ def identity() -> dict:
     return {"sha": sha, "workflow": workflow, "source_sha256": fingerprint(sha)}
 
 
+def full_environments() -> dict[str, dict[str, str]]:
+    """Clone the migrated, seeded, idle DB before either pytest process starts."""
+    import psycopg2
+    import regression
+
+    if os.environ.get("CIRCLECI") != "true" or os.environ.get("CIRCLE_BRANCH") != "main":
+        raise ValueError("Only create the second test database on CircleCI main")
+    conn = psycopg2.connect(
+        host="127.0.0.1", port=5432, dbname="postgres", user="postgres",
+        gssencmode="disable", connect_timeout=5,
+    )
+    try:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            # Existing databases must fail closed. Never drop or reuse one.
+            cur.execute("CREATE DATABASE scaffold_test TEMPLATE scaffold_ci")
+    finally:
+        conn.close()
+    environments = {}
+    for tier, database in (("round", "scaffold_test"), ("full", "scaffold_ci")):
+        regression.local_database(5432, None, database)
+        tmp = tempfile.mkdtemp(prefix=f"{tier}-")
+        environments[tier] = dict(os.environ, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache")
+    return environments
+
+
+def parallel_full(directory: Path, index: int, environments: dict[str, dict[str, str]]) -> None:
+    import regression
+
+    for key in ("DATABASE_URL", "TMPDIR", "XDG_CACHE_HOME"):
+        if not environments["full"].get(key) or not environments["round"].get(key):
+            raise ValueError("Incomplete worker environment")
+        if environments["full"][key] == environments["round"][key]:
+            raise ValueError("Shared regression resource")
+    # The wrappers wait on two independent Python processes. Both must finish
+    # before the node can publish its identity, even when the other one fails.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [
+            pool.submit(regression.run_suite, tier, directory, part=index, env=environments[tier])
+            for tier in TIERS["full"]
+        ]
+        for job in jobs:
+            job.result()
+
+
 def run_node(mode: str) -> None:
     import regression
 
@@ -136,8 +183,10 @@ def run_node(mode: str) -> None:
     regression.local_database(5432, None)
     os.environ.pop("PYTEST_ADDOPTS", None)
     regression.run_suite("migrate", directory)
-    for tier in TIERS[mode]:
-        regression.run_suite(tier, directory, part=index)
+    if mode == "full":
+        parallel_full(directory, index, full_environments())
+    else:
+        regression.run_suite("fast", directory, part=index)
     if identity() != stamp:
         raise ValueError("Source changed during execution")
     (directory / "identity.json").write_text(json.dumps({

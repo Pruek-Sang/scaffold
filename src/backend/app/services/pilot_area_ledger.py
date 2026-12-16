@@ -86,6 +86,18 @@ def measure_pilot_floor(
             )
     lines = {}
     bands = []
+    # The materializer reads by floor, while Run replay loads room units.
+    # Give GEOS the same ordered inputs for coincident, opposite wall axes.
+    if stair is not None:
+        walls = sorted(
+            walls,
+            key=lambda w: (
+                _point(w.start_x_m, w.start_y_m),
+                _point(w.end_x_m, w.end_y_m),
+                float(w.thickness_m),
+                str(w.id),
+            ),
+        )
     for wall in walls:
         axis = LineString(
             [_point(wall.start_x_m, wall.start_y_m), _point(wall.end_x_m, wall.end_y_m)]
@@ -320,6 +332,27 @@ def measure_pilot_floor(
     )
 
 
+def _first_difference(actual: Any, recorded: Any, path: str) -> tuple[str, str]:
+    """Name the first mismatched ledger field without exposing project data."""
+    if isinstance(actual, dict) and isinstance(recorded, dict):
+        for key, value in actual.items():
+            if key not in recorded:
+                return f"{path}.{key}", "missing"
+            if value != recorded[key]:
+                return _first_difference(value, recorded[key], f"{path}.{key}")
+        return path, "extra"
+    if isinstance(actual, list) and isinstance(recorded, list):
+        if len(actual) != len(recorded):
+            return path, "length"
+        for index, (a, b) in enumerate(zip(actual, recorded, strict=True)):
+            if a != b:
+                return _first_difference(a, b, f"{path}[{index}]")
+    if isinstance(actual, (int, float)) and isinstance(recorded, (int, float)):
+        # Diagnostic only. A one-bit change still rejects the takeoff.
+        return path, "numeric" if abs(actual - recorded) > EPS else "precision"
+    return path, "value"
+
+
 def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[str, Any]:
     """Rebuild two takeoffs after framing. Reject outdated or obstructed sources."""
     from types import SimpleNamespace
@@ -370,13 +403,21 @@ def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[st
         for f in floors
     ]
     net = round(sum(f["areas_m2"]["interior"] for f in actual), 8)
-    if (
-        actual != ledger["floors"]
-        or net != ledger["net_interior_m2"]
-        or net > 170.5
-        or ledger["shortfall_m2"] != round(192 - net, 8)
-    ):
-        raise reject("HIP takeoff differs from frozen geometry.")
+    expected = {
+        "floors": actual,
+        "net_interior_m2": net,
+        "shortfall_m2": round(192 - net, 8),
+    }
+    for field, value in expected.items():
+        if value != ledger.get(field):
+            path, reason = _first_difference(value, ledger.get(field), field)
+            raise reject(
+                "HIP takeoff differs from frozen geometry.",
+                takeoff_field=path,
+                mismatch=reason,
+            )
+    if net > 170.5:
+        raise reject("HIP takeoff exceeds the interior ceiling.")
     lower, upper = actual
     shapes = [
         {row["code"]: Polygon(row["clear_polygon_m"]) for row in f["rooms"]}
