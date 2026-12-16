@@ -199,6 +199,10 @@ jobs:
               [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]
             }; then
               extra=()
+            else
+              # Catch the four HIP API failures early on ordinary pushes only.
+              # Full owns these exact parameter IDs on all Full/Live/CD runs.
+              python -u scratch/ci/regression.py hip || rc=1
             fi
             cd src/backend
             PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \

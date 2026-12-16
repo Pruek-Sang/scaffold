@@ -250,3 +250,33 @@ def test_migration_worker_status_is_required(monkeypatch, tmp_path, result):
             regression.run_suite("migrate", tmp_path)
     else:
         assert regression.run_suite("migrate", tmp_path) == 0
+
+
+def test_report_locations_exclude_messages_and_external_files(tmp_path):
+    from types import SimpleNamespace as NS
+
+    observer = regression.SuiteProgress(tmp_path / "sample.xml")
+    module = regression.ROOT / regression.HIP_MODULE
+    observer.total = 4
+    observer.pytest_runtest_logstart("private input", (str(module), 25, "private"))
+    assert observer.path.with_suffix(".active").read_text() == f"1/4 {regression.HIP_MODULE}:26"
+    failure = NS(type=AssertionError, value="private input <Response [409 Conflict]>", traceback=[
+        NS(path=tmp_path / "private.py", lineno=10), NS(path=module, lineno=32),
+    ])
+    observer.pytest_exception_interact(None, NS(excinfo=failure), NS(failed=True, when="call"))
+    assert observer.path.with_suffix(".locations").read_text().strip() == (
+        f"call AssertionError {regression.HIP_MODULE}:33 HTTP-409"
+    )
+
+
+def test_hip_scope_is_ordinary_only():
+    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
+    assert regression.HIP_MODULE in suites["full"]
+    assert regression.HIP_MODULE not in suites["fast"]
+    assert len(regression.HIP_CASES) == 4
+    config = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
+    assert config.count("regression.py hip") == 1
+    verify, run = config.split("regression.py hip")
+    scope = verify.rsplit("extra=()", 1)[1].strip()
+    assert scope.startswith("else") and scope.endswith("python -u")
+    assert run.strip().startswith("|| rc=1")

@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T02:55:30+07:00",
+  "updated_at_ict": "2026-12-17T04:48:00+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1683,14 +1683,14 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T02:55:30+07:00",
-    "scope": "CIRCLECI_PARALLEL_NOW_AND_PROVEN_REGENERABLE_TEST_CLEANUP",
+    "updated_at_ict": "2026-12-17T04:48:00+07:00",
+    "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "66b8c0f3ce3465b6cf70a937de3f47795b311b33",
+    "head": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "ce97c35f3fde84e18f206aa17e5c5668c3a3d291",
-    "ahead": 2,
+    "origin_main_at_review": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
+    "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "D:/Linux_Work/SCAFFOLD",
@@ -1731,7 +1731,7 @@
       {
         "github_issue": 136,
         "url": "https://github.com/Pruek-Sang/scaffold/issues/136",
-        "status": "OPEN",
+        "status": "IN_PROGRESS",
         "title": "Lean SCAFFOLD • two branches only, inventory and recovery"
       },
       {
@@ -1753,7 +1753,52 @@
       "proven_redundant": null,
       "timings_only_min": 201.23,
       "projected_heaviest_min": 50.31,
-      "hosted_result": null,
+      "hosted_result": {
+        "revision": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
+        "default_pipeline": 43,
+        "default_jobs_passed": 6,
+        "full_pipeline": 44,
+        "full_workflow": "63979c78-4d1b-4d12-8fa9-a99e258c9da9",
+        "receipt": false,
+        "failed_group": 2,
+        "failed_function": "tests/api/test_hip_pilot.py::test_hip_pair",
+        "failed_parameters": [
+          "False-catalog",
+          "False-lower_bound",
+          "True-catalog",
+          "True-lower_bound"
+        ],
+        "status": "FAIL",
+        "groups": [
+          {
+            "node": 0,
+            "status": "TIMED_OUT",
+            "seconds": 3607
+          },
+          {
+            "node": 1,
+            "status": "PASS",
+            "full": 564,
+            "round": 17,
+            "seconds": 2820
+          },
+          {
+            "node": 2,
+            "status": "FAIL",
+            "full_passed": 824,
+            "full_total": 828,
+            "round_started": false,
+            "seconds": 2033
+          },
+          {
+            "node": 3,
+            "status": "PASS",
+            "full": 523,
+            "round": 17,
+            "seconds": 3328
+          }
+        ]
+      },
       "full_draft_applied": "replaced_by_measured_matrix",
       "overlap_normal_selectors": 13,
       "standalone_solar_sld_preserved": true
@@ -1767,6 +1812,27 @@
     "xy_candidates": 974,
     "xy_pairs": 515,
     "xyz_tested_in_pilot_review": 0,
-    "first_task": 137
+    "first_task": 131,
+    "supporting_tasks": [
+      136,
+      137
+    ],
+    "required_reference_input": 138,
+    "after_131": [
+      132,
+      133,
+      134,
+      135
+    ],
+    "lean": {
+      "local_archive": ".tmp/lean-136-1217/",
+      "preserve_archive": true,
+      "verified_before_board_update": 61,
+      "ntfs_files": 28157,
+      "ntfs_bytes_recovered": 6768902144,
+      "bytecode_removed": 25156,
+      "mypy_cache_removed": 35,
+      "receipt_sha256": "bea031d51a42d5e71c89676d73824dd5163aae07b0c8878b9c750cd9b40c4d80"
+    }
   }
 }

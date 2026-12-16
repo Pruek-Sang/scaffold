@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -67,6 +68,28 @@ def local_database(
     )
 
 
+HIP_MODULE = "src/backend/tests/api/test_hip_pilot.py"
+HIP_CASES = {
+    f"tests.api.test_hip_pilot::test_hip_pair[{hand}-{plan}]"
+    for hand in ("False", "True")
+    for plan in ("catalog", "lower_bound")
+}
+
+
+def source_location(path: str, lineno: int) -> str | None:
+    """Report only repository Python source locations, never exception payloads."""
+    try:
+        file = Path(path)
+        if not file.is_absolute() and file.parts[:1] in (("tests",), ("app",)):
+            file = ROOT / "src/backend" / file
+        name = file.resolve().relative_to(ROOT).as_posix()
+    except (ValueError, OSError):
+        return None
+    if re.fullmatch(r"src/(?:backend/(?:tests|app)|database)/[\w./-]+\.py", name):
+        return f"{name}:{lineno + 1}"
+    return None
+
+
 class SuiteProgress:
     """Expose progress counts without forwarding worker output or credentials."""
 
@@ -78,6 +101,33 @@ class SuiteProgress:
 
     def pytest_collection_finish(self, session):
         self.total = len(session.items)
+
+    def pytest_runtest_logstart(self, nodeid, location):
+        # A single CAD call may run longer than the progress interval.
+        site = source_location(location[0], location[1]) if isinstance(location[1], int) else None
+        if site:
+            self.path.with_suffix(".active").write_text(
+                f"{self.completed + 1}/{self.total} {site}", encoding="utf8"
+            )
+
+    def pytest_exception_interact(self, node, call, report):
+        if not report.failed or call.excinfo is None:
+            return
+        locations = []
+        for frame in call.excinfo.traceback:
+            site = source_location(str(frame.path), frame.lineno)
+            if site:
+                locations.append(site)
+        kind = call.excinfo.type.__name__
+        if not re.fullmatch(r"[A-Za-z_]{1,60}(?:Error|Exception|Failure)", kind):
+            kind = "Exception"
+        # Restrict HTTP diagnostics to the numeric status, never bodies or URLs.
+        if kind == "AssertionError":
+            match = re.search(r"Response \[([1-5][0-9]{2})\b", str(call.excinfo.value)[:20000])
+            if match:
+                locations.append(f"HTTP-{match[1]}")
+        with self.path.with_suffix(".locations").open("a", encoding="utf8") as trace:
+            print(report.when, kind, *locations[-6:], file=trace, flush=True)
 
     def pytest_runtest_logreport(self, report):
         if report.when == "teardown":
@@ -135,7 +185,13 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
 
     import pytest
 
-    files = json.loads(SUITES.read_text(encoding="utf8"))[action]
+    suites = json.loads(SUITES.read_text(encoding="utf8"))
+    if action == "hip":
+        if HIP_MODULE not in suites["full"] or HIP_MODULE in suites["fast"]:
+            raise ValueError("HIP scope requires a single Full owner")
+        files = [HIP_MODULE]
+    else:
+        files = suites[action]
     plugins = [SuiteProgress(report)]
     if part is not None:
         from full_matrix import Execution
@@ -165,6 +221,7 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
                 "not live and not post_test",
                 f"--junitxml={report}",
                 *files,
+                *(["-k", "test_hip_pair"] if action == "hip" else []),
             ],
             plugins=plugins,
         )
@@ -203,7 +260,10 @@ def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
     # Do not publish the environment, DB URL, test payloads or rendered tracebacks.
     print(f"Running {action} on isolated PostgreSQL", flush=True)
     progress = report.with_suffix(".progress")
-    progress.unlink(missing_ok=True)
+    active = report.with_suffix(".active")
+    locations = report.with_suffix(".locations")
+    for marker in (progress, active, locations):
+        marker.unlink(missing_ok=True)
     last = ""
     with subprocess.Popen(
         cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -213,6 +273,10 @@ def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
                 process.wait(timeout=120)
                 break
             except subprocess.TimeoutExpired:
+                if active.is_file():
+                    position = active.read_text(encoding="utf8")
+                    if re.fullmatch(r"\d+/\d+ src/[\w./-]+\.py:\d+", position):
+                        print(f"{action}: running {position}", flush=True)
                 if not progress.is_file():
                     continue
                 counts = progress.read_text(encoding="ascii")
@@ -233,7 +297,14 @@ def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
     if os.environ.get("CIRCLECI") == "true":
         publish_summary(report, tree)
     cases = list(tree.iter("testcase"))
-    if not cases or (part is None and len(cases) < MINIMUM[action]):
+    if locations.is_file():
+        for line in locations.read_text(encoding="utf8").splitlines()[:16]:
+            print("  failure location:", line)
+    if action == "hip":
+        actual = [c.attrib["classname"] + "::" + c.attrib["name"] for c in cases]
+        if len(actual) != len(HIP_CASES) or set(actual) != HIP_CASES:
+            raise RuntimeError("Missing or repeated HIP pilot case")
+    elif not cases or (part is None and len(cases) < MINIMUM[action]):
         raise RuntimeError(
             f"{action}: got {len(cases)} tests, expected at least {MINIMUM[action]}"
         )
@@ -272,6 +343,17 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["hip"] and os.environ.get("CIRCLECI") == "true":
+        from full_matrix import identity
+
+        stamp = identity()
+        output = ROOT / "_cb_live_report"
+        local_database(5432, None)
+        run_suite("migrate", output)
+        run_suite("hip", output)
+        if stamp != identity():
+            raise RuntimeError("Source changed during HIP check")
+        sys.exit(0)
     if sys.argv[1:2] == ["_worker"]:
         if os.environ.get("CIRCLECI") != "true":
             main()
