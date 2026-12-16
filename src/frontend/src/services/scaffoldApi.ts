@@ -678,7 +678,10 @@ export type EstimateEntry = {
 };
 
 export interface EstimateReview {
-  supplemental_references?: Record<string, NonNullable<EstimateEntry["regional_reference"]>>;
+  supplemental_references?: Record<
+    string,
+    NonNullable<EstimateEntry["regional_reference"]>
+  >;
   draft_region?: string | null;
   run: string;
   edition: string;
