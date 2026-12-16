@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import runpy
 import subprocess
 import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
@@ -90,6 +92,35 @@ def source_location(path: str, lineno: int) -> str | None:
     return None
 
 
+class DesignErrorSites(logging.Handler):
+    """Capture only in-tree locations before handled API errors become HTTP responses."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.sites: list[str] = []
+
+    def emit(self, record):
+        # Never format record.msg or write its arguments, paths outside the
+        # checkout, request bodies, locals, or exception messages to artifacts.
+        if not isinstance(record.args, tuple) or not record.args:
+            return
+        error = record.args[-1]
+        seen: set[int] = set()
+        while isinstance(error, Exception) and id(error) not in seen and len(seen) < 4:
+            seen.add(id(error))
+            kind = type(error).__name__
+            if not re.fullmatch(r"[A-Za-z_]{1,60}(?:Error|Exception|Failure)", kind):
+                kind = "Exception"
+            frames = []
+            for frame, line in traceback.walk_tb(error.__traceback__):
+                site = source_location(frame.f_code.co_filename, line - 1)
+                if site:
+                    frames.append(site)
+            if frames:
+                self.sites.append(" ".join([kind, *frames[-5:]]))
+            error = error.__cause__ or error.__context__
+
+
 class SuiteProgress:
     """Expose progress counts without forwarding worker output or credentials."""
 
@@ -98,11 +129,35 @@ class SuiteProgress:
         self.completed = 0
         self.total = 0
         self.last = 0.0
+        self.design_errors = DesignErrorSites()
+        self._log_state = {}
+
+    def pytest_runtest_call(self, item):
+        # Module setup may run Alembic fileConfig. Attach only after setup and
+        # restore both loggers before the next test. No product hooks or mocks.
+        if self.path.stem != "regression-hip":
+            return
+        for name in ("scaffold.services.design_runs", "scaffold.calculators.orchestrator"):
+            logger = logging.getLogger(name)
+            self._log_state[logger] = (logger.disabled, logger.propagate, logger.level)
+            logger.disabled = False
+            logger.propagate = False
+            logger.setLevel(logging.ERROR)
+            logger.addHandler(self.design_errors)
+
+    def pytest_runtest_teardown(self, item):
+        for logger, (disabled, propagate, level) in self._log_state.items():
+            logger.removeHandler(self.design_errors)
+            logger.disabled = disabled
+            logger.propagate = propagate
+            logger.setLevel(level)
+        self._log_state.clear()
 
     def pytest_collection_finish(self, session):
         self.total = len(session.items)
 
     def pytest_runtest_logstart(self, nodeid, location):
+        self.design_errors.sites.clear()
         # A single CAD call may run longer than the progress interval.
         site = source_location(location[0], location[1]) if isinstance(location[1], int) else None
         if site:
@@ -128,6 +183,8 @@ class SuiteProgress:
                 locations.append(f"HTTP-{match[1]}")
         with self.path.with_suffix(".locations").open("a", encoding="utf8") as trace:
             print(report.when, kind, *locations[-6:], file=trace, flush=True)
+            for site in dict.fromkeys(self.design_errors.sites[-5:]):
+                print("service", site, file=trace, flush=True)
 
     def pytest_runtest_logreport(self, report):
         if report.when == "teardown":
@@ -239,7 +296,7 @@ def publish_summary(report: Path, tree: ET.ElementTree[ET.Element]) -> None:
                 reason = signature(child.get("message", ""))
                 child.clear()
                 child.set("message", f"CircleCI failure signature {reason}")
-    tree.write(report, encoding="utf8", xml_declaration=True)
+    tree.write(report, encoding="utf-8", xml_declaration=True)
 
 
 def run_suite(action: str, out: Path, *, part: int | None = None) -> int:

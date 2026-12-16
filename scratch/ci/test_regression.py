@@ -276,7 +276,23 @@ def test_hip_scope_is_ordinary_only():
     assert len(regression.HIP_CASES) == 4
     config = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
     assert config.count("regression.py hip") == 1
-    verify, run = config.split("regression.py hip")
+    verify, run = config.split("python -u scratch/ci/regression.py hip")
     scope = verify.rsplit("extra=()", 1)[1].strip()
-    assert scope.startswith("else") and scope.endswith("python -u")
+    assert [line.strip() for line in scope.splitlines() if not line.strip().startswith("#")] == ["else"]
     assert run.strip().startswith("|| rc=1")
+
+
+def test_handled_service_failure_records_site_without_payload(monkeypatch):
+    import logging
+
+    observer = regression.DesignErrorSites()
+    monkeypatch.setattr(regression, "source_location", lambda path, line: "src/backend/app/service.py:42")
+    try:
+        raise ValueError("private input")
+    except ValueError as error:
+        event = logging.LogRecord(
+            "scaffold.services.design_runs", logging.ERROR, __file__, 1,
+            "DesignRun %s failed: %s", ("private project", error), None,
+        )
+        observer.emit(event)
+    assert observer.sites == ["ValueError src/backend/app/service.py:42"]
