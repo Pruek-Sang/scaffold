@@ -23,6 +23,7 @@ class BIMModelGenerator(BaseGenerator):
         scene = compile_bim_3d_scene(
             sanitary_calc=sanitary if isinstance(sanitary, dict) else None,
             sanitary_routes=ledger.get("pipe_routes"),
+            service_panel=electrical.get("service_panel_placement") if isinstance(electrical, dict) else None,
             design_run_id=str(input_data.design_run_id),
             project_name=input_data.project_name,
             project_code=input_data.project_code,
@@ -38,5 +39,6 @@ class BIMModelGenerator(BaseGenerator):
             metadata={"source_status": "preliminary", "ifc_schema": "IFC4",
                       **({"sanitary_missing_z": scene["sanitary"]["missing_z"],
                           "sanitary_schematic_ids": scene["sanitary"]["schematic_ids"],
+                          "pipe_axis_review": scene["pipe_axis_review"],
                           "sanitary_clash_ready": False} if scene.get("sanitary") else {})},
         )

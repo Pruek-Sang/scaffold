@@ -23,6 +23,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
+from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
@@ -1161,6 +1162,10 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         height = device["mounting_height_m"]
         level = levels[device["floor_id"]]
         layers[key].append({**device, "z_m": None if height is None or level is None else level + height})
+    if "pipe_axis_review" in scene:
+        layers["pipe_axis_review"] = scene["pipe_axis_review"]
+    if "elevation_evidence" in san:
+        layers["elevation_evidence"] = san["elevation_evidence"]
     return layers
 
 
@@ -1175,6 +1180,7 @@ def compile_bim_3d_scene(
     electrical_devices: list[dict[str, Any]] | None = None,
     sanitary_calc: dict[str, Any] | None = None,
     sanitary_routes: list[dict[str, Any]] | None = None,
+    service_panel: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic 3D architectural + structural scene dict in SI meters."""
     arch = input_snapshot.get("architecture_geometry") or input_snapshot.get("_architecture_geometry_snapshot")
@@ -2103,7 +2109,7 @@ def compile_bim_3d_scene(
         coordination.append(dict(item))
 
     sanitary = sanitary_coordination(arch, design_run_id, spec_id, sanitary_calc, sanitary_routes)
-    return {
+    scene: dict[str, Any] = {
         "schema": "scaffold.bim_3d_scene/1",
         **({"sanitary": sanitary} if sanitary else {}),
         "units": "m",
@@ -2148,3 +2154,6 @@ def compile_bim_3d_scene(
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
+    if sanitary:
+        scene["pipe_axis_review"] = screen_pipe_axes(scene, service_panel)
+    return scene
