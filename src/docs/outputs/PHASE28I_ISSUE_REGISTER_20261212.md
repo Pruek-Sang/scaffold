@@ -1,5 +1,12 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
+## PASS · RF05 #131 · C038–C046 · 2026-12-16 22:19 ICT · LOCAL_FULL_VERIFIED
+
+- [x] ซอฟต์แวร์ร่าง RF05 ครบ 9/9 รวม 8/12 ใบและ 46/61 งานย่อย ต้นทาง main 72cd3204 ต่อจาก aeef0c6c ใบรับผล `scratch/ci/receipts/131.json` ตรงกับ `16eab9d0e79b9ba33dc51d24b69230e72096ef468d7bec74fae431ba28dbdaf3`
+- Vitest 249, Chromium 16, Fast 306, Full 2557 PASS · ROUND 55/66 · 11 known failures · 0 new regressions. ตรวจแยกจากผลเดิม 487 scoped และ 21 CI controls เก็บ XML และลายเซ็นใน `scratch/rf05-1215/check-1216/full-c046/` ตรวจผล CircleCI สองสาขาที่ SHA ปิดงานก่อนสรุปผลออนไลน์
+- คง 484 จุดท่อรอระดับ 974 คู่ทับในแปลน 148 รายการรอราคา งานภาพ 0/12 หลักฐานก่อสร้าง 13/40 งานเดิม 40/40 · PRELIMINARY / NOT FOR CONSTRUCTION
+- ต่อ #132 RF06.01 C047 ตรวจ ID และแหล่งรูปทรงก่อนวัสดุ ใช้ `scratch/rf05-1215/check-1216/visual-qa-1216/study2/HANDOFF.md` และ `scratch/rf05-1215/check-1216/review-2101/plan-defaults.json` ตัวเลือกจุดไฟฟ้า 36/108 เป็นผลจำลองแยกจาก Run เดิม
+
 ## RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT
 
 RF03 #129 ปิดแล้วที่ 16f3a3cf · CircleCI main 10/10 + codex 5/5 · ยืนยันจาก GitHub ตาม workflow จริง ดู src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md · 6/12 Tickets · 31/61 ใบงานย่อย · ประเด็น ROUND เดิม 11 เคสคงอยู่และแฮช two-floor-solar ผิดครั้งแรก ผ่านเมื่อทวน 2 ครั้ง เก็บให้ #133 ตรวจซ้ำ

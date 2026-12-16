@@ -1,5 +1,199 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## PASS · RF05 #131 · C038–C046 · 2026-12-16 22:19 ICT · LOCAL_FULL_VERIFIED
+
+- [x] ซอฟต์แวร์ร่าง RF05 ครบ 9/9 รวม 8/12 ใบและ 46/61 งานย่อย ต้นทาง main 72cd3204 ต่อจาก aeef0c6c ใบรับผล `scratch/ci/receipts/131.json` ตรงกับ `16eab9d0e79b9ba33dc51d24b69230e72096ef468d7bec74fae431ba28dbdaf3`
+- Vitest 249, Chromium 16, Fast 306, Full 2557 PASS · ROUND 55/66 · 11 known failures · 0 new regressions. ตรวจแยกจากผลเดิม 487 scoped และ 21 CI controls เก็บ XML และลายเซ็นใน `scratch/rf05-1215/check-1216/full-c046/` ตรวจผล CircleCI สองสาขาที่ SHA ปิดงานก่อนสรุปผลออนไลน์
+- คง 484 จุดท่อรอระดับ 974 คู่ทับในแปลน 148 รายการรอราคา งานภาพ 0/12 หลักฐานก่อสร้าง 13/40 งานเดิม 40/40 · PRELIMINARY / NOT FOR CONSTRUCTION
+- ต่อ #132 RF06.01 C047 ตรวจ ID และแหล่งรูปทรงก่อนวัสดุ ใช้ `scratch/rf05-1215/check-1216/visual-qa-1216/study2/HANDOFF.md` และ `scratch/rf05-1215/check-1216/review-2101/plan-defaults.json` ตัวเลือกจุดไฟฟ้า 36/108 เป็นผลจำลองแยกจาก Run เดิม
+
+## RF05 #131 · 2026-12-16 19:18 ICT · BLOCKED_GIT_INDEX · พร้อมเริ่มงานในเครื่องที่เขียน Git ได้
+
+- scratch/rf05-1215/check-1216/Resume-RF05.cmd ใช้จาก checkout เดิมสำหรับ commit เฉพาะ 15 ไฟล์ที่ผ่านการตรวจและเริ่ม Full --ticket 131 หนึ่งครั้ง เมื่อมีสิทธิ์ปกติในเครื่อง บันทึกผลที่ full-c046/ ไม่สั่งปิดใบ ไม่ push หรือ deploy ห้ามรันซ้ำระหว่างงาน
+- ตรวจสิทธิ์ 2026-12-16 19:18 ICT · #131 OPEN บน GitHub ทั้งสองสาขา d08236a9 · main ในเครื่อง aeef0c6c ดัชนีว่าง SHA 15/15 และฐานทดสอบผ่าน · git add --dry-run สร้าง index.lock ไม่ได้ ไม่มีล็อกค้าง · Git HTTPS 443 ยังเชื่อมไม่ได้ · ยังไม่มี Full รอบ C046 ห้ามใช้ใบรับผลเก่า · ดู RF05_C046_HANDOFF.md ในโฟลเดอร์เดียวกับตัวเริ่มงาน
+
+## RF05 #131 · 2026-12-16 18:57 ICT · C042–C046 · LOCAL PASS / BLOCKED_GIT_INDEX
+
+- ปิดจริงถึง #130 เท่านั้น 7/12 ใบ · 37/61 งานย่อย · รับช่วงจาก scratch/rf05-1215/check-1216/RF05_C046_HANDOFF.md และ RF05-C042-C046-evidence.json ในโฟลเดอร์เดียวกัน ใช้ผลเดิมที่ตรงแฮชและแก้รายการค้างตามบอร์ดก่อนตรวจซ้ำ
+- ต้นทาง main aeef0c6c + diff 15 ไฟล์ C042–C046 รวมแก้ตู้ DIN เดิม · C043 รักษา ID และสถานะ Solar ปฏิเสธชั่วโมงขัดกัน 12/12 · C044 ตรวจ 23,518 คู่ XY ซ้อน 974 คู่ รอ Z ไม่สรุปชน 3D · C045–046 เทียบ 404 รายการ ราคาเบื้องต้น 256 รอราคา 148 ไม่แก้ยอด
+- ผ่านชุดที่ได้รับผลกระทบ 487/487, CI controls 21/21, Ruff, MyPy, Vitest 249, Chromium 16, Fast 306 · ยังไม่มี Full/ROUND ของ diff นี้ ใบรับผล aeef0c6c ใช้ปิดไม่ได้ ไม่ได้ Push, Live หรือ Deploy
+- ขั้นถัดไปแก้สิทธิ์เขียนดัชนี Git ของ linked worktree แล้ว commit เฉพาะ 15 ไฟล์ตาม C042-C046-files.json ก่อน Full --ticket 131 ผ่าน gate เดิม ห้ามใช้รายชื่อ 6 ไฟล์เก่าหรือ apply แพตช์ซ้ำ เก็บ #132 study2 ตามลำดับ
+- PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง
+
+## RF05 #131 · 2026-12-16 18:29 ICT · BLOCKED_GIT_INDEX · main aeef0c6c + diff C042
+
+- ปิดถึง #130 รวม 7/12 และ 37/61 เท่านั้น · C042 แก้แล้วในเครื่อง ยังไม่มี Commit, Push, CircleCI ของ diff ใหม่หรือ Live · ดู scratch/rf05-1215/check-1216/RF05_C042_HANDOFF.md และ C042-evidence.json ในโฟลเดอร์เดียวกัน
+- ก่อนแก้ aeef0c6c รอบ full-ledger จบ exit 0 ตรวจใบรับผลแล้ว Vitest 249, Chromium 16, Fast 295, Full 2,235, ROUND 55/66 มี 11 known และ 0 new สำเนา full-ledger/receipt-131.json · ห้ามใช้ปิด source หลังแก้
+- หลังแก้ ตรวจความกว้างอุปกรณ์ตามรหัสรุ่นและพื้นที่สำรอง แยกจากขั้วและช่องตู้ ผล 27/27 เจาะจง, 382/382 ชุดระบบ, ตัวตรวจ CI 21/21, Ruff และ MyPy ผ่าน · fast-c042 ผ่าน 249/249, 16/16, 295/295 · เพิ่มชุดทดสอบไฟฟ้า 2 โมดูลเข้า Full
+- ตรวจ 64 ไฟล์เก่าจาก 4 Run · โมเดลวงจรและตารางตู้ตรง CAD ทั้งสี่ชุด ค่ากับสูตร 38 แผ่น LOAD-SCHEDULE ตรงเดิม ทะเบียนรวม 16 ไฟล์ต่อ Run แฮชเดียวกันแต่ไม่สามารถสร้างทะเบียนทั้งชุดซ้ำจากข้อมูลออฟไลน์ที่ไม่มี geometry จาก DB หลัง rollback · ท่อ 134 แนวขาด XYZ และ 148/404 รายการไม่มีราคา
+- ขั้นถัดไปต้องเขียน Git metadata ที่ D:/Linux_Work/SCAFFOLD/.git ได้ ระบบอนุมัติปฏิเสธการยกระดับสิทธิ์สำหรับ git add ดัชนียังว่าง Git HTTPS ไป GitHub 443 ไม่สำเร็จ ทั้งสองสาขาบน GitHub ตรวจล่าสุด d08236a9 · commit เฉพาะ source 6 ไฟล์ตาม C042-evidence.json ก่อน Full --ticket 131 แล้วตรวจใบรับผลตาม gate · แพตช์ C042-widths.patch สำรอง diff ปัจจุบัน ห้าม apply ซ้ำ ห้าม stage รวมเอกสาร PHASE28I เก่าทั้งสองฉบับ
+- #132 C047 รอตามลำดับ เก็บ study2 และ Lapin recovery เดิม ภาพ 0/12 · ซอฟต์แวร์เดิม 40/40 หลักฐานก่อสร้าง 13/40 · CircleCI เท่านั้น งด Live และ Deploy
+- PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง
+
+## RF05 #131 · 2026-12-16 18:26 ICT · C042 · LOCAL · ปิดบน GitHub ถึง #130
+
+- aeef0c6c รอบ full-ledger จบ 18:18 ICT · 249/249 Vitest, 16/16 Chromium, 295/295 Fast, 2235/2235 Full, 55/66 ROUND · 11 known, 0 new, solar ผ่าน ตรวจแฮชและเก็บใบรับผลเดิมไว้ที่ scratch/rf05-1215/check-1216/full-ledger/receipt-131.json ใช้ปิด diff ใหม่ไม่ได้
+- แก้ C042 ใน working tree แล้ว ตรวจอุปกรณ์ตาม ID รุ่น ความกว้างและพื้นที่สำรอง กรณี UNIT 19 วงจร 28 + 8 = 36M แยกจากตู้จริง ไม่แก้ BOQ หรือเลือกตู้แทน HIP · ก่อนแก้ 18 FAIL / 4 PASS หลังแก้เจาะจง 27/27 ชุดไฟฟ้าและระบบ 382/382 และตัวตรวจ CI 21/21 ผ่าน Ruff และ MyPy 2 โมดูลผ่าน · ดู scratch/rf05-1215/c042-width-*.xml และ check-1216/C042-compliance.png
+- Git เขียน D:/Linux_Work/SCAFFOLD/.git/worktrees/SCAFFOLD_canvas_detail/index.lock ไม่ได้ การขอเพิ่มสิทธิ์ถูกปฏิเสธ เครือข่าย GitHub 443 ใช้ไม่ได้ ต้องใช้ workspace เดิมที่เขียนดัชนีและเชื่อมต่อ GitHub ได้ · ห้าม Stage ทั้งหมด ห้ามข้าม gate และห้ามใช้ใบรับผล aeef0c6c หลังเปลี่ยน source
+- รอผล check-1216/fast-c042 · เมื่อพร้อม commit เฉพาะ source 6 ไฟล์ แล้วทำ regression.py full --ticket 131 ใหม่นับรวมชุดไฟฟ้า 2 ไฟล์ใน Full ตรวจ XML, ROUND, ใบรับผลและทั้งสองสาขาก่อนปิด #131 · #132 เปิดค้างที่ C047 และภาพ 0/12 คงไฟล์ทดลองและ Lapin recovery เดิม · งด Live และ Deploy
+- PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง
+
+## RF05 #131 · 2026-12-16 18:18 ICT · main aeef0c6c · Full exit 0 · ตรวจ XML และ round-verdict ก่อนปิด · verified receipt, pending owner workflow and closure
+
+vitest 249/249, smoke 16/16, fast 295/295, full 2235/2235, round 55/66 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 18:06 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295, full 2235/2235 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 17:51 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295, full 2235/2235 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 17:37 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 17:22 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 17:08 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 16:54 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 16:39 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 16:25 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 16:10 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF06 #132 · 2026-12-16 17:43 ICT · FAIL_REFERENCE_MATCH · 0/12 · main aeef0c6c
+
+- ปิดถึง #130 · 7/12 และ 37/61 เท่านั้น #131–135 OPEN · ยังไม่มีผลสรุป Full หรือ ROUND ยืนยัน · ยังไม่มี receipt #131 · ไม่มีการตั้งเวลา push อัตโนมัติ · ตรวจ full-ledger.exit, XML, round-verdict.json และ receipt 131 ก่อนปิด ห้ามเริ่มซ้ำหรือใช้ full-lane เดิม
+- เปิด http://127.0.0.1:4198/ หรือ scratch/rf05-1215/check-1216/visual-qa-1216/study2/START_HERE.html · HANDOFF.md และ review-proof.json · เว็บ SHA 096751a6203b2793076f231f7b29cee308bf0b7760b8a39e82d2827493f14943 · แยกจากเว็บผลิตจริงและ Text to Anything
+- MUJI/HIP 4 Run · 42 แผ่น · HTTP/file 98 คู่ FAIL 57 พิกเซลเกินเกณฑ์ใน HIP ขวา มุมกระจก ต่างสูงสุด 7/255 หลังรอให้กล้องนิ่ง เก็บผลแรกใน parity-first.json · 58.21–60.05 FPS เปิดปิด 20 รอบ คืน context 18/18 แต่ยังไม่รับรอง zero leak หรือ Lapin Desktop FPS
+- โรงรถแยกชั้นซ่อนได้ MUJI 1 คัน HIP 2 คันทั้งสองฝั่ง · WCS แผนผังตรวจผนัง/ไฟฟ้า 484 ID ผ่านตำแหน่ง 376 ขาด Z 108 · 3D คลิกผนังตัวอย่างกลับแผนผังได้ ไม่ใช่ Canvas จริง · ดู _review/wcs.json และ parking.json
+- หลัง #131 แก้ C047–C051 ตาม HANDOFF.md เตรียมต้นทาง HIP ช่องบันได ระดับฝ้า ปีกทางเข้า ช่องเปิดและหลังคาซ้อน ก่อนตรวจวัสดุ แสง และ 10 แบบที่เหลือ ทวน Lapin Host แยก ห้ามแตะ recovery · งด deploy · CircleCI เท่านั้น
+- HIP พื้นชั้น 2 ใน preview_renderer.py:438 ทับช่อง 9.1602 ตร.ม. แก้ในตัวดูและ GLB ตรวจเท่านั้น ทวน IFC/แปลน 106.3173 ตร.ม. สองฝั่ง ไฟล์ GLB เดิม SHA ตรง 4/4 ห้ามลด BOQ จากข้อผิดพลาดการแสดงผล 404 ปริมาณ 256 มีราคาชั่วคราว 148 รอราคา 134 แนวท่อไม่มี XYZ ครบ ยังไม่รับรองชน
+- ตรวจเพิ่ม 17:11 ICT · ledger-scope-1216 และ ledger-prechange-1216 พบ Phase27G [True] ข้อมูลไม่พอเหมือนกัน test_phase27g_mep_contract.py:2089 ใช้แบบทดสอบ 3P 19 วงจร 36 ช่อง odd_even_per_pole, electrical_models.py:649 เก็บ slot/row/side/phase, schedule_generator.py:1314–1318 ระบุ NEEDS_DATA เมื่อมี module_capacity ในทางเดินนี้ ต้องออกแบบช่องรับหลักฐานรุ่นและความกว้างรายอุปกรณ์แล้วทวนความจุจริงก่อนทำให้กรณีบวกผ่าน คงผลลบเมื่อขาดหลักฐาน ห้ามใช้ DIN 1P ของ MUJI ทดแทน
+- PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง
+
+## RF05 #131 · 2026-12-16 16:08 ICT · main aeef0c6c · HANDOFF · Full ยังทำงาน ห้ามเริ่มซ้ำ
+
+[RF06 STUDY 2] **FAIL ภาพ #132 · 0/12 รับรอง** · #130 CLOSED · #131 OPEN รอ Full และ ROUND · #132 OPEN. ให้ใช้ภาพใหม่ใน `scratch\rf05-1215\check-1216\visual-qa-1216\study2` แทนตัวอย่างเก่าที่ถูกปฏิเสธ เปิด `SCAFFOLD_RF06.html` ผ่าน Chrome/Edge เลือก MUJI/HIP ซ้ายขวา เทียบ Ref หมุน ซูม และปิด “ทดลองรูปทรงตาม Ref” เพื่อดูทรงจาก Run. อ่าน `HANDOFF.md` และดู `six-orbit.png` ที่โฟลเดอร์เดียวกัน. แบบเสนอแยกจาก CAD/BOQ/GLB ไม่มีการนำเข้า source ระหว่าง Full.
+- รอบจริงเริ่ม 15:27 ICT · PID 18404, worker 2164 · Vitest 249/249, Chromium 16/16, Fast 295/295. ดู `scratch\rf05-1215\check-1216/full-ledger.log`, `full-ledger.exit`, `full-ledger/*.xml`, `full-ledger/round-verdict.json`, `scratch/ci/receipts/131.json`. ห้ามใช้ full-lane เดิมปิดงาน. ทดสอบเฉพาะ PG 127.0.0.1:55826/scaffold_ci (15364).
+- ยืนยันไฟล์ GLB เท่าเดิม 4/4 · Web 54.5–60.1 FPS · Lapin Host 0.1.3269 แยกตรวจครบ 4 IFC แต่ชนิดชิ้นงานไม่ตรง. คำสั่งล่าสุด ใช้ Host แยกเท่านั้น ห้ามย้ายหรือแก้ไฟล์กู้คืน Desktop. PRELIMINARY / NOT FOR CONSTRUCTION · หลักฐานก่อสร้าง 13/40.
+
+## RF05 #131 · 2026-12-16 15:56 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 15:41 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+vitest 249/249, smoke 16/16, fast 295/295 · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+
+## RF05 #131 · 2026-12-16 15:35 ICT · main aeef0c6c · Full PID 18404 กำลังทำงาน ห้ามแก้ source หรือรันซ้ำ
+
+ตรวจ full-ledger.log และ full-ledger/*.xml ใน scratch/rf05-1215/check-1216 · Vitest 249/249, smoke 16/16, fast 295/295 ผ่านแล้ว รอ full และ ROUND. เช็ก full-ledger.exit, round-verdict.json, scratch/ci/receipts/131.json และ fingerprint ใน full-ledger-pids.json ก่อนปิด. PostgreSQL 55826 PID 15364 เฉพาะเครื่อง. ชุดเสริม Phase27G raster [True] ตกที่ LOAD-SCHEDULE ด้วยค่าความกว้างอุปกรณ์ไม่ครบทั้ง d08236a9 และ aeef0c6c ตรวจเทียบแล้ว. ห้ามลดเกณฑ์. ยังไม่ push. CircleCI only.
+ตรวจภาพจริง 4 Design Runs · scratch/rf05-1215/check-1216/visual-qa-1216/proof.json รวมหลักฐาน 79 ไฟล์, SCAFFOLD_Visual_QA.pdf หน้า 2 และ 6 เทียบ Ref, SCAFFOLD_RF06.html ตัวดูออฟไลน์, SCAFFOLD_SN-201_SN-301.pdf ชุดแยกชั้นล่าง, entry-proof.json เห็นบานประตู 684/684 จุด. ภาพรวมยัง FAIL เพราะรูปทรงเฉลียง MUJI และหลังคาซ้อน/ระเบียง HIP ไม่ตรง. rf06-visual.patch เฉพาะ preview ผ่าน git apply --check, TypeScript และ 5/5 Vitest แยกแล้ว ยังไม่รวม source. รอปิด #131 ก่อนเริ่มรวม #132. คงเอกสารประวัติสองฉบับนอก index. PRELIMINARY ONLY.
+
+## RF05 #131 · 2026-12-16 15:27 ICT · main aeef0c6c · Full PID 18404 · ห้ามรันซ้ำหรือแก้ source
+
+รอ XML · scratch/rf05-1215/check-1216/full-ledger.log, full-ledger.exit, full-ledger/*.xml · local PG 55826 PID 15364 เฉพาะรอบนี้ ตรวจ 0 clients เมื่อชุดทดสอบสิ้นสุด · ห้าม stage เอกสาร PHASE28I เก่า 2 ฉบับ · CircleCI only
+รอบ d08236a9 จบ 15:17 ICT ด้วย exit 1 · Vitest 249, smoke 16, fast 295, full 2234 ผ่านครบ · ROUND 54/66 (11 known, 1 new solar). สลับกลุ่มสุขภัณฑ์ 13 จุดแล้วได้ hash เดิมและ hash ผิดทั้งสองค่าตรง XML. แก้ house_source_ledger เรียงตาม frozen schedule, เก็บรายการซ้ำ, ขยับจริง 0.01 m ยังเปลี่ยน hash. solar-order-1216 ผ่าน 1/1, Ruff และ mypy ผ่าน. ชุดเสริม ledger-scope-1216 ผ่าน 207/208. Phase27G raster [True] ล้มเพราะ LOAD-SCHEDULE ระบุข้อมูลความกว้างอุปกรณ์ไม่ครบ แม้มีผังช่องตู้ 36M. คงเกณฑ์จริง ห้ามแก้แบบให้แสดง PASS เทียม. ดู ledger-prechange-1216 และ ledger-scope-1216 ที่ scratch/rf05-1215.
+Visual check #132 เปิดภาพแปลนและรูปจริง MUJI/HIP ซ้ายขวา, offline Three.js 4 runs × 8 ด้านพร้อมกลับจุดเริ่ม. PBR และเงาเป็น preview เท่านั้น GLB SHA เท่าเดิมทั้งสี่. ยังไม่ตรง Ref โดยเฉพาะเฉลียง MUJI หลังคาและระเบียง HIP. ชุด SN-201/301 เป็น review แยก 8 หน้า ไม่ได้แก้ CAD ต้นฉบับ. ข้อมูล 3D ท่อขาด Z, จำนวน BOQ ต่อแบบ 50/86 และ 78/116 มีราคา. ดู check-1216/visual-qa-1216. NO construction release. #130 closed · #131 OPEN · #132 pending.
+
+## RF05 #131 · 2026-12-16 15:17 ICT · main d08236a9 · จบรอบด้วย exit 1
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295, full 2234/2234, round 54/66 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 15:06 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295, full 2234/2234 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 14:51 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295, full 2234/2234 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 14:37 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 14:22 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 14:07 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 13:53 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 13:38 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 13:33 ICT · IN PROGRESS
+
+d08236a9 · Local visual baseline ระหว่าง Full #131 · เกณฑ์ถาวรอยู่ใน ACTIVE_RELAY_BOARD ทั้งสองไฟล์
+
+- เทียบ Run ID, รหัสบ้าน, การกลับผัง, SHA ของ Ref และไฟล์ส่งออกจริง 64/64 กับ 4 Run เดิมครบ (scratch/rf05-1215/check-1216/visual-source-links.json) ตรวจ ID ต้นทางผนัง MUJI 40/ด้าน HIP 78/ด้าน รวม 236 รายการ ระยะตั้งฉากจากแกนผนัง Web ถึงจุดปลายต้นทางสูงสุด 0 มม. ตามความละเอียดที่บันทึก นี่ตรวจเฉพาะแนวแกนและความครอบคลุม ID ยังไม่รับรองปลายผนัง ช่องเปิด IFC หรือภาพรวม
+- เปิดภาพ Ref ทั้ง 12 และเทียบภาพ Web จาก Viewer.tsx ใน Chromium เครื่องนี้กับ A-201, A-401, HIP A-202 ทั้งสองด้าน พบภาพเปิดสูง ฐานรากลอยพ้นพื้น ขาดวัสดุและรายละเอียดด้านหน้า ตำแหน่งโรงจอดกลับด้านถูก แต่ภาพแทรกสุขาภิบาลใช้ Y เพิ่มลง ขัดกับแปลนหันเหนือขึ้น (MUJI อุปกรณ์ Y 11.825–12.866 ม. อยู่ด้านท้าย) ก่อนผ่าน #132 ให้ตรวจแกนภาพแทรกกับ CAD โดยคงพิกัดต้นทางจริง สถานะภาพ 0/12 ทั้งสอง pilot ต้องปรับ อีก 10 รอตรวจ
+- Excel เปิดอ่านอย่างเดียว 40 ไฟล์ ตัวอย่างพิมพ์ 268 หน้า ตรวจโปรแกรมไม่พบหน้าว่าง ข้อความเกินขอบหน้าหรือรหัสผิดพลาดที่ค้นหา เปิดดูภาพตัวอย่างจริงพบ ปร.4 BOQ-ARCH/CONC/DW/SAN ทั้ง 4 Run รวม 16 ไฟล์ ย่ออักษรส่วนใหญ่หน้าแรกเหลือ 3.48 pt ใน Excel บนเครื่องนี้ (PDF 792 × 612 pt) เพราะคอลัมน์กว้างมากแต่บังคับพอดี 1 หน้า ควรตรวจแบบพิมพ์ A4 อีกครั้ง ต่างจากตัวเลขสูตร C046
+- ทดลองเฉพาะในหน่วยความจำกับ BOQ-ARCH/SAN ผังปกติทั้งสองหลัง ปรับความกว้าง A:J เป็น 8/33/12/8/13/13/13/13/13/38 ตัดบรรทัด ปรับความสูงตามเนื้อหา พิมพ์หัวแถว 7 ซ้ำ ขอบซ้ายขวา 24 pt ได้ 7.92 pt และไม่พบ ### ไฟล์ต้นฉบับ SHA คงเดิม ยังไม่ใช่การแก้ generator หรืออนุมัติภาพ ดู rendered/close-left-BOQ-ARCH-print-test.png และ excel-paper-check.json ในโฟลเดอร์เดียวกัน ห้ามเหมาผลโปรแกรมเป็นการตรวจละเอียดด้วยตาครบ 268 หน้า
+- เก็บงานทวนภาพในเครื่องก่อนส่ง ไม่ Push เพื่อดูภาพ ห้ามตีความ green CI เป็นภาพผ่าน คงทะเบียนก่อสร้างแยกและ PRELIMINARY ตามเดิม
+
+## RF05 #131 · 2026-12-16 13:24 ICT · IN PROGRESS
+
+**d08236a9 · เจ้าของงานย้ำให้ตรวจภาพในเครื่องก่อน Push ทุกครั้ง** เมื่อเอกสารผ่าน ให้เปิดดูภาพพิมพ์ 2D และโมเดลจริง 3D ของ Run เดียวกันในเครื่อง แก้แล้วตรวจซ้ำเฉพาะจุดและส่วนที่กระทบ เก็บหลักฐานที่ตรวจด้วยตา ไม่ใช้ Push ดูความสวยงาม ไม่สั่ง CI ซ้ำเพื่อดูภาพ เมื่อผ่านขอบเขตของงานจึงรวมส่งตาม gate เดิมด้วย CircleCI เท่านั้น ไม่ตีความผล CI เป็นผลรับรองความงาม
+
+- ตรวจ SHA รูปอ้างอิง 12/12 และเปิดดูครบจาก manifest เดิม ภาพ Web Viewer ปัจจุบันจาก viewer.json ในเครื่อง (ไม่ใช่ Lapin หรือผลทดสอบ FPS) เห็นฐานรากและมุมเปิดสูง ทั้ง MUJI และ HIP ยังไม่ตรง Ref โดยเฉพาะหลังคา ผิวไม้และระเบียง HIP เกณฑ์ #132 ต้องตรงทั้ง Ref และ 2D ครบราย ID ปัจจุบันผ่าน 0/12 ยังไม่ตัดสินอีกสิบหลัง
+- ภาพจริงอยู่ใน scratch/rf05-1215/check-1216/rendered/ ดู reference-index.png, *-web.png, *-wet.png, *-P-201.png และ *-local-*.png ผังรายชั้นรวมระบบ P-201 มีกริดและเส้นชี้พาด ไม่ใช่หลักฐานแยก SN-201 / SN-301 ต้องทวนแกน Y ของภาพแทรกสุขาภิบาลกับ CAD เพิ่ม ข้อมูล Z ขาดให้แสดง XY ตามจริง
+
+## RF05 #131 · 2026-12-16 13:23 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 13:18 ICT · IN PROGRESS
+
+**เกณฑ์เจ้าของงาน 16 ธ.ค. 2569 มีผลตั้งแต่รอบนี้ · d08236a9 · #131 ก่อน #132**
+
+- ต้องเปิดดู 2D, 3D และเอกสารส่งออกจริงด้วยตา ทวนภาพที่สเกลพิมพ์ ระบุ Run, แบบ, หน้า, มุมมอง, หลักฐานและข้อที่ไม่ผ่าน ผลอัตโนมัติหรือการมีไฟล์อย่างเดียวไม่พอ
+- ภาพตรวจ S__19472388.webp หมวดผังบริเวณงานน้ำ ให้แยกประปา SN-201 กับระบายน้ำ SN-301 คนละแผ่น ตัดกริดเสาและเส้นมิติที่บังสเปกออกจากผังระบายน้ำ กำกับแนวท่อให้เห็นชัด อ่านได้ ไม่ทับแบบและสูงไม่เกิน 2 มม. เมื่อพิมพ์ตามขนาด ขยายสัญลักษณ์จุดเล็กกับรายละเอียดปั๊มและถังน้ำ ใช้คำย่อ ACP dia 20 cm เฉพาะกรณีต้นทางกำหนดท่อชนิดและขนาดนั้น ห้ามดัดแปลงวัสดุหรือขนาดจริงตามภาพตัวอย่าง
+- #132 ให้ตรวจทีละหลังครบ 12 ID ใน manifest.json เกณฑ์ผ่าน 3D ต้องเหมือน Ref ของ ID นั้นและสอดคล้องกับ 2D ที่วัดได้จากแหล่งเดียวกัน ตรวจรูปทรง หลังคา ชายคา ชั้น ช่องเปิด เสา ที่จอด วัสดุ แสงและมุมกล้อง ตรวจแต่ละด้านที่รองรับ เก็บภาพเทียบ Ref / 2D / 3D และผลรายหลัง ห้ามใช้สอง pilot แทนอีกสิบหลังหรือสรุป PASS จากภาพปก/จำนวนไฟล์
+- คงข้อจำกัด PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกรตรวจสอบและลงนามก่อนก่อสร้าง กำลังรัน Full #131 ใน full-lane.log ห้ามแก้ runtime หรือ HEAD ระหว่างทดสอบ
+
+## RF05 #131 · 2026-12-16 13:09 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 12:55 ICT · IN PROGRESS
+
+main และ codex/phase28-engineer-ready-cad ตรง origin ทั้งคู่ที่ d08236a9 ผ่าน ticket_gate.py push และ CircleCI 5/5 ทั้ง 201fd657-a7ae-48c4-9340-b330e86e5d84 และ a6b732c2-b361-433c-a27f-4f4f19303e8b ดู scratch/rf05-1215/check-1216/circle-d08236a9.json ไม่ต้องรัน CI ซ้ำ
+- Full #131 ที่ full-lane.log เริ่ม 12:40 น. Vitest 249, Chromium 16, Fast 295 ผ่านแล้ว รอ Full, ROUND และ receipt ของ 3f6b4877e758b8709c3f9fde61a5640a62ada1fcb4d4f2f72fc4775b2ae76d63 ตัวคุม 1784 worker Full 21748 และบันทึกอัตโนมัติ 2380 ตรวจสถานะจริงก่อนทำต่อ
+- อย่าเปิด #132 ก่อนปิด #131 คง PRELIMINARY และข้อจำกัดโครงสร้าง ราคา ตู้ HIP ระดับท่อ และข้อมูลเฉพาะแปลงตาม RF05_REVIEW_20261216.md ฐานทดสอบ scaffold_ci เท่านั้น ห้ามแก้ source/HEAD ระหว่างรันและอย่า stage สองเอกสารประวัติ
+
+## RF05 #131 · 2026-12-16 12:54 ICT · main d08236a9 · กำลังทดสอบ
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full-lane.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 12:39 ICT · IN PROGRESS
+
+Full #131 รอบแก้ตำแหน่งทดสอบ main d08236a9 ดู scratch/rf05-1215/check-1216/full-lane.log และ full-lane.exit เริ่ม 12:40 ICT ห้ามเปิดซ้ำ ตรวจเฉพาะชุดใหม่ ใช้ PG 55826 scaffold_ci PID 15364 ห้ามเปลี่ยน source, tests, AGENTS, CI, dependencies หรือ HEAD ระหว่างรัน หลัง Fast ผ่านให้ส่ง d08236a9 ผ่าน ticket_gate.py push และตรวจ workflow ของทั้งสองสาขาตาม SHA แยกจากรอบ 7972bf35 ยังไม่ปิดงานก่อนใบรับ Full #131 ตรวจสองไฟล์ประวัติคงนอก staging และคงผล PRELIMINARY
+
 ## RF05 #131 · 2026-12-16 12:39 ICT · IN PROGRESS
 
 ส่งทั้งสองสาขาที่ 7972bf35 ผ่าน ticket_gate แล้ว CircleCI รอบ 36 และ 37 ตกงาน backend ที่ guard เดียวกันทั้งคู่ 778/779 จากการเพิ่ม test_fixture_hand_uses_real_door_and_never_reverses_explicit_placements ในโมดูลที่ Full เรียกใช้แต่ CAD ไม่ได้เรียก
