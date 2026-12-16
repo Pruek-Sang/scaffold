@@ -226,6 +226,115 @@ async def test_ev_energy_preserves_explicit_zero_and_missing_default(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("alias", ["id", "load_id", "circuit_id"])
+async def test_solar_api_keeps_load_references_and_same_panel_quantity(alias: str) -> None:
+    from app.api.calculators import house_calculation
+    from app.schemas.calculator import HouseSpecRequest
+
+    spec = _house_spec(solar_intent="installed", ac_count=2)
+    first, second = spec["electrical"]["loads"]
+    first.pop("id")
+    first[alias] = "LIVING-REF"
+    second["circuit_id"] = "BED-CIRCUIT"
+    spec["solar"].update(
+        target_load_ids=["LIVING-REF", "BED-CIRCUIT"],
+        ac_hours_per_day={"LIVING-REF": 4, "AC Living": 4, "BED-CIRCUIT": 6},
+    )
+    direct = await calculate_house(spec)
+    api = await house_calculation(HouseSpecRequest.model_validate(spec))
+    assert api.solar == direct.solar
+    for result in (direct, api):
+        assert result.discipline_results["solar"] == "ok", result.errors
+        assert result.solar["target_daily_kwh"] == 18
+        assert result.solar["panel_count"] == 9
+        assert result.civil["solar_roof_load"]["total_dead_kn"] > 0
+        assert [i["quantity"] for i in result.boq["items"] if i.get("kind") == "pv_module"] == [9]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["conflict", "unknown", "ambiguous", "bad_hours"])
+async def test_solar_target_errors_block_design_and_installed_quantities(case: str) -> None:
+    spec = _house_spec(solar_intent="installed", ac_count=2)
+    first, second = spec["electrical"]["loads"]
+    first["circuit_id"] = "AC-01"
+    if case == "conflict":
+        spec["solar"]["ac_hours_per_day"]["AC-01"] = 2
+    elif case == "unknown":
+        spec["solar"]["target_load_ids"].append("NO-SUCH-LOAD")
+    elif case == "ambiguous":
+        second["name"] = first["name"]
+        spec["solar"]["target_load_ids"] = [first["name"]]
+    else:
+        spec["solar"]["ac_hours_per_day"]["AC-LIVING"] = "invalid"
+    result = await calculate_house(spec)
+    with pytest.raises(ValueError, match="solar: NEEDS_ENGINEER_INPUT:"):
+        _raise_for_blocking_calculation_errors(result.to_dict())
+    assert "panel_count" not in result.solar
+    assert not result.civil.get("solar_roof_load")
+    assert not any(row.get("system") == "solar_installed" for row in result.boq["items"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("intent", "legacy", "expected"), [
+    (None, None, "ready"), (None, False, "none"), (None, True, "installed"),
+    ("none", True, "none"), ("installed", False, "installed"), ("ready", True, "ready"),
+])
+async def test_solar_api_omitted_top_level_respects_explicit_choice(intent, legacy, expected) -> None:
+    from app.api.calculators import house_calculation
+    from app.schemas.calculator import HouseSpecRequest
+
+    spec = _house_spec()
+    del spec["solar_intent"], spec["has_solar"]
+    if intent is not None:
+        spec["solar"]["intent"] = intent
+    if legacy is not None:
+        spec["has_solar"] = legacy
+    api = await house_calculation(HouseSpecRequest.model_validate(spec))
+    assert api.solar["intent"] == expected
+    installed = expected == "installed"
+    assert api.solar["installed"] is installed
+    assert bool(api.civil["solar_roof_load"]) is installed
+    assert any(row.get("system") == "solar_installed" for row in api.boq["items"]) is installed
+
+
+@pytest.mark.asyncio
+async def test_solar_api_nested_off_grid_does_not_fall_back_to_grid() -> None:
+    from app.api.calculators import house_calculation
+    from app.schemas.calculator import HouseSpecRequest
+
+    spec = _house_spec(solar_intent="installed")
+    del spec["solar_system_type"]
+    spec["solar"]["system_type"] = "off_grid"
+    api = await house_calculation(HouseSpecRequest.model_validate(spec))
+    with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: off-grid"):
+        _raise_for_blocking_calculation_errors(api.model_dump())
+    assert "panel_count" not in api.solar
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("area", [None, 30.0, 41.0])
+async def test_solar_api_distinguishes_missing_area_from_explicit_default(area: float | None) -> None:
+    from app.api.calculators import house_calculation
+    from app.schemas.calculator import HouseSpecRequest
+
+    spec = _house_spec(solar_intent="installed")
+    spec["solar"].update(target_load_ids=[], ac_hours_per_day=8)
+    if area is None:
+        del spec["solar"]["roof_area_m2"]
+    else:
+        spec["solar"]["roof_area_m2"] = area
+    api = await house_calculation(HouseSpecRequest.model_validate(spec))
+    if area is None:
+        assert api.solar["roof_area_source"] != "explicit"
+        with pytest.raises(ValueError, match="NEEDS_ENGINEER_INPUT: confirm solar"):
+            _raise_for_blocking_calculation_errors(api.model_dump())
+    else:
+        assert api.solar["roof_area_source"] == "explicit"
+        assert api.solar["available_roof_m2"] == area
+        assert api.civil["solar_roof_load"]["total_dead_kn"] > 0
+
+
+@pytest.mark.asyncio
 async def test_zero_ev_and_no_target_energy_require_engineer_input() -> None:
     spec = _house_spec(has_ev=True, ev_kwh_per_day=0.0, ac_hours_per_day=0.0)
     result = await calculate_house(spec)
@@ -1099,6 +1208,30 @@ def test_price_snapshot_requires_complete_provenance() -> None:
             price_lookup=tampered,
             item_name="Branch breaker",
         )
+
+
+@pytest.mark.parametrize("case", [
+    "boolean", "malformed", "different_price", "different_currency", "blank_source", "bad_date",
+])
+def test_rf05_price_rejects_inconsistent_frozen_rows(case: str) -> None:
+    meta = dict(supplier="Source", source_url="https://example.org/item", captured_date="2026-08-14",
+                region="TH-CENTRAL", vat_basis="VAT_INCLUDED", status="PROVISIONAL")
+    row = {"unit_price": 270.0, "currency": "THB"}
+    snapshot = {**row, "source_meta": meta}
+    if case == "boolean":
+        row["unit_price"] = snapshot["unit_price"] = True
+    elif case == "malformed":
+        row["unit_price"] = "not-priced"
+    elif case == "different_price":
+        snapshot["unit_price"] = 270.01
+    elif case == "different_currency":
+        snapshot["currency"] = "USD"
+    elif case == "blank_source":
+        meta["source_url"] = "  "
+    else:
+        meta["captured_date"] = "2026-02-30"
+    with pytest.raises(ValueError, match="NO_PRICE_SOURCE:"):
+        _validated_price_snapshot(price_lookup={**row, "snapshot": snapshot}, item_name="LP-1")
 
 
 @pytest.mark.asyncio

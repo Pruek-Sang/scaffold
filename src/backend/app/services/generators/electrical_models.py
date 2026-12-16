@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -440,6 +441,8 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         solar=solar,
         service_equipment=service_equipment,
     )
+    if "module_schedule" in panel_layout:
+        panel_layout["required_modules"] = _panel_module_demand(panel_layout, panel_basis, devices)
     source_status = _combine_status([
         source_status,
         *(device.source_status for device in devices),
@@ -680,7 +683,65 @@ def _resolve_panel_basis(
         "ways": [ways[slot] for slot in sorted(ways)], "circuit_slots": assignments,
         "unplaced_circuit_ids": missing,
     })
+    if "module_schedule" in raw:
+        layout["module_schedule"] = deepcopy(raw["module_schedule"])
     return fields, layout
+
+
+def _panel_module_demand(
+    layout: dict[str, Any],
+    fields: dict[str, dict[str, Any]],
+    devices: list[ElectricalDeviceModel],
+) -> int | None:
+    """Count sourced device widths independently of the electrical way map."""
+    schedule = layout["module_schedule"]
+    if not isinstance(schedule, dict) or not isinstance(schedule.get("devices"), dict):
+        raise ElectricalModelError("Panel module_schedule needs a device map.")
+    source = schedule.get("source_id")
+    if not isinstance(source, str) or not source.strip() or schedule.get("profile_id") != layout["profile_id"]:
+        raise ElectricalModelError("Panel module_schedule source or profile is invalid.")
+    reserve = schedule.get("reserve_modules")
+    if type(reserve) is not int or reserve < 0:
+        raise ElectricalModelError("Panel module_schedule requires explicit nonnegative reserve_modules.")
+    if fields["module_capacity"]["value"] is None:
+        raise ElectricalModelError("Panel module_schedule requires a sourced module_capacity.")
+    required = {
+        d.device_id: d for d in devices if d.semantic_type in {
+            "main_breaker", "branch_breaker", "rcd", "phase_indicator", "fuse", "pv_protection",
+        }
+    }
+    rows = schedule["devices"]
+    if rows.keys() - required.keys():
+        raise ElectricalModelError("Panel module_schedule references an unknown device.")
+    total = reserve
+    model_widths: dict[str, int] = {}
+    for key, row in rows.items():
+        if (not isinstance(row, dict) or not isinstance(row.get("model"), str)
+                or not row["model"].strip() or type(row.get("modules")) is not int or row["modules"] <= 0):
+            raise ElectricalModelError(f"Panel module_schedule needs a model and positive width for {key}.")
+        model = row["model"].strip()
+        if model_widths.setdefault(model, row["modules"]) != row["modules"]:
+            raise ElectricalModelError(f"Panel module_schedule gives conflicting widths for {model}.")
+        device = required[key]
+        attrs = device.attributes
+        if device.semantic_type in {"main_breaker", "branch_breaker"}:
+            expected = {name: attrs.get(name) for name in ("breaker_type", "poles", "breaker_a")}
+            expected["ic_ka"] = fields["main_ic_ka"]["value"] if key == "MAIN-BREAKER" else attrs["ic_ka"]
+            if attrs.get("requires_rcd") and is_integral_rcbo(attrs["rcd_type"]):
+                expected["rcd_type"] = attrs["rcd_type"]
+        elif device.semantic_type == "rcd":
+            expected = {"rcd_type": attrs["rcd_type"]}
+        else:
+            expected = {}
+        if any(value is None or isinstance(row.get(name), bool) or row.get(name) != value
+               for name, value in expected.items()):
+            raise ElectricalModelError(f"Panel module_schedule differs from device {key}.")
+        total += row["modules"]
+    if (rows.keys() != required.keys() or layout["unplaced_circuit_ids"]
+            or any(record.get("source_status") not in ("explicit_design_input", "engineer_verified")
+                   for record in (schedule, layout, fields["module_capacity"]))):
+        return None
+    return total
 
 
 def _electrical_source(input_data: GeneratorInput) -> dict[str, Any]:

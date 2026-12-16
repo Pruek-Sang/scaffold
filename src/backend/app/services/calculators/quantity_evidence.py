@@ -626,6 +626,73 @@ def resolve_quantity_evidence(
     }
 
 
+def _verify_quantity_sources(
+    entries: list[Any], items: list[Any], errors: list[str],
+) -> None:
+    """Check version 2 source identities independently of the manifest digest."""
+    projected: dict[str, dict[str, Any]] = {}
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_id = item.get("item_id")
+        if not isinstance(item_id, str) or not item_id.strip() or item_id in seen:
+            errors.append(f"duplicate or missing BOQ item_id {item_id!r}")
+        else:
+            seen.add(item_id)
+        projected[str(item.get("quantity_evidence_id"))] = item
+
+    routes: dict[str, dict[str, Any]] = {}
+    factors = {
+        "scaffold.boq.quantity-from-area/1": FLOOR_FINISH_WASTE_FACTOR,
+        "scaffold.boq.wire-route-length/1": CABLE_WASTE_FACTOR,
+        "scaffold.boq.conduit-route-length/1": CONDUIT_WASTE_FACTOR,
+    }
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        key = str(entry.get("evidence_id"))
+        formula = str(entry.get("formula_id"))
+        inputs = _mapping(entry.get("inputs"))
+        unit = _mapping(entry.get("outputs")).get("unit")
+        line = projected.get(key, {})
+        if formula == "scaffold.boq.authoritative-quantity/1":
+            if not inputs.get("catalog_code") or line.get("catalog_code") != inputs["catalog_code"]:
+                errors.append(f"{key} catalog code differs from the source")
+            if inputs.get("unit") != unit:
+                errors.append(f"{key} unit differs from the source")
+            continue
+        if formula in ("scaffold.boq.concrete-volume/1", "scaffold.boq.concrete-volume/2"):
+            if unit != "m3":
+                errors.append(f"{key} concrete volume requires m3")
+            continue
+        if formula not in factors:
+            continue
+        if inputs.get("waste_factor") != factors[formula]:
+            errors.append(f"{key} waste factor differs from the formula")
+        if formula == "scaffold.boq.quantity-from-area/1":
+            room = inputs.get("room_id")
+            fields = [f"architecture.rooms[{room}].area_m2"]
+            if not room or key != f"boq.floor_finish.{room}" or unit != "m2":
+                errors.append(f"{key} floor finish identity or unit mismatch")
+        else:
+            circuit = str(inputs.get("circuit_id") or "")
+            kind = "cable" if formula == "scaffold.boq.wire-route-length/1" else "conduit"
+            if (not circuit or key != f"boq.electrical.{kind}.{circuit}"
+                    or line.get("kind") != kind or unit != "m"):
+                errors.append(f"{key} route identity or unit mismatch")
+            fields = [f"electrical.circuits[{circuit}].route_length_m"]
+            if kind == "conduit":
+                fields.append(f"electrical.circuits[{circuit}].conduit_size_mm")
+            routes.setdefault(circuit, {})[kind] = inputs.get("route_length_m")
+        refs = entry.get("source_refs")
+        if not isinstance(refs, list) or [_mapping(ref).get("source_field") for ref in refs] != fields:
+            errors.append(f"{key} source references do not match the measured input")
+    for circuit, pair in routes.items():
+        if pair.keys() != {"cable", "conduit"} or pair["cable"] != pair["conduit"]:
+            errors.append(f"{circuit} cable and conduit must share the same measured route")
+
+
 def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
     """Recompute every quantity and compare it with the item projection."""
 
@@ -641,6 +708,8 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         return ["manifest entries must be a list"]
     if not isinstance(items, list):
         return ["manifest items must be a list"]
+    if schema == QUANTITY_EVIDENCE_SCHEMA:
+        _verify_quantity_sources(entries, items, errors)
 
     quantities: dict[str, tuple[float, str]] = {}
     preliminary = {}
@@ -712,6 +781,9 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
             quantity_mismatch = actual != expected
         elif formula_id in preliminary_by_formula:
             quantity_mismatch = round(actual, 3) != round(expected, 3)
+        elif schema == QUANTITY_EVIDENCE_SCHEMA:
+            # The oracle already applied the registered rounding profile.
+            quantity_mismatch = actual != expected
         else:
             quantity_mismatch = abs(actual - expected) > 0.011
         if quantity_mismatch:
@@ -736,7 +808,7 @@ def verify_quantity_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
         actual_quantity = _oracle_float(
             raw_item.get("quantity"), f"item.{evidence_id}", errors
         )
-        if evidence_id in v2_measurements:
+        if schema == QUANTITY_EVIDENCE_SCHEMA or evidence_id in v2_measurements:
             item_mismatch = actual_quantity != expected_quantity
         elif evidence_id in preliminary_measurements:
             item_mismatch = round(actual_quantity, 3) != round(expected_quantity, 3)
@@ -948,9 +1020,11 @@ def _positive_float(value: Any, label: str) -> float:
 
 
 def _optional_positive_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         parsed = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return parsed if math.isfinite(parsed) and parsed > 0 else None
 
@@ -963,9 +1037,12 @@ def _positive_int(value: Any, label: str) -> int:
 
 
 def _oracle_float(value: Any, label: str, errors: list[str]) -> float:
+    if isinstance(value, bool):
+        errors.append(f"{label} must be numeric")
+        return 0.0
     try:
         parsed = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         errors.append(f"{label} must be numeric")
         return 0.0
     if not math.isfinite(parsed) or parsed <= 0:

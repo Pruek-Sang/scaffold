@@ -180,6 +180,9 @@ class RoomSpec(BaseModel):
 class ElectricalLoadSpec(BaseModel):
     """Electrical load specification."""
 
+    id: str | None = None
+    load_id: str | None = None
+    circuit_id: str | None = None
     name: str = Field(..., min_length=1, max_length=200, description="Load name")
     power_w: float = Field(..., ge=0, description="Load power in watts")
     type: str = Field(default="general", max_length=50, description="Load type")

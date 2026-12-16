@@ -2107,6 +2107,27 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
                 ],
             },
         }
+        if panel_source_complete is True:
+            # Synthetic UNIT model data for this test only. Widths are independent
+            # of pole and way counts. Include the PV tie and eight reserved modules.
+            branch_a = (6, 6, 10, 10, 6, 10, 10, 6, 16, 16, 10, 10, 10, 10, 10, 10, 10, 6, 16)
+            devices = {
+                "MAIN-BREAKER": {"model": "UNIT-MCCB-50", "modules": 4, "breaker_type": "MCCB",
+                                 "poles": 3, "breaker_a": 50, "ic_ka": 10},
+                "PV-AC-PROTECTION": {"model": "UNIT-PV-AC", "modules": 2},
+            }
+            for number, amps in enumerate(branch_a, start=1):
+                poles = 3 if number == 19 else 1
+                kind = "MCB" if 11 <= number <= 17 else "RCBO"
+                devices[f"BREAKER-C-{number:02d}"] = {
+                    "model": f"UNIT-{kind}-{poles}P-{amps}", "modules": 4 if number == 19 else 1,
+                    "breaker_type": kind, "poles": poles, "breaker_a": amps, "ic_ka": 6,
+                    **({"rcd_type": "RCBO 30mA"} if kind == "RCBO" else {}),
+                }
+            house_spec["electrical"]["panel_basis"]["way_layout"]["module_schedule"] = {
+                "profile_id": "raster-panel-design/1", "source_id": "UNIT-raster-widths/1",
+                "source_status": "explicit_design_input", "reserve_modules": 8, "devices": devices,
+            }
         house_spec["electrical"]["service_equipment"] = {
             "main_breaker_type": "MCCB", "main_breaker_poles": 3,
             "field_sources": {
@@ -2289,6 +2310,13 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         assert pipe_evidence["objective_rubric"]["percent"] >= 80
         return
     assert not failed_documents, json.dumps(failed_documents, indent=2)
+    assert load_schedule.metadata["panel_layout"]["required_modules"] == 36
+    partial_input = deepcopy(generator_input)
+    del partial_input.mep_design_basis["electrical"]["panel_basis"]["way_layout"]["module_schedule"][
+        "devices"
+    ]["PV-AC-PROTECTION"]
+    _, incomplete_panel = build_electrical_models(partial_input)
+    assert incomplete_panel.panel_layout["required_modules"] is None
     assert sld_evidence["weighted_rubric"]["weighted_percent"] >= 80
     assert all(
         category["percent"] >= 80

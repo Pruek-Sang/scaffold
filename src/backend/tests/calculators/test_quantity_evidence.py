@@ -185,6 +185,53 @@ def test_independent_oracle_rejects_rehashed_quantity_tampering() -> None:
     assert any("quantity does not reconcile" in error for error in errors)
 
 
+@pytest.mark.parametrize("case", [
+    "centimetre", "item_only", "waste", "unit", "circuit", "missing_pair", "duplicate_item",
+    "source_ref", "catalog", "declared_unit", "boolean",
+])
+def test_rf05_quantity_rejects_rehashed_source_and_projection_drift(case: str) -> None:
+    calc = _calc_results()
+    calc["boq"] = {"items": [{
+        "item_id": "LP-1", "discipline": "electrical", "section": "distribution",
+        "catalog_code": "ELEC-MDB-RESIDENTIAL", "kind": "distribution_panel",
+        "quantity": 1, "unit": "set", "quantity_source_refs": [{"source_field": "electrical.panel_id"}],
+    }]}
+    manifest = resolve_quantity_evidence(calc, _runtime_snapshot())["quantity_evidence_manifest"]
+    assert not verify_quantity_evidence_manifest(manifest)
+    entries = {entry["evidence_id"]: entry for entry in manifest["entries"]}
+    items = {row["quantity_evidence_id"]: row for row in manifest["items"]}
+    key = "boq.electrical.cable.C-01"
+    wire = entries[key]
+    panel = next(row for row in items.values() if row["item_id"] == "LP-1")
+    if case == "centimetre":
+        items[key]["quantity"] = wire["outputs"]["quantity"] = 39.61
+    elif case == "item_only":
+        items[key]["quantity"] = 39.59
+    elif case == "waste":
+        wire["inputs"]["waste_factor"] = 1.5
+        items[key]["quantity"] = wire["outputs"]["quantity"] = 54.0
+    elif case == "unit":
+        items[key]["unit"] = wire["outputs"]["unit"] = "mm"
+    elif case == "circuit":
+        wire["inputs"]["circuit_id"] = "C-99"
+    elif case == "missing_pair":
+        manifest["entries"].remove(wire)
+        manifest["items"].remove(items[key])
+    elif case == "duplicate_item":
+        panel["item_id"] = items[key]["item_id"]
+    elif case == "source_ref":
+        wire["source_refs"][0]["source_field"] = "electrical.circuits[C-99].route_length_m"
+    elif case == "catalog":
+        panel["catalog_code"] = "DIFFERENT-SKU"
+    elif case == "declared_unit":
+        panel["unit"] = entries[panel["quantity_evidence_id"]]["outputs"]["unit"] = "m2"
+    else:
+        panel["quantity"] = True
+    _rehash(manifest)
+    errors = verify_quantity_evidence_manifest(manifest)
+    assert errors and not any("manifest_hash" in error for error in errors)
+
+
 @pytest.mark.asyncio
 async def test_persisted_all_floor_rooms_are_not_multiplied_again() -> None:
     spec = {

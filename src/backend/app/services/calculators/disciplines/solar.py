@@ -7,6 +7,26 @@ from typing import Any
 from ..house_result import HouseCalculationResult
 
 
+def _ac_hours(raw: Any, identities: set[str]) -> float:
+    """Resolve one schedule per circuit even when multiple references are supplied."""
+    if isinstance(raw, dict):
+        values = [raw[key] for key in sorted(identities.intersection(raw))]
+    else:
+        values = [raw]
+    try:
+        hours = [float(value) for value in values]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("NEEDS_ENGINEER_INPUT: invalid Solar AC hours/day.") from exc
+    if any(not math.isfinite(value) or not 0 <= value <= 24 for value in hours):
+        raise ValueError("NEEDS_ENGINEER_INPUT: invalid Solar AC hours/day.")
+    if len(set(hours)) > 1:
+        raise ValueError(
+            "NEEDS_ENGINEER_INPUT: conflicting Solar AC hours/day for "
+            + ", ".join(sorted(identities))
+        )
+    return hours[0] if hours else 8.0
+
+
 def _calc_solar(
     spec: dict[str, Any],
     calculation_result: HouseCalculationResult,
@@ -82,25 +102,17 @@ def _calc_solar(
         if not isinstance(circuit, dict) or circuit.get("type") != "air_conditioner":
             continue
         identities = {
-            str(circuit.get("load_id") or ""),
-            str(circuit.get("circuit_id") or ""),
-            str(circuit.get("name") or ""),
+            str(circuit[key]) for key in ("load_id", "circuit_id", "name") if circuit.get(key)
         }
         if target_ids and identities.isdisjoint(target_ids):
             continue
-        if isinstance(hours_input, dict):
-            hours = next(
-                (
-                    float(hours_input[key])
-                    for key in identities
-                    if key and key in hours_input
-                ),
-                8.0,
+        duplicate_targets = identities & matched_ids
+        if duplicate_targets:
+            raise ValueError(
+                "NEEDS_ENGINEER_INPUT: ambiguous Solar target_load_ids: "
+                + ", ".join(sorted(duplicate_targets))
             )
-        else:
-            hours = float(hours_input)
-        if not math.isfinite(hours) or not 0 <= hours <= 24:
-            raise ValueError(f"NEEDS_ENGINEER_INPUT: Solar AC hours/day is invalid: {hours}")
+        hours = _ac_hours(hours_input, identities)
         energy = float(circuit["power_w"]) * hours / 1000.0
         load_id = str(circuit.get("load_id") or circuit["circuit_id"])
         target_loads.append(
@@ -119,7 +131,7 @@ def _calc_solar(
     unmatched = target_ids - matched_ids
     if unmatched:
         raise ValueError(
-            "Solar target_load_ids do not match calculated AC circuits: "
+            "NEEDS_ENGINEER_INPUT: Solar target_load_ids do not match calculated AC circuits: "
             + ", ".join(sorted(unmatched))
         )
 

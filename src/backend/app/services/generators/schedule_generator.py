@@ -1311,6 +1311,14 @@ class ScheduleGenerator(BaseGenerator):
                 "ร่างจำนวนโมดูลรวม", "NEEDS_DATA", 2 + 2 * len(model.circuits), "24 โมดูลรวมเมน",
                 "ยังไม่ระบุแถว " + (", ".join(rail["unclassified"]) or "ไม่มี") + " · จำนวนช่องที่เหลือไม่ยืนยันพื้นที่สำรอง",
             ))
+        elif module_capacity is not None and layout.get("required_modules") is not None:
+            required = layout["required_modules"]
+            reserve = layout["module_schedule"]["reserve_modules"]
+            checks.append((
+                "พื้นที่ติดตั้งอุปกรณ์", "FAIL" if required > module_capacity else panel_result,
+                required, f"ไม่เกิน {module_capacity} โมดูล",
+                f"ตามรุ่นอุปกรณ์ {required - reserve} โมดูล สำรอง {reserve} โมดูล · ตรวจเฉพาะความจุรวม",
+            ))
         elif module_capacity is not None:
             checks.append((
                 "พื้นที่ติดตั้งอุปกรณ์", "NEEDS_DATA", module_capacity, "ความจุตู้ตามข้อมูลต้นทาง (โมดูล)",

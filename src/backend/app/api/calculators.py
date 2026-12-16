@@ -264,10 +264,19 @@ async def house_calculation(payload: HouseSpecRequest) -> HouseCalculationRespon
     """Run all discipline calculators in parallel for a complete house."""
     try:
         spec = payload.model_dump()
-        # SolarSpec serializes an omitted EV input as zero. Preserve omission so
-        # the calculator can distinguish its fallback from an explicit zero.
-        if "ev_kwh_per_day" not in payload.solar.model_fields_set:
-            spec["solar"].pop("ev_kwh_per_day", None)
+        # Follow the runtime selection order without letting schema defaults
+        # override an explicit nested choice or a legacy has_solar flag.
+        if "solar_intent" not in payload.model_fields_set:
+            if "intent" in payload.solar.model_fields_set:
+                spec["solar_intent"] = payload.solar.intent
+            elif "has_solar" in payload.model_fields_set:
+                spec["solar_intent"] = "installed" if payload.has_solar else "none"
+        if "solar_system_type" not in payload.model_fields_set:
+            spec["solar_system_type"] = payload.solar.system_type
+        # The defaults describe the form, not measured roof area or declared EV energy.
+        for key in ("ev_kwh_per_day", "roof_area_m2"):
+            if key not in payload.solar.model_fields_set:
+                spec["solar"].pop(key, None)
         result = await calculate_house(spec)
         return HouseCalculationResponse(**result.to_dict())
     except ValueError as exc:

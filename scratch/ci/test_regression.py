@@ -28,6 +28,13 @@ def test_checked_in_test_inventory():
             "test_civil_v2_boq_parity.py",
         )
     )
+    assert {
+        "src/backend/tests/services/test_phase27_electrical_models.py",
+        "src/backend/tests/unit/test_phase27g_mep_contract.py",
+        "src/backend/tests/unit/test_phase28h_solar_boq_contract.py",
+        "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py",
+        "src/backend/tests/unit/test_phase28i_coordination_closeout.py",
+    } <= set(suites["full"])
     records = json.loads(BASELINE.read_text(encoding="utf8"))
     assert len(records) >= 65
     known = [entry for entry in records.values() if entry is not None]

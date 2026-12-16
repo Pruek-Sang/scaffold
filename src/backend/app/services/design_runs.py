@@ -147,17 +147,28 @@ def _validated_price_snapshot(
 ) -> tuple[float, dict[str, Any]]:
     """Reject incomplete catalog pricing before it can enter an export."""
 
-    unit_price = float(price_lookup.get("unit_price") or 0.0)
+    def positive_price(raw: Any) -> float:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no numeric unit price.") from exc
+        if isinstance(raw, bool) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no positive unit price.")
+        return value
+
+    unit_price = positive_price(price_lookup.get("unit_price"))
     currency = str(price_lookup.get("currency") or "").upper()
     snapshot = price_lookup.get("snapshot")
-    if not math.isfinite(unit_price) or unit_price <= 0:
-        raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no positive unit price.")
     if currency != "THB":
         raise ValueError(
             f"NO_PRICE_SOURCE: {item_name} price currency must be THB, got {currency}."
         )
     if not isinstance(snapshot, dict):
         raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no immutable snapshot.")
+    if "unit_price" in snapshot and positive_price(snapshot["unit_price"]) != unit_price:
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} frozen unit price differs from lookup.")
+    if "currency" in snapshot and str(snapshot["currency"]).upper() != currency:
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} frozen currency differs from lookup.")
     source_meta = snapshot.get("source_meta")
     if not isinstance(source_meta, dict):
         raise ValueError(f"NO_PRICE_SOURCE: {item_name} has no source metadata.")
@@ -169,11 +180,16 @@ def _validated_price_snapshot(
         "vat_basis",
         "status",
     )
-    missing = [field for field in required_fields if not source_meta.get(field)]
+    missing = [field for field in required_fields
+               if not isinstance(source_meta.get(field), str) or not source_meta[field].strip()]
     if missing:
         raise ValueError(
             f"NO_PRICE_SOURCE: {item_name} is missing {', '.join(missing)}."
         )
+    try:
+        date.fromisoformat(source_meta["captured_date"])
+    except ValueError as exc:
+        raise ValueError(f"NO_PRICE_SOURCE: {item_name} has an invalid capture date.") from exc
     price_status = str(source_meta["status"]).upper()
     if price_status not in {"PROVISIONAL", "VERIFIED"}:
         raise ValueError(
@@ -351,6 +367,9 @@ async def _resolve_boq_catalog_price(
         price_lookup=price_lookup,
         item_name=item_name,
     )
+    for key, expected in (("price_book_id", price_book_id), ("catalog_entry_id", catalog_entry.id)):
+        if key in price_snapshot and str(price_snapshot[key]) != str(expected):
+            raise ValueError(f"NO_PRICE_SOURCE: {catalog_code} frozen {key} differs from lookup.")
     source_unit = price_snapshot["source_meta"].get("unit")
     if source_unit is not None and _normalized_boq_unit(str(source_unit)) != expected_unit:
         raise ValueError(f"CATALOG_UNIT_MISMATCH: {catalog_code} price source uses {source_unit!r}.")

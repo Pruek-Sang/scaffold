@@ -1661,6 +1661,95 @@ def test_native_panel_glyph_metrology_reads_actual_pdf_ink(mutation: str) -> Non
                        for error in result['errors'])
 
 
+def _panel_with_module_schedule() -> GeneratorInput:
+    source = _panel_input()
+    source.spec_id = uuid.uuid4()
+    electrical = source.calc_results["electrical"]
+    electrical["service_equipment"] = {
+        "main_breaker_type": "MCB", "main_breaker_poles": 3,
+        "field_sources": {name: {"source_status": "explicit_design_input"}
+                          for name in ("main_breaker_type", "main_breaker_poles")},
+    }
+    basis = _explicit_panel_basis()
+    electrical["panel_basis"] = basis
+    basis["way_layout"]["module_schedule"] = {
+        "profile_id": "TEST-PANEL-6-WAYS/1", "source_id": "UNIT-WIDTHS/1",
+        "source_status": "explicit_design_input", "reserve_modules": 1,
+        "devices": {
+            "MAIN-BREAKER": {"model": "UNIT-M63", "modules": 3, "breaker_type": "MCB",
+                             "poles": 3, "breaker_a": 63, "ic_ka": 15},
+            "BREAKER-C-01": {"model": "UNIT-B20", "modules": 3, "breaker_type": "MCB",
+                             "poles": 3, "breaker_a": 20, "ic_ka": 6},
+            "BREAKER-C-02": {"model": "UNIT-B10", "modules": 1, "breaker_type": "MCB",
+                             "poles": 1, "breaker_a": 10, "ic_ka": 6},
+        },
+    }
+    return source
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case,expected,required", [
+    ("exact", "PASS", 8), ("wide", "FAIL", 9), ("extra_reserve", "FAIL", 9),
+    ("no_main", "ข้อมูลไม่ครบ", None), ("no_branch", "ข้อมูลไม่ครบ", None),
+    ("preliminary", "ข้อมูลไม่ครบ", None), ("absent", "ข้อมูลไม่ครบ", None),
+])
+async def test_sourced_panel_widths_in_actual_load_schedule(case: str, expected: str, required: int | None) -> None:
+    source = _panel_with_module_schedule()
+    layout = source.calc_results["electrical"]["panel_basis"]["way_layout"]
+    table = layout["module_schedule"]
+    if case == "wide":
+        table["devices"]["BREAKER-C-02"].update(model="UNIT-B10-WIDE", modules=2)
+    elif case == "extra_reserve":
+        table["reserve_modules"] = 2
+    elif case == "no_main":
+        del table["devices"]["MAIN-BREAKER"]
+    elif case == "no_branch":
+        del table["devices"]["BREAKER-C-01"]
+    elif case == "preliminary":
+        table["source_status"] = "derived_preliminary"
+    elif case == "absent":
+        del layout["module_schedule"]
+    result = await ScheduleGenerator("LOAD-SCHEDULE").generate(source)
+    assert result.metadata["panel_layout"].get("required_modules") == required
+    book = openpyxl.load_workbook(io.BytesIO(result.content))
+    checks = {row[0]: row for row in book["COMPLIANCE"].iter_rows(min_row=4, values_only=True)}
+    assert checks["Panel basis and physical way mapping"][1] == "PASS"
+    assert checks["พื้นที่ติดตั้งอุปกรณ์"][1:3] == (expected, required or 8)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("modules", True), ("modules", 0), ("modules", -1), ("modules", 1.5), ("model", " "),
+    ("poles", 1), ("breaker_a", 32), ("breaker_type", "RCBO"), ("ic_ka", 10),
+    ("profile_id", "OTHER"), ("source_id", ""), ("reserve_modules", False), ("unknown", None),
+    ("inconsistent", None),
+])
+def test_panel_widths_reject_stale_or_invalid_device_evidence(field: str, value: object) -> None:
+    source = _panel_with_module_schedule()
+    table = source.calc_results["electrical"]["panel_basis"]["way_layout"]["module_schedule"]
+    if field == "unknown":
+        table["devices"]["BREAKER-C-99"] = table["devices"]["BREAKER-C-01"]
+    elif field == "inconsistent":
+        table["devices"]["BREAKER-C-02"]["model"] = "UNIT-B20"
+    elif field in ("profile_id", "source_id", "reserve_modules"):
+        table[field] = value
+    else:
+        table["devices"]["BREAKER-C-01"][field] = value
+    with pytest.raises(ElectricalModelError, match="module_schedule"):
+        build_electrical_models(source)
+
+
+def test_module_schedule_is_frozen_and_changes_both_shared_model_hashes() -> None:
+    source = _panel_with_module_schedule()
+    topology, panel = build_electrical_models(source)
+    assert topology.panel_layout == panel.panel_layout
+    schedule = source.calc_results["electrical"]["panel_basis"]["way_layout"]["module_schedule"]
+    schedule["devices"]["BREAKER-C-02"]["model"] = "UNIT-B10-REV2"
+    assert panel.panel_layout["module_schedule"]["devices"]["BREAKER-C-02"]["model"] == "UNIT-B10"
+    topology2, panel2 = build_electrical_models(source)
+    assert topology2.to_payload()["model_hash"] != topology.to_payload()["model_hash"]
+    assert panel2.to_payload()["model_hash"] != panel.to_payload()["model_hash"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ways,modules,result", [(1, 24, "FAIL"), (6, 8, "ข้อมูลไม่ครบ")])
 async def test_way_limit_and_mounting_width_are_independent(ways: int, modules: int, result: str) -> None:

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from shapely import STRtree, get_coordinates
 from shapely.geometry import LineString, Point, Polygon, box
 
 
@@ -86,19 +87,44 @@ def _intersection(
     return point.x, point.y, a[2] + dz * t
 
 
+def _cabinet_relation(
+    path: Point | LineString, z0: float | None, z1: float | None, body: _Prism,
+) -> str | None:
+    """Classify the axis only where it projects onto the equipment footprint."""
+    clipped = path.intersection(body.footprint)
+    if clipped.is_empty:
+        return None
+    if z0 is None or z1 is None:
+        return "needs_z_over_panel"
+    if isinstance(path, Point):
+        levels = [z0, z1]
+    else:
+        levels = [
+            z0 + (z1 - z0) * path.project(Point(x, y), normalized=True)
+            for x, y in get_coordinates(clipped)
+        ]
+    if min(levels) > body.top:
+        return "axis_above"
+    if max(levels) < body.bottom:
+        return "axis_below"
+    return "axis_intersects"
+
+
 def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None) -> dict[str, Any]:
     """Report intersections and evidence gaps. DN does not define an outer envelope."""
     sanitary = scene.get("sanitary") or {}
     solids = _structural_prisms(scene)
     review = (panel or {}).get("placement_review") or {}
     work = None
+    cabinet = None
     if review.get("cabinet_xy_m"):
         if (not panel or not review.get("source_sha256") or not panel.get("panel_id")
                 or review.get("panel_id") != panel["panel_id"] or review.get("floor_id") != panel.get("floor_id")
                 or review["floor_id"] not in {s["id"] for s in scene["storeys"]}):
             raise ValueError("Panel clearance source mismatch")
-        solids.append(_Prism("cabinet", panel["panel_id"], Polygon(review["cabinet_xy_m"]),
-                             review["bottom_z_m"], review["top_z_m"]))
+        cabinet = _Prism("cabinet", panel["panel_id"], Polygon(review["cabinet_xy_m"]),
+                         review["bottom_z_m"], review["top_z_m"])
+        solids.append(cabinet)
         if review.get("working_xy_m"):
             work = Polygon(review["working_xy_m"])
             if not work.is_valid or work.area <= 0:
@@ -106,6 +132,9 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
     identities = {(s.category, s.identity) for s in solids}
     if len(identities) != len(solids):
         raise ValueError("Duplicate coordination solid")
+    footprints = STRtree([solid.footprint for solid in solids])
+    pending_projections = []
+    cabinet_projections = []
     pending = []
     hard = []
     clearance = []
@@ -138,18 +167,35 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
                      and pipe["floor_id"] != review["floor_id"] and not pipe.get("cross_storey"))
         for leg, (a, b) in enumerate(pairwise(axis)):
             legs += 1
+            path = Point(a[:2]) if a[:2] == b[:2] else LineString([a[:2], b[:2]])
             if elsewhere:
                 other_storey += 1
             elif work is not None:
                 plan_tests += 1
-                path = Point(a[:2]) if a[:2] == b[:2] else LineString([a[:2], b[:2]])
                 footprint_overlap = work.intersection(path)
                 if not footprint_overlap.is_empty:
                     witness = footprint_overlap.representative_point()
                     clearance.append({"pipe_id": pipe["id"], "leg": leg, "panel": review["panel_id"],
                                       "basis": "working_xy_m", "xy_m": [witness.x, witness.y],
                                       "source_sha256": review["source_sha256"]})
+            if cabinet is not None:
+                relation = _cabinet_relation(path, a[2], b[2], cabinet)
+                if relation is not None:
+                    cabinet_projections.append({
+                        "pipe_id": pipe["id"], "leg": leg, "element_id": cabinet.identity,
+                        "relation": relation, "source_sha256": review["source_sha256"],
+                    })
             if a[2] is None or b[2] is None:
+                # Spatial candidates only. Preserve the missing pair counts and never
+                # substitute a storey level or a solid face for the unknown pipe Z.
+                vertices = [i for i in (leg, leg + 1) if axis[i][2] is None]
+                for index in sorted(footprints.query(path, predicate="intersects")):
+                    solid = solids[index]
+                    pending_projections.append({
+                        "pipe_id": pipe["id"], "leg": leg, "missing_vertices": vertices,
+                        "category": solid.category, "element_id": solid.identity,
+                        "solid_z_range_m": [solid.bottom, solid.top],
+                    })
                 continue
             tested_legs += 1
             for solid in solids:
@@ -178,6 +224,8 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
         "status": "CONFLICT" if hard or clearance else "NEEDS_EVIDENCE",
         "solid_counts": dict(sorted(counts.items())), "pair_coverage": coverage,
         "complete_axes": complete, "unresolved_axes": pending,
+        "pending_z_projections": pending_projections,
+        "cabinet_projections": cabinet_projections,
         "xyz_leg_solid_tests": tested_legs * len(solids),
         "schematic_risers": sanitary.get("schematic_ids", []),
         "hard_axis_intersections": hard, "work_area_projections": clearance,

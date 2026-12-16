@@ -56,6 +56,57 @@ def test_partial_axis_checks_known_leg_without_assuming_unknown_zero():
     assert coverage["shaft_and_sleeve_authorization"]["missing"] == 2
     assert coverage["cabinet"]["missing"] == 2
     assert coverage["schematic_risers"] == {"tested": 0, "missing": 0, "not_applicable": 1}
+    assert [(row["leg"], row["element_id"]) for row in audit["pending_z_projections"]] == [(1, "F-1")]
+
+
+@pytest.mark.parametrize("start,end,targets", [
+    ((2, -1, None), (2, 1, None), ["B-1", "F-1"]),
+    ((1.2, 1.2, None), (1.8, 1.8, None), []),  # entirely inside the actual slab opening
+    ((3, 1, 0.), (3, 1, None), ["F-1"]),  # vertical leg, zero is a supplied level
+    ((0, -1, None), (-1, 0, None), []),  # overlapping bounding boxes only
+])
+def test_missing_z_identifies_plan_candidates_without_promoting_to_clashes(start, end, targets):
+    for a, b in ((start, end), (end, start)):
+        source = scene(a, b)
+        result = screen_pipe_axes(source)
+        assert result["status"] == "NEEDS_EVIDENCE"
+        assert not result["hard_axis_intersections"] and result["xyz_leg_solid_tests"] == 0
+        rows = result["pending_z_projections"]
+        assert rows == screen_pipe_axes(source)["pending_z_projections"]
+        assert [row["element_id"] for row in rows] == targets
+        for row in rows:
+            assert row["pipe_id"] == "P-1" and row["leg"] == 0
+            assert "xyz_m" not in row
+            assert row["missing_vertices"] == [i for i, pt in enumerate((a, b)) if pt[2] is None]
+            assert row["solid_z_range_m"] == ([2.6, 3.] if row["category"] == "beams" else [-.15, 0.])
+
+
+@pytest.mark.parametrize("levels,expected", [
+    ((2., 2.), "axis_above"), ((0., 0.), "axis_below"),
+    ((0., 3.), "axis_intersects"), ((None, 2.), "needs_z_over_panel"),
+    ((0., 1.8), "axis_below"),  # only the middle of this slope overlaps the cabinet
+])
+def test_cabinet_projection_uses_clipped_levels_even_on_another_storey(levels, expected):
+    panel = {"panel_id": "LP-1", "floor_id": "floor-A", "placement_review": {
+        "source_sha256": "a" * 64, "floor_id": "floor-A", "panel_id": "LP-1",
+        "cabinet_xy_m": [[0, 1], [.2, 1], [.2, 2], [0, 2]], "bottom_z_m": 1., "top_z_m": 1.5,
+        "working_xy_m": [[.2, 1], [1, 1], [1, 2], [.2, 2]],
+    }}
+    for a, b in ((0, 1), (1, 0)):
+        source = scene(*[(.1, i * 4, levels[i]) for i in (a, b)])
+        source["storeys"].append({"id": "floor-B"})
+        source["sanitary"]["pipes"][0]["floor_id"] = "floor-B"
+        audit = screen_pipe_axes(source, panel)
+        projection, = audit["cabinet_projections"]
+        assert projection["relation"] == expected
+        assert projection["element_id"] == "LP-1" and projection["source_sha256"] == "a" * 64
+        assert not audit["work_area_projections"]
+        assert any(hit["category"] == "cabinet" for hit in audit["hard_axis_intersections"]) == (
+            expected == "axis_intersects"
+        )
+        assert any(row["category"] == "cabinet" for row in audit["pending_z_projections"]) == (
+            expected == "needs_z_over_panel"
+        )
 
 
 def test_cabinet_and_work_projection_are_separate():
