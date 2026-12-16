@@ -31,6 +31,29 @@ def test_parallel_contract():
     assert not any(p["default"] for p in cfg["parameters"].values())
 
 
+def test_explicit_main_subject_only_requests_isolated_full():
+    cfg = yaml.safe_load((matrix.ROOT / ".circleci/config.yml").read_text(encoding="utf8"))
+    entries = cfg["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
+    jobs = {k: v for entry in entries if isinstance(entry, dict) for k, v in entry.items()}
+    subject = "ci: request isolated Full and ROUND on main"
+    selector = jobs["full-regression"]["filters"]
+    assert selector.startswith('pipeline.git.branch == "main" and (')
+    assert f'pipeline.git.commit.subject == "{subject}"' in selector
+    for name, job in jobs.items():
+        if name.startswith(("onprod-", "cd-")):
+            assert job["filters"].strip() == (
+                'pipeline.git.branch == "main" and '
+                '(pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)'
+            )
+    for name in ("backend-lint-and-fast-tests", "master-red-ledger"):
+        steps = cfg["jobs"][name]["steps"]
+        cmd, = [step["run"]["command"] for step in steps if isinstance(step, dict)
+                and "run" in step and subject in step["run"]["command"]]
+        assert 'if [ "$CIRCLE_BRANCH" = "main" ] && {' in cmd
+        assert f'[ "$(git log -1 --format=%s)" = "{subject}" ] ||' in cmd
+        assert "<< pipeline.git.commit.subject >>" not in cmd
+
+
 def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
     import threading
     import regression

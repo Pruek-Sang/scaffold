@@ -12,6 +12,8 @@
 
 ### การปิดใบโดยหลักฐานบน CircleCI
 
+กรณีสั่งผ่านหน้า CircleCI ไม่ได้ ให้ใช้ชื่อ commit บรรทัดแรกตรงกับ `ci: request isolated Full and ROUND on main` บน main เฉพาะรอบที่ต้องตรวจ Full เท่านั้น ใช้ช่องทางนี้หรือ `force_full_run=true` เพียงครั้งเดียวต่อรอบ ใช้ผลจากสี่กลุ่มเดิม แต่ละกลุ่มแยกฐาน Full และ ROUND จากฐานชั่วคราวที่ผ่าน migration และ seed ก่อนเริ่มกระบวนการทั้งสองพร้อมกัน ห้ามใช้ข้อความนี้สั่ง Live หรือ Deploy การส่งงานทั่วไปยังรัน Fast ตามเดิม
+
 ดาวน์โหลด full-receipt.json จาก master-red-ledger ของ Full ที่สำเร็จบน main แล้วใช้ `python scratch/ci/ticket_gate.py import-full --file <path> --ticket <number>` ที่ commit เดียวกัน คำสั่งนี้อ่านหลักฐานและสถานะ GitHub เท่านั้น ใช้ไฟล์ที่นำเข้าใน commit ปิดใบพร้อมเอกสารส่งต่อ ซิงก์เฉพาะ codex/phase28-engineer-ready-cad จากนั้นใช้ `python scratch/ci/ticket_gate.py push` ตรวจและส่งทั้งสองสาขา ห้ามอ้างใบเดิมเมื่อ source เปลี่ยน
 
 ### ประวัติเดิม เก็บเพื่ออ่านย้อนหลังเท่านั้น

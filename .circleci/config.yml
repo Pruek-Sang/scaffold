@@ -1,4 +1,5 @@
 # CircleCI runs parallel isolated checks on ordinary pushes.
+# An exact main commit subject can explicitly request isolated Full without UI access.
 # For one main pipeline only, explicitly request run_onprod_livetest=true
 # to test the current deployment, or deploy_production=true for the canary,
 # post-deploy checks and rollback policy. Project-wide environment flags
@@ -194,6 +195,7 @@ jobs:
               tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
             )
             if [ "$CIRCLE_BRANCH" = "main" ] && {
+              [ "$(git log -1 --format=%s)" = "ci: request isolated Full and ROUND on main" ] ||
               [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
               [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
               [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]
@@ -605,6 +607,7 @@ jobs:
             echo "=================================================================="
             flags=()
             if [ "$CIRCLE_BRANCH" = "main" ] && {
+              [ "$(git log -1 --format=%s)" = "ci: request isolated Full and ROUND on main" ] ||
               [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
               [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
               [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]
@@ -631,6 +634,7 @@ jobs:
       - when:
           condition:
             or:
+              - equal: ["ci: request isolated Full and ROUND on main", << pipeline.git.commit.subject >>]
               - << pipeline.parameters.force_full_run >>
               - << pipeline.parameters.deploy_production >>
               - << pipeline.parameters.run_onprod_livetest >>
@@ -1033,7 +1037,8 @@ workflows:
             - verify-source
           filters: >-
             pipeline.git.branch == "main" and
-            (pipeline.parameters.force_full_run or pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)
+            (pipeline.git.commit.subject == "ci: request isolated Full and ROUND on main" or
+            pipeline.parameters.force_full_run or pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)
 
       - master-red-ledger:
           requires:
