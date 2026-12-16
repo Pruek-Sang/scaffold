@@ -212,7 +212,8 @@ def run_suite(action: str, out: Path) -> int:
                     print(f"{action}: {counts} completed, verdict pending", flush=True)
                     last = counts
     if action == "migrate":
-        process.check_returncode()
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, cmd)
         return 0
     if not report.is_file():
         raise RuntimeError(

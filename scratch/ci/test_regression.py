@@ -223,3 +223,27 @@ def test_progress_cannot_report_partial_tests_as_completed(tmp_path):
     assert observer.path.read_text() == "1/2"
     observer.pytest_runtest_logreport(SimpleNamespace(when="teardown"))
     assert observer.path.read_text() == "2/2"
+
+
+@pytest.mark.parametrize("result", [0, 1])
+def test_migration_worker_status_is_required(monkeypatch, tmp_path, result):
+    import subprocess
+
+    class Job:
+        returncode = result
+
+        def wait(self, timeout):
+            return self.returncode
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: Job())
+    if result:
+        with pytest.raises(subprocess.CalledProcessError):
+            regression.run_suite("migrate", tmp_path)
+    else:
+        assert regression.run_suite("migrate", tmp_path) == 0
