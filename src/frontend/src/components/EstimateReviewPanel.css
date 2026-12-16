@@ -65,3 +65,85 @@
   text-align: right;
   white-space: nowrap;
 }
+
+.estimate-scroll {
+  container-type: inline-size;
+}
+.estimate-review table {
+  table-layout: fixed;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.estimate-review th:nth-child(1) {
+  width: 29%;
+}
+.estimate-review th:nth-child(2) {
+  width: 13%;
+}
+.estimate-review th:nth-child(4) {
+  width: 17%;
+}
+.estimate-review small {
+  font-size: 0.875rem;
+  max-width: none;
+}
+.estimate-review .estimate-rate {
+  margin: 0.35rem 0;
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid #22766c;
+  background: #22766c10;
+  font-variant-numeric: tabular-nums;
+}
+.estimate-review .estimate-rate b {
+  display: block;
+  font-size: 1rem;
+}
+.estimate-review .estimate-source summary {
+  padding: 0.35rem 0;
+  font-size: 0.9rem;
+  border: none;
+}
+@container (max-width: 740px) {
+  .estimate-review table {
+    display: block;
+    min-width: 0;
+  }
+  .estimate-review thead {
+    position: absolute;
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .estimate-review tbody {
+    display: block;
+  }
+  .estimate-review tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.3rem 1rem;
+    padding: 0.85rem 0;
+    border-top: 1px solid #8b9ca970;
+  }
+  .estimate-review tbody th,
+  .estimate-review tbody td {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .estimate-review tbody th:first-child,
+  .estimate-review tbody td:nth-child(3) {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+  .estimate-review tbody td:nth-child(2)::before {
+    content: "ปริมาณ ";
+  }
+  .estimate-review tbody td:last-child {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .estimate-review tbody td:last-child::before {
+    content: "รวม (บาท) ";
+  }
+}

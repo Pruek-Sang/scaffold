@@ -321,7 +321,117 @@ def _solar_catalog_kinds(boq: dict[str, Any]) -> set[str]:
     }
 
 
+def _assert_installed_solar_inventory(
+    run: dict[str, Any], solar: dict[str, Any], boq: dict[str, Any],
+) -> dict[str, float]:
+    """Reconcile all four quantities against the exact provisional catalog in migration 029."""
+    assert solar["installed"] is True and solar["system_type"] == "on_grid"
+    expected = {"pv_module": solar["panel_count"], "solar_inverter": 1, "solar_mounting": 1, "solar_protection": 1}
+    ratings = {
+        "solar_inverter": {"rated_power_kw": solar["inverter"]["inverter_kw"], "system_type": solar["system_type"]},
+        "pv_module": {"panel_watt": solar["panel_watt"], "selection_scope": "installed_on_grid"},
+    }
+    unavailable = set()
+    if solar["inverter"]["inverter_kw"] != 5.0:
+        unavailable.add("solar_inverter")
+    if solar["panel_watt"] != 550:
+        unavailable.add("pv_module")
+    priced = [(row["price_snapshot"]["catalog_resolution"]["kind"], row) for row in boq["items"]
+              if row["price_snapshot"].get("catalog_resolution", {}).get("kind") in expected]
+    pending = [(row["kind"], row) for row in run["input_snapshot"]["preliminary_boq_parameter_register"]
+               if row.get("kind") in expected]
+    assert {kind for kind, _ in pending} == unavailable
+    assert _solar_catalog_kinds(boq) == set(expected) - unavailable
+    assert len(priced) + len(pending) == len(expected)
+    ids = set()
+    for kind, row in priced:
+        snapshot = row["price_snapshot"]
+        assert row["discipline"] == "electrical" and row["quantity"] == expected[kind]
+        assert snapshot["quantity_evidence_id"] and snapshot["price_book_item_id"]
+        ids.add(snapshot["quantity_evidence_id"])
+        for key, value in ratings.get(kind, {}).items():
+            assert snapshot["catalog_presentation"]["data"][key] == value
+    for kind, row in pending:
+        assert row["discipline"] == "electrical" and row["quantity"] == expected[kind]
+        assert row["price_status"] == "UNPRICED" and row["status"] == "PRELIMINARY"
+        assert row["finding"] == "ขนาดในบัญชีกลางไม่ตรงกับผลคำนวณ"
+        assert row["required_rating"] == ratings[kind]
+        assert row["quantity_evidence_id"] and row["quantity_source_refs"]
+        assert not any(row.get(key) is not None for key in ("unit_price_thb", "total_price_thb", "price_snapshot"))
+        ids.add(row["quantity_evidence_id"])
+    assert len(ids) == len(expected)
+    return {kind: row["quantity"] for kind, row in priced + pending}
+
+
+def _assert_drawing_placement_identity(pair: list[dict[str, Any]]) -> None:
+    from app.services.generators.drawing_set_model import DrawingSetModelError, drawing_set_semantic_hash
+
+    def digest(model):
+        return drawing_set_semantic_hash(
+            schema=model["schema"], source_status=model["source_status"], composition=model["composition"],
+        )
+
+    def panel(model):
+        item, = [row for row in model["composition"]["devices"] if row["device_type"] == "distribution_panel"]
+        return item
+
+    first, repeat = pair
+    assert panel(first)["id"] != panel(repeat)["id"]
+    assert digest(first) == first["model_hash"] == digest(repeat) == repeat["model_hash"]
+    corrupt = deepcopy(first)
+    panel(corrupt)["id"] = panel(repeat)["id"]
+    with pytest.raises(DrawingSetModelError, match="service panel run binding"):
+        digest(corrupt)
+    moved = deepcopy(first)
+    panel(moved)["x_mm"] += 1
+    assert digest(moved) != first["model_hash"]
+    paths = next(row["properties"]["door_clear_control_paths"] for row in moved["composition"]["devices"]
+                 if row["properties"].get("door_clear_control_paths"))
+    panel(moved)["x_mm"] = panel(first)["x_mm"]
+    next(iter(paths.values()))[0][0] += 1
+    assert digest(moved) != first["model_hash"]
+    paths["foreign"] = []
+    with pytest.raises(DrawingSetModelError, match="control path binding"):
+        digest(moved)
+
+
+def _bind_coordination_devices(devices: list[dict[str, Any]], run_id: str) -> None:
+    """Prove each persisted UUID belongs to this run before comparing the device graph."""
+    from collections import Counter
+
+    def key(row):
+        room = row["room_id"] or f"site:{row['floor_id']}"
+        return row["circuit_id"], room, row["type"]
+
+    counts = Counter(map(key, devices))
+    bindings = {}
+    for row in devices:
+        circuit, room, kind = key(row)
+        if kind == "distribution_panel":
+            expected = uuid.uuid5(uuid.UUID(run_id), "service-panel:" + row["label"])
+            assert str(expected) == row["id"] and circuit is None
+            index = 1
+        else:
+            assert circuit
+            choices = {
+                str(uuid.uuid5(uuid.NAMESPACE_URL, f"scaffold:{run_id}:{circuit}:{room}:{kind}:{i}")): i
+                for i in range(1, counts[key(row)] + 1)
+            }
+            assert row["id"] in choices, "SAME_SPEC_DEVICE_RUN_BINDING"
+            index = choices[row["id"]]
+        assert row["id"] not in bindings
+        bindings[row["id"]] = (circuit, room, kind, index)
+    assert len(bindings) == len(set(bindings.values())) == len(devices) > 0
+    for row in devices:
+        row["id"] = bindings[row["id"]]
+        targets = [bindings[identity] for identity in row["controlled_device_ids"]]
+        assert len(targets) == len(set(targets))
+        assert all(row["type"] == "switch" and target[:3] == (*key(row)[:2], "light") for target in targets)
+        row["controlled_device_ids"] = targets
+
+
 def _semantic_result_hash(
+    run_id: str,
     calculations: dict[str, dict[str, Any]],
     boq: dict[str, Any],
 ) -> str:
@@ -329,6 +439,7 @@ def _semantic_result_hash(
     from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
 
     electrical = deepcopy(calculations["electrical"])
+    _bind_coordination_devices(electrical["coordination_devices"], run_id)
     manifest = electrical["calculation_evidence_manifest"]
     assert verify_electrical_evidence_manifest(manifest) == [], "SEMANTIC_EVIDENCE_INVALID"
     # Own-run basis/profile/evidence linkage is checked separately before a
@@ -805,7 +916,25 @@ async def test_phase28i_two_floor_brief_snapshot_canvas_export(
             assert persisted_ref["source_id"] == str(item.id)
             assert (item.x_mm, item.y_mm, str(item.room_id)) == (row["x_mm"], row["y_mm"], row["room_id"])
             assert row["source"] == "placement_model" and row["status"] == "derived_preliminary"
-            assert row["host_wall_segment_id"] is None and row["mounting_height_m"] is None
+            if kind == "air_conditioner":
+                props = row["properties"]
+                assert str(row["host_wall_segment_id"]) == props["host_wall_segment_id"]
+                assert props["host_wall_status"] == "derived_preliminary_host"
+                assert props["clear_wall_span_m"] >= 1.10
+                geometry = run["input_snapshot"]["architecture_geometry"]
+                wall, = [w for w in geometry["walls"] if w["id"] == props["host_wall_segment_id"]]
+                assert wall["room_id"] == row["room_id"]
+                vector = [wall[f"end_{axis}_m"] - wall[f"start_{axis}_m"] for axis in "xy"]
+                length = (vector[0] ** 2 + vector[1] ** 2) ** .5
+                station = props["position_along_wall_m"]
+                assert 0 < station < length
+                for idx, axis in enumerate("xy"):
+                    anchor = wall[f"start_{axis}_m"] + vector[idx] * station / length
+                    inward = props["wall_inward_normal_xy"][idx]
+                    assert row[f"{axis}_mm"] == pytest.approx(1000 * (anchor + .30 * inward), abs=.1)
+            else:
+                assert row["host_wall_segment_id"] is None
+            assert row["mounting_height_m"] is None
             assert row["properties"]["physical_route_status"] == "needs_data"
             assert not row["properties"]["placement_issues"], row["properties"]["placement_issues"]
             for other in source_device_rows.values():
@@ -818,11 +947,22 @@ async def test_phase28i_two_floor_brief_snapshot_canvas_export(
         quantity_readback.append({"circuit_id": circuit["circuit_id"], "device_type": kind,
                                   "calculation_quantity": expected,
                                   "physical_ids": [str(row.id) for row in physical]})
-    pump_boq = [row["quantity"] for row in generator_input.boq_items
-                if row.get("description") == "Water Pump"]
+    # Compare measured demand even when no payable SKU has the calculated wattage.
+    pump, = [r for r in generator_input.calc_results["boq"]["items"] if r.get("kind") == "pump"]
+    pump_w = generator_input.calc_results["sanitary"]["pump_power_w"]
+    assert pump["required_rating"] == {"power_w": pump_w}
+    ref = pump["quantity_evidence_id"]
+    pending = [r for r in run["input_snapshot"]["preliminary_boq_parameter_register"]
+               if r.get("kind") == "pump"]
+    priced = [r for r in generator_input.boq_items
+              if r["price_snapshot"]["catalog_resolution"]["kind"] == "pump"]
+    assert not priced and len(pending) == 1
+    assert pending[0]["price_status"] == "UNPRICED" and pending[0]["required_rating"] == pump["required_rating"]
+    assert pending[0]["quantity_evidence_id"] == ref
+    pump_boq = [pending[0]["quantity"]]
     pump_calculation = sum(row["quantity"] for row in generator_input.calc_results["electrical"]["circuits"]
                            if row.get("load_type") == "pump")
-    assert pump_boq and sum(pump_boq) == pump_calculation, (pump_boq, pump_calculation)
+    assert sum(pump_boq) == pump["quantity"] == pump_calculation == 1
     (tmp_path / "dedicated-quantity-readback.json").write_text(
         json.dumps({"dedicated": quantity_readback, "pump_boq": pump_boq}, indent=2), encoding="utf-8",
     )
@@ -1045,13 +1185,8 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
         for row in boq_c["items"]
         if row["discipline"] == "electrical"
     }
-    assert {
-        "ev_charger",
-        "pv_module",
-        "solar_inverter",
-        "solar_protection",
-        "solar_mounting",
-    }.issubset(electrical_kinds)
+    assert "ev_charger" in electrical_kinds
+    inventory_c = _assert_installed_solar_inventory(run_c, calc_c["solar"], boq_c)
     assert all(
         row["discipline"] == "electrical"
         for row in boq_c["items"]
@@ -1105,31 +1240,16 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
             "ev.charger_power_kw": 7.0,
         },
     )
-    _run_d, calc_d, boq_d = await _run_design(
+    run_d, calc_d, boq_d = await _run_design(
         async_client, auth_headers_fixture, project_d["id"], spec_d["id"]
     )
     assert calc_d["solar"]["target_daily_kwh"] == pytest.approx(68.4)
     assert calc_d["solar"]["target_daily_kwh"] != calc_c["solar"]["target_daily_kwh"]
     assert calc_d["solar"]["panel_count"] != calc_c["solar"]["panel_count"]
     assert calc_d["solar"]["pv_kw"] != calc_c["solar"]["pv_kw"]
-    assert _solar_catalog_kinds(boq_d) == _solar_catalog_kinds(boq_c)
-    assert {
-        (
-            row["price_snapshot"].get("catalog_resolution", {}).get("kind"),
-            row["quantity"],
-        )
-        for row in boq_d["items"]
-        if row["price_snapshot"].get("catalog_resolution", {}).get("kind")
-        in _solar_catalog_kinds(boq_d)
-    } != {
-        (
-            row["price_snapshot"].get("catalog_resolution", {}).get("kind"),
-            row["quantity"],
-        )
-        for row in boq_c["items"]
-        if row["price_snapshot"].get("catalog_resolution", {}).get("kind")
-        in _solar_catalog_kinds(boq_c)
-    }
+    inventory_d = _assert_installed_solar_inventory(run_d, calc_d["solar"], boq_d)
+    assert inventory_d.keys() == inventory_c.keys()
+    assert inventory_d["pv_module"] != inventory_c["pv_module"]
     _assert_boq_truth(boq_d)
 
     # G: the same persisted spec run twice gets different persistence IDs but
@@ -1146,10 +1266,11 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
     from tests.helpers.same_spec_mep_source import assert_same_physical_mep_basis
 
     assert_same_physical_mep_basis(run_c, run_g, calc_c, calc_g)
-    assert _semantic_result_hash(calc_g, boq_g) == _semantic_result_hash(calc_c, boq_c), {
+    assert _semantic_result_hash(run_g["id"], calc_g, boq_g) == _semantic_result_hash(run_c["id"], calc_c, boq_c), {
         "electrical": _first_difference(calc_c["electrical"], calc_g["electrical"]),
         "solar": _first_difference(calc_c["solar"], calc_g["solar"]),
     }
+    assert _assert_installed_solar_inventory(run_g, calc_g["solar"], boq_g) == inventory_c
     _assert_boq_truth(boq_g)
 
     semantic_keys = {
@@ -1193,6 +1314,7 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
                     manifest = json.loads(bundle.read("manifest.json"))
                     pair.append(json.loads(bundle.read(manifest["drawing_set"]["proofs"]["model"])))
             (tmp_path / "delivered-drawing-pair.json").write_text(json.dumps(pair, indent=2), encoding="utf-8")
+            _assert_drawing_placement_identity(pair)
         assert artifact_g["export_id"] != artifact_c["export_id"]
         assert len(str(artifact_c["metadata"].get(semantic_key) or "")) == 64
         assert artifact_g["metadata"][semantic_key] == (
@@ -1569,7 +1691,18 @@ async def test_phase28i_report_real_api_source_design_constraints(
         graph = nx.Graph()
         graph.add_nodes_from(["exterior", *rooms])
         for door in snapshot["openings"]:
-            if door["opening_type"] == "door" and door["floor_id"] in floor_ids:
+            if door["floor_id"] not in floor_ids:
+                continue
+            # Only authenticated room-to-room passages provide an additional walking edge.
+            passage = door["opening_type"] == "opening" and door["opening_subtype"] == "cased_opening"
+            if passage:
+                assert door["properties"]["source_rule"] == "brief_room_cased_opening_v1"
+                assert door["properties"]["source_status"] == "derived_preliminary"
+                assert door["connects_to_room_id"] in rooms and door["connects_to_room_id"] != door["room_id"]
+                assert door["sill_height_m"] == 0 and door["width_m"] > 0 and door["height_m"] > 0
+                assert any(wall["id"] == door["wall_segment_id"] and wall["room_id"] == door["room_id"]
+                           and wall["floor_id"] == door["floor_id"] for wall in snapshot["walls"])
+            if door["opening_type"] == "door" or passage:
                 assert door["room_id"] in rooms
                 other = door.get("connects_to_room_id") or "exterior"
                 assert other == "exterior" or other in rooms
@@ -2530,14 +2663,15 @@ async def test_phase28i_report_actual_solar_sld_limits(
         assert downloaded["metadata"]["solar"] == topology.solar
         assert hashlib.sha256((tmp_path / "actual/SLD.pdf").read_bytes()).hexdigest() == downloaded["sha256"]
         controls = solar_source_controls(document, topology, source)
-        expected_kinds = SOLAR_KINDS if intent == "installed" else set()
-        assert _solar_catalog_kinds(boq) == expected_kinds
+        if intent == "installed":
+            inventory = _assert_installed_solar_inventory(run, calculations["solar"], boq)
+            assert set(inventory) == SOLAR_KINDS and inventory["pv_module"] == controls["panel_count"]
+        else:
+            assert not _solar_catalog_kinds(boq)
+            assert not any(row.get("kind") in SOLAR_KINDS for row in
+                           run["input_snapshot"].get("preliminary_boq_parameter_register", []))
         solar_rows = [row for row in boq["items"]
                       if row["price_snapshot"].get("catalog_resolution", {}).get("kind") in SOLAR_KINDS]
-        assert len(solar_rows) == len(expected_kinds)
-        for row in solar_rows:
-            kind = row["price_snapshot"]["catalog_resolution"]["kind"]
-            assert row["quantity"] == (controls["panel_count"] if kind == "pv_module" else 1)
         record.update(controls=controls, persisted_solar_boq=solar_rows)
         readback.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
         assert missing == [], f"R16-E601-2: actual API SLD hides source solar limitations: {missing}"

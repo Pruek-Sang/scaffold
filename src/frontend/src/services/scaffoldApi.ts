@@ -633,6 +633,18 @@ export async function createDesignRun(
 }
 
 export type EstimateEntry = {
+  regional_reference?: {
+    status: "PRELIMINARY" | "REFERENCE_ONLY";
+    code: string;
+    unit: string;
+    material: number;
+    labour: number;
+    source: string;
+    note: string;
+    totals?: Record<string, number>;
+    amount?: number;
+    edition?: string;
+  };
   comparison?: {
     edition: string;
     amount: number;
@@ -666,6 +678,8 @@ export type EstimateEntry = {
 };
 
 export interface EstimateReview {
+  supplemental_references?: Record<string, NonNullable<EstimateEntry["regional_reference"]>>;
+  draft_region?: string | null;
   run: string;
   edition: string;
   status: "INCOMPLETE" | "PRELIMINARY";

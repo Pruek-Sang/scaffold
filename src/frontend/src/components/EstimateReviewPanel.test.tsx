@@ -6,7 +6,12 @@ import { EstimateReviewPanel } from "./EstimateReviewPanel";
 
 afterEach(cleanup);
 
-function setup(status = "PRELIMINARY", run = "first", showSheet = false) {
+function setup(
+  status = "PRELIMINARY",
+  run = "first",
+  showSheet = false,
+  region?: string | null,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -16,6 +21,28 @@ function setup(status = "PRELIMINARY", run = "first", showSheet = false) {
     edition: "ab".repeat(32),
     priced_count: 1,
     pending_count: 2,
+    draft_region: region,
+    supplemental_references:
+      region === "south"
+        ? {
+            rebar: {
+              status: "REFERENCE_ONLY",
+              code: "DB12",
+              amount: 51.24,
+              unit: "kg",
+              source: "ตัวอย่างในพื้นที่",
+              edition: "TEST-v1",
+              note: "เทียบเฉพาะพื้นที่",
+            },
+            wrong: {
+              amount: 999,
+              unit: "kg",
+              status: "REFERENCE_ONLY",
+              edition: "TEST-v1",
+              code: "OTHER",
+            },
+          }
+        : undefined,
     scope_open_count: 1,
     subtotal_thb: 200,
     included_thb: 100,
@@ -41,6 +68,23 @@ function setup(status = "PRELIMINARY", run = "first", showSheet = false) {
       },
       {
         ref: "boq.breaker.001",
+        regional_reference:
+          region === undefined
+            ? undefined
+            : {
+                status: "PRELIMINARY",
+                code: "ELEC-RCBO-DIN",
+                source: "บัญชีร่างทดสอบ",
+                note: "ตรวจรุ่นตู้",
+                totals: {
+                  central_bkk: 2050,
+                  north: 2060,
+                  northeast: 2044,
+                  east: 2033,
+                  west: 2140,
+                  south: 2200,
+                },
+              },
         name: "เบรกเกอร์ C-01",
         status: "UNPRICED",
         amount: null,
@@ -172,4 +216,38 @@ it("hides totals and reports a response belonging to another run", async () => {
   await userEvent.setup().click(screen.getByRole("button"));
   expect(screen.queryByText("207.00 บาท")).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain("คนละรอบ");
+});
+
+it.each([
+  ["central_bkk", "ภาคกลางและกรุงเทพฯ · ไม่รวมในยอด2,050.00"],
+  [null, "6 ภาค · ไม่รวมในยอด2,033.00–2,200.00"],
+])(
+  "shows the bound draft rate separately from priced work for %s",
+  async (region, label) => {
+    setup("PRELIMINARY", "first", false, region);
+    await userEvent.setup().click(screen.getByRole("button"));
+    expect(screen.getByText(/มีราคาเทียบ 1 จาก 2 รายการ/)).toBeTruthy();
+    expect(screen.getByText(/บัญชีร่างทดสอบ/).textContent).toContain(label);
+    expect(screen.getByText("207.00 บาท")).toBeTruthy();
+  },
+);
+
+it.each([
+  ["INCOMPLETE", "north"],
+  ["PRELIMINARY", "unknown"],
+])("does not infer a rate for %s %s", async (status, region) => {
+  setup(status, "first", false, region);
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(screen.queryByText(/บัญชีร่างทดสอบ/)).toBeNull();
+});
+
+it("keeps local comparisons bound to their own row and out of the payable amount", async () => {
+  setup("PRELIMINARY", "first", false, "south");
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(screen.getByText(/มีราคาเทียบ 2 จาก 2 รายการ/)).toBeTruthy();
+  expect(screen.getByText(/ตัวอย่างในพื้นที่/).textContent).toContain(
+    "51.24 บาท",
+  );
+  expect(screen.queryByText(/999.00/)).toBeNull();
+  expect(screen.getByText("207.00 บาท")).toBeTruthy();
 });

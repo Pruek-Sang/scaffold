@@ -1008,6 +1008,10 @@ def build_electrical_placement_model(
                 continue
             candidates = _interior_candidates(polygon, count=count)
             occupied = [(item.x_m, item.y_m) for item in placements if item.room_id == room_id]
+            if (device_type == "air_conditioner" and service_panel_placement
+                    and str(service_panel_placement.get("room_id")) == room_id):
+                # The separately persisted panel must also reserve its position for dedicated loads.
+                occupied.append((float(service_panel_placement["x_m"]), float(service_panel_placement["y_m"])))
             room_walls = walls_by_room.get(room_id) or []
             for index in range(1, count+1):
                 ac_host_props: dict[str, Any] = {"host_wall_status": "needs_data"}
@@ -1018,40 +1022,71 @@ def build_electrical_placement_model(
 
                     ac_poly_geom = _ShPolyAc(polygon)
                     ac_min_sep = max(_PRELIMINARY_SWITCH_SEPARATION_M, 0.70 if count > 1 else 0.50)
-                    ac_hosts = find_clear_wall_hosts_for_room(
-                        room_id=room_id,
-                        room_walls=room_walls,
-                        openings=openings,
-                        column_coords=local_columns(room_id),
-                        min_clear_span_m=1.10,
-                        prefer_interior=True,
-                        near_door_only=False,
-                        occupied_points=occupied,
-                        min_separation_m=ac_min_sep,
-                        inward_offset_m=0.30,
-                    )
-                    for ac_host in ac_hosts:
-                        for sign in (1, -1):
-                            normal = (ac_host.normal_dx * sign, ac_host.normal_dy * sign)
-                            wall_point = (ac_host.world_x_m, ac_host.world_y_m)
-                            unit = math.hypot(*normal)
-                            inward = (normal[0] / unit, normal[1] / unit)
-                            cand_pt = tuple(round(coord + 0.30 * direction, 4)
-                                            for coord, direction in zip(wall_point, inward, strict=True))
-                            front = _ShPtAc(cand_pt[0] + 0.45 * inward[0], cand_pt[1] + 0.45 * inward[1])
-                            if (not ac_poly_geom.covers(_ShPtAc(cand_pt))
-                                    or not ac_poly_geom.covers(front)
-                                    or any(math.dist(cand_pt, other) < ac_min_sep for other in occupied)):
-                                continue
-                            placed_pt = (cand_pt[0], cand_pt[1])
-                            ac_host_props = {
-                                "host_wall_segment_id": ac_host.wall_segment_id,
-                                "position_along_wall_m": ac_host.position_along_wall_m,
-                                "clear_wall_span_m": ac_host.span_length_m,
-                                "host_wall_status": ac_host.host_wall_status,
-                                "wall_inward_normal_xy": [round(direction, 6) for direction in inward],
-                            }
+                    movable = {
+                        (device.x_m, device.y_m): slot for slot, device in enumerate(placements)
+                        if device.room_id == room_id and device.device_type == "receptacle"
+                        and device.properties.get("host_wall_status") == "derived_preliminary_host"
+                        and occupied.count((device.x_m, device.y_m)) == 1
+                    }
+                    # Keep the original arrangement whenever possible. Only retry by moving
+                    # one draft outlet to another legal host, without changing circuit or ID.
+                    for replan in (False, True):
+                        if replan and not movable:
                             break
+                        fixed = [pt for pt in occupied if not replan or pt not in movable]
+                        ac_hosts = find_clear_wall_hosts_for_room(
+                            room_id=room_id, room_walls=room_walls, openings=openings,
+                            column_coords=local_columns(room_id), min_clear_span_m=1.10,
+                            prefer_interior=True, near_door_only=False, occupied_points=fixed,
+                            min_separation_m=ac_min_sep, inward_offset_m=0.30,
+                        )
+                        for ac_host in ac_hosts:
+                            for sign in (1, -1):
+                                normal = (ac_host.normal_dx * sign, ac_host.normal_dy * sign)
+                                wall_point = (ac_host.world_x_m, ac_host.world_y_m)
+                                unit = math.hypot(*normal)
+                                inward = (normal[0] / unit, normal[1] / unit)
+                                cand_pt = (round(wall_point[0] + .30 * inward[0], 4),
+                                           round(wall_point[1] + .30 * inward[1], 4))
+                                front = _ShPtAc(cand_pt[0] + .45 * inward[0], cand_pt[1] + .45 * inward[1])
+                                if not ac_poly_geom.covers(_ShPtAc(cand_pt)) or not ac_poly_geom.covers(front):
+                                    continue
+                                conflicts = [pt for pt in occupied if math.dist(cand_pt, pt) < ac_min_sep
+                                             or math.dist(wall_point, pt) < .75 * ac_min_sep]
+                                if conflicts:
+                                    if not replan or len(conflicts) != 1 or conflicts[0] not in movable:
+                                        continue
+                                    prior = conflicts[0]
+                                    choices = _wall_device_candidates(
+                                        room_id, polygon, room_walls, walls_by_id, openings,
+                                        local_columns(room_id), outlet_mounting_height_m,
+                                        reserved_host=service_panel_placement,
+                                        door_sweeps=sweeps_by_room.get(room_id, ()),
+                                    )
+                                    valid = [(pt, props) for pt, props in choices
+                                             if math.dist(pt, cand_pt) >= ac_min_sep
+                                             and math.dist(pt, wall_point) >= .75 * ac_min_sep
+                                             and all(math.dist(pt, other) >= _PRELIMINARY_SWITCH_SEPARATION_M
+                                                     for other in occupied if other != prior)]
+                                    if not valid:
+                                        continue
+                                    point, props = min(valid, key=lambda item: (math.dist(item[0], prior), item[0]))
+                                    slot = movable[prior]
+                                    old = placements[slot]
+                                    placements[slot] = replace(old, x_m=point[0], y_m=point[1],
+                                                               properties={**old.properties, **props})
+                                    occupied[occupied.index(prior)] = point
+                                placed_pt = cand_pt
+                                ac_host_props = {
+                                    "host_wall_segment_id": ac_host.wall_segment_id,
+                                    "position_along_wall_m": ac_host.position_along_wall_m,
+                                    "clear_wall_span_m": ac_host.span_length_m,
+                                    "host_wall_status": ac_host.host_wall_status,
+                                    "wall_inward_normal_xy": [round(direction, 6) for direction in inward],
+                                }
+                                break
+                            if placed_pt is not None:
+                                break
                         if placed_pt is not None:
                             break
                     if placed_pt is None:

@@ -88,6 +88,7 @@ def validate(proof: dict, ticket: int, source: str) -> None:
         or proof.get("source_sha256") != source
         or any(counts.get(k, 0) < n for k, n in MINIMUM.items())
         or counts.get("regressions") != 0
+        or counts.get("round_failures", 0) != 0
     ):
         raise RuntimeError(f"Missing, incomplete or stale Full receipt for #{ticket}")
 

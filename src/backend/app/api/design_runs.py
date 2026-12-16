@@ -235,7 +235,7 @@ async def get_boq(
 
         try:
             loaded = await ExportService()._load_generation_data(db, run.id)
-            review = estimate_review(_build_generator_input(*loaded))
+            review = estimate_review(_build_generator_input(*loaded), include_supplement=True)
             items = loaded[4]
         except ValueError as exc:
             raise HTTPException(status_code=409, detail="ตรวจข้อมูลต้นทางของประมาณการรอบนี้ไม่ได้") from exc

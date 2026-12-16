@@ -70,6 +70,27 @@ def local_database(
     )
 
 
+class SuiteProgress:
+    """Expose progress counts without forwarding worker output or credentials."""
+
+    def __init__(self, report: Path):
+        self.path = report.with_suffix(".progress")
+        self.completed = 0
+        self.total = 0
+        self.last = 0.0
+
+    def pytest_collection_finish(self, session):
+        self.total = len(session.items)
+
+    def pytest_runtest_logreport(self, report):
+        if report.when == "teardown":
+            self.completed += 1
+            now = time.monotonic()
+            if now - self.last >= 30 or self.completed == self.total:
+                self.path.write_text(f"{self.completed}/{self.total}", encoding="ascii")
+                self.last = now
+
+
 def offline_worker(action: str, report: Path) -> int:
     # All Python tests use loopback or in-process mocks. Disable per-developer dotenv settings.
     import pydantic_settings
@@ -137,7 +158,8 @@ def offline_worker(action: str, report: Path) -> int:
                 "not live and not post_test",
                 f"--junitxml={report}",
                 *files,
-            ]
+            ],
+            plugins=[SuiteProgress(report)],
         )
     )
 
@@ -171,9 +193,24 @@ def run_suite(action: str, out: Path) -> int:
     ]
     # Do not publish the environment, DB URL, test payloads or rendered tracebacks.
     print(f"Running {action} on isolated PostgreSQL", flush=True)
-    process = subprocess.run(
+    progress = report.with_suffix(".progress")
+    progress.unlink(missing_ok=True)
+    last = ""
+    with subprocess.Popen(
         cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
+    ) as process:
+        while True:
+            try:
+                process.wait(timeout=120)
+                break
+            except subprocess.TimeoutExpired:
+                if not progress.is_file():
+                    continue
+                counts = progress.read_text(encoding="ascii")
+                parts = counts.split("/")
+                if len(parts) == 2 and all(part.isdigit() for part in parts) and counts != last:
+                    print(f"{action}: {counts} completed, verdict pending", flush=True)
+                    last = counts
     if action == "migrate":
         process.check_returncode()
         return 0
@@ -206,6 +243,8 @@ def run_suite(action: str, out: Path) -> int:
             print(key, len(values))
         if verdict["regressions"] or process.returncode != int(bool(bad)):
             raise RuntimeError("New ROUND regression or incomplete execution")
+        if verdict["known_failures"]:
+            raise RuntimeError("ROUND still has known failures. No Full receipt can be issued.")
         if verdict["resolved"]:
             raise RuntimeError(
                 "Retire resolved failure signatures (set to null) and verify again"
@@ -343,7 +382,7 @@ def main() -> None:
         results["full"] = run_suite("full", out)
         results["round"] = run_suite("round", out)
         if args.ticket is not None:
-            write_receipt(args.ticket, source, {**results, "regressions": 0})
+            write_receipt(args.ticket, source, {**results, "regressions": 0, "round_failures": 0})
 
 
 if __name__ == "__main__":

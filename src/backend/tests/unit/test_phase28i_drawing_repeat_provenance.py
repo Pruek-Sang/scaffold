@@ -17,7 +17,7 @@ from app.services.mep_design_basis import hash_mep_design_basis
 
 
 @pytest.fixture
-def actual():
+def archive():
     body = (Path(__file__).parents[1] / "fixtures/phase28i_drawing_repeat_actual_20261117.zip").read_bytes()
     assert sha256(body).hexdigest() == "f6bccbc5ddbfb0c07eee887af5ee2ec0d80d46d1c8371ad799e274b86986d4a4"
     with ZipFile(io.BytesIO(body)) as bundle:
@@ -28,6 +28,62 @@ def actual():
     assert record["scope"] == "ACTUAL_API_PG_SAME_SPEC_DRAWING_MODELS_NOT_RENDERED_OR_CLOUD"
     assert len(record["all_semantic_differences"]) == 78
     return record
+
+
+@pytest.fixture
+def actual(archive):
+    """Bind the single stack to the archived outlet without moving any entity."""
+    from app.services.generators.mep_dxf_mapper import synchronize_dxf_composition_with_mep
+    from app.services.house_source_ledger import _ledger_hash
+
+    replay = deepcopy(archive)
+    for row in replay["inputs"]:
+        ledger = row["house_ledger"]
+        sanitary = ledger["sanitary"]
+        assert not sanitary["riser_zones"]
+        routes = {r["route_id"]: r for r in sanitary["pipe_routes"]}
+        assert len(routes) == len(sanitary["pipe_routes"]) == 37
+        stack = routes["STACK-OUT-01"]
+        axis = stack["points"][0]
+        for name, route in routes.items():
+            if name == "STACK-OUT-01":
+                continue
+            index, dx, dy = {"VENT": (-1, 0., 1.), "SUPPLY": (0, 3., .65),
+                             "DRAIN": (-1, 0., 0.), "SOIL": (-1, 0., 0.)}[name.split("-")[0]]
+            point = route["points"][index]
+            assert route["floor_number"] == stack["floor_number"] == 1
+            assert (point["x_m"] - axis["x_m"], point["y_m"] - axis["y_m"]) == pytest.approx((dx, dy))
+        assert row["house_manifest"]["ledger_hash"] == ledger["ledger_hash"]
+        sanitary["riser_zones"].append({
+            "floor_number": 1, "zone_id": "STACK-F01", "discipline": "sanitary",
+            "source_ref": deepcopy(stack["source_ref"]), **axis,
+        })
+        row["house_manifest"]["ledger_hash"] = ledger["ledger_hash"] = _ledger_hash(ledger)
+        source = GeneratorInput.from_dict(row)
+        before = asdict(source.dxf_composition)
+        after = asdict(synchronize_dxf_composition_with_mep(source))
+        assert {key for key in before if before[key] != after[key]} == {"fixtures", "routes"}
+        for key, field, count in (("fixtures", "fixture_id", 13), ("routes", "route_id", 37)):
+            by_id = {item[field]: item for item in after[key]}
+            assert len(by_id) == len(before[key]) == len(after[key]) == count
+            for old in before[key]:
+                current = by_id[old[field]]
+                assert {k for k in current if old[k] != current[k]} == {"source_ref"}
+                # Synchronizing an already mapped source wraps the existing
+                # reference. Keep that original reference at its original depth.
+                original, refreshed = old["source_ref"], current["source_ref"]
+                assert refreshed["persisted_source_ref"] == original
+                assert {k for k in refreshed if original[k] != refreshed[k]} == {"persisted_source_ref", "source_model_hash"}
+            hashes = {str(entity): item["source_ref"]["source_model_hash"] for entity, item in by_id.items()}
+            for old in row["dxf_composition"][key]:
+                old["source_ref"]["source_model_hash"] = hashes[old[field]]
+    return replay
+
+
+def test_historical_implicit_stack_does_not_connect_to_a_relocated_terminal(archive):
+    for row in archive["inputs"]:
+        with pytest.raises(DrawingSetModelError, match="fixture routes disconnected from system terminal"):
+            build_drawing_set_model(GeneratorInput.from_dict(row))
 
 
 def models(actual):
@@ -103,9 +159,17 @@ def test_other_basis_hash_properties_remain_semantic(actual):
     assert digest(model) != model["model_hash"], "GLOBAL_HASH_EXCLUSION_IS_FORBIDDEN"
 
 
-def test_legacy_marker_free_models_keep_original_hash_interpretation(actual):
-    for model, expected in zip(models(actual), actual["legacy_model_hashes"], strict=True):
-        model["composition"].pop("electrical_snapshot_provenance", None)
+def test_legacy_marker_free_models_keep_original_hash_interpretation(archive):
+    from app.services.generators.drawing_set_model import (
+        SCHEMA, _canonical_composition_payload, _composition_source_status,
+    )
+
+    # Hash the exact archived composition, including the old sanitary references.
+    for raw, expected in zip(archive["inputs"], archive["legacy_model_hashes"], strict=True):
+        original = GeneratorInput.from_dict(raw).dxf_composition
+        model = dict(schema=SCHEMA, source_status=_composition_source_status(original),
+                     composition=_canonical_composition_payload(original))
+        assert "electrical_snapshot_provenance" not in model["composition"]
         assert digest(model) == expected, "LEGACY_MODEL_HASH_WAS_SILENTLY_REINTERPRETED"
 
 

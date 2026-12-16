@@ -300,7 +300,7 @@ def _preliminary_estimate(
     }
 
 
-def estimate_review(data: GeneratorInput) -> dict[str, Any]:
+def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -> dict[str, Any]:
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
     from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_reason
 
@@ -345,6 +345,7 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
         if (snapshot_id is not None and snapshot_id != _identity(item)
                 or Decimal(str(item["total_price_thb"])) != Decimal(str(amount))):
             conflicts.add(_identity(item))
+    supplements: dict[str, Any] = {}
     for held, detail in zip([*holds, *finishes], pending, strict=True):
         original = by_id.get(_identity(held))
         reference = reference_for(book, held, original)
@@ -354,6 +355,12 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
             detail["comparison"] = reference
         if source and not missing and not conflicts and data.spec_json.get("regional_cost_reference"):
             regional = regional_reference(held, original, data.spec_json, data.calc_results, reference)
+            if include_supplement and not regional and detail["ref"] and original:
+                from app.services.calculators.estimate_reference import review_supplement
+
+                extra = review_supplement(held, original, data.spec_json, data.calc_results, reference)
+                if extra:
+                    supplements[detail["ref"]] = extra
             if regional:
                 detail["regional_reference"] = regional
             elif held.get("section") == "roof_covering":
@@ -405,6 +412,7 @@ def estimate_review(data: GeneratorInput) -> dict[str, Any]:
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
     return {
+        **({"supplemental_references": supplements} if supplements else {}),
         **draft, "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
         "comparison_count": sum("comparison" in row for row in [*pending, *scope]),

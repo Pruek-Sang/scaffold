@@ -692,3 +692,46 @@ def regional_cost_basis(
         totals[region] = float(amount.quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
     return {"code": code, "status": "PRELIMINARY" if book else "REFERENCE_ONLY", "note": note, "source": rate["source"],
             "unit": rate["unit"], "material": float(mat), "labour": float(labour), "totals": totals}
+
+
+def review_supplement(held, source, spec, calc, comparison):
+    """Read-only comparisons for the review screen, outside the frozen workbook."""
+    from app.services.calculators.preliminary_boq import WALL_HEAD_PRICE_CODE
+
+    if (not source or spec.get("regional_cost_reference") != regional_snapshot()
+            or spec.get("engineer_overrides") or held.get("unpriced") is not True
+            or held.get("unit_price_thb") is not None or not held.get("quantity_evidence_id")
+            or any(held.get(k) != source.get(k) for k in ("quantity_evidence_id", "quantity", "unit", "section"))):
+        return None
+    if source.get("catalog_code") != WALL_HEAD_PRICE_CODE:
+        if "preliminary_price_book" in spec:
+            return None
+        # Use the explicitly marked regional edition only. Keep its original
+        # selection and run all equipment, protection and source checks again.
+        preview = dict(spec, preliminary_price_book=preliminary_price_data())
+        ref = regional_reference(held, source, preview, calc, comparison)
+        if ref:
+            return {**ref, "status": "REFERENCE_ONLY", "edition": PRELIMINARY_VERSION}
+        return None
+
+    ids = source.get("quantity_source_ids")
+    qty = held.get("quantity")
+    if (held.get("catalog_code") != WALL_HEAD_PRICE_CODE or held.get("status") != "PRELIMINARY"
+            or held.get("price_status") != "UNPRICED" or held.get("unit") != "m"
+            or source.get("kind") != "wall_head_joint" or source.get("section") != "wall_head_joint"
+            or source.get("discipline") != "architecture" or source.get("quantity_source_status") != "derived_preliminary"
+            or not isinstance(ids, list) or len(ids) != 1 or not ids[0] or held.get("source_ids") != ids
+            or held["quantity_evidence_id"] != f"boq.wall_head_joint.{ids[0]}"
+            or type(qty) not in (float, int) or not Decimal(str(qty)).is_finite() or qty <= 0):
+        return None
+
+    # Pinned geometry_type_catalog_seed_v1.wall_head_joints preliminary_rate.
+    # A local comparable has no regional factors or selected product.
+    material, labour = Decimal("486.80"), Decimal("110.00")
+    amount = (Decimal(str(qty)) * (material + labour)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+    return {
+        "code": WALL_HEAD_PRICE_CODE, "status": "REFERENCE_ONLY", "edition": "2024-09-19",
+        "material": float(material), "labour": float(labour), "amount": float(amount), "unit": "m",
+        "source": "ปร.4 กรมพัฒนาพลังงานทดแทนและอนุรักษ์พลังงาน ข้อ 3.3–3.4 · ปทุมธานี",
+        "note": "เทียบยาแนวสองด้านก่อน Factor F ไม่ยืนยันผลิตภัณฑ์ร่อง 50 มม. ไม่รวมตัวยึดหรืองานกันไฟ",
+    }

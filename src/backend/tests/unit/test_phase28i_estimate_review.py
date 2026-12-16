@@ -1049,3 +1049,60 @@ async def test_boq_elec_groups_interleaved_pending_items_without_duplicate_secti
     assert headers == ["--- wiring ---", "--- connected_equipment ---", "--- branch_protection ---"]
     assert len(headers) == len(set(headers))
     assert result.metadata["grand_total_thb"] == pytest.approx(3590.0)
+
+
+def test_review_only_pump_rate_preserves_the_frozen_edition_and_requires_matching_duty():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import regional_snapshot
+    from app.services.generators.estimate_review import estimate_review
+
+    data = sample()
+    data.spec_json.update(regional_cost_reference=regional_snapshot())
+    held = data.spec_json["preliminary_boq_parameter_register"][0]
+    held.update(kind="pump", section="connected_equipment", catalog_code="ELEC-WATER-PUMP",
+                description="Pump", status="PRELIMINARY", required_rating={"power_w": 291.8},
+                quantity_source_refs=[dict(source_table="bim.calc_results", source_field="electrical.circuits[C-01].quantity")])
+    data.calc_results["boq"]["items"][1:] = [held.copy()]
+    data.calc_results.update(electrical={"circuits": [dict(circuit_id="C-01", type="pump", power_w=291.8, quantity=1)]},
+                             sanitary={"pump_power_w": 291.8, "pump_basis": {"head_m": 18}})
+    before = deepcopy(data)
+    original = estimate_review(data)
+    result = estimate_review(data, include_supplement=True)
+    ref = result.pop("supplemental_references")["rcbo1"]
+    assert result == original and data == before
+    assert ref["code"] == "SAN-PUMP-400" and ref["totals"]["central_bkk"] == 15506.30
+    assert ref["status"] == "REFERENCE_ONLY" and result["priced_total_thb"] == 100
+    assert result["pending"][0]["amount"] is None
+    data.calc_results["sanitary"]["pump_basis"]["head_m"] = 25
+    assert "supplemental_references" not in estimate_review(data, include_supplement=True)
+    data.calc_results["sanitary"]["pump_basis"]["head_m"] = 18
+    for change in (dict(engineer_overrides={"keep": True}), dict(regional_cost_reference={"changed": True})):
+        altered = deepcopy(data)
+        altered.spec_json.update(change)
+        assert "supplemental_references" not in estimate_review(altered, include_supplement=True)
+    held["quantity"] = 2
+    assert "supplemental_references" not in estimate_review(data, include_supplement=True)
+
+
+def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_regions():
+    import json
+    from pathlib import Path
+
+    from app.services.calculators.estimate_reference import regional_snapshot, review_supplement
+
+    seed = Path(__file__).resolve().parents[3] / "database/seeds/geometry_type_catalog_seed_v1.json"
+    joint, = json.loads(seed.read_bytes())["wall_head_joints"]
+    rate = joint["preliminary_rate"]
+    source = dict(quantity_evidence_id="boq.wall_head_joint.w1", quantity_source_ids=["w1"],
+                  quantity_source_status="derived_preliminary", discipline="architecture", section="wall_head_joint",
+                  kind="wall_head_joint", catalog_code=joint["code"], unit=joint["unit"], quantity=2.52)
+    spec = {"regional_cost_reference": regional_snapshot()}
+    held = dict(source, status="PRELIMINARY", price_status="UNPRICED", unpriced=True, source_ids=["w1"])
+    ref = review_supplement(held, source, spec, {}, None)
+    assert joint["data"]["faces"] == 2 and joint["data"]["nominal_gap_mm"] == 50
+    assert ref["amount"] == 1503.94 and "totals" not in ref
+    assert ref["material"] == rate["material_thb"] and ref["labour"] == rate["labor_thb"]
+    assert ref["edition"] == rate["captured_date"] and rate["source_name_th"] in ref["source"]
+    for change in (dict(unit="m2"), dict(source_ids=["w2"]), dict(quantity=1), dict(unit_price_thb=1),
+                   dict(status="VERIFIED"), dict(unpriced=False), dict(catalog_code="other")):
+        assert review_supplement(dict(held, **change), source, spec, {}, None) is None

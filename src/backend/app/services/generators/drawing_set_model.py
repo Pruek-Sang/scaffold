@@ -182,6 +182,8 @@ def build_drawing_set_model(
         composition_payload["structural_v2"] = structural_v2
     if electrical_provenance is not None:
         composition_payload["electrical_snapshot_provenance"] = electrical_provenance
+        if any(_has_placement_links(row) for row in composition_payload["devices"]):
+            composition_payload["placement_identity_schema"] = _PLACEMENT_IDENTITY_SCHEMA
     source_status = _composition_source_status(composition)
     source_map = _build_source_map(composition_payload, lineage)
     model_hash = drawing_set_semantic_hash(
@@ -259,6 +261,60 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
     }
 
 
+_PLACEMENT_IDENTITY_SCHEMA = "scaffold.drawing_placement_links/1"
+
+
+def _has_placement_links(device: Mapping[str, Any]) -> bool:
+    props = device.get("properties") or {}
+    return ("door_clear_control_paths" in props
+            or props.get("schema") == "scaffold.service_panel_placement/1")
+
+
+def _bind_placement_links(raw: Mapping[str, Any], semantic: dict[str, Any]) -> None:
+    """Validate run-scoped references, then key the physical copy by equipment identity."""
+    if raw["placement_identity_schema"] != _PLACEMENT_IDENTITY_SCHEMA:
+        raise DrawingSetModelError("Unknown placement identity schema")
+    run = uuid.UUID(raw["electrical_snapshot_provenance"]["design_run_id"])
+    lights: dict[str, str] = {}
+    for row in raw["devices"]:
+        if row.get("device_type") != "light" or not row.get("room_id"):
+            continue
+        props = row.get("properties") or {}
+        circuit, room = row.get("circuit_id"), row["room_id"]
+        index = props.get("device_index")
+        key = f"{circuit}:{room}:light:{index}"
+        if row.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, f"scaffold:{run}:{key}")):
+            if row["id"] in lights:
+                raise DrawingSetModelError("Duplicate controlled light ID")
+            lights[row["id"]] = key
+    for original, copy in zip(raw["devices"], semantic["devices"], strict=True):
+        if not _has_placement_links(original):
+            continue
+        props = original["properties"]
+        if props.get("schema") == "scaffold.service_panel_placement/1":
+            panel = props.get("panel_id")
+            source = original.get("source_ref") or {}
+            expected = str(uuid.uuid5(run, f"service-panel:{panel}"))
+            if (not panel or original.get("device_type") != "distribution_panel"
+                    or original.get("label") != panel or original.get("id") != expected
+                    or source.get("source_table") != "bim.electrical_device_placements"
+                    or source.get("source_id") != expected):
+                raise DrawingSetModelError("Invalid service panel run binding")
+            copy["id"] = f"service-panel:{panel}"
+        if "door_clear_control_paths" in props:
+            ids, keys = props.get("controlled_device_ids"), props.get("controlled_device_keys")
+            paths = props["door_clear_control_paths"]
+            if (original.get("device_type") != "switch" or not isinstance(paths, dict)
+                    or not isinstance(ids, list) or not isinstance(keys, list) or not ids
+                    or not all(isinstance(item, str) and item in lights for item in ids)
+                    or len(set(ids)) != len(ids) or keys != [lights[item] for item in ids]
+                    or not set(paths).issubset(ids)):
+                raise DrawingSetModelError("Invalid light control path binding")
+            copy["properties"]["door_clear_control_paths"] = {
+                lights[target]: vertices for target, vertices in paths.items()
+            }
+
+
 def drawing_set_semantic_hash(
     *,
     schema: Any,
@@ -270,6 +326,10 @@ def drawing_set_semantic_hash(
     bound_electrical = _validate_electrical_snapshot_binding(composition)
     semantic_composition = _drawing_semantic_value(composition)
     if isinstance(semantic_composition, dict):
+        if "placement_identity_schema" in semantic_composition:
+            if not bound_electrical:
+                raise DrawingSetModelError("Placement links require an electrical snapshot")
+            _bind_placement_links(composition, semantic_composition)
         civil = semantic_composition.get("structural_v2")
         if isinstance(civil, dict):
             for key, identity in (("columns", "column_id"), ("beams", "beam_id")):

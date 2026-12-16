@@ -78,6 +78,7 @@ from app.services.calculators.opening_layout import (
     DerivedOpening,
     OpeningAssemblyInputError,
     apply_opening_assembly_selections,
+    apply_preliminary_opening_profiles,
     derive_preliminary_openings,
     derive_wall_adjacencies,
     validate_opening_assembly_selections,
@@ -2812,7 +2813,7 @@ async def _refresh_preliminary_floor_openings(
         if chosen_win is None:
             continue
         win_w, win_pos = chosen_win
-        win_derived = apply_opening_assembly_selections(
+        win_derived = apply_preliminary_opening_profiles(
             [
                 DerivedOpening(
                     room_id=wall.room_id,

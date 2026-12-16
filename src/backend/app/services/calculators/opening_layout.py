@@ -1031,6 +1031,13 @@ def derive_preliminary_openings(
             )
             break
 
+    return apply_preliminary_opening_profiles(openings, selections)
+
+
+def apply_preliminary_opening_profiles(
+    openings: list[DerivedOpening], selections: Mapping[str, Any],
+) -> list[DerivedOpening]:
+    """Bind the same draft profiles for room and stairwell openings before explicit selections."""
     return apply_opening_assembly_selections([
         replace(opening, assembly_profile=_PRELIMINARY_WINDOW
                 if opening.opening_type == "window" else _PRELIMINARY_DOOR
@@ -1042,6 +1049,7 @@ def derive_preliminary_openings(
 __all__ = [
     "CirculationEvidence",
     "DerivedOpening",
+    "apply_preliminary_opening_profiles",
     "OpeningAssemblyProfile",
     "OpeningAssemblyInputError",
     "OpeningSectionAssemblyProfile",

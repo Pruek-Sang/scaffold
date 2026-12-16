@@ -12,7 +12,11 @@ from shapely.geometry import LineString, Point, Polygon
 
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 from app.services.generators.base import DXFCompositionInput, DXFSiteBoundaryInput
-from app.services.generators.cad_truth_gate import _reader_elevation_regions, _reader_region_rings
+from app.services.generators.cad_truth_gate import (
+    _read_wall_head_source,
+    _reader_elevation_regions,
+    _reader_region_rings,
+)
 from app.services.generators.dxf_architectural_views import draw_site_plan_view
 from app.services.generators.dxf_generator import CompositeAssembler
 from app.services.generators.dxf_section_elevation_views import draw_elevation_views
@@ -126,11 +130,20 @@ def verify_orientation_controls(document: Any, composition: DXFCompositionInput,
     # Independent depth-ray cell arrangement is separate from the rendering
     # subtraction/projection implementation; retain every visible contour.
     floor_rows = [asdict(floor) for floor in composition.floors]
+    # A projecting slab contact can occlude a wall on a different storey.
+    by_floor = {str(floor["floor_id"]): floor for floor in floor_rows}
+    heads = {
+        str(wall["id"]): _read_wall_head_source(floor, wall, by_floor, 1.0)
+        for floor in floor_rows for wall in floor["wall_segments"]
+        if wall.get("is_exterior") and wall.get("wall_head_assembly") is not None
+    }
     remaining = {}
     for direction in expected_titles:
         axis = 0 if direction in {"NORTH", "SOUTH"} else 1
         regions = _reader_elevation_regions(floor_rows, axis=axis, reverse=direction in {"NORTH", "WEST"},
-            view_min=minima[axis], view_max=maxima[axis], nearest_max=direction in {"NORTH", "EAST"})
+            view_min=minima[axis], view_max=maxima[axis], nearest_max=direction in {"NORTH", "EAST"},
+            wall_heads=heads)
+        regions = {key: value for key, value in regions.items() if not key.startswith("head:")}
         remaining[direction] = {identity: _reader_region_rings(region) for identity, region in regions.items()}
         actual_ids = {data(row).get("wall_id") for row in space if "ELEVATION_WALL" in markers(row)
                       and data(row).get("direction") == direction}

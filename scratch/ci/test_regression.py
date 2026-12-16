@@ -34,12 +34,12 @@ def test_checked_in_test_inventory():
         "src/backend/tests/unit/test_phase28h_solar_boq_contract.py",
         "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py",
         "src/backend/tests/unit/test_phase28i_coordination_closeout.py",
+        "src/backend/tests/unit/test_phase28i_drawing_repeat_provenance.py",
     } <= set(suites["full"])
     records = json.loads(BASELINE.read_text(encoding="utf8"))
-    assert len(records) >= 65
+    assert len(records) >= 66
     known = [entry for entry in records.values() if entry is not None]
-    assert len(known) <= 11
-    assert all(entry["issues"] and len(entry["signature"]) == 64 for entry in known)
+    assert not known, "ROUND must be clean before ticket closeout"
 
 
 @pytest.mark.parametrize(
@@ -115,7 +115,7 @@ def test_partial_runs_cannot_create_ticket_receipt(monkeypatch, args):
     ],
 )
 def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
-    counts = dict(fast=268, full=2224, round=65, vitest=242, smoke=16, regressions=0)
+    counts = dict(fast=268, full=2224, round=65, vitest=242, smoke=16, regressions=0, round_failures=0)
     proof = dict(ticket=130, source_sha256="expected", counts=counts)
 
     def fake_git(*args):
@@ -132,7 +132,7 @@ def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
         ticket_gate, "fingerprint", lambda sha: "expected" if sha == "code" else "docs"
     )
     ticket_gate.verify("docs")
-    for key, value in (("regressions", 1), ("round", 64), ("smoke", 0)):
+    for key, value in (("regressions", 1), ("round_failures", 1), ("round", 64), ("smoke", 0)):
         previous = counts[key]
         counts[key] = value
         with pytest.raises(RuntimeError):
@@ -210,3 +210,16 @@ def test_missing_smoke_cannot_hide_behind_a_large_vitest_run(tmp_path):
         )
     with pytest.raises(RuntimeError, match="smoke"):
         ticket_gate.check_reports(tmp_path)
+
+
+def test_progress_cannot_report_partial_tests_as_completed(tmp_path):
+    from types import SimpleNamespace
+
+    observer = regression.SuiteProgress(tmp_path / "suite.xml")
+    observer.pytest_collection_finish(SimpleNamespace(items=[1, 2]))
+    observer.pytest_runtest_logreport(SimpleNamespace(when="call"))
+    assert not observer.path.exists()
+    observer.pytest_runtest_logreport(SimpleNamespace(when="teardown"))
+    assert observer.path.read_text() == "1/2"
+    observer.pytest_runtest_logreport(SimpleNamespace(when="teardown"))
+    assert observer.path.read_text() == "2/2"
