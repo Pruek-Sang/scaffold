@@ -574,6 +574,17 @@ def _build_sanitary_ledger(
         )
         represented_fixture_ids.add(fixture_id)
 
+    # The database may return identical placements in a different physical order after export.
+    # Follow the frozen fixture schedule. Keep unlisted placements and duplicate-ID evidence.
+    fixture_order = {key: index for index, key in enumerate(calculated_fixtures_by_id)}
+    normalized_fixtures.sort(
+        key=lambda item: (
+            fixture_order.get(item["fixture_id"], len(fixture_order)),
+            item["fixture_id"],
+            item["source_ref"]["source_id"],
+        )
+    )
+
     for index, fixture in enumerate(fixtures, start=1):
         fixture_id = _stringify(fixture.get("fixture_id") or fixture.get("id") or f"FX-{index:02d}")
         if fixture_id in represented_fixture_ids:

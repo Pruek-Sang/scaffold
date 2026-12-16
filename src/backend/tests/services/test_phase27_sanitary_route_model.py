@@ -7,6 +7,7 @@ import uuid
 from copy import deepcopy
 from dataclasses import asdict, replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -857,3 +858,31 @@ def test_every_fixture_has_supply_drain_or_soil_and_vent_coverage() -> None:
 
     assert any(node.node_type == "main_stack" for node in model.nodes)
     assert any(node.node_type == "vent_to_roof" for node in model.nodes)
+
+
+def test_frozen_fixture_schedule_survives_database_row_reordering() -> None:
+    """A new query plan can return the same placement batches in a different order."""
+    schedule = [{"fixture_id": f"FX-{n:02}", "type": "lavatory"} for n in range(13)]
+    placements = [
+        {"id": f"p-{12-n}", "properties": {"fixture_id": row["fixture_id"]}, "x_m": n, "y_m": 4}
+        for n, row in enumerate(schedule)
+    ]
+
+    def ledger(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        return build_house_source_ledger(
+            project_id="p", project_name="test", project_code="T", design_run_id="r",
+            spec_version=1, rooms=[], boq_items=[], spec_json={},
+            calc_results={"sanitary": {"fixtures": schedule}},
+            geom_data={"plumbing_fixture_placements": rows},
+            source_timestamp="2026-12-16T00:00:00+00:00",
+        )
+
+    baseline = ledger(placements)
+    shuffled = placements[5:9] + placements[:5] + placements[9:]
+    original = deepcopy(shuffled)
+    assert ledger(shuffled) == baseline
+    assert shuffled == original
+    assert [x["fixture_id"] for x in baseline["sanitary"]["fixtures"]] == [x["fixture_id"] for x in schedule]
+    altered = deepcopy(placements)
+    altered[5]["x_m"] += 0.01
+    assert ledger(altered)["ledger_hash"] != baseline["ledger_hash"]
