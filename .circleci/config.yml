@@ -1,4 +1,4 @@
-# CircleCI runs five isolated checks on ordinary pushes.
+# CircleCI runs parallel isolated checks on ordinary pushes.
 # For one main pipeline only, explicitly request run_onprod_livetest=true
 # to test the current deployment, or deploy_production=true for the canary,
 # post-deploy checks and rollback policy. Project-wide environment flags
@@ -14,13 +14,27 @@ parameters:
   run_onprod_livetest:
     type: boolean
     default: false
-    description: "Run On-Production LiveTest tracks (L1/L2/L3) against live Cloud Run without redeploying"
+    description: "Explicit document and 2D verification on main (L1/L2/L3), no deployment or 3D A/B"
   force_full_run:
     type: boolean
     default: false
-    description: "Run the full isolated regression matrix, without opting into production"
+    description: "Four isolated Full + ROUND groups on main, without production access"
 
 commands:
+  prepare-regression:
+    steps:
+      - restore_cache:
+          keys:
+            - py312-deps-v1-{{ checksum "src/backend/requirements.txt" }}-{{ checksum "scratch/ci/requirements.txt" }}
+      - run:
+          name: Prepare executor-local Python and PostgreSQL
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            python -m venv .venv-ci
+            . .venv-ci/bin/activate
+            pip install --quiet -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+
   attach-reports:
     steps:
       - attach_workspace:
@@ -160,41 +174,55 @@ jobs:
             raise SystemExit(0 if actual <= budget else 1)
             " || rc=1
 
+            python scratch/ci/ticket_gate.py check
             echo "=== [4/4] Lean High-Signal Contract & Release Suite ==="
+            # On Full these unit contracts already run under the same conftest.
+            # Standalone SLD exercises a separate --noconftest contract below.
+            extra=(
+              tests/unit/test_list_exports_metadata_query.py
+              tests/unit/test_export_and_design_run_responsiveness.py
+              tests/unit/test_brief_conversation_concurrency.py
+              tests/unit/civil/test_civil_v2_benchmarks.py
+              tests/unit/bim_lapin/test_bim_lapin_bridge.py
+              tests/unit/test_phase28i_site_frontage.py
+              tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run
+              tests/unit/test_phase28i_estimate_review.py
+              tests/unit/test_rag_brief_contract.py
+              tests/unit/test_phase28i_positive_brief_contract.py
+              tests/unit/test_phase14_price_and_opening_consistency.py
+              tests/unit/test_phase28i_coordination_closeout.py
+              tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
+            )
+            if [ "$CIRCLE_BRANCH" = "main" ] && {
+              [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
+              [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
+              [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]
+            }; then
+              extra=()
+            fi
             cd src/backend
             PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
               ../../scratch/ci/test_cad_shards.py \
               ../../scratch/ci/test_regression.py \
+              ../../scratch/ci/test_full_matrix.py \
+              "${extra[@]}" \
               ../deploy/test/test_cloudbuild_reporter.py \
               ../deploy/test/test_gcs_evidence_fallback.py \
               ../deploy/test/test_cloud_run_release.py \
               ../deploy/test/test_cloudbuild_cd_contract.py \
               tests/db/test_ci_test_data_maintenance.py \
               tests/calculators/test_wall_surface_takeoff.py \
-              tests/unit/test_list_exports_metadata_query.py \
-              tests/unit/test_export_and_design_run_responsiveness.py \
-              tests/unit/test_brief_conversation_concurrency.py \
               tests/unit/test_canvas_cased_opening_circulation.py \
-              tests/unit/civil/test_civil_v2_benchmarks.py \
               tests/unit/civil/test_civil_v2_documents_readback.py \
-              tests/unit/bim_lapin/test_bim_lapin_bridge.py \
               tests/unit/test_phase28i_ceiling_finish_source.py \
               tests/unit/test_phase28i_elevation_pdf_contours.py \
               tests/unit/test_phase28i_measurement_ink.py \
               tests/unit/test_pdf_ingetrazo_layout_quality.py \
-              tests/unit/test_phase28i_site_frontage.py \
               tests/unit/test_phase28i_site_runtime_packaging.py \
-              tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run \
               tests/unit/test_preliminary_wall_catalog.py \
-              tests/unit/test_phase28i_estimate_review.py \
-              tests/unit/test_rag_brief_contract.py \
-              tests/unit/test_phase28i_positive_brief_contract.py \
               tests/unit/test_phase28i_sld_ci_coverage.py \
-              tests/unit/test_phase14_price_and_opening_consistency.py \
-              tests/unit/test_phase28i_coordination_closeout.py \
               tests/unit/test_w1_03_stair_clearance_and_brief_notices.py \
               tests/unit/test_phase1_coherence_gate.py \
-              tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias \
               tests/unit/test_w1_06_pdf_layout_polish.py \
               tests/unit/test_lighting_rcp_source_parity.py \
               --junitxml="$REPO_ROOT/_cb_live_report/01-backend-fast.xml" \
@@ -211,20 +239,6 @@ jobs:
 
             printf '%s\n' "$rc" > "$REPO_ROOT/_cb_live_report/stage1.exit"
             exit "$rc"
-      - run:
-          name: Isolated regression tests (Fast on every push, Full on request or before live checks)
-          no_output_timeout: 90m
-          command: |
-            set -euo pipefail
-            . .venv-ci/bin/activate
-            python scratch/ci/ticket_gate.py check
-            mode=fast
-            if [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
-               [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
-               [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]; then
-              mode=full
-            fi
-            python scratch/ci/regression.py "$mode" --backend-only --port 5432 --output _cb_live_report
       - store_artifacts:
           path: _cb_live_report
           destination: regression
@@ -235,8 +249,85 @@ jobs:
           paths:
             - _cb_live_report/01-backend-fast.xml
             - _cb_live_report/01c-backend-catalog-sld.xml
-            - _cb_live_report/regression-fast.xml
             - _cb_live_report/stage1.exit
+
+  fast-regression:
+    parallelism: 4
+    resource_class: medium
+    docker:
+      - image: cimg/python:3.12
+      - image: pgvector/pgvector:pg16
+        environment:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+    steps:
+      - checkout
+      - prepare-regression
+      - run:
+          name: Execute fast regression group
+          no_output_timeout: 90m
+          command: |
+            set -euo pipefail
+            . .venv-ci/bin/activate
+            export TMPDIR="$(mktemp -d)"
+            export XDG_CACHE_HOME="$TMPDIR/cache"
+            python -u scratch/ci/full_matrix.py fast
+      - store_test_results:
+          path: _cb_live_report/matrix/fast
+      - store_artifacts:
+          path: _cb_live_report/matrix/fast
+          destination: fast
+      - persist_to_workspace:
+          root: .
+          paths:
+            - _cb_live_report/matrix/fast/*/*
+
+  full-regression:
+    parallelism: 4
+    resource_class: medium
+    docker:
+      - image: cimg/python:3.12-node
+      - image: pgvector/pgvector:pg16
+        environment:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+    steps:
+      - checkout
+      - prepare-regression
+      - restore_cache:
+          keys:
+            - fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
+      - restore_cache:
+          keys:
+            - verapdf-1.30.4-v1
+      - run:
+          name: Prepare pinned PDF/A and workbook readers
+          command: |
+            set -euo pipefail
+            . .venv-ci/bin/activate
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends default-jre-headless
+            python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
+            (cd src/frontend && npm ci --ignore-scripts --no-audit --fund=false)
+      - run:
+          name: Execute full regression group
+          no_output_timeout: 90m
+          command: |
+            set -euo pipefail
+            . .venv-ci/bin/activate
+            export TMPDIR="$(mktemp -d)"
+            export XDG_CACHE_HOME="$TMPDIR/cache"
+            export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
+            python -u scratch/ci/full_matrix.py full
+      - store_test_results:
+          path: _cb_live_report/matrix/full
+      - store_artifacts:
+          path: _cb_live_report/matrix/full
+          destination: full
+      - persist_to_workspace:
+          root: .
+          paths:
+            - _cb_live_report/matrix/full/*/*
 
   # ── Stage 1B: Frontend Lint, Format, Type-Check, Vitest & Prod Build ──────
   frontend-verify-and-build:
@@ -503,7 +594,15 @@ jobs:
             echo "=================================================================="
             echo "PRE-DEPLOY STAGE EXITS: stage1_backend=$s1 | stage2_frontend=$s2 | stage4_ephemeral32=$s4"
             echo "=================================================================="
-            python scratch/ci/ticket_gate.py reports
+            flags=()
+            if [ "$CIRCLE_BRANCH" = "main" ] && {
+              [ "<< pipeline.parameters.force_full_run >>" = "true" ] ||
+              [ "<< pipeline.parameters.deploy_production >>" = "true" ] ||
+              [ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]
+            }; then
+              flags+=(--full)
+            fi
+            python scratch/ci/ticket_gate.py reports "${flags[@]}"
             report_rc=0
             python src/deploy/cloudbuild/summarize_junit.py \
               --junit-glob="_cb_live_report/01*.xml" \
@@ -520,6 +619,16 @@ jobs:
             test "$s2" = "0"
             test "$s4" = "0"
             exit "$report_rc"
+      - when:
+          condition:
+            or:
+              - << pipeline.parameters.force_full_run >>
+              - << pipeline.parameters.deploy_production >>
+              - << pipeline.parameters.run_onprod_livetest >>
+          steps:
+            - store_artifacts:
+                path: _cb_live_report/full-receipt.json
+                destination: full-receipt.json
       - store_artifacts:
           path: _cb_live_report/master-summary.md
       - persist_to_workspace:
@@ -906,8 +1015,21 @@ workflows:
           requires:
             - verify-source
 
+      - fast-regression:
+          requires:
+            - verify-source
+
+      - full-regression:
+          requires:
+            - verify-source
+          filters: >-
+            pipeline.git.branch == "main" and
+            (pipeline.parameters.force_full_run or pipeline.parameters.deploy_production or pipeline.parameters.run_onprod_livetest)
+
       - master-red-ledger:
           requires:
+            - fast-regression
+            - full-regression
             - backend-lint-and-fast-tests
             - frontend-verify-and-build
             - gateway-docker-and-ephemeral-audit

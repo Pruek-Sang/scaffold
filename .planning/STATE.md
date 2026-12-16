@@ -1,5 +1,27 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## #137 IN PROGRESS · 2026-12-17 ICT · Supersedes older local test instructions
+
+All automated verification runs on CircleCI only, including scoped checks and lint. No local test execution, including the old Full command. Run four Fast groups per push. Request four separate Full + ROUND groups once on main when required before closure. Import a successful CircleCI Full receipt for the tested source. See SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md and the active relay board. The 66b8c0f3 receipt is historical. Keep #131 and #137 open until their respective gates pass.
+Live is for explicit document and 2D correctness checks. Require visual inspection of 3D and prompt-driven room edits with before/after evidence. Defer Live A/B until the spec is stable and the visual evidence is recorded. No production or Cloud Build triggers in this change.
+
+## PASS · Local regression #131 · 2026-12-17 02:40 ICT · GitHub #131–138 OPEN
+
+อ่าน [บอร์ดกลางฉบับรวม](../src/docs/outputs/ACTIVE_RELAY_BOARD.md) ก่อนบันทึกเก่าด้านล่าง ใช้ `D:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` 66b8c0f3 และซิงก์เฉพาะ `codex/phase28-engineer-ready-cad` เว้นสาขาอื่นทั้งหมด ไม่ force-push
+- Vitest 254, Chromium 16, Fast 306, Full 2586, ROUND 66/66 ผ่านในเครื่อง รวม 11 เคสเดิม ใบรับผลตรง ณ เวลารัน ยังไม่ push หรือพิสูจน์ CircleCI/Live ที่ SHA นี้
+- ปิดเดิม 7/12 และ 37/61 เพิ่ม 3 ใบแยก #136 Lean → #137 CircleCI และ #138 กรอบบ้านยืดหยุ่น ทวน #131 ทุกสาขากับผังที่เปลี่ยนก่อน #132–135 เริ่ม #136 ด้วยการตรวจรายการเท่านั้น เก็บงานค้างเดิม ห้ามนับร่างแบ่งเทสต์หรือภาพทดสอบว่าผ่านแล้ว
+
+## FAIL · RF05 #131 REOPENED · 2026-12-16 22:20 ICT · 7/12 · 37/61
+
+GitHub #131 เปิดอีกครั้ง ผลเดิม ce97c35f ยืนยันเฉพาะการเทียบรายการเดิม ROUND ผ่าน 55/66 ยังมี 7 เคสที่เกี่ยวกับ #131 และอีก 4 เคสรูปด้านใน #133 เก็บผลเดิม 72cd3204 แยกจากผลแก้ไข หยุดก่อน Deploy จนกว่าจะตรวจผลแก้จริง
+
+| ระดับ | หมวดและรหัส | ผลเดิม | ต้องตรวจหลังแก้ |
+| --- | --- | --- | --- |
+| Critical | RF05 #131 · BOQ | Solar installed และ A–G ขาด inverter ในรายการมีราคา | ตรวจกำลังที่ต้องใช้กับสินค้าจริงและราคา ห้ามเติมราคาแทน |
+| Major | #130/#131 · ผัง | ทางเข้าส่วนซักล้าง ห้องนอน และรหัสช่องเปิดรถ | ตรวจเส้นทาง การเดินผ่านพื้นที่ส่วนตัวและช่องเปิดบนแบบจริง |
+| Major | #131/#133 · AC และ E-201 | ตำแหน่งแอร์และแนวเส้นไฟ | ตรวจตำแหน่งและแนวชัดเจนตามต้นทาง |
+| Major | #133 · รูปด้าน | รายการผนังด้านตะวันออกไม่ตรงสี่ทิศ | ทวนผิวที่มองเห็นและเอกสารส่งออก |
+
 ## PASS · RF05 #131 · C038–C046 · 2026-12-16 22:19 ICT · LOCAL_FULL_VERIFIED
 
 - [x] ซอฟต์แวร์ร่าง RF05 ครบ 9/9 รวม 8/12 ใบและ 46/61 งานย่อย ต้นทาง main 72cd3204 ต่อจาก aeef0c6c ใบรับผล `scratch/ci/receipts/131.json` ตรงกับ `16eab9d0e79b9ba33dc51d24b69230e72096ef468d7bec74fae431ba28dbdaf3`

@@ -1,4 +1,4 @@
-"""Check local Full receipts for closing commits, including commits before a docs-only tip."""
+"""Check CircleCI Full receipts for closing commits, including commits before a docs-only tip."""
 
 from __future__ import annotations
 
@@ -12,6 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 START = "6cc7e9111c744f7a4f3a7ddb5225799ef332dc33"
+LEGACY_CLOSURES = {
+    "1e223cd6355609ac5ff27378e27e692f83715397",
+    "ce97c35f3fde84e18f206aa17e5c5668c3a3d291",
+}
 SYNC = "codex/phase28-engineer-ready-cad"
 RECEIPTS = "scratch/ci/receipts"
 # Initial V1 coverage per suite. A large unrelated suite cannot hide a missing one.
@@ -52,7 +56,7 @@ def fingerprint(tree: str) -> str:
 
 def local_source() -> str:
     if git("branch", "--show-current") != "main":
-        raise RuntimeError("Run Full from main")
+        raise RuntimeError("Import Full evidence on main")
     # Test committed code. Stage the receipt and handoff in the subsequent closing commit.
     dirty = git("diff", "--name-only", "-z", "HEAD").split("\0")
     new = git(
@@ -66,31 +70,25 @@ def local_source() -> str:
         ".circleci",
     )
     if any(path and included(path) for path in [*dirty, *new.split("\0")]):
-        raise RuntimeError("Commit source changes first, then run Full before closing")
+        raise RuntimeError("Commit the source and request a CircleCI Full run before closing")
     return fingerprint("HEAD")
 
 
-def write_receipt(ticket: int, source: str, counts: dict[str, int]) -> None:
-    if local_source() != source:
-        raise RuntimeError("Sources changed during Full. Verify again.")
-    proof = {"ticket": ticket, "source_sha256": source, "counts": counts}
-    validate(proof, ticket, source)
-    path = ROOT / RECEIPTS / f"{ticket}.json"
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(proof, indent=2) + "\n", encoding="utf8")
-    print(f"Include {path.relative_to(ROOT)} in the closing commit")
-
-
 def validate(proof: dict, ticket: int, source: str) -> None:
+    if proof.get("ticket") != ticket:
+        raise RuntimeError(f"Wrong receipt for #{ticket}")
+    validate_counts(proof, source)
+
+
+def validate_counts(proof: dict, source: str) -> None:
     counts = proof.get("counts", {})
     if (
-        proof.get("ticket") != ticket
-        or proof.get("source_sha256") != source
+        proof.get("source_sha256") != source
         or any(counts.get(k, 0) < n for k, n in MINIMUM.items())
         or counts.get("regressions") != 0
         or counts.get("round_failures", 0) != 0
     ):
-        raise RuntimeError(f"Missing, incomplete or stale Full receipt for #{ticket}")
+        raise RuntimeError("Missing, incomplete or stale Full receipt")
 
 
 def verify(head: str) -> None:
@@ -103,10 +101,22 @@ def verify(head: str) -> None:
             path = f"{RECEIPTS}/{ticket}.json"
             print(f"Checking #{ticket} at {commit[:12]} with {path}", flush=True)
             proof = json.loads(git("show", f"{commit}:{path}"))
-            validate(proof, ticket, fingerprint(commit))
+            source = fingerprint(commit)
+            validate(proof, ticket, source)
+            if commit not in LEGACY_CLOSURES:
+                if proof.get("provider") != "circleci":
+                    raise RuntimeError("New closures require a CircleCI Full receipt")
+                revision = proof["revision"]
+                if not re.fullmatch(r"[0-9a-f]{40}", revision):
+                    raise ValueError("Invalid Full revision")
+                git("merge-base", "--is-ancestor", revision, commit)
+                if fingerprint(revision) != source:
+                    raise ValueError("Full and closing commit differ")
+                validate_hosted(proof, revision, source)
 
 
-def check_reports(directory: Path) -> None:
+def check_reports(directory: Path) -> dict[str, int]:
+    counts = {}
     for name, filename in {
         "fast": "regression-fast.xml",
         "vitest": "01b-frontend-vitest.xml",
@@ -119,15 +129,110 @@ def check_reports(directory: Path) -> None:
             for k in ("failure", "skipped", "error")
         ):
             raise RuntimeError(f"Incomplete or failed {name} suite")
+        counts[name] = len(cases)
         print(f"{name} passed: {len(cases)}")
+    return counts
+
+
+def valid_groups(groups, tiers, counts):
+    from full_matrix import PARTS
+
+    return (
+        isinstance(groups, list) and len(groups) == PARTS
+        and all(isinstance(g, dict) and set(g) == set(tiers)
+                and all(type(n) is int and n > 0 for n in g.values()) for g in groups)
+        and all(sum(g[t] for g in groups) == counts.get(t) for t in tiers)
+    )
+
+
+def validate_hosted(proof: dict, sha: str, source: str) -> None:
+    import full_matrix
+
+    sizes = proof.get("groups", [])
+    counts = proof.get("counts", {})
+    if (
+        proof.get("provider") != "circleci"
+        or proof.get("revision") != sha
+        or proof.get("source_sha256") != source
+        or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", proof.get("workflow", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", proof.get("inventory", ""))
+        or not isinstance(sizes, list) or len(sizes) != full_matrix.PARTS
+        or not valid_groups(sizes, ("full", "round"), counts)
+        or not valid_groups(proof.get("fast_groups"), ("fast",), counts)
+        or counts.get("round_failures") != 0
+    ):
+        raise ValueError("Invalid CircleCI Full receipt")
+    validate_counts(proof, source)
+
+
+def emit_full(directory: Path, counts: dict[str, int], record: dict) -> None:
+    import full_matrix
+    import os
+
+    if os.environ["CIRCLE_BRANCH"] != "main":
+        raise ValueError("Only main can issue Full receipts")
+    stamp = full_matrix.identity()
+    sha, source = stamp["sha"], stamp["source_sha256"]
+    totals = {t: sum(g[t] for g in record["groups"]) for t in ("full", "round")}
+    proof = {
+        **record, "provider": "circleci", "revision": sha, "workflow": stamp["workflow"],
+        "source_sha256": source,
+        "counts": {**counts, **totals, "regressions": 0, "round_failures": 0},
+    }
+    validate_hosted(proof, sha, source)
+    (directory / "full-receipt.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf8")
+    print("CircleCI Full receipt", json.dumps(proof))
+
+
+def import_full(path: Path, ticket: int) -> None:
+    """Bind the main workflow artifact to the tested checkout before closeout."""
+    source = local_source()
+    revision = git("rev-parse", "HEAD")
+    proof = json.loads(path.read_text(encoding="utf8"))
+    validate_hosted(proof, revision, source)
+    # Reject partial results from failed workflows, including failed final gates.
+    statuses = json.loads(subprocess.check_output([
+        "gh", "api", f"repos/Pruek-Sang/scaffold/commits/{revision}/statuses?per_page=100"
+    ]))
+    prefix = f"https://app.circleci.com/workflow/{proof['workflow']}/job/"
+    jobs = {}
+    for status in statuses:
+        if (status.get("target_url") or "").startswith(prefix):
+            name = status["context"].split(": ")[-1]
+            jobs.setdefault(name, status["state"])
+    required = {
+        "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
+        "gateway-docker-and-ephemeral-audit", "fast-regression", "full-regression", "master-red-ledger",
+    }
+    if not required <= jobs.keys() or set(jobs.values()) != {"success"}:
+        raise RuntimeError("Verify all CircleCI jobs on the same successful Full workflow")
+    if git("rev-parse", "HEAD") != revision or local_source() != source:
+        raise RuntimeError("Checkout changed during receipt verification")
+    target = ROOT / RECEIPTS / f"{ticket}.json"
+    target.write_text(json.dumps({**proof, "ticket": ticket}, indent=2) + "\n", encoding="utf8")
+    print(f"Include {target.relative_to(ROOT)} in the closing commit")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "push", "reports"))
+    parser.add_argument("action", choices=("check", "push", "reports", "import-full"))
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--ticket", type=int)
+    parser.add_argument("--file", type=Path)
     args = parser.parse_args()
     if args.action == "reports":
-        check_reports(ROOT / "_cb_live_report")
+        directory = ROOT / "_cb_live_report"
+        import full_matrix
+
+        record = full_matrix.merge(directory, args.full)
+        counts = check_reports(directory)
+        if args.full:
+            emit_full(directory, counts, record)
+        return
+    if args.action == "import-full":
+        if not args.ticket or args.ticket < 1 or not args.file:
+            parser.error("import-full needs --ticket and --file")
+        import_full(args.file, args.ticket)
         return
     head = git("rev-parse", "HEAD")
     verify(head)

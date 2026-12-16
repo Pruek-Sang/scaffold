@@ -1,0 +1,125 @@
+"""Exercise the real CircleCI split and aggregation contracts without executing product suites."""
+
+import json
+import xml.etree.ElementTree as ET
+
+import pytest
+import yaml
+
+import full_matrix as matrix
+import ticket_gate
+
+
+def test_parallel_contract():
+    cfg = yaml.safe_load((matrix.ROOT / ".circleci/config.yml").read_text(encoding="utf8"))
+    entries = cfg["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
+    jobs = {k: v for entry in entries if isinstance(entry, dict) for k, v in entry.items()}
+    independent = {
+        "fast-regression", "full-regression", "backend-lint-and-fast-tests",
+        "frontend-verify-and-build", "gateway-docker-and-ephemeral-audit",
+    }
+    for name in independent:
+        assert jobs[name]["requires"] == ["verify-source"]
+    assert set(jobs["master-red-ledger"]["requires"]) == independent
+    assert jobs["cd-publish-and-deploy-cloudrun"]["requires"] == ["master-red-ledger"]
+    assert jobs["onprod-track-L2-32docs-rbac"]["requires"] == ["onprod-track-L3-browser-e2e"]
+    for name in ("fast-regression", "full-regression"):
+        job = cfg["jobs"][name]
+        assert job["parallelism"] == matrix.PARTS == 4
+        assert job["docker"][1]["environment"]["POSTGRES_DB"] == "scaffold_ci"
+        assert "prepare-regression" in job["steps"]
+    assert not any(p["default"] for p in cfg["parameters"].values())
+
+
+def test_schedule_on_measured_groups():
+    history = json.loads(matrix.TIMINGS.read_text(encoding="utf8"))["tiers"]
+    for mode, tiers in matrix.TIERS.items():
+        owners = matrix.schedule(mode, {})
+        loads = [0.0] * matrix.PARTS
+        for tier in tiers:
+            costs = history[tier]["seconds"]
+            assert {owners[k] for k in costs} == set(range(matrix.PARTS))
+            for k, cost in costs.items():
+                loads[owners[k]] += cost
+        if mode == "full":
+            assert max(loads) - min(loads) < 60
+    assert matrix.case_name("tests/x.py::Y::test_f[a.b::c]") == "tests.x.Y::test_f[a.b::c]"
+
+
+@pytest.fixture()
+def reports(tmp_path, monkeypatch):
+    stamp = {"sha": "a" * 40, "workflow": "flow", "source_sha256": "b" * 64}
+    nodes = [f"tests/t{i}.py::test_x[v.1]" for i in range(4)]
+    suites = tmp_path / "suites.json"
+    suites.write_text(json.dumps({"fast": ["src/backend/" + n.split("::")[0] for n in nodes]}))
+    times = tmp_path / "times.json"
+    times.write_text(json.dumps({"tiers": {"fast": {
+        "seconds": {}, "count": 4, "inventory": matrix.digest(list(map(matrix.case_name, nodes))),
+    }}}))
+    monkeypatch.setattr(matrix, "TIMINGS", times)
+    monkeypatch.setattr(matrix, "SUITES", suites)
+    root = tmp_path / "results"
+    for i, node in enumerate(nodes):
+        folder = root / str(i)
+        folder.mkdir(parents=True)
+        (folder / "identity.json").write_text(json.dumps({**stamp, "index": i, "mode": "fast"}))
+        (folder / "fast.json").write_text(json.dumps({
+            "collection": nodes, "phases": {node: ["setup", "call", "teardown"]},
+        }))
+        tree = ET.Element("testsuite")
+        ET.SubElement(tree, "testcase", classname=f"tests.t{i}", name="test_x[v.1]")
+        ET.ElementTree(tree).write(folder / "regression-fast.xml")
+    return root, stamp
+
+
+@pytest.mark.parametrize("defect", [
+    "sha", "workflow", "source_sha256", "index", "missing", "phase", "collection",
+    "skipped", "error", "failure", "substitution", "duplicate",
+])
+def test_matrix_rejects_bad_evidence(reports, defect):
+    root, stamp = reports
+    assert matrix.audit(root, stamp, "fast")["groups"] == [{"fast": 1}] * 4
+    directory = root / "0"
+    if defect == "missing":
+        directory.rename(root / "extra")
+    elif defect in (*stamp, "index"):
+        path = directory / "identity.json"
+        info = json.loads(path.read_text())
+        info[defect] = "invalid"
+        path.write_text(json.dumps(info))
+    elif defect in ("phase", "collection"):
+        path = directory / "fast.json"
+        data = json.loads(path.read_text())
+        if defect == "phase":
+            next(iter(data["phases"].values())).pop()
+        else:
+            data["collection"].pop()
+        path.write_text(json.dumps(data))
+    else:
+        path = directory / "regression-fast.xml"
+        xml = ET.parse(path)
+        case = xml.find("testcase")
+        if defect == "substitution":
+            case.set("name", "test_x[v.2]")
+        elif defect == "duplicate":
+            xml.getroot().append(case)
+        else:
+            ET.SubElement(case, defect)
+        xml.write(path)
+    with pytest.raises(ValueError):
+        matrix.audit(root, stamp, "fast")
+
+
+def test_full_receipt_cannot_mix_or_omit_teams():
+    proof = {
+        "provider": "circleci", "workflow": "01234567-1234-1234-1234-123456789abc",
+        "revision": "a" * 40, "source_sha256": "b" * 64, "inventory": "c" * 64,
+        "counts": dict(fast=308, full=2600, round=68, smoke=16, vitest=254,
+                       regressions=0, round_failures=0),
+        "groups": [{"full": 650, "round": 17}] * 4, "fast_groups": [{"fast": 77}] * 4,
+    }
+    ticket_gate.validate_hosted(proof, "a" * 40, "b" * 64)
+    for key, change in (("groups", proof["groups"][:3]), ("fast_groups", []),
+                        ("provider", "offline"), ("revision", "d" * 40), ("workflow", "")):
+        with pytest.raises(ValueError):
+            ticket_gate.validate_hosted({**proof, key: change}, "a" * 40, "b" * 64)

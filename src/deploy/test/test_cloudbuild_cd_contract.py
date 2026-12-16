@@ -218,6 +218,11 @@ def test_circleci_pushes_do_not_run_production_jobs() -> None:
         name, options = (entry, {}) if isinstance(entry, str) else next(iter(entry.items()))
         if name.startswith(("cd-", "onprod-")):
             assert options["filters"] == gate
+        elif name == "full-regression":
+            assert options["filters"] == gate.replace(
+                "(pipeline.parameters.deploy_production",
+                "(pipeline.parameters.force_full_run or pipeline.parameters.deploy_production",
+            )
         else:
             assert "filters" not in options
     deploy = config["jobs"]["cd-publish-and-deploy-cloudrun"]

@@ -6,8 +6,6 @@ import argparse
 import json
 import os
 import runpy
-import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -17,11 +15,10 @@ from unittest.mock import patch
 from urllib.parse import quote, urlsplit
 
 from round_guard import check_round, signature
-from ticket_gate import MINIMUM, local_source, write_receipt
+from ticket_gate import MINIMUM
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITES = Path(__file__).with_name("regression_suites.json")
-FRONT = ROOT / "src/frontend"
 
 
 def local_database(
@@ -91,7 +88,7 @@ class SuiteProgress:
                 self.last = now
 
 
-def offline_worker(action: str, report: Path) -> int:
+def offline_worker(action: str, report: Path, part: int | None = None) -> int:
     # All Python tests use loopback or in-process mocks. Disable per-developer dotenv settings.
     import pydantic_settings
 
@@ -139,6 +136,16 @@ def offline_worker(action: str, report: Path) -> int:
     import pytest
 
     files = json.loads(SUITES.read_text(encoding="utf8"))[action]
+    plugins = [SuiteProgress(report)]
+    if part is not None:
+        from full_matrix import Execution
+
+        class Partition(Execution):
+            @pytest.hookimpl(trylast=True)
+            def pytest_collection_modifyitems(self, config, items):
+                self.partition(config, items)
+
+        plugins.append(Partition(report.parent / f"{action}.json", action, part))
     if not files or not all((ROOT / f).is_file() for f in files):
         raise RuntimeError("Empty suite or missing regression tests")
     return int(
@@ -159,7 +166,7 @@ def offline_worker(action: str, report: Path) -> int:
                 f"--junitxml={report}",
                 *files,
             ],
-            plugins=[SuiteProgress(report)],
+            plugins=plugins,
         )
     )
 
@@ -174,11 +181,11 @@ def publish_summary(report: Path, tree: ET.ElementTree[ET.Element]) -> None:
             elif child.tag in ("error", "failure", "skipped"):
                 reason = signature(child.get("message", ""))
                 child.clear()
-                child.set("message", f"Local reproduction required. Signature {reason}")
+                child.set("message", f"CircleCI failure signature {reason}")
     tree.write(report, encoding="utf8", xml_declaration=True)
 
 
-def run_suite(action: str, out: Path) -> int:
+def run_suite(action: str, out: Path, *, part: int | None = None) -> int:
     report = out / f"regression-{action}.xml"
     report.unlink(missing_ok=True)
     if action == "round":
@@ -191,6 +198,8 @@ def run_suite(action: str, out: Path) -> int:
         action,
         str(report),
     ]
+    if part is not None:
+        cmd.append(str(part))
     # Do not publish the environment, DB URL, test payloads or rendered tracebacks.
     print(f"Running {action} on isolated PostgreSQL", flush=True)
     progress = report.with_suffix(".progress")
@@ -220,11 +229,11 @@ def run_suite(action: str, out: Path) -> int:
             f"{action}: no JUnit report (pytest exit {process.returncode})"
         )
     tree = ET.parse(report)
-    verdict = check_round([report]) if action == "round" else None
+    verdict = check_round([report]) if action == "round" and part is None else None
     if os.environ.get("CIRCLECI") == "true":
         publish_summary(report, tree)
     cases = list(tree.iter("testcase"))
-    if len(cases) < MINIMUM[action]:
+    if not cases or (part is None and len(cases) < MINIMUM[action]):
         raise RuntimeError(
             f"{action}: got {len(cases)} tests, expected at least {MINIMUM[action]}"
         )
@@ -256,137 +265,16 @@ def run_suite(action: str, out: Path) -> int:
     return len(cases)
 
 
-def frontend(out: Path) -> dict[str, int]:
-    """Keep the Vite lifecycle local, including on Windows without process-tree cleanup."""
-    out = out.resolve()
-    node = shutil.which("node")
-    if not node:
-        raise RuntimeError("Node unavailable")
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("LIVE_", "PLAYWRIGHT_BASE_URL"))
-    }
-    env.update(CI="true", SCAFFOLD_LIVE_E2E="0", SCAFFOLD_VISUAL_LIVE_GATE="0")
-    vitest = out / "vitest.xml"
-    smoke = out / "smoke.xml"
-    vitest.unlink(missing_ok=True)
-    smoke.unlink(missing_ok=True)
-    subprocess.run(
-        [
-            node,
-            "node_modules/vitest/vitest.mjs",
-            "run",
-            "--no-file-parallelism",
-            "--reporter=junit",
-            f"--outputFile={vitest}",
-        ],
-        cwd=FRONT,
-        env=env,
-        check=True,
-    )
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = subprocess.Popen(
-        [
-            node,
-            "node_modules/vite/bin/vite.js",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--strictPort",
-            "--mode",
-            "e2e",
-        ],
-        cwd=FRONT,
-        env=env,
-    )
-    try:
-        env.update(
-            PLAYWRIGHT_BASE_URL=f"http://127.0.0.1:{port}",
-            PLAYWRIGHT_JUNIT_OUTPUT_FILE=str(smoke),
-        )
-        for _ in range(240):
-            if server.poll() is not None:
-                raise RuntimeError("Vite failed to start")
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=1):
-                    break
-            except OSError:
-                time.sleep(0.25)
-        else:
-            raise RuntimeError("Vite unavailable")
-        subprocess.run(
-            [
-                node,
-                "node_modules/@playwright/test/cli.js",
-                "test",
-                "e2e/frontend-smoke.spec.ts",
-                "--project=chromium",
-                "--workers=2",
-                "--retries=0",
-                "--reporter=junit",
-            ],
-            cwd=FRONT,
-            env=env,
-            check=True,
-        )
-    finally:
-        server.terminate()
-        server.wait(timeout=15)
-    results = {}
-    for report in (vitest, smoke):
-        cases = list(ET.parse(report).iter("testcase"))
-        if not cases or any(
-            c.find(k) is not None
-            for c in cases
-            for k in ("failure", "error", "skipped")
-        ):
-            raise RuntimeError(f"Incomplete or failed {report.stem} tests")
-        results[report.stem] = len(cases)
-    return results
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tier", choices=["fast", "full"])
-    parser.add_argument("--port", type=int, default=55826)
-    parser.add_argument("--password-file", type=Path)
-    parser.add_argument(
-        "--output", type=Path, default=ROOT / "scratch/ci-regression-local"
+    argparse.ArgumentParser(description=__doc__).error(
+        "Use CircleCI fast-regression or full-regression. Import the hosted receipt for closure."
     )
-    parser.add_argument(
-        "--backend-only",
-        action="store_true",
-        help="CI runs frontend separately. No ticket receipt.",
-    )
-    parser.add_argument(
-        "--ticket", type=int, help="Write proof only after a complete local Full run"
-    )
-    args = parser.parse_args()
-    if args.ticket is not None and (
-        args.ticket < 1 or args.backend_only or args.tier != "full"
-    ):
-        parser.error(
-            "--ticket needs a positive issue number and full including frontend"
-        )
-    source = local_source() if args.ticket is not None else ""
-    out = args.output.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    results = {} if args.backend_only else frontend(out)
-    local_database(args.port, args.password_file)
-    run_suite("migrate", out)
-    results["fast"] = run_suite("fast", out)
-    if args.tier == "full":
-        results["full"] = run_suite("full", out)
-        results["round"] = run_suite("round", out)
-        if args.ticket is not None:
-            write_receipt(args.ticket, source, {**results, "regressions": 0, "round_failures": 0})
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["_worker"]:
-        sys.exit(offline_worker(sys.argv[2], Path(sys.argv[3])))
+        if os.environ.get("CIRCLECI") != "true":
+            main()
+        part = int(sys.argv[4]) if len(sys.argv) == 5 else None
+        sys.exit(offline_worker(sys.argv[2], Path(sys.argv[3]), part))
     main()

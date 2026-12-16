@@ -131,6 +131,9 @@ def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
     monkeypatch.setattr(
         ticket_gate, "fingerprint", lambda sha: "expected" if sha == "code" else "docs"
     )
+    with pytest.raises(RuntimeError, match="CircleCI"):
+        ticket_gate.verify("docs")
+    monkeypatch.setattr(ticket_gate, "LEGACY_CLOSURES", {"code"})
     ticket_gate.verify("docs")
     for key, value in (("regressions", 1), ("round_failures", 1), ("round", 64), ("smoke", 0)):
         previous = counts[key]
@@ -153,12 +156,12 @@ def test_every_push_keeps_isolated_gates_and_no_production_default():
             "backend-lint-and-fast-tests",
             [
                 "ticket_gate.py check",
-                "mode=fast",
-                "mode=full",
-                "regression.py",
+                "test_full_matrix.py",
                 "pipeline.parameters.force_full_run",
             ],
         ),
+        ("fast-regression", ["full_matrix.py fast"]),
+        ("full-regression", ["full_matrix.py full", "install_verapdf.py"]),
         (
             "frontend-verify-and-build",
             ["vitest run", "frontend-smoke.spec.ts", "--retries=0"],

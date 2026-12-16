@@ -1,18 +1,31 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-16T22:19:00+07:00",
+  "updated_at_ict": "2026-12-17T02:55:30+07:00",
   "regression_checks": {
     "provider": "CircleCI",
-    "code_commit": "e27c09fd",
     "fast": "every_push",
-    "before_closing": "local_full_with_tree_receipt",
+    "before_closing": "import_successful_main_circleci_full_receipt_for_tested_tree",
     "push_command": "python scratch/ci/ticket_gate.py push",
-    "production": "explicit_main_request_only",
-    "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md"
+    "production": "explicit_main_document_and_2d_review",
+    "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
+    "prior_code_commit": "e27c09fd",
+    "test_execution": "CircleCI_only",
+    "fast_groups": 4,
+    "full_round_groups": 4,
+    "local_tests": false,
+    "visual_review": [
+      "3D_360",
+      "room_prompt_before_after_plan_and_model"
+    ],
+    "live_ab_requires": [
+      "stable_spec",
+      "recorded_visual_review"
+    ],
+    "cloud_build": false
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF05_DONE_RF06_NEXT",
+    "delivery": "RF04_DONE_RF05_LOCAL_REGRESSION_PASS_SCOPE_OPEN",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -25,8 +38,8 @@
     "obsidian_sync_policy": "optional_when_vault_path_configured",
     "source": "Pasted text(1).txt",
     "source_sha256": "6cf3578338effaad22c785368f2f29271e284b0624ed91c5b88d50897347ad9b",
-    "next": "RF06",
-    "next_github_issue": 132,
+    "next": "RF05",
+    "next_github_issue": 131,
     "implementation_started": true,
     "preserve_legacy_behavior": true,
     "visual_acceptance": {
@@ -418,19 +431,9 @@
         "sequence": 6,
         "sub_tickets": 9,
         "title": "วิศวกรรม, 3D MEP Z-Axis, Clash & BOQ/ราคาตรึง",
-        "status": "DONE",
-        "done": true,
-        "completed": [
-          "RF05.01",
-          "RF05.02",
-          "RF05.03",
-          "RF05.04",
-          "RF05.05",
-          "RF05.06",
-          "RF05.07",
-          "RF05.08",
-          "RF05.09"
-        ],
+        "status": "IN_PROGRESS",
+        "done": false,
+        "completed": [],
         "local_progress": {
           "previous_commit": "1e223cd6",
           "circleci_10_of_10": [
@@ -604,25 +607,115 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "RF06.01 C047 #132. Match the same Run, IDs, mesh owners, HIP stair opening and elevations before materials. Keep study2 separate until visual review."
+          "next": "Keep local evidence. Check added structural/formula scope C038, then C040/C044 riser and XY evidence. Recheck only affected dependencies after #138. No closure from regression alone.",
+          "round_reopen": {
+            "at": "2026-12-16 22:20 ICT",
+            "source": "72cd3204",
+            "closing_commit": "ce97c35f",
+            "state": "REOPENED",
+            "full_receipt_prior": "scratch/ci/receipts/131.json",
+            "tests": {
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g": [
+                131
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_complete_source_brief_variation[two-floor-three-phase]": [
+                131,
+                133
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_parking_depicted_portal_bound[necessary_vehicle_width]": [
+                130,
+                131
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[east]": [
+                133
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[north]": [
+                133
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[south]": [
+                133
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_site_facade_orientation[west]": [
+                133
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_actual_solar_sld_limits[installed]": [
+                131
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[bedroom_access]": [
+                130,
+                131
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_report_real_api_source_design_constraints[utility_access]": [
+                130,
+                131
+              ],
+              "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28i_two_floor_brief_snapshot_canvas_export": [
+                131,
+                133
+              ]
+            },
+            "reason": "Exact known failure matching did not resolve 11 real test failures, including 7 assigned to RF05.",
+            "prior_receipt_snapshot": {
+              "file": "scratch/ci/receipts/131.json",
+              "source_sha256": "16eab9d0e79b9ba33dc51d24b69230e72096ef468d7bec74fae431ba28dbdaf3",
+              "source_commit": "72cd3204",
+              "counts": {
+                "vitest": 249,
+                "smoke": 16,
+                "fast": 306,
+                "full": 2557,
+                "round": 66,
+                "regressions": 0
+              },
+              "round_raw_passed": 55,
+              "round_known_failures": 11,
+              "construction_evidence": "13/40"
+            }
+          },
+          "post_repair": {
+            "state": "LOCAL_REGRESSION_PASS_ISSUE_OPEN",
+            "head": "66b8c0f3ce3465b6cf70a937de3f47795b311b33",
+            "directory": "scratch/rf05-1215/check-1216/round-131/full-66b8c0f3",
+            "session_exit": 0,
+            "elapsed_seconds": 12268,
+            "round_unique": 66,
+            "previous_failed_ids_now_passing": 11,
+            "skips": 0,
+            "errors": 0,
+            "hosted_sha_verified": false,
+            "live_verified": false,
+            "sha256": {
+              "regression-fast.xml": "65a1f9798f1244d74175773e1e725d6aa54a446912dc69e32a6515f7c55d6c64",
+              "regression-full.xml": "00e4da08fc36ce6d817eb8cbe9127b5499871f5ebe589b784bc35c62f0f5e667",
+              "regression-round.xml": "cf556cd3d3eb41ede777906b5b02b7d6e90993fb331645d1bbf3c6161a727905",
+              "smoke.xml": "e0b2ff165962a00b7a8f9ffb83ff78ea2ea430c3276593f5256664f86c5ab062",
+              "vitest.xml": "df22af2b64b502c4dd9b58aff8a2b396067f3ea852d4a16fbe163940225abc87",
+              "round-verdict.json": "5f851ccfa92d23371de74a9b9f01386acb381e9184bafcf414cd448897984f3c",
+              "131.json": "8c15841cba6c878ae92d2fc518ba8a122aaa4493e894aec73809f8f0ddfee1b8"
+            }
+          }
         },
-        "sw_ready": true,
+        "sw_ready": false,
         "verified_receipt": {
           "file": "scratch/ci/receipts/131.json",
-          "source_sha256": "16eab9d0e79b9ba33dc51d24b69230e72096ef468d7bec74fae431ba28dbdaf3",
-          "source_commit": "72cd3204",
+          "source_sha256": "29fdec22d37536330253be2095061df23f2ee34b8d8bf8e96f5413079fee606d",
+          "source_commit": "66b8c0f3ce3465b6cf70a937de3f47795b311b33",
           "counts": {
-            "vitest": 249,
+            "vitest": 254,
             "smoke": 16,
             "fast": 306,
-            "full": 2557,
+            "full": 2586,
             "round": 66,
-            "regressions": 0
+            "regressions": 0,
+            "round_failures": 0
           },
-          "round_raw_passed": 55,
-          "round_known_failures": 11,
-          "construction_evidence": "13/40"
-        }
+          "round_raw_passed": 66,
+          "round_known_failures": 0,
+          "construction_evidence": "13/40",
+          "scope": "LOCAL_ONLY",
+          "completed_at_ict": "2026-12-17T02:28:37+07:00"
+        },
+        "current_sub_ticket": "RF05.01"
       },
       {
         "id": "RF06",
@@ -661,7 +754,7 @@
         "status": "NOT_STARTED"
       }
     ],
-    "next_sub_ticket": "RF06.01"
+    "next_sub_ticket": "RF05.01"
   },
   "archetype_mvc_review": {
     "status": "DONE_LOCAL",
@@ -720,7 +813,7 @@
     "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
     "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
     "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01, W1-02B, W1-04, W1-06) unless git diff touches their dependencies.",
-    "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, run ONLY that ticket's scoped_test_cmd + Ruff/MyPy, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
+    "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, use CircleCI only for scoped checks, Ruff/MyPy and a verified hosted Full receipt, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
     "5. Reuse ONLY canonical local test projects: T2Thai (project 5f168f8a-c995-49a2-a58e-d1e088739e66, run 07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (project 69c93915-ef88-4187-872e-01cf1423b5a1, rev4 run 5fa587a6-8454-4c0c-ba60-e9751ab42889).",
     "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
   ],
@@ -1588,5 +1681,92 @@
       ],
       "scoped_test_cmd": "Full consolidated local gate (once per wave boundary only)"
     }
-  ]
+  ],
+  "owner_handoff": {
+    "updated_at_ict": "2026-12-17T02:55:30+07:00",
+    "scope": "CIRCLECI_PARALLEL_NOW_AND_PROVEN_REGENERABLE_TEST_CLEANUP",
+    "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
+    "primary_branch": "main",
+    "head": "66b8c0f3ce3465b6cf70a937de3f47795b311b33",
+    "sync_branch": "codex/phase28-engineer-ready-cad",
+    "origin_main_at_review": "ce97c35f3fde84e18f206aa17e5c5668c3a3d291",
+    "ahead": 2,
+    "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
+    "force_push": false,
+    "old_worktree_is_not_main": "D:/Linux_Work/SCAFFOLD",
+    "original_counts": {
+      "done": 7,
+      "total": 12,
+      "sub_done": 37,
+      "sub_total": 61
+    },
+    "additional_counts": {
+      "done": 0,
+      "total": 3
+    },
+    "github_open_in_scope": [
+      131,
+      132,
+      133,
+      134,
+      135,
+      136,
+      137,
+      138
+    ],
+    "engineering_next": 131,
+    "plan_document": "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
+    "sources": [
+      {
+        "title": "SCAFFOLD — แผนยกระดับความถูกต้องและความสวยงามทุกสาขา #131–#135",
+        "attachment_sha256": "1b0a997f722bd26cf7a1cc0ecb94085f75ba85404005e56b5de53bd70f8d813c"
+      },
+      {
+        "title": "SCAFFOLD · ขึ้นแบบบ้าน 12 แบบให้ตรงภาพอ้างอิง",
+        "url": "https://chatgpt.com/space/page_5e3ce81cc3788191bfc2da91bebd6501",
+        "source_revision": 6
+      }
+    ],
+    "supplemental_issues": [
+      {
+        "github_issue": 136,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/136",
+        "status": "OPEN",
+        "title": "Lean SCAFFOLD • two branches only, inventory and recovery"
+      },
+      {
+        "github_issue": 137,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/137",
+        "status": "IN_PROGRESS",
+        "title": "CircleCI • disjoint test ownership and four isolated groups"
+      },
+      {
+        "github_issue": 138,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/138",
+        "status": "OPEN",
+        "title": "Reference calibration • flexible 2D and 3D proportions for 12 houses"
+      }
+    ],
+    "tests": {
+      "overlap_candidates": 270,
+      "selectors": 14,
+      "proven_redundant": null,
+      "timings_only_min": 201.23,
+      "projected_heaviest_min": 50.31,
+      "hosted_result": null,
+      "full_draft_applied": "replaced_by_measured_matrix",
+      "overlap_normal_selectors": 13,
+      "standalone_solar_sld_preserved": true
+    },
+    "evidence": {
+      "review": "scratch/rf05-1215/check-1216/review-1217/README.md",
+      "reference": "scratch/rf05-1215/check-1216/visual-qa-1216/study2/RF04-RF06-proportion-review.html",
+      "ci_draft": "scratch/rf05-1215/check-1216/round-131/CIRCLECI_4_GROUPS_DRAFT.patch"
+    },
+    "area": "PRELIMINARY_NOT_FOR_CONSTRUCTION",
+    "xy_candidates": 974,
+    "xy_pairs": 515,
+    "xyz_tested_in_pilot_review": 0,
+    "first_task": 137
+  }
 }
