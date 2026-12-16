@@ -78,6 +78,45 @@ def test_direct_current_api_sanitary_packing_preserves_inventory_and_actual_foot
     assert (source, fixtures, PLACEMENT_POLICY) == before
 
 
+@pytest.mark.parametrize("archetype", ["SC-1F-MUJI", "SC-2F-HIP"])
+def test_fixture_hand_uses_real_door_and_never_reverses_explicit_placements(archetype):
+    # 2.43 m does not divide evenly into the 50 mm placement grid.
+    # An inward door changes the closest usable anchor from the preferred one.
+    fixture = {"fixture_id": "wc", "room_id": "r", "fixture_type": "water_closet"}
+    hands = []
+    for mirror in (False, True):
+        room = {"floor_id": "f", "id": "r"}
+        points = [(0., 0.), (2.43, 0.), (2.43, 2.), (0., 2.)]
+        wall = {"floor_id": "f", "room_id": "r", "id": "w", "thickness_m": .1,
+                "start_x_m": 2.43, "end_x_m": 0., "start_y_m": 2., "end_y_m": 2.}
+        opening = {
+            "opening_type": "door", "wall_segment_id": "w", "room_id": "r", "floor_id": "f",
+            "swing_side": "right" if mirror else "left", "swing_direction": "inward",
+            "width_m": .9, "position_along_wall_m": 1.43 if mirror else .1,
+        }
+        src = {
+            "schema": "scaffold.sanitary_spatial_source/1", "coordinate_units": "m",
+            "rooms": [room], "walls": [wall], "openings": [opening],
+            "boundaries": [{"room_id": "r", "x_m": x, "y_m": y, "vertex_order": i}
+                           for i, (x, y) in enumerate(points)],
+            "pilot_layout": {"archetype_id": archetype, "mirror_x": mirror},
+        }
+        actual, = place_sanitary_fixtures([fixture], src, PLACEMENT_POLICY)
+        assert actual["source_ref"]["placement_basis"] == ("mirror_x" if mirror else "original")
+        assert actual["y_m"] != pytest.approx(1.48) or actual["x_m"] != pytest.approx(
+            2.43 * (.24 if mirror else .76)
+        )
+        anchor = dict(fixture, x_m=1.1, y_m=.55)
+        fixed, = place_sanitary_fixtures([anchor], src, PLACEMENT_POLICY)
+        assert (fixed["x_m"], fixed["y_m"]) == (1.1, .55)
+        assert fixed["source_ref"]["placement_basis"] == "explicit_world"
+        hands.append(actual)
+    assert hands[0]["x_m"] + hands[1]["x_m"] == pytest.approx(2.43)
+    assert hands[0]["y_m"] == hands[1]["y_m"]
+    with pytest.raises(ValueError, match="orientation"):
+        place_sanitary_fixtures([fixture], dict(src, pilot_layout={"mirror_x": "yes"}), PLACEMENT_POLICY)
+
+
 @pytest.mark.parametrize("widths", ([254, 127], (254., 127.)))
 def test_readonly_physical_column_tracks_keep_exact_inch_to_point_calibration(widths):
     workbook = openpyxl.Workbook()

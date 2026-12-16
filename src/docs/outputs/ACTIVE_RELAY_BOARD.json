@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-15T17:37:00+07:00",
+  "updated_at_ict": "2026-12-16T12:23:42+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "code_commit": "e27c09fd",
@@ -12,7 +12,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF04_DONE_RF05_NEXT",
+    "delivery": "RF04_DONE_RF05_REVIEW_IN_PROGRESS",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -250,7 +250,19 @@
         "sequence": 6,
         "sub_tickets": 9,
         "title": "วิศวกรรม, 3D MEP Z-Axis, Clash & BOQ/ราคาตรึง",
-        "status": "NOT_STARTED"
+        "status": "IN_PROGRESS",
+        "current_sub_ticket": "RF05.01",
+        "done": false,
+        "completed": [],
+        "local_progress": {
+          "previous_commit": "1e223cd6",
+          "circleci_10_of_10": [
+            "be6c6a6b-13c6-4bfa-984f-319fb0ebf2d9",
+            "5cb495ac-5d9d-46af-b730-1777ac903650"
+          ],
+          "scope": "C038–C046 scoped review. Both hands of HIP and MUJI checked. MUJI C-12 mirror placement repaired on new runs. Local Full required before closure. Keep all PRELIMINARY disclosures.",
+          "evidence": "src/docs/outputs/RF05_REVIEW_20261216.json"
+        }
       },
       {
         "id": "RF06",

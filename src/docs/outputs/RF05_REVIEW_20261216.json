@@ -40,6 +40,14 @@
     "pairCoverage": {
       "passed": 84,
       "junit_sha256": "45c70992081de5e66c4e8464a8bbe5f8035b8488d8c74f62bf77187e0bb0764f"
+    },
+    "fixtureLane": {
+      "passed": 8,
+      "junit_sha256": "840a2399a48b09e5f8ed93f08e9533eb88d6e66937e96008a59e481b578e5c6f"
+    },
+    "cad-guard-final": {
+      "passed": 148,
+      "junit_sha256": "76151fd7ee7b50e03440de40f99d21aacf5cf581e7f74b9bba393c72f001e6a1"
     }
   },
   "current": {
@@ -287,6 +295,17 @@
           "missing": 0,
           "not_applicable": 3
         }
+      },
+      "branch_circuit_comparison": {
+        "verified_count": 21,
+        "sources": [
+          "calculation",
+          "RCD checks",
+          "SLD.pdf",
+          "E-ELECTRICAL.dxf",
+          "LOAD-SCHEDULE.xlsx",
+          "VD-DETAIL"
+        ]
       }
     },
     "close-right": {
@@ -533,6 +552,17 @@
           "missing": 0,
           "not_applicable": 3
         }
+      },
+      "branch_circuit_comparison": {
+        "verified_count": 21,
+        "sources": [
+          "calculation",
+          "RCD checks",
+          "SLD.pdf",
+          "E-ELECTRICAL.dxf",
+          "LOAD-SCHEDULE.xlsx",
+          "VD-DETAIL"
+        ]
       }
     },
     "din-left": {
@@ -767,6 +797,17 @@
           "missing": 0,
           "not_applicable": 0
         }
+      },
+      "branch_circuit_comparison": {
+        "verified_count": 12,
+        "sources": [
+          "calculation",
+          "RCD checks",
+          "SLD.pdf",
+          "E-ELECTRICAL.dxf",
+          "LOAD-SCHEDULE.xlsx",
+          "VD-DETAIL"
+        ]
       }
     },
     "din-right": {
@@ -1001,6 +1042,17 @@
           "missing": 0,
           "not_applicable": 0
         }
+      },
+      "branch_circuit_comparison": {
+        "verified_count": 12,
+        "sources": [
+          "calculation",
+          "RCD checks",
+          "SLD.pdf",
+          "E-ELECTRICAL.dxf",
+          "LOAD-SCHEDULE.xlsx",
+          "VD-DETAIL"
+        ]
       }
     }
   },
@@ -1076,6 +1128,21 @@
     "capture_pump1216.py": "1732ce7071ddbdb65f13e30de4dfff20dddd932d9ebf9458d1dc760b90e51364",
     "check-1216/issued-review.json": "acf8e7999f179874a16eeebf63fe322a9e88e51a3475847339d0e2d26255b72a",
     "check-1216/revised-review.json": "b07637977e449633ba9426a4be0df1a1e65b949d2e61ed92b036b72c4528e1e5",
-    "check-1216/revised.sources.json": "f6bb11f2a44b1b3549f5c30f04b9fa0aecffaff117043590ef8c7617c5139f92"
+    "check-1216/revised.sources.json": "f6bb11f2a44b1b3549f5c30f04b9fa0aecffaff117043590ef8c7617c5139f92",
+    "check-1216/c042paired.json": "9be5a6d290a8f59f9096069d219a806be36fd096016bd0694764f49ec8eeff91",
+    "check-1216/read_electric.py": "f80aeed3d103f276d7f17e9b7ee7a0a63c2903f391f58faf6b5cca5272a41c95",
+    "check-1216/cad-guard-red.xml": "9d732ba975845497b2cf3b3eb917414271dc2fd951744e2e65fadbcb6a17ad37"
+  },
+  "selector_followup": {
+    "failed_commit": "7972bf35",
+    "circleci_jobs": [
+      197,
+      203
+    ],
+    "reason": "Direct sanitary placement case was outside the CAD selection. Moved the same test and both parameters to test_phase28i_direct_source_geometry.py. Original source hashes above are from the paired review before the move.",
+    "test_sha256": {
+      "src/backend/tests/calculators/test_phase28i_sanitary_fixture_placement.py": "3e6ae5929c295d13c9a4f64f9bff917fb0e86ed2099678871c83e939b370e0eb",
+      "src/backend/tests/unit/test_phase28i_direct_source_geometry.py": "43122efbee799f14628c801e8c79764a71faeaf9e6dbfb93f208384ab407e7e2"
+    }
   }
 }

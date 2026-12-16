@@ -1,5 +1,87 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## RF05 #131 · 2026-12-16 12:39 ICT · IN PROGRESS
+
+ส่งทั้งสองสาขาที่ 7972bf35 ผ่าน ticket_gate แล้ว CircleCI รอบ 36 และ 37 ตกงาน backend ที่ guard เดียวกันทั้งคู่ 778/779 จากการเพิ่ม test_fixture_hand_uses_real_door_and_never_reverses_explicit_placements ในโมดูลที่ Full เรียกใช้แต่ CAD ไม่ได้เรียก
+- หยุดเฉพาะ worker Full เก่า 14820 หลังตรวจสาย process เนื่องจากต้องเปลี่ยน source ของใบรับ ทิ้งหลักฐานรอบแรก full.log exit 1 ไว้ตามจริง ไม่มี Full XML หรือ receipt เดิม Vitest 249/249, smoke 16/16, fast 295/295 และ DB 55826 ว่างหลังหยุด
+- จำลองข้อผิดพลาดได้ 1/1 ย้ายเคสทดสอบไป test_phase28i_direct_source_geometry.py ที่ CAD และ Full เรียกทั้งคู่ เทียบ AST และพารามิเตอร์เดิมแล้ว ไม่มีการแก้ runtime หรือ CI/CD เพิ่ม ตรวจ fixtureLane 8/8, cad-guard-final 148/148, Ruff ผ่าน ต้องใช้ SHA ใหม่รัน Full และตรวจ CircleCI ทั้งสองสาขาก่อนปิด
+- C042 ตรวจชุดใช้งาน 4 Run เทียบค่าคำนวณกับ SLD PDF, รายละเอียดใน DXF ไฟฟ้า, LOAD และ VD ผ่านครบ 66 วงจร ดู scratch/rf05-1215/check-1216/c042paired.json ชุด ROUND เดิมกรณี installed เก็บอินเวอร์เตอร์ on_grid 4.909 kW 1 ตัวรอราคา ราคาอ้างอิง 5 kW ไม่ตรงรุ่น ห้ามบังคับยอดหรือลบข้อเตือน คง software 40/40 แยก construction 13/40 และสองไฟล์ประวัตินอก index
+
+## RF05 #131 · 2026-12-16 12:37 ICT · main 7972bf35 · จบรอบด้วย exit 1
+
+Full #131 ที่ scratch/rf05-1215/check-1216/full.log · vitest 249/249, smoke 16/16, fast 295/295 · อ่าน XML และ round-verdict ก่อนปิด ตรวจ PostgreSQL 55826 PID 15364 ก่อนหยุด คงสองเอกสารประวัตินอก index ใช้ CircleCI เท่านั้น
+
+## RF05 #131 · 2026-12-16 12:24 ICT · IN PROGRESS
+
+บน main 7972bf35 แยก commit 1b5caa04 โครงสร้าง, 14d58f2a จุดปั๊มและหลักฐานระดับ, 002d73d8 ตรวจชน, 7972bf35 หลักฐาน ดู src/docs/outputs/RF05_REVIEW_20261216.md และ .json
+- หลังแก้ MUJI ผ่าน pumpMirrorPair 10/10, newPumpCad 2/2 ส่งออก 32/32 อ่านกลับ CAD, IFC, PDF/A และ Excel แล้ว ราคาเฉพาะแถวมีราคาเท่ากัน 171,234.17 บาทต่อด้าน C-12 ระยะ 9.97 ม. คง Run เก่า รูปแบบต่างชั้นและคู่ขาดข้อมูลตรวจผ่าน pairCoverage 84/84 Ruff ผ่าน MyPy 383 ไฟล์ผ่าน
+- เริ่ม Full #131 เวลา 12:24 ICT ที่ scratch/rf05-1215/check-1216/full.log ตัวคุม PID 7048 ตรวจ .exit และ XML ก่อนทำอย่างอื่น ห้ามรันซ้ำหรือแก้ runtime, tests, AGENTS, CI, dependencies หรือ HEAD ระหว่างทดสอบ ฐานทดสอบ loopback 55826 scaffold_ci PID 15364
+- 7/12 · 37/61 จนกว่าจะตรวจผล Full และใบรับ #131 ครบ เก็บสองไฟล์ PHASE28I ไว้นอก staging เสมอ รอ sync สองสาขาและ ticket_gate.py push แล้วใช้ CircleCI ตาม SHA เท่านั้น ไม่แตะ Cloud Build หรือ production คง PRELIMINARY แยกหลักฐานอนุมัติก่อสร้าง 13/40
+
+## RF05 #131 · 2026-12-16 12:13 ICT · IN PROGRESS
+
+รับต่อจาก 1e223cd6 บน main และสาขา sync เดิม #130 ปิดแล้ว 7/12 · 37/61 ห้ามสร้าง Run เพื่ออ่านผลเก่าซ้ำ
+- scratch/rf05-1215/verified-input ตรวจรหัสและแฮชไฟล์ทั้งสี่ Run ครบ 64/64 ผล checked.json ไม่มี errors, 16 PDF/A-2b, 22 DXF audit 0 errors/0 fixes, 134 แนวท่อขาด Z 484 จุด HIP 146/148 ต่างที่สาม risers +3 กับ STACK-OUT-01 −1 และสาขาย่อยหักล้างกัน MUJI 95/95 ห้ามใส่ Z=0 แทน
+- อ่าน Excel ต้นฉบับ 40 เล่ม 3,222 สูตร 0 เซลล์ผิดพลาด ดู excel-native.json และ check-1216/excel-control.json สมุด BOQ 20 เล่ม forceFullCalc=1 คง xlPending ผล 3,094 สูตรตรงกับสำเนาควบคุมที่เปลี่ยนเฉพาะแฟล็กเป็น 0 ทุกเซลล์ สำเนาจบ xlDone เก็บต้นฉบับเหมือนเดิม
+- ตรวจแฮช fresh.inputs.json ตรง 21/21 ก่อนเปลี่ยนปั๊ม งานเก่า rf05-review ไม่มี XML/exit และไม่มี worker ห้ามสรุปผ่านหรือระบุสาเหตุเอง รอบใหม่ review1216.xml ผ่าน 723/723 ใน 198.05 วินาที ดูรายการ 26 โมดูลใน check-1216/scope.txt ยังต้องทวน CAD และ Full จาก source ที่ commit แล้ว
+- ราคาเดิม PROVISIONAL ทั้งสี่ชุด ตรงรายการ UNPRICED 38/38/36/36 ชุดเดิม MUJI ต่าง 162.45 บาทที่สายและท่อ C-12 พบตัวจัดตำแหน่งปั๊มสะท้อนเฉพาะ HIP ยืนยัน RED ที่ 5.9875 แทน 8.575 ม. กำลังแก้เฉพาะร่าง MUJI ใหม่และทวน pumpMirrorPair หลังแก้ คง snapshot เก่า ชุดนี้ PG 55826 scaffold_ci PID 15364 ตรวจสถานะก่อนทำต่อ ไม่ปิด #131 จนมีผล Full และตรวจ C038–046 ครบ คงสองเอกสารประวัตินอก index ไม่แตะ production หรือ Cloud Build
+
+## RF05 #131 · ส่งต่องานค้าง · 2026-12-15 21:00 ICT · main 1e223cd6
+
+**IN PROGRESS · ยังไม่ปิด #131** ดู [รายละเอียด Run และลำดับทวนงาน](../scratch/p14-audit-1212/resume1212/CHECKPOINT.md) หัวข้อเวลาเดียวกัน RF04 ปิดแล้ว 7/12 tickets และ 37/61 ใบงาน ถัดไป C038–046 แล้วจึง #132
+
+- ณ 20:58 ไม่พบ worker ทดสอบหรือ PostgreSQL ในเครื่อง rf05-review.log แสดง 70% ล่าสุดเมื่อ 19:25 ไม่มี XML หรือ exit จึงยังไม่ทราบผล ตรวจสาเหตุก่อนทวนเฉพาะขอบเขตที่ขาด ไม่มีใบรับผล Full #131
+- ผลชุด API ใหม่ใน scratch/rf05-1215/verified-input/ ครบ 4 กรณี แฮชตรง 64/64 ตรวจ Run และรหัสแนวท่อใน CAD แล้ว HIP ซ้าย/ขวาขาด Z 146/148 จุด MUJI 95/95 จุด ราคายังเป็น PROVISIONAL ห้ามใช้ข้อมูลเก่าที่ระบุ HIP ขวา 147 จุดกับ Run ใหม่
+- ตรวจ readback131.py และ excel-native.ps1 ก่อนใช้ ยังไม่มี checked.json และ excel-native.json ณ จุดส่งต่อ ห้ามสร้าง Run ซ้ำ ตรวจแหล่งที่มาและงานค้างใน Working Tree ก่อนแก้ คงสองไฟล์ประวัติ PHASE28I ไว้นอก staging ยังไม่มีการทดสอบใหม่หรือแก้ runtime ในรอบส่งต่อ
+- PRELIMINARY / NOT FOR CONSTRUCTION · ไม่เปิด Cloud Build ไม่แตะ production ใช้ CircleCI ตาม SHA
+
+## RF05 #131 · CAPTURE EXIT 0 · 2026-12-15 19:35 ICT · main 1e223cd6
+
+c038-api: 26 tests, 0 failures, 0 errors, 0 skipped. rf05-review in progress. JUnit pending. paired: 4 tests, 0 failures, 0 errors, 0 skipped. Last API event 2026-12-15T19:35:15 din-right captured 16 / 16 See scratch/rf05-1215 and src/docs/outputs/RF05_RECHECK_20261215.json. Keep both protected historical documents unstaged. Full #131 has not run. PRELIMINARY / NOT FOR CONSTRUCTION. Verify all files before closing. Check observe.log for smart shutdown.
+
+
+## RF05 #131 · FRESH PILOT CAPTURE · 2026-12-15 19:22 ICT · main 1e223cd6
+
+c038-api: 26 tests, 0 failures, 0 errors, 0 skipped. rf05-review in progress. JUnit pending. See scratch/rf05-1215 and src/docs/outputs/RF05_RECHECK_20261215.json. Keep both protected historical documents unstaged. Full #131 has not run. PRELIMINARY / NOT FOR CONSTRUCTION. Reusing the same loopback cluster for four temporary in-process API test cases. No live traffic.
+
+
+## RF05 #131 · SCOPED TESTS ACTIVE · 2026-12-15 19:21 ICT · main 1e223cd6
+
+c038-api in progress. JUnit pending. rf05-review in progress. JUnit pending. See scratch/rf05-1215 and src/docs/outputs/RF05_RECHECK_20261215.json. Keep both protected historical documents unstaged. Full #131 has not run. PRELIMINARY / NOT FOR CONSTRUCTION.
+
+
+## RF05 #131 · LOCAL VERIFICATION IN PROGRESS · 2026-12-15 19:09 ICT · main 1e223cd6
+
+Local #131 only. c038-api has reached 21/26 without failures so far. Wait for JUnit, no duplicate. rf05-review is processing CAD. Same postgres 17228 on 127.0.0.1:55826/scaffold_ci. One idle observer (scratch/rf05-1215/observe.pid) waits for exit, valid JUnit, unchanged source SHA and zero DB clients before paired. Planned per hand: 10 XLSX, 4 PDF, one CAD ZIP and one IFC. As of this checkpoint these new artifacts are pending. See capture131.py, fresh.inputs.json, observe.log and paired.events. Do not interrupt the tests, run another capture, edit guarded inputs or push. After capture, review readback131.py and verify snapshots before any closure. Smart DB shutdown is requested only on idle. Prior checks 492/492, 84/84 with overlap, frontend DOC 113/113. Historical references and protected files unchanged. #132 visual gaps remain. PRELIMINARY / NOT FOR CONSTRUCTION.
+
+
+## RF05 #131 · SCOPED TESTS ACTIVE · 2026-12-15 19:05 ICT · main 1e223cd6
+
+Stable c039-040-current 492 passed, C044 integrated MODEL scope 84 passed incl. 12 axis and viewer controls (overlapping tests, do not add). c046-doc Vitest 113/113, Ruff clean, MyPy 383. Read RF05_RECHECK_20261215.json. RF04 CAD matched all 134 registered axes (146/147 missing elevations on HIP left/right and 95 on each MUJI). No complete pilot XYZ pipe. No clash clearance approval. See scratch/rf05-1215/screen44.json. Active c038-api completed 19 cases as of 19:05, roof drainage pending. rf05-review also running. One local observer is reserved for fresh pilot API, CAD, IFC and BOQ checks only after c038-api exits and 55826 is idle. Check observe.pid, observe.log, paired.events, paired.xml and PostgreSQL before any manual restart. Do not start a second job or change the frozen input files listed in fresh.inputs.json. main 1e223cd6, uncommitted. No #131 Full or push. No cloud or live tests.
+
+
+## RF05 #131 · IN PROGRESS · structural and sanitary replay · 2026-12-15 18:57 ICT · main 1e223cd6
+
+Read src/docs/outputs/RF05_RECHECK_20261215.json. Stable run c039-040-current.xml 492/492 incl. both old drawing failures, three invalid riser controls and explicit zero vs missing elevations. A previous mixed-module run is superseded. Source SHA checks before/after match. Civil V2 paired output and item-level BOQ agree (scratch/rf05-1215/c038-quantities.json). The 256 priced RF04 rows reconcile, with 38/37 HIP and 37/37 MUJI unpriced rows on the historic snapshots. No full-house price approval. c038-api (roof) and rf05-review still active. Keep 55826 isolated. Next use a new API capture after the scoped run finishes. No concurrent DB tests. Preserve both historical diffs, ticket #131 open. No Full #131 or push yet.
+
+
+## RF05 #131 · C038/C039 IN PROGRESS · 2026-12-15 18:50 ICT · main 1e223cd6
+
+Local Civil V2 projected transfer now applies only to SC-2F-HIP / SC-1F-MUJI. Matched both hands for foundations, reactions, beam loads and takeoff in scratch/rf05-1215/c038-transfer.json. HIP 5714.52 kg, MUJI 2474.21 kg. Soil profile_assumed, transfer NEEDS_EVIDENCE. Initial 6 failures versus HEAD isolated four new regressions (resolved) and two historical sanitary replay failures. c038-scope3.xml 300/302. Captured 2026-11-06 risers had a different XY origin from the new wet wall. Frozen drawing replay now requires matching risers and a full semantic hash. axes-preview.xml 10/10 with CAD ZIP. Final c039-water is running with three new invalid-source controls. Ruff and MyPy clean (382 app files). c039-pilot.json mirrors all 13 HIP + 9 MUJI fixture anchors, preserves explicit anchors. Calculated pump on C-21 332.4 W / C-12 291.8 W once on captured inputs. Fresh paired API/CAD still needed.
+Local c038-api in progress (PID 25048, pg_ctl PID of server 17228, 127.0.0.1:55826/scaffold_ci). Began on C038 code before the C039 changes. Do not start a duplicate. Check its XML, then use the same DB exclusively for fresh captures. Original missing-Z counts are 146 left and 147 right HIP, 95 each MUJI. No construction release. GitHub #131 open. No push, no Full started. Keep both historic diffs unstaged.
+
+
+## RF05 #131 · C038 IN PROGRESS · 2026-12-15 18:40 ICT · main 1e223cd6
+
+Resume after the 17:49 checkpoint gap. #130 closed at 1e223cd6, CircleCI 10/10. RF05 pilot replay matched left/right steel and supports (scratch/rf05-1215/c038-mass.json). The first offline civil scope FAILED at 17:55 with 61 passed and 6 failed (c038-unit.xml). Compare the six cases to the original source before any closure. No staged changes. #132 visual parity is open. PRELIMINARY / NOT FOR CONSTRUCTION.
+
+
+## RF05 #131 · C038 IN PROGRESS · 2026-12-15 17:49 ICT · main 1e223cd6
+
+RF04 #130 CLOSED on GitHub at 17:37:46 ICT via 1e223cd6, both refs and origin verified. ticket_gate.py check and push passed. CircleCI 10/10, see scratch/rf04-1215/circle-1e223cd6.json. Local receipt 130.json verified, 2,837/2,848 raw (11 known ROUND, 0 new). 55826 smart stop, zero clients. No new branches, no green CI retries, no Cloud Build, no live/deploy. Keep both protected PHASE28I files unstaged. RF04 has 2D pilot approval only. Construction evidence stays 13/40. RF06 visual reference remains FAIL.
+Start #131 C038. Check projected slab edges, duplicated wall strips, soil provenance, mirror, quantity and equilibrium on fresh API pairs under scratch/rf04-1215/refcheck-1437/after. Preserve unknown supports. Then C039–C046 and #132. Working only on main. PRELIMINARY / NOT FOR CONSTRUCTION.
+
+
 ## RF04 #130 · DONE 6/6 · 2026-12-15 17:37 ICT · main 2792ad82
 
 C032–C037 complete for preliminary design. 7/12 RF tickets and 37/61 sub-items. The guarded tree matches scratch/ci/receipts/130.json and fingerprint 75d3287f1d0d13d5eb5c9bedef5fab944650d4a143f7f3e2dd395dc217cc0351. Vitest 249, Chromium 16, Fast 286, Full 2231 passed. ROUND 55/66 passed, 11 known failures, 0 new regressions. Both da2d61a8 workflows passed 5/5 each. Check both workflows on the closing commit and confirm #130 closed before starting #131. Keep the historical PHASE28I register and handoff diffs unstaged. Local PostgreSQL 55826 stopped with zero clients.
