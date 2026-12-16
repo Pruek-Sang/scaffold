@@ -164,3 +164,23 @@ async def test_actual_captured_new_floor_input_generates_complete_current_packag
         assert generated == expected
     assert source == original
     assert sha256(FIXTURE.read_bytes()).hexdigest() == SHA
+
+
+@pytest.mark.parametrize("change", ["digest", "riser", "axis_binding"])
+def test_issued_riser_replay_rejects_mixed_or_changed_sources(change):
+    from app.services.generators.sanitary_route_model import (
+        SanitaryRouteModelError, build_sanitary_route_model,
+    )
+
+    source = actual_input()
+    if change == "digest":
+        for item in [*source.dxf_composition.routes, *source.dxf_composition.fixtures]:
+            item.source_ref["source_model_hash"] = "a" * 64
+    elif change == "riser":
+        route, = [r for r in source.house_ledger["sanitary"]["pipe_routes"]
+                  if r["route_id"] == "SOIL-RISER-F01-F02"]
+        route["points"][0]["y_m"] += .25
+    else:
+        source.calc_results["sanitary"]["route_measurements"] = {"axis_binding": "sha256/1"}
+    with pytest.raises(SanitaryRouteModelError, match="model hash|disconnected|non-orthogonal"):
+        build_sanitary_route_model(source)

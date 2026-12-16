@@ -607,3 +607,49 @@ def test_divided_frontage_requires_a_complete_matching_pair() -> None:
                     [bays[0], dict(bays[1], width_mm=2900)]):
         with pytest.raises(ValueError, match="VEHICLE_OPENING_SOURCE"):
             validate_vehicle_opening_sources([dict(floor, openings=invalid)])
+
+
+def test_projected_loads_are_mirrored_and_preserve_soil_provenance() -> None:
+    """A project bearing override cannot turn a preliminary load path into approval."""
+    pairs = []
+    for mirror in (False, True):
+        geometry = _synthetic_two_storey_house()
+        geometry["pilot_layout"] = {"archetype_id": "SC-2F-HIP", "mirror_x": mirror}
+        geometry["ancillary_geometry"]["stair_shafts"] = []
+        if mirror:
+            for vertex in geometry["boundaries"]:
+                vertex["x_m"] = round(11.7 - vertex["x_m"], 4)
+            for wall in geometry["walls"]:
+                for key in ("start_x_m", "end_x_m"):
+                    wall[key] = round(11.7 - wall[key], 4)
+        bundle = run_civil_v2_pipeline(
+            spec={"civil": {"soil_bearing_kpa": 98.0}},
+            architecture_geometry=geometry, water_tank_volume_l=1000.0,
+        )["civil_v2"]
+        framing = bundle["framing"]
+        assert framing["equilibrium"]["balanced"]
+        assert framing["support_transfer"]["method"] == "projected_span_length"
+        assert bundle["load_path_scope"]["status"] == "PRELIMINARY"
+        soil = bundle["profile"]["soil"]
+        assert soil["source_status"] == "user_specified"
+        assert soil["allowable_bearing_kpa"] == 98 and soil["soil_test_required"]
+        reactions = {
+            (round(11.7 - row["x_m"] if mirror else row["x_m"], 4), row["y_m"]):
+            (row["dead_kn"], row["live_kn"], row["roof_live_kn"])
+            for row in framing["column_reactions"]
+        }
+        assert len(reactions) == len(framing["column_reactions"]) > 0
+        pairs.append((reactions, bundle["rebar_takeoff"]["summary"]))
+    left, right = pairs
+    assert left[0].keys() == right[0].keys()
+    for point in left[0]:
+        assert left[0][point] == pytest.approx(right[0][point], abs=1e-8)
+    assert left[1] == right[1]
+
+    legacy = run_civil_v2_pipeline(
+        spec={}, architecture_geometry=_synthetic_two_storey_house(), water_tank_volume_l=1000.0,
+    )["civil_v2"]
+    assert "support_transfer" not in legacy["framing"]
+    assert "support_transfer" not in legacy["load_path_scope"]
+    assert legacy["profile"]["soil"]["source_status"] == "profile_assumed"
+    assert legacy["profile"]["soil"]["soil_test_required"]

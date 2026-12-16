@@ -364,6 +364,9 @@ def run_civil_v2_pipeline(
         "roof_purlin_check": purlin_check,
         "rebar_takeoff": takeoff,
     }
+    if "support_transfer" in framing:
+        payload["load_path_scope"]["support_transfer"] = framing["support_transfer"]["status"]
+        payload["framing"]["support_transfer"] = framing["support_transfer"]
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     payload["bundle_hash"] = hashlib.sha256(encoded).hexdigest()
 

@@ -23,8 +23,15 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
+from app.services.calculators.civil_v2.support_transfer import (
+    edge_shares,
+    legacy_edge_beam,
+    transfer_legacy_walls,
+    transfer_wall_strips,
+)
 
 FRAMING_V2_RULE = "SCAFFOLD-CIVIL-V2-MULTI-STOREY-FRAMING/2"
+_PILOT_ARCHETYPES = {"SC-1F-MUJI", "SC-2F-HIP"}
 OPENING_GRID_SOURCE = "structure.preliminary_aperture_grid"
 
 
@@ -363,7 +370,7 @@ def build_framing_grid(
     # The greedy selector walks from the low coordinate. Choose bays in
     # template space, then map axes back to world X without reflecting the site.
     pilot = architecture_geometry.get("pilot_layout") or {}
-    reflect = (pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"} and pilot.get("mirror_x") is True)
+    reflect = pilot.get("archetype_id") in _PILOT_ARCHETYPES and pilot.get("mirror_x") is True
     axis_sum = min(wall_xs) + max(wall_xs)
     if reflect:
         wall_xs = [round(axis_sum - x, 4) for x in wall_xs]
@@ -627,36 +634,22 @@ def build_multi_storey_framing_and_load_path(
             )
 
     # ── 4. Deduplicated masonry wall loads onto supporting beams ──────────
-    # Walls aligned with a beam strip transfer directly as beam line load; rooms
-    # whose walls are explicitly modeled avoid double-counting partition_allowance.
-    walls_on_beams_ids: set[str] = set()
+    projected_transfer = (architecture_geometry.get("pilot_layout") or {}).get("archetype_id") in _PILOT_ARCHETYPES
+    wall_review: dict[str, dict[str, Any]] = {}
+    incomplete_panels: list[str] = []
     for fl in sorted_floors:
         fl_num = int(fl["floor_number"])
-        fl_id = str(fl["id"])
-        fl_walls = [w for w in walls if str(w.get("floor_id")) == fl_id]
-        for w in fl_walls:
-            wid = str(w["id"])
-            w_line = LineString([(float(w["start_x_m"]), float(w["start_y_m"])), (float(w["end_x_m"]), float(w["end_y_m"]))])
-            w_len = w_line.length
-            w_thk = float(w.get("thickness_m", 0.10))
-            w_h = float(w.get("height_m", 2.80))
-            if w_len <= 1e-4 or w_thk <= 0 or w_h <= 0:
-                continue
-            w_weight_kn = w_len * w_thk * w_h * masonry_gamma
-
-            # Find closest collinear / overlapping beam on the same floor
-            best_beam: dict[str, Any] | None = None
-            best_dist = 0.55  # 55 cm alignment capture
-            for b in beams_by_floor[fl_num]:
-                b_line = LineString([(b["start_x_m"], b["start_y_m"]), (b["end_x_m"], b["end_y_m"])])
-                dist = w_line.centroid.distance(b_line)
-                if dist < best_dist:
-                    best_dist = dist
-                    best_beam = b
-            if best_beam is not None:
-                best_beam["wall_dead_kn"] += w_weight_kn
-                best_beam["wall_ids"].append(wid)
-                walls_on_beams_ids.add(wid)
+        fl_walls = [w for w in walls if str(w.get("floor_id")) == str(fl["id"])]
+        if not projected_transfer:
+            transfer_legacy_walls(fl_walls, beams_by_floor[fl_num], masonry_gamma)
+            continue
+        panel_ids = {
+            str(r["id"]) for r in rooms
+            if str(r.get("floor_id")) == str(fl["id"]) and str(r["id"]) in room_polys
+        }
+        wall_review[str(fl_num)] = transfer_wall_strips(
+            fl_walls, beams_by_floor[fl_num], masonry_gamma, panel_ids=panel_ids,
+        )
 
     # ── 5. Room occupancy loads & slab panel tributary load transfer ──────
     room_loads: list[dict[str, Any]] = []
@@ -666,7 +659,7 @@ def build_multi_storey_framing_and_load_path(
     total_applied_room_dead_kn = 0.0
     total_applied_room_live_kn = 0.0
 
-    # Partition allowance is omitted on rooms whose floor already accounts for explicit wall loads on beams
+    # Avoid adding a generic partition allowance on top of the explicit gravity estimate.
     finish_and_mep_dl_kpa = float(superimposed["floor_finish"]) + float(superimposed["ceiling_mep"])
     partition_dl_kpa = float(superimposed["partition_allowance"])
 
@@ -687,9 +680,12 @@ def build_multi_storey_framing_and_load_path(
             floor_number=fl_num,
             parking_slab_mode=parking_mode,
         )
-        # Deduct partition allowance if floor has explicit wall loads on beams (avoid double counting)
-        floor_has_explicit_beam_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])
-        sdl_kpa = finish_and_mep_dl_kpa + (0.0 if floor_has_explicit_beam_walls else partition_dl_kpa)
+        wall_floor = wall_review.get(str(fl_num))
+        if wall_floor is None:
+            has_explicit_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])
+        else:
+            has_explicit_walls = (wall_floor["applied_kn"] + wall_floor["preliminary_panel_allowance_kn"]) > 0
+        sdl_kpa = finish_and_mep_dl_kpa + (0.0 if has_explicit_walls else partition_dl_kpa)
         slab_self_kpa = slab_t * concrete_gamma
         total_dl_kpa = slab_self_kpa + sdl_kpa
 
@@ -702,6 +698,14 @@ def build_multi_storey_framing_and_load_path(
                 if inter > 1e-4:
                     net_area_m2 = max(0.0, net_area_m2 - inter)
 
+        allowance_kn = 0.0
+        if wall_floor is not None:
+            allowance_kn = wall_floor["pending_support_by_room_kn"].get(rid, 0.0)
+            occ["provisional_wall_dead_kn"] = allowance_kn
+        if allowance_kn:
+            if net_area_m2 <= 1e-8:
+                raise ValueError("NEEDS_ENGINEER_INPUT: wall support over an empty slab panel.")
+            total_dl_kpa += allowance_kn / net_area_m2
         panel_dead_kn = net_area_m2 * total_dl_kpa
         # Occupancy live load uses statutory room area (or net walkable area after stair void)
         panel_live_kn = (net_area_m2 if fl_num > 1 else area_m2) * occ["live_load_kn_m2"]
@@ -710,7 +714,7 @@ def build_multi_storey_framing_and_load_path(
         occ["dead_load_exact_kn"] = panel_dead_kn
         occ["dead_load_display_kn"] = round(panel_dead_kn, 3)
         occ["net_slab_area_m2"] = round(net_area_m2, 4)
-        occ["partition_deduplicated"] = floor_has_explicit_beam_walls
+        occ["partition_deduplicated"] = has_explicit_walls
         room_loads.append(occ)
 
         total_applied_room_dead_kn += panel_dead_kn
@@ -751,14 +755,14 @@ def build_multi_storey_framing_and_load_path(
         # Suspended slab: One-way (aspect > 2.0) vs Two-way (aspect <= 2.0)
         action_type = "one_way" if aspect > 2.0 else "two_way"
         floor_beams = beams_by_floor[fl_num]
-        # Find supporting beams bounding or closest to this room polygon
         if poly is not None:
             minx, miny, maxx, maxy = poly.bounds
-            cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
         else:
             cx, cy = (x_axes[0] + x_axes[-1]) / 2.0, (y_axes[0] + y_axes[-1]) / 2.0
+            minx, maxx = cx - dx / 2, cx + dx / 2
+            miny, maxy = cy - dy / 2, cy + dy / 2
 
-        # Pick nearest X-beams (north/south edges) and Y-beams (west/east edges)
+        # Validate that each axis has real supported members on this storey.
         x_beams = [b for b in floor_beams if b["axis"] == "X"]
         y_beams = [b for b in floor_beams if b["axis"] == "Y"]
 
@@ -768,27 +772,6 @@ def build_multi_storey_framing_and_load_path(
                 f"NEEDS_ENGINEER_INPUT: floor {fl_num} lacks supported beams along "
                 f"{', '.join(missing_axes)} for suspended slab {panel_id}."
             )
-
-        def _beam_span_overlap(b: dict[str, Any], is_x: bool) -> float:
-            if poly is None:
-                return 1.0
-            bminx, bminy, bmaxx, bmaxy = poly.bounds
-            if is_x:
-                lo = float(min(b["start_x_m"], b["end_x_m"]))
-                hi = float(max(b["start_x_m"], b["end_x_m"]))
-                return float(max(0.0, min(hi, bmaxx) - max(lo, bminx)))
-            lo = float(min(b["start_y_m"], b["end_y_m"]))
-            hi = float(max(b["start_y_m"], b["end_y_m"]))
-            return float(max(0.0, min(hi, bmaxy) - max(lo, bminy)))
-
-        # Select beams overlapping the room footprint along each edge direction
-        cand_x = [b for b in x_beams if _beam_span_overlap(b, True) > 0.1] or x_beams
-        cand_y = [b for b in y_beams if _beam_span_overlap(b, False) > 0.1] or y_beams
-
-        south_b = min(cand_x, key=lambda b: abs(b["start_y_m"] - (poly.bounds[1] if poly else cy)))
-        north_b = min(cand_x, key=lambda b: abs(b["start_y_m"] - (poly.bounds[3] if poly else cy)))
-        west_b = min(cand_y, key=lambda b: abs(b["start_x_m"] - (poly.bounds[0] if poly else cx)))
-        east_b = min(cand_y, key=lambda b: abs(b["start_x_m"] - (poly.bounds[2] if poly else cx)))
 
         # Compute exact yield-line tributary shares summing strictly to 1.0
         # For two-way rectangle (Lx <= Ly):
@@ -807,10 +790,28 @@ def build_multi_storey_framing_and_load_path(
         y_share_each = (short_share if x_is_long else long_share) / 2.0
 
         transfers: list[tuple[dict[str, Any], float]] = []
-        if x_share_each > 0:
-            transfers.extend([(south_b, x_share_each), (north_b, x_share_each)])
-        if y_share_each > 0:
-            transfers.extend([(west_b, y_share_each), (east_b, y_share_each)])
+        projection_gap = 0.0
+        for axis, start, end, edge, weight in (
+            ("X", minx, maxx, miny, x_share_each),
+            ("X", minx, maxx, maxy, x_share_each),
+            ("Y", miny, maxy, minx, y_share_each),
+            ("Y", miny, maxy, maxx, y_share_each),
+        ):
+            if not weight:
+                continue
+            if not projected_transfer:
+                member = legacy_edge_beam(
+                    x_beams if axis == "X" else y_beams, axis, start, end,
+                    edge if poly is not None else (cy if axis == "X" else cx),
+                    has_polygon=poly is not None,
+                )
+                transfers.append((member, weight))
+                continue
+            parts, gap = edge_shares(floor_beams, axis, start, end, edge, weight)
+            transfers.extend(parts)
+            projection_gap += gap
+        if poly is None or projection_gap > 1e-8:
+            incomplete_panels.append(panel_id)
 
         # Normalize to guarantee exact 1.0 conservation
         weight_sum = sum(w for _, w in transfers)
@@ -961,7 +962,7 @@ def build_multi_storey_framing_and_load_path(
             f"Civil V2 vertical equilibrium violation: dead_err={dead_balance_err:.9f}, live_err={live_balance_err:.9f}"
         )
 
-    return {
+    result: dict[str, Any] = {
         "rule": FRAMING_V2_RULE,
         "x_axes_m": x_axes,
         "y_axes_m": y_axes,
@@ -988,3 +989,15 @@ def build_multi_storey_framing_and_load_path(
             "balanced": True,
         },
     }
+    if projected_transfer:
+        result["support_transfer"] = {
+            "method": "projected_span_length",
+            "wall_basis": "Gross section. Unverified strips shared once by owning panels pending support review.",
+            "status": "NEEDS_EVIDENCE" if incomplete_panels or any(
+                row["status"] == "NEEDS_EVIDENCE" for row in wall_review.values()
+            ) else "PRELIMINARY",
+            "walls_by_floor": wall_review,
+            "incomplete_panel_ids": sorted(incomplete_panels),
+            "equilibrium_scope": "Applied loads only. Unassigned wall loads require a support review.",
+        }
+    return result
