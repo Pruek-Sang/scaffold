@@ -859,6 +859,9 @@ async def execute_design_run(
         pilot_config = spec.spec_json.get("brief_configuration") or {}
         if isinstance(pilot_config,dict) and pilot_config.get("pilot_layout"):
             architecture_snapshot["pilot_layout"] = deepcopy(pilot_config["pilot_layout"])
+            if pilot_config["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
+                # Only newly captured designs opt into the reflected service anchor.
+                runtime_snapshot["electrical_site_anchor_rule"] = "muji_template_axis/1"
         from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)

@@ -337,3 +337,39 @@ def test_axis_binding_distinguishes_missing_elevation_and_zero():
     assert digest == sanitary_axis_digest("A", None, [dict(x_m=0.0, y_m=1.0, z_m=None)])
     assert digest != sanitary_axis_digest("A", None, [dict(point, z_m=0)])
     assert digest != sanitary_axis_digest("B", None, [point])
+
+
+@pytest.mark.parametrize("status,expected", [
+    ("engineer_verified", "confirmed"), ("derived_preliminary", "inferred"),
+    ("calculated", "inferred"), ("user_provided", "unverified"), ("needs_data", "unverified"),
+])
+def test_vertex_provenance_preserves_real_zero_and_missing(status, expected):
+    from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
+
+    spec, calc, pipes = sources()
+    route, = pipes
+    route["points"][0]["z_m"] = 0.0
+    route["source_ref"]["source_status"] = status
+    register = calc["route_measurements"]
+    row, = register["rows"]
+    register.update(axis_binding="sha256/1", missing_z_count=1, elevation_binding="vertex/1")
+    row.update(missing_z=1, axis_sha256=sanitary_axis_digest("DRAIN-1", "FX-1", route["points"]),
+               elevation_evidence=sanitary_elevation_evidence(route["points"], status))
+    assert row["elevation_evidence"] == {
+        "source_status": status, "vertices": [expected, "missing"], "zero_indices": [0],
+    }
+    assert "FootPrint" in render_ifc4_step(compile_case(spec, calc, pipes))
+    row["elevation_evidence"]["vertices"][1] = "confirmed"
+    with pytest.raises(ValueError, match="elevation provenance"):
+        compile_case(spec, calc, pipes)
+    del row["elevation_evidence"]
+    with pytest.raises(ValueError, match="elevation provenance"):
+        compile_case(spec, calc, pipes)
+
+
+@pytest.mark.parametrize("invalid", [False, float("inf"), float("nan"), "0"])
+def test_invalid_elevation_does_not_create_a_real_zero(invalid):
+    from app.services.mep_design_basis import sanitary_elevation_evidence
+
+    with pytest.raises(ValueError, match="elevation"):
+        sanitary_elevation_evidence([{"z_m": invalid}], "engineer_verified")

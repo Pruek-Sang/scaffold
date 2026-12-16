@@ -116,15 +116,15 @@ def site_equipment_locations(
                     if site.contains(point) and not exclusions.covers(point):
                         candidates.add((point.x, point.y))
     pilot = source.get("pilot_layout") or {}
-    hip = pilot.get("archetype_id") == "SC-2F-HIP"
-    mirrored = hip and pilot.get("mirror_x") is True
+    template = pilot.get("archetype_id") in {"SC-2F-HIP", "SC-1F-MUJI"}
+    mirrored = template and pilot.get("mirror_x") is True
 
     def rank(point: tuple[float, float]) -> tuple[float, float, tuple[float, float]]:
         # Rear distance stays site-relative. Break physical ties in template
         # coordinates so a mirrored wet core keeps the same service anchor.
         rear = (point[0] - midpoint[0]) * direction[0] + (point[1] - midpoint[1]) * direction[1]
         distance = min(Point(point).distance(polygon) for _identity, polygon in service)
-        return (-round(rear, 8), round(distance, 8) if hip else distance,
+        return (-round(rear, 8), round(distance, 8) if template else distance,
                 (-point[0], point[1]) if mirrored else point)
 
     ordered = sorted(candidates, key=rank)

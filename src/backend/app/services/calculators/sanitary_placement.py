@@ -75,6 +75,12 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         raise ValueError("NEEDS_ENGINEER_INPUT: sanitary placement source schema/units invalid")
     if policy != PLACEMENT_POLICY:
         raise ValueError("NEEDS_ENGINEER_INPUT: unsupported sanitary placement policy")
+    pilot = source.get("pilot_layout") or {}
+    if not isinstance(pilot, dict):
+        raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
+    mirror = pilot.get("mirror_x", False)
+    if type(mirror) is not bool or (pilot and pilot.get("archetype_id") not in {"SC-1F-MUJI", "SC-2F-HIP"}):
+        raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
     rooms = {str(room["id"]): room for room in source["rooms"]}
     doors = _door_sectors(source)
     output = deepcopy(fixtures)
@@ -94,6 +100,11 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
             raise ValueError("NEEDS_ENGINEER_INPUT: sanitary wall thickness invalid")
         inside = polygon.buffer(-max(_number(w, "thickness_m") for w in walls)/2)
         x0, y0, x1, y1 = polygon.bounds
+        # Solve pilot X in room-local template ticks. Validate footprints and
+        # real door sectors in world coordinates, including explicit anchors.
+        direction = -1 if mirror else 1
+        origin = (x1 if mirror else x0) if pilot else 0.0
+        origin_tick = round(origin * 10000)
         owned = sorted((row for row in output if str(row["room_id"]) == room_id),
                        key=lambda row: (row["fixture_type"], row["fixture_id"]))
         model = cp_model.CpModel()
@@ -107,13 +118,14 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
             presentation = resolve_fixture_presentation(kind, row)
             width, depth = presentation["width_mm"], presentation["depth_mm"]
             ax, ay = policy["anchors"][kind]
-            desired = (x0+ax*(x1-x0), y0+ay*(y1-y0))
+            start = x1 if mirror else x0
+            desired = (start + direction * ax * (x1 - x0), y0 + ay * (y1 - y0))
             explicit = row.get("x_m") is not None or row.get("y_m") is not None
             if explicit:
                 locations = [(_number(row, "x_m"), _number(row, "y_m"))]
             else:
                 step = policy["grid_mm"]/1000
-                locations = [desired] + [(x0+i*step, y0+j*step)
+                locations = [desired] + [(start + direction * i * step, y0 + j * step)
                     for i in range(math.floor((x1-x0)/step)+1)
                     for j in range(math.floor((y1-y0)/step)+1)]
             candidates = []
@@ -129,7 +141,7 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
                 if kind not in policy["walkable_types"] and any(
                         shape.intersection(door).area > 1e-12 for door in doors.get(str(room["floor_id"]), [])):
                     continue
-                candidates.append((round(x*10000), round(y*10000)))
+                candidates.append((direction * (round(x * 10000) - origin_tick), round(y * 10000)))
             candidates = sorted(set(candidates))
             if not candidates:
                 raise ValueError(f"NEEDS_ENGINEER_INPUT: no sanitary placement candidates for {row['fixture_id']}")
@@ -140,6 +152,8 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
                 variable = model.new_int_var(min(values), max(values), f"attribute{index}_{column}")
                 attributes.append(variable)
                 desired_tick = round(desired[column]*10000)
+                if column == 0:
+                    desired_tick = direction * (desired_tick - origin_tick)
                 distance = model.new_int_var(0, max(abs(min(values)-desired_tick), abs(max(values)-desired_tick)),
                                              f"distance{index}_{column}")
                 # OR-Tools9.12 negates affine coefficients but not their offset
@@ -169,11 +183,16 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         final_shapes: list[Polygon] = []
         for row, attributes, presentation, explicit in choices:
             if not explicit:
-                row["x_m"], row["y_m"] = solver.value(attributes[0])/10000, solver.value(attributes[1])/10000
+                row["x_m"] = (origin_tick + direction * solver.value(attributes[0])) / 10000
+                row["y_m"] = solver.value(attributes[1]) / 10000
             row["presentation"] = presentation
             row["source_ref"] = {**row.get("source_ref", {}),
                 "placement_policy_id": policy["profile_id"],
                 "placement_status": "derived_preliminary_not_installation_approval"}
+            if pilot:
+                row["source_ref"]["placement_basis"] = (
+                    "explicit_world" if explicit else "mirror_x" if mirror else "original"
+                )
             x, y = float(row["x_m"]), float(row["y_m"])
             width, depth = presentation["width_mm"]/1000, presentation["depth_mm"]/1000
             shape = rotate(box(x-width/2, y-depth/2, x+width/2, y+depth/2),

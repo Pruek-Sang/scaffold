@@ -86,6 +86,12 @@ def sanitary_coordination(
         not bound and any("axis_sha256" in row for row in segments.values())
     ):
         raise ValueError("Invalid sanitary axis binding version")
+    elevation_bound = "elevation_binding" in register
+    if elevation_bound:
+        if not bound or register["elevation_binding"] != "vertex/1":
+            raise ValueError("Invalid sanitary elevation provenance version")
+    elif any("elevation_evidence" in row for row in segments.values()):
+        raise ValueError("Unversioned sanitary elevation provenance")
     persisted = _keyed(routes or [], "route_id")
     if set(persisted) - set(segments):
         raise ValueError("Unexpected sanitary route outside the register")
@@ -161,16 +167,21 @@ def sanitary_coordination(
                 raise ValueError(f"Invalid sanitary fixture reference for {key}")
             pts = _route_points(route, row)
             if bound:
-                from app.services.mep_design_basis import sanitary_axis_digest
+                from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
 
                 if row.get("axis_sha256") != sanitary_axis_digest(key, fid_ref, route["points"]):
                     raise ValueError(f"Sanitary axis or fixture differs from the frozen register for {key}")
+                if elevation_bound:
+                    evidence = sanitary_elevation_evidence(route["points"], ref.get("source_status") or "needs_data")
+                    if row.get("elevation_evidence") != evidence:
+                        raise ValueError(f"Sanitary elevation provenance mismatch for {key}")
         if basis == "schematic_riser":
             if first == last or row.get("length_m") is not None:
                 raise ValueError(f"Invalid schematic riser {key}")
             schematic.append(key)
             continue
         pipes.append({"id": key, "floor_id": sid, "points": pts, "basis": basis,
+                      **({"cross_storey": True} if first != last else {}),
                       "missing_z": missing, "length_m": row["length_m"], "dn_mm": row["diameter_mm"],
                       "system": row.get("system"), "material": row.get("material"), "slope": row.get("slope"),
                       "fixture_id": fid_ref, "source_id": ref.get("source_id"),
@@ -179,5 +190,8 @@ def sanitary_coordination(
                          ("schematic_riser_count", len(schematic))):
         if type(register.get(field)) is not int or register[field] != count:
             raise ValueError(f"Sanitary register total mismatch: {field}")
-    return {"model_hash": digest, "fixtures": devices, "pipes": pipes,
-            "schematic_ids": schematic, "missing_z": missing_count}
+    result: dict[str, Any] = {"model_hash": digest, "fixtures": devices, "pipes": pipes,
+                              "schematic_ids": schematic, "missing_z": missing_count}
+    if elevation_bound:
+        result["elevation_evidence"] = {key: row["elevation_evidence"] for key, row in sorted(segments.items())}
+    return result

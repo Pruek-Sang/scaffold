@@ -29,7 +29,7 @@ from app.services.electrical_placement_model import (
     structural_columns_by_floor,
 )
 from app.services.generators.base import GeneratorInput
-from app.services.mep_design_basis import sanitary_axis_digest
+from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import SanitarySegment, build_sanitary_route_model
 
@@ -732,6 +732,7 @@ async def _materialize_mep_results(
                 "length_m": None if length_basis == "schematic_riser" else round(geometry_length_m, 3),
                 "slope": segment.slope_label,
                 "missing_z": sum("z_m" not in point for point in source_points),
+                "elevation_evidence": sanitary_elevation_evidence(source_points, segment.source_status),
                 "axis_sha256": sanitary_axis_digest(segment.segment_id, segment.fixture_id, source_points),
                 "grade_review": _grade_review(segment, source_points, length_basis),
                 "panel_review": _panel_route_review(source_points, length_basis, service_panel),
@@ -781,6 +782,7 @@ async def _materialize_mep_results(
             segment_count += 1
         sanitary["route_measurements"] = {
             "model_hash": sanitary_model_hash, "rows": route_measurements, "axis_binding": "sha256/1",
+            "elevation_binding": "vertex/1",
             "plan_only_count": sum(row["length_basis"] == "plan_projection_only" for row in route_measurements),
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),

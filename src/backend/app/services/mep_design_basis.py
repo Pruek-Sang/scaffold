@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from copy import deepcopy
 from typing import Any
 
@@ -196,7 +197,12 @@ def _electrical_spatial_source(runtime_snapshot: dict[str, Any]) -> dict[str, An
         "source_schema": architecture["schema"],
     }
     pilot = architecture.get("pilot_layout")
-    if isinstance(pilot, dict) and pilot.get("archetype_id") == "SC-2F-HIP":
+    # MUJI runs issued before this rule retain their original site-axis ranking.
+    if isinstance(pilot, dict) and (
+        pilot.get("archetype_id") == "SC-2F-HIP"
+        or (pilot.get("archetype_id") == "SC-1F-MUJI"
+            and runtime_snapshot.get("electrical_site_anchor_rule") == "muji_template_axis/1")
+    ):
         source["pilot_layout"] = deepcopy(pilot)
     for name in ("floors", "rooms", "boundaries", "walls", "openings",
                  "stair_shafts", "site_boundary_vertices"):
@@ -272,6 +278,16 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
             **{name: deepcopy(spatial_source[name])
                for name in ("floors", "rooms", "boundaries", "walls", "openings")},
         }
+        pilot = architecture.get("pilot_layout") or {}
+        if not isinstance(pilot, dict):
+            raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: malformed pilot")
+        if pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}:
+            mirror = pilot.get("mirror_x", False)
+            if type(mirror) is not bool:
+                raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: pilot hand must be boolean")
+            basis["sanitary_spatial_source"]["pilot_layout"] = {
+                "archetype_id": pilot["archetype_id"], "mirror_x": mirror,
+            }
     if runtime_snapshot.get("preliminary_basis"):
         choice = runtime_snapshot["preliminary_basis"]
         basis["preliminary_panel"] = {k: deepcopy(choice[k]) for k in ("panel_profile", "panel", "sha256")}
@@ -430,6 +446,32 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
                       "source_sha256": choice["sha256"]} for key in values
             },
         }
+
+
+def sanitary_elevation_evidence(points: list[dict[str, float]], source_status: str) -> dict[str, Any]:
+    """Record the provenance of each ordered centreline ordinate, including explicit zero.
+
+    A verified segment can confirm only supplied ordinates. Neither its level,
+    nominal bore, fixture host, nor an adjacent bend supplies a missing Z.
+    """
+    quality = "unverified"
+    if source_status == "engineer_verified":
+        quality = "confirmed"
+    elif source_status in {"calculated", "derived_preliminary", "preliminary", "profile_default"}:
+        quality = "inferred"
+    vertices = []
+    zero_indices = []
+    for index, point in enumerate(points):
+        z = point.get("z_m")
+        if z is None:
+            vertices.append("missing")
+            continue
+        if isinstance(z, bool) or not isinstance(z, (int, float)) or not math.isfinite(z):
+            raise ValueError("Invalid sanitary vertex elevation")
+        vertices.append(quality)
+        if z == 0:
+            zero_indices.append(index)
+    return {"source_status": source_status, "vertices": vertices, "zero_indices": zero_indices}
 
 
 def sanitary_axis_digest(segment_id: str, fixture_id: str | None, points: list[dict[str, float]]) -> str:

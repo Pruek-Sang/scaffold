@@ -284,6 +284,67 @@ def _legacy_stack_origin(
     return replace(stack, x_m=origin["x_m"], y_m=origin["y_m"])
 
 
+def _frozen_stack_axes(
+    source: GeneratorInput, stacks: list[SanitaryNode], rooms: list[SanitaryRoom],
+    fixtures: list[SanitaryFixture], routes: list[dict[str, Any]],
+) -> tuple[list[SanitaryNode], str | None]:
+    """Replay pre-register multi-storey axes only for a verifiable issued drawing.
+
+    The historical room-centre arithmetic retains sub-millimetre precision
+    lost in serialized risers. All saved axes and the final semantic digest
+    must agree. New designs and explicit riser locations never use this path.
+    """
+    drawing = source.dxf_composition
+    if not drawing or not drawing.routes or not drawing.fixtures or not routes:
+        return stacks, None
+    references = [item.source_ref or {} for item in drawing.routes] + [
+        item.source_ref or {} for item in drawing.fixtures
+    ]
+    digest = references[0].get("source_model_hash")
+    if not isinstance(digest, str) or len(digest) != 64 or any(
+        ref.get("source_table") != "scaffold.sanitary_route_model"
+        or ref.get("source_model_hash") != digest for ref in references
+    ):
+        return stacks, None
+    if any(not isinstance(row, dict) for row in routes):
+        return stacks, None
+    risers = [
+        row for row in routes if row.get("route_type") == "soil"
+        and row.get("start_floor_number") is not None
+        and row.get("end_floor_number") != row["start_floor_number"]
+    ]
+    if len(risers) != len(stacks) - 1:
+        return stacks, None
+    wet_ids = {f.room_id for f in fixtures}
+    wet = [room for room in rooms if room.room_id in wet_ids]
+    if not wet:
+        return stacks, None
+    original_x = min(room.x_m for room in wet) - 0.65
+    replay = []
+    for node in stacks:
+        hosts = [room for room in wet if room.floor_number == node.floor_number]
+        if not hosts:
+            return stacks, None
+        original_y = sum(room.y_m + room.length_m / 2 for room in hosts) / len(hosts)
+        replay.append(replace(node, x_m=original_x, y_m=original_y))
+    for lower, upper in zip(replay, replay[1:], strict=False):
+        links = [r for r in risers if r["start_floor_number"] == lower.floor_number
+                 and r.get("end_floor_number") == upper.floor_number]
+        if len(links) != 1:
+            return stacks, None
+        row = links[0]
+        ref = row.get("source_ref") or {}
+        if ref.get("source_table") != "bim.plumbing_segments" or not ref.get("source_model_hash"):
+            return stacks, None
+        points = _route_points(row)
+        if len(points) < 2 or any(
+            math.dist(xy, (node.x_m, node.y_m)) > 0.0001
+            for xy, node in ((points[0], lower), (points[-1], upper))
+        ):
+            return stacks, None
+    return replay, digest
+
+
 def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel:
     """Build the source model used by PIPE-LAYOUT.
 
@@ -328,9 +389,15 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     raw_riser_zones = sanitary.get("riser_zones")
     riser_zones: list[Any] = raw_riser_zones if isinstance(raw_riser_zones, list) else []
     stack_nodes = _build_stack_nodes(fixtures, rooms, riser_zones)
+    register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+    frozen_digest = None
     if len(stack_nodes) == 1 and not riser_zones:
-        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
         stack_nodes[0] = _legacy_stack_origin(stack_nodes[0], register, sanitary.get("pipe_routes") or [])
+    elif (not riser_zones and len(stack_nodes) > 1 and not register
+          and not constraints.get("wastewater_terminal") and not _uses_enclosed_source(input_data)):
+        stack_nodes, frozen_digest = _frozen_stack_axes(
+            input_data, stack_nodes, rooms, fixtures, sanitary.get("pipe_routes") or [],
+        )
     terminal = constraints.get("wastewater_terminal")
     if _uses_enclosed_source(input_data) and terminal is not None and not riser_zones:
         tank_point = float(terminal["x_m"]), float(terminal["y_m"])
@@ -506,7 +573,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     annotated_vents = [*vent_nodes[:-1], roof_vent_node] if roof_vent_node else vent_nodes
     annotations = _build_annotations(fixtures, stack_nodes, annotated_vents, cleanout_node, segments)
     source_status = _combine_source_status(fixtures, segments)
-    return SanitaryRouteModel(
+    model = SanitaryRouteModel(
         schema=SCHEMA,
         source_status=source_status,
         rooms=rooms,
@@ -517,6 +584,9 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         source_notes=source_notes,
         roof_vent=roof_vent,
     )
+    if frozen_digest and _hash_payload(_route_model_semantic_payload(model)) != frozen_digest:
+        raise SanitaryRouteModelError("Saved riser drawing no longer matches its sanitary model hash")
+    return model
 
 
 def _uses_enclosed_source(input_data: GeneratorInput) -> bool:

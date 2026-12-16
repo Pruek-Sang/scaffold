@@ -380,6 +380,21 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     frozen = run["input_snapshot"]
     source = frozen[ARCHITECTURE_SNAPSHOT_KEY]
     assert source["pilot_layout"]["mirror_x"] is mirror
+    # A rear service anchor must move with the house when multiple candidates
+    # have the same distance to its service rooms. The road stays fixed.
+    pump, = (c for c in calculations["electrical"]["circuits"] if c["load_type"] == "pump")
+    anchor, = pump["spatial_placements"]
+    assert anchor["x_m"] == pytest.approx(8.575 if mirror else 5.925)
+    assert anchor["y_m"] == pytest.approx(13.825)
+    assert pump["route_length_m"] == pytest.approx(9.97)
+    assert pump["power_w"] == calculations["sanitary"]["pump_power_w"]
+    assert pump["room_ids"] == []
+    from app.services.mep_design_basis import build_mep_design_basis
+
+    assert frozen["mep_design_basis"]["electrical_spatial_source"]["pilot_layout"] == source["pilot_layout"]
+    legacy = dict(frozen)
+    legacy.pop("electrical_site_anchor_rule")
+    assert "pilot_layout" not in build_mep_design_basis(legacy)["electrical_spatial_source"]
     from tests.helpers.pilot_openings import assert_pilot_entries
 
     assert_pilot_entries(source)
