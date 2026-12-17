@@ -20,6 +20,27 @@ def _value(row: Any, key: str, default: Any = None) -> Any:
     return getattr(row, key, default)
 
 
+def _route_lengths(
+    panel: tuple[Decimal, Decimal],
+    targets: Sequence[tuple[Decimal, Decimal]],
+    floor_number: int,
+    *,
+    anchored: bool,
+) -> tuple[float, float]:
+    """Return the sizing distance and its centimetre readout for this basis."""
+    rise = max(floor_number - 1, 0) * 3
+    if not anchored:
+        # Preserve the original min-corner estimate for runs without a
+        # placed panel. This corner does not reflect with a wall anchor.
+        px, py = float(panel[0]), float(panel[1])
+        span = max(abs(float(x) - px) + abs(float(y) - py) for x, y in targets)
+        estimated = max(1.0, span + rise)
+        return estimated, round(estimated, 2)
+    horizontal = max(abs(x - panel[0]) + abs(y - panel[1]) for x, y in targets)
+    measured = max(Decimal(1), horizontal + rise)
+    return float(measured), float(measured.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN))
+
+
 def enrich_mep_calculations_with_geometry(
     calc_results: dict[str, Any],
     *,
@@ -82,12 +103,10 @@ def enrich_mep_calculations_with_geometry(
             route_target_room_ids = floor_room_ids
         if not targets:
             continue
-        horizontal = max(
-            abs(target[0] - panel_point[0]) + abs(target[1] - panel_point[1])
-            for target in targets
-        )
         floor_number = int(circuit.get("floor_number", 1) or 1)
-        route_metres = max(Decimal(1), horizontal + max(floor_number - 1, 0) * 3)
+        route_length, reported_length = _route_lengths(
+            panel_point, targets, floor_number, anchored=panel_basis == "frozen_ground_floor_wall_anchor"
+        )
         current = float(circuit.get("current_a", 0.0) or 0.0)
         wire_size = float(circuit.get("wire_mm2", 0.0) or 0.0)
         is_three_phase = int(circuit.get("poles", 1) or 1) >= 3
@@ -106,7 +125,7 @@ def enrich_mep_calculations_with_geometry(
         minimum_wire = declared_minimum_branch_conductor_size(circuit)
         wire_result = resolve_route_wire_sizing(
             current,
-            length_m=float(route_metres),
+            length_m=route_length,
             requested_wire_size_mm2=(
                 wire_size
                 if wire_source_status in {"user_provided", "needs_data"}
@@ -161,9 +180,7 @@ def enrich_mep_calculations_with_geometry(
         circuit["conduit_size_mm"] = conduit_size
         circuit["conduit_fill_pct"] = round(fill_pct, 2)
         circuit["conduit_within_limit"] = conduit_within_limit
-        circuit["route_length_m"] = float(
-            route_metres.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
-        )
+        circuit["route_length_m"] = reported_length
         circuit["voltage_drop_pct"] = wire_result.voltage_drop_pct
         circuit["voltage_drop_status"] = (
             "PASS" if wire_result.voltage_drop_within_limit else "FAIL"
