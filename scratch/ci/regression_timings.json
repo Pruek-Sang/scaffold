@@ -33,7 +33,11 @@
         "tests/unit/test_bounded_relayout.py::test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints",
         "tests/unit/test_bounded_relayout.py::test_house_model_proposal_validation_complete_incomplete_wrong_unit_and_conflict",
         "tests/unit/test_bounded_relayout.py::test_project_access_sales_member_rbac_unit",
-        "tests/api/test_rbac.py::test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_gets_404"
+        "tests/api/test_rbac.py::test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_gets_404",
+        "tests/calculators/test_boq.py::test_cp5_rebar_db12_moc_ton_to_kg_trace_and_unpriced_stays_null",
+        "tests/calculators/test_boq.py::test_cp5_ppr_conversion_basis_and_spec_mismatch_guards",
+        "tests/calculators/test_boq.py::test_cp5_rejects_unverified_missing_vat_and_labor_or_factor_f_double_count",
+        "tests/calculators/test_boq.py::test_cp5_same_price_book_revision_comparison_isolates_quantity_delta"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
