@@ -99,15 +99,19 @@ REQUIRED_LINEAGE_KEYS = {"project_id", "spec_id", "design_run_id"}
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 
-async def _generate_all_exports(
+async def _generate_exports(
     async_client: AsyncClient,
     design_run_id: str,
     headers: dict[str, str],
+    *,
+    owner_core: bool = False,
 ) -> None:
-    """Request only the issued document set. Index the completed sheets last."""
+    """Use the required owner set for core ZIP checks. Keep full inventory for
+    supplements, cross-audience filtering and run-wide engineering parity.
+    """
     from app.services.exports import DOCUMENT_GENERATORS
 
-    codes = set(DOCUMENT_GENERATORS) - {"FLR-PLAN-DXF"}
+    codes = ALLOWED_FOR_AUDIENCE["owner"] if owner_core else set(DOCUMENT_GENERATORS) - {"FLR-PLAN-DXF"}
     for code in sorted(codes, key=lambda value: (value == "A-00", value)):
         resp = await async_client.post(f"/api/v1/design-runs/{design_run_id}/exports/{code}", headers=headers)
         assert resp.status_code == 200, (code, resp.status_code, resp.text[:200])
@@ -336,7 +340,8 @@ class TestPackageOpen:
 
         # Ensure exports are ready
         required = ALLOWED_FOR_AUDIENCE[audience]
-        await _generate_all_exports(
+        await _generate_exports(
+            owner_core=audience == "owner",
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=headers,
@@ -424,7 +429,7 @@ class TestManifest:
     ) -> None:
         """Every file in the owner package namelist must correspond to an
         allowed document code and match the manifest of this run."""
-        await _generate_all_exports(
+        await _generate_exports(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,
@@ -474,7 +479,7 @@ class TestManifest:
         auth_headers: dict[str, str],
     ) -> None:
         """Owner package must not contain forbidden engineering codes."""
-        await _generate_all_exports(
+        await _generate_exports(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,
@@ -551,7 +556,8 @@ class TestPackageIntegrity:
         auth_headers: dict[str, str],
     ) -> None:
         """Every non-directory entry in the owner package must have file_size > 0."""
-        await _generate_all_exports(
+        await _generate_exports(
+            owner_core=True,
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,
@@ -591,7 +597,8 @@ class TestPackageIntegrity:
         This test recomputes the SHA-256 of every non-directory entry and
         verifies that the digest is non-trivial (non-zero, not all-zeros).
         """
-        await _generate_all_exports(
+        await _generate_exports(
+            owner_core=True,
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,
@@ -641,7 +648,8 @@ class TestPackageIntegrity:
         Verifies that project_id, spec_id, and design_run_id from the fixture
         are referenced in the exported document metadata.
         """
-        await _generate_all_exports(
+        await _generate_exports(
+            owner_core=True,
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,

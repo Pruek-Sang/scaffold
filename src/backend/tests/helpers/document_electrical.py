@@ -132,7 +132,8 @@ def verify_power_pdf(content, composition):
                     raise ValueError(f"E4 schedule differs from Run circuit or protection for {device.label}")
             subtitles, schedule_counts = _e4_room_subtitles(page, floor)
             for room in floor.rooms:
-                count = sum(device.room_id == room["id"] for device in devices)
+                # Run rooms retain UUIDs, whereas the device contract serializes room_id.
+                count = sum(device.room_id == str(room["id"]) for device in devices)
                 expected_note = f"{count} {'outlet' if count == 1 else 'outlets'}" if count else "Outlets pending"
                 if room["name"] in subtitles:
                     if subtitles[room["name"]] != expected_note:

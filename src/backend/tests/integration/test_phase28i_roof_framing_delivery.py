@@ -243,7 +243,7 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
         assert captured["equilibrium"]["G"]["applied_force_kn"] == pytest.approx([0., 0., -force_z])
         assert captured["equilibrium"]["G"]["residual_force_kn"] == pytest.approx([0., 0., 0.], abs=1e-8)
         assert captured["capacity_approval"] is False
-    assert tributaries["roof_plane_id"] == delivered["id"]
+    assert tributaries["roof_plane_id"] == str(delivered["id"]) == str(roof_id)
     assert tributaries["roof_geometry_sha256"] == solved["geometry_sha256"]
     assert tributaries["structure_layout_sha256"] == basis["roofs"][0]["structure_layout_sha256"]
     assert sum(row["projected_area_m2"] for row in tributaries["members"]) == pytest.approx(solved["plan_area_m2"])

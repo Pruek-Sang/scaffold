@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T11:51:41+07:00",
+  "updated_at_ict": "2026-12-17T12:03:46+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -25,7 +25,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "DOCUMENT_SCOPE_AWAITING_CIRCLECI",
+    "delivery": "CIRCLECI_54_RED_UUID_AND_PARKING_REPLAY_PENDING",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -1683,13 +1683,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T11:51:41+07:00",
+    "updated_at_ict": "2026-12-17T12:03:46+07:00",
     "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "b13d2e337fe4385f707dbc3a4acb9d087179c71c",
+    "head": "1241b7434ed1622e8ff4b7b4df1be6d27938044a",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "b13d2e337fe4385f707dbc3a4acb9d087179c71c",
+    "origin_main_at_review": "1241b7434ed1622e8ff4b7b4df1be6d27938044a",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1925,7 +1925,38 @@
         "full": false
       },
       "scope": "Documents, 2D, 3D. Keep DXF export optional. No DXF tests or closure gates.",
-      "document_scope": "scratch/ci/document_scope.json"
+      "document_scope": "scratch/ci/document_scope.json",
+      "last_full_attempt": {
+        "pipeline": 54,
+        "workflow": "b82fcd9f-ba17-4537-82e1-ba5cd64221b9",
+        "sha": "1241b7434ed1622e8ff4b7b4df1be6d27938044a",
+        "fast": [
+          306,
+          306
+        ],
+        "full": [
+          2018,
+          2021
+        ],
+        "round": [
+          39,
+          45
+        ],
+        "vitest": [
+          201,
+          201
+        ],
+        "chromium": [
+          16,
+          16
+        ],
+        "gateway": [
+          92,
+          92
+        ],
+        "status": "FAIL",
+        "receipt": false
+      }
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",

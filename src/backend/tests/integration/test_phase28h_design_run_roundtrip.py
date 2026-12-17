@@ -2828,8 +2828,35 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
     site = asdict(composition.site_boundary)
     assert site["road_frontage_edges"] == [[0, 1]] or site["road_frontage_edges"] == [(0, 1)]
     assert any(row["feature_type"] == "driveway_candidate" and row["y_mm"] == 0. for row in site["access_points"])
-    assert host["thickness_mm"] > 0
-    assert float(portals[0]["width_mm"]) >= 3000.
+    from app.services.calculators.opening_layout import OPENING_EDGE_CLEARANCE_M
+    from app.services.calculators.room_program import ROOM_DIMENSIONS_M
+
+    room, = parking_rooms
+    portal, = portals
+    assert host["thickness_mm"] > 0 and host["is_exterior"] and host["segment_order"] == 1
+    assert str(portal["room_id"]) == str(room["id"]) and portal["connects_to_room_id"] is None
+    frontage = site["setback_rules"]["front_m"] * 1000 + host["thickness_mm"] / 2
+    assert host["start_y_mm"] == pytest.approx(frontage, abs=1e-6)
+    assert host["end_y_mm"] == pytest.approx(frontage, abs=1e-6)
+    # The parking allocation includes both jamb margins. Check the clear aperture separately.
+    span = host["end_x_mm"] - host["start_x_mm"]
+    edge = OPENING_EDGE_CLEARANCE_M * 1000
+    assert span == pytest.approx(room["width_m"] * 1000, abs=1e-6)
+    assert span >= ROOM_DIMENSIONS_M["parking"][0] * 1000 - 1e-6
+    assert portal["position_along_wall_mm"] == pytest.approx(edge, abs=1e-6)
+    assert portal["width_mm"] == pytest.approx(span - 2 * edge, abs=1e-6)
+    if audit == "necessary_vehicle_width":
+        from shapely.geometry import Polygon, box
+        from app.services.generators.arch_furniture_layout import build_room_furniture_layout
+
+        car, = [piece for piece in build_room_furniture_layout(
+            room_id=str(room["id"]), room_type=room["room_type"], x_m=room["x"], y_m=room["y"],
+            width_m=room["width_m"], depth_m=room["length_m"],
+        ) if piece.category == "car_outline"]
+        footprint = box(car.x_m * 1000, car.y_m * 1000, (car.x_m + car.width_m) * 1000,
+                        (car.y_m + car.depth_m) * 1000)
+        assert footprint.area > 0 and Polygon(room["boundary_vertices"]).covers(footprint)
+        assert 0 < car.width_m * 1000 <= portal["width_mm"]
     assert original == json.dumps(asdict(source), sort_keys=True, default=str)
     if audit == "source_geometry":
         from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources

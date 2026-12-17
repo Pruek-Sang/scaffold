@@ -39,7 +39,11 @@ def case_name(node: str) -> str:
 def unit(tier: str, node: str) -> str:
     # Keep module fixtures together. The roundtrip tests use isolated projects
     # and idempotent migrations. Keep all parameters of each scenario together.
-    if tier == "round" or node.startswith("tests/api/test_brief_configuration.py::"):
+    # Semantic ZIP cases have function-scoped projects, users and design runs.
+    # Keep the full audience parameter set together while distributing independent projects.
+    if tier == "round" or node.startswith((
+        "tests/api/test_brief_configuration.py::", "tests/semantic/test_zip_packages.py::",
+    )):
         return node.partition("[")[0]
     return node.split("::")[0]
 
