@@ -45,10 +45,10 @@ def enrich_mep_calculations_with_geometry(
     if not vertices_by_room:
         return enriched
 
-    centroids = {
+    centroids: dict[str, tuple[Decimal, Decimal]] = {
         room_id: (
-            sum(point[0] for point in points) / len(points),
-            sum(point[1] for point in points) / len(points),
+            sum((point[0] for point in points), Decimal(0)) / len(points),
+            sum((point[1] for point in points), Decimal(0)) / len(points),
         )
         for room_id, points in vertices_by_room.items()
         if points

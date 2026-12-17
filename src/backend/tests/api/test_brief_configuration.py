@@ -810,6 +810,19 @@ async def _frame_readback(
     ledger = snapshot["brief_configuration"]["pilot_area_ledger"]
     if fixed:
         _assert_fixed_frame(hip, mirror, ledger, snapshot["architecture_geometry"])
+        if not hip:
+            # The far bathroom is 5.985 m across and 8.160 m back from LP-1
+            # on either hand. A binary tie used to change the priced quantity.
+            electrical = results["electrical"]
+            panel = electrical["service_panel_placement"]
+            assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
+            assert panel["y_m"] == pytest.approx(4.19)
+            branch, = (c for c in electrical["circuits"] if c["circuit_id"] == "C-02")
+            assert branch["route_length_m"] == 14.14
+            assert branch["route_source_status"] == "derived_preliminary"
+            billed = {r["price_snapshot"]["quantity_evidence_id"]: r["quantity"] for r in boq["items"]}
+            assert float(billed["boq.electrical.cable.C-02"]) == 46.66
+            assert float(billed["boq.electrical.conduit.C-02"]) == 15.55
     else:
         assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
     rooms = [r for f in ledger["floors"] for r in f["rooms"]]
