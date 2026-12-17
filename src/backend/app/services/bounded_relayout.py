@@ -686,30 +686,32 @@ def solve_bounded_relayout(
             })
 
     feasible = len(infeasibility_reasons) == 0 and len(solved_floors_serialized) == len(cand_floors)
-    final_floors = (
-        solved_floors_serialized
-        if feasible
-        else [{"floor_number": fl, "rooms": baseline_rooms_by_floor[fl]} for _sp, fl in base_floors]
+    base_floor_objs: list[dict[str, Any]] = [
+        {"floor_number": fl, "rooms": baseline_rooms_by_floor[fl]} for _sp, fl in base_floors
+    ]
+    final_floors: list[dict[str, Any]] = (
+        solved_floors_serialized if feasible else base_floor_objs
     )
 
     def _interior_sum(fl_list: list[dict[str, Any]]) -> float:
-        return round(
-            sum(
-                r["net_area_m2"]
-                for fl in fl_list
-                for r in fl["rooms"]
-                if r["room_type"] not in {"parking", "terrace"}
-            ),
-            4,
-        )
+        total = 0.0
+        for fl in fl_list:
+            for r in fl["rooms"]:
+                if r["room_type"] not in {"parking", "terrace"}:
+                    total += float(r["net_area_m2"])
+        return round(total, 4)
 
-    base_floor_objs = [{"floor_number": fl, "rooms": baseline_rooms_by_floor[fl]} for _sp, fl in base_floors]
     base_interior = _interior_sum(base_floor_objs)
     new_interior = _interior_sum(final_floors)
 
-    base_codes = {r["room_code"] for fl in base_floor_objs for r in fl["rooms"]}
-    new_codes = {r["room_code"] for fl in final_floors for r in fl["rooms"]}
-    changed_codes = sorted({r["room_code"] for fl in final_floors for r in fl["rooms"] if r["changed"]})
+    base_codes = {str(r["room_code"]) for fl in base_floor_objs for r in fl["rooms"]}
+    new_codes = {str(r["room_code"]) for fl in final_floors for r in fl["rooms"]}
+    changed_codes = sorted(
+        {str(r["room_code"]) for fl in final_floors for r in fl["rooms"] if bool(r["changed"])}
+    )
+    bedroom_count = sum(
+        1 for fl in final_floors for r in fl["rooms"] if r["room_type"] == "bedroom"
+    )
     added_codes = sorted(new_codes - base_codes)
     removed_codes = sorted(base_codes - new_codes)
 
@@ -764,9 +766,7 @@ def solve_bounded_relayout(
             "baseline_interior_net_m2": base_interior,
             "preview_interior_net_m2": new_interior,
             "delta_interior_net_m2": round(new_interior - base_interior, 4),
-            "bedroom_count": sum(
-                1 for fl in final_floors for r in fl["rooms"] if r["room_type"] == "bedroom"
-            ),
+            "bedroom_count": bedroom_count,
         },
         "constraint_checks": {
             "envelope_preserved": True,
