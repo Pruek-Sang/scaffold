@@ -1,14 +1,13 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T12:22:25+07:00",
+  "updated_at_ict": "2026-12-17T12:57:51+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
     "before_closing": "import_successful_main_circleci_full_receipt_for_tested_tree",
     "push_command": "python scratch/ci/ticket_gate.py push",
-    "production": "explicit_main_document_and_2d_review",
+    "production": "explicit_main_request_after_master_red_ledger",
     "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
-    "prior_code_commit": "e27c09fd",
     "test_execution": "CircleCI_only",
     "fast_groups": 4,
     "full_round_groups": 4,
@@ -21,7 +20,56 @@
       "stable_spec",
       "recorded_visual_review"
     ],
-    "cloud_build": false
+    "cloud_build": false,
+    "historical_prior_code_commit": "e27c09fd",
+    "verified_full_source": "1c22919582a4f8238bd873f039fed429710e7b6a",
+    "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+    "active_config": ".circleci/config.yml",
+    "status_tools": [
+      "CircleCI CLI",
+      "GitHub commit status",
+      "CircleCI workflow artifacts"
+    ],
+    "browser_required": false,
+    "local_lint": false,
+    "local_automated_tests": false,
+    "local_visual_review": true,
+    "live_scope": [
+      "documents",
+      "2D"
+    ],
+    "deploy_on_push": false,
+    "release_requested": false,
+    "live_requested": false,
+    "enable_google_cloud_build": false,
+    "delivery_scope": [
+      "documents",
+      "2D",
+      "3D"
+    ],
+    "dxf": {
+      "exporter": "retained",
+      "generate_all": "unchanged",
+      "automated_tests": false,
+      "native_gate": false,
+      "closure_required": false,
+      "selectors": "scratch/ci/document_scope.json"
+    },
+    "full_request": {
+      "branch": "main",
+      "parameter": "force_full_run",
+      "alternative_subject": "ci: request isolated Full and ROUND on main",
+      "use_one_trigger_only": true,
+      "deploy_production": false,
+      "run_onprod_livetest": false
+    },
+    "receipt_artifact": "master-red-ledger/full-receipt.json",
+    "disallow": [
+      "unproven_Z_zero",
+      "symbolic_route_as_built_length",
+      "CI_as_visual_approval",
+      "cross_run_evidence_rebinding"
+    ]
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
@@ -30,6 +78,7 @@
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
     "handoff_canonical_files": [
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
       "scratch/p14-audit-1212/resume1212/CHECKPOINT.md",
       ".planning/STATE.md",
       "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
@@ -607,7 +656,7 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "Keep local evidence. Check added structural/formula scope C038, then C040/C044 riser and XY evidence. Recheck only affected dependencies after #138. No closure from regression alone.",
+          "next": "Review C038 evidence against changed dependencies, then remeasure four new runs on the agreed frames. Preserve existing runs.",
           "round_reopen": {
             "at": "2026-12-16 22:20 ICT",
             "source": "72cd3204",
@@ -696,7 +745,9 @@
           }
         },
         "sw_ready": false,
-        "verified_receipt": {
+        "verified_receipt": null,
+        "current_sub_ticket": "RF05.01",
+        "historical_local_receipt": {
           "file": "scratch/ci/receipts/131.json",
           "source_sha256": "29fdec22d37536330253be2095061df23f2ee34b8d8bf8e96f5413079fee606d",
           "source_commit": "66b8c0f3ce3465b6cf70a937de3f47795b311b33",
@@ -714,8 +765,7 @@
           "construction_evidence": "13/40",
           "scope": "LOCAL_ONLY",
           "completed_at_ict": "2026-12-17T02:28:37+07:00"
-        },
-        "current_sub_ticket": "RF05.01"
+        }
       },
       {
         "id": "RF06",
@@ -812,10 +862,10 @@
   "relay_rules": [
     "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
     "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
-    "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01, W1-02B, W1-04, W1-06) unless git diff touches their dependencies.",
-    "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, use CircleCI only for scoped checks, Ruff/MyPy and a verified hosted Full receipt, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
-    "5. Reuse ONLY canonical local test projects: T2Thai (project 5f168f8a-c995-49a2-a58e-d1e088739e66, run 07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (project 69c93915-ef88-4187-872e-01cf1423b5a1, rev4 run 5fa587a6-8454-4c0c-ba60-e9751ab42889).",
-    "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
+    "3. CircleCI only for automated checks and lint. Reuse green evidence bound to unchanged inputs. No Cloud Build. Keep DXF export outside test and closure scope.",
+    "4. Use owner_handoff.closeout_131 and the active board. Require all applicable evidence and the matching hosted Full receipt. Update the board, AGENTS and checkpoints. Only a final closing commit may close a ticket. Sync by fast-forward and use the ticket gate push command. Verify both workflows and GitHub closure.",
+    "5. Use existing project records and frozen Run IDs for comparison. New pilot runs require the agreed #138 frames. No duplicate project or local automated testing.",
+    "6. Keep CI, visual, Live and construction verdicts separate. Never invent missing levels. Use traceable preliminary defaults only where applicable."
   ],
   "dual_level_closure": {
     "software_and_preview": {
@@ -1683,13 +1733,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T12:22:25+07:00",
-    "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
+    "updated_at_ict": "2026-12-17T12:57:51+07:00",
+    "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "1c22919582a4f8238bd873f039fed429710e7b6a",
+    "head": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "1c22919582a4f8238bd873f039fed429710e7b6a",
+    "origin_main_at_review": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1878,13 +1928,15 @@
         "location": "src/backend/app/services/pilot_area_ledger.py:379",
         "fix_verification": "PASS_PIPELINES_47_AND_48"
       },
-      "full_retry_policy": "One clean CircleCI Full + ROUND for the revised scope. Never relabel legacy verdicts.",
+      "full_retry_policy": "Reuse successful results for unchanged dependencies. One main Full + ROUND before closure for the relevant tested source. Never rerun an already successful SHA without cause.",
       "last_ordinary": {
-        "pipeline": 51,
-        "workflow": "74427fce-9706-48a8-b8fd-4204da2eca8f",
+        "pipeline": 57,
+        "branch": "main",
+        "workflow": "6752f0d4-2f31-47cf-b6bb-4a21b6d8c8eb",
+        "revision": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
         "passed_jobs": 6,
-        "replay": 2,
-        "revision": "16c4ad20065330de2b789563cbd71e73ccf3ebe4"
+        "jobs": 6,
+        "full": false
       },
       "pipeline_48": {
         "pipeline": 48,
@@ -2128,12 +2180,48 @@
           }
         ]
       },
-      "active_restore_note": "Keep .tmp/lean-136-1217/ including the recovery ZIP and hash ledger."
+      "active_restore_note": "Keep .tmp/lean-136-1217/ including the recovery ZIP and hash ledger.",
+      "pipeline_51": {
+        "pipeline": 51,
+        "workflow": "74427fce-9706-48a8-b8fd-4204da2eca8f",
+        "passed_jobs": 6,
+        "replay": 2,
+        "revision": "16c4ad20065330de2b789563cbd71e73ccf3ebe4"
+      },
+      "post_closeout": [
+        {
+          "pipeline": 57,
+          "branch": "main",
+          "workflow": "6752f0d4-2f31-47cf-b6bb-4a21b6d8c8eb",
+          "revision": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+          "passed_jobs": 6,
+          "jobs": 6,
+          "full": false
+        },
+        {
+          "pipeline": 58,
+          "branch": "codex/phase28-engineer-ready-cad",
+          "workflow": "831455c8-cddd-4c05-9209-ca0d5c53c3ec",
+          "revision": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+          "passed_jobs": 6,
+          "jobs": 6,
+          "full": false
+        }
+      ],
+      "full_receipts_for": [
+        136,
+        137
+      ]
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",
       "reference": "scratch/rf05-1215/check-1216/visual-qa-1216/study2/RF04-RF06-proportion-review.html",
-      "ci_draft": "scratch/rf05-1215/check-1216/round-131/CIRCLECI_4_GROUPS_DRAFT.patch"
+      "archived_ci_draft_do_not_apply": "scratch/rf05-1215/check-1216/round-131/CIRCLECI_4_GROUPS_DRAFT.patch",
+      "active_ci_config": ".circleci/config.yml",
+      "source_review": "scratch/rf05-1215/check-1216/review-1217/review.json",
+      "source_review_sha256": "24ec6218f531637da7eedbaacd95f3cc60845e2b50cc42b6224887207c1b5b97",
+      "local_handoff": "scratch/rf05-1215/check-1216/review-1217/SCAFFOLD_RF05_HANDOFF_20261217.md",
+      "local_closeout": ".tmp/lean-136-1217/closeout-136-137.json"
     },
     "area": "PRELIMINARY_NOT_FOR_CONSTRUCTION",
     "xy_candidates": 974,
@@ -2161,6 +2249,141 @@
     "completed_supporting_tasks": [
       136,
       137
-    ]
-  }
+    ],
+    "branch_baseline_at_review": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+    "head_meaning": "Pre-handoff snapshot. Read Git for current branch tips.",
+    "pilot_baseline": {
+      "code_at_review": "66b8c0f3",
+      "source": "frozen_existing_runs",
+      "status": "XY_ONLY_NOT_3D_CLASH_VERDICT",
+      "axes_units": "m",
+      "cases": [
+        {
+          "source": "din-left",
+          "house": "MUJI",
+          "parking": "left",
+          "run": "0f265e1f-76af-4ca5-adb1-93f10a95b145",
+          "floor_z_m": {
+            "1": 0.5
+          },
+          "plan_routes": 26,
+          "plan_z_missing": 95,
+          "diagram_z_missing": 0,
+          "rows": 215,
+          "groups": 116,
+          "new_run": null
+        },
+        {
+          "source": "din-right",
+          "house": "MUJI",
+          "parking": "right",
+          "run": "30b129f9-216e-4b45-af0c-3204920e242a",
+          "floor_z_m": {
+            "1": 0.5
+          },
+          "plan_routes": 26,
+          "plan_z_missing": 95,
+          "diagram_z_missing": 0,
+          "rows": 208,
+          "groups": 112,
+          "new_run": null
+        },
+        {
+          "source": "close-left",
+          "house": "HIP",
+          "parking": "left",
+          "run": "0f13563b-527f-4122-8846-340e65cfdf0d",
+          "floor_z_m": {
+            "1": 0.0,
+            "2": 3.0
+          },
+          "plan_routes": 38,
+          "plan_z_missing": 134,
+          "diagram_z_missing": 12,
+          "rows": 258,
+          "groups": 119,
+          "new_run": null
+        },
+        {
+          "source": "close-right",
+          "house": "HIP",
+          "parking": "right",
+          "run": "cdf98b75-d07c-4a76-9b70-57fb9e13e422",
+          "floor_z_m": {
+            "1": 0.0,
+            "2": 3.0
+          },
+          "plan_routes": 38,
+          "plan_z_missing": 133,
+          "diagram_z_missing": 15,
+          "rows": 293,
+          "groups": 168,
+          "new_run": null
+        }
+      ],
+      "plan_routes": 128,
+      "plan_z_missing": 457,
+      "diagram_z_missing": 27,
+      "xy_rows": 974,
+      "unique_pairs": 515,
+      "xyz_checks": 0,
+      "hip_riser_offset_m": {
+        "left": 0.04,
+        "right": 4.184767
+      },
+      "vent_beams": {
+        "left": "B2-05",
+        "right": "B2-06",
+        "y_m": 13.825,
+        "z_range_m": [
+          2.45,
+          3.0
+        ]
+      }
+    },
+    "closeout_131": {
+      "state": "OPEN",
+      "ready_to_close": false,
+      "current_full_receipt": null,
+      "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
+      "reference_input": "#138 pilot geometry for MUJI and HIP in both orientations",
+      "next": "Review C038 evidence against changed dependencies, then remeasure four new runs on the agreed frames. Preserve existing runs.",
+      "tasks": {
+        "C038": "structure, foundations, soil, roof and drainage",
+        "C039": "sanitary fixtures, water, tank and pump",
+        "C040": "common riser, level and flow direction",
+        "C041": "HVAC and pipe routes",
+        "C042": "loads, circuits, protection, panel, SLD",
+        "C043": "Solar and EV",
+        "C044": "3D clashes and clearances including VENT B2-05/06",
+        "C045": "measured quantities by ID without schematic duplication",
+        "C046": "frozen SKU, units, price book, VAT, workbook formulas and historical replay"
+      },
+      "proof_per_case": [
+        "old_run",
+        "new_run",
+        "hand",
+        "layout_revision",
+        "sha",
+        "component_ids",
+        "axes",
+        "datum",
+        "units",
+        "changed_inputs",
+        "reused_evidence",
+        "new_evidence",
+        "verdict",
+        "unresolved_inputs"
+      ],
+      "software_is_construction_approval": false
+    }
+  },
+  "historical_relay_rules": [
+    "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
+    "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
+    "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01, W1-02B, W1-04, W1-06) unless git diff touches their dependencies.",
+    "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, use CircleCI only for scoped checks, Ruff/MyPy and a verified hosted Full receipt, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
+    "5. Reuse ONLY canonical local test projects: T2Thai (project 5f168f8a-c995-49a2-a58e-d1e088739e66, run 07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (project 69c93915-ef88-4187-872e-01cf1423b5a1, rev4 run 5fa587a6-8454-4c0c-ba60-e9751ab42889).",
+    "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
+  ]
 }

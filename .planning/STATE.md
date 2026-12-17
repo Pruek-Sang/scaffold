@@ -1,5 +1,9 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## OPEN · #131 RF05 · 2026-12-17 12:57 ICT
+
+Read the [active #131 handoff](../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) and owner_handoff in ACTIVE_RELAY_BOARD.json. Begin C038 with prior evidence. Use #138 pilot frames for four new runs before RF05 closure. Preserve all four prior runs. The 974 plan overlaps group into 515 pairs, with zero verified XYZ comparisons in the baseline. Full 56 and the two successful post-closeout workflows 57 and 58 cover #136 and #137 only. Use CircleCI for automated work. DXF export stays available outside test and closure scope. No local tests, Cloud Build, production or Live requested.
+
 ## PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE
 
 [Main Full 56](https://app.circleci.com/workflow/2973da37-4e8e-4eb4-8b43-531983ac7d57) at 1c229195, 7/7 jobs. Receipts in scratch/ci/receipts/136.json and 137.json. Verified Fast 306, Full 2021, ROUND 45, Vitest 201 and browser 16. Two-house isolated gateway 92/92. Preserve the recovery archive in .tmp/lean-136-1217/. Current active queue and original failures are on ACTIVE_RELAY_BOARD.md. Keep DXF export callable and outside automated test and closure scope. Prior instructions below are historical where superseded.
