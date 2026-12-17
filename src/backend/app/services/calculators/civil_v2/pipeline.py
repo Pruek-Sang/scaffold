@@ -36,7 +36,7 @@ from app.services.calculators.civil_v2.profile_v2 import (
     resolve_civil_v2_profile,
     resolve_equipment_loads,
 )
-from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam, design_rc_slab_panel
+from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
 
 
@@ -207,12 +207,7 @@ def run_civil_v2_pipeline(
 
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
     slab_designs = [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]]
-    beam_designs = [design_rc_beam(b, profile) for b in framing["beams"]]
-
-    # Sync designed beam depths back onto framing beams for downstream takeoff & 3D
-    depth_by_beam = {str(bd["beam_id"]): float(bd["depth_m"]) for bd in beam_designs}
-    for b in framing["beams"]:
-        b["depth_m"] = depth_by_beam.get(str(b["id"]), b["depth_m"])
+    beam_designs = framing["beam_designs"]
 
     # ── Per-support Foundation Selection (Isolated / Combined / Pile Cap) ─
     soil_qa = float(profile["soil"]["allowable_bearing_kpa"])
@@ -336,6 +331,12 @@ def run_civil_v2_pipeline(
         "load_path_scope": {
             "status": "PRELIMINARY",
             "column_reaction_method": "gravity tributary distribution",
+            "beam_self_weight": {
+                "basis": "selected section x clear span x concrete unit weight",
+                "unverified_span_estimate_ids": [
+                    b["beam_id"] for b in beam_designs if not b["passed"]
+                ],
+            },
             "roof_member_reactions": "NEEDS_EVIDENCE",
             "whole_building_lateral_and_foundation_moments": "NEEDS_EVIDENCE",
         },

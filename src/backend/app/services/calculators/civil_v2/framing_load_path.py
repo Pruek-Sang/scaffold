@@ -23,6 +23,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
+from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam
 from app.services.calculators.civil_v2.support_transfer import (
     edge_shares,
     legacy_edge_beam,
@@ -427,6 +428,7 @@ def build_multi_storey_framing_and_load_path(
     - ``grids``: X and Y grid coordinates & labels
     - ``columns``: Floor 1 & Floor 2 column segments + stack IDs + position role (interior/edge/corner)
     - ``beams``: Floor 1 grade beams & Floor 2 floor beams with clear spans & tributary UDLs
+    - ``beam_designs``: Sections selected before column and foundation reactions
     - ``slab_panels``: Per-panel classification (slab_on_ground vs one_way vs two_way) & load transfers
     - ``room_loads``: Thai Reg. 2566 occupancy loads per room with provenance
     - ``column_reactions``: Service & unfactored components (D, L, Lr, W_down, W_uplift) per support stack
@@ -589,6 +591,7 @@ def build_multi_storey_framing_and_load_path(
     # Connects adjacent active columns on each floor, omitting floating beams outside
     # the floor footprint (P-02) and omitting upper-floor beams that cut through a stair
     # opening interior (P-08).
+    column_by_storey = {(c["floor_number"], c["stack_id"]): c["id"] for c in columns}
     beams_by_floor: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for fl in sorted_floors:
         fl_num = int(fl["floor_number"])
@@ -614,7 +617,8 @@ def build_multi_storey_framing_and_load_path(
                     "floor_number": fl_num,
                     "axis": axis,
                     "support_stack_ids": [s_a, s_b],
-                    "support_column_ids": [floor1_col_by_stack[s_a]["id"], floor1_col_by_stack[s_b]["id"]],
+                    "support_column_ids": [column_by_storey[fl_num, sid] for sid in (s_a, s_b)],
+                    "base_column_ids": [floor1_col_by_stack[sid]["id"] for sid in (s_a, s_b)],
                     "start_x_m": x1,
                     "start_y_m": y1,
                     "end_x_m": x2,
@@ -857,14 +861,20 @@ def build_multi_storey_framing_and_load_path(
     }
 
     all_beams: list[dict[str, Any]] = []
+    beam_designs: list[dict[str, Any]] = []
     total_beam_self_weight_kn = 0.0
     total_wall_on_beams_kn = 0.0
 
     for fl_num, fl_beams in sorted(beams_by_floor.items()):
         for b in fl_beams:
-            # Preliminary beam depth estimate from span/12 rounded up to 0.05 m (min 0.35 m)
+            # Keep the span estimate only for failed sections. The section search
+            # uses wall and slab loads and adds its own candidate self-weight.
             prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
             b["depth_m"] = round(prelim_depth, 3)
+            section = design_rc_beam(b, profile)
+            beam_designs.append(section)
+            b["depth_m"] = section["depth_m"]
+            b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"
             self_wt_kn = b["width_m"] * b["depth_m"] * b["clear_length_m"] * concrete_gamma
             b["self_weight_kn"] = self_wt_kn
             total_beam_self_weight_kn += self_wt_kn
@@ -969,6 +979,7 @@ def build_multi_storey_framing_and_load_path(
         "grids": grids,
         "columns": columns,
         "beams": all_beams,
+        "beam_designs": beam_designs,
         "slab_panels": slab_panels,
         "room_loads": room_loads,
         "column_reactions": column_reactions,

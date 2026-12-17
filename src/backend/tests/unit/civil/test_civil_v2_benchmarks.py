@@ -535,6 +535,39 @@ def test_hvac_mass_follows_the_declared_support_once_only() -> None:
         result("other")
 
 
+def test_beam_weight_and_reactions_use_the_same_section_as_the_issued_geometry() -> None:
+    out = run_civil_v2_pipeline(spec={}, architecture_geometry=_synthetic_two_storey_house())
+    cv = out["civil_v2"]
+    geometry = out["updated_geometry"]["ancillary_geometry"]
+    cols = {row["id"]: row for row in geometry["columns_v2"]}
+    sections = {row["beam_id"]: row for row in cv["beam_designs"]}
+    reactions = {row["stack_id"]: row for row in cv["framing"]["column_reactions"]}
+    gamma = cv["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    expected = dict.fromkeys(reactions, 0.0)
+    beams = geometry["beams_v2"]
+    assert len(beams) == len(sections) > 0
+    assert any(b["floor_number"] > 1 for b in beams)
+    for b in beams:
+        section = sections[b["id"]]
+        assert b["depth_m"] == section["depth_m"]
+        assert b["self_weight_basis"] == ("selected_section" if section["passed"] else "span_estimate_unverified")
+        weight = section["width_m"] * section["depth_m"] * section["clear_span_m"] * gamma
+        assert b["self_weight_kn"] == pytest.approx(weight)
+        dead = b["wall_dead_kn"] + b["tributary_slab_dead_kn"] + weight
+        assert b["total_service_dead_kn"] == pytest.approx(dead)
+        assert b["service_dead_kn_m"] * b["clear_length_m"] == pytest.approx(dead)
+        assert len(b["support_stack_ids"]) == 2
+        for stack, col, base in zip(
+            b["support_stack_ids"], b["support_column_ids"], b["base_column_ids"], strict=True,
+        ):
+            assert cols[col]["floor_number"] == b["floor_number"]
+            assert cols[col]["stack_id"] == cols[base]["stack_id"] == stack
+            assert base == reactions[stack]["floor1_column_id"]
+            expected[stack] += dead / 2
+    for stack, load in expected.items():
+        assert reactions[stack]["components"]["dead_slab_beam_wall_kn"] == pytest.approx(load)
+
+
 def test_slab_mass_change_reaches_supports_at_the_correct_level() -> None:
     geom = _synthetic_two_storey_house()
     before = run_civil_v2_pipeline(spec={}, architecture_geometry=geom)["civil_v2"]
@@ -544,7 +577,16 @@ def test_slab_mass_change_reaches_supports_at_the_correct_level() -> None:
     delta = 0.01 * area * before["profile"]["materials"]["concrete_unit_weight_kn_m3"]
     left, right = (v["framing"]["equilibrium"] for v in (before, after))
     assert delta > 0 and left["balanced"] and right["balanced"]
-    assert right["footings_dead_kn"] - left["footings_dead_kn"] == pytest.approx(delta, abs=1e-5)
+    # If the slab change also resizes a beam, its change in concrete volume
+    # must reach the footings exactly once, independently of the slab mass.
+    def beam_weight(bundle: dict[str, Any]) -> float:
+        return sum(
+            row["width_m"] * row["depth_m"] * row["clear_span_m"]
+            for row in bundle["beam_designs"]
+        ) * bundle["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+
+    total_delta = delta + beam_weight(after) - beam_weight(before)
+    assert right["footings_dead_kn"] - left["footings_dead_kn"] == pytest.approx(total_delta, abs=1e-5)
     for field in ("footings_live_kn", "slab_on_ground_live_kn", "slab_on_ground_dead_kn"):
         assert right[field] == left[field]
 
