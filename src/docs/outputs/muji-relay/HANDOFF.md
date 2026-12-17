@@ -31,7 +31,9 @@
 
 ## ตำแหน่งในคิวเดิม
 
-ตรวจ GitHub วันที่ 18 ธ.ค. 2569 พบ [#131](https://github.com/Pruek-Sang/scaffold/issues/131), [#138](https://github.com/Pruek-Sang/scaffold/issues/138), [#132](https://github.com/Pruek-Sang/scaffold/issues/132), [#133](https://github.com/Pruek-Sang/scaffold/issues/133), [#134](https://github.com/Pruek-Sang/scaffold/issues/134) และ [#135](https://github.com/Pruek-Sang/scaffold/issues/135) ยังเปิด บอร์ดนับปิด 9/15 ใบ งานเดิม 37/61 ยืนยันรูปทรง 0/12 แบบ CP0 ไม่เปลี่ยนยอดเหล่านี้
+ตรวจ GitHub วันที่ 18 ธ.ค. 2569 พบ [#131](https://github.com/Pruek-Sang/scaffold/issues/131), [#138](https://github.com/Pruek-Sang/scaffold/issues/138), [#132](https://github.com/Pruek-Sang/scaffold/issues/132), [#133](https://github.com/Pruek-Sang/scaffold/issues/133), [#134](https://github.com/Pruek-Sang/scaffold/issues/134) และ [#135](https://github.com/Pruek-Sang/scaffold/issues/135) ยังเปิด เพิ่ม [#139](https://github.com/Pruek-Sang/scaffold/issues/139) จัดห้อง CP2, [#140](https://github.com/Pruek-Sang/scaffold/issues/140) เส้นทางราคา CP5 และ [#141](https://github.com/Pruek-Sang/scaffold/issues/141) ทดลองบริษัท CP11 รวมปิด 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
+
+**การส่งต่อ CP0** ส่งคำสั่งผู้พัฒนาแล้ว รอ diff กับ Walkthrough ตรวจ R1–R5 แยกจากสถานะผ่าน ผู้ประสานงานรับผิดชอบ GitHub และการส่ง CircleCI งด Live, Deploy และ Google Cloud Build ดู [เส้นทางปล่อยระบบเมื่อได้รับสิทธิ์](IMPLEMENT_PLAN.md#8-หลักฐานและ-checkpoint-สำหรับส่งต่องาน)
 
 ## กันสับสนเรื่อง Run
 

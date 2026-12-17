@@ -5,16 +5,26 @@
 
 ## MUJI · เริ่ม CP0 ที่ #131 ก่อนรับกรอบ #138
 
-**BLOCKED · 18 ธ.ค. 2569** [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) ยังตก · ใบส่ง CP0/r01 เป็นฉบับร่าง ยังไม่มีรุ่นแก้ส่งตรวจ · ปิด 9/15 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
+**BLOCKED · 18 ธ.ค. 2569** [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) ยังตก · ใบส่ง CP0/r01 เป็นฉบับร่าง ยังไม่มีรุ่นแก้ส่งตรวจ · ปิด 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
 
 **เริ่มงาน** [คัดลอก Prompt](muji-relay/PROMPT_CP0.md) → [Handoff](muji-relay/HANDOFF.md) → [ข้อค้นพบ CP0](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [เกณฑ์ R1–R5](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) → [ใบส่งงานรอบแรก](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md)
+
+**ส่งคำสั่ง CP0 แล้ว · 18 ธ.ค. 2569** ผู้พัฒนาเริ่มจาก #131/C044 เขียนโค้ดและชุดทดสอบ ส่ง diff และ Walkthrough รอผล R1–R5 ก่อน CP1 ยังไม่มีคำตัดสินผ่าน ผู้ตรวจหลักประสาน GitHub และ CircleCI
+
+| ใบเสริมที่เปิดใหม่ | รับงานจาก | ส่งหลักฐานให้ |
+|---|---|---|
+| [#139](https://github.com/Pruek-Sang/scaffold/issues/139) · [CP2 จัดห้องและสิทธิ์](muji-relay/IMPLEMENT_PLAN.md#cp2) | #138 กรอบที่ตรวจร่วมกับ C038 | #138 และ #131 ก่อน CP3 แล้วใช้กรณีเดิมใน #132–133 |
+| [#140](https://github.com/Pruek-Sang/scaffold/issues/140) · [CP5 ราคา P1–P7](muji-relay/BOQ_PRICE_TRACE.md) | #131 C045 ปริมาณจากผังที่ตรึงแล้ว | #131 ตัดสิน C046 และ #133 ตรวจข้ามรุ่น |
+| [#141](https://github.com/Pruek-Sang/scaffold/issues/141) · [CP11 ทดลองกับบริษัท](muji-relay/IMPLEMENT_PLAN.md#cp11) | หลัง #133 ผ่าน CP10 และ MUJI ครบวงจร | #134 ก่อนขยายแบบ แยกข้อค้นพบทางธุรกิจออกจากผลตรวจซอฟต์แวร์ |
+
+**CI/CD** ใช้ [CircleCI](../../../.circleci/config.yml) เท่านั้น การ push ปกติไม่ปล่อยระบบ รอบนี้ปิด Live และ Deploy เมื่ออนุมัติให้ปล่อยบน main แยกต่างหาก ให้ผ่าน master-red-ledger แล้วใช้ Docker บน CircleCI → Artifact Registry → Cloud Run canary โดยตรึง digest → ตรวจ L1/L2/L3 และ rollback ตามนโยบาย ห้ามใช้ Google Cloud Build ดู [#135](https://github.com/Pruek-Sang/scaffold/issues/135) C061
 
 | ผู้ใช้บอร์ด | เปิดเอกสาร |
 |---|---|
 | ผู้พัฒนา | [Implement Plan CP0–CP13](muji-relay/IMPLEMENT_PLAN.md) · [วิธีส่งงานทุก CP](muji-relay/REVIEW_GUIDE.md#submit) |
 | ก่อนเริ่มแก้และส่งตรวจ | [ตำแหน่งโค้ดแยกสาขา](muji-relay/IMPLEMENT_PLAN.md#discipline-map) · [ร่างบ้านสีพื้น CP1](muji-relay/IMPLEMENT_PLAN.md#house-review) · [ตรวจก่อนส่ง](muji-relay/REVIEW_GUIDE.md#intake) · [เงื่อนไขปิด #131 และ #138](muji-relay/IMPLEMENT_PLAN.md#first-close) · [คำสั่ง E16](muji-relay/CHAT_EVIDENCE.md#e16) |
 | ผู้ตรวจหลักและผู้ตรวจร่วม | [จุดตรวจกับวิธีลงผลแยกคน](muji-relay/REVIEW_GUIDE.md) · [ตรวจราคาไปถึง BOQ และ Excel ที่ CP5](muji-relay/BOQ_PRICE_TRACE.md) |
-| CP5 · #131 C045–C046 · NEEDS_EVIDENCE | [หลักฐานราคาและแผนตรวจ](muji-relay/cp5/CP5_PRICE_REVIEW.md) · [ราคากับที่มา](muji-relay/cp5/PRICE_EVIDENCE.json) · [Fast 4 Run](muji-relay/cp5/FIXED_RUN_ROWS.csv) · [ทะเบียนเก่า](muji-relay/cp5/HISTORICAL_148.csv) |
+| CP5 · #140 + #131 C045–C046 · NEEDS_EVIDENCE | [หลักฐานราคาและแผนตรวจ](muji-relay/cp5/CP5_PRICE_REVIEW.md) · [ราคากับที่มา](muji-relay/cp5/PRICE_EVIDENCE.json) · [Fast 4 Run](muji-relay/cp5/FIXED_RUN_ROWS.csv) · [ทะเบียนเก่า](muji-relay/cp5/HISTORICAL_148.csv) |
 | ค้นงานและคำตัดสิน | [Doc Graph](../50_LLM_WIKI/generated/scaffold_docs_graph_index.md) · [วิธีค้นและขอบเขตดัชนี](../50_LLM_WIKI/AGENT_GRAPH_TOOLING.md) |
 | ฝ่ายขาย ฝ่ายออกแบบ และผู้ตัดสินใจ | [แนวคิดและสิ่งที่จะเห็น](muji-relay/CONCEPT.md) · [ทะเบียนมติ](muji-relay/DECISIONS.md) · [หลักฐานแชท](muji-relay/CHAT_EVIDENCE.md) |
 
@@ -165,7 +175,7 @@ C044 · ใน HIP แบบร่างรอบ [ก่อนปรับ VENT
 
 ## คิวงานและรายละเอียดผลผ่านก่อนส่งต่อ
 
-[บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และ #138 ปิดใบเสริม 2/3 รวมปิด 9/15 ใบ งานภาพผ่าน 0/12 แบบ
+[บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+is%3Aopen+label%3Arelay-board) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย เปิด #131–135 และ #138–141 ปิดใบเสริม #136–137 รวม 2/6 ใบเสริม จึงปิด 9/18 ใบ งานภาพผ่าน 0/12 แบบ
 
 | ลำดับ | ใบงาน | เกณฑ์ส่งต่อ |
 | --- | --- | --- |
@@ -249,7 +259,7 @@ PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกร�
 1. อ่านหัวข้อนี้กับ [บอร์ด JSON](./ACTIVE_RELAY_BOARD.json) และ [ลำดับงาน RF00–RF08](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md) อ่าน [รายงานตรวจท่อ 4 Run](../../../scratch/rf05-1215/check-1216/review-1217/README.md) กับ [ภาพเทียบ HIP/MUJI](../../../scratch/rf05-1215/check-1216/visual-qa-1216/study2/RF04-RF06-proportion-review.html) ก่อนลงมือ ใช้บันทึกเก่าด้านล่างเพื่อดูประวัติเท่านั้น
 2. เริ่มที่ [#136](https://github.com/Pruek-Sang/scaffold/issues/136) แยกสิ่งที่ต้องเก็บ และตรวจแผนที่เคส [#137](https://github.com/Pruek-Sang/scaffold/issues/137) แบบอ่านอย่างเดียวก่อนได้ รักษาหลักฐานของ #131 และ source ที่ทดสอบไว้ก่อนเปลี่ยนไฟล์ในชุดคำนวณ hash อย่าอ้างใบเดิมรับรอง CI หรือโค้ดที่เปลี่ยนไป
 3. งานแบบเริ่มจาก [#138](https://github.com/Pruek-Sang/scaffold/issues/138) และทวนผลต่อ #131 ตามขอบเขตด้านล่าง แล้ว #132 → #133 → #134 → #135 คง #130 ปิดตามงานเดิม เมื่อแก้ต้นทางให้ตรวจซ้ำเฉพาะ dependency ที่เปลี่ยนและทำ Full ที่จำเป็นก่อนปิดใบ ใช้ CircleCI เท่านั้นสำหรับ hosted CI
-4. **สถานะจริง** ปิด #124–130 รวม 7/12 ใบ 37/61 งานย่อยเดิม เปิด #131–135 และเปิดเสริมอีก 3 ใบ #136–138 รวมคิวนี้ 7/15 ใบปิด ยอด 61 เป็นทะเบียนเดิม แยก 3 ใบเสริมจากยอดงานย่อยเดิม งานภาพผ่าน 0/12 ที่จุดส่งต่อ หลักฐานก่อสร้าง 13/40 ยังเป็นแบบร่าง
+4. **ประวัติช่วงก่อนปิด #136–137 และก่อนเปิด #139–141** ปิด #124–130 รวม 7/12 ใบ 37/61 งานย่อยเดิม เปิด #131–135 และเปิดเสริมอีก 3 ใบ #136–138 รวมคิวนี้ 7/15 ใบปิด ยอด 61 เป็นทะเบียนเดิม แยก 3 ใบเสริมจากยอดงานย่อยเดิม งานภาพผ่าน 0/12 ที่จุดส่งต่อ หลักฐานก่อสร้าง 13/40 ยังเป็นแบบร่าง
 
 ### ผลตรวจ #131 ที่ใช้ต่อได้
 

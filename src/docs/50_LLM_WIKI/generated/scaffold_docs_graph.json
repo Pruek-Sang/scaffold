@@ -3,7 +3,7 @@
   "root": "S:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 559,
-  "edge_count": 7336,
+  "edge_count": 7332,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -202,7 +202,7 @@
         "Third-Party 2D Reference Route",
         "Usage Rule"
       ],
-      "bytes": 7941,
+      "bytes": 8390,
       "extension": ".md"
     },
     {
@@ -2566,7 +2566,7 @@
         "RF05 #131 · 2026-12-16 18:57 ICT · C042–C046 · LOCAL PASS / BLOCKED_GIT_INDEX",
         "RF05 #131 · 2026-12-16 18:29 ICT · BLOCKED_GIT_INDEX · main aeef0c6c + diff C042"
       ],
-      "bytes": 151773,
+      "bytes": 154120,
       "extension": ".md"
     },
     {
@@ -2584,7 +2584,7 @@
         "5. บัญชีอ้างอิงกับราคาที่ขายจริง",
         "6. แถวหลักฐานต่อรายการ"
       ],
-      "bytes": 27580,
+      "bytes": 27899,
       "extension": ".md"
     },
     {
@@ -2598,9 +2598,10 @@
         "E13 · การนำสมุดราคาไปใช้จริง",
         "E14–E15 · ส่งต่อผลสำรวจและล้างดัชนีเก่า",
         "E16 · คุณภาพร่างบ้านและการแยกสาขา · 18 ธ.ค. 2569",
+        "E17 · เปิด Ticket และแจ้งผู้พัฒนาเรื่อง CircleCI · 18 ธ.ค. 2569",
         "ข้อความที่ถูกแทนที่แล้ว"
       ],
-      "bytes": 9885,
+      "bytes": 11224,
       "extension": ".md"
     },
     {
@@ -2651,7 +2652,7 @@
         "แนวทางที่เสนอให้ผู้พัฒนาทวนก่อนเริ่มแต่ละส่วน",
         "สิ่งที่ยังต้องตรวจหรือขอเจ้าของเลือก"
       ],
-      "bytes": 8453,
+      "bytes": 9070,
       "extension": ".md"
     },
     {
@@ -2667,7 +2668,7 @@
         "ตำแหน่งในคิวเดิม",
         "กันสับสนเรื่อง Run"
       ],
-      "bytes": 10100,
+      "bytes": 10880,
       "extension": ".md"
     },
     {
@@ -2688,18 +2689,18 @@
         "3. #138 และ #131 · จากภาพปกถึงผังที่แก้ได้",
         "เกณฑ์ส่งร่างบ้านให้ตรวจครั้งแรก",
         "CP1 · กรอบอ้างอิงและ C038",
-        "CP2 · ให้บริษัทกำหนดเขต และระบบจัดห้องเอง",
+        "CP2 · #139 จัดห้องอัตโนมัติในเขตที่บริษัทกำหนด",
         "ขั้นตอนจัดห้องในกรอบเดิม",
         "สัญญาข้อมูลที่เสนอสำหรับตัวอย่างและการบันทึก",
         "4. #131 · คำนวณจากแบบที่ตรึงแล้ว",
         "CP4 · C044 แยกการทาบแปลนออกจากการชนจริง",
-        "CP5 · C045–C046 ปริมาณและราคา",
+        "CP5 · #131 C045–C046 และ #140 เส้นทางราคา P1–P7",
         "5. #132 · หนึ่งหน้าจอ 3D ตลอดโครงการ",
         "6. #133 · Studio และเอกสารตรงรุ่น",
         "7. ทดลองใช้จริงและขยายผล",
         "8. หลักฐานและ Checkpoint สำหรับส่งต่องาน"
       ],
-      "bytes": 95865,
+      "bytes": 97700,
       "extension": ".md"
     },
     {
@@ -2711,7 +2712,7 @@
       "headings": [
         "Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0"
       ],
-      "bytes": 7730,
+      "bytes": 7576,
       "extension": ".md"
     },
     {
@@ -2730,7 +2731,7 @@
         "กติกาตัดสิน",
         "กันการทำงานซ้ำก่อนปิดใบ"
       ],
-      "bytes": 23428,
+      "bytes": 23828,
       "extension": ".md"
     },
     {
@@ -12446,7 +12447,7 @@
       "path": "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
       "group": "rf05",
       "headings": [],
-      "bytes": 167889,
+      "bytes": 170842,
       "extension": ".json"
     },
     {
@@ -21085,6 +21086,16 @@
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_chat_evidence_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_chat_evidence_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_chat_evidence_md",
       "target": "doc_src_docs_outputs_active_relay_board_md",
       "relation": "references"
     },
@@ -21236,6 +21247,11 @@
     {
       "source": "doc_src_docs_outputs_muji_relay_decisions_md",
       "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_decisions_md",
+      "target": "topic_storage",
       "relation": "mentions"
     },
     {
@@ -21550,11 +21566,6 @@
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_src_docs_outputs_active_relay_board_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
       "target": "doc_src_docs_outputs_muji_relay_handoff_md",
       "relation": "references"
     },
@@ -21565,37 +21576,7 @@
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
       "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_00_start_here_rf05_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_agents_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "target": "doc_src_docs_outputs_active_relay_board_json",
       "relation": "references"
     },
     {

@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T03:43:15+07:00",
+  "updated_at_ict": "2026-12-18T04:55:26+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1751,17 +1751,17 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T03:43:15+07:00",
+    "updated_at_ict": "2026-12-18T04:55:26+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "implementation_review": {
-      "updated_at_ict": "2026-12-18T03:43:15+07:00",
+      "updated_at_ict": "2026-12-18T04:55:26+07:00",
       "scope": "MUJI · CP0–CP13",
       "active_checkpoint": "CP0",
       "ticket": 131,
       "related_ticket": 138,
       "code": "C044",
       "state": "BLOCKED",
-      "reason": "Backend failed on the reviewed source. CP0 handoff prepared. No candidate submitted.",
+      "reason": "Backend failed on the reviewed source. CP0 instructions sent. No candidate accepted.",
       "reviewed_source": "cc06d81ee620c2a64766fb797f2b44298abdcf6b",
       "backend_job": "https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb",
       "source_full_receipt": null,
@@ -1774,6 +1774,56 @@
         "lead_verdict": null
       },
       "next": "Start CP0 R1–R5. Preserve the C038 and #138 handoff for CP1. Return every checkpoint to independent review.",
+      "issue_scope": {
+        "updated_issues": [
+          131,
+          132,
+          133,
+          134,
+          135,
+          138
+        ],
+        "created_issues": [
+          139,
+          140,
+          141
+        ],
+        "checkpoint_owners": {
+          "CP0": 131,
+          "CP1": 138,
+          "CP2": 139,
+          "CP3": 131,
+          "CP4": 131,
+          "CP5": {
+            "quantity_and_signoff": 131,
+            "price_trace": 140
+          },
+          "CP6": 132,
+          "CP7": 132,
+          "CP8": 133,
+          "CP9": 133,
+          "CP10": 133,
+          "CP11": 141,
+          "CP12": 134,
+          "CP13": 135
+        },
+        "developer_handoff": "CP0 requested. Return diff and Walkthrough for R1-R5 before CP1. No acceptance implied.",
+        "ci_cd": {
+          "provider": "CircleCI",
+          "release_owner": "authorized coordinator",
+          "release_branch": "main",
+          "pipeline": [
+            "master-red-ledger",
+            "Docker images built on CircleCI",
+            "Artifact Registry digests",
+            "Cloud Run canary",
+            "L1/L2/L3 and rollback policy"
+          ],
+          "deploy_production": false,
+          "run_onprod_livetest": false,
+          "google_cloud_build": false
+        }
+      },
       "review_guidance": {
         "decision": "D10 / E16",
         "scope": "CP0 stays backend-only. Require file ownership for every CP. Review the first house draft at CP1.",
@@ -1810,6 +1860,7 @@
       "price_review": {
         "checkpoint": "CP5",
         "ticket": 131,
+        "price_trace_issue": 140,
         "items": [
           "C045",
           "C046"
@@ -1861,7 +1912,7 @@
     },
     "additional_counts": {
       "done": 2,
-      "total": 3
+      "total": 6
     },
     "github_open_in_scope": [
       131,
@@ -1869,7 +1920,10 @@
       133,
       134,
       135,
-      138
+      138,
+      139,
+      140,
+      141
     ],
     "engineering_next": 131,
     "plan_document": "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
@@ -1904,6 +1958,49 @@
         "url": "https://github.com/Pruek-Sang/scaffold/issues/138",
         "status": "OPEN",
         "title": "Reference calibration • flexible 2D and 3D proportions for 12 houses"
+      },
+      {
+        "github_issue": 139,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/139",
+        "status": "OPEN",
+        "title": "[P0][MUJI CP2] จัดห้องอัตโนมัติภายในกรอบบริษัทและตรวจสิทธิ์ฝ่ายขาย",
+        "checkpoint": "CP2",
+        "receives_from": [
+          "#138 frame / #131 C038"
+        ],
+        "returns_to": [
+          "#138",
+          "#131",
+          "#132",
+          "#133"
+        ]
+      },
+      {
+        "github_issue": 140,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/140",
+        "status": "OPEN",
+        "title": "[P0][MUJI CP5] เชื่อมสมุดราคาเข้ากับ BOQ จริงและตรวจเส้นทางราคา P1–P7",
+        "checkpoint": "CP5",
+        "receives_from": [
+          "#131 C045 / #139 layout"
+        ],
+        "returns_to": [
+          "#131 C046",
+          "#133"
+        ]
+      },
+      {
+        "github_issue": 141,
+        "url": "https://github.com/Pruek-Sang/scaffold/issues/141",
+        "status": "OPEN",
+        "title": "[P1][MUJI CP11] ทดลองกระบวนการขายและแก้แบบกับบริษัทรับสร้างบ้าน",
+        "checkpoint": "CP11",
+        "receives_from": [
+          "#133 CP10"
+        ],
+        "returns_to": [
+          "#134"
+        ]
       }
     ],
     "tests": {

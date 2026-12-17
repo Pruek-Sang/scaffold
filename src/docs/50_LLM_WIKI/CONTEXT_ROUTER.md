@@ -3,9 +3,10 @@
 ## RF05 · MUJI · คำสั่งและมติปัจจุบัน
 
 - เริ่ม [บอร์ดกลาง](../outputs/ACTIVE_RELAY_BOARD.md#muji-relay) และ `owner_handoff.implementation_review` ใน [JSON](../outputs/ACTIVE_RELAY_BOARD.json) อ่าน [Implement Plan](../outputs/muji-relay/IMPLEMENT_PLAN.md) กับ [Handoff](../outputs/muji-relay/HANDOFF.md) ก่อนเปิดผลเก่า
-- ทวน [คำสั่ง E01–E16](../outputs/muji-relay/CHAT_EVIDENCE.md) และ [มติ](../outputs/muji-relay/DECISIONS.md) แยกคำสั่งเจ้าของ ข้อมูลสำรวจ และผลรับจริง อ่าน [วิธีตรวจแยกคน](../outputs/muji-relay/REVIEW_GUIDE.md) ก่อนลงผล
+- ทวน [คำสั่ง E01–E17](../outputs/muji-relay/CHAT_EVIDENCE.md) และ [มติ](../outputs/muji-relay/DECISIONS.md) แยกคำสั่งเจ้าของ ข้อมูลสำรวจ และผลรับจริง อ่าน [วิธีตรวจแยกคน](../outputs/muji-relay/REVIEW_GUIDE.md) ก่อนลงผล
 - ก่อนแก้ไฟล์เปิด [แยกโค้ดตามสาขา](../outputs/muji-relay/IMPLEMENT_PLAN.md#discipline-map) ก่อนส่งผลงานบ้านตรวจ [รูปทรงสีพื้น](../outputs/muji-relay/IMPLEMENT_PLAN.md#house-review) และแยกการดูร่างจาก [การรับ CP](../outputs/muji-relay/REVIEW_GUIDE.md#intake) กับ [การปิดใบ](../outputs/muji-relay/IMPLEMENT_PLAN.md#first-close)
-- ราคา #131 C045–C046 เปิด [CP5](../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md) และ [P1–P7](../outputs/muji-relay/BOQ_PRICE_TRACE.md) ใช้ Run และรุ่นเล่มกำกับตัวเลข ห้ามปะปนยอดจากสำเนา Neon กับ Fast หรือทะเบียนเดิม
+- ราคา #140 และ #131 C045–C046 เปิด [CP5](../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md) และ [P1–P7](../outputs/muji-relay/BOQ_PRICE_TRACE.md) ใช้ Run และรุ่นเล่มกำกับตัวเลข ห้ามปะปนยอดจากสำเนา Neon กับ Fast หรือทะเบียนเดิม
+- ใบเสริมปัจจุบัน [#139 จัดห้อง](../outputs/muji-relay/IMPLEMENT_PLAN.md#cp2) · [#140 เส้นทางราคา](../outputs/muji-relay/IMPLEMENT_PLAN.md#cp5) · [#141 ทดลองกับบริษัท](../outputs/muji-relay/IMPLEMENT_PLAN.md#cp11) ดู [D11](../outputs/muji-relay/DECISIONS.md) และข้อกำหนด CircleCI ก่อนส่งต่อ
 
 Purpose: route SCAFFOLD work to the right docs, code, tests, and evidence before implementation.
 
