@@ -16,6 +16,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,9 +25,21 @@ from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
-from app.schemas.spec import ProjectSpecCreate, ProjectSpecRead, ProjectSpecUpdate, SpecReviseRequest
+from app.schemas.spec import (
+    ProjectSpecCreate,
+    ProjectSpecRead,
+    ProjectSpecUpdate,
+    SpecLayoutPreviewRequest,
+    SpecReviseRequest,
+)
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
+from app.services.bounded_relayout import (
+    LayoutChangeRequest,
+    LayoutPolicy,
+    default_company_layout_policy,
+    solve_bounded_relayout,
+)
 from app.services.spec_service import SpecService
 from app.security.project_access import (
     AccessPolicy,
@@ -179,4 +192,76 @@ async def revise_spec(
         spec_id=spec_id,
         edits=payload.edits,
         current_user=current_user,
+    )
+
+
+@router.post("/{spec_id}/layout-preview")
+async def preview_bounded_layout(
+    spec_id: uuid.UUID,
+    payload: SpecLayoutPreviewRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_role("Project Owner", "Design Engineer", "Contractor", "Sales Advisor", "Sales")
+    ),
+) -> JSONResponse:
+    """Read-only bounded room re-layout preview inside the company-approved frame (#139).
+
+    Never mutates specs, never creates a DesignRun, and derives policy strictly from the
+    persisted spec rather than client-supplied privileges or policy overrides.
+    """
+    _ = current_user
+    stmt = select(ProjectSpec).where(
+        ProjectSpec.id == spec_id,
+        ProjectSpec.project_id == project.id,
+    )
+    spec = (await db.execute(stmt)).scalars().first()
+    if spec is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Spec version not found in this project",
+        )
+    spec_json = spec.spec_json if isinstance(spec.spec_json, dict) else {}
+    brief_cfg = spec_json.get("brief_configuration")
+    pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
+    stored_policy = brief_cfg.get("layout_policy") if isinstance(brief_cfg, dict) else None
+    if isinstance(stored_policy, dict):
+        try:
+            policy = LayoutPolicy.model_validate(stored_policy)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid persisted layout_policy: {exc}",
+            ) from exc
+    else:
+        archetype_id = (
+            str(pilot_cfg.get("archetype_id") or "")
+            if isinstance(pilot_cfg, dict)
+            else ""
+        )
+        if archetype_id not in ("SC-1F-MUJI", "SC-2F-HIP"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Bounded layout preview requires a pilot archetype or persisted layout_policy.",
+            )
+        mirror_default = bool(pilot_cfg.get("mirror_x", False)) if isinstance(pilot_cfg, dict) else False
+        policy = default_company_layout_policy(
+            "SC-1F-MUJI" if archetype_id == "SC-1F-MUJI" else "SC-2F-HIP",
+            mirror_x=mirror_default,
+        )
+    change_req = LayoutChangeRequest(
+        target_bedrooms=payload.target_bedrooms,
+        target_bathrooms=payload.target_bathrooms,
+        target_parking_count=payload.target_parking_count,
+        mirror_x=payload.mirror_x,
+        source_run_id=payload.source_run_id,
+        source_revision_id=str(spec.id),
+        lot_width_m=payload.lot_width_m,
+        lot_depth_m=payload.lot_depth_m,
+        request_sequence=payload.request_sequence,
+    )
+    preview = solve_bounded_relayout(policy, change_req)
+    return JSONResponse(
+        content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
+        headers={"Cache-Control": "private, no-store"},
     )

@@ -58,3 +58,18 @@ class SpecReviseRequest(BaseModel):
     Example: ``{"site.plot_width_m": 14, "program.bedroom_count": 4}``
     """
     edits: dict[str, Any]
+
+
+class SpecLayoutPreviewRequest(BaseModel):
+    """Read-only bounded room re-layout preview request (never mutates DB or creates a run)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_bedrooms: int = Field(..., ge=1, le=8)
+    target_bathrooms: Optional[int] = Field(default=None, ge=1, le=6)
+    target_parking_count: Optional[int] = Field(default=None, ge=0, le=4)
+    mirror_x: Optional[bool] = None
+    source_run_id: Optional[str] = None
+    lot_width_m: Optional[float] = Field(default=None, gt=0.0)
+    lot_depth_m: Optional[float] = Field(default=None, gt=0.0)
+    request_sequence: int = Field(default=1, ge=1)

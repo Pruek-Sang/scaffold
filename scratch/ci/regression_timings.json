@@ -27,7 +27,13 @@
         "tests/unit/test_archetype_catalog.py::test_v2_reference_assets_and_disjoint_landmarks",
         "tests/unit/test_archetype_catalog.py::test_v2_muji_feature_order_and_wrong_side_failures",
         "tests/unit/test_archetype_catalog.py::test_silhouette_bounds_proposal_marks_preliminary_only",
-        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_muji_architectural_geometry_left_and_right"
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_muji_architectural_geometry_left_and_right",
+        "tests/unit/test_bounded_relayout.py::test_muji_bounded_relayout_1_2_3_bedrooms_and_4br_infeasible",
+        "tests/unit/test_bounded_relayout.py::test_hip_4br_baseline_and_5br_honest_infeasible",
+        "tests/unit/test_bounded_relayout.py::test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints",
+        "tests/unit/test_bounded_relayout.py::test_house_model_proposal_validation_complete_incomplete_wrong_unit_and_conflict",
+        "tests/unit/test_bounded_relayout.py::test_project_access_sales_member_rbac_unit",
+        "tests/api/test_rbac.py::test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_gets_404"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

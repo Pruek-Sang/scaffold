@@ -21,10 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
-from app.models.bim_core import Assumption, Project, ProjectSpec, SignOff
+from app.models.bim_core import Assumption, Project, ProjectMember, ProjectSpec, SignOff
 from app.models.admin import User, UserRole
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
+from app.security.project_access import SALES_PROPOSAL_ONLY_ROLES
 from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
 from app.services.brief_materialization import materialize_brief_to_rooms
 from app.services.calculators.stair_geometry import StairGeometryInputError
@@ -263,6 +264,8 @@ class SpecService:
             HTTPException 403: Engineer-only field edited without engineer role.
         """
         spec = await self._get_spec_or_404(project_id, spec_id)
+        project = await self._verify_project_exists(project_id)
+        await self._check_not_sales_member(project, current_user)
 
         # Immutability check
         if not spec.is_latest:
@@ -312,6 +315,8 @@ class SpecService:
             HTTPException 409: Spec is already finalized.
         """
         spec = await self._get_spec_or_404(project_id, spec_id)
+        project = await self._verify_project_exists(project_id)
+        await self._check_not_sales_member(project, current_user)
         if spec.status == "finalized":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -360,6 +365,7 @@ class SpecService:
         """
         spec = await self._get_spec_or_404(project_id, spec_id)
         project = await self._verify_project_exists(project_id)
+        await self._check_not_sales_member(project, current_user)
 
         # Immutability check — only latest can be revised
         if not spec.is_latest:
@@ -568,6 +574,33 @@ class SpecService:
         if user is None or user.user_roles is None:
             return set()
         return {ur.role.name for ur in user.user_roles if ur.role}
+
+    async def _check_not_sales_member(
+        self, project: Project, current_user: User
+    ) -> None:
+        """Defense-in-depth: prevent sales project members from mutating specs or policies."""
+        if project.owner_id == current_user.id:
+            return
+        stmt = (
+            select(ProjectMember.role)
+            .where(
+                ProjectMember.project_id == project.id,
+                ProjectMember.user_id == current_user.id,
+            )
+            .limit(1)
+        )
+        member_role = (await self.db.execute(stmt)).scalar_one_or_none()
+        if member_role and member_role.strip().lower() in SALES_PROPOSAL_ONLY_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "E403002",
+                    "message": (
+                        "Sales members may preview bounded layouts only and cannot modify "
+                        "company layout policies or spec versions directly."
+                    ),
+                },
+            )
 
     async def _check_signed_locks(self, spec_id: uuid.UUID) -> None:
         """Reject spec_json edits when any discipline sign-off is approved."""

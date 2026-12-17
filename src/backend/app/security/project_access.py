@@ -86,6 +86,20 @@ class ProjectForbiddenError(HTTPException):
         super().__init__(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 
+SALES_PROPOSAL_ONLY_ROLES: frozenset[str] = frozenset({"sales", "sales_advisor"})
+
+
+def is_sales_member(project: Project, user: User) -> bool:
+    """Return True if *user* is a non-owner ProjectMember restricted to sales proposals."""
+    if project.owner_id == user.id:
+        return False
+    return any(
+        member.user_id == user.id
+        and str(getattr(member, "role", "") or "").strip().lower() in SALES_PROPOSAL_ONLY_ROLES
+        for member in project.members
+    )
+
+
 def _check_project_access(
     project: Project,
     user: User,
@@ -94,7 +108,8 @@ def _check_project_access(
     """Return True if *user* satisfies *policy* for *project*.
 
     Wave 1 v1: no admin bypass. Admin role bypass can be added in a
-    follow-up wave.
+    follow-up wave. Sales members retain READ (including read-only layout
+    previews) while WRITE mutations are denied with 403.
     """
     # Owner always has full access
     if project.owner_id == user.id:
@@ -108,8 +123,9 @@ def _check_project_access(
     # because the relationship is eagerly loaded (see joinedload in _dep).
     for member in project.members:
         if member.user_id == user.id:
-            # Wave 1: any project membership grants READ and WRITE.
-            # Finer-grained write roles can be added when needed.
+            role_norm = str(getattr(member, "role", "") or "").strip().lower()
+            if policy == AccessPolicy.WRITE and role_norm in SALES_PROPOSAL_ONLY_ROLES:
+                return False
             return True
 
     return False
