@@ -860,6 +860,41 @@ def test_every_fixture_has_supply_drain_or_soil_and_vent_coverage() -> None:
     assert any(node.node_type == "vent_to_roof" for node in model.nodes)
 
 
+def test_frozen_segment_order_preserves_unknown_rows_points_and_hash_sensitivity() -> None:
+    order = ["VENT-07", "DRAIN-08", "SUPPLY-01"]
+    rows = [
+        {"id": f"db-{i}", "segment_type": key.split("-")[0].lower(), "diameter_mm": 50,
+         "properties": {"segment_id": key, "points": [
+             {"x_m": 4, "y_m": 2}, {"x_m": 1, "y_m": 2, "z_m": 1.8},
+         ]}}
+        for i, key in enumerate([*order, "VENT-09", "VENT-04"])
+    ]
+    frozen = deepcopy(rows)
+
+    def ledger(segments, schedule):
+        return build_house_source_ledger(
+            project_id="p", project_name="test", project_code="T", design_run_id="r",
+            spec_version=1, rooms=[], boq_items=[], spec_json={},
+            calc_results={"sanitary": {"route_measurements": {
+                "rows": [{"segment_id": key} for key in schedule],
+            }}},
+            geom_data={"plumbing_segments": segments}, source_timestamp="2026-12-17T00:00:00+00:00",
+        )
+
+    baseline = ledger(rows, order)
+    assert ledger(rows[2:] + rows[:2], order) == baseline
+    assert rows == frozen
+    routes = baseline["sanitary"]["pipe_routes"]
+    assert [r["route_id"] for r in routes] == [*order, "VENT-04", "VENT-09"]
+    assert routes[0]["points"] == frozen[0]["properties"]["points"]
+    assert [r["route_id"] for r in ledger(rows, [])["sanitary"]["pipe_routes"]] == [
+        row["properties"]["segment_id"] for row in rows
+    ]
+    altered = deepcopy(rows)
+    altered[1]["properties"]["points"][0]["x_m"] += 0.001
+    assert ledger(altered, order)["ledger_hash"] != baseline["ledger_hash"]
+
+
 def test_frozen_fixture_schedule_survives_database_row_reordering() -> None:
     """A new query plan can return the same placement batches in a different order."""
     schedule = [{"fixture_id": f"FX-{n:02}", "type": "lavatory"} for n in range(13)]

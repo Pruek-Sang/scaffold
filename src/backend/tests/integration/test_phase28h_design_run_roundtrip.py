@@ -702,6 +702,19 @@ async def test_phase28i_complete_source_brief_variation(
     assert generator_input.spec_version == run["input_snapshot"]["version"] == canvas["spec_version"] == spec["version"]
     (tmp_path / "source-input.json").write_text(json.dumps(asdict(generator_input), indent=2, default=str), encoding="utf-8")
     source_before = asdict(generator_input)
+    if case == "one-floor-wet-core":
+        # Exercise the same real rows with an adverse retrieval order, even
+        # when both actual DB reads happen to use the same query plan.
+        measured = generator_input.calc_results["sanitary"]["route_measurements"]["rows"]
+        route_ids = [row["segment_id"] for row in measured]
+        assert len(route_ids) > 1 and len(set(route_ids)) == len(route_ids)
+        assert [r["route_id"] for r in generator_input.house_ledger["sanitary"]["pipe_routes"]] == route_ids
+        raw_segments = data[5]["plumbing_segments"]
+        assert len(raw_segments) == len(route_ids)
+        reordered = {**data[5], "plumbing_segments": list(reversed(raw_segments))}
+        replay = _build_generator_input(*data[:5], reordered, data[6])
+        assert replay.house_ledger == generator_input.house_ledger
+        assert replay.house_manifest == generator_input.house_manifest
     expected_trace = json.loads(json.dumps(build_sanitary_artifact_trace(build_sanitary_route_model(generator_input))))
     artifacts = {}
     for code, name in (("FLR-PLAN-DXF", "package.zip"), ("LOAD-SCHEDULE", "load-schedule.xlsx"),

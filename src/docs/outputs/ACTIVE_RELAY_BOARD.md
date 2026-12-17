@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 06:13 ICT
+## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 07:20 ICT
 
 [บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และอีก 3 ใบเสริม รวมปิด 7/15 ใบ งานภาพผ่าน 0/12 แบบ
 
@@ -11,6 +11,11 @@
 | รอส่งต่อ | [#132](https://github.com/Pruek-Sang/scaffold/issues/132) → [#133](https://github.com/Pruek-Sang/scaffold/issues/133) | ตรวจภาพจริง 360° กับ Prompt ก่อนและหลัง เทียบผังและเอกสารจาก Run เดียวกัน ตรวจ Live เฉพาะเอกสารและ 2D เลื่อน Live A/B จนสเปกนิ่งและมีหลักฐานภาพ |
 | หลังงานนำร่อง | [#134](https://github.com/Pruek-Sang/scaffold/issues/134) → [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | ตรวจครบทุกสาขาทุกแผ่นอีก 6+4 แบบ แยกผลก่อนเปิดทีละแบบ |
 | คู่ขนาน | [#136](https://github.com/Pruek-Sang/scaffold/issues/136) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137) | คืนพื้นที่ไดรฟ์ D และใช้ CircleCI ทันที ไม่มีผลต่อการปิดใบหลักโดยอัตโนมัติ |
+
+**FAIL · [Pipeline 50](https://app.circleci.com/workflow/53d31e0d-189a-4c52-a3af-634f6bbebf63)** ที่ `0f4917a2` เวลา 06:32:12–07:19:10 ICT Full 2,586/2,586, Fast 306/306, ROUND 65/66 ตัวตรวจ CI ที่เคยตกสองข้อผ่านแล้ว A→G ผ่านทั้ง [รอบ 49](https://app.circleci.com/workflow/2b7aaead-2ac1-45ca-b60a-4ed2ed136dfc) และรอบ 50 โดยยังไม่ทราบสาเหตุ HTTP 400 ในรอบ 48 ส่วน wet-core ผ่านเมื่อแยก แต่ตกในการเทียบข้อมูลก่อนและหลังส่งออกที่ house_ledger กับ house_manifest รอบ 50 ไม่ได้ใบปิดงาน
+
+- ตรวจทะเบียนเก่าพบลำดับแถวท่อต่างจากลำดับที่คำนวณ 24 ตำแหน่งในแต่ละชุดที่มีท่อ 30 และ 37 แนว แก้บัญชีบ้านให้เรียงตาม segment_id ใน route_measurements จาก Run เดิม เก็บค่าทุกจุดและค่า Z ที่ขาดไว้ เงื่อนไขเดิมสำหรับรุ่นที่ไม่มีทะเบียน คงการเทียบทุกฟิลด์และแฮช ทวนกลับลำดับแถวจริงใน wet-core เพิ่มตัวตรวจการเปลี่ยนพิกัด 1 มม. ในชุด Full
+- เก็บผลการตรวจรายชื่อทั้ง 3 ชุดที่ `.tmp/lean-136-1217/pipeline50-audit.json` และการเทียบ Backend ที่ `pipeline50-contracts-audit.json` ย้าย 253 เคสจากรอบปกติไปชุด Full ครบ ตัวตรวจ Solar SLD ตรวจแยก 17 เคสโดยไม่โหลด conftest
 
 **FAIL · [Pipeline 48](https://app.circleci.com/workflow/88273280-f89e-4c23-aa5a-a2ae92108819)** ยืนยัน SHA `508a2061` ผ่าน CircleCI CLI · 05:24:38–06:12:28 ICT งานชุดหนัก 47 นาที 50 วินาที Full ผ่าน 671 + 564 + 828 + 523 = 2,586/2,586 รวม HIP ทั้ง 4 เคส Fast ผ่าน 306/306 และ ROUND ผ่าน 64/66 รายชื่อและพารามิเตอร์ทั้งสามชุดตรงกับ JUnit ที่ 66b8c0f3 ไม่มีเคสหาย เก็บผลจริงที่ `.tmp/lean-136-1217/pipeline48-audit.json` ไม่มีใบรับผลปิดงาน เพราะกลุ่ม 2 ตก ROUND สองเคส และตัวตรวจ CI ตกอีกสองข้อ
 

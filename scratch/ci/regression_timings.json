@@ -36,6 +36,9 @@
       }
     },
     "full": {
+      "additions": [
+        "tests/services/test_phase27_sanitary_route_model.py::test_frozen_segment_order_preserves_unknown_rows_points_and_hash_sensitivity"
+      ],
       "count": 2586,
       "inventory": "9d45d65526b57915384861cd6397b79ae469efbf7d555bd74f26bb22fa426f5b",
       "seconds": {

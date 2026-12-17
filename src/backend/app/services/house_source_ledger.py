@@ -730,6 +730,21 @@ def _build_sanitary_ledger(
             }
         )
         seen_route_ids.add(route_id)
+    # A PostgreSQL scan may return different batches first on the next read.
+    # The materializer records the order of complete segments in the frozen
+    # measurement register. Keep explicit routes first and never reorder points.
+    measurements = _extract_list(_calc_section(sanitary, "route_measurements"), "rows")
+    ordinal = {
+        _stringify(row["segment_id"]): index
+        for index, row in enumerate(measurements) if row.get("segment_id")
+    }
+    if ordinal and normalized_routes:
+        normalized_routes.sort(key=lambda row: (
+            row["source_ref"]["source_table"] != "bim.pipe_routes",
+            ordinal.get(row["route_id"], len(measurements)),
+            row["route_id"],
+            row["source_ref"]["source_id"],
+        ))
     if not normalized_routes:
         normalized_routes.extend(routes)
 
