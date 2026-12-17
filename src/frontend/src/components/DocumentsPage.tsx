@@ -15,9 +15,13 @@ import { useDocumentsQuery } from "./useDocumentsQuery";
 
 interface DocumentsPageProps {
   projectId: string;
+  designRunId?: string | null;
 }
 
-export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
+export const DocumentsPage: FC<DocumentsPageProps> = ({
+  projectId,
+  designRunId: explicitRunId,
+}) => {
   const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const {
@@ -36,7 +40,7 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({ projectId }) => {
     search,
     setActiveFilter,
     setSearch,
-  } = useDocumentsQuery(projectId);
+  } = useDocumentsQuery(projectId, explicitRunId);
 
   if (!projectId) {
     return (

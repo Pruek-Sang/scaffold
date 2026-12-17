@@ -542,4 +542,43 @@ describe("DocumentsPage", () => {
     expect(statusRequest).toHaveBeenCalledWith("run-001", "current-batch");
     expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
   });
+
+  it("binds document queries and package downloads strictly to an explicit designRunId without mixing latest schedule runs", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    const exportsSpy = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(exportsList);
+    const zip = new Blob(
+      [zipSync({ "ok.txt": strToU8("ok") }).slice().buffer],
+      { type: "application/zip" },
+    );
+    const pkgSpy = vi
+      .spyOn(api, "downloadProjectPackage")
+      .mockResolvedValue(zip);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(
+      <DocumentsPage projectId="proj-001" designRunId="run-historical-001" />,
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() =>
+      expect(exportsSpy).toHaveBeenCalledWith(
+        "run-historical-001",
+        expect.anything(),
+      ),
+    );
+    expect(exportsSpy).not.toHaveBeenCalledWith("run-001", expect.anything());
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /ดาวน์โหลดแบบตัวอย่าง/i }),
+    );
+    await waitFor(() =>
+      expect(pkgSpy).toHaveBeenCalledWith(
+        "proj-001",
+        "preview",
+        "run-historical-001",
+      ),
+    );
+  });
 });

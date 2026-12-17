@@ -142,7 +142,10 @@ async function waitForCanonicalExports(
   );
 }
 
-export function useDocumentsQuery(projectId: string) {
+export function useDocumentsQuery(
+  projectId: string,
+  explicitRunId?: string | null,
+) {
   const queryClient = useQueryClient();
   const [activeFilter, setActiveFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -157,7 +160,7 @@ export function useDocumentsQuery(projectId: string) {
     queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
     queryKey: scheduleKey(projectId),
   });
-  const designRunId = scheduleQuery.data?.design_run_id ?? null;
+  const designRunId = explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
 
   const exportsQuery = useQuery({
     enabled: Boolean(designRunId),
@@ -166,11 +169,17 @@ export function useDocumentsQuery(projectId: string) {
   });
 
   const generateOneMutation = useMutation({
-    mutationFn: (documentCode: string) =>
-      generateDesignRunExport(designRunId!, documentCode),
-    onSuccess: async () => {
+    mutationFn: async (documentCode: string) => {
+      const targetRunId = designRunId;
+      if (!targetRunId) {
+        throw new Error("No design run selected for document export.");
+      }
+      const result = await generateDesignRunExport(targetRunId, documentCode);
+      return { result, targetRunId };
+    },
+    onSuccess: async ({ targetRunId }) => {
       await queryClient.invalidateQueries({
-        queryKey: runExportsKey(designRunId),
+        queryKey: runExportsKey(targetRunId),
       });
       await queryClient.invalidateQueries({
         queryKey: scheduleKey(projectId),
@@ -180,13 +189,17 @@ export function useDocumentsQuery(projectId: string) {
 
   const generateAllMutation = useMutation({
     mutationFn: async () => {
+      const targetRunId = designRunId;
+      if (!targetRunId) {
+        throw new Error("No design run selected for batch export.");
+      }
       setGenerateAllProgress({ done: 0, total: GENERATE_ALL_CODES.length });
       const previousExports = await queryClient.fetchQuery({
-        queryFn: () => fetchDesignRunExports(designRunId!),
-        queryKey: runExportsKey(designRunId),
+        queryFn: () => fetchDesignRunExports(targetRunId),
+        queryKey: runExportsKey(targetRunId),
         staleTime: 0,
       });
-      const batch = await generateAllDesignRunExports(designRunId!);
+      const batch = await generateAllDesignRunExports(targetRunId);
       const batchInfo = batch.batch_id
         ? { id: batch.batch_id, count: batch.document_count }
         : undefined;
@@ -194,21 +207,22 @@ export function useDocumentsQuery(projectId: string) {
         done: 0,
         total: batchInfo?.count ?? GENERATE_ALL_CODES.length,
       });
-      return waitForCanonicalExports(
+      const exports = await waitForCanonicalExports(
         queryClient,
-        designRunId!,
+        targetRunId,
         new Set(previousExports.map((item) => item.id)),
         batchInfo,
         (done, total) => setGenerateAllProgress({ done, total }),
       );
+      return { exports, targetRunId };
     },
     onSettled: () => {
       setGenerateAllProgress(null);
     },
-    onSuccess: async () => {
+    onSuccess: async ({ targetRunId }) => {
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: runExportsKey(designRunId),
+          queryKey: runExportsKey(targetRunId),
         }),
         queryClient.invalidateQueries({
           queryKey: scheduleKey(projectId),
@@ -219,11 +233,15 @@ export function useDocumentsQuery(projectId: string) {
 
   const generateCategoryMutation = useMutation({
     mutationFn: async (codes: string[]) => {
+      const targetRunId = designRunId;
+      if (!targetRunId) {
+        throw new Error("No design run selected for category export.");
+      }
       setActiveCategoryCodes(codes);
       for (const code of codes) {
-        await generateDesignRunExport(designRunId!, code);
+        await generateDesignRunExport(targetRunId, code);
         await queryClient.invalidateQueries({
-          queryKey: runExportsKey(designRunId),
+          queryKey: runExportsKey(targetRunId),
         });
       }
     },
@@ -238,20 +256,32 @@ export function useDocumentsQuery(projectId: string) {
   });
 
   const packageMutation = useMutation({
-    mutationFn: (audience: PackageAudience) =>
-      downloadProjectPackage(projectId, audience, designRunId!),
-    onSuccess: (blob, audience) => {
+    mutationFn: async (audience: PackageAudience) => {
+      const targetRunId = designRunId;
+      if (!targetRunId) {
+        throw new Error("No design run selected for package download.");
+      }
+      const blob = await downloadProjectPackage(projectId, audience, targetRunId);
+      return { blob, targetRunId };
+    },
+    onSuccess: ({ blob, targetRunId }, audience) => {
       downloadBlob(
         blob,
         audience === "preview"
-          ? `PRELIMINARY-preview-${designRunId?.slice(0, 8)}.zip`
+          ? `PRELIMINARY-preview-${targetRunId.slice(0, 8)}.zip`
           : `${audience}-package.zip`,
       );
     },
   });
 
   const lapin3dMutation = useMutation({
-    mutationFn: () => downloadLapin3dPackage(designRunId!),
+    mutationFn: () => {
+      const targetRunId = designRunId;
+      if (!targetRunId) {
+        throw new Error("No design run selected for 3D package download.");
+      }
+      return downloadLapin3dPackage(targetRunId);
+    },
     onSuccess: (blob) => {
       downloadBlob(blob, "lapin-3d-package.zip");
     },
