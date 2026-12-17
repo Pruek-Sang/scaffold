@@ -409,30 +409,12 @@ class TestC2DimSourceMapDxfMeasurement:
 class TestC3FourWayDrift:
     """4-way drift: source_map / DXF / PDF / XLSX consistency."""
 
-    def test_four_way_drift_detection_source_dxf_pdf_xlsx(self) -> None:
+    def test_floor_pdf_dimension_drift_from_source(self) -> None:
         """No dimension drift > tolerance between any artifact pair."""
         inp = _make_boq_input()
-        gen = DXFGenerator()
-        result = asyncio.run(gen.generate(inp))
-        zf = zipfile.ZipFile(io.BytesIO(result.content))
-
-        # Get dim_source_map
-        ds_map_path = next(
-            (n for n in zf.namelist() if n.startswith("proofs/dim_source_map_")),
-            None,
-        )
-        assert ds_map_path is not None, "No dim_source_map found in ZIP"
-        ds_map = json.loads(zf.read(ds_map_path))
-
-        dxf_measurements = _read_floor_measurements(zf, ds_map)
-
-        # Read actual PDF strokes, labels and physical scale, not just label-map metadata.
+        from tests.helpers.document_source import floor_sources
         pdf = asyncio.run(FloorPlanPDFGenerator().generate(inp))
-        manifest = json.loads(zf.read("manifest.json"))
-        source_maps = {str(row["floor_number"]): json.loads(zf.read(row["proofs"]["dim_source_map"]))
-                       for row in manifest["floors"]}
-        model = json.loads(zf.read("proofs/drawing_set_model.json"))
-        floor_models = {str(row["floor_number"]): row for row in model["composition"]["floors"]}
+        source_maps, floor_models = floor_sources(inp)
         assert set(source_maps) == set(floor_models) == {"1", "2"}
         assert verify_pdf_overall_dimensions(pdf.content, source_maps, list(source_maps), floor_models) == []
 
@@ -448,24 +430,6 @@ class TestC3FourWayDrift:
             corrupted_pdf = document.tobytes()
         errors = verify_pdf_overall_dimensions(corrupted_pdf, source_maps, list(source_maps), floor_models)
         assert "Floor 1: PDF overall dimension width label/stroke/scale does not match source" in errors
-
-        # Get dim_label_map
-        dim_label_path = ds_map_path.replace("dim_source_map", "dim_label_map")
-        dlm = json.loads(zf.read(dim_label_path))
-        pdf_labels = {entry["dim_id"]: float(entry["label_text"]) for entry in dlm["entries"]}
-        assert set(pdf_labels) == set(dxf_measurements)
-
-        # Run 4-way drift (no xlsx quantities in this context)
-        drift_result = verify_four_way_drift(
-            ds_map,
-            dxf_measurements,
-            pdf_labels,
-            xlsx_quantities=None,
-            tolerance=0.005,
-            tolerance_mm=1.0,
-        )
-
-        assert drift_result["drifts"] == []
 
     def test_four_way_drift_with_xlsx_trace_data(self) -> None:
         """4-way drift with XLSX Trace data detects source↔XLSX drift.

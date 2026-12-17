@@ -32,7 +32,7 @@ from app.services.calculators.orchestrator import calculate_house
 from app.services.calculators.room_program import build_residential_room_program
 from app.services.cross_artifact_trace import (
     build_electrical_artifact_trace,
-    build_engineer_package_parity,
+    build_document_parity,
     sanitary_slope_percent,
 )
 from app.services.design_runs import _attach_calculation_evidence
@@ -892,27 +892,14 @@ def test_native_leader_gate_rejects_the_old_rotated_anchor_even_with_correct_met
 
 
 @pytest.mark.asyncio
-async def test_persisted_floor_pdf_and_dxf_share_overall_wall_bounds() -> None:
+async def test_persisted_floor_pdf_has_ink_on_every_floor() -> None:
     input_data = await _input_from_spec(_three_phase_spec())
-    dxf = await DXFGenerator().generate(input_data)
     pdf = await FloorPlanPDFGenerator().generate(input_data)
 
-    report = verify_dxf_zip_quality(
-        dxf.content,
-        floor_plan_pdf_bytes=pdf.content,
-    )
-    assert report["cross_artifact"]["verdict"] == "PASS", report["cross_artifact"]
-    # This legacy fixture has no solved roof. Floor parity cannot make an
-    # incomplete elevation package pass the aggregate acceptance gate.
-    assert report["verdict"] == "FAIL"
-    assert report["local_verdict"] == "FAIL"
-    assert report["errors"] == [
-        "CAD_ROOF_SOURCE: 'solved_geometry'",
-        "Auxiliary sheets below local Phase 28 contract: E-SLD, RCP-F1, SECTION-A-A, "
-        "ELEV-SOUTH, ELEV-NORTH, ELEV-WEST, ELEV-EAST, RCP-F2, ROOF-PLAN"
-    ]
-    failed_checks = [check["check"] for check in report["checks"] if not check["pass"]]
-    assert failed_checks == ["drawing_sheet_scorecard_local_contract"]
+    with fitz.open(stream=pdf.content, filetype="pdf") as document:
+        assert len(document) == len(input_data.dxf_composition.floors)
+        for page in document:
+            assert page.get_drawings() and page.get_text().strip()
 
 
 def test_multiline_rcp_room_name_clears_its_ceiling_label_at_actual_font_height() -> None:
@@ -5829,7 +5816,6 @@ async def test_engineer_artifacts_share_exact_mep_trace() -> None:
     sld = await SLDGenerator().generate(input_data)
     load = await ScheduleGenerator("LOAD-SCHEDULE").generate(input_data)
     pipe = await PipeLayoutGenerator().generate(input_data)
-    dxf = await DXFGenerator().generate(input_data)
     fixture_schedule = await ScheduleGenerator("FIXTURE-SCHEDULE").generate(input_data)
     sld_text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(sld.content)).pages)
     assert "รอวิศวกรระบุชนิดเมน" in sld_text
@@ -5852,24 +5838,12 @@ async def test_engineer_artifacts_share_exact_mep_trace() -> None:
     schedule_text = " ".join(pdf_text.split())
     assert "Soil DN100 1:100" in schedule_text and "Drain DN50 1:50" in schedule_text
     assert "(Preliminary)" in pdf_text and "รอวิศวกรสุขาภิบาลยืนยัน" in pdf_text
-    with zipfile.ZipFile(io.BytesIO(dxf.content)) as archive:
-        sanitary_dxf = ezdxf.read(io.StringIO(archive.read("P-SANITARY.dxf").decode("utf-8")))
-    dxf_aliases = {
-        _xdata(entity)["fixture_id"]: entity.plain_text() if entity.dxftype() == "MTEXT" else str(entity.dxf.text)
-        for layout in sanitary_dxf.layouts for entity in layout
-        if entity.dxftype() in {"TEXT", "MTEXT"}
-        and _xdata(entity).get("fixture_id") in expected_aliases
-        and _xdata(entity).get("schedule_field") == "FIXTURE ID"
-    }
-    assert dxf_aliases == expected_aliases
-
     export_map = {
         "SLD": _export_for_parity(input_data, sld, 1),
         "LOAD-SCHEDULE": _export_for_parity(input_data, load, 2),
         "PIPE-LAYOUT": _export_for_parity(input_data, pipe, 3),
-        "FLR-PLAN-DXF": _export_for_parity(input_data, dxf, 4),
     }
-    proof = build_engineer_package_parity(export_map)
+    proof = build_document_parity(export_map)
 
     assert proof["verdict"] == "PASS", proof["errors"]
     assert proof["actual_source_completeness"] == {
@@ -5882,7 +5856,7 @@ async def test_engineer_artifacts_share_exact_mep_trace() -> None:
 
 
 @pytest.mark.asyncio
-async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tmp_path: Path) -> None:
+async def test_one_light_inventory_reaches_real_pdf_and_schedule_geometry(tmp_path: Path) -> None:
     spec = _one_phase_spec()
     spec["solar_intent"] = "none"
     spec["rooms"][0].update(type="bedroom", name="Bedroom", width=5.0, length=5.0)
@@ -5922,153 +5896,10 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
                          RoomBoundary(x_m=x / 1000, y_m=y / 1000, vertex_order=order, room_id=str(room["id"]))
                          for room in floor.rooms for order, (x, y) in enumerate(room["boundary_vertices"])]))
     source = replace(source, dxf_composition=synchronize_dxf_composition_with_mep(source))
-    generated = await DXFGenerator().generate(source)
-    with zipfile.ZipFile(io.BytesIO(generated.content)) as archive:
-        document = ezdxf.read(io.StringIO(archive.read("E-ELECTRICAL.dxf").decode("utf-8")))
-        package_contract = json.loads(archive.read("proofs/cad_package_contract.json"))
     expected_rooms = {str(room["id"]): 1 for room in floor.rooms}
     ceiling_violations = []
-    if any(_has_xdata_marker(line, "RCP_ROOM")
-           for line in document.modelspace().query("LINE")):
-        ceiling_violations.append("DXF invents ceiling grid without a ceiling source")
-
-    def assert_actual_light_shapes(drawing: Any) -> None:
-        actual = {}
-        for circle in drawing.modelspace().query("CIRCLE"):
-            data = _xdata(circle)
-            if data.get("sheet_layout") != "RCP-F1" or not _has_xdata_marker(circle, "RCP_LIGHT"):
-                continue
-            assert circle.dxf.radius > 0
-            strokes = [line for line in drawing.modelspace().query("LINE")
-                       if _xdata(line).get("device_id") == data["device_id"]
-                       and _xdata(line).get("sheet_layout") == "RCP-F1"]
-            assert len(strokes) == 2
-            actual[data["room_id"]] = actual.get(data["room_id"], 0) + 1
-        assert actual == expected_rooms
-
-    assert_actual_light_shapes(document)
-
     expected_device_codes = {str(item.id): item.label for item in placement.placements
                              if item.device_type in {"light", "switch"}}
-
-    def assert_actual_device_codes(drawing: Any) -> None:
-        labels = [entity for entity in drawing.modelspace().query("TEXT MTEXT")
-                  if _xdata(entity).get("sheet_layout") == "RCP-F1"
-                  and any(_has_xdata_marker(entity, marker)
-                          for marker in ("RCP_LIGHT", "RCP_SWITCH"))]
-        actual = {}
-        for entity in labels:
-            device_id = _xdata(entity)["device_id"]
-            primary = "Lighting fixture" if _has_xdata_marker(entity, "RCP_LIGHT") else "Switch"
-            assert entity.plain_text().splitlines() == [primary, expected_device_codes[device_id]]
-            assert device_id not in actual
-            actual[device_id] = entity.plain_text().splitlines()
-        external = [entity for entity in drawing.layout("E-101").query("TEXT MTEXT")
-                    if entity.has_xdata("SCAFFOLD") and _has_xdata_marker(entity, "RCP_DEVICE_CALLOUT")]
-        for device_id in {_xdata(entity)["device_id"] for entity in external}:
-            fields = [entity for entity in external if _xdata(entity)["device_id"] == device_id]
-            assert len(fields) == 2 and device_id not in actual
-            values = {_xdata(entity)["device_label_field"]: entity.plain_text() for entity in fields}
-            expected_primary = "Lighting fixture" if expected_device_codes[device_id].startswith("L-") else "Switch"
-            assert values == {"name": expected_primary, "reference": expected_device_codes[device_id]}
-            actual[device_id] = [values["name"], values["reference"]]
-        assert set(actual) == set(expected_device_codes)
-        assert len({tuple(lines) for lines in actual.values()}) == len(actual)
-        rcp_contract = next(sheet for file in package_contract["files"]
-                            for sheet in file["sheets"] if sheet["sheet_id"] == "E-101")
-        metrics = _model_metrics(drawing, rcp_contract, expected_device_codes)
-        assert metrics["rcp_device_annotation_error_count"] == 0, metrics["rcp_device_annotation_error_examples"]
-
-    assert_actual_device_codes(document)
-    label_victim = next(entity for entity in document.modelspace().query("TEXT MTEXT")
-                        if _xdata(entity).get("sheet_layout") == "RCP-F1"
-                        and _has_xdata_marker(entity, "RCP_LIGHT"))
-    original_label = label_victim.text if label_victim.dxftype() == "MTEXT" else label_victim.dxf.text
-    original_code = expected_device_codes[_xdata(label_victim)["device_id"]]
-    wrong_label = "Lighting fixture\\P" + next(code for code in expected_device_codes.values()
-                                               if code != original_code)
-    if label_victim.dxftype() == "MTEXT":
-        label_victim.text = wrong_label
-    else:
-        label_victim.dxf.text = wrong_label
-    with pytest.raises(AssertionError):
-        assert_actual_device_codes(document)
-    if label_victim.dxftype() == "MTEXT":
-        label_victim.text = original_label
-    else:
-        label_victim.dxf.text = original_label
-
-    def assert_rcp_paper_notes(drawing: Any) -> None:
-        layout = drawing.layout("E-101")
-        viewport = next(entity for entity in layout.query("VIEWPORT")
-                        if int(entity.dxf.id) > 1)
-        bottom = float(viewport.dxf.center.y) - float(viewport.dxf.height) / 2
-        top = float(viewport.dxf.center.y) + float(viewport.dxf.height) / 2
-        note_markers = {"RCP_NOTE", "RCP_LEGEND", "RCP_MATERIAL_SCHEDULE"}
-        paper_rows = [entity for entity in layout.query("TEXT MTEXT")
-                      if any(_has_xdata_marker(entity, marker) for marker in note_markers)]
-        assert len(paper_rows) == 7, "All two source notes and five source legend rows must survive"
-        assert not any(any(_has_xdata_marker(entity, marker) for marker in note_markers)
-                       for entity in drawing.modelspace().query("TEXT MTEXT")), "RCP sheet notes must not shrink the model viewport"
-        for entity in paper_rows:
-            bounds = bbox.extents([entity])
-            assert float(entity.dxf.char_height if entity.dxftype() == "MTEXT" else entity.dxf.height) >= 2.5
-            assert bounds.extmin.x >= 10 and bounds.extmax.x <= 410
-            if _has_xdata_marker(entity, "RCP_NOTE"):
-                assert top + 1 <= bounds.extmin.y < bounds.extmax.y <= top + 16
-            else:
-                assert bottom - 32 <= bounds.extmin.y < bounds.extmax.y <= bottom - 1
-        assert any("CEILING FINISH / GRID NOT SPECIFIED" in entity.plain_text()
-                   for entity in paper_rows)
-        assert any(entity.plain_text() == "LIGHT FIXTURES: 2" for entity in paper_rows)
-        assert float(viewport.dxf.view_height) / float(viewport.dxf.height) == pytest.approx(50)
-
-    assert_rcp_paper_notes(document)
-    paper_victim = next(entity for entity in document.layout("E-101").query("TEXT MTEXT")
-                        if _has_xdata_marker(entity, "RCP_NOTE"))
-    original_position = paper_victim.dxf.insert
-    paper_victim.dxf.insert = (200, 170, 0)
-    with pytest.raises(AssertionError):
-        assert_rcp_paper_notes(document)
-    paper_victim.dxf.insert = original_position
-    room_text = [entity for entity in document.modelspace().query("TEXT MTEXT")
-                 if _has_xdata_marker(entity, "RCP_ROOM")]
-    room_text_bounds = [bbox.extents([entity]) for entity in room_text]
-    switch_bounds = [bbox.extents([entity]) for entity in document.modelspace().query("CIRCLE")
-                     if _has_xdata_marker(entity, "RCP_SWITCH")]
-    assert len(room_text_bounds) == 4 and len(switch_bounds) == 2
-    assert {(str(_xdata(entity)["room_id"]), _xdata(entity)["room_label_field"])
-            for entity in room_text} == {(room_id, field) for room_id in expected_rooms
-                                        for field in ("name", "ceiling")}
-    for entity in room_text:
-        field = _xdata(entity)["room_label_field"]
-        assert entity.dxf.char_height / 50 >= (3.5 if field == "name" else 2.5)
-        if field == "ceiling":
-            assert entity.plain_text() == "CLG VERIFY"
-    switch_clearance_bounds = [bbox.extents([entity]) for entity in document.modelspace().query("CIRCLE")
-                               if _has_xdata_marker(entity, "RCP_SWITCH")]
-    for bounds in switch_clearance_bounds:
-        bounds.grow(50)
-    assert not any(first.has_intersection(second) for first in room_text_bounds
-                   for second in switch_clearance_bounds), "RCP room text must clear device symbols by 1 mm on paper"
-    room_boundaries = {_xdata(entity)["room_id"]: bbox.extents([entity])
-                       for entity in document.modelspace().query("LWPOLYLINE")
-                       if _has_xdata_marker(entity, "RCP_ROOM")}
-    for entity, bounds in zip(room_text, room_text_bounds):
-        boundary = room_boundaries[_xdata(entity)["room_id"]]
-        assert boundary.extmin.x + 50 <= bounds.extmin.x
-        assert boundary.extmin.y + 50 <= bounds.extmin.y
-        assert bounds.extmax.x <= boundary.extmax.x - 50
-        assert bounds.extmax.y <= boundary.extmax.y - 50
-    assert not any(first.has_intersection(second) for first in room_text_bounds
-                       for second in switch_bounds), "Actual RCP room text overlaps a switch symbol"
-    victim = next(entity for entity in document.modelspace().query("CIRCLE")
-                  if _xdata(entity).get("sheet_layout") == "RCP-F1"
-                  and _has_xdata_marker(entity, "RCP_LIGHT"))
-    document.modelspace().delete_entity(victim)
-    with pytest.raises(AssertionError):
-        assert_actual_light_shapes(document)
-
     pdf = await LightingRCPGenerator().generate(source)
     with fitz.open(stream=pdf.content, filetype="pdf") as plotted:
         circles = [path for page in plotted for path in page.get_drawings()
@@ -6101,41 +5932,23 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
     assert not ceiling_violations, ceiling_violations
     assert "CEILING FINISH / GRID NOT SPECIFIED" in pdf_text
     assert "SCALE 1:50" in pdf_text
-    assert any("CEILING FINISH / GRID NOT SPECIFIED" in entity.plain_text()
-               for entity in document.layout("E-101").query("TEXT MTEXT"))
-    electrical_file = next(row for row in package_contract["files"]
-                           if row["file_name"] == "E-ELECTRICAL.dxf")
-    rcp_sheet = next(row for row in electrical_file["sheets"] if row["sheet_id"] == "E-101")
-    assert "CEILING_FINISH_SOURCE_GAP" in rcp_sheet["gap_codes"]
-    assert rcp_sheet["source_status"] == "needs_engineer_input"
     schedule = await ScheduleGenerator("LOAD-SCHEDULE").generate(source)
     workbook = load_workbook(io.BytesIO(schedule.content), data_only=False)
     actual_va = {row[0]: row[4] for row in workbook["PER-ROOM-LOAD"].iter_rows(min_row=4, values_only=True)}
     assert actual_va[lights[0]["circuit_id"]] == lights[0]["connected_load_va"]
-    panel_text = "\n".join(entity.plain_text() for entity in document.modelspace().query("MTEXT")
-                           if _xdata(entity).get("schedule_field") == "protective_detail"
-                           and _xdata(entity).get("circuit_id") == lights[0]["circuit_id"])
-    assert f"Connected {lights[0]['connected_load_va']} VA" in panel_text
-    assert "Lumen, optics, mounting and illumination: NEEDS ENGINEER INPUT" in panel_text
-    assert "profile_default" not in panel_text and "derived_preliminary" not in panel_text
     assert any("รอวิศวกรระบุข้อมูลโคม การติดตั้ง และความส่องสว่าง" in str(cell.value).replace("\n", " ")
                for sheet in workbook for row in sheet for cell in row)
     sld = await SLDGenerator().generate(source)
     pipe = await PipeLayoutGenerator().generate(source)
-    proof = build_engineer_package_parity({code: _export_for_parity(source, artifact, index)
+    proof = build_document_parity({code: _export_for_parity(source, artifact, index)
         for index, (code, artifact) in enumerate([
-            ("SLD", sld), ("LOAD-SCHEDULE", schedule), ("PIPE-LAYOUT", pipe), ("FLR-PLAN-DXF", generated)], 1)})
+            ("SLD", sld), ("LOAD-SCHEDULE", schedule), ("PIPE-LAYOUT", pipe)], 1)})
     assert proof["verdict"] == "PASS", proof["errors"]
     evidence = tmp_path / "input"
     evidence.mkdir()
-    for filename, artifact in (("local-lighting.zip", generated), ("local-rcp.pdf", pdf),
+    for filename, artifact in (("local-rcp.pdf", pdf),
                                ("local-load-schedule.xlsx", schedule), ("local-sld.pdf", sld)):
         (evidence / filename).write_bytes(artifact.content)
-    (evidence / "package-index.json").write_text(json.dumps({"packages": [{
-        "scope": "LOCAL_FIXTURE_ONLY", "scenario": "canonical", "package": "local-lighting.zip",
-        "sha256": hashlib.sha256(generated.content).hexdigest(),
-        "design_run_id": str(source.design_run_id), "export_id": str(source.export_id),
-    }]}), encoding="utf-8")
     (evidence / "frozen-lighting-source.json").write_text(json.dumps({
         "scope": "LOCAL_FIXTURE_ONLY", "spec": spec, "rooms": room_rows,
         "lighting_circuits": lights, "expected_light_counts": expected_rooms,
@@ -6143,7 +5956,6 @@ async def test_one_light_inventory_reaches_real_pdf_dxf_and_schedule_geometry(tm
         "actual_pdf_circle_count": len(circles), "parity": proof,
         "actual_pdf_room_sizes_mm": measured_rooms, "actual_pdf_scale": 50,
         "photometry_status": "NEEDS_ENGINEER_INPUT", "db_persistence": "NOT_TESTED",
-        "negative_control": "actual DXF light circle deletion rejected after original passes",
     }, indent=2, default=str), encoding="utf-8")
 
 
@@ -6179,7 +5991,6 @@ async def test_engineer_parity_rejects_valid_trace_from_other_brief() -> None:
         one_phase
     )
     pipe = await PipeLayoutGenerator().generate(three_phase)
-    dxf = await DXFGenerator().generate(three_phase)
 
     export_map = {
         "SLD": _export_for_parity(three_phase, sld, 1),
@@ -6189,9 +6000,8 @@ async def test_engineer_parity_rejects_valid_trace_from_other_brief() -> None:
             2,
         ),
         "PIPE-LAYOUT": _export_for_parity(three_phase, pipe, 3),
-        "FLR-PLAN-DXF": _export_for_parity(three_phase, dxf, 4),
     }
-    proof = build_engineer_package_parity(export_map)
+    proof = build_document_parity(export_map)
 
     assert proof["verdict"] == "FAIL"
     assert "SLD and LOAD-SCHEDULE electrical traces differ" in proof["errors"]
@@ -6343,15 +6153,12 @@ async def test_phase28_house_variation_matrix_is_source_driven(tmp_path: Path) -
         (evidence / "load-schedule.xlsx").write_bytes(load.content)
         pipe = await PipeLayoutGenerator().generate(input_data)
         (evidence / "pipe-layout.pdf").write_bytes(pipe.content)
-        dxf = await DXFGenerator().generate(input_data)
-        (evidence / "package.zip").write_bytes(dxf.content)
         export_map = {
             "SLD": _export_for_parity(input_data, sld, 1),
             "LOAD-SCHEDULE": _export_for_parity(input_data, load, 2),
             "PIPE-LAYOUT": _export_for_parity(input_data, pipe, 3),
-            "FLR-PLAN-DXF": _export_for_parity(input_data, dxf, 4),
         }
-        parity = build_engineer_package_parity(export_map)
+        parity = build_document_parity(export_map)
         (evidence / "parity.json").write_text(json.dumps(parity, indent=2), encoding="utf-8")
 
         assert topology.phase_count == int(
@@ -6382,203 +6189,6 @@ async def test_phase28_house_variation_matrix_is_source_driven(tmp_path: Path) -
         }
         assert parity["actual_source_completeness"]["overall_pct"] == 100.0
 
-        with zipfile.ZipFile(io.BytesIO(dxf.content)) as bundle:
-            manifest = json.loads(bundle.read("manifest.json"))
-            scorecards = json.loads(
-                bundle.read("proofs/drawing_sheet_scorecards.json")
-            )
-            cad_truth = json.loads(bundle.read("proofs/cad_discipline_truth.json"))
-            architecture_document = ezdxf.read(
-                io.StringIO(bundle.read("A-ARCH.dxf").decode("utf-8"))
-            )
-            sanitary_document = ezdxf.read(
-                io.StringIO(bundle.read("P-SANITARY.dxf").decode("utf-8"))
-            )
-            electrical_document = ezdxf.read(
-                io.StringIO(bundle.read("E-ELECTRICAL.dxf").decode("utf-8"))
-            )
-        annotation_metrics = []
-        for file_name, document in (("A-ARCH.dxf", architecture_document),
-                                    ("E-ELECTRICAL.dxf", electrical_document),
-                                    ("P-SANITARY.dxf", sanitary_document)):
-            file_contract = next(f for f in manifest["cad_package_contract"]["discipline_files"]
-                                 if f["file_name"] == file_name)
-            for sheet in file_contract["sheets"]:
-                if sheet["model_kind"] not in {"floor_plan", "lighting_rcp", "power_plan",
-                                              "sanitary_plan", "sanitary_plan_zone", "wet_room_detail"}:
-                    continue
-                metrics = _model_metrics(document, sheet)
-                annotation_metrics.append({"file": file_name, "sheet_id": sheet["sheet_id"], "metrics": metrics})
-        (evidence / "annotation-metrics.json").write_text(
-            json.dumps(annotation_metrics, indent=2), encoding="utf-8")
-        for row in annotation_metrics:
-            for metric in ("parallel_leader_ink_violation", "leader_text_clearance_violation",
-                           "leader_overlap", "power_device_annotation_error"):
-                assert row["metrics"][f"{metric}_count"] == 0, {
-                    "scenario": scenario_index, "file": row["file"], "sheet": row["sheet_id"],
-                    "error": metric, "examples": row["metrics"][f"{metric}_examples"],
-                }
-        for floor in input_data.dxf_composition.floors:
-            sheet_id = f"E-1{floor.floor_number:02d}"
-            layout = electrical_document.layout(sheet_id)
-            viewport = next(entity for entity in layout.query("VIEWPORT") if int(entity.dxf.id) > 1)
-            scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
-            room_labels = [entity for entity in electrical_document.modelspace().query("MTEXT")
-                           if _xdata(entity).get("cad_sheet_id") == sheet_id
-                           and _has_xdata_marker(entity, "RCP_ROOM")]
-            expected_room_names = {str(room["id"]): room["name"] for room in floor.rooms}
-            actual_room_names = {_xdata(entity)["room_id"]: " ".join(entity.plain_text().splitlines())
-                                 for entity in room_labels if _xdata(entity)["room_label_field"] == "name"}
-            assert actual_room_names == expected_room_names, (scenario_index, sheet_id)
-            assert len(room_labels) == 2 * len(floor.rooms)
-            boundaries = {_xdata(entity)["room_id"]: bbox.extents([entity])
-                          for entity in electrical_document.modelspace().query("LWPOLYLINE")
-                          if _xdata(entity).get("cad_sheet_id") == sheet_id
-                          and _has_xdata_marker(entity, "RCP_ROOM")}
-            device_bounds = [bbox.extents([entity]) for entity in electrical_document.modelspace().query("CIRCLE INSERT")
-                             if _xdata(entity).get("cad_sheet_id") == sheet_id
-                             and any(_has_xdata_marker(entity, marker) for marker in ("RCP_LIGHT", "RCP_SWITCH"))]
-            for bounds in device_bounds:
-                bounds.grow(scale)
-            for entity in room_labels:
-                bounds = bbox.extents([entity])
-                room = boundaries[_xdata(entity)["room_id"]]
-                assert entity.dxf.char_height / scale >= (3.5 if _xdata(entity)["room_label_field"] == "name" else 2.5)
-                assert room.extmin.x + scale <= bounds.extmin.x <= bounds.extmax.x <= room.extmax.x - scale
-                assert room.extmin.y + scale <= bounds.extmin.y <= bounds.extmax.y <= room.extmax.y - scale
-                assert not any(_boxes_overlap_xy(bounds, device) for device in device_bounds), (scenario_index, sheet_id, entity.plain_text())
-        architecture_file = next(
-            file for file in manifest["cad_package_contract"]["discipline_files"]
-            if file["file_name"] == "A-ARCH.dxf"
-        )
-        electrical_file = next(
-            file for file in manifest["cad_package_contract"]["discipline_files"]
-            if file["file_name"] == "E-ELECTRICAL.dxf"
-        )
-        for sheet in electrical_file["sheets"]:
-            if sheet["model_kind"] == "lighting_rcp":
-                metrics = _model_metrics(electrical_document, sheet)
-                for metric in ("leader_intersection", "leader_overlap"):
-                    assert metrics[f"{metric}_count"] == 0, (
-                        scenario_index, sheet["sheet_id"], metric, metrics[f"{metric}_examples"]
-                    )
-                assert metrics["rcp_device_annotation_error_count"] == 0, (
-                    scenario_index, sheet["sheet_id"], metrics["rcp_device_annotation_error_examples"]
-                )
-            if sheet["model_kind"] != "power_plan":
-                continue
-            viewport = next(v for v in electrical_document.layout(sheet["sheet_id"]).query("VIEWPORT")
-                            if v.dxf.id > 1 and v.dxf.status > 0)
-            visible = _visible_viewport_entities(electrical_document, viewport)
-            foreign = [(e.dxftype(), e.dxf.handle, e.dxf.layer, _xdata(e).get("cad_sheet_id"))
-                       for e in visible if _xdata(e).get("cad_sheet_id") != sheet["sheet_id"]]
-            assert not foreign, (scenario_index, sheet["sheet_id"], "foreign_power_view_ink", foreign)
-            metrics = _model_metrics(electrical_document, sheet)
-            assert metrics["collision_pair_count"] == 0, (
-                scenario_index, sheet["sheet_id"], metrics["collision_examples"]
-            )
-            assert metrics["small_text_count"] == 0, (scenario_index, sheet["sheet_id"])
-            assert metrics["room_label_fixture_overlap_count"] == 0, (
-                scenario_index, sheet["sheet_id"], metrics["room_label_fixture_overlap_examples"]
-            )
-        actual_truth = verify_cad_package_truth(dxf.content)
-        (evidence / "cad-truth.json").write_text(json.dumps(actual_truth, indent=2), encoding="utf-8")
-        assert actual_truth["verdict"] == "PASS", {"scenario": scenario_index, "errors": actual_truth["errors"]}
-        power_room_checks = [row for row in actual_truth["checks"] if ":power_room_" in row["check"]]
-        power_sheet_ids = {sheet["sheet_id"] for sheet in electrical_file["sheets"]
-                           if sheet["model_kind"] == "power_plan"}
-        expected_power_checks = {f"E-ELECTRICAL.dxf:power_room_{suffix}:{sheet_id}"
-                                 for sheet_id in power_sheet_ids for suffix in (
-                                     "source_names", "source_outlines", "leader_targets",
-                                     "readable_bounds", "label_clearance",
-                                 )}
-        assert {row["check"] for row in power_room_checks} == expected_power_checks
-        assert len(power_room_checks) == len(expected_power_checks)
-        assert all(row["pass"] for row in power_room_checks), (scenario_index, power_room_checks)
-        _assert_power_room_ink_mutations_rejected(dxf.content, "E-201")
-        architectural_room_checks = [row for row in actual_truth["checks"] if ":arch_room_" in row["check"]]
-        assert len(architectural_room_checks) == 5 * len(input_data.dxf_composition.floors)
-        assert all(row["pass"] for row in architectural_room_checks), (scenario_index, architectural_room_checks)
-        for sheet in architecture_file["sheets"]:
-            if sheet["model_kind"] == "floor_plan":
-                metrics = _model_metrics(architecture_document, sheet)
-                assert_actual_annotation_crossing_contract(architecture_document, sheet, metrics)
-                for metric in ("room_label_opening_overlap", "room_leader_obstacle_overlap",
-                               "paper_callout_text_collision", "paper_annotation_viewport_overlap",
-                               "leader_overlap"):
-                    assert metrics[f"{metric}_count"] == 0, (scenario_index, sheet["sheet_id"], metric, metrics)
-                assert metrics["room_label_dimension_overlap_count"] == 0, (
-                    scenario_index, sheet["sheet_id"]
-                )
-                assert metrics["room_label_fixture_overlap_count"] == 0, (
-                    scenario_index, sheet["sheet_id"]
-                )
-        details = [sheet for file in manifest["cad_package_contract"]["discipline_files"]
-                   for sheet in file["sheets"] if sheet["model_kind"] == "wet_room_detail"]
-        assert {sheet["viewport_crop"]["source_id"] for sheet in details} == {
-            fixture.room_id for fixture in route_model.fixtures
-        }
-        assert all(sheet["viewport_scale"] == "1:25" for sheet in details)
-        sanitary_file = next(
-            file
-            for file in manifest["cad_package_contract"]["discipline_files"]
-            if file["file_name"] == "P-SANITARY.dxf"
-        )
-        sanitary_zones = [
-            sheet
-            for sheet in sanitary_file["sheets"]
-            if sheet["model_kind"] == "sanitary_plan_zone"
-        ]
-        expected_sanitary_room_checks = {
-            f"P-SANITARY.dxf:sanitary_room_context:{sheet['sheet_id']}"
-            for sheet in sanitary_file["sheets"]
-            if sheet["model_kind"] in {"sanitary_plan", "sanitary_plan_zone"}
-        }
-        sanitary_room_checks = [row for row in actual_truth["checks"] if ":sanitary_room_context:" in row["check"]]
-        assert {row["check"] for row in sanitary_room_checks} == expected_sanitary_room_checks
-        assert len(sanitary_room_checks) == len(expected_sanitary_room_checks)
-        assert all(row["pass"] for row in sanitary_room_checks), (scenario_index, sanitary_room_checks)
-        if scenario_index == 1:
-            _assert_sanitary_context_omission_mutations_rejected(dxf.content, "P-201")
-        for overview in (
-            sheet
-            for sheet in sanitary_file["sheets"]
-            if sheet["model_kind"] == "sanitary_plan"
-        ):
-            floor_zones = [
-                zone
-                for zone in sanitary_zones
-                if zone["floor_number"] == overview["floor_number"]
-            ]
-            if overview["viewport_scale"] != "1:50":
-                assert floor_zones
-                assert all(zone["viewport_scale"] == "1:50" for zone in floor_zones)
-                assert all(zone["viewport_twist_deg"] == 0 for zone in floor_zones)
-                for zone in floor_zones:
-                    metrics = _model_metrics(sanitary_document, zone)
-                    assert metrics["viewport_clipped_entity_count"] == 0, {
-                        "scenario": scenario_index,
-                        "sheet_id": zone["sheet_id"],
-                        "metrics": metrics,
-                    }
-                    assert metrics["collision_pair_count"] == 0, {
-                        "scenario": scenario_index,
-                        "sheet_id": zone["sheet_id"],
-                        "metrics": metrics,
-                    }
-        assert cad_truth["verdict"] == "PASS", {"scenario": scenario_index, "errors": cad_truth["errors"]}
-        # Variations intentionally retain legacy unsolved roof input. No
-        # fabricated elevation profile may make the semantic aggregate pass.
-        assert scorecards["local_verdict"] == "FAIL"
-        elevations = [row for row in scorecards["scorecards"] if row["model_kind"] == "building_elevation"]
-        assert len(elevations) == 4
-        assert all(not next(c for c in row["criteria"] if c["name"] == "roof_profile")["pass"]
-                   for row in elevations)
-        assert all(
-            float(scorecard["score"]) >= 80.0
-            for scorecard in scorecards["scorecards"]
-            if scorecard["model_kind"] != "building_elevation"
-        )
         model_signatures.add(
             (
                 str(topology.to_payload()["model_hash"]),

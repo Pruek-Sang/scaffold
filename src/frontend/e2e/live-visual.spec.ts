@@ -1860,25 +1860,26 @@ test.describe("SCAFFOLD visual live gate", () => {
         scheduleBody.design_run_id,
         "Documents page must use the UI-created design run",
       ).toBe(designRunBody.id);
-      const generateAllButton = page.getByRole("button", {
-        name: /Generate all/i,
-      });
-      await expect(generateAllButton).toBeEnabled({ timeout: 30_000 });
-      const generateAllResponsePromise = page.waitForResponse(
-        (response) =>
-          apiPath(response.url()) ===
-            `/api/v1/design-runs/${designRunBody.id}/exports` &&
-          response.request().method() === "POST",
-        { timeout: 120_000 },
-      );
-      await generateAllButton.click();
-      const generateAllResponse = await generateAllResponsePromise;
-      expect(generateAllResponse.ok(), await generateAllResponse.text()).toBe(
-        true,
-      );
-      await expect(page.getByTestId("document-card")).toHaveCount(32, {
-        timeout: 100_000,
-      });
+      for (const code of ["SLD", "PIPE-LAYOUT", "LOAD-SCHEDULE"]) {
+        const card = page.getByTestId("document-card").filter({
+          has: page.getByText(code, { exact: true }),
+        });
+        const issued = page.waitForResponse(
+          (response) =>
+            apiPath(response.url()) ===
+              "/api/v1/design-runs/" + designRunBody.id + "/exports/" + code &&
+            response.request().method() === "POST",
+          { timeout: 120_000 },
+        );
+        await card
+          .getByRole("button", { name: "Generate", exact: true })
+          .click();
+        const response = await issued;
+        expect(response.ok(), await response.text()).toBe(true);
+        await expect(card).toHaveAttribute("data-status", "live", {
+          timeout: 120_000,
+        });
+      }
       await waitForDocumentCardsToBecomeLive(page, [
         "SLD",
         "PIPE-LAYOUT",

@@ -1,5 +1,8 @@
 # SCAFFOLD — Agent Constitution
 
+## Owner update · 17 December 2026 · documents, 2D and 3D
+DXF export remains available on request. Retire DXF-specific test and ticket closure requirements, including optional drawing ZIP/native readbacks, across all active and future RF issues. This supersedes historical DXF instructions below. Keep source geometry, engineering checks, section, elevation and floor PDFs, scales, schedules, BOQ, 3D and visual review. Use scratch/ci/document_scope.json and the CircleCI handoff. Earlier failures remain historical. Preview validation never authorizes an engineer or contractor release.
+
 ## #137 IN PROGRESS · 2026-12-17 ICT · Supersedes older local test instructions
 
 All automated verification runs on CircleCI only, including scoped checks and lint. No local test execution, including the old Full command. Run four Fast groups per push. Request four separate Full + ROUND groups once on main when required before closure. Import a successful CircleCI Full receipt for the tested source. See SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md and the active relay board. The 66b8c0f3 receipt is historical. Keep #131 and #137 open until their respective gates pass.

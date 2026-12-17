@@ -1,5 +1,15 @@
 # SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
 
+## Owner scope · 17 December 2026 · replaces prior DXF acceptance requirements
+
+CircleCI runs four Fast groups on push. Request four additional parallel Full groups on main only when closure evidence is needed. Full and ROUND use different PostgreSQL databases. The active delivery scope is documents, 2D sheets and 3D. The DXF exporter, its menu and the production bundle contracts remain available. No production or Cloud Build trigger is authorized by this scope change.
+
+- Use the selected HTTP endpoints for 31 catalog items per fresh house. Issue A-00 last. Compare returned export IDs, list results, downloads, timings and file readbacks. The isolated gateway still checks PDF/A, quantities, floor plans, elevations, cuts, electrical, sanitary, IFC and Lapin. Keep the two-house resource and responsiveness limits.
+- The detailed E4 outlet check uses Run devices and actual E4 PDF coordinates in ROUND. A6 vector readback uses the shared 2D projection in memory. SLD, load schedule and piping retain trace, run, design basis and completeness checks. Preview ZIP evidence does not certify an engineer or contractor package.
+- See scratch/ci/document_scope.json for retired selectors. The previous scope is preserved at b13d2e33. Exclude listed IDs before scheduling. Reject missing, repeated, unexpected, skipped or incomplete active cases. Preserve earlier receipts under their original limits. The first scoped timings are estimates from CircleCI #52, pending measurement.
+- Live is limited to authorized document and 2D acceptance. Review 3D, references and room changes visually with before and after evidence. Keep A/B deferred. Never claim engineering clearance from CI.
+
+
 ## #137 · CircleCI เท่านั้น · 17 ธ.ค. 2569 · IN PROGRESS
 
 กติกานี้แทนขั้นตอนรันในเครื่องทั้งหมดด้านล่าง รวมถึง scoped, lint, Fast, Full และ ROUND งานภาพใช้การตรวจด้วยตาแยกจาก CI ตรวจผลตาม SHA และ workflow เดียวกันก่อนรายงานสถานะ เก็บผล #131 ที่ 66b8c0f3 เป็นประวัติเท่านั้น ยังไม่ปิด #131 หรือ #137
@@ -45,9 +55,7 @@ foreach ($node in 0..3) {
 
 ### ทวนก่อนสั่ง Full
 
-กรณี A→G ล้มเฉพาะระหว่างส่งออกพร้อมงาน CAD อีกกระบวนการ ใช้ชื่อ commit ขึ้นต้นด้วย `ci: replay ROUND exports under CAD load ` ตามด้วยรายละเอียดแทนรอบเจาะสองเคสบน main เฉพาะเมื่อจำเป็น เปรียบเทียบผลส่งออก C และ G ในเคสเดียวกับ ROUND พร้อมตรวจไฟล์ DXF จริงอีกสองกรณีจากกลุ่มเดียวกัน แยก PostgreSQL, temp, cache และรายงาน เก็บเฉพาะตำแหน่งในโค้ด เวลา และจำนวนการค้นหา ใช้ผลชุดนี้เพื่อวินิจฉัยเท่านั้น
 
-- ถ้าต้องเจาะเฉพาะปัญหาส่งออกสองเคสจากรอบ 48 ใช้ชื่อ commit ขึ้นต้นด้วย `ci: replay ROUND exports ` ตามด้วยรายละเอียด บน main รอบปกติ ระบบจะใช้ PostgreSQL ที่เตรียมแยกจาก HIP เปิดเคส one-floor-wet-core และ A ถึง G โดยระบุพารามิเตอร์ครบ ไม่มีการออกใบ Full จากชุดนี้
 - เมื่อเพิ่มเคสให้ใส่ ID ที่ตรวจทวนแล้วใน `tiers.<tier>.additions` ของ `scratch/ci/regression_timings.json` เป็นรายการ pytest node ID เต็มรวมพารามิเตอร์ ใช้เส้นทางจาก `tests/` เก็บจำนวนและแฮชแรกเริ่มของรายการเดิมไว้ เวลารวมผลต้องยังพบรายการเดิมทุกตัว รวมถึงรายการใหม่ครบชุด
 - เมื่อรอบปกติผ่านและยืนยันว่าไม่มี Full ซ้ำที่ SHA นี้ เลือกสั่ง Full ผ่าน CLI ด้วย `circleci run trigger --project gh/Pruek-Sang/scaffold --branch main --param force_full_run=true` ตรวจ revision ของงานที่เริ่มอีกครั้ง เก็บ Live และ Deploy ปิดไว้
 

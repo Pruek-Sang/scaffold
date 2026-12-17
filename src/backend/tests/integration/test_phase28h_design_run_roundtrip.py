@@ -12,13 +12,12 @@ import hashlib
 import io
 import json
 import uuid
-import zipfile
 from datetime import date, datetime
 from copy import deepcopy
 from dataclasses import asdict
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, AsyncIterator, cast
+from typing import Any, AsyncIterator
 
 import pytest
 import pytest_asyncio
@@ -546,22 +545,6 @@ def _artifact_semantic_trace(
     artifact: dict[str, Any],
     document_code: str,
 ) -> Any:
-    if document_code == "FLR-PLAN-DXF":
-        from app.services.generators.drawing_set_model import (
-            _drawing_semantic_value,
-        )
-
-        with zipfile.ZipFile(io.BytesIO(artifact["content"])) as bundle:
-            manifest = json.loads(bundle.read("manifest.json"))
-            model_path = manifest["drawing_set"]["proofs"]["model"]
-            model = json.loads(bundle.read(model_path))
-            return {
-                "schema": model.get("schema"),
-                "source_status": model.get("source_status"),
-                "composition": _drawing_semantic_value(
-                    model.get("composition", {})
-                ),
-            }
     if document_code == "PIPE-LAYOUT":
         return artifact["metadata"].get(
             "sanitary_artifact_trace",
@@ -624,10 +607,10 @@ async def test_phase28i_complete_source_brief_variation(
     """Real Brief/DB variations; legacy four-wall fixtures cannot prove native closure."""
     from app.services.architecture_snapshot import ARCHITECTURE_SNAPSHOT_KEY
     from app.services.calculators.calculation_truth_audit import build_calculation_truth_audit
-    from app.services.cross_artifact_trace import build_engineer_package_parity
+    from app.services.cross_artifact_trace import build_document_parity
     from app.models.drawing_export import Export
     from app.services.exports import ExportService, _build_generator_input
-    from app.services.generators.cad_truth_gate import verify_cad_package_truth
+    from tests.helpers.document_source import check_floor_pdf
     from app.services.cross_artifact_trace import build_sanitary_artifact_trace
     from app.services.generators.sanitary_route_model import build_sanitary_route_model
     from tests.helpers.report_sanitary_cad import verify_delivered_sanitary_binding
@@ -717,7 +700,7 @@ async def test_phase28i_complete_source_brief_variation(
         assert replay.house_manifest == generator_input.house_manifest
     expected_trace = json.loads(json.dumps(build_sanitary_artifact_trace(build_sanitary_route_model(generator_input))))
     artifacts = {}
-    for code, name in (("FLR-PLAN-DXF", "package.zip"), ("LOAD-SCHEDULE", "load-schedule.xlsx"),
+    for code, name in (("FLR-PLAN-PDF", "floor-plan.pdf"), ("LOAD-SCHEDULE", "load-schedule.xlsx"),
                        ("SLD", "sld.pdf"), ("PIPE-LAYOUT", "pipe-layout.pdf")):
         artifact = await _generate_export(async_client, auth_headers_fixture, run["id"], code)
         (tmp_path / name).write_bytes(artifact["content"])
@@ -738,10 +721,7 @@ async def test_phase28i_complete_source_brief_variation(
     assert source_after == source_before, ("Actual export changed persisted source", _first_difference(source_before, source_after))
     (tmp_path / "source-reload-proof.json").write_text(json.dumps({"loader_clocks": reload_clocks,
         "all_other_fields_exact": True, "ledger_hash": source_after["house_ledger"]["ledger_hash"]}, indent=2), encoding="utf-8")
-    package = (tmp_path / "package.zip").read_bytes()
-    truth = verify_cad_package_truth(package)
-    (tmp_path / "cad-truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
-    assert truth["verdict"] == "PASS", truth["errors"]
+    check_floor_pdf((tmp_path / "floor-plan.pdf").read_bytes(), generator_input)
     async with factory() as session:
         persisted_exports = {}
         for code, artifact in artifacts.items():
@@ -750,34 +730,28 @@ async def test_phase28i_complete_source_brief_variation(
             assert hashlib.sha256(record.content).hexdigest() == artifact["sha256"]
             assert record.export_metadata == artifact["metadata"]
             persisted_exports[code] = record
-        parity = build_engineer_package_parity(persisted_exports)
+        parity = build_document_parity(persisted_exports)
     (tmp_path / "parity.json").write_text(json.dumps(parity, indent=2), encoding="utf-8")
     assert parity["verdict"] == "PASS", parity["errors"]
-    with zipfile.ZipFile(io.BytesIO(package)) as bundle:
-        manifest = json.loads(bundle.read("manifest.json"))
-        assert str(manifest["spec_version"]) == str(generator_input.spec_version)
-        assert manifest["export_id"] == artifacts["FLR-PLAN-DXF"]["export_id"]
-        assert manifest["design_run_id"] == run["id"]
-        model = json.loads(bundle.read(manifest["drawing_set"]["proofs"]["model"]))
-        binding = verify_delivered_sanitary_binding(model, artifacts["PIPE-LAYOUT"]["metadata"], expected_trace)
-        binding["persisted_source_unchanged"] = True
-        (tmp_path / "delivered-sanitary-binding.json").write_text(json.dumps(binding, indent=2), encoding="utf-8")
-        for mutation in ("hash", "missing_hash", "missing_fixture", "route_xy", "route_z"):
-            damaged = deepcopy(model)
-            if mutation == "hash":
-                damaged["composition"]["fixtures"][0]["source_ref"]["source_model_hash"] = "0" * 64
-            elif mutation == "missing_hash":
-                damaged["composition"]["routes"][0]["source_ref"].pop("source_model_hash")
-            elif mutation == "missing_fixture":
-                damaged["composition"]["fixtures"].pop()
-            else:
-                axis = "x_mm" if mutation == "route_xy" else "z_mm"
-                vertex = damaged["composition"]["routes"][0]["vertices"][0]
-                vertex[axis] = float(vertex.get(axis) or 0.) + 1.
-            with pytest.raises(AssertionError, match="SANITARY_DELIVERED"):
-                verify_delivered_sanitary_binding(damaged, artifacts["PIPE-LAYOUT"]["metadata"], expected_trace)
-        assert {row["id"] for floor in model["composition"]["floors"] for row in floor["wall_segments"]} == set(wall_by_id)
-        assert json.loads(bundle.read("proofs/calculation_truth_audit.json")) == audit
+    model = {"composition": json.loads(json.dumps(asdict(generator_input.dxf_composition), default=str))}
+    binding = verify_delivered_sanitary_binding(model, artifacts["PIPE-LAYOUT"]["metadata"], expected_trace)
+    binding["persisted_source_unchanged"] = True
+    (tmp_path / "delivered-sanitary-binding.json").write_text(json.dumps(binding, indent=2), encoding="utf-8")
+    for mutation in ("hash", "missing_hash", "missing_fixture", "route_xy", "route_z"):
+        damaged = deepcopy(model)
+        if mutation == "hash":
+            damaged["composition"]["fixtures"][0]["source_ref"]["source_model_hash"] = "0" * 64
+        elif mutation == "missing_hash":
+            damaged["composition"]["routes"][0]["source_ref"].pop("source_model_hash")
+        elif mutation == "missing_fixture":
+            damaged["composition"]["fixtures"].pop()
+        else:
+            axis = "x_mm" if mutation == "route_xy" else "z_mm"
+            vertex = damaged["composition"]["routes"][0]["vertices"][0]
+            vertex[axis] = float(vertex.get(axis) or 0.) + 1.
+        with pytest.raises(AssertionError, match="SANITARY_DELIVERED"):
+            verify_delivered_sanitary_binding(damaged, artifacts["PIPE-LAYOUT"]["metadata"], expected_trace)
+    assert {row["id"] for floor in model["composition"]["floors"] for row in floor["wall_segments"]} == set(wall_by_id)
 
 
 async def test_phase28i_two_floor_brief_snapshot_canvas_export(
@@ -981,35 +955,18 @@ async def test_phase28i_two_floor_brief_snapshot_canvas_export(
     )
 
     artifact = await _generate_export(
-        async_client, auth_headers_fixture, run["id"], "FLR-PLAN-DXF",
+        async_client, auth_headers_fixture, run["id"], "FLR-PLAN-PDF",
     )
-    (tmp_path / "package.zip").write_bytes(artifact["content"])
+    (tmp_path / "floor-plan.pdf").write_bytes(artifact["content"])
     evidence["export"] = {key: value for key, value in artifact.items() if key != "content"}
     evidence_path.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
-    from app.services.generators.cad_truth_gate import verify_cad_package_truth
-
-    truth = verify_cad_package_truth(artifact["content"])
-    (tmp_path / "independent-cad-truth.json").write_text(
-        json.dumps(truth, indent=2, default=str), encoding="utf-8",
-    )
-    assert truth["verdict"] == "PASS", truth.get("errors")
-    with zipfile.ZipFile(io.BytesIO(artifact["content"])) as bundle:
-        manifest = json.loads(bundle.read("manifest.json"))
-        exported_truth = json.loads(bundle.read("proofs/calculation_truth_audit.json"))
-        assert exported_truth["truth_status"] == "PASS", exported_truth["errors"]
-        assert exported_truth == json.loads(json.dumps(
-            build_calculation_truth_audit(generator_input.calc_results),
-        ))
-        assert exported_truth == persisted_truth
-        model = json.loads(bundle.read(manifest["drawing_set"]["proofs"]["model"]))
-        floors = model["composition"]["floors"]
-        assert len(floors) == 2
-        assert {row["id"] for floor in floors for row in floor["rooms"]} == room_ids
-        assert {row["id"] for floor in floors for row in floor["wall_segments"]} == set(wall_by_id)
-        assert manifest["design_run_id"] == run["id"]
-        assert manifest["export_id"] == artifact["export_id"]
-        for member in ("A-ARCH.dxf", "E-ELECTRICAL.dxf", "P-SANITARY.dxf"):
-            assert any(name.endswith(member) for name in bundle.namelist()), member
+    from tests.helpers.document_source import check_floor_pdf
+    check_floor_pdf(artifact["content"], generator_input)
+    assert json.loads(json.dumps(build_calculation_truth_audit(generator_input.calc_results))) == persisted_truth
+    floors = json.loads(json.dumps(asdict(generator_input.dxf_composition), default=str))["floors"]
+    assert len(floors) == 2
+    assert {row["id"] for floor in floors for row in floor["rooms"]} == room_ids
+    assert {row["id"] for floor in floors for row in floor["wall_segments"]} == set(wall_by_id)
 
 
 async def test_phase28h_api_db_roundtrip_a_to_g(
@@ -1291,7 +1248,6 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
         "LOAD-SCHEDULE": "panel_schedule_model_hash",
         "PIPE-LAYOUT": "route_model_hash",
         "BOQ-ELEC": "boq_truth_hash",
-        "FLR-PLAN-DXF": "drawing_set_model_hash",
     }
     from app.services.exports import ExportService, _build_generator_input
 
@@ -1318,16 +1274,6 @@ async def test_phase28h_api_db_roundtrip_a_to_g(
                    "semantic_key": semantic_key, "semantic_hash": artifact["metadata"].get(semantic_key)}
             for name, artifact in (("first", artifact_c), ("repeat", artifact_g))}
         (tmp_path / "repeat-export-receipts.json").write_text(json.dumps(repeat_receipts, indent=2), encoding="utf-8")
-        if document_code == "FLR-PLAN-DXF":
-            # Retain one delivered ZIP,not duplicate full C/G export galleries.
-            (tmp_path / "package.zip").write_bytes(artifact_c["content"])
-            pair = []
-            for artifact in (artifact_c, artifact_g):
-                with zipfile.ZipFile(io.BytesIO(artifact["content"])) as bundle:
-                    manifest = json.loads(bundle.read("manifest.json"))
-                    pair.append(json.loads(bundle.read(manifest["drawing_set"]["proofs"]["model"])))
-            (tmp_path / "delivered-drawing-pair.json").write_text(json.dumps(pair, indent=2), encoding="utf-8")
-            _assert_drawing_placement_identity(pair)
         assert artifact_g["export_id"] != artifact_c["export_id"]
         assert len(str(artifact_c["metadata"].get(semantic_key) or "")) == 64
         assert artifact_g["metadata"][semantic_key] == (
@@ -2017,78 +1963,7 @@ async def test_phase28i_report_actual_stair_lighting_inventory(
             f"expected={source_floors[device['floor_id']]} actual={drawing.floor_number}")
         assert drawing.x_mm == pytest.approx(device["x_m"] * 1000, abs=.001)
         assert drawing.y_mm == pytest.approx(device["y_m"] * 1000, abs=.001)
-    import ezdxf
-    from app.services.generators.drawing_conventions import APPID_SCAFFOLD
-    from app.services.generators.dxf_architectural_views import draw_reflected_ceiling_view
-
     floor = next(row for row in exported.dxf_composition.floors if row.floor_number == floor_number)
-    document = ezdxf.new()
-    document.appids.new(APPID_SCAFFOLD)
-    view = draw_reflected_ceiling_view(
-        document.modelspace(), floor, exported.dxf_composition.devices,
-        offset_x=0, offset_y=0, audit_tag="actual-api-stair-rcp", ceiling_height_m=None,
-        stair_sources=exported.dxf_composition.stair_sources,
-    )
-    assert view is not None, "ST6_RCP_VIEW_MISSING"
-    actual_lights = {}
-    for entity in document.modelspace().query("CIRCLE"):
-        if not entity.has_xdata(APPID_SCAFFOLD):
-            continue
-        tags = [str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD)]
-        if "RCP_LIGHT" not in tags:
-            continue
-        identity = next(tag.split("=", 1)[1] for tag in tags if tag.startswith("device_id="))
-        assert identity not in actual_lights, f"ST6_DUPLICATE_LIGHT_INK: {identity}"
-        actual_lights[identity] = tuple(entity.dxf.center)[:2]
-        fields = dict(tag.split("=", 1) for tag in tags if "=" in tag)
-        for name in ("circuit_no", "poles", "load_va", "demand_load_va", "current_a"):
-            assert float(fields[name]) == pytest.approx(float(getattr(projected[identity], name)), abs=.000001), (
-                "ST6_RCP_LIGHT_NUMERIC_SOURCE_MISMATCH", identity, name)
-        for name in ("description", "load_type", "phase"):
-            assert fields[name] == getattr(projected[identity], name), (
-                "ST6_RCP_LIGHT_SOURCE_MISMATCH", identity, name)
-    expected_lights = {row["id"]: (row["x_m"] * 1000, row["y_m"] * 1000)
-                       for row in devices if row["device_type"] == "light"
-                       and source_floors[row["floor_id"]] == floor_number}
-    assert set(actual_lights) == set(expected_lights), "ST6_RCP_LIGHT_INVENTORY_MISMATCH"
-    for identity, point in expected_lights.items():
-        assert actual_lights[identity] == pytest.approx(point, abs=.001)
-    relations = {}
-    for entity in document.modelspace():
-        if not entity.has_xdata(APPID_SCAFFOLD):
-            continue
-        tags = [str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD)]
-        if not ({"RCP_CONTROL", "RCP_CONTROL_CONTINUATION"} & set(tags)):
-            continue
-        fields = dict(tag.split("=", 1) for tag in tags if "=" in tag)
-        pair = (fields["switch_id"], fields["controlled_device_id"])
-        assert pair not in relations, f"ST6_DUPLICATE_CONTROL: {pair}"
-        relations[pair] = (entity, fields)
-    expected_pairs = set()
-    for switch in devices:
-        if switch["device_type"] != "switch" or source_floors[switch["floor_id"]] != floor_number:
-            continue
-        for target_id in switch["properties"]["controlled_device_ids"]:
-            pair = (switch["id"], target_id)
-            expected_pairs.add(pair)
-            assert pair in relations, f"ST6_CONTROL_RELATION_MISSING: {pair}"
-            entity, fields = relations[pair]
-            target = projected[target_id]
-            if target.floor_number != floor_number:
-                assert entity.dxftype() == "TEXT"
-                assert "RCP_NOTE" in [str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD)], (
-                    "ST6_REMOTE_CONTROL_MUST_USE_PAPER_NOTE_RESERVATION")
-                assert entity.dxf.text == f"{projected[switch['id']].label} TO {target.label} / E-1{target.floor_number:02d}"
-                assert fields["target_floor"] == str(target.floor_number)
-                assert entity.dxf.height > 0 and entity.dxf.invisible == 0
-            else:
-                assert entity.dxftype() == "LWPOLYLINE"
-                from ezdxf.entities import LWPolyline
-                points = list(cast(LWPolyline, entity).get_points("xyb"))
-                assert len(points) >= 2 and any(abs(point[2]) > 0 for point in points)
-                assert points[0][:2] == pytest.approx((switch["x_m"] * 1000, switch["y_m"] * 1000), abs=.001)
-                assert points[-1][:2] == pytest.approx((target.x_mm, target.y_mm), abs=.001)
-    assert set(relations) == expected_pairs
     from copy import deepcopy
     from app.services.generators.dxf_architectural_views import _rcp_devices_for_floor
 
@@ -2106,7 +1981,6 @@ async def test_phase28i_report_actual_stair_lighting_inventory(
             stair_switch.properties["control_group_id"] = str(uuid.uuid4())
         with pytest.raises(ValueError, match="RCP_.*(FLOOR|SOURCE|CONTROL)"):
             _rcp_devices_for_floor(floor, corrupted, polygons, exported.dxf_composition.stair_sources)
-    document.saveas(tmp_path / f"actual-api-rcp-floor-{floor_number}.dxf")
     from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
     import fitz
 
@@ -2488,12 +2362,14 @@ async def test_phase28i_report_actual_roof_floor_identity_transport(
 
 @pytest.mark.usefixtures("canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")
 @pytest.mark.parametrize("phase_count", [1, 3])
-async def test_phase28i_report_actual_panel_download_and_cad_component(
+async def test_phase28i_report_actual_panel_download_and_source(
     request: pytest.FixtureRequest, tmp_path: Path, phase_count: int,
 ) -> None:
-    """Real API workbook download plus panel-only CAD, never full CAD success."""
+    """Verify the downloaded workbook against the calculated electrical model."""
     from app.services.exports import ExportService, _build_generator_input
-    from tests.helpers.report_panel_cad import panel_actual_cell_bounds, probe_frontend_xlsx_reader, render_actual_panel, verify_panel_values
+    from tests.helpers.report_panel_cad import probe_frontend_xlsx_reader, verify_panel_values
+    from app.services.generators.electrical_models import build_electrical_models
+    import openpyxl
 
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -2513,10 +2389,14 @@ async def test_phase28i_report_actual_panel_download_and_cad_component(
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
         source = _build_generator_input(*await ExportService()._load_generation_data(session, uuid.UUID(run["id"])))
     assert (str(source.project_id), str(source.spec_id), str(source.design_run_id)) == (project["id"], spec["id"], run["id"])
-    document, workbook, model = await render_actual_panel(source, tmp_path / "component", workbook_bytes=downloaded["content"])
+    (tmp_path / "component").mkdir()
+    (tmp_path / "component/LOAD-SCHEDULE.xlsx").write_bytes(downloaded["content"])
+    _, panel = build_electrical_models(source)
+    model = panel.to_payload()
+    workbook = openpyxl.load_workbook(io.BytesIO(downloaded["content"]))
     assert model["phase_count"] == phase_count
-    values = verify_panel_values(document, workbook, model, calculations["electrical"])
-    bounds = panel_actual_cell_bounds(document)
+    values = verify_panel_values(None, workbook, model, calculations["electrical"])
+    workbook.close()
     composition = source.dxf_composition
     assert composition is not None
     inventory = []
@@ -2531,14 +2411,12 @@ async def test_phase28i_report_actual_panel_download_and_cad_component(
     assert hashlib.sha256((tmp_path / "component/LOAD-SCHEDULE.xlsx").read_bytes()).hexdigest() == downloaded["sha256"]
     assert downloaded["metadata"]["panel_schedule_model_hash"] == model["model_hash"]
     (tmp_path / "panel-source-readback.json").write_text(json.dumps({
-        "scope": "REAL_DOWNLOADED_WORKBOOK_AND_PARTIAL_CAD_NOT_FULL_PACKAGE_OR_NATIVE",
+        "scope": "DOWNLOADED_WORKBOOK_AND_ELECTRICAL_SOURCE",
         "project_id": project["id"], "spec_id": spec["id"], "design_run_id": run["id"],
         "workbook_export_id": downloaded["export_id"], "workbook_sha256": downloaded["sha256"],
-        "workbook_metadata": downloaded["metadata"], "values": values, "cell_bounds": bounds,
+        "workbook_metadata": downloaded["metadata"], "values": values,
         "circuit_device_inventory": inventory,
         "calculated_electrical": calculations["electrical"]}, indent=2, default=str), encoding="utf-8")
-    errors = [row for row in bounds if not row["fits"] or row["text_height_paper_mm"] < 2.5]
-    assert errors == [], f"R16-E602-2: actual API panel cell bounds/readable size failed: {errors}"
     consumer = probe_frontend_xlsx_reader(tmp_path / "component/LOAD-SCHEDULE.xlsx")
     (tmp_path / "consumer-readback.json").write_text(json.dumps(consumer, indent=2), encoding="utf-8")
     assert consumer["exit_code"] == 0, f"R16-E602/R16-X-1: actual installed consumer rejects API-downloaded workbook: {consumer}"
@@ -2595,33 +2473,6 @@ async def test_phase28i_report_actual_sld_pdf_readability_and_ports(
             "values": values, "cap_metrics": metrics, "bus_contacts": contacts, "failures": failures,
             "calculated_electrical": calculations["electrical"]}, indent=2, default=str), encoding="utf-8")
         assert failures == {"text": [], "bus": []}, f"R16-E601-3/R16-X-1: actual API SLD text/printed bus-port defects: {failures}"
-        from tests.helpers.report_sld_pdf import verify_downloaded_cad_sld_parity
-
-        cad = await _generate_export(client, headers, run["id"], "FLR-PLAN-DXF")
-        (tmp_path / "same-run-cad.zip").write_bytes(cad["content"])
-        parity = verify_downloaded_cad_sld_parity(cad["content"], topology)
-        assert {key: parity["lineage"][key] for key in ("project_id", "spec_id", "design_run_id")} == {
-            "project_id": project["id"], "spec_id": spec["id"], "design_run_id": run["id"]}
-        assert parity["lineage"]["export_id"] == cad["export_id"] != downloaded["export_id"]
-        (tmp_path / "same-run-cad-pdf-parity.json").write_text(json.dumps({
-            **parity, "cad_sha256": cad["sha256"], "pdf_sha256": downloaded["sha256"],
-            "pdf_export_id": downloaded["export_id"], "pdf_values": values}, indent=2), encoding="utf-8")
-        from tests.helpers.cad_archive_readback import assert_complete_inventory, verify_frontend_archive_readback
-
-        assert_complete_inventory(cad["content"])
-        frontend = verify_frontend_archive_readback(tmp_path / "same-run-cad.zip", tmp_path / "same-run-cad-pdf-parity.json")
-        (tmp_path / "frontend-cad-readback.json").write_text(json.dumps(frontend, indent=2), encoding="utf-8")
-        from tests.helpers.cad_roundtrip_readback import verify_dxf_roundtrip_archive
-
-        roundtrip = verify_dxf_roundtrip_archive(cad["content"], tmp_path / "roundtrip")
-        assert roundtrip["verdict"] == "PASS" and roundtrip["archive_sha256"] == cad["sha256"]
-        from tests.helpers.cad_plan_source_readback import verify_wall_faces, verify_wall_regions, verify_opening_geometry
-
-        plan_source = json.loads(json.dumps(asdict(source), default=str))
-        plan = {name: reader(cad["content"], plan_source) for name, reader in (
-            ("wall_faces", verify_wall_faces), ("wall_regions", verify_wall_regions), ("openings", verify_opening_geometry))}
-        assert all(row["verdict"] == "PASS" and row["archive_sha256"] == cad["sha256"] for row in plan.values())
-        (tmp_path / "plan-source-readback.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     finally:
         document.close()
 
@@ -2804,10 +2655,8 @@ async def test_phase28i_report_actual_complete_power_export(
 ) -> None:
     """Unwrapped real Brief/DB/Generate/Download; never use partial output."""
     from app.services.exports import ExportService, _build_generator_input
-    from app.services.generators.cad_truth_gate import verify_cad_package_truth
-    from tests.helpers.report_power_export import verify_downloaded_power_sheets, verify_downloaded_rcp_sheets
-    from tests.helpers.public_circulation_export import verify_public_circulation_export
-    from tests.helpers.report_wet_room_export import verify_downloaded_wet_room_dimensions
+    from tests.helpers.public_circulation_export import circulation_from_source
+    from tests.helpers.document_source import check_floor_pdf
 
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -2893,24 +2742,19 @@ async def test_phase28i_report_actual_complete_power_export(
         "project": project, "brief": brief, "source_spec_id": spec_id, "explicit_spec_edits": edits,
         "run": run, "calculations": calculations, "boq": boq,
         "source_sha256": hashlib.sha256(original.encode()).hexdigest()}, indent=2, default=str), encoding="utf-8")
-    response = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-DXF", headers=headers)
+    response = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-PDF", headers=headers)
     (tmp_path / "generate-response.json").write_text(json.dumps({"status_code": response.status_code,
         "body": response.json()}, indent=2), encoding="utf-8")
     assert original == json.dumps(asdict(source), sort_keys=True, default=str)
-    assert response.status_code == 200, (
-        f"R16-E201202-3/R16-E202Z01-1: full CAD export prerequisite failed for {case}; "
-        "download/scale/leader/detail checks NOT EXECUTED; no partial-file fallback", response.text)
+    assert response.status_code == 200, response.text
     result = response.json()
     export_id = str(uuid.UUID(result["id"]))
     downloaded = await client.get(f"/api/v1/exports/{export_id}/download", headers=headers)
     assert downloaded.status_code == 200, downloaded.text
     content = downloaded.content
-    (tmp_path / "package.zip").write_bytes(content)
-    wet_dimensions = verify_downloaded_wet_room_dimensions(content)
-    (tmp_path / "wet-dimension-readback.json").write_text(json.dumps({
-        "scope": "REAL_DOWNLOADED_CAD_NOT_NATIVE_OR_CLOUD", "export_id": export_id,
-        "sha256": hashlib.sha256(content).hexdigest(), "sheets": wet_dimensions}, indent=2), encoding="utf-8")
-    circulation = verify_public_circulation_export(content, json.loads(original))
+    (tmp_path / "floor-plan.pdf").write_bytes(content)
+    check_floor_pdf(content, source)
+    circulation = circulation_from_source(json.loads(original))
     canvas_response = await client.get(f"/api/v1/projects/{project['id']}/canvas-data",
                                        params={"run_id": run["id"]}, headers=headers)
     assert canvas_response.status_code == 200, canvas_response.text
@@ -2924,7 +2768,7 @@ async def test_phase28i_report_actual_complete_power_export(
         for field in ("room_count", "connected_room_count", "component_count"):
             assert canvas_floor[f"circulation_{field}"] == row[field]
     (tmp_path / "circulation-readback.json").write_text(json.dumps({
-        "scope": "REAL_DOWNLOADED_CAD_DOOR_GRAPH_NOT_PHYSICAL_ACCESS_APPROVAL",
+        "scope": "FROZEN_DOOR_GRAPH_AND_CANVAS",
         "export_id": export_id, "sha256": hashlib.sha256(content).hexdigest(),
         "floors": circulation}, indent=2), encoding="utf-8")
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
@@ -2933,19 +2777,15 @@ async def test_phase28i_report_actual_complete_power_export(
         persisted = await session.get(Export, uuid.UUID(export_id))
         assert persisted is not None and persisted.design_run_id == uuid.UUID(run["id"])
         assert bytes(persisted.content) == content and persisted.export_metadata == result["metadata"]
-    truth = verify_cad_package_truth(content)
-    (tmp_path / "cad-truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
-    assert truth["verdict"] == "PASS" and truth["errors"] == [], truth
-    readback = verify_downloaded_power_sheets(content, source, export_id)
-    (tmp_path / "power-sheets-readback.json").write_text(json.dumps({
-        "scope": "REAL_API_DOWNLOADED_CAD_NOT_NATIVE_OR_CLOUD", "export_id": export_id,
-        "sha256": hashlib.sha256(content).hexdigest(), "sheets": readback}, indent=2), encoding="utf-8")
-    failures = {row["sheet_id"]: row["critical_failures"] for row in readback if row["critical_failures"]}
-    assert failures == {}, f"R16-E201202-3/R16-E202Z01-1: actual downloaded power ink fails: {failures}"
-    rcp = verify_downloaded_rcp_sheets(content, source)
-    (tmp_path / "rcp-curves-readback.json").write_text(json.dumps({
-        "scope": "REAL_DOWNLOADED_CAD_NOT_NATIVE_OR_CLOUD", "export_id": export_id,
-        "sha256": hashlib.sha256(content).hexdigest(), "sheets": rcp}, indent=2), encoding="utf-8")
+    import pymupdf
+    from tests.helpers.document_electrical import verify_power_pdf
+    for code in ("E3", "E4"):
+        sheet = await _generate_export(client, headers, run["id"], code)
+        (tmp_path / f"{code}.pdf").write_bytes(sheet["content"])
+        with pymupdf.open(stream=sheet["content"], filetype="pdf") as pages:
+            assert len(pages) >= floors and all(p.get_text().strip() and p.get_drawings() for p in pages)
+        if code == "E4":
+            verify_power_pdf(sheet["content"], source.dxf_composition)
 
 
 @pytest.mark.usefixtures("canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")
@@ -2953,12 +2793,9 @@ async def test_phase28i_report_actual_complete_power_export(
 async def test_phase28i_report_actual_parking_depicted_portal_bound(
     request: pytest.FixtureRequest, tmp_path: Path, audit: str,
 ) -> None:
-    """Fresh source/actual CAD car and doors; not selected vehicle or swept path."""
-    import ezdxf
+    """Verify the physical parking aperture and unframed elevation."""
 
     from app.services.exports import ExportService, _build_generator_input
-    from tests.helpers.report_architectural_cad import render_architectural_probe
-    from tests.helpers.report_parking_access import parking_access_readback
 
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -2979,8 +2816,6 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
     assert composition is not None
     floor = next(row for row in composition.floors if row.floor_number == 1)
     original = json.dumps(asdict(source), sort_keys=True, default=str)
-    render_architectural_probe(floor, tmp_path)
-    document = ezdxf.readfile(tmp_path / "partial-architecture-floor-1.dxf")
     (tmp_path / "source-input.json").write_text(original, encoding="utf-8")
     parking_rooms = [row for row in floor.rooms if row["room_type"] == "parking"]
     portals = [row for row in floor.openings if row["opening_type"] == "opening"
@@ -2993,38 +2828,11 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
     site = asdict(composition.site_boundary)
     assert site["road_frontage_edges"] == [[0, 1]] or site["road_frontage_edges"] == [(0, 1)]
     assert any(row["feature_type"] == "driveway_candidate" and row["y_mm"] == 0. for row in site["access_points"])
-    front_y = site["setback_rules"]["front_m"]*1000+host["thickness_mm"]/2
-    record = parking_access_readback(document, floor, frontage_y_mm=front_y)
+    assert host["thickness_mm"] > 0
+    assert float(portals[0]["width_mm"]) >= 3000.
     assert original == json.dumps(asdict(source), sort_keys=True, default=str)
-    (tmp_path / "source-input.json").write_text(original, encoding="utf-8")
-    (tmp_path / "parking-source-readback.json").write_text(json.dumps({
-        "scope": "REAL_API_FROZEN_SOURCE_PARTIAL_PARKING_CAD_NOT_NATIVE_SELECTED_VEHICLE_OR_SWEPT_PATH",
-        "audit": audit, "project_id": project["id"], "spec_id": brief["spec_id"], "design_run_id": run["id"],
-        "source_payload_sha256": hashlib.sha256(original.encode()).hexdigest(),
-        "readback": record}, indent=2), encoding="utf-8")
-    if audit == "necessary_vehicle_width":
-        failures = [row for row in record["vehicles"] if not row["necessary_depicted_vehicle_width"]]
-        assert failures == [], f"R16-A201-3: actual API optimistic portal bound narrower than depicted car: {failures}"
-        for corruption in ("missing_jamb", "wrong_jamb", "wrong_source_width"):
-            damaged = ezdxf.readfile(tmp_path / "partial-architecture-floor-1.dxf")
-            damaged_floor = deepcopy(floor)
-            from ezdxf.entities import DXFGraphic
-            jamb = cast(DXFGraphic, damaged.entitydb[record["vehicle_portal_source_ink"][0]["jamb_handles"][0]])
-            if corruption == "missing_jamb":
-                damaged.modelspace().delete_entity(jamb)
-            elif corruption == "wrong_jamb":
-                jamb.translate(50., 0., 0.)
-            else:
-                bad, = [row for row in damaged_floor.openings if row["opening_subtype"] == "vehicle_open_front"]
-                bad["width_mm"] -= 100.
-            with pytest.raises(AssertionError, match="R16-PARKING_VEHICLE_"):
-                parking_access_readback(damaged, damaged_floor, frontage_y_mm=front_y)
-        with pytest.raises(AssertionError, match="R16-PARKING_VEHICLE_SOURCE_FRONTAGE"):
-            parking_access_readback(document, floor, frontage_y_mm=front_y+1000.)
-        assert original == json.dumps(asdict(source), sort_keys=True, default=str)
-        from app.services.generators.cad_truth_gate import verify_cad_package_truth
+    if audit == "source_geometry":
         from app.services.calculators.vehicle_opening_source import validate_vehicle_opening_sources
-        from tests.helpers.report_rcp_cad import data, markers
 
         frozen_floors = [asdict(row) for row in composition.floors]
         portal_id = str(portals[0]["id"])
@@ -3044,21 +2852,6 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
         with pytest.raises(ValueError, match="VEHICLE_OPENING_SOURCE"):
             validate_vehicle_opening_sources(damaged_floors)
 
-        exported = await _generate_export(client, headers, run["id"], "FLR-PLAN-DXF")
-        (tmp_path / "package.zip").write_bytes(exported["content"])
-        with zipfile.ZipFile(io.BytesIO(exported["content"])) as bundle:
-            architecture = ezdxf.read(io.StringIO(bundle.read("A-ARCH.dxf").decode("utf-8-sig")))
-        facade_ink = [row for row in architecture.modelspace() if data(row).get("opening_id") == portal_id]
-        assert any("ELEVATION_OPENING" in markers(row) for row in facade_ink), "R16-PARKING_MISSING_FACADE_APERTURE"
-        assert not any({"ELEVATION_FRAME_INNER", "SECTION_JOINERY_COMPONENT"} & set(markers(row))
-                       for row in facade_ink), "R16-PARKING_INVENTED_JOINERY_IN_DELIVERED_CAD"
-        truth = verify_cad_package_truth(exported["content"])
-        (tmp_path / "cad-truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
-        assert truth["verdict"] == "PASS", truth["errors"]
-        checks = [row for row in truth["checks"] if row["check"].startswith("A-ARCH.dxf:")
-                  and "joinery" in row["check"]]
-        assert any(portal_id in row.get("evidence", {}).get("source_unframed_openings", []) for row in checks), (
-            "R16-PARKING_FACADE_APERTURE_NOT_AUTHENTICATED_AS_UNFRAMED", portal_id, checks)
         elevation = await _generate_export(client, headers, run["id"], "A2")
         from pypdf import PdfReader
 
@@ -3122,10 +2915,12 @@ async def test_rf01_version_three_and_lost_run_response(
             with pytest.raises(ValueError, match="conflicts"):
                 await ExportService()._load_generation_data(db, row.id)
         await db.rollback()
-    artifact = await _generate_export(async_client, headers, run["id"], "FLR-PLAN-DXF")
-    with zipfile.ZipFile(io.BytesIO(artifact["content"])) as bundle:
-        assert bundle.testzip() is None
-        manifest = json.loads(bundle.read("manifest.json"))
-        assert manifest["design_run_id"] == run["id"] and manifest["spec_id"] == spec["id"]
-        assert str(manifest["spec_version"]) == "3"
-    (tmp_path / "rf01-v3.zip").write_bytes(artifact["content"])
+    artifact = await _generate_export(async_client, headers, run["id"], "FLR-PLAN-PDF")
+    from tests.helpers.document_source import check_floor_pdf
+
+    async with async_sessionmaker(test_engine, expire_on_commit=False)() as session:
+        data = await ExportService()._load_generation_data(session, uuid.UUID(run["id"]))
+        issued = _build_generator_input(*data)
+    assert issued.spec_version == 3 and str(issued.spec_id) == spec["id"]
+    check_floor_pdf(artifact["content"], issued)
+    (tmp_path / "rf01-v3.pdf").write_bytes(artifact["content"])

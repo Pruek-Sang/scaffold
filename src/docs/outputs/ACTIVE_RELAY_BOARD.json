@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T11:29:29+07:00",
+  "updated_at_ict": "2026-12-17T11:51:41+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -25,7 +25,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "RF04_DONE_RF05_DXF_REPEAT_OPEN",
+    "delivery": "DOCUMENT_SCOPE_AWAITING_CIRCLECI",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -1683,13 +1683,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T11:29:29+07:00",
+    "updated_at_ict": "2026-12-17T11:51:41+07:00",
     "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "16c4ad20065330de2b789563cbd71e73ccf3ebe4",
+    "head": "b13d2e337fe4385f707dbc3a4acb9d087179c71c",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "16c4ad20065330de2b789563cbd71e73ccf3ebe4",
+    "origin_main_at_review": "b13d2e337fe4385f707dbc3a4acb9d087179c71c",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1815,7 +1815,7 @@
         "location": "src/backend/app/services/pilot_area_ledger.py:379",
         "fix_verification": "PASS_PIPELINES_47_AND_48"
       },
-      "full_retry_policy": "Verify the paired CAD workload on CircleCI before requesting another Full. Keep all prior negative results.",
+      "full_retry_policy": "One clean CircleCI Full + ROUND for the revised scope. Never relabel legacy verdicts.",
       "last_ordinary": {
         "pipeline": 51,
         "workflow": "74427fce-9706-48a8-b8fd-4204da2eca8f",
@@ -1888,7 +1888,7 @@
         ],
         "audit": ".tmp/lean-136-1217/pipeline50-audit.json"
       },
-      "last_full_attempt": {
+      "pipeline_52": {
         "pipeline": 52,
         "revision": "16c4ad20065330de2b789563cbd71e73ccf3ebe4",
         "workflow": "714689e8-9673-46ad-8f60-7f93e2778e8c",
@@ -1917,7 +1917,15 @@
           "api_db_roundtrip_a_to_g:1310 FLR-PLAN-DXF HTTP 400"
         ],
         "audit": ".tmp/lean-136-1217/pipeline52-audit.json"
-      }
+      },
+      "pipeline_53": {
+        "status": "PASS_BEFORE_SCOPE_CHANGE",
+        "workflow": "9abf62b3-9146-4634-a7bb-59f2064fc046",
+        "ledger": 1479,
+        "full": false
+      },
+      "scope": "Documents, 2D, 3D. Keep DXF export optional. No DXF tests or closure gates.",
+      "document_scope": "scratch/ci/document_scope.json"
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",

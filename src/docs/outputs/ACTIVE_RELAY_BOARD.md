@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 11:29 ICT
+## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 11:51 ICT
 
 [บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และอีก 3 ใบเสริม รวมปิด 7/15 ใบ งานภาพผ่าน 0/12 แบบ
 
@@ -11,6 +11,10 @@
 | รอส่งต่อ | [#132](https://github.com/Pruek-Sang/scaffold/issues/132) → [#133](https://github.com/Pruek-Sang/scaffold/issues/133) | ตรวจภาพจริง 360° กับ Prompt ก่อนและหลัง เทียบผังและเอกสารจาก Run เดียวกัน ตรวจ Live เฉพาะเอกสารและ 2D เลื่อน Live A/B จนสเปกนิ่งและมีหลักฐานภาพ |
 | หลังงานนำร่อง | [#134](https://github.com/Pruek-Sang/scaffold/issues/134) → [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | ตรวจครบทุกสาขาทุกแผ่นอีก 6+4 แบบ แยกผลก่อนเปิดทีละแบบ |
 | คู่ขนาน | [#136](https://github.com/Pruek-Sang/scaffold/issues/136) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137) | คืนพื้นที่ไดรฟ์ D และใช้ CircleCI ทันที ไม่มีผลต่อการปิดใบหลักโดยอัตโนมัติ |
+
+**เปลี่ยนเกณฑ์ตามคำสั่งเจ้าของ · 17 ธ.ค.** เก็บตัวส่งออก DXF และสิทธิ์เดิมไว้ เอาการตรวจ DXF ออกจาก CI และเกณฑ์ปิดทุกใบ ใช้เอกสาร แบบ 2D และโมเดล 3D พร้อมตรวจภาพด้วยตา หลักฐานเก่าด้านล่างเป็นประวัติ ห้ามนำมาใช้ปิดงานภายใต้เกณฑ์ใหม่
+
+[รอบ 53](https://app.circleci.com/workflow/9abf62b3-9146-4634-a7bb-59f2064fc046) ผ่านทั้ง 6 งาน รวม 1,479 รายการในรายงานเดิมและชุดเจาะปัญหาก่อนเปลี่ยนขอบเขต รายการที่ปรับอยู่ใน [document_scope.json](../../../scratch/ci/document_scope.json) ยังคงต้องรับผล CircleCI Full ที่ตรงกับ source ใหม่ก่อนปิดใบ
 
 **FAIL · [Pipeline 52](https://app.circleci.com/workflow/714689e8-9673-46ad-8f60-7f93e2778e8c)** · `16c4ad20` จบ 08:27 ICT · Full ผ่าน 2,587/2,587 รวมการทวนลำดับแถวและตรวจการขยับท่อ 1 มม. ครบทุก ID เดิม เพิ่มหนึ่งรายการ ไม่มีซ้ำ เก็บ `.tmp/lean-136-1217/pipeline52-audit.json` ในเครื่อง
 

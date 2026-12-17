@@ -193,10 +193,14 @@ def verify_panel_values(document: Any, workbook: Any, model: dict[str, Any], ele
         for phase, value in values.items():
             assert abs(Decimal(str(model[field][phase])) - value/voltage) <= Decimal("0.0051"), ("R16-PANEL_CURRENT", field, phase)
     assert abs(Decimal(str(model["main_current_a"])) - max(demand.values())/voltage) <= Decimal("0.0051")
-    cad_errors = check_rendered_panel_source(document, model)
     workbook_errors = check_workbook_panel_source(workbook, model)
-    assert cad_errors == [], f"R16-PANEL_CAD_VISIBLE: {cad_errors}"
     assert workbook_errors == [], f"R16-PANEL_XLSX_VISIBLE: {workbook_errors}"
+    if document is None:
+        return {"phase_count": phase_count, "circuits": len(raw),
+                "connected_load_va": str(connected_sum), "demand_load_va": str(demand_sum),
+                "workbook_pages": read_panel_registry(workbook)["pages"], "scope": "WORKBOOK_ONLY"}
+    cad_errors = check_rendered_panel_source(document, model)
+    assert cad_errors == [], f"R16-PANEL_CAD_VISIBLE: {cad_errors}"
     cells = [entity for entity in document.modelspace().query("MTEXT") if data(entity).get("schedule_field")]
     main = [entity for entity in cells if data(entity)["schedule_field"] == "main_circuit_id"]
     detail = [entity for entity in cells if data(entity)["schedule_field"] == "protective_detail"]

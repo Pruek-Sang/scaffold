@@ -559,10 +559,6 @@ def _write_hydraulic_pair(tmp_path_factory, *, conveyance=False, rated_receiver=
                     path["minimum_slope_basis_ref"] = "Analytic saved-route grade"
     before = deepcopy(plane)
     root = tmp_path_factory.mktemp("hydraulic-drawing-pair")
-    package = root / "hydraulic-roof.zip"
-    package.write_bytes(real_trace_export(source, fresh=True))
-    with ZipFile(package) as archive:
-        bundle = {name: archive.read(name) for name in archive.namelist()}
     source.geometry_data = load_geometry(pdf_source_payload(plane))
     pdf = root / "hydraulic-roof.pdf"
     pdf.write_bytes(asyncio.run(RoofPlanGenerator().generate(source)).content)
@@ -575,7 +571,7 @@ def _write_hydraulic_pair(tmp_path_factory, *, conveyance=False, rated_receiver=
     for rating, status in zip(hydraulic["outlet_capacities"], ("SUFFICIENT", "SHORTFALL"), strict=True):
         lines.append(f"{rating['outlet_id']} | AREA {area:.9g} m2 | DESIGN {area * 1.5:.9g} L/min"
                      f" | RATED {rating['capacity_lpm']:.9g} L/min | {status}")
-    return plane, json.loads(bundle["manifest.json"]), bundle, pdf, lines
+    return plane, pdf, lines
 
 
 @pytest.fixture(scope="module")
@@ -675,7 +671,7 @@ def _assert_hydraulic_overview(raw, plane):
 
 
 def test_hydraulic_overview_rejects_shortened_scale_bar(hydraulic_drawing_pair):
-    plane, _, _, pdf, _ = hydraulic_drawing_pair
+    plane, pdf, _ = hydraulic_drawing_pair
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf.read_bytes())))
     page = writer.pages[0]
     stream = ContentStream(page.get_contents(), writer)
@@ -691,25 +687,11 @@ def test_hydraulic_overview_rejects_shortened_scale_bar(hydraulic_drawing_pair):
         _assert_hydraulic_overview(target.getvalue(), plane)
 
 
-def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
-    plane, manifest, bundle, pdf, _ = _write_hydraulic_pair(
+def test_physical_run_readback_matches_a7(tmp_path_factory):
+    plane, pdf, _ = _write_hydraulic_pair(
         tmp_path_factory, conveyance=True, rated_receiver=True, physical=True,
     )
     raw = plane["properties"]["drainage_hydraulics"]["conveyance"]["run_paths"]
-    _, doc = roof_document(manifest, bundle)
-    note, = [row for row in doc.modelspace() if "ROOF_OUTLET_CAPACITY" in tags(row)]
-    _, _, criterion = roof_score(manifest, bundle)
-    assert criterion["pass"], criterion
-    checks = criterion["evidence"]["planes"][str(plane["id"])]["conveyance_checks"]
-    assert checks["run_paths_mm"] == {row["id"]: row["points_mm"] for row in raw}
-    assert checks["run_slope_checks"] == {
-        row["id"]: {
-            "minimum_slope": row["minimum_slope"],
-            "lowest_segment_slope": 2 * row["minimum_slope"],
-            "basis_ref": row["minimum_slope_basis_ref"],
-        }
-        for row in raw if row["id"].startswith("OUT-")
-    }
     _assert_hydraulic_overview(pdf.read_bytes(), plane)
     with fitz.open(pdf) as document:
         for row in raw:
@@ -717,70 +699,33 @@ def test_physical_run_readback_matches_cad_and_a7(tmp_path_factory):
                 continue
             length = math.dist(*row["points_mm"])
             expected = f"PATH {row['id']} | LENGTH {length:.9g} mm | Z 200 TO 0 mm"
-            assert note.plain_text(split=True).count(expected) == 1
             _assert_pdf_note(document, expected)
 
 
 @pytest.mark.parametrize("rated_receiver", [False, True])
-def test_shared_run_shortfall_is_readable_in_saved_conveyance_cad_and_pdf(tmp_path_factory, rated_receiver):
-    plane, manifest, bundle, pdf, _ = _write_hydraulic_pair(
+def test_shared_run_shortfall_is_readable_in_saved_conveyance_pdf(tmp_path_factory, rated_receiver):
+    plane, pdf, _ = _write_hydraulic_pair(
         tmp_path_factory, conveyance=True, rated_receiver=rated_receiver,
     )
-    name, doc = roof_document(manifest, bundle)
-    note, = [row for row in doc.modelspace() if "ROOF_OUTLET_CAPACITY" in tags(row)]
     roof = plane["vertices"]
     a, b = [max(p[i] for p in roof)-min(p[i] for p in roof) for i in (0, 1)]
     expected = f"RUN COMMON | DESIGN {a*b/1_000_000*1.5:.9g} L/min | RATED 50 L/min | SHORTFALL"
     receiver = f"RECEIVER UNIT RECEIVER ST-1 | DESIGN {a*b/1_000_000*1.5:.9g} L/min | RATED 55 L/min | SHORTFALL"
-    assert note.plain_text(split=True).count(expected) == 1
-    assert note.plain_text(split=True).count(receiver) == int(rated_receiver)
     layout = plane["properties"]["drainage_layout"]
     grade_lines = [
         f"GRADE {gutter['id']} TO {outlet['id']} | FALL {8000 / math.dist(*gutter['points_mm']):.6g}% | MIN 0.3%"
         for gutter, outlet in zip(layout["gutters"], layout["outlets"], strict=True)
     ]
-    assert all(note.plain_text(split=True).count(line) == int(rated_receiver) for line in grade_lines)
     drop_lines = [
         f"DROP {outlet['id']} / DROP-{index} | TOP 5800 mm | BOTTOM 200 mm"
         for index, outlet in enumerate(layout["outlets"], 1)
     ]
-    assert all(note.plain_text(split=True).count(line) == int(rated_receiver) for line in drop_lines)
-    _, scorecard, criterion = roof_score(manifest, bundle)
-    assert criterion["pass"], criterion
-    checks = criterion["evidence"]["planes"][str(plane["id"])]["conveyance_checks"]
-    assert checks["runs"]["COMMON"] == "shortfall"
-    if rated_receiver:
-        assert checks["receivers"] == {"UNIT RECEIVER ST-1": {
-            "terminal_run_ids": ["COMMON"], "design_flow_lpm": pytest.approx(a*b/1_000_000*1.5),
-            "capacity_lpm": 55., "capacity_ref": "UNIT RECEIVER SCHEDULE", "status": "shortfall",
-        }}
-        assert checks["gutter_grades"] == {
-            gutter["id"]: {
-                "outlet_id": outlet["id"], "high_z_mm": 5880., "outlet_z_mm": 5800.,
-                "plan_length_mm": pytest.approx(math.dist(*gutter["points_mm"])),
-                "slope": pytest.approx(80. / math.dist(*gutter["points_mm"])), "minimum_slope": .003,
-                "basis_ref": "Analytic grade check, not site criteria",
-            }
-            for gutter, outlet in zip(layout["gutters"], layout["outlets"], strict=True)
-        }
-    else:
-        assert "receivers" not in checks
-        assert "gutter_grades" not in checks
-        assert "vertical_drops" not in checks
-    assert scorecard["marker_counts"]["ROOF_DRAINAGE_NEEDS_DATA"] == 1
     _assert_hydraulic_overview(pdf.read_bytes(), plane)
     with fitz.open(pdf) as document:
         assert len(document) == 1, "A7 hydraulic notes fit the adaptive overview at the required text size"
         for text in (expected, receiver, *grade_lines, *drop_lines) if rated_receiver else (expected,):
             _assert_pdf_note(document, text)
         assert any("ROOF DRAINAGE NEEDS ENGINEER INPUT" in page.get_text() for page in document)
-    if rated_receiver:
-        altered = receiver.replace("RATED 55 L/min | SHORTFALL", "RATED 999 L/min | SUFFICIENT")
-        note.text = note.text.replace(receiver, altered)
-        assert altered in note.plain_text(split=True)
-        _, _, changed = roof_score(manifest, saved(bundle, name, doc))
-        assert not changed["pass"]
-        assert f"roof_hydraulic_note:{plane['id']}:printed_values" in changed["evidence"]["errors"]
 
 
 @pytest.mark.parametrize("discipline_file", [False, True], ids=["auxiliary", "architecture"])
@@ -856,7 +801,7 @@ def test_saved_cad_reader_rejects_capacity_ink_corruption(hydraulic_drawing_pair
 
 
 def test_hydraulic_notes_are_readable_in_saved_pdf(hydraulic_drawing_pair):
-    plane, _, _, pdf, expected = hydraulic_drawing_pair
+    plane, pdf, expected = hydraulic_drawing_pair
     assert verify_pdf_drainage(pdf.read_bytes(), plane)["outlets"] == 2
     with fitz.open(pdf) as document:
         assert document.page_count == 1, "HYDRAULIC_REPORT_FITS_ON_THE_OVERVIEW"

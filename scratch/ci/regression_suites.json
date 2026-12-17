@@ -50,7 +50,6 @@
     "src/backend/tests/services/test_phase28_architectural_dxf_views.py",
     "src/backend/tests/services/test_phase28_mep_dxf_mapper.py",
     "src/backend/tests/generators/test_batch_b_source_dims.py",
-    "src/backend/tests/generators/test_batch_c_cross_artifact.py",
     "src/backend/tests/unit/test_phase28i_elevation_dimensions.py",
     "src/backend/tests/generators/test_batch_d_boq_formulas.py",
     "src/backend/tests/generators/test_wave_c_boq_cross_artifact.py",

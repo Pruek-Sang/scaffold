@@ -189,3 +189,23 @@ def test_full_receipt_cannot_mix_or_omit_teams():
                         ("provider", "offline"), ("revision", "d" * 40), ("workflow", "")):
         with pytest.raises(ValueError):
             ticket_gate.validate_hosted({**proof, key: change}, "a" * 40, "b" * 64)
+
+
+def test_document_scope_filters_by_exact_function_before_sharding():
+    policy = {"retired_tests": {"tests/a.py": ["test_old"]}, "retired_modules": ["tests/b.py"]}
+    nodes = ["tests/a.py::test_old[1]", "tests/a.py::test_old_pdf", "tests/c.py::test_old"]
+    assert matrix.active_nodes(nodes, policy) == nodes[1:]
+    with pytest.raises(ValueError, match="re-registered"):
+        matrix.active_nodes(["tests/b.py::test_pdf"], policy)
+
+
+def test_document_only_closeout_preserves_reviewed_limits():
+    policy = json.loads(matrix.SUITES.with_name("document_scope.json").read_text(encoding="utf8"))
+    for tier, counts in policy["counts"].items():
+        assert counts["original"] == counts["active"] + counts["retired"]
+        assert ticket_gate.MINIMUM[tier] == counts["active"]
+        short = {**ticket_gate.MINIMUM, tier: counts["active"] - 1, "regressions": 0, "round_failures": 0}
+        with pytest.raises(RuntimeError):
+            ticket_gate.validate_counts({"source_sha256": "a", "counts": short}, "a")
+    assert not any(set(policy["retired_modules"]) & {p.removeprefix("src/backend/") for p in files}
+                   for files in json.loads(matrix.SUITES.read_text(encoding="utf8")).values())

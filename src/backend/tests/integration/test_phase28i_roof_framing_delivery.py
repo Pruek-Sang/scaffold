@@ -1,23 +1,16 @@
-"""Real new-run geometric framing proposal and downloaded CAD, no core mocks."""
+"""Verify new-run framing proposals against calculations and downloaded A7 sheets."""
 import json
 import math
 import uuid
 from copy import deepcopy
-from hashlib import sha256
-from io import BytesIO, StringIO
-from zipfile import ZipFile
-
-import ezdxf
 import pytest
 from app.models.bim_core import ProjectSpec
 from app.models.geometry_runtime import RoofPlane
 from app.services.calculators.roof_framing_draft import read_roof_framing_basis
 from app.services.exports import ExportService, _build_generator_input
-from app.services.generators.cad_truth_gate import verify_cad_package_truth
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from tests.helpers.report_rcp_cad import data, markers
 from tests.integration.test_phase28h_design_run_roundtrip import (
     _create_brief_spec,
     _run_design,
@@ -237,156 +230,70 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
         assert parent.properties == original_properties
         source = _build_generator_input(*await ExportService()._load_generation_data(session, uuid.UUID(run["id"])))
     assert source.dxf_composition.roof.planes[0]["properties"]["structure_layout"] == frozen["properties"]["structure_layout"]
-    generated = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-DXF", headers=headers)
-    assert generated.status_code == 200, generated.text
-    downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
-    assert downloaded.status_code == 200, downloaded.text
-    (tmp_path/"cad.zip").write_bytes(downloaded.content)
-    truth = verify_cad_package_truth(downloaded.content)
-    assert truth["verdict"] == "PASS", truth["errors"]
     fixing_lines = []
     overflow_lines = []
-    with ZipFile(BytesIO(downloaded.content)) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["properties"]["structure_layout"] == frozen["properties"]["structure_layout"]
-        tributaries, = calculations["architecture"]["roof_projected_tributaries"]
-        solved = delivered["properties"]["solved_geometry"]
-        if with_gravity:
-            captured = calculations["architecture"]["roof_gravity_analysis"][str(roof_id)]
-            assert delivered["properties"]["frame_analysis"] == frozen["properties"]["frame_analysis"]
-            assert delivered["properties"]["frame_analysis_report"] == captured
-            force_z = solved["plan_area_m2"] * 1.5 + quantity["candidate_volume_m3"] * 5.
-            assert captured["equilibrium"]["G"]["applied_force_kn"] == pytest.approx([0., 0., -force_z])
-            assert captured["equilibrium"]["G"]["residual_force_kn"] == pytest.approx([0., 0., 0.], abs=1e-8)
-            assert captured["capacity_approval"] is False
-        assert tributaries["roof_plane_id"] == delivered["id"]
-        assert tributaries["roof_geometry_sha256"] == solved["geometry_sha256"]
-        assert tributaries["structure_layout_sha256"] == basis["roofs"][0]["structure_layout_sha256"]
-        assert sum(row["projected_area_m2"] for row in tributaries["members"]) == pytest.approx(solved["plan_area_m2"])
-        assert {row["member_id"] for row in tributaries["members"]} == {
-            row["id"] for row in delivered["properties"]["structure_layout"]["members"]
-            if row["role"] in {"purlin", "eave_beam"}
+    delivered, = source.dxf_composition.roof.planes
+    assert delivered["properties"]["structure_layout"] == frozen["properties"]["structure_layout"]
+    tributaries, = calculations["architecture"]["roof_projected_tributaries"]
+    solved = delivered["properties"]["solved_geometry"]
+    if with_gravity:
+        captured = calculations["architecture"]["roof_gravity_analysis"][str(roof_id)]
+        assert delivered["properties"]["frame_analysis"] == frozen["properties"]["frame_analysis"]
+        force_z = solved["plan_area_m2"] * 1.5 + quantity["candidate_volume_m3"] * 5.
+        assert captured["equilibrium"]["G"]["applied_force_kn"] == pytest.approx([0., 0., -force_z])
+        assert captured["equilibrium"]["G"]["residual_force_kn"] == pytest.approx([0., 0., 0.], abs=1e-8)
+        assert captured["capacity_approval"] is False
+    assert tributaries["roof_plane_id"] == delivered["id"]
+    assert tributaries["roof_geometry_sha256"] == solved["geometry_sha256"]
+    assert tributaries["structure_layout_sha256"] == basis["roofs"][0]["structure_layout_sha256"]
+    assert sum(row["projected_area_m2"] for row in tributaries["members"]) == pytest.approx(solved["plan_area_m2"])
+    assert {row["member_id"] for row in tributaries["members"]} == {
+        row["id"] for row in delivered["properties"]["structure_layout"]["members"]
+        if row["role"] in {"purlin", "eave_beam"}
+    }
+    assert delivered["properties"]["structure_bearings"] == frozen["properties"]["structure_bearings"]
+    assert delivered["properties"]["drainage_layout"] == layout
+    assert delivered["properties"]["drainage_hydraulics"] == hydraulic
+    if physical_drainage:
+        hydraulic_evidence = dict(calculations["architecture"]["roof_hydraulic_evidence"][str(roof_id)])
+        fixings = hydraulic_evidence.pop("fascia_fixings")
+        overflow = hydraulic_evidence.pop("overflow")
+        assert len(overflow) == len(layout["gutters"])
+        for route, receiver, outlet in zip(overflow_routes, overflow_receivers, hydraulic["outlet_capacities"], strict=True):
+            item, = [row for row in overflow if row["gutter_id"] == route["gutter_id"]]
+            actual_outlet, = [row for row in layout["outlets"] if row["id"] == outlet["outlet_id"]]
+            assert actual_outlet["gutter_id"] == item["gutter_id"]
+            assert item["receiver_id"] == receiver["id"]
+            assert item["points_mm"] == route["points_mm"]
+            assert item["available_head_mm"] == pytest.approx(40.)
+            assert item["capacity_lpm"] == receiver["capacity_lpm"]
+            sufficient = receiver["capacity_lpm"] > 1.
+            assert item["passes"] is sufficient
+            overflow_lines.append(
+                f"OVERFLOW {item['gutter_id']} | {item['design_flow_lpm']:.6g}/{item['capacity_lpm']:.6g} L/min"
+                f" | {'SUFFICIENT' if sufficient else 'SHORTFALL'}"
+            )
+        assert hydraulic_evidence == {
+            "scope": "declared_connected_hydraulics",
+            "roof_geometry_sha256": hydraulic["roof_geometry_sha256"],
+            "layout_sha256": hydraulic["layout_sha256"],
+            "missing": {},
+            "shortfalls": {"outlets": sorted(row["id"] for row in layout["outlets"]),
+                           "overflow": [overflow_routes[0]["gutter_id"]]},
+            "passes": False,
         }
-        assert delivered["properties"]["structure_bearings"] == frozen["properties"]["structure_bearings"]
-        assert delivered["properties"]["drainage_layout"] == layout
-        assert delivered["properties"]["drainage_hydraulics"] == hydraulic
-        assert manifest["design_run_id"] == run["id"]
-        if physical_drainage:
-            scorecard_ref = manifest["sheet_scorecards"]
-            scorecard_bytes = archive.read(scorecard_ref["proof"])
-            assert sha256(scorecard_bytes).hexdigest() == scorecard_ref["sha256"]
-            scorecards = json.loads(scorecard_bytes)["scorecards"]
-            roof_score, = [card for card in scorecards if card["layout_name"] == "ROOF-PLAN"]
-            checked_routes, = [item for item in roof_score["criteria"]
-                               if item["name"] == "ridge_and_hip_geometry"]
-            assert checked_routes["pass"] is True
-            plane_evidence = checked_routes["evidence"]["planes"][str(roof_id)]
-            hydraulic_evidence = dict(calculations["architecture"]["roof_hydraulic_evidence"][str(roof_id)])
-            fixings = hydraulic_evidence.pop("fascia_fixings")
-            overflow = hydraulic_evidence.pop("overflow")
-            assert len(overflow) == len(layout["gutters"])
-            for route, receiver, outlet in zip(overflow_routes, overflow_receivers, hydraulic["outlet_capacities"], strict=True):
-                item, = [row for row in overflow if row["gutter_id"] == route["gutter_id"]]
-                actual_outlet, = [row for row in layout["outlets"] if row["id"] == outlet["outlet_id"]]
-                assert actual_outlet["gutter_id"] == item["gutter_id"]
-                assert item["receiver_id"] == receiver["id"]
-                assert item["points_mm"] == route["points_mm"]
-                assert item["available_head_mm"] == pytest.approx(40.)
-                assert item["capacity_lpm"] == receiver["capacity_lpm"]
-                sufficient = receiver["capacity_lpm"] > 1.
-                assert item["passes"] is sufficient
-                overflow_lines.append(
-                    f"OVERFLOW {item['gutter_id']} | {item['design_flow_lpm']:.6g}/{item['capacity_lpm']:.6g} L/min"
-                    f" | {'SUFFICIENT' if sufficient else 'SHORTFALL'}"
-                )
-            assert hydraulic_evidence == {
-                "scope": "declared_connected_hydraulics",
-                "roof_geometry_sha256": hydraulic["roof_geometry_sha256"],
-                "layout_sha256": hydraulic["layout_sha256"],
-                "missing": {},
-                "shortfalls": {"outlets": sorted(row["id"] for row in layout["outlets"]),
-                               "overflow": [overflow_routes[0]["gutter_id"]]},
-                "passes": False,
-            }
-            declared_fixings = {item["id"]: item for item in conveyance["gutter_fixings"]}
-            assert {item["gutter_id"] for item in fixings} == declared_fixings.keys()
-            for item in fixings:
-                source_fixing = declared_fixings[item["gutter_id"]]
-                assert item["fascia_id"] == source_fixing["fascia_id"]
-                assert item["fascia_checksum"] == delivered["properties"]["edge_trim"]["checksum"]
-                assert len(item["stations_mm"]) == len(source_fixing["points_mm"])
-                assert item["observed_end_mm"] == pytest.approx(100.)
-                fixing_lines.append(
-                    f"FIX {item['gutter_id']} / {item['fascia_id']} | {len(item['stations_mm'])} BRACKETS"
-                    f" | SPAN {item['observed_spacing_mm']:.6g}/500 mm | END 100/150 mm"
-                )
-            evidence = plane_evidence["conveyance_checks"]
-            assert evidence["run_slope_checks"] == {
-                route["id"]: {
-                    "minimum_slope": route["minimum_slope"],
-                    "lowest_segment_slope": 0.02,
-                    "basis_ref": route["minimum_slope_basis_ref"],
-                }
-                for route in conveyance["run_paths"] if route["id"].startswith("LATERAL-")
-            }
-        doc = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-        capacity_note, = [entity for entity in doc.modelspace()
-                          if {"ROOF_OUTLET_CAPACITY", "cad_sheet_id=A-301"} <= markers(entity)]
-        expected_capacity_lines = [
-            line for line in capacity_note.plain_text(split=True) if "RATED 1 L/min | SHORTFALL" in line
-        ]
-        assert len(expected_capacity_lines) == len(layout["outlets"])
-        if physical_drainage:
-            from ezdxf import bbox
-
-            viewport, = [entity for entity in doc.layout("A-301").query("VIEWPORT")
-                         if entity.dxf.id > 1 and entity.dxf.status > 0]
-            model_per_paper = viewport.dxf.view_height / viewport.dxf.height
-            assert model_per_paper == pytest.approx(150)
-            assert capacity_note.dxf.char_height / model_per_paper == pytest.approx(3)
-            roof_ink = [entity for entity in doc.modelspace()
-                        if entity is not capacity_note and "cad_sheet_id=A-301" in markers(entity)]
-            note_bounds = bbox.extents([capacity_note], fast=False)
-            roof_bounds = bbox.extents(roof_ink, fast=False)
-            assert note_bounds.extmin.x - roof_bounds.extmax.x >= 2.999 * model_per_paper
-            center = viewport.dxf.view_center_point
-            half_width = viewport.dxf.width * model_per_paper / 2
-            half_height = viewport.dxf.view_height / 2
-            assert center.x - half_width <= note_bounds.extmin.x <= note_bounds.extmax.x <= center.x + half_width
-            assert center.y - half_height <= note_bounds.extmin.y <= note_bounds.extmax.y <= center.y + half_height
-            note_lines = capacity_note.plain_text(split=True)
-            assert len(note_lines) == 18 + len(fixing_lines) + len(overflow_lines)
-            assert all(note_lines.count(line) == 1 for line in fixing_lines + overflow_lines)
-            for route in conveyance["run_paths"]:
-                if route["id"].startswith("LATERAL-"):
-                    length = math.dist(*route["points_mm"])
-                    assert note_lines.count(f"PATH {route['id']} | LENGTH {length:.9g} mm | Z 200 TO 190 mm") == 1
-        drain_rows = [entity for entity in doc.modelspace()
-                      if {"ROOF_DOWNSPOUT", "cad_sheet_id=A-301"} <= markers(entity)]
-        assert len(drain_rows) == len(layout["outlets"])
-        assert {data(entity)["drainage_item_id"]: entity.dxf.radius * 2 for entity in drain_rows} == {
-            row["id"]: row["diameter_mm"] for row in layout["outlets"]
-        }
-        lines = [entity for entity in doc.modelspace() if {"ROOF_MEMBER_AXIS", "cad_sheet_id=A-301"} <= markers(entity)]
-        assert {data(entity)["roof_member_id"] for entity in lines} == {row["id"] for row in rows}
-        expected = {row["id"]: tuple(tuple(p[:2]) for p in row["axis_mm"]) for row in rows}
-        contract = json.loads(archive.read(manifest["cad_package_contract"]["proofs"]["package_contract"]))
-        bearing = contract["coordinate_system"]["building_rotation_deg"]
-        angle = math.radians(-bearing)
-        actual = {data(entity)["roof_member_id"]: ((entity.dxf.start.x, entity.dxf.start.y),
-                                                  (entity.dxf.end.x, entity.dxf.end.y)) for entity in lines}
-        assert actual.keys() == expected.keys()
-        for entity in lines:
-            assert data(entity)["coordinate_frame"] == "WCS"
-            assert float(data(entity)["wcs_rotation_deg"]) == bearing
-        for identity, source_axis in expected.items():
-            transformed = [(x*math.cos(angle)-y*math.sin(angle), x*math.sin(angle)+y*math.cos(angle))
-                           for x, y in source_axis]
-            # DXF's WCS rotation has finite float representation, not changed source coordinates.
-            for observed, wanted in zip(actual[identity], transformed, strict=True):
-                assert observed == pytest.approx(wanted, abs=1e-6)
+        declared_fixings = {item["id"]: item for item in conveyance["gutter_fixings"]}
+        assert {item["gutter_id"] for item in fixings} == declared_fixings.keys()
+        for item in fixings:
+            source_fixing = declared_fixings[item["gutter_id"]]
+            assert item["fascia_id"] == source_fixing["fascia_id"]
+            assert item["fascia_checksum"] == delivered["properties"]["edge_trim"]["checksum"]
+            assert len(item["stations_mm"]) == len(source_fixing["points_mm"])
+            assert item["observed_end_mm"] == pytest.approx(100.)
+            fixing_lines.append(
+                f"FIX {item['gutter_id']} / {item['fascia_id']} | {len(item['stations_mm'])} BRACKETS"
+                f" | SPAN {item['observed_spacing_mm']:.6g}/500 mm | END 100/150 mm"
+            )
     import fitz
     from tests.helpers.report_roof_drainage import verify_pdf_drainage
 
@@ -400,6 +307,8 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
     pdf_path.write_bytes(downloaded_pdf.content)
     with fitz.open(pdf_path) as document:
         text = "\n".join(page.get_text() for page in document)
+        expected_capacity_lines = [line for line in text.splitlines() if "RATED 1 L/min | SHORTFALL" in line]
+        assert len(expected_capacity_lines) == len(layout["outlets"])
         readable_check_lines = expected_capacity_lines + fixing_lines + overflow_lines
         assert all(text.splitlines().count(line) == 1 for line in readable_check_lines)
         for route in hydraulic.get("conveyance", {}).get("run_paths", []):
@@ -575,43 +484,23 @@ async def test_new_run_recovers_after_explicit_upper_roof_bearings_are_supplied(
     frozen, = geometry["ancillary_geometry"]["roof_planes"]
     assert {row["column_id"] for row in frozen["properties"]["structure_bearings"]["bearings"]} == upper_column_ids
     assert calculations["architecture"]["roof_framing_draft_basis"] == basis
-    generated = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-DXF", headers=headers)
-    assert generated.status_code == 200, generated.text
-    downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
-    assert downloaded.status_code == 200, downloaded.text
-    cad_path = tmp_path / "upper-roof-cad.zip"
-    cad_path.write_bytes(downloaded.content)
-    with ZipFile(cad_path) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["properties"]["structure_bearings"] == frozen["properties"]["structure_bearings"]
-        if with_transfer:
-            transfer, = upper_basis["transfer_geometry"]
-            assert transfer["upper_column_id"] == transfer_upper_id
-            assert transfer["lower_column_ids"] == anchor_ids
-            assert delivered["source_ref"]["transfer_geometry"] == [transfer]
-            demand, = calculations["architecture"]["roof_transfer_demands"][str(frozen["id"])]
-            frame_report = delivered["properties"]["frame_analysis_report"]
-            assert frame_report == calculations["architecture"]["roof_gravity_analysis"][str(frozen["id"])]
-            assert demand["frame_source_sha256"] == frame_report["source_sha256"]
-            assert frame_report["bearing_nodes"][demand["bearing_id"]]["column_id"] == transfer_upper_id
-            contact_z = frame_report["bearing_contact_demands"][demand["bearing_id"]]["combinations"]["G"]["force_kn"][2]
-            assert demand["beam_self_weight_kn"] == pytest.approx(.6 * .35 * .2 * 25)
-            assert demand["upper_column_self_weight_kn"] == pytest.approx(2.5 * .2 * .2 * 25)
-            result = demand["combinations"]["G"]
-            transmitted_z = math.fsum(row["force_kn"][2] for row in result["lower_column_demands"].values())
-            assert transmitted_z == pytest.approx(contact_z - demand["beam_self_weight_kn"] - demand["upper_column_self_weight_kn"])
-            assert result["residual_moment_knm"] == pytest.approx([0., 0., 0.], abs=1e-8)
-            assert set(result["lower_column_demands"]) == set(anchor_ids)
-        members = frozen["properties"]["structure_layout"]["members"]
-        drawing = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-        delivered_member_ids = {
-            data(entity)["roof_member_id"] for entity in drawing.modelspace()
-            if {"ROOF_MEMBER_AXIS", "cad_sheet_id=A-301"} <= markers(entity)
-        }
-        assert delivered_member_ids == {member["id"] for member in members}
-
+    if with_transfer:
+        transfer, = upper_basis["transfer_geometry"]
+        assert transfer["upper_column_id"] == transfer_upper_id
+        assert transfer["lower_column_ids"] == anchor_ids
+        demand, = calculations["architecture"]["roof_transfer_demands"][str(frozen["id"])]
+        frame_report = calculations["architecture"]["roof_gravity_analysis"][str(frozen["id"])]
+        assert demand["frame_source_sha256"] == frame_report["source_sha256"]
+        assert frame_report["bearing_nodes"][demand["bearing_id"]]["column_id"] == transfer_upper_id
+        contact_z = frame_report["bearing_contact_demands"][demand["bearing_id"]]["combinations"]["G"]["force_kn"][2]
+        assert demand["beam_self_weight_kn"] == pytest.approx(.6 * .35 * .2 * 25)
+        assert demand["upper_column_self_weight_kn"] == pytest.approx(2.5 * .2 * .2 * 25)
+        result = demand["combinations"]["G"]
+        transmitted_z = math.fsum(row["force_kn"][2] for row in result["lower_column_demands"].values())
+        assert transmitted_z == pytest.approx(contact_z - demand["beam_self_weight_kn"] - demand["upper_column_self_weight_kn"])
+        assert result["residual_moment_knm"] == pytest.approx([0., 0., 0.], abs=1e-8)
+        assert set(result["lower_column_demands"]) == set(anchor_ids)
+    members = frozen["properties"]["structure_layout"]["members"]
     import fitz
 
     generated_pdf = await client.post(f"/api/v1/design-runs/{run['id']}/exports/A7", headers=headers)
@@ -619,7 +508,7 @@ async def test_new_run_recovers_after_explicit_upper_roof_bearings_are_supplied(
     downloaded_pdf = await client.get(f"/api/v1/exports/{generated_pdf.json()['id']}/download", headers=headers)
     assert downloaded_pdf.status_code == 200, downloaded_pdf.text
     expected_notes = {
-        f"FRAMING GEOMETRY: {len(delivered_member_ids)} MEMBERS / {len(upper_column_ids)} COLUMN-HEAD BEARINGS",
+        f"FRAMING GEOMETRY: {len(members)} MEMBERS / {len(upper_column_ids)} COLUMN-HEAD BEARINGS",
         "PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED",
         "ROOF STRUCTURE NEEDS ENGINEER INPUT",
     }
@@ -790,7 +679,7 @@ async def test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_che
     assert weld_report["area_mm2"] == pytest.approx(320.)
     assert all(row["length_mm"] == pytest.approx(40.) for row in weld_report["effective_welds"])
     assert not weld_report["combinations"]["G"]["passes"], "Short calibration welds must retain their shortfall"
-    from app.services.calculators.roof_connection_welds import CONNECTION_NOTE_MARKER, connection_note_lines
+    from app.services.calculators.roof_connection_welds import connection_note_lines
 
     expected_notes = connection_note_lines(captured)
     assert "SHORTFALL" in expected_notes[1]
@@ -836,28 +725,12 @@ async def test_actual_new_run_freezes_weld_geometry_and_downloads_recomputed_che
         assert saved_first.input_snapshot == first_snapshot
         saved_parent = await session.get(RoofPlane, parent_id)
         assert saved_parent.properties == parent_properties
-    for code, filename in (("FLR-PLAN-DXF", "cad.zip"), ("A7", "roof-plan.pdf")):
-        generated = await client.post(f"/api/v1/design-runs/{second['id']}/exports/{code}", headers=headers)
-        assert generated.status_code == 200, generated.text
-        downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
-        assert downloaded.status_code == 200, downloaded.text
-        (tmp_path/filename).write_bytes(downloaded.content)
-    with ZipFile(tmp_path/"cad.zip") as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["properties"]["frame_analysis_report"] == captured
-        assert delivered["properties"]["frame_analysis"]["connection_end_details"] == [detail]
-        from app.services.generators.drawing_sheet_scorecard import _read_roof_edge_source
-
-        bundle = {name: archive.read(name) for name in archive.namelist()}
-        source, errors = _read_roof_edge_source(manifest, bundle)
-        assert source is not None and not errors, errors
-        assert source[frozen["id"]]["_frame_report"] == captured
-        assert "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" in delivered["properties"]["gaps"]
-        drawing = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-        note, = [entity for entity in drawing.modelspace() if CONNECTION_NOTE_MARKER in markers(entity)]
-        assert tuple(note.plain_text(split=True)) == expected_notes
+    code, filename = "A7", "roof-plan.pdf"
+    generated = await client.post(f"/api/v1/design-runs/{second['id']}/exports/{code}", headers=headers)
+    assert generated.status_code == 200, generated.text
+    downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    (tmp_path/filename).write_bytes(downloaded.content)
     with pymupdf.open(tmp_path/"roof-plan.pdf") as document:
         text = "\n".join(page.get_text() for page in document)
         assert "SHORTFALL" in document[0].get_text()
@@ -971,40 +844,12 @@ async def test_actual_new_run_selects_member_candidate_and_downloads_unchanged_s
     async with factory() as session:
         assert (await session.get(DesignRun, uuid.UUID(first["id"]))).input_snapshot == first_snapshot
         assert (await session.get(RoofPlane, parent_id)).properties == parent_properties
-    for code, filename in (("FLR-PLAN-DXF", "cad.zip"), ("A7", "roof-plan.pdf")):
-        generated = await client.post(f"/api/v1/design-runs/{second['id']}/exports/{code}", headers=headers)
-        assert generated.status_code == 200, generated.text
-        downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
-        assert downloaded.status_code == 200, downloaded.text
-        (tmp_path/filename).write_bytes(downloaded.content)
-    with ZipFile(tmp_path/"cad.zip") as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["properties"]["frame_analysis_report"] == captured
-        assert delivered["properties"]["structure_layout"]["catalog_section"] == seed["seed_section"]
-        from app.services.generators.roof_member_search_proof import BINDING, PROOF_MEMBER, check_member_search_bundle, member_search_digest
-
-        bundle = {name: archive.read(name) for name in archive.namelist()}
-        assert delivered["properties"][BINDING] == member_search_digest(search)
-        assert check_member_search_bundle(manifest, bundle, model["composition"]) == search
-        proof = json.loads(bundle[PROOF_MEMBER])
-        assert proof["architecture_snapshot"] == geometry
-        assert proof["lineage"] == model["lineage"]
-        assert proof["architecture_snapshot"]["ancillary_geometry"]["columns"] == geometry["ancillary_geometry"]["columns"]
-        altered = deepcopy(bundle)
-        proof["architecture_snapshot"]["roof_framing_draft_basis"]["candidate_search"]["selected_profile_id"] = "ANALYTICAL-HEAVY"
-        altered[PROOF_MEMBER] = json.dumps(proof).encode()
-        changed_manifest = deepcopy(manifest)
-        changed_manifest["roof_member_search"]["sha256"] = sha256(altered[PROOF_MEMBER]).hexdigest()
-        with pytest.raises(ValueError, match="frozen framing differs"):
-            check_member_search_bundle(changed_manifest, altered, model["composition"])
-        assert "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" in delivered["properties"]["gaps"]
-        for name in archive.namelist():
-            if name.lower().endswith(".dxf"):
-                drawing = ezdxf.read(StringIO(archive.read(name).decode("utf-8-sig")))
-                audit = drawing.audit()
-                assert not audit.errors and not audit.fixes
+    code, filename = "A7", "roof-plan.pdf"
+    generated = await client.post(f"/api/v1/design-runs/{second['id']}/exports/{code}", headers=headers)
+    assert generated.status_code == 200, generated.text
+    downloaded = await client.get(f"/api/v1/exports/{generated.json()['id']}/download", headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    (tmp_path/filename).write_bytes(downloaded.content)
     with pymupdf.open(tmp_path/"roof-plan.pdf") as document:
         text = "\n".join(page.get_text() for page in document)
         assert "ROOF STRUCTURE NEEDS ENGINEER INPUT" in text

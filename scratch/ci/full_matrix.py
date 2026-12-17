@@ -78,6 +78,20 @@ def assignment(tier: str, nodes: list[str], index: int) -> list[str]:
     return [n for n in nodes if owners[unit(tier, n)] == index]
 
 
+def active_nodes(nodes: list[str], scope: dict) -> list[str]:
+    """Retire only reviewed identities. A new case in a mixed module stays active."""
+    retired = {f"{path}::{name}" for path, tests in scope["retired_tests"].items() for name in tests}
+    modules = set(scope["retired_modules"])
+    selected = []
+    for node in nodes:
+        address = node.partition("[")[0]
+        if address.split("::")[0] in modules:
+            raise ValueError("Archived interchange module was re-registered")
+        if address not in retired:
+            selected.append(node)
+    return selected
+
+
 class Execution:
     def __init__(self, path: Path, tier: str, index: int):
         self.path = path
@@ -89,7 +103,8 @@ class Execution:
         self.failed = False
 
     def partition(self, config, items):
-        self.nodes = [item.nodeid for item in items]
+        scope = json.loads(SUITES.with_name("document_scope.json").read_text(encoding="utf8"))
+        self.nodes = active_nodes([item.nodeid for item in items], scope)
         self.selected = assignment(self.tier, self.nodes, self.index)
         selected = set(self.selected)
         removed = [item for item in items if item.nodeid not in selected]

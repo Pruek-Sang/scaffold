@@ -11,8 +11,18 @@ import networkx as nx
 def verify_public_circulation_export(content: bytes, source: dict) -> list[dict]:
     with ZipFile(BytesIO(content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
+    results = circulation_from_source(source)
+    assert len(manifest["floors"]) == len(results)
+    for row in results:
+        expected = dict(row)
+        number = expected.pop("floor_number")
+        actual = next(item["circulation"] for item in manifest["floors"] if item["floor_number"] == number)
+        assert actual == expected, f"CAD_PUBLIC_CIRCULATION_METADATA_MISMATCH floor={number}: {actual} != {expected}"
+    return results
+
+
+def circulation_from_source(source: dict) -> list[dict]:
     source_floors = source["dxf_composition"]["floors"]
-    assert len(manifest["floors"]) == len(source_floors)
     results = []
     for floor in source_floors:
         number = floor["floor_number"]
@@ -54,7 +64,5 @@ def verify_public_circulation_export(content: bytes, source: dict) -> list[dict]
             "connected_room_count": max(map(len, components), default=0),
             "component_count": len(components),
         }
-        actual = next(row["circulation"] for row in manifest["floors"] if row["floor_number"] == number)
-        assert actual == expected, f"CAD_PUBLIC_CIRCULATION_METADATA_MISMATCH floor={number}: {actual} != {expected}"
         results.append({"floor_number": number, **expected})
     return results

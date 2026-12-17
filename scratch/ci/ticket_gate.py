@@ -19,7 +19,9 @@ LEGACY_CLOSURES = {
 SYNC = "codex/phase28-engineer-ready-cad"
 RECEIPTS = "scratch/ci/receipts"
 # Initial V1 coverage per suite. A large unrelated suite cannot hide a missing one.
-MINIMUM = {"fast": 268, "full": 2224, "vitest": 242, "smoke": 16, "round": 65}
+LEGACY_MINIMUM = {"fast": 268, "full": 2224, "vitest": 242, "smoke": 16, "round": 65}
+# First reviewed document/2D/3D inventory. Freeze floors independently of later timing edits.
+MINIMUM = {"fast": 306, "full": 2021, "vitest": 201, "smoke": 16, "round": 45}
 HANDOFF = {
     "AGENTS.md",
     ".planning/STATE.md",
@@ -74,17 +76,17 @@ def local_source() -> str:
     return fingerprint("HEAD")
 
 
-def validate(proof: dict, ticket: int, source: str) -> None:
+def validate(proof: dict, ticket: int, source: str, *, legacy: bool = False) -> None:
     if proof.get("ticket") != ticket:
         raise RuntimeError(f"Wrong receipt for #{ticket}")
-    validate_counts(proof, source)
+    validate_counts(proof, source, legacy=legacy)
 
 
-def validate_counts(proof: dict, source: str) -> None:
+def validate_counts(proof: dict, source: str, *, legacy: bool = False) -> None:
     counts = proof.get("counts", {})
     if (
         proof.get("source_sha256") != source
-        or any(counts.get(k, 0) < n for k, n in MINIMUM.items())
+        or any(counts.get(k, 0) < n for k, n in (LEGACY_MINIMUM if legacy else MINIMUM).items())
         or counts.get("regressions") != 0
         or counts.get("round_failures", 0) != 0
     ):
@@ -102,7 +104,7 @@ def verify(head: str) -> None:
             print(f"Checking #{ticket} at {commit[:12]} with {path}", flush=True)
             proof = json.loads(git("show", f"{commit}:{path}"))
             source = fingerprint(commit)
-            validate(proof, ticket, source)
+            validate(proof, ticket, source, legacy=commit in LEGACY_CLOSURES)
             if commit not in LEGACY_CLOSURES:
                 if proof.get("provider") != "circleci":
                     raise RuntimeError("New closures require a CircleCI Full receipt")

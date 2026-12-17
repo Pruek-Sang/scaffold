@@ -231,10 +231,19 @@ def build_engineer_package_parity(
     export_map: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Verify exact MEP parity before an engineer package can be created."""
+    return _build_parity(export_map, engineer=True)
 
+
+def build_document_parity(export_map: Mapping[str, Any]) -> dict[str, Any]:
+    """Verify the three MEP documents independently of the engineer bundle."""
+    return _build_parity(export_map, engineer=False)
+
+
+def _build_parity(export_map: Mapping[str, Any], *, engineer: bool) -> dict[str, Any]:
+    """Keep full drawing proof mandatory for every engineer bundle."""
     errors: list[str] = []
     checks: list[dict[str, Any]] = []
-    required_codes = ("SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT", "FLR-PLAN-DXF")
+    required_codes = ("SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT") + (("FLR-PLAN-DXF",) if engineer else ())
     for code in required_codes:
         if code not in export_map:
             errors.append(f"missing export {code}")
@@ -260,7 +269,7 @@ def build_engineer_package_parity(
         SANITARY_TRACE_SCHEMA,
         errors,
     )
-    drawing_set = _read_drawing_set_proof(export_map["FLR-PLAN-DXF"], errors)
+    drawing_set = _read_drawing_set_proof(export_map["FLR-PLAN-DXF"], errors) if engineer else None
 
     if sld_trace and load_trace:
         same_trace = sld_trace == load_trace
@@ -955,6 +964,7 @@ def _semantic_hash(payload: Mapping[str, Any]) -> str:
 
 __all__ = [
     "build_electrical_artifact_trace",
+    "build_document_parity",
     "build_engineer_package_parity",
     "build_sanitary_artifact_trace",
     "canonical_dxf_route_type",

@@ -1,19 +1,13 @@
-"""Real owned DB design input -> immutable run -> PDF/CAD download parity."""
+"""Real owned DB design input -> immutable run -> A6 and A7 PDF readback."""
 from copy import deepcopy
 from dataclasses import asdict
 from decimal import Decimal
 from hashlib import sha256
-from io import BytesIO
 from itertools import combinations
 import json
 import math
 import uuid
-from zipfile import ZipFile
-
-import ezdxf
-from ezdxf import bbox
 import fitz
-from io import StringIO
 import pytest
 from shapely import get_coordinates, union_all
 from shapely.geometry import LineString, Polygon, box
@@ -25,13 +19,11 @@ from app.models.geometry_runtime import RoofPlane, WallSegment
 from app.services.brief_materialization import _ensure_roof_plane
 from app.services.calculators.roof_coverage_source import validate_roof_storey_coverage
 from app.services.exports import ExportService, _build_generator_input
-from app.services.generators.cad_truth_gate import verify_cad_package_truth
 from app.services.generators.geometry_loader import load_geometry_from_db
 from tests.helpers.report_roof_drainage import (
     declare_notched_split_drainage, explicit_plan_layout, verify_pdf_drainage,
 )
-from tests.helpers.report_roof_views import verify_section_pdf_cut_ink
-from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.document_source import check_sections
 from tests.integration.test_phase28h_design_run_roundtrip import (
     _create_brief_spec, _run_design,
     canonical_standard_profile as canonical_standard_profile,
@@ -111,7 +103,7 @@ async def test_declared_irregular_roof_outline_is_persisted_without_bbox(request
     assert source.dxf_composition.roof.planes[0]["properties"]["solved_geometry"] == solved
     assert source.geometry_data.roof_planes[0].solved_geometry == solved
     files = {}
-    for code,name in (("A6","sections.pdf"),("A7","roof.pdf"),("FLR-PLAN-DXF","cad.zip")):
+    for code,name in (("A6","sections.pdf"),("A7","roof.pdf")):
         generated = await client.post(f"/api/v1/design-runs/{run['id']}/exports/{code}",headers=headers)
         assert generated.status_code == 200,generated.text
         export = generated.json()
@@ -120,42 +112,13 @@ async def test_declared_irregular_roof_outline_is_persisted_without_bbox(request
         assert response.status_code == 200,response.text
         (tmp_path/name).write_bytes(response.content)
         files[name] = response.content
-    truth = verify_cad_package_truth(files["cad.zip"])
-    assert truth["verdict"] == "PASS",truth["errors"]
-    with ZipFile(BytesIO(files["cad.zip"])) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["properties"]["solved_geometry"] == solved
-        arch = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-        rings = [row for row in arch.modelspace()
-                 if {"ROOF_PLANE","cad_sheet_id=A-301"} <= markers(row)]
-        (ring,) = rings
-        assert ring.closed and len(ring) == expected_corners
-        plotted_cover = Polygon(list(ring.get_points("xy")))
-        assert plotted_cover.area == pytest.approx(33e6)
-        slope = [row for row in arch.modelspace() if "cad_sheet_id=A-301" in markers(row)
-                 and markers(row) & {"ROOF_SLOPE","ROOF_SLOPE_HEAD"}]
-        assert len(slope) == 3*expected_faces and all(plotted_cover.covers(LineString(
-            [row.dxf.start.xy,row.dxf.end.xy])) for row in slope)
-        if gabled:
-            ridge_line, = [row for row in arch.modelspace()
-                           if {"cad_sheet_id=A-301","ROOF_RIDGE"} <= markers(row)]
-            assert ridge_line.dxf.start.distance(ridge_line.dxf.end) == pytest.approx(3000.,abs=1e-6)
-        if split:
-            assert delivered["properties"]["drainage_layout"] == layout
-            assert delivered["properties"]["drainage_hydraulics"] == hydraulic
-            flows = [row for row in arch.modelspace()
-                     if {"cad_sheet_id=A-301","ROOF_DRAIN_FLOW"} <= markers(row)]
-            assert {data(row)["drainage_item_id"] for row in flows} == {row["id"] for row in layout["flow_paths"]}
-            note, = [row for row in arch.modelspace()
-                     if {"cad_sheet_id=A-301","ROOF_OUTLET_CAPACITY"} <= markers(row)]
-            expected_lines = [
-                f"DP-{side}-{group} | AREA {area:g} m2 | DESIGN {flow:g} L/min | RATED 20 L/min | SUFFICIENT"
-                for side in ("W","E") for group,area,flow in (("LOW",4.125,3.3),("UP",12.375,9.9))
-            ]
-            assert all(note.plain_text(split=True).count(line) == 1 for line in expected_lines)
-    sections = verify_section_pdf_cut_ink(files["sections.pdf"],arch,source.dxf_composition.section_lines)
+    delivered, = source.dxf_composition.roof.planes
+    if split:
+        expected_lines = [
+            f"DP-{side}-{group} | AREA {area:g} m2 | DESIGN {flow:g} L/min | RATED 20 L/min | SUFFICIENT"
+            for side in ("W","E") for group,area,flow in (("LOW",4.125,3.3),("UP",12.375,9.9))
+        ]
+    sections = check_sections(files["sections.pdf"], source)
     assert len(sections) == 2 and any(row["roof_paths"] > 0 for row in sections)
     with fitz.open(stream=files["roof.pdf"],filetype="pdf") as pdf:
         page = pdf[0]
@@ -202,7 +165,7 @@ async def test_declared_irregular_roof_outline_is_persisted_without_bbox(request
         assert drain_receipt["gutters"] == drain_receipt["flow_paths"] == drain_receipt["outlets"] == 4
     (tmp_path/"irregular-roof-readback.json").write_text(json.dumps({
         "plan_area_m2":solved["plan_area_m2"],"boundary_vertices":expected_corners,"a7_scale":scale,
-        "cad_truth":truth["verdict"],"a6_sections":sections,"drainage_readback":drain_receipt,
+        "a6_sections":sections,"drainage_readback":drain_receipt,
         "sha256":{name:sha256(value).hexdigest() for name,value in files.items()},
     },indent=2),encoding="utf-8")
 
@@ -265,38 +228,14 @@ async def test_declared_storey_roofs_replace_envelope_in_new_run(request, tmp_pa
         assert parent is not None and parent.properties == parent_properties
         source = _build_generator_input(*await ExportService()._load_generation_data(session, uuid.UUID(run["id"])))
     files = {}
-    for code, name in (("A6","sections.pdf"), ("A7","roof.pdf"), ("FLR-PLAN-DXF","cad.zip")):
+    for code, name in (("A6","sections.pdf"), ("A7","roof.pdf")):
         created = await client.post(f"/api/v1/design-runs/{run['id']}/exports/{code}", headers=headers)
         assert created.status_code == 200, (code, created.text)
         downloaded = await client.get(f"/api/v1/exports/{created.json()['id']}/download", headers=headers)
         assert downloaded.status_code == 200, downloaded.text
         (tmp_path/name).write_bytes(downloaded.content)
         files[name] = downloaded.content
-    verdict = verify_cad_package_truth(files["cad.zip"])
-    assert verdict["verdict"] == "PASS", verdict["errors"]
-    with ZipFile(BytesIO(files["cad.zip"])) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        assert {p["id"]: p["properties"]["solved_geometry"] for p in model["composition"]["roof"]["planes"]} == {
-            p["id"]: p["properties"]["solved_geometry"] for p in planes}
-        arch = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-    rings = {data(row)["roof_plane_id"]: row for row in arch.modelspace()
-             if {"cad_sheet_id=A-301","ROOF_PLANE"} <= markers(row)}
-    assert rings.keys() == shapes.keys()
-    from ezdxf.render.hatching import hatch_entity
-
-    upper_cover = Polygon(list(rings[upper["id"]].get_points("xy")))
-    lower_ids = {plane["id"] for plane in lower}
-    lower_hatches = [row for row in arch.modelspace() if row.dxftype() == "HATCH"
-                     and {"cad_sheet_id=A-301","ROOF_MATERIAL"} <= markers(row)
-                     and data(row).get("roof_plane_id") in lower_ids]
-    if lower:
-        assert lower_hatches
-    for hatch in lower_hatches:
-        for first,last in hatch_entity(hatch,jiggle_origin=False):
-            overlap = LineString([first.xy,last.xy]).intersection(upper_cover)
-            assert overlap.length < .001, ("LOWER_ROOF_MATERIAL_VISIBLE_THROUGH_UPPER",data(hatch),overlap.length)
-    sections = verify_section_pdf_cut_ink(files["sections.pdf"], arch, source.dxf_composition.section_lines)
+    sections = check_sections(files["sections.pdf"], source)
     assert len(sections) == 2 and any(row["roof_paths"] > 1 for row in sections)
     with fitz.open(stream=files["roof.pdf"], filetype="pdf") as pdf:
         import re
@@ -335,13 +274,13 @@ async def test_declared_storey_roofs_replace_envelope_in_new_run(request, tmp_pa
             assert not collisions, collisions
     (tmp_path/"storey-roof-readback.json").write_text(json.dumps({
         "surfaces": geometry["roof_storey_surface_basis"]["surfaces"],
-        "cad_truth": verdict["verdict"], "a6_sections": sections,
+        "a6_sections": sections,
         "sha256": {name: sha256(content).hexdigest() for name, content in files.items()},
     }, indent=2), encoding="utf-8")
 
 
 @pytest.mark.parametrize("member_checks",[False,True,"frame"],ids=["legacy","member_checks","frame"])
-async def test_real_explicit_roof_input_survives_pdf_and_cad_downloads(request,tmp_path,member_checks):
+async def test_real_explicit_roof_input_survives_pdf_downloads(request,tmp_path,member_checks):
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
     project = await request.getfixturevalue("project_factory")(name="P28I explicit roof plan parity")
@@ -539,7 +478,7 @@ async def test_real_explicit_roof_input_survives_pdf_and_cad_downloads(request,t
     assert calculations["architecture"]["wall_datum_basis"]==run["input_snapshot"]["derived_wall_datum"]
     files = {}
     responses = {}
-    for code,name in (("A7","roof.pdf"),("A6","sections.pdf"),("FLR-PLAN-DXF","cad.zip")):
+    for code,name in (("A7","roof.pdf"),("A6","sections.pdf")):
         generated = await client.post(f"/api/v1/design-runs/{run['id']}/exports/{code}",headers=headers)
         assert generated.status_code==200,generated.text
         export = generated.json()
@@ -605,101 +544,10 @@ async def test_real_explicit_roof_input_survives_pdf_and_cad_downloads(request,t
         assert all((a&b).get_area() <= .5 for a,b in combinations(spans,2))
         readback["storey_coverage_scale"] = plotted["scale"]
         readback["storey_coverage_rings"] = len(rings)
-    truth = verify_cad_package_truth(files["cad.zip"])
-    assert truth["verdict"]=="PASS",truth["errors"]
-    with ZipFile(BytesIO(files["cad.zip"])) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        assert (manifest["project_id"],manifest["spec_id"],manifest["design_run_id"]) == (
-            project["id"],brief["spec_id"],run["id"])
-        model = json.loads(archive.read(manifest["drawing_set"]["proofs"]["model"]))
-        delivered, = model["composition"]["roof"]["planes"]
-        assert delivered["floor_id"] == str(upper.id)
-        expected_properties = deepcopy(source_plane["properties"])
-        if member_checks:
-            report = delivered["properties"]["member_calculation_report"]
-            entry, = report["members"]
-            assert report["whole_roof_approval"] is False
-            assert entry["span_m"] == pytest.approx(expected_member_span)
-            assert entry["design_moment_knm"] == pytest.approx(4*expected_member_span**2/8)
-            assert entry["design_shear_kn"] == pytest.approx(4*expected_member_span/2)
-            assert entry["service_deflection_m"] == pytest.approx(
-                5*2*expected_member_span**4/(384*10000*1000*(.1*.2**3/12)))
-            assert entry["checks"]["bending"] == ("PASS" if 4*expected_member_span**2/8 <= 16/3 else "FAIL")
-            assert "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" in delivered["properties"]["gaps"]
-            expected_properties["member_calculation_report"] = report
-        if member_checks == "frame":
-            frame_report = delivered["properties"]["frame_analysis_report"]
-            entry, = frame_report["members"]
-            assert entry["span_m"] == pytest.approx(expected_member_span)
-            demand = entry["combinations"]["strength"]
-            assert max(map(abs,demand["moment_z_knm"])) == pytest.approx(4*expected_member_span**2/8)
-            assert max(map(abs,demand["shear_y_kn"])) == pytest.approx(4*expected_member_span/2)
-            assert entry["combinations"]["D"]["midspan_local_displacement_m"][1] == pytest.approx(
-                -5*2*expected_member_span**4/(384*10000*1000*(.1*.2**3/12)))
-            assert entry["section_depth_global"] == pytest.approx([0.,0.,1.], abs=1e-12)
-            assert frame_report["capacity_approval"] is False and frame_report["whole_roof_approval"] is False
-            for node in frame_report["nodes"]:
-                assert node["reactions"]["strength"][2] == pytest.approx(4*expected_member_span/2)
-                assert node["reactions"]["uplift"][2] == pytest.approx(-3*expected_member_span/2)
-            expected_properties["frame_analysis_report"] = frame_report
-        assert delivered["properties"]==expected_properties
-        assert delivered["properties"]["coverage_basis"] == coverage
-        assert delivered["id"]==plane["id"]
-        architecture = ezdxf.read(StringIO(archive.read("A-ARCH.dxf").decode("utf-8-sig")))
-        contract = json.loads(archive.read(manifest["cad_package_contract"]["proofs"]["package_contract"]))
-        bearing = contract["coordinate_system"]["building_rotation_deg"]
-        angle = math.radians(-bearing)
-        outlines = {}
-        for entity in architecture.modelspace().query("LWPOLYLINE"):
-            if not entity.has_xdata("SCAFFOLD"):
-                continue
-            tags = [str(tag.value) for tag in entity.get_xdata("SCAFFOLD") if tag.code == 1000]
-            if "ROOF_COVERAGE_OUTLINE" not in tags:
-                continue
-            values = dict(tag.split("=", 1) for tag in tags if "=" in tag)
-            assert values["cad_sheet_id"] == "A-301" and entity.closed
-            assert values["coordinate_frame"] == "WCS" and float(values["wcs_rotation_deg"]) == bearing
-            assert values["coverage_sha256"] == coverage["coverage_sha256"]
-            key = (values["floor_id"], int(values["part_index"]), int(values["ring_index"]))
-            assert key not in outlines and not entity.has_arc
-            outlines[key] = list(entity.get_points("xy"))
-        expected_rings = {(zone["floor_id"], i, j): ring
-            for zone in roof_zones for i, part in enumerate(zone["regions"])
-            for j, ring in enumerate([part["exterior_mm"], *part["holes_mm"]])}
-        assert outlines.keys() == expected_rings.keys()
-        for key, expected_ring in expected_rings.items():
-            assert len(outlines[key]) == len(expected_ring)
-            for (x,y), (ex,ey) in zip(outlines[key], expected_ring, strict=True):
-                assert (x,y) == pytest.approx((
-                    ex*math.cos(angle)-ey*math.sin(angle), ex*math.sin(angle)+ey*math.cos(angle),
-                ), abs=1e-6)
-        viewport, = [row for row in architecture.layout("A-301").query("VIEWPORT") if int(row.dxf.id) > 1]
-        plan_scale = viewport.dxf.view_height / viewport.dxf.height
-        assert plan_scale == pytest.approx(150., abs=1e-9)
-        roof_rows = [row for row in architecture.modelspace()
-                     if data(row).get("cad_sheet_id") == "A-301" and data(row).get("roof_plane_id") == plane["id"]]
-        roof_ring, = [row for row in roof_rows if row.dxftype() == "LWPOLYLINE" and "ROOF_PLANE" in markers(row)]
-        roof_polygon = Polygon(list(roof_ring.get_points("xy")))
-        dims = [row for row in roof_rows if "ROOF_DIMENSION" in markers(row)]
-        labels = [row for row in dims if row.dxftype() == "TEXT"]
-        strokes = [LineString([row.dxf.start.xy,row.dxf.end.xy]) for row in dims if row.dxftype() == "LINE"]
-        width,depth = source_plane["properties"]["solved_geometry"]["plan_dimensions_mm"]
-        assert sorted(row.dxf.text for row in labels) == sorted((f"{width/1000:.2f} m",f"{depth/1000:.2f} m"))
-        assert len(strokes) == 6 and all(any(stroke.length == pytest.approx(value, abs=1e-6)
-                                            for stroke in strokes) for value in (width,depth))
-        numeric_clearance = {}
-        for row in labels:
-            bounds = bbox.extents([row],fast=False)
-            ink = box(bounds.extmin.x,bounds.extmin.y,bounds.extmax.x,bounds.extmax.y)
-            clearance = min(ink.distance(stroke) for stroke in strokes)/plan_scale
-            assert clearance >= .95 and not ink.intersects(roof_polygon), (
-                "A301_FINAL_DIMENSION_INK_COLLISION", row.dxf.text, clearance)
-            numeric_clearance[row.dxf.text] = clearance
-    sections = verify_section_pdf_cut_ink(files["sections.pdf"], architecture, source.dxf_composition.section_lines)
+    sections = check_sections(files["sections.pdf"], source)
     assert all(row["levels"] == 2 and row["roof_paths"] > 0 and row["structural_outlines"] > 0
                for row in sections), sections
     (tmp_path/"readback.json").write_text(json.dumps({"scope":"REAL_API_OWNED_INPUT_NOT_PURE_UI_OR_HYDRAULIC_APPROVAL",
-        "project_id":project["id"],"run_id":run["id"],"pdf":readback,"cad_truth":truth["verdict"],
+        "project_id":project["id"],"run_id":run["id"],"pdf":readback,
         "sections":sections,
-        "a301_dimension_clearance_paper_mm":numeric_clearance,
         "sha256":{key:sha256(value).hexdigest() for key,value in files.items()}},indent=2),encoding="utf-8")

@@ -37,7 +37,7 @@ def test_checked_in_test_inventory():
         "src/backend/tests/unit/test_phase28i_drawing_repeat_provenance.py",
     } <= set(suites["full"])
     records = json.loads(BASELINE.read_text(encoding="utf8"))
-    assert len(records) >= 66
+    assert len(records) >= ticket_gate.MINIMUM["round"]
     known = [entry for entry in records.values() if entry is not None]
     assert not known, "ROUND must be clean before ticket closeout"
 
@@ -115,7 +115,7 @@ def test_partial_runs_cannot_create_ticket_receipt(monkeypatch, args):
     ],
 )
 def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
-    counts = dict(fast=268, full=2224, round=65, vitest=242, smoke=16, regressions=0, round_failures=0)
+    counts = dict(fast=306, full=2224, round=65, vitest=242, smoke=16, regressions=0, round_failures=0)
     proof = dict(ticket=130, source_sha256="expected", counts=counts)
 
     def fake_git(*args):
@@ -204,7 +204,7 @@ def test_receipt_covers_program_data_but_permits_handoff_notes():
 
 def test_missing_smoke_cannot_hide_behind_a_large_vitest_run(tmp_path):
     for count, filename in [
-        (270, "regression-fast.xml"),
+        (ticket_gate.MINIMUM["fast"], "regression-fast.xml"),
         (500, "01b-frontend-vitest.xml"),
         (15, "01d-frontend-smoke.xml"),
     ]:
@@ -280,72 +280,6 @@ def test_hip_scope_is_ordinary_only():
     scope = verify.rsplit("extra=()", 1)[1].strip()
     assert [line.strip() for line in scope.splitlines() if not line.strip().startswith("#")] == ["else"]
     assert run.strip().startswith("|| rc=1")
-
-
-def test_export_diagnostics_identify_permutations_without_reporting_values():
-    a, b = {"item_id": "private A"}, {"item_id": "private B"}
-    info = {
-        "document_code": "FLR-PLAN-DXF", "source_before": {"boq_items": [a, b]},
-        "source_after": {"boq_items": [b, a], "private": "private C"},
-    }
-    assert regression.export_failure_fields(info) == ["FLR-PLAN-DXF", "boq_items", "boq-permutation"]
-    info.update(document_code="private D", source_after={"boq_items": [a, a]})
-    assert regression.export_failure_fields(info) == ["boq_items"]
-
-
-def test_export_scenarios_have_a_single_round_owner_and_an_opt_in_replay():
-    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
-    baseline = json.loads(regression.SUITES.with_name("round_baseline.json").read_text(encoding="utf8"))
-    module = regression.ROUND_MODULE
-    assert [t for t, files in suites.items() if module in files] == ["round"]
-    assert len(set(regression.EXPORT_SCENARIOS)) == 2
-    for name in regression.EXPORT_SCENARIOS:
-        assert baseline[module.removeprefix("src/backend/") + "::" + name] is None
-    config = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
-    assert config.count("regression.py export-replay") == 1
-    ordinary = config.split("regression.py hip || rc=1")[1].split("cd src/backend")[0]
-    assert 'if [ "$CIRCLE_BRANCH" = "main" ] && [[ "$(git log -1 --format=%s)" == "ci: replay ROUND exports "* ]]; then' in ordinary
-    assert "regression.py export-replay || rc=1" in ordinary
-
-
-def test_cad_diagnostics_only_report_fixed_markers():
-    from types import SimpleNamespace
-
-    response = SimpleNamespace(
-        status_code=400, text="CAD_TEXT_LAYOUT_OVERFLOW private geometry phase=path_expansion",
-    )
-    assert regression.export_failure_fields({"generated": response, "document_code": "FLR-PLAN-DXF"}) == [
-        "FLR-PLAN-DXF", "CAD_TEXT_LAYOUT_OVERFLOW", "phase=path_expansion",
-    ]
-
-
-def test_cad_probe_dual_ownership_and_isolation(tmp_path, monkeypatch):
-    import threading
-
-    paired = threading.Barrier(2, timeout=10)
-    ran = {}
-    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
-
-    def db(port, password, database):
-        monkeypatch.setenv("DATABASE_URL", database)
-
-    def observe(action, output, *, env):
-        tier, module, names = regression.FOCUSED[action]
-        assert module in suites[tier] and output == tmp_path
-        ran[action] = (env["DATABASE_URL"], env["TMPDIR"], env["XDG_CACHE_HOME"], names)
-        paired.wait()
-        if action == "cad-companion":
-            raise RuntimeError("probe failure")
-
-    monkeypatch.setattr(regression, "local_database", db)
-    monkeypatch.setattr(regression, "run_suite", observe)
-    with pytest.raises(RuntimeError, match="probe failure"):
-        regression.concurrent_cad_probe(tmp_path)
-    primary, other = ran["cad-export"], ran["cad-companion"]
-    assert primary[0] == "scaffold_ci" and other[0] == "scaffold_test"
-    assert primary[1] != other[1] and primary[2] != other[2]
-    assert primary[3] == (regression.EXPORT_SCENARIOS[1],)
-    assert len(set(other[3])) == 2
 
 
 def test_handled_service_failure_records_site_without_payload(monkeypatch):

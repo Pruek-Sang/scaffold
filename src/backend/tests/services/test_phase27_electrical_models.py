@@ -781,7 +781,6 @@ def test_large_three_phase_panel_paginates_without_splitting_device_groups() -> 
     for circuit in panel.circuits:
         owners = [page.sheet_id for page in mains if any(cell.circuit_id == circuit.circuit_id for cell in page.cells)]
         assert len(owners) == 1
-    assert check_rendered_panel_source(_render_panel_document(payload), payload) == []
 
 
 def test_panel_basis_does_not_invent_bus_capacity_or_verified_positions() -> None:
