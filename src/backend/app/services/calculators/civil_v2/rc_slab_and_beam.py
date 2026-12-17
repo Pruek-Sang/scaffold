@@ -98,6 +98,33 @@ def _detail(row: dict[str, Any], spans: list[float], dia: int) -> dict[str, Any]
     return data
 
 
+def bar_layer_counts(count: int) -> tuple[int, ...]:
+    """Section convention from the outer face inward, two bars per full row."""
+    pairs, single = divmod(_count(count, "bar count"), 2)
+    return (2,) * pairs + (1,) * single
+
+
+def bottom_bar_layout(
+    height_mm: float, cover_mm: float, link_mm: int, dia_mm: int, count: int,
+) -> tuple[float, list[dict[str, Any]]]:
+    """Return d from the compression face and the preliminary bottom steel rows."""
+    height = _positive(height_mm, "beam height")
+    cover = _positive(cover_mm, "cover")
+    link = _count(link_mm, "stirrup diameter")
+    dia = _count(dia_mm, "main diameter")
+    outer = height - cover - link - dia / 2
+    pitch = dia + max(25, dia)
+    rows = []
+    for index, bars in enumerate(bar_layer_counts(count)):
+        depth = outer - index * pitch
+        if depth < cover + link + dia / 2:
+            raise ValueError("Bottom bars outside beam section")
+        rows.append({"count": bars, "diameter_mm": dia, "depth_from_top_mm": depth})
+    # The selected diameter is common to all rows, so the bar area cancels.
+    centroid = math.fsum(layer["count"] * layer["depth_from_top_mm"] for layer in rows) / count
+    return centroid, rows
+
+
 def rc_section_data(row: dict[str, Any], covers: dict[str, Any]) -> dict[str, Any]:
     """Read the issued design. Reference stations are never bar-cut instructions."""
     floor = _count(row["floor_number"], "floor")
@@ -125,6 +152,12 @@ def rc_section_data(row: dict[str, Any], covers: dict[str, Any]) -> dict[str, An
         if (width < 2 * (cover + link + dia) + gap
                 or height < 2 * (cover + link) + (math.ceil(end_top / 2) + math.ceil(bot / 2)) * (dia + gap) - gap):
             raise ValueError(f"Bar arrangement outside section {code}")
+        # Legacy snapshots have no row evidence. Keep their issued values intact.
+        if "bottom_bar_layers" in row:
+            depth, layers = bottom_bar_layout(height, cover, link, dia, bot)
+            if (row["bottom_bar_layers"] != layers
+                    or row.get("effective_depth_mm") != round(depth, 1)):
+                raise ValueError(f"Inconsistent bottom bar layout for {code}")
         stations, links = link_layout(row)
         return dict(base, detail=detail, span=span, width=width, height=height, dia=dia, link=link, links=links,
                     stations=stations, zones=row.get("stirrup_zones_mm", [pitch] * 3),
@@ -335,8 +368,11 @@ def design_rc_beam(
             if width_mm - 2.0 * (cover_mm + link_dia) < 2.0 * bar_dia + clear_bar:
                 continue
             for n_bars in (2, 3, 4, 6):
-                layers = 1 if n_bars <= 2 else (2 if n_bars <= 4 else 3)
-                d_mm = h_mm - cover_mm - link_dia - bar_dia / 2.0 - (layers - 1) * (bar_dia + clear_bar) / 2.0
+                top_bars = max(2, n_bars // 2)
+                row_count = len(bar_layer_counts(n_bars)) + len(bar_layer_counts(top_bars))
+                if h_mm < 2 * (cover_mm + link_dia) + row_count * (bar_dia + clear_bar) - clear_bar:
+                    continue
+                d_mm, layers = bottom_bar_layout(h_mm, cover_mm, link_dia, bar_dia, n_bars)
                 if d_mm <= 0.65 * h_mm:
                     continue
                 as_prov = n_bars * _rebar_area_mm2(bar_dia)
@@ -361,7 +397,6 @@ def design_rc_beam(
                     vs_max_kn = 0.66 * math.sqrt(fc_mpa) * width_mm * d_mm / 1000.0
                     phi_vn = PHI_SHEAR * (vc_kn + min(vs_kn, vs_max_kn))
                     if phi_vn >= vu_kn and vs_kn <= vs_max_kn:
-                        top_bars = max(2, n_bars // 2)
                         # W3-03 draft detailing limits. Keep the original governing
                         # shear result and never relax its pitch or exceed Vs,max.
                         end, mid = min(100, pitch_mm), min(150, pitch_mm)
@@ -387,6 +422,7 @@ def design_rc_beam(
                             "deflection_mm": round(defl_mm, 2),
                             "deflection_limit_mm": round(defl_limit_mm, 2),
                             "bottom_bar_count": n_bars,
+                            "bottom_bar_layers": layers,
                             "top_bar_count": top_bars,
                             "main_bar_diameter_mm": bar_dia,
                             "stirrup_diameter_mm": link_dia,

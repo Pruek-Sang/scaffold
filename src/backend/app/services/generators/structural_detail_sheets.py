@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 from typing import Any
+
+from app.services.calculators.civil_v2.rc_slab_and_beam import bar_layer_counts
 
 
 @dataclass(frozen=True)
@@ -94,8 +95,7 @@ def detail_ink(page: dict[str, Any]) -> list[Ink]:
                 rect("link", x + 5.7, y + 20, 14.6, 29)
                 top = row["top"] + (0 if position == 1 else end_extra)
                 for count, direction, first in ((top, 1, 22.5), (row["bot"], -1, 46.5)):
-                    for j in range(math.ceil(count / 2)):
-                        on_row = min(2, count - 2 * j)
+                    for j, on_row in enumerate(bar_layer_counts(count)):
                         for offset in ((8.5, 17.5) if on_row == 2 else (13,)):
                             dot(x + offset, y + first + direction * j * 4.1, 1.25)
                 label(x + 25, y + 24, f"T {top}-DB{dia}")

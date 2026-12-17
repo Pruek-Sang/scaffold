@@ -57,6 +57,62 @@ def test_steel_deflection_rejects_invalid_inputs(invalid: dict[str, float]) -> N
         SteelBeamDesign().check_deflection(**({"w": 10, "L": 6000, "Ix": 40e6} | invalid))
 
 
+@pytest.mark.parametrize(("height", "cover", "diameter", "centres"), [
+    (400, 50, 20, [331, 331, 286]),
+    (350, 50, 20, [281, 281, 236]),
+    (600, 40, 25, [538.5, 538.5, 488.5]),
+    (400, 50, 20, [331, 331]),
+    (400, 50, 20, [331, 331, 286, 286]),
+    (400, 50, 20, [331, 331, 286, 286, 241, 241]),
+])
+def test_beam_depth_is_the_centroid_of_individual_bar_areas(
+    height: int, cover: int, diameter: int, centres: list[float],
+) -> None:
+    from app.services.calculators.civil_v2.rc_slab_and_beam import bottom_bar_layout
+
+    depth, layers = bottom_bar_layout(height, cover, 9, diameter, len(centres))
+    assert [layer["depth_from_top_mm"] for layer in layers for _ in range(layer["count"])] == centres
+    areas = [math.pi * (diameter / 2) ** 2 for _ in centres]
+    assert depth == pytest.approx(sum(a * z for a, z in zip(areas, centres, strict=True)) / sum(areas))
+
+
+def test_new_beam_uses_same_bottom_rows_for_strength_and_section_readback() -> None:
+    from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam, rc_section_data
+
+    profile = resolve_civil_v2_profile({})
+    beam = design_rc_beam({
+        "id": "b", "beam_code": "GB-01", "floor_number": 1, "clear_length_m": 4,
+        "width_m": 0.20, "depth_m": 0.35, "tributary_slab_dead_kn": 33.28,
+        "wall_dead_kn": 0, "tributary_slab_live_kn": 0,
+    }, profile)
+    assert beam["passed"] and beam["main_bar_diameter_mm"] == 12
+    assert beam["mu_knm"] == 28
+    assert beam["bottom_bar_layers"] == [
+        {"count": 2, "diameter_mm": 12, "depth_from_top_mm": 285},
+        {"count": 1, "diameter_mm": 12, "depth_from_top_mm": 248},
+    ]
+    d = (285 + 285 + 248) / 3
+    assert beam["effective_depth_mm"] == round(d, 1)
+    area = 3 * math.pi * 6**2
+    block = area * 390 / (0.85 * 23.536 * 200)
+    assert beam["phi_mn_knm"] == round(0.90 * area * 390 * (d - block / 2) / 1e6, 3)
+    vc = 0.17 * math.sqrt(23.536) * 200 * d
+    vs = 2 * math.pi * 4.5**2 * 235 * d / 125
+    assert beam["stirrup_pitch_mm"] == 125
+    assert beam["phi_vn_kn"] == round(0.75 * (vc + vs) / 1000, 3)
+    covers = profile["covers_mm"]
+    assert rc_section_data(beam, covers)["bot"] == 3
+    altered = json.loads(json.dumps(beam))
+    altered["bottom_bar_layers"][0]["count"] = 1
+    with pytest.raises(ValueError, match="bottom bar layout"):
+        rc_section_data(altered, covers)
+    # No layout was frozen on the historical record. Read it without rewriting d.
+    old = dict(beam, effective_depth_mm=266.5)
+    del old["bottom_bar_layers"]
+    assert rc_section_data(old, covers)["bot"] == 3
+    assert old["effective_depth_mm"] == 266.5 and "bottom_bar_layers" not in old
+
+
 def _synthetic_two_storey_house() -> dict[str, Any]:
     """Deterministic 2-storey house geometry matching East dimensions (7.7 m x 14.5 m)."""
     import uuid
