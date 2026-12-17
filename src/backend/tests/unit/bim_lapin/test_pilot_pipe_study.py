@@ -212,11 +212,15 @@ def test_hip_upper_band_readback_matches_both_hands_and_pair_order():
     for mirror, expected_x in ((False, (5.125, 6.661, 3.700)), (True, (9.375, 7.839, 10.800))):
         axes = _hip_floor2_coplanar_axes(mirror=mirror, z=z)
         expected_targets = [
-            (("SUPPLY-07", "VENT-10"), (1, 2), (expected_x[0], 13.325, z)),
-            (("SUPPLY-10", "VENT-12"), (1, 1), (expected_x[1], 13.261, z)),
-            (("SUPPLY-07", "VENT-ROOF-OFFSET"), (2, 1), (expected_x[2], 13.309, z)),
+            (("SUPPLY-07", "supply"), ("VENT-10", "vent"), (1, 2), (expected_x[0], 13.325, z)),
+            (("SUPPLY-10", "supply"), ("VENT-12", "vent"), (1, 1), (expected_x[1], 13.261, z)),
+            (("SUPPLY-07", "supply"), ("VENT-ROOF-OFFSET", "vent"), (2, 1), (expected_x[2], 13.309, z)),
         ]
-        shared_pairs = (("SUPPLY-06", "VENT-06"), ("SUPPLY-07", "VENT-07"), ("SUPPLY-08", "VENT-08"))
+        shared_pairs = (
+            (("SUPPLY-06", "supply"), ("VENT-06", "vent")),
+            (("SUPPLY-07", "supply"), ("VENT-07", "vent")),
+            (("SUPPLY-08", "supply"), ("VENT-08", "vent")),
+        )
         for ordered_axes in (axes, list(reversed(axes))):
             study = {"axes": ordered_axes, "pipe_pairs": _pipes_in_proximity(ordered_axes)}
             conflicts = assert_coplanar_band_targets(
@@ -224,6 +228,13 @@ def test_hip_upper_band_readback_matches_both_hands_and_pair_order():
             )
             assert len(conflicts) > 0
             assert all(not pair["shared_endpoint"] for pair in conflicts)
+            reversed_targets = [
+                (second_spec, first_spec, (legs[1], legs[0]), xyz)
+                for first_spec, second_spec, legs, xyz in expected_targets
+            ]
+            assert_coplanar_band_targets(
+                study, "F2", band, reversed_targets, shared_endpoint_pairs=shared_pairs,
+            )
 
 
 def test_hip_upper_band_readback_rejects_distractors_when_target_removed():
@@ -257,7 +268,52 @@ def test_hip_upper_band_readback_rejects_distractors_when_target_removed():
     assert coplanar_band_conflicts(study, "F2", band) == []
     with pytest.raises(AssertionError):
         assert_coplanar_band_targets(
-            study, "F2", band, [(("SUPPLY-07", "VENT-10"), (1, 2), (5.125, 13.325, z))],
+            study,
+            "F2",
+            band,
+            [(("SUPPLY-07", "supply"), ("VENT-10", "vent"), (1, 2), (5.125, 13.325, z))],
+        )
+
+    # Swapping system on SUPPLY-07 <-> VENT-10 while keeping identical IDs, floor, legs,
+    # and coordinates still satisfies {vent, supply} as a set, so per-pipe binding must reject it.
+    for mirror, expected_x in ((False, 5.125), (True, 9.375)):
+        swapped_axes = _hip_floor2_coplanar_axes(mirror=mirror, z=z)
+        for ax in swapped_axes:
+            if ax["id"] == "SUPPLY-07":
+                ax["system"] = "vent"
+            elif ax["id"] == "VENT-10":
+                ax["system"] = "supply"
+        swapped_study = {"axes": swapped_axes, "pipe_pairs": _pipes_in_proximity(swapped_axes)}
+        assert any(
+            frozenset(p["pipe_ids"]) == frozenset(("SUPPLY-07", "VENT-10"))
+            for p in coplanar_band_conflicts(swapped_study, "F2", band)
+        )
+        with pytest.raises(AssertionError):
+            assert_coplanar_band_targets(
+                swapped_study,
+                "F2",
+                band,
+                [(("SUPPLY-07", "supply"), ("VENT-10", "vent"), (1, 2), (expected_x, 13.325, z))],
+            )
+
+    # Swapping system on a shared-endpoint pair (SUPPLY-06 <-> VENT-06) must also fail.
+    swapped_shared_axes = _hip_floor2_coplanar_axes(mirror=False, z=z)
+    for ax in swapped_shared_axes:
+        if ax["id"] == "SUPPLY-06":
+            ax["system"] = "vent"
+        elif ax["id"] == "VENT-06":
+            ax["system"] = "supply"
+    swapped_shared_study = {
+        "axes": swapped_shared_axes,
+        "pipe_pairs": _pipes_in_proximity(swapped_shared_axes),
+    }
+    with pytest.raises(AssertionError):
+        assert_coplanar_band_targets(
+            swapped_shared_study,
+            "F2",
+            band,
+            [(("SUPPLY-07", "supply"), ("VENT-10", "vent"), (1, 2), (5.125, 13.325, z))],
+            shared_endpoint_pairs=((("SUPPLY-06", "supply"), ("VENT-06", "vent")),),
         )
 
     # Corrupted leg index, wrong witness Z, or endpoint-only pair marked shared_endpoint=False must fail.
