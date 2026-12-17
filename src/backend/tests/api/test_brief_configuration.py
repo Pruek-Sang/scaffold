@@ -712,6 +712,63 @@ async def test_muji_review_is_explicit_and_records_measured_area(
 async def test_frame_option_readback(
     case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig,
 ):
+    await _frame_readback(
+        case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig, fixed=False,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
+async def test_fixed_frame_readback(
+    case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig,
+):
+    await _frame_readback(
+        case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig, fixed=True,
+    )
+
+
+def _assert_fixed_frame(hip, mirror, ledger, geometry):
+    from tests.helpers.pilot_openings import assert_pilot_entries
+
+    assert_pilot_entries(geometry)
+    floors = ledger["floors"]
+    assert [f["areas_m2"]["interior"] for f in floors] == pytest.approx(
+        [61.6757, 60.1532] if hip else [63.21]
+    )
+    assert floors[0]["areas_m2"]["carport"] == pytest.approx(31.9225 if hip else 17.7975)
+    assert all(f["circulation"] == "complete" for f in floors)
+    rooms = {r["code"]: r for f in floors for r in f["rooms"]}
+    walls = {w["id"]: w for w in geometry["walls"]}
+    names = {r["id"]: r["room_code"] for r in geometry["rooms"]}
+    if hip:
+        assert rooms["BED-02"]["net_m2"] == pytest.approx(2.85 * 2.45)
+        assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.4 * 2.45)
+        assert rooms["BED-04"]["net_m2"] == pytest.approx(10.7325)
+        assert floors[1]["areas_m2"]["terrace"] == floors[0]["areas_m2"]["carport"]
+        door, = [
+            o for o in geometry["openings"]
+            if {names[o["room_id"]], names.get(o["connects_to_room_id"])} == {"LINK-02", "BED-04"}
+        ]
+        assert door["width_m"] == pytest.approx(.9)
+        xs = [x for x, _ in rooms["BED-02"]["axis_polygon_m"]]
+        back = [x for x, _ in rooms["BED-04"]["axis_polygon_m"]]
+        edge = max if mirror else min
+        assert abs(edge(xs) - edge(back)) == pytest.approx(1.20)
+    else:
+        assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
+        assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)
+        front = [o for o in geometry["openings"] if names[o["room_id"]] == "LIV-01"
+                 and walls[o["wall_segment_id"]]["segment_order"] == 1]
+        first, last = sorted(front, key=lambda o: o["position_along_wall_m"])
+        assert [first["width_m"], last["width_m"]] == ([.9, 1.8] if mirror else [1.8, .9])
+        assert first["position_along_wall_m"] == pytest.approx(.41)
+        assert last["position_along_wall_m"] + last["width_m"] == pytest.approx(3.75 - .41)
+
+
+async def _frame_readback(
+    case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig, *, fixed,
+):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
     from tests.helpers.rf05_readback import pilot_evidence
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
@@ -730,7 +787,8 @@ async def test_frame_option_readback(
         payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
     pilot = payload["pilot_layout"]
     payload["reference"] = {k: pilot[k] for k in ("archetype_id", "catalog_version")}
-    pilot.update(frame_study="facade-1217-v1", footprint_width_m=12.0 if hip else 11.5,
+    pilot.update(frame_study="fixed-frame-1217-v1" if fixed else "facade-1217-v1",
+                 footprint_width_m=10.5 if fixed else (12.0 if hip else 11.5),
                  footprint_depth_m=11.0 if hip else 10.5)
     denied = await async_client.post(
         root + "/turns", headers=auth_headers_fixture, json={**payload, "preliminary": False}
@@ -747,9 +805,13 @@ async def test_frame_option_readback(
     run, results, boq = await _run_design(async_client, auth_headers_fixture, project["id"], data["spec_id"])
     snapshot = run["input_snapshot"]
     assert snapshot["brief_configuration"]["pilot_layout"] == pilot
-    assert any("ทางเลือกเปรียบเทียบกรอบบ้าน" in w for w in run["result_summary"]["warnings"])
+    warning = "แบบร่างจัดห้องใหม่ในกรอบมาตรฐานเดิม" if fixed else "ทางเลือกเปรียบเทียบกรอบบ้าน"
+    assert any(warning in w for w in run["result_summary"]["warnings"])
     ledger = snapshot["brief_configuration"]["pilot_area_ledger"]
-    assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
+    if fixed:
+        _assert_fixed_frame(hip, mirror, ledger, snapshot["architecture_geometry"])
+    else:
+        assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
     rooms = [r for f in ledger["floors"] for r in f["rooms"]]
     assert sum(r["code"].startswith("BED-") for r in rooms) == (4 if hip else 2)
     assert sum(r["code"].startswith("BATH-") for r in rooms) == (3 if hip else 2)

@@ -21,9 +21,9 @@ from app.services.site_spec_fields import SiteInputError
 MUJI = "SC-1F-MUJI"
 HIP = "SC-2F-HIP"
 
-# Outside dimensions from the two archived facade proposals in metres.
-# Only the proposed envelope is a study input. Rooms, structure, takeoff
-# and prices still come from the regular model and site constraints.
+# Preserve the old comparison for replay. The fixed-frame revision takes
+# its outside dimensions only from the selected catalog record.
+FIXED_FRAME = "fixed-frame-1217-v1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 
 
@@ -102,6 +102,8 @@ def pilot_openings(
     height: float,
     partitions: str | None,
     targets: frozenset[str] | None,
+    *,
+    balance_front: bool = False,
 ) -> list[DerivedOpening]:
     """Solve only in template coordinates so mirrored openings retain their hosts."""
     from app.services.calculators.wall_span_ledger import (
@@ -165,16 +167,31 @@ def pilot_openings(
             and op.wall_order == 1
         )
     ]
+    # Equalize the end returns of the recessed living-room frontage.
+    # The two rough widths and their existing 230 mm divider stay unchanged.
+    glazing_start, door_start = 0.22, 2.25
+    if balance_front:
+        room_span = by_id[entry.room_id].width
+        glazing_start = round((room_span - 1.8 - 0.23 - entry.width_m) / 2, 4)
+        if glazing_start < 0.22:
+            raise reject("The front openings cannot retain both wall returns.")
+        door_start = round(glazing_start + 1.8 + 0.23, 4)
+        if any(
+            start < right and end > left
+            for left, right in reserved.get((entry.room_id, 1), ())
+            for start, end in ((glazing_start, glazing_start + 1.8), (door_start, door_start + entry.width_m))
+        ):
+            raise reject("The balanced frontage conflicts with a column reservation.")
     openings.extend(
         [
-            replace(entry, position_along_wall_m=2.25),
+            replace(entry, position_along_wall_m=door_start),
             replace(
                 front,
                 room_id=entry.room_id,
                 width_m=1.8,
                 height_m=1.8,
                 sill_height_m=0.3,
-                position_along_wall_m=0.22,
+                position_along_wall_m=glazing_start,
                 source_rule="SC-1F-MUJI/front-glazing",
             ),
             replace(
@@ -348,7 +365,11 @@ def pilot_selection(
     depth = pilot.footprint_depth_m or box["depth"]
     max_width = box["width"]
     if pilot.frame_study is not None:
-        proposal = FRAME_STUDIES[pilot.frame_study][key]
+        proposal = (
+            (box["width"], box["depth"])
+            if pilot.frame_study == FIXED_FRAME
+            else FRAME_STUDIES[pilot.frame_study][key]
+        )
         if (pilot.footprint_width_m, pilot.footprint_depth_m) != proposal:
             raise reject("A frame study requires the exact proposed width and depth.")
         max_width = proposal[0]
@@ -412,10 +433,14 @@ def pilot_selection(
     wet, hall = 8.2, 7.0
     mid = w - 3.3
     split = w - 3.6
+    recess = 0.6
+    # Keep both bedrooms, the wet block and the carport intact. Equal
+    # public-room depths use the existing recessed wall and hall line.
+    public_split = (recess + hall) / 2 if pilot.frame_study == FIXED_FRAME else 4.0
     spans = [
         ("PARK-01", 0.0, 0.0, px, py),
-        ("LIV-01", px, 0.6, mid, 4.0),
-        ("DIN-01", px, 4.0, mid, hall),
+        ("LIV-01", px, recess, mid, public_split),
+        ("DIN-01", px, public_split, mid, hall),
         ("BED-01", mid, 0.0, w, 3.5),
         ("BED-02", mid, 3.5, w, hall),
         ("HALL-01", px, hall, w, wet),
@@ -502,6 +527,13 @@ def _hip_selection(
     # Its upper landing connects the front hall and both bedroom corridors.
     rear, wet = 7.55, 8.65
     landing, upper_rear = 5.45, 8.05
+    bath_end = 6.15
+    bedroom_start = 7.55
+    if pilot.frame_study == FIXED_FRAME:
+        # Give the smallest bedroom the spare cross-hall width. BED-04
+        # still needs its 900 mm door and a 150 mm return on either side.
+        # These are design allowances for this study, not a code minimum.
+        bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
     spans = (
         [
             ("PARK-01", 0.0, 0.0, px, py),
@@ -517,14 +549,14 @@ def _hip_selection(
             ("TERR-02", 0.0, 0.0, px, py),
             ("FOYER-02", sx, 0.0, w, sy),
             ("LAND-02", px, sy, w, landing),
-            ("BED-02", 7.55, landing, w, upper_rear),
-            ("LINK-02", px, landing, 7.55, upper_rear),
+            ("BED-02", bedroom_start, landing, w, upper_rear),
+            ("LINK-02", px, landing, bedroom_start, upper_rear),
             ("BED-03", 0.0, py, 3.25, wet),
             ("HALL-02", 3.25, py, px, upper_rear),
             ("WET-HALL-02", 3.25, upper_rear, 4.45, d),
             ("BATH-02", 0.0, wet, 3.25, d),
-            ("BATH-03", 4.45, upper_rear, 6.15, d),
-            ("BED-04", 6.15, upper_rear, w, d),
+            ("BATH-03", 4.45, upper_rear, bath_end, d),
+            ("BED-04", bath_end, upper_rear, w, d),
         ],
     )
     programs: list[list[RoomProgramDefinition]] = [[], []]

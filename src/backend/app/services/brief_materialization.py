@@ -2534,13 +2534,14 @@ async def _refresh_preliminary_floor_openings(
                 height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
             ), selections)
         elif selected_pilot and selected_pilot.archetype_id == MUJI:
-            from app.services.pilot_layout import pilot_openings
+            from app.services.pilot_layout import FIXED_FRAME, pilot_openings
 
             if retained or protected_room_ids or stair_sources:
                 raise reject("Review existing openings before applying the pilot.")
             proposed = apply_opening_assembly_selections(pilot_openings(
                 layouts, col_coords, framing_column_section_m, selected_pilot.mirror_x,
                 vehicle_front_y_m, veh_opening_h, effective_partition_mode, ac_target_types,
+                balance_front=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)
             from app.services.muji_preliminary import apply_draft_sections, frozen_defaults
 

@@ -140,7 +140,7 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
         "version": snapshot["version"], "pilot": pilot, "layout_sha256": _hash(ledger),
         "reference_sha256": brief["reference"]["image_sha256"], "source": os.getenv("CIRCLE_SHA1"),
         "workflow": os.getenv("CIRCLE_WORKFLOW_ID"), "net_interior_m2": ledger["net_interior_m2"],
-        "floors": [{key: f[key] for key in ("floor_number", "ffl_m", "areas_m2", "gross_m2", "rooms")}
+        "floors": [{key: f[key] for key in ("floor_number", "ffl_m", "areas_m2", "gross_m2", "rooms", "cuts")}
                    for f in floors],
         "civil": _check_structure(geometry["ancillary_geometry"], calculations["civil"]["civil_v2"]),
         "boq": _prices(run, calculations, boq), "pump_w": pump["power_w"],
@@ -154,6 +154,8 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
         directory = Path(config.getoption("xmlpath")).resolve().parent
         side = "right" if mirror else "left"
         kind = "option" if study else "catalog"
+        if pilot.get("frame_study") == "fixed-frame-1217-v1":
+            kind = "fixed"
         target = directory / f"rf05-{pilot['archetype_id']}-{side}-{kind}.json"
         with target.open("x", encoding="utf8") as stream:
             json.dump(report, stream, ensure_ascii=False, sort_keys=True, allow_nan=False)

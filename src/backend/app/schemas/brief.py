@@ -29,7 +29,7 @@ class PilotLayoutRequest(HouseReference):
     footprint_width_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     footprint_depth_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     # A separately requested study never alters the catalog's accepted envelope.
-    frame_study: Literal["facade-1217-v1"] | None = None
+    frame_study: Literal["facade-1217-v1", "fixed-frame-1217-v1"] | None = None
 
 
 class CardEdits(BaseModel, extra="forbid"):

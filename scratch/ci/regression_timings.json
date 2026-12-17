@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-left]",
+        "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-right]",
+        "tests/api/test_brief_configuration.py::test_fixed_frame_readback[hip-left]",
+        "tests/api/test_brief_configuration.py::test_fixed_frame_readback[hip-right]",
         "tests/api/test_brief_configuration.py::test_frame_option_readback[muji-left]",
         "tests/api/test_brief_configuration.py::test_frame_option_readback[muji-right]",
         "tests/api/test_brief_configuration.py::test_frame_option_readback[hip-left]",
