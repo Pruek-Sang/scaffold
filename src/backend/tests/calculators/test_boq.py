@@ -238,8 +238,8 @@ def test_cp5_rebar_db12_moc_ton_to_kg_trace_and_unpriced_stays_null() -> None:
         ),
     )
     assert traced["source_code"] == "0401020203000000"
-    assert traced["unit_price_thb"] == "22.3"
-    assert traced["exact_extended_thb"] == "30868.775"
+    assert Decimal(traced["unit_price_thb"]) == Decimal("22.30")
+    assert Decimal(traced["exact_extended_thb"]) == Decimal("30868.775")
     assert traced["extended_thb"] == "30868.78"
     assert traced["status"] == "PROVISIONAL"
     assert traced["includes_labor"] is False
@@ -293,7 +293,7 @@ def test_cp5_ppr_conversion_basis_and_spec_mismatch_guards() -> None:
             from_unit="stick", to_unit="m", units_per_purchase=Decimal("4"), basis="linear_pro_rata"
         ),
     )
-    assert linear["unit_price_thb"] == "52.9"
+    assert Decimal(linear["unit_price_thb"]) == Decimal("52.90")
     assert linear["extended_thb"] == "317.40"
 
     whole = price_quantity_line(
