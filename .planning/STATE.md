@@ -1,8 +1,8 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
-## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 21:55 ICT
+## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 22:41 ICT
 
-[Active evidence and remaining gates](../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) · [Full 7/7](https://app.circleci.com/workflow/bcceaee4-70f2-4810-8d0f-91eea3e931ba) on main `18fd8ee1`. Imported #131 software receipt. Fast 325, Full 2055, ROUND 45, Vitest 201, Chromium 16 and isolated gateway 92 passed. The owner kept both catalog envelopes. Four preliminary room studies and four controls are isolated fixtures. Support transfer, HIP wall heights, actual riser levels and clearance, calibrated 3D views and four project Runs remain open. No deployment. Keep 9/15 tickets and 37/61 original tasks. Earlier local-only status is historical.
+[Active evidence and remaining gates](../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) · [Full 7/7](https://app.circleci.com/workflow/98041729-a460-46aa-a140-2d7fee196c20) on main `81aaef7d`. Imported #131 software receipt. Fast 325, Full 2059, ROUND 45, Vitest 201, Chromium 16 and isolated gateway 92 passed. Reviewed 16 matched backend views on four controls and four drafts. HIP draft soil, vent and supply endpoints align in plan. VENT-10 and other XYZ checks lack Z. Keep selected envelopes. Resolve HIP head details, load path, site soil, roof reactions and drainage. Verify actual pipe levels, wall penetrations, ODs and clearances including VENT-10. Review all calibrated views and four project Runs by ID. Finish C038-C046 and #138 gates. No deployment. Keep 9/15 tickets and 37/61 original tasks.
 
 ### History · RF05 before push · 2026-12-17 19:54 ICT
 

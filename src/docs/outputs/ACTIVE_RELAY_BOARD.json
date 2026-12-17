@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T21:55:48+07:00",
+  "updated_at_ict": "2026-12-17T22:41:51+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -22,7 +22,7 @@
     ],
     "cloud_build": false,
     "historical_prior_code_commit": "e27c09fd",
-    "verified_full_source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+    "verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
     "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "active_config": ".circleci/config.yml",
     "status_tools": [
@@ -656,7 +656,7 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "Keep both catalog envelopes and all original Runs. Check room changes, calibrated elevations, HIP wall intersections, support paths, roof reactions, soil and drainage. Measure four separate project Runs with consistent IDs and complete C039-C046 before closure.",
+          "next": "Keep selected envelopes. Resolve HIP head details, load path, site soil, roof reactions and drainage. Verify actual pipe levels, wall penetrations, ODs and clearances including VENT-10. Review all calibrated views and four project Runs by ID. Finish C038-C046 and #138 gates.",
           "round_reopen": {
             "at": "2026-12-16 22:20 ICT",
             "source": "72cd3204",
@@ -747,15 +747,15 @@
         "sw_ready": false,
         "verified_receipt": {
           "provider": "circleci",
-          "revision": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
-          "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
-          "source_sha256": "1ce9e25a8d98119f6f9f402a8a5e811cebaf6f3892637d9f7e6c571ffc6add54",
-          "inventory": "bb9bc829feb4b794c4aff1dd8c1a6ec128ede015f2ef00a25a83f1ca2f8f9a4f",
+          "revision": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+          "workflow": "98041729-a460-46aa-a140-2d7fee196c20",
+          "source_sha256": "e2504173235ef95513ba90e9b19ae14454815b17ce2d2d6329ca4f8867a81f54",
+          "inventory": "e5316d9a7c1817777d1f27ea32021c2b0faf0d24285d1a343f7606e82d4f8d5c",
           "counts": {
             "fast": 325,
             "vitest": 201,
             "smoke": 16,
-            "full": 2055,
+            "full": 2059,
             "round": 45,
             "regressions": 0,
             "round_failures": 0
@@ -1751,13 +1751,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T21:55:48+07:00",
+    "updated_at_ict": "2026-12-17T22:41:51+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+    "head": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+    "origin_main_at_review": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1948,14 +1948,14 @@
       },
       "full_retry_policy": "Reuse successful results for unchanged dependencies. One main Full + ROUND before closure for the relevant tested source. Never rerun an already successful SHA without cause.",
       "last_ordinary": {
-        "pipeline_id": "9b387699-45d3-4b5d-bc54-f2b94a574fc1",
+        "pipeline_id": "645df826-62ab-4be6-8157-4be72d6290bd",
         "branch": "main",
-        "revision": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
-        "workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
+        "revision": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+        "workflow": "af28963b-08b6-4320-ac7a-b786cb66fbcf",
         "passed_jobs": 6,
         "jobs": 6,
         "full": false,
-        "junit_passed": 1263
+        "junit_passed": 1265
       },
       "pipeline_48": {
         "pipeline": 48,
@@ -2123,16 +2123,16 @@
         "receipt": false
       },
       "last_full_attempt": {
-        "pipeline_id": "214a643d-3a19-4465-8d8b-2c2cbb1c73bf",
-        "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
-        "sha": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+        "pipeline_id": "614b5e88-73c8-41d9-9efd-741e43885bca",
+        "workflow": "98041729-a460-46aa-a140-2d7fee196c20",
+        "sha": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
         "fast": [
           325,
           325
         ],
         "full": [
-          2055,
-          2055
+          2059,
+          2059
         ],
         "round": [
           45,
@@ -2395,7 +2395,7 @@
       "current_full_receipt": "scratch/ci/receipts/131.json",
       "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
       "reference_input": "Owner retained MUJI 10.50 x 10.50 m and HIP 10.50 x 11.00 m. Room studies and calibrated views pending approval.",
-      "next": "Keep both catalog envelopes and all original Runs. Check room changes, calibrated elevations, HIP wall intersections, support paths, roof reactions, soil and drainage. Measure four separate project Runs with consistent IDs and complete C039-C046 before closure.",
+      "next": "Keep selected envelopes. Resolve HIP head details, load path, site soil, roof reactions and drainage. Verify actual pipe levels, wall penetrations, ODs and clearances including VENT-10. Review all calibrated views and four project Runs by ID. Finish C038-C046 and #138 gates.",
       "tasks": {
         "C038": "structure, foundations, soil, roof and drainage",
         "C039": "sanitary fixtures, water, tank and pump",
@@ -2427,16 +2427,16 @@
     },
     "hosted_checkpoint": {
       "state": "SOFTWARE_PASS_ENGINEERING_BLOCKED",
-      "source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+      "source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
       "tested_branch": "main",
-      "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
+      "workflow": "98041729-a460-46aa-a140-2d7fee196c20",
       "receipt": "scratch/ci/receipts/131.json",
-      "ordinary_workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
+      "ordinary_workflow": "af28963b-08b6-4320-ac7a-b786cb66fbcf",
       "pilot_jobs": {
         "fast": "32e976a5-97b2-4366-b3ef-062fefe337c0",
         "backend": "466dfb09-89fe-48b0-8250-ec2d527cac10"
       },
-      "scope": "cases = historic comparison only. fixed_frame_cases = four isolated catalog controls plus four isolated room studies. No new project Runs or 3D acceptance. No Live or deployment.",
+      "scope": "Historical cases preserved. New records cover four catalog controls and four fixed-frame drafts from isolated databases. Paired PNGs use the compiled scene with fixed cameras. No reference calibration, project Runs, Live or deployment.",
       "cases": {
         "SC-1F-MUJI-left-catalog": {
           "run": "8597c1ee-3ab4-4c4c-941b-063dbd159a92",
@@ -2587,12 +2587,12 @@
         "left": 0.04,
         "right": 4.184767
       },
-      "local_walkthrough": "S:/SCAFFOLD_RF05_CIRCLECI_20261217.md",
+      "local_walkthrough": "S:/SCAFFOLD_RF05_C038_C044_20261217.md",
       "local_frame_comparison": "S:/SCAFFOLD_RF05_FRAME_20261217.html",
       "software_receipt_only": true,
       "pilot_source": "75c7769313943fa2f43699d8a3903f2520252c06",
       "pilot_workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
-      "prior_receipt_commit": "cd8452f4f13ccdd307c23f727354943e5f8f31a0",
+      "prior_receipt_commit": "77bb5085cbcf3e2dac9e3108de7d3acb1a61e367",
       "edge_review": {
         "scope": "Axis-aligned beam and roof tie faces. No OD inflation, inferred Z or project rerouting.",
         "source_legs": [
@@ -2605,17 +2605,18 @@
         "tests": "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py"
       },
       "fixed_frame_decision": "เจ้าของเลือกคงกรอบเดิม MUJI 10.50 × 10.50 ม. และ HIP 10.50 × 11.00 ม. ทั้งจอดซ้ายและขวา จัดห้องและทวนสัดส่วนก่อน ยังไม่อนุมัติแบบหรือผลวิศวกรรม",
-      "fixed_frame_source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
-      "fixed_frame_workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
+      "fixed_frame_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+      "fixed_frame_workflow": "af28963b-08b6-4320-ac7a-b786cb66fbcf",
       "fixed_frame_jobs": {
-        "fast": "cf9b118c-e77f-4c96-9469-c91bb5b4d656",
-        "backend": "1891f24d-22a6-4123-a7b5-89d560150769"
+        "fast": "39ad163c-4f49-4d49-9129-a51dba45fc56",
+        "backend": "1f72f32d-c507-4a56-895e-e3901f2bf431"
       },
       "fixed_frame_cases": {
         "SC-1F-MUJI-left-catalog": {
-          "run": "31efb3fb-87f2-4370-a943-c8b42aa2ee2c",
-          "layout_sha256": "9fde3aac00acd2b279d9d82dc72ba5f96c3bb9084c23be7fdecb7d649294013a",
-          "artifact_sha256": "fe366a6e760c01ada22e9cdbcea221341e197e7f7bfdde6551b0f7213306e510",
+          "run": "2e742ea1-6930-4dcd-a7b4-3b419f09bced",
+          "spec": "4c2ecd36-8b70-409f-b460-61da5d238324",
+          "layout_sha256": "19caa5cdb56ee85e3fae669925db740ee1625f305fa1d34021b0d7fcb4254487",
+          "artifact_sha256": "c4f330f98e9db820cc835473148423790e250797fce0e7c724f911a32abbe3ea",
           "artifact": "rf05-SC-1F-MUJI-left-catalog.json",
           "net_interior_m2": 63.21,
           "beams": 13,
@@ -2632,12 +2633,84 @@
           "panel_xy_m": {
             "x_m": 5.54,
             "y_m": 4.24
-          }
+          },
+          "coordination": {
+            "xy": 230,
+            "pairs": 126,
+            "xyz": 0,
+            "vent_beam": 16,
+            "vent01_beam": 4,
+            "missing": 95,
+            "schematic": 0,
+            "soil_offset": null,
+            "ex": 136572.49,
+            "inc": 34660.0,
+            "pending": 36
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 1.8,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    1.8
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-left-catalog-cut.png",
+              "sha256": "0c52ad823215605c2a276321dc7ab318b060d6fd5eed3a7d861300fb67d6bf67"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -65,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    6.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-left-catalog-front.png",
+              "sha256": "8574ac303fbe95464f925e924174441ab1ab5b3684f732cdbaa5ca2695a51b8d"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [],
+          "cutout_count": 0
         },
         "SC-1F-MUJI-left-fixed": {
-          "run": "85b662b3-c79e-45f9-af9c-78892103fbb2",
-          "layout_sha256": "79cb76734227b57c1af36fbb2e06729bedfe5c1a9db327dc661d7a6d45463622",
-          "artifact_sha256": "2cd6662aac89cb7bed54cf65f46a90238971463f9903fee2e0ec298c18f1f9c8",
+          "run": "6a5b1a7c-392b-4b94-88a5-c8983d98daeb",
+          "spec": "aae51f1f-9eac-4223-bcdf-db02fb18dd3b",
+          "layout_sha256": "a302582b265227903bc5fe7a44cac89d73677b5629e2fd1d78261c8a32e9c544",
+          "artifact_sha256": "2f63a3a473ca67a886dab4d9b81408f5c29e0537f6e19ab29e0ccc9ad7d6070e",
           "artifact": "rf05-SC-1F-MUJI-left-fixed.json",
           "net_interior_m2": 63.21,
           "beams": 13,
@@ -2654,12 +2727,84 @@
           "panel_xy_m": {
             "x_m": 5.54,
             "y_m": 4.19
-          }
+          },
+          "coordination": {
+            "xy": 230,
+            "pairs": 126,
+            "xyz": 0,
+            "vent_beam": 16,
+            "vent01_beam": 4,
+            "missing": 95,
+            "schematic": 0,
+            "soil_offset": null,
+            "ex": 136607.05,
+            "inc": 34660.0,
+            "pending": 36
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 1.8,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    1.8
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-left-fixed-cut.png",
+              "sha256": "ab90b673f6af187e6bbc320f6e567c0d7379a7d4db6093a4fc6389bbedf9ac27"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -65,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    6.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-left-fixed-front.png",
+              "sha256": "f45955f30bcf9aa3154d998cf839f48f896ca99c50d6c015c58010360a4c7a77"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [],
+          "cutout_count": 0
         },
         "SC-1F-MUJI-right-catalog": {
-          "run": "aa39692f-c4c4-4887-ac24-d74c556705d9",
-          "layout_sha256": "40dbac6bc2516c72f94b220af724d08b9438381509e4783a21f49cc4239aa406",
-          "artifact_sha256": "ee066fe7b7284ae21a20d76a9894fd1509194f264afc50df3c1c91474d357e93",
+          "run": "1b398620-f1cc-4688-8bf0-f56e426ffe39",
+          "spec": "7b134da9-0789-4da1-8d68-a159320e800b",
+          "layout_sha256": "ca1a861e5e472e27e908b3d16a4e2d869d9cabb94ff74546b3e0ee6fb96a7923",
+          "artifact_sha256": "7ae22e0e09108214c4455cc49ebb769fd354aa6a3510da3044580798bc5775f5",
           "artifact": "rf05-SC-1F-MUJI-right-catalog.json",
           "net_interior_m2": 63.21,
           "beams": 13,
@@ -2676,12 +2821,84 @@
           "panel_xy_m": {
             "x_m": 8.96,
             "y_m": 4.24
-          }
+          },
+          "coordination": {
+            "xy": 223,
+            "pairs": 122,
+            "xyz": 0,
+            "vent_beam": 16,
+            "vent01_beam": 4,
+            "missing": 95,
+            "schematic": 0,
+            "soil_offset": null,
+            "ex": 136572.49,
+            "inc": 34660.0,
+            "pending": 36
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 1.8,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    1.8
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-right-catalog-cut.png",
+              "sha256": "650670c58cf52d19d2263be39c628f793fe371859fbc9e746c922b3346418c18"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -115,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    6.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-right-catalog-front.png",
+              "sha256": "6582a324aede523a1830250af037ce61b33b0f12dea887748823d32fd23933cf"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [],
+          "cutout_count": 0
         },
         "SC-1F-MUJI-right-fixed": {
-          "run": "7c98e65b-8467-4145-8e64-280ffc505790",
-          "layout_sha256": "215f5c42df6a8d0edbfa0a8d914af7b19e35c3913d7d809d0a5cb28ad5a239c5",
-          "artifact_sha256": "bed5b7ddbc77a51cc91779d6c1389c5e9486848ec3f3cb87f5886ab6786d7f74",
+          "run": "38cbb1c0-0f9c-4f86-8ff2-a7e6aecf2d93",
+          "spec": "e46e2426-3a97-4150-a4fc-0a675f7c9375",
+          "layout_sha256": "61b587f3f0c31d162a8eea3485c2d3b533cad635ee64e5031925ec0e6217f086",
+          "artifact_sha256": "8a029e06dcf90d38962440075a821185a647e2472c897e133dc8b8c5570a1845",
           "artifact": "rf05-SC-1F-MUJI-right-fixed.json",
           "net_interior_m2": 63.21,
           "beams": 13,
@@ -2698,12 +2915,84 @@
           "panel_xy_m": {
             "x_m": 8.96,
             "y_m": 4.19
-          }
+          },
+          "coordination": {
+            "xy": 223,
+            "pairs": 122,
+            "xyz": 0,
+            "vent_beam": 16,
+            "vent01_beam": 4,
+            "missing": 95,
+            "schematic": 0,
+            "soil_offset": null,
+            "ex": 136607.05,
+            "inc": 34660.0,
+            "pending": 36
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 1.8,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    1.8
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-right-fixed-cut.png",
+              "sha256": "2774d367f574d858132d74cc80119ad9076e33a2fce96179a5376d0f97122435"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -115,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    6.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-1F-MUJI-right-fixed-front.png",
+              "sha256": "f06a1dd72bae7a0dde09348d532c72c0c320f72aab2fa56bc4c4fff87e58d982"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [],
+          "cutout_count": 0
         },
         "SC-2F-HIP-left-catalog": {
-          "run": "1696ff1d-8fb1-46dc-b3cd-eecd7c3d6776",
-          "layout_sha256": "d5685fe2e47d805a31d1e69092b1463e102ec4309ce32f40959c4ce629f871cc",
-          "artifact_sha256": "126f408e8c96193c2b2847c9ead13577ce12416ddb4d8efd853ec54aa278d415",
+          "run": "59781d78-0fc2-4644-a3ee-698d9ae25708",
+          "spec": "0405680c-7cad-44e2-9d81-8e47196409ff",
+          "layout_sha256": "9071fb5817b63fa07a0d108244b7725dcb17afedc9242dfe934fc567b93ab261",
+          "artifact_sha256": "a27138dda2a94503cb6aff4683520f14c5c6399a6491f4d0080be6f076f44c6c",
           "artifact": "rf05-SC-2F-HIP-left-catalog.json",
           "net_interior_m2": 121.8289,
           "beams": 24,
@@ -2721,12 +3010,178 @@
           "panel_xy_m": {
             "x_m": 10.56,
             "y_m": 3.595
-          }
+          },
+          "coordination": {
+            "xy": 298,
+            "pairs": 147,
+            "xyz": 0,
+            "vent_beam": 42,
+            "vent01_beam": 4,
+            "missing": 134,
+            "schematic": 12,
+            "soil_offset": 0.04,
+            "ex": 233622.33,
+            "inc": 65440.0,
+            "pending": 38
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 4.2,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    4.2
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-left-catalog-cut.png",
+              "sha256": "7e773a3023aeaeda7e871443b8a7f9faed0cc7897f896cdbe0e6d3fc03104d0d"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -65,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    10.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-left-catalog-front.png",
+              "sha256": "74e5bd874654192531765a791202bfe87c7f98689e43ce7eb46e8bbba27a23da"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [
+            {
+              "axis": "X",
+              "beam_ids": [],
+              "common_net_face_m2": 3.884,
+              "disputed_net_face_m2": 0.1015,
+              "disputed_volume_m3": 0.015225,
+              "disputed_weight_kn": 0.27405,
+              "end_m": 12.425,
+              "floor_id": "e81edbe3-9532-44eb-84f9-f37d15bde797",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 15.62085000000001,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "eafb4502-d272-4a7b-b9d6-9f6057b32986"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [
+                "6726e8e7-17d8-40df-89f8-28e81c7ae72f",
+                "6cd7b78c-548f-48ff-829e-306dda469142"
+              ],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "6726e8e7-17d8-40df-89f8-28e81c7ae72f",
+                "6cd7b78c-548f-48ff-829e-306dda469142"
+              ],
+              "slab_profile_sha256": "da89af11e69d27700780708ec10433a4e51dce8719fc9c66933fdf5db234f9bc",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 10.395,
+              "station_m": 7.315,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "panel_allowance",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "7338e058-26dd-438c-9bcd-551603dea0f1",
+              "wall_ids": [
+                "715aa039-02c4-433d-b1fa-ac54892dbf7a",
+                "8a1b1a94-a5a4-4351-a405-883b8ba05c93"
+              ]
+            },
+            {
+              "axis": "Y",
+              "beam_ids": [
+                "149934da-212e-5ce9-b803-d70084463ddb"
+              ],
+              "common_net_face_m2": 2.568,
+              "disputed_net_face_m2": 0.078,
+              "disputed_volume_m3": 0.0117,
+              "disputed_weight_kn": 0.2106,
+              "end_m": 8.875,
+              "floor_id": "e81edbe3-9532-44eb-84f9-f37d15bde797",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 12.004199999999997,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "62b393a4-7f8d-4cda-9d35-7e47d0ab25e7"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "2fe66607-1830-42ac-b7fc-9e13ff311c67",
+                "6cd7b78c-548f-48ff-829e-306dda469142"
+              ],
+              "slab_profile_sha256": "da89af11e69d27700780708ec10433a4e51dce8719fc9c66933fdf5db234f9bc",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 7.315,
+              "station_m": 7.875,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "beam_projection",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "7338e058-26dd-438c-9bcd-551603dea0f1",
+              "wall_ids": [
+                "2ea7b55e-0521-47c9-a835-f35c3b745500",
+                "3f4fa7b0-ae53-4caf-8740-fcb548ce1637"
+              ]
+            }
+          ],
+          "cutout_count": 1
         },
         "SC-2F-HIP-left-fixed": {
-          "run": "df275c3b-fbc6-4504-8572-c3c6162b32c7",
-          "layout_sha256": "515e702fd6b6a4704e32f89695958fc4fd4e7f1cbf6ce7d0b1c0f38ee54e650f",
-          "artifact_sha256": "8d838af5446a1647c1cd63a03aa74ff2495f9bf9347957ea16ff56914a50898f",
+          "run": "afe1e279-674e-46ad-91d3-020ef0aa4cd2",
+          "spec": "adde0d7a-2348-41e7-a707-910af192da08",
+          "layout_sha256": "f025667919357fcb510ab9e93addc21a9e9fbeecc1ef2b098fc975b1a24aa4d2",
+          "artifact_sha256": "5d8f4e7015122fd9669b77cd5b12180599544bcc7b17c1a2a26baa20ce193591",
           "artifact": "rf05-SC-2F-HIP-left-fixed.json",
           "net_interior_m2": 121.8289,
           "beams": 24,
@@ -2738,18 +3193,239 @@
           ],
           "section_conflict_count": 4,
           "pending_rates": 38,
-          "missing_z_plan": 134,
-          "missing_z_schematic": 12,
+          "missing_z_plan": 142,
+          "missing_z_schematic": 9,
           "priced_subtotal_thb": 299056.06,
           "panel_xy_m": {
             "x_m": 10.56,
             "y_m": 3.595
-          }
+          },
+          "coordination": {
+            "xy": 278,
+            "pairs": 119,
+            "xyz": 0,
+            "vent_beam": 2,
+            "vent01_beam": 0,
+            "missing": 142,
+            "schematic": 9,
+            "soil_offset": 0.0,
+            "ex": 233616.06,
+            "inc": 65440.0,
+            "pending": 38
+          },
+          "riser_xy_m": {
+            "soil": [
+              [
+                2.235,
+                12.825
+              ],
+              [
+                2.235,
+                12.825
+              ]
+            ],
+            "supply": [
+              [
+                5.235,
+                13.475
+              ],
+              [
+                5.235,
+                13.475
+              ]
+            ],
+            "vent": [
+              [
+                2.235,
+                13.325
+              ],
+              [
+                2.235,
+                13.325
+              ]
+            ]
+          },
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 4.2,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    4.2
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-left-fixed-cut.png",
+              "sha256": "bd2b891543eb9f8b7989637c4420457aa89007b0de004fb8c316a8160be2f3fa"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -65,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    10.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-left-fixed-front.png",
+              "sha256": "74e5bd874654192531765a791202bfe87c7f98689e43ce7eb46e8bbba27a23da"
+            }
+          },
+          "wc_axis": {
+            "basis": "lower_wc_service_inset",
+            "distance_to_room_edge_xy_m": 0.085,
+            "distance_to_structure_xy_m": 0.06,
+            "installation_status": "NEEDS_EVIDENCE",
+            "mirror_x": false,
+            "room_ids": [
+              "84526243-6306-4876-85b1-c05186641f4c",
+              "e83d05f0-aa94-48d7-9638-51656ccef5ef"
+            ],
+            "schema": "scaffold.pilot_wc_axis/2",
+            "source_spec_id": "adde0d7a-2348-41e7-a707-910af192da08",
+            "status": "derived_preliminary",
+            "vent": {
+              "connected_span_m": 1.0,
+              "distance_to_structure_xy_m": 0.06,
+              "installation_status": "NEEDS_EVIDENCE",
+              "soil_dn_mm": 100,
+              "status": "derived_preliminary",
+              "vent_dn_mm": 50,
+              "y_m": 13.325
+            },
+            "x_m": 2.235,
+            "y_m": 12.825
+          },
+          "shared_wall_review": [
+            {
+              "axis": "X",
+              "beam_ids": [],
+              "common_net_face_m2": 3.884,
+              "disputed_net_face_m2": 0.1015,
+              "disputed_volume_m3": 0.015225,
+              "disputed_weight_kn": 0.27405,
+              "end_m": 12.425,
+              "floor_id": "e5b95d05-fdc4-4ce6-b431-b472be31aa82",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 15.62085000000001,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "f3cb6125-ca65-4884-a24d-3b1fcd26b815"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [
+                "67c3ed4d-ff1b-4215-a295-d02980797345",
+                "8956120e-4838-4fee-84fb-4411683b7259"
+              ],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "67c3ed4d-ff1b-4215-a295-d02980797345",
+                "8956120e-4838-4fee-84fb-4411683b7259"
+              ],
+              "slab_profile_sha256": "ab34781013a5c24d8bbaf71054f8925faebc362d927143344473612793335fd9",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 10.395,
+              "station_m": 7.315,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "panel_allowance",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "7cbe7516-220f-4fa3-8d77-32d1547ecad6",
+              "wall_ids": [
+                "4e0de6d8-cdcd-47dd-a87b-bec4942e844a",
+                "5a40617b-30f6-4ddd-8677-b38451cd0f53"
+              ]
+            },
+            {
+              "axis": "Y",
+              "beam_ids": [
+                "49df0a41-af0d-5d33-9d8f-a640a770ac1b"
+              ],
+              "common_net_face_m2": 2.568,
+              "disputed_net_face_m2": 0.078,
+              "disputed_volume_m3": 0.0117,
+              "disputed_weight_kn": 0.2106,
+              "end_m": 8.875,
+              "floor_id": "e5b95d05-fdc4-4ce6-b431-b472be31aa82",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 12.004199999999997,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "d5aaa3d1-9d54-4801-bcb9-18e1eb8579ab"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "8956120e-4838-4fee-84fb-4411683b7259",
+                "de899018-6728-4466-bdd4-1c445b52e9ab"
+              ],
+              "slab_profile_sha256": "ab34781013a5c24d8bbaf71054f8925faebc362d927143344473612793335fd9",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 7.315,
+              "station_m": 7.875,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "beam_projection",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "7cbe7516-220f-4fa3-8d77-32d1547ecad6",
+              "wall_ids": [
+                "50e8f675-d569-4f76-b49b-1f0fc89d9331",
+                "7f088f0a-66dc-4349-aa0f-7ca3cd382bf1"
+              ]
+            }
+          ],
+          "cutout_count": 1
         },
         "SC-2F-HIP-right-catalog": {
-          "run": "ebd39ad8-005f-4d7c-8ca9-ec2f4c85f810",
-          "layout_sha256": "24554802cd1f16d6dae5a44d0aee650b7abd605e8305d5bee7e3d4c2953d1f8c",
-          "artifact_sha256": "c8a76acef44bbd5e60f2d62b83d50ad2f94cb12865816cf528ad3090eeeb8c53",
+          "run": "a6d23183-a085-4e82-b31b-c6f1560db6f6",
+          "spec": "2406b346-36fb-473f-b587-09a5b5d44f5c",
+          "layout_sha256": "9a3fb93a6d052a4e70413df67770be13c2c09f313c3146b565017645981834a3",
+          "artifact_sha256": "ed08e3b6ed346f72b8271ae293b7299e0cd5d55e5c1bc683cc217e41e8ed3ab9",
           "artifact": "rf05-SC-2F-HIP-right-catalog.json",
           "net_interior_m2": 121.8289,
           "beams": 24,
@@ -2767,12 +3443,178 @@
           "panel_xy_m": {
             "x_m": 3.94,
             "y_m": 3.595
-          }
+          },
+          "coordination": {
+            "xy": 305,
+            "pairs": 178,
+            "xyz": 0,
+            "vent_beam": 30,
+            "vent01_beam": 4,
+            "missing": 133,
+            "schematic": 15,
+            "soil_offset": 4.184767,
+            "ex": 233622.33,
+            "inc": 65440.0,
+            "pending": 38
+          },
+          "riser_xy_m": {},
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 4.2,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    4.2
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-right-catalog-cut.png",
+              "sha256": "b26908b442f880387230a4f701cd3fedc3530f0007144c2406cd78884c5ad733"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -115,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    10.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-right-catalog-front.png",
+              "sha256": "242ee8deb420be0f45d04ea7b44104d3b9ef3f613f716aeadc54d5e91e6c7ab8"
+            }
+          },
+          "wc_axis": null,
+          "shared_wall_review": [
+            {
+              "axis": "X",
+              "beam_ids": [],
+              "common_net_face_m2": 3.884,
+              "disputed_net_face_m2": 0.1015,
+              "disputed_volume_m3": 0.015225,
+              "disputed_weight_kn": 0.27405,
+              "end_m": 4.105,
+              "floor_id": "9718da2a-b9e7-48d2-baa1-41140a9d8426",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 15.620850000000003,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "30f4ecbd-46ec-4e55-936b-28406cd49bbc"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [
+                "50c35b7c-401b-4c6d-b53f-1b3db64aa5cb",
+                "a7fbb716-3f63-4dc4-a4fe-052195cd8fd8"
+              ],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "50c35b7c-401b-4c6d-b53f-1b3db64aa5cb",
+                "a7fbb716-3f63-4dc4-a4fe-052195cd8fd8"
+              ],
+              "slab_profile_sha256": "98e52469ab84a81e9ce0e75457c26126f86d062a53d170c72a5c985400700309",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 2.075,
+              "station_m": 7.315,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "panel_allowance",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "de411187-1342-4212-a568-f9be370ce2b0",
+              "wall_ids": [
+                "8f0f135b-835d-4ea4-89fe-7e56c27509dd",
+                "d41f17ad-d76b-44c9-b620-22c7f47c345b"
+              ]
+            },
+            {
+              "axis": "Y",
+              "beam_ids": [
+                "1ad27fbd-1035-53c0-bc4f-6ca929ae7a12"
+              ],
+              "common_net_face_m2": 2.568,
+              "disputed_net_face_m2": 0.078,
+              "disputed_volume_m3": 0.0117,
+              "disputed_weight_kn": 0.2106,
+              "end_m": 8.875,
+              "floor_id": "9718da2a-b9e7-48d2-baa1-41140a9d8426",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 12.004199999999997,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "d2524fe6-dbec-487c-8d0f-67f678b1fefa"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "50c35b7c-401b-4c6d-b53f-1b3db64aa5cb",
+                "8fd14096-62ed-40f7-95e3-9569a4b42f3b"
+              ],
+              "slab_profile_sha256": "98e52469ab84a81e9ce0e75457c26126f86d062a53d170c72a5c985400700309",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 7.315,
+              "station_m": 6.625,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "beam_projection",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "de411187-1342-4212-a568-f9be370ce2b0",
+              "wall_ids": [
+                "5aa686c0-706c-4a02-80a4-3862eac84fc9",
+                "d3b324d4-1994-42c4-a6ab-fb3d574c1d7c"
+              ]
+            }
+          ],
+          "cutout_count": 1
         },
         "SC-2F-HIP-right-fixed": {
-          "run": "36701c11-5632-4448-a135-9e71fc72f362",
-          "layout_sha256": "23e84ab34ff67e4560223e9f171769980375fec33fc1a22a547dcdb5facb0fbe",
-          "artifact_sha256": "6b553bd34a6d9d0d2bb258218250d03ba9ee25c1308139413c00dc458d67d437",
+          "run": "4e71affb-cce2-49a0-b3a4-73a474bbda70",
+          "spec": "e05651f1-aa3f-4bc3-b68b-a4d2e22fd202",
+          "layout_sha256": "34627342d2ed09197239fd7b6a6c8de81b462d9a17a148458d26af3bd2fce3cc",
+          "artifact_sha256": "fe82b13ad53f5fa536d856953a026922517366ee8226df3a01b63b58bd137433",
           "artifact": "rf05-SC-2F-HIP-right-fixed.json",
           "net_interior_m2": 121.8289,
           "beams": 24,
@@ -2784,13 +3626,233 @@
           ],
           "section_conflict_count": 4,
           "pending_rates": 38,
-          "missing_z_plan": 133,
-          "missing_z_schematic": 15,
+          "missing_z_plan": 141,
+          "missing_z_schematic": 9,
           "priced_subtotal_thb": 299056.06,
           "panel_xy_m": {
             "x_m": 3.94,
             "y_m": 3.595
-          }
+          },
+          "coordination": {
+            "xy": 276,
+            "pairs": 119,
+            "xyz": 0,
+            "vent_beam": 2,
+            "vent01_beam": 0,
+            "missing": 141,
+            "schematic": 9,
+            "soil_offset": 0.0,
+            "ex": 233616.06,
+            "inc": 65440.0,
+            "pending": 38
+          },
+          "riser_xy_m": {
+            "soil": [
+              [
+                12.265,
+                12.825
+              ],
+              [
+                12.265,
+                12.825
+              ]
+            ],
+            "supply": [
+              [
+                9.265,
+                13.475
+              ],
+              [
+                9.265,
+                13.475
+              ]
+            ],
+            "vent": [
+              [
+                12.265,
+                13.325
+              ],
+              [
+                12.265,
+                13.325
+              ]
+            ]
+          },
+          "views": {
+            "cut": {
+              "camera": {
+                "azimuth_deg": -90,
+                "cut_z_m": 4.2,
+                "elevation_deg": 72,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    4.2
+                  ]
+                ],
+                "height": 630,
+                "show_roof": false,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-right-fixed-cut.png",
+              "sha256": "bdac5c2a53c0e4a78e5e72a7f2ec201ac11e56c47f35d10dc0ee0d3e9ff989cb"
+            },
+            "front": {
+              "camera": {
+                "azimuth_deg": -115,
+                "cut_z_m": null,
+                "elevation_deg": 15,
+                "fit_bounds_m": [
+                  [
+                    1.0,
+                    2.0,
+                    -0.4
+                  ],
+                  [
+                    13.5,
+                    15.0,
+                    10.0
+                  ]
+                ],
+                "height": 630,
+                "show_roof": true,
+                "show_site": false,
+                "supersample": 1,
+                "width": 920
+              },
+              "file": "rf05-SC-2F-HIP-right-fixed-front.png",
+              "sha256": "242ee8deb420be0f45d04ea7b44104d3b9ef3f613f716aeadc54d5e91e6c7ab8"
+            }
+          },
+          "wc_axis": {
+            "basis": "lower_wc_service_inset",
+            "distance_to_room_edge_xy_m": 0.085,
+            "distance_to_structure_xy_m": 0.06,
+            "installation_status": "NEEDS_EVIDENCE",
+            "mirror_x": true,
+            "room_ids": [
+              "9b847385-e4a3-4ff6-b03e-b71c6cecb104",
+              "2356ceab-fa83-42f2-93b3-67d0ad30c432"
+            ],
+            "schema": "scaffold.pilot_wc_axis/2",
+            "source_spec_id": "e05651f1-aa3f-4bc3-b68b-a4d2e22fd202",
+            "status": "derived_preliminary",
+            "vent": {
+              "connected_span_m": 1.0,
+              "distance_to_structure_xy_m": 0.06,
+              "installation_status": "NEEDS_EVIDENCE",
+              "soil_dn_mm": 100,
+              "status": "derived_preliminary",
+              "vent_dn_mm": 50,
+              "y_m": 13.325
+            },
+            "x_m": 12.265,
+            "y_m": 12.825
+          },
+          "shared_wall_review": [
+            {
+              "axis": "X",
+              "beam_ids": [],
+              "common_net_face_m2": 3.884,
+              "disputed_net_face_m2": 0.1015,
+              "disputed_volume_m3": 0.015225,
+              "disputed_weight_kn": 0.27405,
+              "end_m": 4.105,
+              "floor_id": "86529710-bd3b-42bc-814f-a57d0cb94bbc",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 15.620850000000003,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "851a066b-04da-414c-b4f8-cc3a4265e461"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [
+                "96de42c7-c2ca-4755-b2d2-f9d30d0cc01c",
+                "e88c3863-ab63-4388-8ff5-539a56b522be"
+              ],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "96de42c7-c2ca-4755-b2d2-f9d30d0cc01c",
+                "e88c3863-ab63-4388-8ff5-539a56b522be"
+              ],
+              "slab_profile_sha256": "610ffa3d4f71eb7c4a9c995638f1f8d0dd94e4be05fb8ae956b3ab5611527dff",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 2.075,
+              "station_m": 7.315,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "panel_allowance",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "2321b2e8-928c-4866-b0e8-29ccd8773023",
+              "wall_ids": [
+                "45f0d6fa-1e25-49cf-88ae-a74ce6c042f2",
+                "a5e7b4dc-7f49-4d1e-907b-1a7c00b2925d"
+              ]
+            },
+            {
+              "axis": "Y",
+              "beam_ids": [
+                "ca212d0b-fa8d-5558-83d3-9411be339217"
+              ],
+              "common_net_face_m2": 2.568,
+              "disputed_net_face_m2": 0.078,
+              "disputed_volume_m3": 0.0117,
+              "disputed_weight_kn": 0.2106,
+              "end_m": 8.875,
+              "floor_id": "86529710-bd3b-42bc-814f-a57d0cb94bbc",
+              "gravity_adjustment_kn": 0.0,
+              "gross_allowance_kn": 12.004199999999997,
+              "head_assembly_wall_ids": [],
+              "head_gap_range_mm": [
+                0.0,
+                50.0
+              ],
+              "height_difference_mm": 50.0,
+              "height_range_m": [
+                2.8,
+                2.85
+              ],
+              "opening_ids": [
+                "6b7577d8-c9d9-46be-861e-4c52f47f673d"
+              ],
+              "opening_union_m2": 1.8,
+              "panel_room_ids": [],
+              "reason": "verify_head_detail",
+              "room_ids": [
+                "37260108-4e60-4152-b065-a0a8a1150b02",
+                "96de42c7-c2ca-4755-b2d2-f9d30d0cc01c"
+              ],
+              "slab_profile_sha256": "610ffa3d4f71eb7c4a9c995638f1f8d0dd94e4be05fb8ae956b3ab5611527dff",
+              "soffit_above_floor_m": 2.85,
+              "start_m": 7.315,
+              "station_m": 6.625,
+              "status": "NEEDS_EVIDENCE",
+              "support_basis": "beam_projection",
+              "uncovered_footprint_m2": 0.0,
+              "upper_floor_id": "2321b2e8-928c-4866-b0e8-29ccd8773023",
+              "wall_ids": [
+                "9378c96f-5057-408e-8591-6e7bec105947",
+                "ef076964-392f-4611-bada-6e76d0d5bd61"
+              ]
+            }
+          ],
+          "cutout_count": 1
         }
       },
       "frames_selected": true,
@@ -2820,6 +3882,57 @@
         },
         "status": "derived_preliminary",
         "field_verified": false
+      },
+      "local_coordination_views": "S:/SCAFFOLD_RF05_COORDINATION_20261217.html",
+      "local_pending_z": {
+        "path": "S:/SCAFFOLD-Tools/move-20261217/rf05-reopen/coordination-81aaef7d.csv",
+        "sha256": "4e7b56ed4d581ec00f1f0b2684c52b1d4931efcb59371aae4d75ee86363188d7",
+        "rows": 2063
+      },
+      "hip_soil_offset_scope": "hip_soil_offset_m records historical offsets only. See fixed_frame_cases for new draft readings.",
+      "fixed_hip_soil_offset_m": {
+        "left": 0.0,
+        "right": 0.0
+      },
+      "paired_review": {
+        "controls": {
+          "xy": 1056,
+          "pairs": 573,
+          "xyz": 0,
+          "vent_beam": 104,
+          "vent01_beam": 16,
+          "missing": 457,
+          "schematic": 27
+        },
+        "drafts": {
+          "xy": 1007,
+          "pairs": 486,
+          "xyz": 0,
+          "vent_beam": 36,
+          "vent01_beam": 8,
+          "missing": 473,
+          "schematic": 18
+        },
+        "manual_notes": {
+          "SC-1F-MUJI-left": "หน้าต่างกลมยังอยู่ขวา โรงรถอยู่ซ้าย แนวประตู กันสาดและขั้นหน้าเลื่อนไปทางขวาพร้อมกัน ผนังแบ่งรับแขกกับอาหารเลื่อนเข้าหาหน้าบ้าน ต้องทวนระยะโซฟาชิดกระจกและการเปิดประตู",
+          "SC-1F-MUJI-right": "หน้าต่างกลมอยู่ซ้าย โรงรถอยู่ขวา ประตูและกันสาดเลื่อนไปทางซ้ายตามผัง โต๊ะอาหารยังอยู่กลางห้อง โซฟาด้านขวาเว้นระยะจากกระจกต่างจากฝั่งซ้าย ต้องทวนผังเฟอร์นิเจอร์ทั้งคู่",
+          "SC-2F-HIP-left": "ภาพภายนอกก่อนและหลังมี SHA-256 ตรงกัน ผนัง BED-02 เลื่อนเข้าโถง ระเบียงเหนือโรงรถฝั่งซ้าย เห็นบันไดผ่านกระจกข้างทางเข้า ภาพตัดเห็นบันไดทั้งสองช่วง ต้องวัดระยะปลายเตียงและช่องเปิดระเบียงกับภาพอ้างอิง",
+          "SC-2F-HIP-right": "ภาพภายนอกก่อนและหลังมี SHA-256 ตรงกัน ผนัง BED-02 เลื่อนเข้าโถง ระเบียงเหนือโรงรถฝั่งขวา ประตูและกระจกบันไดกลับมาทางซ้าย ภาพตัดเห็นบันไดทั้งสองช่วง ต้องสอบเทียบชายคากับแนวเสาและมุมระเบียงก่อนรับรูปทรง"
+        },
+        "earlier_vent_screen": {
+          "source": "4e05108d5538a3f585d8446e02a46ba0bf6a5798",
+          "workflow": "ae411674-7c0a-4d37-8095-bfa97f4d804b",
+          "hip_vent_beam_legs_per_hand": 50
+        },
+        "before_cut_fix": {
+          "source": "0b45ba21c8a646373035e2e50c0ddb992013f748",
+          "workflow": "d2e74e9b-2e40-40ce-9f31-813598d6b8ee"
+        },
+        "status": "NEEDS_EVIDENCE",
+        "camera_calibration": false,
+        "reference_acceptance": false,
+        "project_runs": 0,
+        "construction_approval": false
       }
     }
   },
