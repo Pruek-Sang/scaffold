@@ -736,7 +736,9 @@ async def test_frame_option_readback(
         root + "/turns", headers=auth_headers_fixture, json={**payload, "preliminary": False}
     )
     assert denied.status_code == 422
-    assert "preliminary only" in denied.json()["detail"]
+    assert denied.json()["detail"] == {
+        "code": "E422001", "message": "A frame comparison is preliminary only.",
+    }
     response = await async_client.post(root + "/turns", headers=auth_headers_fixture, json=payload)
     assert response.status_code == 201, response.text[:900]
     data = response.json()
